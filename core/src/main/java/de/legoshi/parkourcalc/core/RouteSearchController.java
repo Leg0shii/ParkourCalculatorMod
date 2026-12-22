@@ -90,6 +90,7 @@ public final class RouteSearchController {
     private static final int RETRY_TAIL_WIDTH = Integer.getInteger("pkc.route.retryTailWidth", 100);
     private static final long RETRY_TAIL_SIMS = Long.getLong("pkc.route.retryTailSims", 300_000L);
     private static final long TAIL_POLL_MILLIS = 10L;
+    private static final long TAIL_QUIET_PER_STATE = Long.getLong("pkc.route.tailQuiet", 2_000L);
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
     private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
@@ -1531,6 +1532,7 @@ public final class RouteSearchController {
         TailSearch.Config tc = new TailSearch.Config();
         tc.threads = threads;
         tc.maxTicks = MAX_TICKS;
+        tc.quietTicks = TAIL_QUIET_PER_STATE * width;
         tc.cancelled = () -> !wanted.getAsBoolean();
         tc.onRoute = onRoute;
         List<Simulator> own = f.workers(1 + threads);

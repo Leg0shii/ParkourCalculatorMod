@@ -33,7 +33,6 @@ public final class TailSearch {
         public int maxTicks = 200;
         public double layerShare = 1.0;
         public long layerFloor = 30_000L;
-        public double quietShare = 0.25;
         public long quietTicks = 200_000L;
         public double maxMiss = 0.35;
         public Consumer<List<InputRow>> onRoute;
@@ -123,8 +122,7 @@ public final class TailSearch {
         if (!covered || depth == aimedDepth || beam.status() != RouteSearch.Status.RUNNING || depth + 1 >= bound()) return false;
         aimedDepth = depth;
         List<InputRow> had = best;
-        double share = oneHopWork + twoHopWork - lastOfferAt > config.quietTicks ? config.quietShare : config.layerShare;
-        credit = Math.min(0L, credit) + (long) (share * Math.max(config.layerFloor, beam.simTicks() - beamTicks));
+        credit = Math.min(0L, credit) + (long) (config.layerShare * Math.max(config.layerFloor, beam.simTicks() - beamTicks));
         beamTicks = beam.simTicks();
         long began = System.nanoTime();
         FastPlayer[] states = states(depth);
@@ -145,10 +143,14 @@ public final class TailSearch {
     }
 
     public boolean advance() {
-        if (beam.status() != RouteSearch.Status.RUNNING || beam.depth() + 1 >= bound()) return false;
+        if (beam.status() != RouteSearch.Status.RUNNING || beam.depth() + 1 >= bound() || quiet()) return false;
         aim();
         if (beam.step(1L) == RouteSearch.Status.FOUND) publish(beam.rows(), "the beam itself");
         return beam.status() == RouteSearch.Status.RUNNING;
+    }
+
+    private boolean quiet() {
+        return oneHopWork + twoHopWork - lastOfferAt > config.quietTicks;
     }
 
     public void close() {
