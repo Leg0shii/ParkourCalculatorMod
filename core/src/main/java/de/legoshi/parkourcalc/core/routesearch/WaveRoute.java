@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
@@ -24,6 +25,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -40,8 +42,11 @@ public final class WaveRoute {
     private static final int HOLD = 0;
     private static final int TURN = 1;
     private static final int LOCKED = 2;
+    private static final long TURN_SEED = 7L;
+    private static final int TURN_TRIES = 6000;
+    private static final int TURN_MOVES = 3;
+    private static final int TURN_CELLS = 2;
     private static final int MOVE_KEYS = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D;
-    private static final int NUDGES = 3;
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
     private static final double UNRANKED = 1.0e6;
@@ -939,8 +944,25 @@ public final class WaveRoute {
 
     public List<InputRow> rows(int[] keys, float[] yaws) {
         float startYaw = origin().yaw;
-        for (int mode = HOLD; mode <= LOCKED; mode++) {
+        for (int mode = HOLD; mode <= TURN; mode++) {
             List<InputRow> rows = build(keys, yaws, startYaw, mode);
+            if (lands(rows)) {
+                return rows;
+            }
+        }
+        return lands(build(keys, yaws, startYaw, LOCKED)) ? settledTurns(keys, yaws, startYaw) : null;
+    }
+
+    private List<InputRow> settledTurns(int[] keys, float[] yaws, float startYaw) {
+        Random random = new Random(TURN_SEED);
+        for (int i = 0; i < TURN_TRIES && !cancelled; i++) {
+            float[] tried = yaws.clone();
+            int moved = 1 + random.nextInt(TURN_MOVES);
+            for (int k = 0; k < moved; k++) {
+                int at = random.nextInt(tried.length);
+                tried[at] = (float) (tried[at] + (random.nextInt(2 * TURN_CELLS + 1) - TURN_CELLS) * FacingTurn.CELL);
+            }
+            List<InputRow> rows = build(keys, tried, startYaw, TURN);
             if (lands(rows)) {
                 return rows;
             }
@@ -1047,41 +1069,13 @@ public final class WaveRoute {
                 row.setYaw(Float.valueOf(yaws[i]));
                 row.setYawLocked(true);
             } else if (mode == TURN || (k & MOVE_KEYS) != 0) {
-                float delta = turn(facing, yaws[i]);
+                float delta = FacingTurn.to(facing, yaws[i]);
                 row.setYaw(delta == 0f ? null : Float.valueOf(delta));
                 facing += delta;
             }
             rows.add(row);
         }
         return rows;
-    }
-
-    private static float turn(float facing, float target) {
-        double want = target;
-        while (want - facing > 180.0) {
-            want -= 360.0;
-        }
-        while (want - facing < -180.0) {
-            want += 360.0;
-        }
-        float goalYaw = (float) want;
-        float delta = (float) (want - facing);
-        if (facing + delta == goalYaw) {
-            return delta;
-        }
-        float up = delta;
-        float down = delta;
-        for (int i = 0; i < NUDGES; i++) {
-            up = Math.nextUp(up);
-            if (facing + up == goalYaw) {
-                return up;
-            }
-            down = Math.nextAfter(down, Double.NEGATIVE_INFINITY);
-            if (facing + down == goalYaw) {
-                return down;
-            }
-        }
-        return delta;
     }
 
     public volatile String windowNote = "";
@@ -1744,7 +1738,10 @@ public final class WaveRoute {
                 float[] jy = new float[joined.size()];
                 played(joined, jk, jy);
                 List<InputRow> plain = rows(jk, jy);
-                found = plain != null && plain.size() == joined.size() ? plain : joined;
+                if (plain == null) {
+                    continue;
+                }
+                found = plain;
                 note.append(String.format(Locale.ROOT, " %d>%d hop at %d/%.1fM", n, found.size(), d, used[0] / 1e6));
             }
         }
