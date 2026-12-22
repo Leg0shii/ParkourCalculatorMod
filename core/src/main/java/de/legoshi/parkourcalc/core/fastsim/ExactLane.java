@@ -17,7 +17,8 @@ import java.util.stream.Collectors;
 
 public final class ExactLane implements Runnable {
 
-    public static final boolean ON = Boolean.getBoolean("pkc.route.exact");
+    public static final boolean ON = !"false".equals(System.getProperty("pkc.route.exact"));
+    public static final boolean WORDS = Boolean.getBoolean("pkc.route.exactWords");
 
     public interface Door {
         boolean found(int[] keys, float[] yaws);
@@ -28,7 +29,8 @@ public final class ExactLane implements Runnable {
         public int alone = 1;
         public long nanos = Long.getLong("pkc.route.exactMs", 60_000L) * 1_000_000L;
         public long firstNanos = Long.getLong("pkc.route.exactFirstMs", 1_500L) * 1_000_000L;
-        public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / 5);
+        public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / (WORDS ? 5 : 8));
+        public long hungerNanos = Long.getLong("pkc.route.exactHungerMs", 4_000L) * 1_000_000L;
         public int most = Integer.getInteger("pkc.route.exactMost", 120);
         public BooleanSupplier stopped = () -> false;
         public BooleanSupplier searching = () -> false;
@@ -44,6 +46,8 @@ public final class ExactLane implements Runnable {
     private static final int QUICK_TICKS = 30;
     private static final int STEP = 3;
     private static final int STEP_MOST = 24;
+    private static final int REACH = 8;
+    private static final int HUNGER_MOST = 60;
     private static final double QUICK_SECONDS = 0.25;
     private static final double SLOW_SECONDS = 4.0;
     private static final double LEAST_SECONDS = 3.0;
@@ -69,6 +73,8 @@ public final class ExactLane implements Runnable {
     private int glanced = NONE;
     private int hopeless;
     private int cut = NONE;
+    private int hunted = NONE;
+    private int tried;
     private int step = STEP;
     private double lastSeconds;
     private double height;
@@ -134,14 +140,16 @@ public final class ExactLane implements Runnable {
         while (true) {
             check();
             int best = ticks();
+            if (best > 0 && !steady(route.get())) throw new IllegalStateException("movement effects change on the way");
             if (best > 0 && refused >= best - 1) {
                 boolean there = arrives(route.get());
                 if (there && refused >= best) throw new IllegalStateException("a route of " + best + " ticks where " + refused + " were refused");
                 if (there) return ExactVerdict.State.SETTLED;
                 if (!config.searching.getAsBoolean()) throw new IllegalStateException("the route ends at another height");
             }
-            int horizon = best <= 0 || best > QUICK_TICKS && config.improving.getAsBoolean() ? 0 : next(best);
+            int horizon = best <= 0 ? first() : best > QUICK_TICKS && config.improving.getAsBoolean() ? 0 : next(best);
             if (horizon <= 0) {
+                asked = 0;
                 boolean done = best > 0 && refused >= highest(best);
                 if (done && verdict.state != ExactVerdict.State.OPEN) say(ExactVerdict.State.OPEN, "");
                 if (done && !config.searching.getAsBoolean()) return ExactVerdict.State.OPEN;
@@ -165,9 +173,16 @@ public final class ExactLane implements Runnable {
         return Math.min(Math.min(best, ceiling) - 1, config.most);
     }
 
+    private int first() {
+        if (config.door == null || refused >= HUNGER_MOST || System.nanoTime() - began < config.hungerNanos) return 0;
+        if (ceiling == NONE) return next(config.most + 1);
+        tried = Math.max(tried, ceiling) + 1;
+        return tried <= Math.min(ceiling + REACH, config.most) ? tried : 0;
+    }
+
     int next(int best) {
         int top = highest(best);
-        if (top <= refused) return 0;
+        if (top <= refused) return config.door != null && best - 1 > ceiling && best - 1 < hunted && best <= config.most ? best - 1 : 0;
         if (top == best - 1 && best <= GLANCE_MOST && glanced > top) return top;
         int limit = Math.min(top, cut - 1);
         if (limit <= refused) return top - refused <= STEP ? top : refused + 1;
@@ -190,6 +205,8 @@ public final class ExactLane implements Runnable {
         }
         if (problem.leavesWorld || !covers(problem.region)) {
             ceiling = Math.min(ceiling, horizon);
+            hunted = 0;
+            tried = config.most;
             step = Math.max(1, step / 2);
             note("%d leaves the known blocks %s", horizon, problem.leavesWorld ? problem.beyond : new ExactWorlds(timeline, world, horizon).unseen(problem.region));
             return;
@@ -224,8 +241,12 @@ public final class ExactLane implements Runnable {
         note("%d %s%s %.2fs %d", horizon, state, report.open == null ? "" : " at " + report.open.ticks(), seconds, report.nodes);
         say(ExactVerdict.State.ASKING, "");
         if (glance && stopped) return;
-        if (!stopped) ceiling = Math.min(ceiling, horizon);
-        else unfinished(horizon);
+        if (stopped) {
+            unfinished(horizon);
+            return;
+        }
+        ceiling = Math.min(ceiling, horizon);
+        hunted = Math.min(hunted, horizon);
     }
 
     private int above(BooleanSupplier stop) {
@@ -276,13 +297,14 @@ public final class ExactLane implements Runnable {
 
     private int ticks() {
         List<InputRow> rows = route.get();
-        if (rows == null) return 0;
+        return rows == null ? 0 : rows.size();
+    }
+
+    private boolean steady(List<InputRow> rows) {
         for (InputRow row : rows) {
-            if (row.getSpeedAmplifier() != start.speed || row.getSlownessAmplifier() != start.slowness || row.getJumpBoostAmplifier() != start.jumpBoost) {
-                throw new IllegalStateException("movement effects change on the way");
-            }
+            if (row.getSpeedAmplifier() != start.speed || row.getSlownessAmplifier() != start.slowness || row.getJumpBoostAmplifier() != start.jumpBoost) return false;
         }
-        return rows.size();
+        return true;
     }
 
     List<FastPlayer> replay(List<InputRow> rows) {
