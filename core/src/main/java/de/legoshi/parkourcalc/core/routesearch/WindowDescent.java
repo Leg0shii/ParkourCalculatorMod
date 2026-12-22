@@ -119,14 +119,14 @@ final class WindowDescent {
             rollout.linearise(rows.gates);
             int count = rows.count;
             double[] values = Arrays.copyOf(rows.value, count);
-            double[][] turn = turnRows(count, n);
+            WindowMath.Rows turn = math.rows(turnRows(count, n), count, n);
             if (!rollout.realWalls && !climbing && ruledOut()) {
                 impossible = true;
                 break;
             }
             boolean gained = false;
             for (int attempt = 0; attempt < 8 && !gained; attempt++) {
-                double[] next = turned(best, math.hingeStep(turn, values, count, n, damping), n, climbing ? 0.3 : 0.7);
+                double[] next = turned(best, math.hingeStep(turn, values, damping), n, climbing ? 0.3 : 0.7);
                 if (play(plan, next) && (rollout.length == n || climbing && rollout.length <= longest)) {
                     rows.collect(plan);
                     double now = rows.cost();
@@ -517,9 +517,10 @@ final class WindowDescent {
                     row[2 * j + 1] = thrustZ[j] / length * DISK_WEIGHT;
                     values[rows.count + j] = (length - radius[j]) * DISK_WEIGHT;
                 }
+                WindowMath.Rows prepared = math.rows(matrix, size, 2 * n);
                 boolean gained = false;
                 for (int attempt = 0; attempt < 6 && !gained; attempt++) {
-                    double[] step = math.hingeStep(matrix, values, size, 2 * n, damping);
+                    double[] step = math.hingeStep(prepared, values, damping);
                     double[] nextX = thrustX.clone();
                     double[] nextZ = thrustZ.clone();
                     for (int j = 0; j < n; j++) {
