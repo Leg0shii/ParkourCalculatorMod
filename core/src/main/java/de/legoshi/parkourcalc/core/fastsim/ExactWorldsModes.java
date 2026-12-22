@@ -33,6 +33,7 @@ final class ExactWorldsModes {
     private final boolean[] stays;
     private final int base;
     private final int never;
+    volatile boolean loose = true;
     private final Map<Integer, FastWorld[]> lines = new ConcurrentHashMap<Integer, FastWorld[]>();
 
     ExactWorldsModes(FastWorld[] timeline, FastWorld world, List<Press> presses, int horizon) {
@@ -134,7 +135,7 @@ final class ExactWorldsModes {
     }
 
     int[] from(ProofNode node) {
-        boolean coarse = node.set instanceof ProofBox;
+        boolean coarse = loose;
         List<Integer> out = new ArrayList<Integer>();
         out.add(mode(node));
         for (int i = 0; coarse && i < presses.length; i++) {

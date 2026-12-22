@@ -90,6 +90,7 @@ final class ExactRun {
         int turns = passes.size() + (refine == null ? 0 : rounds);
         for (int i = 0; i < turns; i++) {
             Pass pass = passes.get(Math.min(i, passes.size() - 1));
+            if (problem.modes != null) problem.modes.loose = pass.box || pass.sets == 1 && !pass.paired;
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
                     pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;

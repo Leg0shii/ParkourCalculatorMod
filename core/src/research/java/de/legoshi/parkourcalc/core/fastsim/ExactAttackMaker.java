@@ -109,7 +109,7 @@ final class ExactAttackMaker {
         w.label = kind;
         w.keys = new int[0];
         w.yaws = new float[0];
-        Movement189 model = new Movement189(world);
+        Movement189 model = Movement189.on(world);
         for (int attempt = 0; attempt < 6; attempt++) {
             FastPlayer from = ProofWalks.randomState(world, model, random);
             if (from == null) return null;
@@ -194,7 +194,7 @@ final class ExactAttackMaker {
         found.at = path.get(path.size() - 1);
         found.keys = w.keys;
         found.yaws = w.yaws;
-        return push(w, new Movement189(w.times[0]), found);
+        return push(w, Movement189.on(w.times[0]), found);
     }
 
     private ExactAttackWitness push(ExactAttackWitness w, Movement189 model, Found found) {

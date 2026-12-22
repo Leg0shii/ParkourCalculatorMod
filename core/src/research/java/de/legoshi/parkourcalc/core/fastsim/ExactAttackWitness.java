@@ -57,7 +57,7 @@ final class ExactAttackWitness {
 
     List<FastPlayer> path() {
         List<FastPlayer> out = new ArrayList<FastPlayer>();
-        Movement189 model = new Movement189(times[0]);
+        Movement189 model = Movement189.on(times[0]);
         FastPlayer p = start.copy();
         out.add(p.copy());
         for (int t = 0; t < keys.length; t++) {

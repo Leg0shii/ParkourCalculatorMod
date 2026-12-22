@@ -147,7 +147,7 @@ final class ExactBack {
         for (int x = x0; x <= x1; x++) {
             for (int z = z0; z <= z1; z++) {
                 for (int y = floor(e.low); y <= floor(e.high); y++) {
-                    if (world.at(x, y, z).has(BlockKind.LADDER)) ladder = true;
+                    if (rules.game.grips(world.at(x, y, z))) ladder = true;
                     if (!node.ground) continue;
                     double keep = world.at(x, y - 1, z).slipperiness * 0.91F;
                     if (!keeps.contains(keep)) keeps.add(keep);
@@ -160,8 +160,8 @@ final class ExactBack {
                 for (int y = floor(e.low - 0.5); y <= floor(e.high + STEP); y++) slime |= world.at(x, y, z).has(BlockKind.SLIME);
             }
         }
-        double vy = Math.abs(node.vy) < 0.005D ? 0.0D : node.vy;
-        double jump = ExactBlocksEffects.leap(rules.constants.jumpBoost);
+        double vy = rules.game.cut(node.vy);
+        double jump = rules.effects.leap;
         boolean any = false;
         for (double ground : keeps) {
             double stroll = node.ground ? walk(ground) : node.slow() ? WALK_AIR_PUSH : AIR_PUSH;

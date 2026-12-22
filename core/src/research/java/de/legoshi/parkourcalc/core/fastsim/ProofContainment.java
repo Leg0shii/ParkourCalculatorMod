@@ -93,10 +93,11 @@ public final class ProofContainment {
         int[][] offsets = {{4800, 8450}, {0, 0}, {-5, -5}, {-700, 123}, {4095, -4}};
         int[] offset = offsets[random.nextInt(offsets.length)];
         String kind = System.getProperty("pkc.contain.arena", "mixed");
-        scene.world = kind.equals("webs") ? ExactBlocksArena.webs(random, offset[0], offset[1]) : kind.equals("pools") || kind.equals("streams") ? ExactWaterArena.build(random, offset[0], offset[1], kind.equals("streams")) : kind.equals("water") ? ProofWalks.waterArena(random, offset[0], offset[1]) : kind.equals("ladders") ? ProofWalks.ladderArena(random, offset[0], offset[1]) : kind.equals("bounce") ? ProofWalks.bounceArena(random, offset[0], offset[1]) : kind.equals("posts") || kind.equals("mixed") && random.nextInt(5) == 0 ? ProofWalks.postArena(random, offset[0], offset[1])
+        scene.world = kind.equals("later") ? ExactBlocksArena.later(random, offset[0], offset[1]) : kind.equals("webs") ? ExactBlocksArena.webs(random, offset[0], offset[1]) : kind.equals("pools") || kind.equals("streams") ? ExactWaterArena.build(random, offset[0], offset[1], kind.equals("streams")) : kind.equals("water") ? ProofWalks.waterArena(random, offset[0], offset[1]) : kind.equals("ladders") ? ProofWalks.ladderArena(random, offset[0], offset[1]) : kind.equals("bounce") ? ProofWalks.bounceArena(random, offset[0], offset[1]) : kind.equals("posts") || kind.equals("mixed") && random.nextInt(5) == 0 ? ProofWalks.postArena(random, offset[0], offset[1])
                 : kind.equals("thin") || kind.equals("mixed") && random.nextInt(3) == 0
                 ? ProofWalks.thinArena(random, offset[0], offset[1]) : ProofWalks.arena(random, offset[0], offset[1]);
         if (kind.equals("webs") && random.nextInt(4) == 0 || kind.equals("changing") || kind.equals("mixed") && random.nextInt(4) == 0) scene.timeline = ProofWalks.changing(scene.world, random, 60);
+        if ("1.12.2".equals(System.getProperty("pkc.contain.rules"))) for (FastWorld w : scene.timeline == null ? new FastWorld[] {scene.world} : scene.timeline) w.play(MovementRules.V1_12_2);
         scene.region = new double[] {scene.world.minX() - 3, scene.world.minY() - 3, scene.world.minZ() - 3,
                 scene.world.maxX() + 4, scene.world.maxY() + 4, scene.world.maxZ() + 4};
         return scene;
@@ -199,7 +200,7 @@ public final class ProofContainment {
     private void walks(Scene fixed) {
         while (System.nanoTime() < end) {
             Scene scene = fixed != null ? fixed : arenaScene();
-            Movement189 model = new Movement189(scene.world);
+            Movement189 model = Movement189.on(scene.world);
             for (int i = 0; i < 200; i++) {
                 Walker w = newWalker(scene, model);
                 if (w == null) break;
@@ -344,7 +345,7 @@ public final class ProofContainment {
     private void ticks(Scene fixed) {
         while (System.nanoTime() < end) {
             Scene scene = fixed != null ? fixed : arenaScene();
-            Movement189 model = new Movement189(scene.world);
+            Movement189 model = Movement189.on(scene.world);
             for (int i = 0; i < 60 && System.nanoTime() < end; i++) {
                 Walker w = newWalker(scene, model);
                 if (w == null) break;
@@ -368,7 +369,7 @@ public final class ProofContainment {
         long most = Long.getLong("pkc.contain.each", 400L);
         while (System.nanoTime() < end) {
             Scene scene = fixed != null ? fixed : arenaScene();
-            Movement189 model = new Movement189(scene.world);
+            Movement189 model = Movement189.on(scene.world);
             for (int i = 0; i < 3000 && System.nanoTime() < end; i++) {
                 Walker w = newWalker(scene, model);
                 if (w == null) break;
@@ -486,7 +487,7 @@ public final class ProofContainment {
         while (System.nanoTime() < end) {
             Scene scene = fixed != null ? fixed : arenaScene();
             ProofRules rules = scene.rules();
-            Movement189 model = new Movement189(scene.world);
+            Movement189 model = Movement189.on(scene.world);
             List<FastPlayer> origins = new ArrayList<FastPlayer>();
             for (int i = 0; i < sources; i++) {
                 Walker w = newWalker(scene, model);
@@ -686,7 +687,7 @@ public final class ProofContainment {
                 continue;
             }
             Scene scene = fixed != null ? fixed : arenaScene();
-            Movement189 model = new Movement189(scene.world);
+            Movement189 model = Movement189.on(scene.world);
             for (int i = 0; i < perScene && System.nanoTime() < end; i++) {
                 Walker w = newWalker(scene, model);
                 if (w == null) break;
@@ -838,7 +839,7 @@ public final class ProofContainment {
                 scene = chainScene(path, keys);
             } else {
                 if (scene == null) scene = arenaScene();
-                Movement189 model = new Movement189(scene.world);
+                Movement189 model = Movement189.on(scene.world);
                 Walker w = newWalker(scene, model);
                 if (w == null) continue;
                 path.add(w.player.copy());
@@ -863,7 +864,7 @@ public final class ProofContainment {
         scene.region = new double[] {-38, 52, -38, 38, 88, 38};
         double friction = random.nextInt(4) == 0 ? 0.98 : 0.6;
         boolean slime = random.nextInt(5) == 0 && Boolean.parseBoolean(System.getProperty("pkc.contain.slime", "true"));
-        Movement189 model = new Movement189(scene.world);
+        Movement189 model = Movement189.on(scene.world);
         FastPlayer p = new FastPlayer();
         model.setPosition(p, random.nextDouble() * 10 - 30, 70.0, random.nextDouble() * 10 - 30);
         p.motionY = ProofWalks.NORMAL_FALL;
@@ -1088,7 +1089,7 @@ public final class ProofContainment {
 
     private void best(Scene scene) {
         Map<Integer, ProofLiquids> pools = new java.util.TreeMap<Integer, ProofLiquids>();
-        Movement189 model = new Movement189(scene.world);
+        Movement189 model = Movement189.on(scene.world);
         de.legoshi.parkourcalc.core.sim.AABB box = scene.goal;
         FastPlayer start = scene.start;
         ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, 1e-4);
@@ -1162,7 +1163,7 @@ public final class ProofContainment {
         long backward = 0;
         while (System.nanoTime() < end) {
             Scene scene = fixed != null ? fixed : arenaScene();
-            Movement189 model = new Movement189(scene.world);
+            Movement189 model = Movement189.on(scene.world);
             ProofReach any = new ProofReach(worlds(scene, 60), scene.region, 0.0, 1e-4, 1);
             Map<Double, ProofReach> byGoal = new java.util.HashMap<Double, ProofReach>();
             for (int i = 0; i < 400 && System.nanoTime() < end; i++) {
@@ -1229,7 +1230,7 @@ public final class ProofContainment {
         double each = Double.parseDouble(System.getProperty("pkc.contain.each", "15"));
         while (System.nanoTime() < end) {
             final Scene scene = fixed != null ? fixed : arenaScene();
-            Movement189 model = new Movement189(scene.world);
+            Movement189 model = Movement189.on(scene.world);
             Walker origin = newWalker(scene, model);
             if (origin == null) continue;
             final int lead = origin.route == null ? random.nextInt(4) : random.nextInt(Math.max(1, origin.route.size() - ticks));
@@ -1306,7 +1307,7 @@ public final class ProofContainment {
             w.until = w.route.size();
             w.driver = new ProofWalks.Driver(random);
             w.node = pointNode(rules, w.player, 0);
-            Movement189 model = new Movement189(scene.world);
+            Movement189 model = Movement189.on(scene.world);
             long before = 0;
             for (Long f : faults.values()) before += f;
             paths++;
