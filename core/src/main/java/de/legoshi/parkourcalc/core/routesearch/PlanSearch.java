@@ -428,6 +428,10 @@ public final class PlanSearch {
     }
 
     public Result run() {
+        if (PlanMedium.holds(origin) && goal.needsGround() && config.mapped == null && config.end == null) {
+            new PlanMedium(this::worldAt, timeline, origin, goal, config, result, () -> limit).run();
+            return result;
+        }
         long began = System.nanoTime();
         List<Thread> helpers = crew();
         String gap;

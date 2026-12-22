@@ -53,6 +53,13 @@ final class BlockCourses {
             return this;
         }
 
+        Course burns() {
+            floats(false);
+            start.inWater = false;
+            start.medium = Movement189.MEDIUM_LAVA;
+            return this;
+        }
+
         Course floats(boolean web) {
             start.onGround = false;
             start.motionY = 0.0;
@@ -145,6 +152,7 @@ final class BlockCourses {
         out.add(plain("web-floor").row(3, 8, 0, STONE).slab(4, 4, 1, web).to(8, 1.0));
         out.add(plain("web-fall").put(5, 0, 0, web).put(5, -3, 0, STONE).to(5, -2.0));
         out.add(new Course("web-start").row(0, 2, 0, STONE).put(0, 1, 0, web).from(0.5, 1.0).floats(true).put(5, 0, 0, STONE).to(5, 1.0));
+        out.add(new Course("lava-start").row(-1, 3, 0, STONE).put(-1, 1, 0, STONE).row(0, 2, 1, lava).put(3, 1, 0, STONE).put(6, 1, 0, STONE).from(0.5, 1.2).burns().to(6, 2.0));
         out.add(plain("vine-wall").row(5, 5, 0, STONE).put(6, 1, 0, STONE).put(6, 2, 0, STONE).put(6, 3, 0, STONE).put(5, 1, 0, vine).put(5, 2, 0, vine).put(5, 3, 0, vine).to(6, 4.0));
         out.add(onto("carpet", box("carpet", 0, 0, 0, 0, 1, 0.0625, 1), 0.0625));
         out.add(onto("snow-1", box("snow_layer", 0, 0, 0, 0, 1, 0, 1), 0.0));
