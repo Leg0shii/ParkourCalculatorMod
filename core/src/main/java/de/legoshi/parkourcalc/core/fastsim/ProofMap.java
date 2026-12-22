@@ -121,6 +121,7 @@ final class ProofMap {
     private final ProofSearch.Goal goal;
     private final double keep;
     private final double overrun;
+    final double fastest;
     private final double past;
     private List<Pad> pads = new ArrayList<Pad>();
     private static final double LEAP = 6.0;
@@ -184,6 +185,7 @@ final class ProofMap {
         keep = ice ? 0.8919 : slippery() ? 0.7281 : 0.5461;
         if (slippery()) fast = Math.max(fast, effects.slimeSpeed);
         if (ice) fast = Math.max(fast, effects.iceSpeed);
+        fastest = fast;
         overrun = fast + AIR_PUSH + 0.001;
         past = Math.max(overrun, (fast + AIR_PUSH) * 0.9101 + Math.max(0.1313, (effects.jumpPush - 0.2) * 1.03) + 0.001);
         double speed = fast + effects.jumpPush;

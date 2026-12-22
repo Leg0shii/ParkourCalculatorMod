@@ -15,11 +15,13 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
     private final FastWorld later;
     private final int ticks;
     private final int[] clicks;
+    private final int[] narrow;
     private int[] button;
 
     ExactAttackPress(Random random, FastWorld shut) {
         this.random = random;
         this.shut = shut;
+        narrow = random.nextInt(3) == 0 ? null : new int[] {shut.minX() + 2 + random.nextInt(ProofWalks.SIZE - 1), shut.minZ() + 2 + random.nextInt(ProofWalks.SIZE - 1)};
         open = moved(3 + random.nextInt(10));
         later = random.nextInt(4) == 0 ? moved(1 + random.nextInt(4)) : shut;
         ticks = 2 + random.nextInt(9);
@@ -30,8 +32,8 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
     private FastWorld moved(int blocks) {
         FastWorld out = shut.copy();
         for (int i = 0; i < blocks; i++) {
-            int x = shut.minX() + 2 + random.nextInt(ProofWalks.SIZE);
-            int z = shut.minZ() + 2 + random.nextInt(ProofWalks.SIZE);
+            int x = narrow == null ? shut.minX() + 2 + random.nextInt(ProofWalks.SIZE) : narrow[0] + random.nextInt(2);
+            int z = narrow == null ? shut.minZ() + 2 + random.nextInt(ProofWalks.SIZE) : narrow[1] + random.nextInt(2);
             int y = ProofWalks.FLOOR - 1 + random.nextInt(4);
             boolean free = shut.at(x, y, z).has(BlockKind.AIR);
             out.set(x, y, z, !free || random.nextInt(8) == 0 ? BlockKind.of("minecraft:air", 0, 0.6F, new double[0]) : random.nextBoolean() ? ProofWalks.STONE : ProofWalks.SHAPES[random.nextInt(ProofWalks.SHAPES.length)]);

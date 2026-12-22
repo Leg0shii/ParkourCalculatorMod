@@ -57,6 +57,7 @@ final class ExactRun {
     private static final double WORTH_AGAIN = 0.7;
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 3000);
+    private static final int SPLIT_PRESSES = 4000;
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
@@ -109,7 +110,7 @@ final class ExactRun {
         for (int i = 0; i < turns; i++) {
             Pass pass = passes.get(Math.min(i, passes.size() - 1));
             if (pass.paired && trail != null && trail.size() > PAIRED_MOST && decide == null) break;
-            if (problem.modes != null) problem.modes.width = pass.box ? problem.horizon + 2 : pass.paired || pass.sets > 1 ? 1 : 4;
+            if (problem.modes != null) problem.modes.width = trail == null || trail.size() > SPLIT_PRESSES ? problem.horizon + 2 : 1;
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
                     pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;

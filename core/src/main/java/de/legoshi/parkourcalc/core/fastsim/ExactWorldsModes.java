@@ -1,9 +1,12 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class ExactWorldsModes {
@@ -24,6 +27,8 @@ final class ExactWorldsModes {
     private static final double ARM = 5.1;
     private static final double EYE_LOW = 1.5;
     private static final double EYE_HIGH = 1.63;
+    private static final double RIM = 1.31;
+    private static final double FINE = 100.0;
     private static final int UNTOUCHED = 0;
     private static final int USED = 1;
     private static final int OPEN = 2;
@@ -34,6 +39,11 @@ final class ExactWorldsModes {
     private final int base;
     private final int never;
     volatile int width;
+    private ProofReach reach;
+    private int horizon;
+    private int[] last;
+    private double[][] zones;
+    private final Map<Integer, double[]> ways = new ConcurrentHashMap<Integer, double[]>();
     private final Map<Integer, FastWorld[]> lines = new ConcurrentHashMap<Integer, FastWorld[]>();
 
     ExactWorldsModes(FastWorld[] timeline, FastWorld world, List<Press> presses, int horizon) {
@@ -143,6 +153,89 @@ final class ExactWorldsModes {
         return out;
     }
 
+    void prepare(double[] region, ProofReach reach, ProofSearch.Goal goal, double fastest, int horizon) {
+        this.horizon = horizon;
+        this.reach = reach;
+        ways.clear();
+        double[][] found = new double[presses.length][];
+        int[] back = new int[presses.length];
+        for (int i = 0; i < presses.length; i++) {
+            found[i] = zone(presses[i], region);
+            double x = Math.max(0.0, Math.max(found[i][0] - goal.maxX, goal.minX - found[i][2]));
+            double z = Math.max(0.0, Math.max(found[i][1] - goal.maxZ, goal.minZ - found[i][3]));
+            back[i] = horizon - ticks(Math.hypot(x, z), fastest);
+        }
+        last = back;
+        zones = found;
+    }
+
+    private double[] zone(Press press, double[] region) {
+        double[] out = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        Map<FastWorld, FastWorld> seen = new IdentityHashMap<FastWorld, FastWorld>();
+        for (FastWorld shut : plain) {
+            if (seen.put(shut, shut) != null) continue;
+            FastWorld open = press.opened(shut);
+            FastWorld used = press.used(shut);
+            for (int x = (int) Math.floor(region[0]); x <= region[3]; x++) {
+                for (int z = (int) Math.floor(region[2]); z <= region[5]; z++) {
+                    for (int y = (int) Math.floor(region[1]) - 2; y <= region[4] + 2; y++) {
+                        BlockKind kind = shut.at(x, y, z);
+                        if (same(kind, open.at(x, y, z)) && same(kind, used.at(x, y, z))) continue;
+                        out[0] = Math.min(out[0], x - RIM);
+                        out[1] = Math.min(out[1], z - RIM);
+                        out[2] = Math.max(out[2], x + 1 + RIM);
+                        out[3] = Math.max(out[3], z + 1 + RIM);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean same(BlockKind a, BlockKind b) {
+        if (a == b || a.equals(b)) return true;
+        return a.boxCount == 0 && b.boxCount == 0 && a.id.endsWith("_button") && b.id.endsWith("_button");
+    }
+
+    private int ticks(double gap, double speed) {
+        double[] way = ways.computeIfAbsent((int) Math.ceil(Math.max(0.0, speed) * FINE), k -> {
+            double[] out = new double[horizon + 2];
+            for (int n = 0; n < out.length; n++) out[n] = reach.farthest(n, k / FINE);
+            return out;
+        });
+        int n = 1;
+        while (n < way.length && way[n] < gap) n++;
+        return n;
+    }
+
+    private int first(ProofNode node, double[] zone) {
+        ProofSet set = node.set;
+        int out = 1;
+        double east = zone[0] - set.support(1, 0, 0);
+        double west = -set.support(-1, 0, 0) - zone[2];
+        double south = zone[1] - set.support(0, 1, 0);
+        double north = -set.support(0, -1, 0) - zone[3];
+        if (east > 0.0) out = Math.max(out, ticks(east, set.supportSpeed(1, 0)));
+        if (west > 0.0) out = Math.max(out, ticks(west, set.supportSpeed(-1, 0)));
+        if (south > 0.0) out = Math.max(out, ticks(south, set.supportSpeed(0, 1)));
+        if (north > 0.0) out = Math.max(out, ticks(north, set.supportSpeed(0, -1)));
+        return node.tick + out - 1;
+    }
+
+    private int settled(int mode, int[] first) {
+        int out = mode;
+        for (int i = 0; i < presses.length; i++) {
+            int digit = digit(out, i);
+            if (digit == UNTOUCHED) continue;
+            int next = digit;
+            if (last[i] < first[i]) next = UNTOUCHED;
+            else if (digit >= OPEN && soonest(digit) > last[i]) next = OPEN + never / width;
+            else if (digit >= OPEN && latest(digit) <= first[i]) next = stays[i] ? USED : UNTOUCHED;
+            if (next != digit) out = with(out, i, next);
+        }
+        return out;
+    }
+
     int[] from(ProofNode node) {
         List<Integer> out = new ArrayList<Integer>();
         out.add(mode(node));
@@ -151,15 +244,24 @@ final class ExactWorldsModes {
             if (digit < OPEN || node.tick < Math.max(presses[i].ticks(), soonest(digit))) continue;
             for (int k = out.size() - 1; k >= 0; k--) out.add(with(out.get(k), i, stays[i] ? USED : UNTOUCHED));
         }
-        int kept = out.size();
         for (int i = 0; i < presses.length; i++) {
             if (!reaches(node, presses[i].button())) continue;
             int digit = OPEN + Math.min(never, node.tick + presses[i].ticks()) / width;
-            for (int k = 0; k < kept; k++) if (digit(out.get(k), i) < OPEN) out.add(with(out.get(k), i, digit));
+            for (int k = out.size() - 1; k >= 0; k--) if (digit(out.get(k), i) < OPEN) out.add(with(out.get(k), i, digit));
         }
-        int[] all = new int[out.size()];
-        for (int k = 0; k < all.length; k++) all[k] = out.get(k);
-        return all;
+        if (zones == null) return all(out);
+        int[] first = new int[presses.length];
+        for (int i = 0; i < first.length; i++) first[i] = first(node, zones[i]);
+        Set<Integer> kept = new LinkedHashSet<Integer>();
+        for (int mode : out) kept.add(settled(mode, first));
+        return all(kept);
+    }
+
+    private static int[] all(Collection<Integer> modes) {
+        int[] out = new int[modes.size()];
+        int n = 0;
+        for (int mode : modes) out[n++] = mode;
+        return out;
     }
 
     private static boolean reaches(ProofNode node, int[] button) {

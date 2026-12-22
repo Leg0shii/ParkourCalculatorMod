@@ -71,6 +71,7 @@ final class ExactCase {
         check(stop);
         mapSeconds = (System.nanoTime() - before) / 1e9;
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
+        if (modes != null) modes.prepare(wide, reach, goal, map != null ? map.fastest : Math.max(speed, effects.iceSpeed), horizon);
         heights = map != null ? map.heights() : reach.heights(horizon, start.posY, start.motionY, start.onGround);
         check(stop);
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
