@@ -19,6 +19,7 @@ public final class DistanceField {
     private static final double EPS = 1.0e-6;
     public static final int ANCHOR_LADDER = 0;
     public static final int ANCHOR_WATER = 1;
+    public static final int ANCHOR_TOP = 2;
     private static final int NO_STATE = -1;
     private static final int UNREACHABLE = -2;
     private static final int UNREACHABLE_CLIMB = -3;
@@ -29,6 +30,7 @@ public final class DistanceField {
     private static final int WAYPOINT_STEPS = 6;
     private static final double CONTACT = 0.1;
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    private static final int[] SIDE_EDGE = {FieldSolver.EDGE_WEST, FieldSolver.EDGE_EAST, FieldSolver.EDGE_NORTH, FieldSolver.EDGE_SOUTH};
 
     public static final class Costs {
         public double walk = 4.5;
@@ -46,6 +48,9 @@ public final class DistanceField {
     private final int sy;
     private final int sz;
     private final Kind[] kinds;
+    private final byte[] tops;
+    private final java.util.Map<Integer, AABB> narrow;
+    private final byte[] edges;
     private final double[][] targets;
     private final float[] dist;
     private final int[] via;
@@ -56,8 +61,14 @@ public final class DistanceField {
     private volatile int[][] landingBounds;
     private volatile int landingFloor = Integer.MIN_VALUE;
     private final byte[] landingKind;
+    private final Vec3dCore origin;
+    private final AABB goal;
+    private final Costs costs;
 
-    private DistanceField(BlockGrid grid, int x0, int y0, int z0, int x1, int y1, int z1) {
+    private DistanceField(BlockGrid grid, Vec3dCore origin, AABB goal, Costs costs, int x0, int y0, int z0, int x1, int y1, int z1) {
+        this.origin = origin;
+        this.goal = goal;
+        this.costs = costs;
         this.x0 = x0;
         this.y0 = y0;
         this.z0 = z0;
@@ -66,12 +77,21 @@ public final class DistanceField {
         this.sz = z1 - z0 + 1;
         int cells = sx * sy * sz;
         kinds = new Kind[cells];
+        tops = new byte[cells];
+        narrow = new java.util.HashMap<Integer, AABB>();
+        edges = allEdges(cells);
         targets = new double[cells][];
         for (int y = 0; y < sy; y++) {
             for (int z = 0; z < sz; z++) {
                 for (int x = 0; x < sx; x++) {
                     Kind k = grid.kind(x0 + x, y0 + y, z0 + z);
                     kinds[index(x, y, z)] = k == null ? Kind.SOLID : k;
+                    tops[index(x, y, z)] = k == Kind.THIN || k == Kind.CLIMB
+                            ? FieldSolver.edgesOf(grid.boxes(x0 + x, y0 + y, z0 + z), x0 + x, y0 + y, z0 + z) : FieldSolver.EDGE_ALL;
+                    if (k == Kind.THIN) {
+                        AABB top = highest(grid.boxes(x0 + x, y0 + y, z0 + z));
+                        if (top != null) narrow.put(index(x, y, z), top);
+                    }
                     if (k == Kind.CLIMB) {
                         double[] t = freeArea(x0 + x, z0 + z, grid.boxes(x0 + x, y0 + y, z0 + z));
                         if (t != null) targets[index(x, y, z)] = t;
@@ -90,6 +110,52 @@ public final class DistanceField {
         maxFinite = 0f;
     }
 
+    private DistanceField(DistanceField read, boolean exact) {
+        this.x0 = read.x0;
+        this.y0 = read.y0;
+        this.z0 = read.z0;
+        this.sx = read.sx;
+        this.sy = read.sy;
+        this.sz = read.sz;
+        this.kinds = read.kinds;
+        this.tops = read.tops;
+        this.narrow = read.narrow;
+        this.edges = exact ? read.tops : allEdges(kinds.length);
+        this.targets = read.targets;
+        this.dist = new float[kinds.length * STATES];
+        this.via = new int[kinds.length * STATES];
+        this.support = new byte[kinds.length];
+        this.landingKind = new byte[kinds.length];
+        this.stand = null;
+        this.links = null;
+        Arrays.fill(dist, Float.POSITIVE_INFINITY);
+        Arrays.fill(via, -1);
+        this.maxFinite = 0f;
+        this.origin = read.origin;
+        this.goal = read.goal;
+        this.costs = read.costs;
+    }
+
+    private static AABB highest(List<AABB> boxes) {
+        AABB out = null;
+        if (boxes == null) return null;
+        for (AABB b : boxes) if (out == null || b.max.y > out.max.y) out = b;
+        return out;
+    }
+
+    public AABB narrowTop(int wx, int wy, int wz) {
+        int x = wx - x0;
+        int y = wy - y0;
+        int z = wz - z0;
+        return inside(x, y, z) ? narrow.get(index(x, y, z)) : null;
+    }
+
+    private static byte[] allEdges(int cells) {
+        byte[] out = new byte[cells];
+        Arrays.fill(out, FieldSolver.EDGE_ALL);
+        return out;
+    }
+
     private DistanceField(DistanceField built, float maxFinite) {
         this.x0 = built.x0;
         this.y0 = built.y0;
@@ -98,6 +164,12 @@ public final class DistanceField {
         this.sy = built.sy;
         this.sz = built.sz;
         this.kinds = built.kinds;
+        this.tops = built.tops;
+        this.narrow = built.narrow;
+        this.edges = built.edges;
+        this.origin = built.origin;
+        this.goal = built.goal;
+        this.costs = built.costs;
         this.targets = built.targets;
         this.dist = built.dist;
         this.via = built.via;
@@ -160,8 +232,28 @@ public final class DistanceField {
         int z1 = (int) Math.floor(Math.max(start.z, gz1)) + margin;
         int y0 = (int) Math.floor(Math.min(start.y, gy0)) - below;
         int y1 = (int) Math.floor(Math.max(start.y, gy1)) + margin;
-        DistanceField f = new DistanceField(grid, x0, y0, z0, x1, y1, z1);
-        return f.solve(goal, costs);
+        return new DistanceField(grid, start, goal, costs, x0, y0, z0, x1, y1, z1).solve();
+    }
+
+    public DistanceField exactTops() {
+        if (edges == tops || !hasNarrowTops()) return null;
+        DistanceField exact = new DistanceField(this, true).solve();
+        return exact.reaches(origin) ? exact : null;
+    }
+
+    private boolean reaches(Vec3dCore from) {
+        int x = (int) Math.floor(from.x) - x0;
+        int y = (int) Math.floor(from.y + EPS) - y0;
+        int z = (int) Math.floor(from.z) - z0;
+        if (!inside(x, y, z)) return false;
+        int s = index(x, y, z) * STATES;
+        for (int b = 0; b < STATES; b++) if (!Float.isInfinite(dist[s + b])) return true;
+        return false;
+    }
+
+    private boolean hasNarrowTops() {
+        for (byte e : tops) if (e != FieldSolver.EDGE_ALL) return true;
+        return false;
     }
 
     static double[] freeArea(int x, int z, List<AABB> boxes) {
@@ -206,10 +298,10 @@ public final class DistanceField {
         return Math.max(lo, Math.min(hi, v));
     }
 
-    private DistanceField solve(AABB goal, Costs costs) {
+    private DistanceField solve() {
         byte[] codes = new byte[kinds.length];
         for (int c = 0; c < codes.length; c++) codes[c] = (byte) kinds[c].ordinal();
-        FieldSolver solver = new FieldSolver(codes, support, dist, via, x0, y0, z0, sx, sy, sz);
+        FieldSolver solver = new FieldSolver(codes, edges, support, dist, via, x0, y0, z0, sx, sy, sz);
         return new DistanceField(this, solver.solve(goal, costs));
     }
 
@@ -231,10 +323,17 @@ public final class DistanceField {
 
     private boolean footing(int x, int y, int z) {
         if (kindAt(x, y, z) == Kind.STEP || hasTop(x, y - 1, z)) return true;
-        for (int[] d : SIDES) {
-            if (hasTop(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y, z + d[1]) != Kind.SOLID) return true;
+        for (int i = 0; i < SIDES.length; i++) {
+            int[] d = SIDES[i];
+            if (hasTop(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y, z + d[1]) != Kind.SOLID
+                    && (edgeAt(x + d[0], y - 1, z + d[1]) & SIDE_EDGE[i]) != 0) return true;
         }
         return false;
+    }
+
+    private int edgeAt(int x, int y, int z) {
+        if (!inside(x, y, z)) return FieldSolver.EDGE_ALL;
+        return edges[index(x, y, z)];
     }
 
     private boolean hasTop(int x, int y, int z) {
@@ -401,15 +500,28 @@ public final class DistanceField {
     }
 
     public List<int[]> anchors(RouteProbe p) {
+        return anchors(p, false);
+    }
+
+    public List<int[]> anchors(RouteProbe p, boolean withTops) {
         List<int[]> out = new ArrayList<int[]>();
         int s = bestState(p);
         if (s < 0) return out;
         int layer = sx * sz;
+        boolean flown = false;
         long own = anchorKey(anchorAt(s / STATES));
         long last = own;
         for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
             int[] anchor = anchorAt(s / STATES);
             long key = anchorKey(anchor);
+            flown |= s % STATES != GROUNDED;
+            if (withTops && flown && anchor == null && s % STATES == GROUNDED && dist[s] > 0f) {
+                int top = narrowSupport(s / STATES);
+                if (top >= 0) {
+                    out.add(new int[]{ANCHOR_TOP, top % sx + x0, (top / sx) % sz + z0, top / layer + y0, top / layer + y0 + 1});
+                }
+                flown = false;
+            }
             if (key == last) continue;
             last = key;
             if (anchor == null || key == own) continue;
@@ -427,6 +539,25 @@ public final class DistanceField {
             out.add(new int[]{anchor[0], x + x0, z + z0, low + y0, high + y0 + 1});
         }
         return out;
+    }
+
+    private int narrowSupport(int cell) {
+        int x = cell % sx;
+        int y = cell / (sx * sz);
+        int z = (cell / sx) % sz;
+        if (y == 0 || kindAt(x, y, z) == Kind.STEP || inWater(x, y, z)) return -1;
+        int below = index(x, y - 1, z);
+        if (hasTop(x, y - 1, z)) return narrow.containsKey(below) ? below : -1;
+        int found = -1;
+        for (int i = 0; i < SIDES.length; i++) {
+            int[] d = SIDES[i];
+            if (!inside(x + d[0], y - 1, z + d[1]) || !hasTop(x + d[0], y - 1, z + d[1]) || kindAt(x + d[0], y, z + d[1]) == Kind.SOLID
+                    || (edgeAt(x + d[0], y - 1, z + d[1]) & SIDE_EDGE[i]) == 0) continue;
+            int side = index(x + d[0], y - 1, z + d[1]);
+            if (!narrow.containsKey(side)) return -1;
+            if (found < 0) found = side;
+        }
+        return found;
     }
 
     public List<int[]> anchorsBeside(RouteProbe p) {

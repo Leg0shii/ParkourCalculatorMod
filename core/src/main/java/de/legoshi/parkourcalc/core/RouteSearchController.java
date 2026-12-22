@@ -74,7 +74,7 @@ public final class RouteSearchController {
     private static final long LANE_POLL_MILLIS = 50L;
     private static final long PROBE_GRACE_NANOS = Long.getLong("pkc.route.probeGraceMs", 1000L) * 1_000_000L;
     private static final long FRONT_HOP_SIMS = Long.getLong("pkc.route.frontHopSims", 1_000_000L);
-    private static final String FRONT_BEAMS = System.getProperty("pkc.route.frontBeams", "100:1000000,300:4500000,1000:10000000");
+    private static final String FRONT_BEAMS = System.getProperty("pkc.route.frontBeams", "100:1000000:10,300:4500000:10,1000:10000000:1000,8000:90000000:1000");
     private static final long FRONT_HOP_NANOS = 20_000_000_000L;
     private static final long FRONT_HOP_LAND_NANOS = 150_000_000L;
     private static final long SPLICE_NANOS = Long.getLong("pkc.route.spliceMs", 12000L) * 1_000_000L;
@@ -1598,6 +1598,7 @@ public final class RouteSearchController {
         String[] parts = task.split(":");
         int width = Integer.parseInt(parts[0]);
         long cap = parts.length > 1 ? Long.parseLong(parts[1]) : Long.MAX_VALUE;
+        double dead = parts.length > 2 ? Double.parseDouble(parts[2]) : 0.0;
         SimTrace.enter("front b" + width);
         long t0 = System.nanoTime();
         RouteSearchConfig c = baseConfig();
@@ -1605,6 +1606,7 @@ public final class RouteSearchController {
         c.landingValue = true;
         c.goalFunnel = true;
         c.archive = false;
+        if (dead > 0.0) c.landingDeadCost = dead;
         List<Simulator> own = f.workers(1 + frontBeamWorkers(width));
         RouteSearch m = new RouteSearch(own.get(0), f.start, index, template, g, c, patches);
         m.setWorkers(own.subList(1, own.size()));
