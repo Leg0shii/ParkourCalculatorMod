@@ -101,7 +101,8 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private void keepStart() {
         if (searchedFrom == NONE) return;
-        if (search.phase() != RouteSearchController.Phase.FAILED) {
+        RouteSearchController.Phase now = search.phase();
+        if (now == RouteSearchController.Phase.RUNNING || now == RouteSearchController.Phase.FOUND) {
             int from = search.insertedAt();
             solverState.setRouteStartTick(from >= 0 && from < searchedFrom ? from : searchedFrom);
         }
