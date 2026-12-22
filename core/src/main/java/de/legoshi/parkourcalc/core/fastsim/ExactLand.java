@@ -194,6 +194,7 @@ final class ExactLand {
             int t = from + g;
             if (now.leaps[t] != LEAPS) continue;
             double size = Math.hypot(pushX[g], pushZ[g]);
+            if (!(size > 1.0e-9)) continue;
             double x = pushX[g] / size;
             double z = pushZ[g] / size;
             if (Math.abs(x - now.aimX[t]) + Math.abs(z - now.aimZ[t]) < 1.0e-3) continue;
