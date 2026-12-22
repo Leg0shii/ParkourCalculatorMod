@@ -17,6 +17,13 @@ public final class FastWorld {
     private final long[] lava;
     private final long[] waterNear;
     private final long[] lavaNear;
+    private final long[] special;
+    private final long[] specialNear;
+    private final int wy;
+    private final long[] boxed;
+    private int version;
+
+    private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
 
     public FastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         this.x0 = minX;
@@ -33,6 +40,10 @@ public final class FastWorld {
         this.lava = new long[water.length];
         this.waterNear = new long[water.length];
         this.lavaNear = new long[water.length];
+        this.special = new long[water.length];
+        this.specialNear = new long[water.length];
+        this.wy = (sy + 63) >> 6;
+        this.boxed = new long[sx * sz * wy];
         intern(BlockKind.EMPTY);
     }
 
@@ -51,6 +62,10 @@ public final class FastWorld {
         this.lava = o.lava.clone();
         this.waterNear = o.waterNear.clone();
         this.lavaNear = o.lavaNear.clone();
+        this.special = o.special.clone();
+        this.specialNear = o.specialNear.clone();
+        this.wy = o.wy;
+        this.boxed = o.boxed.clone();
         this.palette.addAll(o.palette);
         this.index.putAll(o.index);
         this.lookup = o.lookup.clone();
@@ -95,6 +110,18 @@ public final class FastWorld {
         int dx = x - x0, dy = y - y0, dz = z - z0;
         if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return;
         cells[(dy * sz + dz) * sx + dx] = (char) intern(kind);
+        version++;
+        int word = (dz * sx + dx) * wy + (dy >> 6);
+        if (kind.boxCount > 0) {
+            boxed[word] |= 1L << dy;
+        } else {
+            boxed[word] &= ~(1L << dy);
+        }
+        if ((kind.flags & SPECIAL) != 0) {
+            int bit = ((dy >> 2) * cz + (dz >> 2)) * cx + (dx >> 2);
+            special[bit >> 6] |= 1L << bit;
+            near(specialNear, dx >> 2, dy >> 2, dz >> 2);
+        }
         if (kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA)) {
             int bit = ((dy >> 2) * cz + (dz >> 2)) * cx + (dx >> 2);
             if (kind.has(BlockKind.WATER)) {
@@ -125,6 +152,68 @@ public final class FastWorld {
 
     public boolean mayHoldLava(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         return marked(lava, lavaNear, minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    public int version() {
+        return version;
+    }
+
+    public boolean plain(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        int ax = minX - x0, ay = minY - y0, az = minZ - z0;
+        int bx = maxX - x0, by = maxY - y0, bz = maxZ - z0;
+        if (ax < 0) ax = 0;
+        if (ay < 0) ay = 0;
+        if (az < 0) az = 0;
+        if (bx >= sx) bx = sx - 1;
+        if (by >= sy) by = sy - 1;
+        if (bz >= sz) bz = sz - 1;
+        if (bx < ax || by < ay || bz < az) {
+            return true;
+        }
+        ax >>= 2;
+        ay >>= 2;
+        az >>= 2;
+        bx >>= 2;
+        by >>= 2;
+        bz >>= 2;
+        if (bx - ax <= 1 && by - ay <= 1 && bz - az <= 1) {
+            int bit = (ay * cz + az) * cx + ax;
+            return (specialNear[bit >> 6] & 1L << bit) == 0L;
+        }
+        for (int y = ay; y <= by; y++) {
+            for (int z = az; z <= bz; z++) {
+                int row = (y * cz + z) * cx;
+                for (int x = ax; x <= bx; x++) {
+                    int bit = row + x;
+                    if ((special[bit >> 6] & 1L << bit) != 0L) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    public long boxedBits(int x, int z, int minY, int maxY) {
+        int dx = x - x0, dz = z - z0;
+        if (dx < 0 || dz < 0 || dx >= sx || dz >= sz) return 0L;
+        int lo = minY - y0;
+        int a = lo < 0 ? 0 : lo;
+        int b = maxY - y0;
+        if (b >= sy) b = sy - 1;
+        if (b < a) return 0L;
+        int base = (dz * sx + dx) * wy;
+        int wa = a >> 6;
+        int wb = b >> 6;
+        long bits;
+        if (wa == wb) {
+            bits = (boxed[base + wa] >>> a) & (-1L >>> (63 - (b - a)));
+        } else {
+            long low = boxed[base + wa] >>> a;
+            long high = boxed[base + wb] & (-1L >>> (63 - (b & 63)));
+            bits = low | (high << (64 - (a & 63)));
+        }
+        return bits << (a - lo);
     }
 
     private boolean marked(long[] bits, long[] nearBits, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
