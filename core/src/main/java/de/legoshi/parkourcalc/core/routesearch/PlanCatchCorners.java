@@ -46,6 +46,7 @@ final class PlanCatchCorners {
     private static final double STOP_BESIDE = Double.parseDouble(System.getProperty("pkc.route.catchStopsBeside", "0.1"));
     private static final double STOP_LOOK = 2.0e-2;
     private static final int STOPS_AT_ONCE = 4;
+    private static final int MOST_STOPS = 4096;
     private static final double STOP_NEAR = 5.0e-3;
 
     static final class Ask {
@@ -105,6 +106,13 @@ final class PlanCatchCorners {
             long before = work();
             List<PlanCandidate> stem = Collections.singletonList(ask.way);
             boolean fresh = !ask.opens;
+            if (fresh && ask.miss == Double.MAX_VALUE) {
+                ask.miss = miss(stem);
+                if (ask.miss >= STOP_NEAR) {
+                    tellStops(ask, false, false, 0, false, false, work() - before, System.nanoTime() - began);
+                    return;
+                }
+            }
             boolean opens = ask.opens || ask.miss < POSSIBLE || solver.begin(stem) && solver.slowed(POSSIBLE) < POSSIBLE || spent.getAsBoolean();
             ask.opens = opens && !spent.getAsBoolean();
             List<PlanCandidate> rests = !opens ? Collections.<PlanCandidate>emptyList() : ask.rest != null ? Collections.singletonList(ask.rest) : rests(ask, this);
@@ -131,10 +139,7 @@ final class PlanCatchCorners {
             long listed = System.nanoTime();
             boolean fits = rests.isEmpty() || fits(ask.way);
             if (!fits && STOP_SHARE > 0.0 && !spent.getAsBoolean()) {
-                double miss = miss(Collections.singletonList(ask.way));
-                if (miss < STOP_NEAR) {
-                    askStops(ask, null, miss);
-                }
+                askStops(ask, null, Double.MAX_VALUE);
             }
             long fitted = System.nanoTime();
             int open = 0;
@@ -148,9 +153,9 @@ final class PlanCatchCorners {
                 }
                 tries++;
                 List<PlanCandidate> whole = Arrays.asList(ask.way, rest);
-                double miss = solver.begin(whole) ? solver.relaxTwice(POSSIBLE) : Double.MAX_VALUE;
+                double miss = solver.begin(whole) ? solver.relax(POSSIBLE) : Double.MAX_VALUE;
                 boolean opens = miss < POSSIBLE;
-                if (!opens && miss < STOP_NEAR && STOP_SHARE > 0.0 && !spent.getAsBoolean()) {
+                if (!opens && (miss < STOP_NEAR || solver.beside()) && STOP_SHARE > 0.0 && !spent.getAsBoolean()) {
                     askStops(ask, rest, miss);
                 }
                 if (!opens && solver.proven && !spent.getAsBoolean()) {
@@ -300,10 +305,13 @@ final class PlanCatchCorners {
         while (!stops.isEmpty() && stops.peek().target >= limit) {
             stops.poll();
         }
-        return stops.isEmpty() || !idle && stopSpent > STOP_SHARE * (spent - stopSpent + STOP_BESIDE * others) ? null : stops.poll();
+        return stops.isEmpty() || !idle && (!found || stopSpent > STOP_SHARE * (spent - stopSpent + STOP_BESIDE * others)) ? null : stops.poll();
     }
 
     private synchronized void askStops(Ask ask, PlanCandidate rest, double miss) {
+        if (stops.size() >= MOST_STOPS) {
+            return;
+        }
         Ask stop = new Ask(ask.way, ask.height, ask.target, false, ask.order);
         stop.stops = true;
         stop.opens = rest != null;

@@ -401,7 +401,7 @@ final class PlanCatchChains {
     }
 
     private boolean relaxes(List<PlanCandidate> way) {
-        boolean out = solver.begin(way) && solver.relaxTwice(POSSIBLE) < POSSIBLE;
+        boolean out = solver.begin(way) && solver.relax(POSSIBLE) < POSSIBLE;
         if (!out && solver.proven && !spent.getAsBoolean()) {
             joins.put(kinds(way), false);
         }

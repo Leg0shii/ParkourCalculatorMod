@@ -746,15 +746,8 @@ final class PlanWholeSolver {
         }
     }
 
-    double relaxTwice(double most) {
-        double out = relax(most);
-        if (out < most || most >= WIDE || hint != null || slows || lowest >= BESIDE * BESIDE) {
-            return out;
-        }
-        boolean refused = proven;
-        double again = relax(WIDE);
-        proven = again >= most && refused;
-        return again;
+    boolean beside() {
+        return lowest < BESIDE * BESIDE;
     }
 
     private void apart(boolean on) {
