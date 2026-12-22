@@ -421,8 +421,8 @@ final class ExactRivalField {
             boolean better = false;
             for (int a = 0; a < 2; a++) {
                 int r = (2 * e + a) * ROW;
-                boolean up = rows[r + NEXT_HIGH] < Double.POSITIVE_INFINITY;
-                boolean down = rows[r + NEXT_LOW] > Double.NEGATIVE_INFINITY;
+                boolean up = !loose(e, a) && rows[r + NEXT_HIGH] < Double.POSITIVE_INFINITY;
+                boolean down = !loose(e, a) && rows[r + NEXT_LOW] > Double.NEGATIVE_INFINITY;
                 int told = hint(e, corner, a);
                 double speedHint = hint[told + 1];
                 double hintUp = hint[told + 2];
