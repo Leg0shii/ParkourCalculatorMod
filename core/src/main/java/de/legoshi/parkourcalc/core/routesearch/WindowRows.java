@@ -32,7 +32,6 @@ final class WindowRows {
     private static final double GATE_SPEED = 0.00525;
     static final double REST_SPEED = 0.0049;
     private static final boolean LOST_JUMPS = !"false".equals(System.getProperty("pkc.plan.lostJumps"));
-    private static final double LEAP = 0.42F;
     private static final double STEP = 0.6;
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
@@ -434,7 +433,7 @@ final class WindowRows {
             low = Math.min(low, rollout.states[t + 1].posY);
             high = Math.max(high, rollout.states[t + 1].posY);
             if (losesJump(t - 1)) {
-                high = Math.max(high, rollout.states[t - 1].posY + LEAP);
+                high = Math.max(high, rollout.states[t - 1].posY + Movement189.jumpMotion(rollout.states[t - 1].jumpBoost));
             }
         }
         high += WindowScene.BODY - 1.0e-6;
