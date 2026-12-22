@@ -31,6 +31,7 @@ final class PlanBackward {
         }
     }
 
+    private static final boolean LIDS = !"false".equals(System.getProperty("pkc.route.lids"));
     private static final double SPARE_SPILL = 2.0;
     static final int SPARE_TICKS = 6;
 
@@ -196,7 +197,8 @@ final class PlanBackward {
         for (Flight fall : f.bumps[i]) {
             double feet = fall.from[0];
             PlanCells under = before(reach.within(fall.later[0], map.free(feet, feet + WindowScene.BODY)), f.distance[i]);
-            out = joined(out, reach.within(under, map.free(y, feet + WindowScene.BODY)));
+            boolean bumps = LIDS && feet > y + 2.0 * PlanReach.SAME;
+            out = joined(out, bumps ? reach.under(under, y, feet) : reach.within(under, map.free(y, feet + WindowScene.BODY)));
         }
         return out;
     }

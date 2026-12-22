@@ -13,6 +13,7 @@ import java.util.function.DoublePredicate;
 
 final class WindowDescent {
 
+    private static final double HELD_NEAR = Double.parseDouble(System.getProperty("pkc.route.heldNear", "0.05"));
     private static final double SOLVED = 2.0e-9;
     private static final double RADIANS = Math.PI / 180.0;
     private static final double SINE_CELL = 360.0 / 65536.0;
@@ -129,7 +130,7 @@ final class WindowDescent {
             }
         }
         long before = rollout.ticks;
-        return intoWalls && !climbing && pays(WindowThrift.INTO) && counted(WindowThrift.INTO, before, descendIntoWalls(plan, headings, rounds));
+        return intoWalls && (!climbing || worst < HELD_NEAR) && pays(WindowThrift.INTO) && counted(WindowThrift.INTO, before, descendIntoWalls(plan, headings, rounds));
     }
 
     private boolean pays(int stage) {

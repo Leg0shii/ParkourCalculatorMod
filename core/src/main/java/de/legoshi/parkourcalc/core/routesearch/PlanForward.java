@@ -71,6 +71,10 @@ final class PlanForward implements PlanReach.Landings {
         }
     }
 
+    int last() {
+        return limit;
+    }
+
     synchronized long work() {
         long out = extraWork + reach.work() + backward.work() + direct.work() + wading.work();
         for (Walk walk : resting) {
@@ -302,6 +306,7 @@ final class PlanForward implements PlanReach.Landings {
         PlanClimbs.Node node = climbs.node(climb);
         if (!drops.containsKey(node)) {
             Drops made = new Drops(node, climb, height);
+            node.exact = height;
             drops.put(node, made);
             open.add(made);
         }
