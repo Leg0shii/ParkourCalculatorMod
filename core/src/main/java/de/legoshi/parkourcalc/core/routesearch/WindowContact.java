@@ -92,6 +92,9 @@ final class WindowContact implements Cloneable {
     final List<double[]> rects = new ArrayList<double[]>();
     final List<double[]> bounces = new ArrayList<double[]>();
     BlockKind kind;
+    float slip = PlanGrip.PLAIN;
+    List<double[]> foreign;
+    FastWorld roofed;
     int cell;
     int ground;
     Exit exit = Exit.END;
@@ -141,7 +144,7 @@ final class WindowContact implements Cloneable {
     }
 
     boolean slippery() {
-        return kind.slipperiness != 0.6F;
+        return slip != PlanGrip.PLAIN;
     }
 
     WindowContact copy() {
