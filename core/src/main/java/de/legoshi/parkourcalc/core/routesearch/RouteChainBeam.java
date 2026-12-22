@@ -97,6 +97,7 @@ final class RouteChainBeam {
     private final int[] saved;
     private final int[] flown;
     private final Set<List<Object>> known;
+    private final double patience;
     private int busy;
     private int told;
     private int besideTicks = Integer.MAX_VALUE;
@@ -105,7 +106,8 @@ final class RouteChainBeam {
     private final StringBuilder note = new StringBuilder();
 
     RouteChainBeam(IntFunction<FastWorld> worlds, IntFunction<FastWorld[]> later, RouteGoal goal, IntFunction<RouteGoal> landing, RouteChainWalk.Places places, BooleanSupplier stopped, Joins joins, Offers offers,
-                   Set<List<Object>> known, FastPlayer[] states, int[] keys, float[] yaws) {
+                   Set<List<Object>> known, double patience, FastPlayer[] states, int[] keys, float[] yaws) {
+        this.patience = patience;
         this.worlds = worlds;
         this.later = later;
         this.goal = goal;
@@ -569,7 +571,7 @@ final class RouteChainBeam {
 
     private List<PlanSearch.Given> search(Arrival a, PlanSearch.Given rest, int reached, int j) {
         boolean own = a.span(j) <= OWN_ORDERS;
-        double most = PATIENCE[a.turn] * (rest == null ? MOST : MOST_WITH_REST);
+        double most = patience * PATIENCE[a.turn] * (rest == null ? MOST : MOST_WITH_REST);
         if (LED_FIRST) {
             return search(a, rest, reached, j, own && a.look == 1, most);
         }
@@ -647,7 +649,7 @@ final class RouteChainBeam {
     }
 
     private List<Object> asked(FastPlayer at, int from, int to, boolean own, int look) {
-        List<Object> out = new ArrayList<Object>(Arrays.<Object>asList(to - from, own, look));
+        List<Object> out = new ArrayList<Object>(Arrays.<Object>asList(to - from, own, look, patience));
         for (FastPlayer p : new FastPlayer[]{at, states[to]}) {
             for (double v : new double[]{p.posX, p.posY, p.posZ, p.motionX, p.motionZ}) {
                 out.add(Math.round(v * CELL));
