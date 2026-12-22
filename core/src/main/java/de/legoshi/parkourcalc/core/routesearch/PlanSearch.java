@@ -2030,7 +2030,7 @@ public final class PlanSearch {
         level.left = 0;
         for (int turn = 0; turn < config.mostStarts && level.left < wanted; turn++) {
             for (PlanCandidate c : next) {
-                if (c.starts() + turn < config.mostStarts && level.left < wanted && starts.pays(c, c.starts() + turn)) {
+                if (c.starts() + turn < config.mostStarts && level.left < wanted && starts.due(c, c.starts() + turn, round) && starts.pays(c, c.starts() + turn)) {
                     Task task = attempt(level, round, c);
                     task.dive -= c.miss < eagerMiss(level.root, c) ? 0.0 : UNLIKELY;
                     task.dive -= c.miss < FAR_TRY ? 0.0 : FAR_TRY_RANK;
