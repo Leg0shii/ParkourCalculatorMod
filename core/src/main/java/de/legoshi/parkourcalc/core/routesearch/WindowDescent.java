@@ -13,6 +13,9 @@ import java.util.function.DoublePredicate;
 final class WindowDescent {
 
     private static final double HELD_NEAR = Double.parseDouble(System.getProperty("pkc.route.heldNear", "0.05"));
+    private static final int STAGE_PLAYS = 1000;
+    private static final int STAGE_PLAYS_FAR = 50;
+    private static final double STAGE_NEAR = 0.01;
     private static final double SOLVED = 2.0e-9;
     private static final double RADIANS = Math.PI / 180.0;
     private static final double SINE_CELL = 360.0 / 65536.0;
@@ -104,6 +107,8 @@ final class WindowDescent {
     final double[] shares = new double[WindowRollout.MAX_TICKS + 1];
     private double[] relaxedCost = new double[0];
     private boolean solving;
+    private double reachedBefore;
+    private long until = Long.MAX_VALUE;
     private boolean polished;
     private final Slopes slopes = new Slopes();
 
@@ -120,7 +125,11 @@ final class WindowDescent {
     }
 
     boolean play(WindowPlan plan, double[] headings) {
-        return !spent.getAsBoolean() && rollout.play(plan, headings);
+        return !halted() && rollout.play(plan, headings);
+    }
+
+    private boolean halted() {
+        return rollout.ticks >= until || spent.getAsBoolean();
     }
 
     private boolean measure(WindowPlan plan, double[] headings) {
@@ -136,6 +145,7 @@ final class WindowDescent {
         solving = true;
         polished = false;
         boolean solved = descend(plan, headings, rounds) || !repeats.test(worst) && refine(plan, headings, rounds);
+        until = Long.MAX_VALUE;
         solving = false;
         polished = false;
         if (thrift != null) {
@@ -146,19 +156,19 @@ final class WindowDescent {
 
     private boolean refine(WindowPlan plan, double[] headings, int rounds) {
         if (worst < (climbing ? EVOLVE_CLIMBING : EVOLVE_BELOW) && !impossible && pays(WindowThrift.EVOLVE)) {
-            long before = rollout.ticks;
+            long before = begin(worst >= STAGE_NEAR);
             if (counted(WindowThrift.EVOLVE, before, evolve(plan, headings))) {
                 return true;
             }
         }
         if (RESTS && worst < REST_BELOW && !impossible && pays(WindowThrift.REST)) {
-            long before = rollout.ticks;
+            long before = begin(worst >= STAGE_NEAR);
             if (counted(WindowThrift.REST, before, restAt(plan, headings, rounds))) {
                 return true;
             }
         }
         if (worst < (climbing ? 0.02 : 0.005) && (climbing || worst > POLISH_BELOW || worst <= SOLVED) && !impossible && pays(WindowThrift.CROSS)) {
-            long before = rollout.ticks;
+            long before = begin(worst >= STAGE_NEAR);
             if (counted(WindowThrift.CROSS, before, crossInertia(plan, headings, rounds))) {
                 return true;
             }
@@ -168,14 +178,20 @@ final class WindowDescent {
         }
         boolean near = worst < INTO_REACH;
         if (worst < (climbing ? ALONG_CLIMBING : ALONG_REACH) && pays(WindowThrift.WALLS)) {
-            long before = rollout.ticks;
+            long before = begin(false);
             if (counted(WindowThrift.WALLS, before, descendAlongWalls(plan, headings, climbing ? rounds : Math.min(ALONG_ROUNDS, rounds)))) {
                 return true;
             }
         }
-        long before = rollout.ticks;
+        long before = begin(false);
         return intoWalls && worst < (climbing ? HELD_NEAR : INTO_REACH) && (climbing || near || worst > SOLVED) && pays(WindowThrift.INTO)
                 && counted(WindowThrift.INTO, before, descendIntoWalls(plan, headings, climbing ? rounds : Math.min(INTO_ROUNDS, rounds)));
+    }
+
+    private long begin(boolean far) {
+        reachedBefore = worst;
+        until = thrift == null ? Long.MAX_VALUE : rollout.ticks + (long) (far ? STAGE_PLAYS_FAR : STAGE_PLAYS) * rollout.length;
+        return rollout.ticks;
     }
 
     private boolean pays(int stage) {
@@ -183,6 +199,11 @@ final class WindowDescent {
     }
 
     private boolean counted(int stage, long before, boolean hit) {
+        if (!hit && rollout.ticks >= until) {
+            worst = Math.min(worst, reachedBefore);
+            impossible = false;
+        }
+        until = Long.MAX_VALUE;
         return thrift == null ? hit : thrift.spent(stage, rollout.ticks - before, hit);
     }
 
@@ -513,7 +534,7 @@ final class WindowDescent {
         double mark = first;
         int marked = 0;
         int patience = climbing ? EVOLVE_ROUNDS : EVOLVE_PATIENCE;
-        for (int round = 0; round - marked <= patience && round < EVOLVE_ROUNDS && !spent.getAsBoolean(); round++) {
+        for (int round = 0; round - marked <= patience && round < EVOLVE_ROUNDS && !halted(); round++) {
             double[] next = best.clone();
             double size = EVOLVE_STEPS[random.nextInt(EVOLVE_STEPS.length)];
             int moves = 1 + random.nextInt(3);
@@ -548,6 +569,7 @@ final class WindowDescent {
                 }
             }
         }
+        until = Long.MAX_VALUE;
         if (cost < first && measure(plan, best)) {
             System.arraycopy(best, 0, headings, 0, headings.length);
             worst = rows.worst();
