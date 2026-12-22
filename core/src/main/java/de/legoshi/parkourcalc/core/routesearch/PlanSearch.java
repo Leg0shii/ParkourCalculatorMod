@@ -138,7 +138,8 @@ public final class PlanSearch {
         final List<Integer> order;
         PlanOpening opening;
         Map<Integer, Double> misses = new ConcurrentHashMap<Integer, Double>();
-        int lag;
+        volatile int lag;
+        volatile boolean waited;
         final AtomicLong listed = new AtomicLong();
         PlanKicks.Kick kick;
         double turn;
@@ -301,6 +302,7 @@ public final class PlanSearch {
     private final PlanEarlier earlier = new PlanEarlier();
     private static final int EARLIER = Integer.getInteger("pkc.route.earlier", 4);
     private final AtomicInteger put = new AtomicInteger();
+    private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
     private final PlanCrew crew;
     private final int[] heavyFrom = new int[PlanAlive.Aim.values().length];
     private int splitFrom = Integer.MAX_VALUE;
@@ -933,11 +935,24 @@ public final class PlanSearch {
         };
     }
 
+    private boolean overtaken(Root root) {
+        if (!LEADS || EARLIER == 0 || root.touch == null || root.waited || map.ladders[root.touch.ladder].wet() || !earlier.holds(map.ladders[root.touch.ladder], root.offset, root.start.posY)) {
+            return false;
+        }
+        root.waited = true;
+        root.lag += EARLIER;
+        return true;
+    }
+
     private Task listing(final Level level, final int round) {
         return new Task(Stage.LIST, level, round) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 Root root = level.root;
+                if (overtaken(root)) {
+                    add(listing(level, round));
+                    return;
+                }
                 if (config.byOrder && round == 0 && root == first && heavy(level)) {
                     if (splits(level)) {
                         split(level, config.orderFrom + 1L);
@@ -1410,12 +1425,17 @@ public final class PlanSearch {
         boolean wades = touch.ladder >= root.ways.map.ladders.length;
         Ways after = wades ? wading.ways : root.ways;
         PlanLadder column = map.ladders[touch.ladder];
+        boolean leads = LEADS && !column.wet() && earlier.leads(column, root.offset + touch.keys.length, player.posY);
         if (config.ways && !column.wet()) {
             later += Math.min(MOST_AGAIN, touches.merge(Arrays.<Object>asList(column.x, column.z, root.offset + touch.keys.length), 1, Integer::sum) / SAME_AGAIN);
         }
         Root next = new Root(player, joined(root.keys, touch.keys), joined(root.yaws, touch.yaws), after, after.map.holding(player, touch.ladder),
                 next(root, candidate), PlanOrders.after(root.order, candidate.path));
         next.lag = config.ways && !column.wet() ? PlanDull.again(touches.merge(Arrays.<Object>asList(column.x, column.z), 1, Integer::sum)) : 0;
+        if (leads) {
+            next.lag = 0;
+            later = 0;
+        }
         next.wades = root.wades && !map.ladders[touch.ladder].wet();
         if (!column.wet()) {
             earlier.add(column, next.offset, player.posY);
