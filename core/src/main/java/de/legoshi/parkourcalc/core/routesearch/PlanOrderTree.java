@@ -2,10 +2,12 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,11 +35,29 @@ final class PlanOrderTree implements PlanReach.Landings {
         final int tick;
         final double bounce;
         final PlanCells cells;
-        final BitSet leaves = new BitSet();
+        final Map<Integer, Set<Arrival>> links = new HashMap<Integer, Set<Arrival>>();
 
         Arrival(int tick, double bounce, PlanCells cells) {
             this.tick = tick;
             this.bounce = bounce;
+            this.cells = cells;
+        }
+
+        void link(int leave, Set<Arrival> from) {
+            links.computeIfAbsent(leave, k -> Collections.newSetFromMap(new IdentityHashMap<Arrival, Boolean>())).addAll(from);
+        }
+
+        boolean linked(int leave, Set<Arrival> from) {
+            return links.getOrDefault(leave, Collections.<Arrival>emptySet()).containsAll(from);
+        }
+    }
+
+    private static final class Strand {
+        final Set<Arrival> from = Collections.newSetFromMap(new IdentityHashMap<Arrival, Boolean>());
+        PlanCells cells;
+
+        Strand(Arrival from, PlanCells cells) {
+            this.from.add(from);
             this.cells = cells;
         }
     }
@@ -78,22 +98,24 @@ final class PlanOrderTree implements PlanReach.Landings {
             room = ticks.isEmpty() ? before.room : Math.min(before.room, ticks.size());
         }
 
-        BitSet[] leaves() {
+        BitSet[] leaves(Collection<Arrival> ends) {
             int depth = 0;
             for (Node at = this; at.before != null; at = at.before) {
                 depth++;
             }
             BitSet[] out = new BitSet[depth];
-            int last = Integer.MAX_VALUE;
-            for (Node at = this; at.before != null; at = at.before) {
+            Collection<Arrival> live = ends;
+            while (depth > 0) {
                 BitSet from = new BitSet();
-                for (Arrival a : at.arrivals.values()) {
-                    if (a.tick <= last) {
-                        from.or(a.leaves);
+                Set<Arrival> earlier = Collections.newSetFromMap(new IdentityHashMap<Arrival, Boolean>());
+                for (Arrival a : live) {
+                    for (Map.Entry<Integer, Set<Arrival>> link : a.links.entrySet()) {
+                        from.set(link.getKey());
+                        earlier.addAll(link.getValue());
                     }
                 }
                 out[--depth] = from;
-                last = from.length() - 1;
+                live = earlier;
             }
             return out;
         }
@@ -120,7 +142,6 @@ final class PlanOrderTree implements PlanReach.Landings {
     private final PlanAlive alive;
     private final PlanWants wants;
     private final int target;
-    private final PlanClimbs climbs;
     private final int mostOrders;
     private final long mostWork;
     private final BooleanSupplier stopped;
@@ -129,19 +150,25 @@ final class PlanOrderTree implements PlanReach.Landings {
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
     private Map<Integer, Node> children;
     private Node parent;
+    private Strand leaving;
+    private final PlanCatches catches;
     private long numbers;
 
-    PlanOrderTree(PlanMap map, PlanAlive alive, int target, PlanClimbs climbs, int mostOrders, long mostWork, BooleanSupplier stopped) {
+    PlanOrderTree(PlanMap map, PlanAlive alive, int target, PlanCatches catches, int mostOrders, long mostWork, BooleanSupplier stopped) {
         this.map = map;
         this.alive = alive;
         this.remaining = alive.mask();
         this.wants = alive.wants();
         this.target = target;
-        this.climbs = climbs;
+        this.catches = catches;
         this.mostOrders = mostOrders;
         this.mostWork = mostWork;
         this.stopped = stopped;
         this.reach = new PlanReach(map, this, true);
+    }
+
+    PlanEarlier.Late late() {
+        return alive.late;
     }
 
     long work() {
@@ -177,7 +204,7 @@ final class PlanOrderTree implements PlanReach.Landings {
         for (Node n : children.values()) {
             n.settle(numbers++, target);
             if (n.contact < 0) {
-                order(n);
+                order(n, n.arrivals.values());
             } else {
                 parent.open++;
                 open.add(n);
@@ -186,8 +213,8 @@ final class PlanOrderTree implements PlanReach.Landings {
         closed(parent);
     }
 
-    private void order(Node node) {
-        orders.add(new Order(node.contacts(), node.room, node.repeats, node.leaves()));
+    private void order(Node node, Collection<Arrival> ends) {
+        orders.add(new Order(node.contacts(), node.room, node.repeats, node.leaves(ends)));
         for (Node at = node; at != null && !at.leads; at = at.before) {
             at.leads = true;
         }
@@ -226,7 +253,6 @@ final class PlanOrderTree implements PlanReach.Landings {
         nodes++;
         parent = node;
         children = new LinkedHashMap<Integer, Node>();
-        PlanCells now = null;
         List<List<Arrival>> byTick = new ArrayList<List<Arrival>>();
         for (int t = 0; t <= target; t++) {
             byTick.add(new ArrayList<Arrival>());
@@ -234,31 +260,61 @@ final class PlanOrderTree implements PlanReach.Landings {
         for (Arrival a : node.arrivals.values()) {
             byTick.get(a.tick).add(a);
         }
+        List<Strand> strands = new ArrayList<Strand>();
         for (int t = 0; t <= target; t++) {
             for (Arrival a : byTick.get(t)) {
                 if (a.bounce > PlanReach.BOUNCE && t < target) {
+                    leaving = new Strand(a, a.cells);
                     reach.bounce(node.contact, t, a.cells, a.bounce, target);
-                } else if (now == null) {
-                    now = a.cells.copy();
                 } else {
-                    now.add(a.cells);
+                    join(strands, new Strand(a, a.cells));
                 }
-            }
-            if (now == null) {
-                continue;
             }
             if (t == target) {
-                if (alive.aim.goals() && map.goals[node.contact] && reach.within(now, map.goalCells) != null) {
-                    order(node);
-                }
+                ends(node, strands);
                 break;
             }
-            if (alive.leaves(node.contact, t)) {
-                reach.leave(node.contact, t, now, target);
+            List<Strand> later = new ArrayList<Strand>();
+            for (Strand strand : strands) {
+                leaving = strand;
+                if (alive.leaves(node.contact, t)) {
+                    reach.leave(node.contact, t, strand.cells, target);
+                }
+                strand.cells = useful(node.contact, t + 1, reach.stay(node.contact, strand.cells));
+                if (strand.cells != null) {
+                    join(later, strand);
+                }
             }
-            now = useful(node.contact, t + 1, reach.stay(node.contact, now));
+            strands = later;
         }
         settle();
+    }
+
+    private void ends(Node node, List<Strand> strands) {
+        Set<Arrival> ends = Collections.newSetFromMap(new IdentityHashMap<Arrival, Boolean>());
+        for (Strand strand : strands) {
+            if (alive.aim.goals() && map.goals[node.contact] && reach.within(strand.cells, map.goalCells) != null) {
+                ends.addAll(strand.from);
+            }
+        }
+        if (!ends.isEmpty()) {
+            order(node, ends);
+        }
+    }
+
+    private static void join(List<Strand> strands, Strand fresh) {
+        for (int i = strands.size() - 1; i >= 0; i--) {
+            Strand known = strands.get(i);
+            if (fresh.cells.inside(known.cells)) {
+                known.from.addAll(fresh.from);
+                return;
+            }
+            if (known.cells.inside(fresh.cells)) {
+                fresh.from.addAll(known.from);
+                strands.remove(i);
+            }
+        }
+        strands.add(fresh);
     }
 
     private PlanCells useful(int surface, int tick, PlanCells cells) {
@@ -275,7 +331,7 @@ final class PlanOrderTree implements PlanReach.Landings {
         } else {
             known.cells.add(cells);
         }
-        known.leaves.set(leave);
+        known.link(leave, leaving == null ? Collections.<Arrival>emptySet() : leaving.from);
     }
 
     @Override
@@ -290,7 +346,7 @@ final class PlanOrderTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return alive.aim.ladders() && climbs.arrives(climb, alive.remaining, target);
+        return alive.expects(climb) && catches.arrives(climb, target - climb.touch);
     }
 
     @Override
@@ -303,7 +359,7 @@ final class PlanOrderTree implements PlanReach.Landings {
         }
         Node child = children.get(PlanOrders.ladder(climb.ladder));
         Arrival known = child == null ? null : child.arrivals.get((long) climb.touch);
-        return known != null && known.leaves.get(leg.leave);
+        return known != null && leaving != null && known.linked(leg.leave, leaving.from);
     }
 
     @Override

@@ -997,15 +997,9 @@ public final class WaveRoute {
     }
 
     private double[] box(FastPlayer origin) {
-        AABB r = goal.region();
-        double x0 = finite(r.min.x, origin.posX);
-        double x1 = finite(r.max.x, origin.posX);
-        double z0 = finite(r.min.z, origin.posZ);
-        double z1 = finite(r.max.z, origin.posZ);
-        double low = finite(r.min.y, origin.posY);
-        double high = finite(r.max.y, origin.posY);
-        double y = origin.posY < low ? low : (origin.posY > high ? high : origin.posY);
-        return new double[]{x0, x1, z0, z1, y};
+        AABB r = PlanArea.closed(goal.region(), origin);
+        double y = Math.max(r.min.y, Math.min(r.max.y, origin.posY));
+        return new double[]{r.min.x, r.max.x, r.min.z, r.max.z, y};
     }
 
     private static double finite(double v, double fallback) {

@@ -1,0 +1,216 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+final class PlanWholeSides {
+
+    static final class Choice {
+        final int tick;
+        final double[] rect;
+        final int side;
+        double[] aim;
+        boolean feet;
+        boolean stops;
+
+        Choice(int tick, double[] aim) {
+            this(tick, null, 0);
+            this.aim = aim;
+        }
+
+        Choice(int tick, double[] rect, int side) {
+            this.tick = tick;
+            this.rect = rect;
+            this.side = side;
+        }
+
+        private boolean on(int tick, double[] rects, int at) {
+            return this.tick == tick && side != STAND && rect[0] == rects[at] && rect[1] == rects[at + 1] && rect[2] == rects[at + 2] && rect[3] == rects[at + 3];
+        }
+    }
+
+    static final int WEST = 0;
+    static final int EAST = 1;
+    static final int NORTH = 2;
+    static final int SOUTH = 3;
+    static final int STAND = 4;
+    private static final double HAIR = 1.0e-9;
+
+    boolean open;
+    int from;
+    final List<Choice> made = new ArrayList<Choice>();
+    final boolean[] asked = new boolean[WindowRollout.MAX_TICKS + 1];
+    double deepest;
+    int deepestTick;
+    private boolean deepestFeet;
+    final double[] deepestRect = new double[4];
+    final double[] ways = new double[4];
+    private final double[] now = new double[4];
+    final PlanWholeStands stands = new PlanWholeStands();
+    private PlanWholeStands.Union outside;
+
+    void forget() {
+        deepest = -Double.MAX_VALUE;
+        Arrays.fill(asked, false);
+        stands.forget();
+    }
+
+    boolean takes(WindowRows rows, int t, FastPlayer p, double[] rects, int at, boolean atFeet, double[] box) {
+        for (int i = made.size() - 1; i >= 0; i--) {
+            Choice c = made.get(i);
+            if (c.on(from + t, rects, at)) {
+                c.feet = atFeet;
+                limit(rows, t, p, c, atFeet, box);
+                return true;
+            }
+        }
+        if (!open) {
+            return false;
+        }
+        now[WEST] = p.posX - rects[at];
+        now[EAST] = rects[at + 1] - p.posX;
+        now[NORTH] = p.posZ - rects[at + 2];
+        now[SOUTH] = rects[at + 3] - p.posZ;
+        double depth = Math.min(Math.min(now[WEST], now[EAST]), Math.min(now[NORTH], now[SOUTH])) + rows.margin;
+        if (depth > deepest) {
+            deepest = depth;
+            deepestTick = from + t;
+            deepestFeet = atFeet;
+            outside = null;
+            System.arraycopy(rects, at, deepestRect, 0, 4);
+            System.arraycopy(now, 0, ways, 0, 4);
+        }
+        return true;
+    }
+
+    List<double[]> stands(int t, FastPlayer p, List<double[]> rects, double inset) {
+        if (rects.size() < 2) {
+            return rects;
+        }
+        for (int i = made.size() - 1; i >= 0; i--) {
+            Choice c = made.get(i);
+            if (c.side == STAND && c.tick == from + t) {
+                return Collections.singletonList(c.rect);
+            }
+        }
+        if (!open) {
+            return rects;
+        }
+        PlanWholeStands.Union union = stands.of(t, rects);
+        double out = union.outside(p.posX, p.posZ, inset);
+        if (out > deepest) {
+            deepest = out;
+            deepestTick = from + t;
+            outside = union;
+        }
+        return union.hull;
+    }
+
+    List<double[]> standing(int t, List<double[]> support, double[] rects, int count) {
+        List<double[]> out = null;
+        for (int k = 0; k < support.size(); k++) {
+            double[] was = support.get(k);
+            double[] left = left(from + t, was, rects, count);
+            if (left != was && out == null) {
+                out = new ArrayList<double[]>(support.subList(0, k));
+            }
+            if (left != null && out != null) {
+                out.add(left);
+            }
+        }
+        return out == null ? support : out;
+    }
+
+    private double[] left(int tick, double[] was, double[] rects, int count) {
+        double[] r = was;
+        for (int i = 0; i < count && r != null; i++) {
+            r = without(r, rects, 4 * i);
+        }
+        for (Choice c : made) {
+            if (r != null && c.tick == tick && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
+                    || c.side == NORTH && r[2] >= c.rect[2] - HAIR || c.side == SOUTH && r[3] <= c.rect[3] + HAIR)) {
+                return null;
+            }
+        }
+        return r;
+    }
+
+    private static double[] without(double[] r, double[] rects, int at) {
+        for (int axis = 0; axis < 4; axis += 2) {
+            int across = 2 - axis;
+            if (rects[at + across] > r[across] + HAIR || rects[at + across + 1] < r[across + 1] - HAIR || rects[at + axis] >= r[axis + 1] || rects[at + axis + 1] <= r[axis]) {
+                continue;
+            }
+            boolean low = rects[at + axis] <= r[axis] + HAIR;
+            boolean high = rects[at + axis + 1] >= r[axis + 1] - HAIR;
+            if (low && high) {
+                return null;
+            }
+            if (low || high) {
+                double[] out = r.clone();
+                out[low ? axis : axis + 1] = rects[at + (low ? axis + 1 : axis)];
+                return out;
+            }
+        }
+        return r;
+    }
+
+    private static void limit(WindowRows rows, int t, FastPlayer p, Choice c, boolean atFeet, double[] box) {
+        double[] r = c.rect;
+        if (c.side == WEST) {
+            box[1] = Math.min(box[1], r[0]);
+        } else if (c.side == EAST) {
+            box[0] = Math.max(box[0], r[1]);
+        } else if (c.side == NORTH) {
+            box[3] = Math.min(box[3], r[2]);
+        } else {
+            box[2] = Math.max(box[2], r[3]);
+        }
+        if (c.stops) {
+            FastPlayer from = rows.before(t);
+            boolean alongX = c.side < NORTH;
+            int way = c.side % 2 == 0 ? 1 : -1;
+            double past = way * ((alongX ? from.posX : from.posZ) - r[c.side]);
+            if (t > 1) {
+                rows.add(t - 1, alongX ? way : 0, alongX ? 0 : way, past);
+            }
+            FastPlayer q = c.side < NORTH ? rows.before(t) : p;
+            double at = c.side < NORTH ? q.posZ : q.posX;
+            int across = c.side < NORTH ? 2 : 0;
+            int tick = c.side < NORTH ? t - 1 : t;
+            if (tick > 0) {
+                rows.add(tick, across == 0 ? 1 : 0, across / 2, at - r[across + 1]);
+                rows.add(tick, across == 0 ? -1 : 0, -across / 2, r[across] - at);
+            }
+        }
+        if (c.side >= NORTH && atFeet && t > 1 && p.posX > r[0] && p.posX < r[1]) {
+            double before = rows.before(t).posZ;
+            rows.add(t - 1, 0, c.side == NORTH ? 1 : -1, (c.side == NORTH ? before - r[2] : r[3] - before) + HAIR);
+        }
+    }
+
+    static boolean fits(int side, double[] rect, double west, double east, double north, double south) {
+        return side == WEST ? west <= rect[0] : side == EAST ? east >= rect[1] : side == NORTH ? north <= rect[2] : south >= rect[3];
+    }
+
+    Choice[] children() {
+        int tick = deepestTick;
+        double[] rect = deepestRect.clone();
+        final double[] ways = this.ways.clone();
+        if (outside != null) {
+            return outside.children(tick);
+        }
+        Integer[] order = {WEST, EAST, NORTH, SOUTH};
+        Arrays.sort(order, (a, b) -> Double.compare(ways[a], ways[b]));
+        Choice[] out = new Choice[4];
+        for (int i = 0; i < 4; i++) {
+            out[i] = new Choice(tick, rect, order[i]);
+            out[i].feet = deepestFeet;
+        }
+        return out;
+    }
+}
