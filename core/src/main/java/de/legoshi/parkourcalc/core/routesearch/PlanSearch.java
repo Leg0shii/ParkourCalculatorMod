@@ -2496,7 +2496,7 @@ public final class PlanSearch {
                 movement.tick(p, rollout.keys[i]);
                 ticks++;
                 if (config.end == null ? reach.reached(p) : i == rollout.length - 1 && config.end.finish(p, root.offset + i + 1)) {
-                    gained = true;
+                    gained = config.siblings || root.offset + i + 1 < limit;
                     found(root, joined(root.keys, Arrays.copyOf(rollout.keys, i + 1)), joined(root.yaws, Arrays.copyOf(rollout.yaws, i + 1)));
                     return true;
                 }

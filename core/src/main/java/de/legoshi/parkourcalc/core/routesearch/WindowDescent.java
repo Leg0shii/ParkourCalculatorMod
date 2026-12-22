@@ -13,7 +13,7 @@ import java.util.function.DoublePredicate;
 final class WindowDescent {
 
     private static final double HELD_NEAR = Double.parseDouble(System.getProperty("pkc.route.heldNear", "0.05"));
-    private static final int STAGE_PLAYS = 1000;
+    private static final int STAGE_PLAYS = 800;
     private static final int STAGE_PLAYS_FAR = 50;
     private static final double STAGE_NEAR = 0.01;
     private static final double SOLVED = 2.0e-9;
@@ -183,7 +183,7 @@ final class WindowDescent {
                 return true;
             }
         }
-        long before = begin(false);
+        long before = begin(worst >= STAGE_NEAR);
         return intoWalls && worst < (climbing ? HELD_NEAR : INTO_REACH) && (climbing || near || worst > SOLVED) && pays(WindowThrift.INTO)
                 && counted(WindowThrift.INTO, before, descendIntoWalls(plan, headings, climbing ? rounds : Math.min(INTO_ROUNDS, rounds)));
     }
