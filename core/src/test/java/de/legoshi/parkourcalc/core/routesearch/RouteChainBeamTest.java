@@ -250,4 +250,33 @@ public class RouteChainBeamTest {
         }
         assertEquals(PLATFORMS - 1, block(last));
     }
+
+    private int hopOnTheSpotTwice() {
+        int[] hop = new int[14];
+        hop[0] = FastMovement.JUMP;
+        int[] routeKeys = keys;
+        float[] routeYaws = yaws;
+        FastPlayer start = states[0];
+        keys = new int[0];
+        yaws = new float[0];
+        states = new FastPlayer[]{start};
+        append(hop, new float[hop.length]);
+        append(hop, new float[hop.length]);
+        append(routeKeys, routeYaws);
+        int landed = 1;
+        while (!states[landed].onGround) {
+            landed++;
+        }
+        return landed;
+    }
+
+    @Test
+    public void ownHopOnTheSameBlockIsNoSoonerArrival() {
+        int landed = hopOnTheSpotTwice();
+        RouteChainBeam beam = beam(new ArrayList<PlanSearch.Given>());
+        assertFalse(beam.meet(states[landed].copy(), Arrays.copyOf(keys, landed), Arrays.copyOf(yaws, landed)));
+        FastPlayer beside = states[landed].copy();
+        beside.posX += 0.25;
+        assertTrue(beam.meet(beside, Arrays.copyOf(keys, landed), Arrays.copyOf(yaws, landed)));
+    }
 }

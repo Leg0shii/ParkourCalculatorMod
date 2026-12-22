@@ -482,7 +482,9 @@ public final class RouteChain {
             result.note = note.toString();
             return result;
         }
-        stops.add(new Stop(null, origin.copy(), new int[0], new float[0], map.start));
+        if (given.isEmpty() || !Boolean.getBoolean("pkc.chain.onlyGiven")) {
+            stops.add(new Stop(null, origin.copy(), new int[0], new float[0], map.start));
+        }
         synchronized (this) {
             mapped = true;
             for (PlanSearch.Given route : given) {
@@ -491,7 +493,7 @@ public final class RouteChain {
         }
         int ahead = !result.found() ? RouteChainFirst.heads(config, map.start.left) : 0;
         first = ahead > 0 ? new RouteChainFirst(this, map, origin, goal, config, ahead) : null;
-        if (guesses()) {
+        if (!stops.isEmpty() && guesses()) {
             guess(stops.get(0));
         }
         PlanLoose.together(config.threads, () -> {
