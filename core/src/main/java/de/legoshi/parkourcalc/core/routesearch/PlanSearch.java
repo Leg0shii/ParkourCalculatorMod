@@ -214,8 +214,7 @@ public final class PlanSearch {
     private static final int MOST_KICKS = 3;
     private static final boolean WAYS = !"false".equals(System.getProperty("pkc.route.ways"));
     private static final int MOST_FURTHER = 60;
-    private static final int SAME_AGAIN = 1;
-    private static final int MOST_AGAIN = 24;
+    private static final int[] SHARE = {1, 4, 2, 1};
     private static final int KICK_SPAN = 3;
     private static final int VARIANT_RANK = 1;
     private static final int MOST_VARIANT_RANK = 8;
@@ -280,6 +279,7 @@ public final class PlanSearch {
     private long orders;
     private int running;
     private boolean searching;
+    private volatile boolean walks;
     private Throwable failure;
 
     public PlanSearch(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, Config config) {
@@ -599,7 +599,7 @@ public final class PlanSearch {
             work.addAndGet(cost);
             nanos.addAndGet(task.stage.ordinal(), System.nanoTime() - began);
             sims.addAndGet(solver.sims() + replay.ticks - simsBefore);
-            finished(task, cost + task.listed, problem);
+            finished(task, (cost + task.listed) * SHARE[task.stage.ordinal()], problem);
         }
     }
 
@@ -654,7 +654,7 @@ public final class PlanSearch {
                 Root root = level.root;
                 PlanTree tree = grown(level, round);
                 if (round == 0 && root == first) {
-                    plan(level.target + 1, tree.plans.isEmpty() ? level.lane : TO_GOAL);
+                    plan(level.target + 1, walks ? TO_GOAL : BY_LADDER);
                 }
                 listed = tree.work();
                 boolean sorts = config.byOrder && root.guide == null;
@@ -827,6 +827,8 @@ public final class PlanSearch {
                     if (passes) {
                         if (candidate.grab != null) {
                             result.bound.climbs(level.target);
+                        } else {
+                            walks = true;
                         }
                         level.passed.add(candidate);
                     }
