@@ -393,11 +393,13 @@ final class ExactLearn {
     static final class Reason {
         final int tick;
         final double[] row;
+        int first;
         final List<Reason> parts = new ArrayList<Reason>();
 
         Reason(int tick, double[] row) {
             this.tick = tick;
             this.row = row;
+            first = tick;
         }
 
         Reason split(int tick) {
@@ -435,14 +437,15 @@ final class ExactLearn {
                 return new Reason(tick, cut);
             }
             Reason out = new Reason(tick, null);
+            out.first = first;
             for (Reason part : parts) {
                 Reason less = part.before(t, box);
                 if (less == null) {
-                    if (tick < t) return null;
+                    if (first < t) return null;
                     continue;
                 }
                 out.parts.add(less);
-                if (tick >= t) return out;
+                if (first >= t) return out;
             }
             return out.parts.isEmpty() ? null : out;
         }
@@ -1505,6 +1508,7 @@ final class ExactLearn {
         int level = levels.size();
         levels.add(s);
         Reason own = into.split(s.tick());
+        own.first = s.kind == HALVES ? s.index : s.index / 2;
         BitSet all = new BitSet();
         for (int i = 0; i < s.count(); i++) {
             s.take(i);

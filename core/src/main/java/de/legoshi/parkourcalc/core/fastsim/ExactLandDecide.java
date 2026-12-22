@@ -115,7 +115,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         double room = land.settled(problem.start, 0);
         List<ExactLand.Move> out = room < HOPELESS || over.getAsBoolean() ? null : land.land(LEAST);
         way.reached = land.reached;
-        if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.why() : ""));
+        if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.stuck + land.why() : ""));
         return out;
     }
 
