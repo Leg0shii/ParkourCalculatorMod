@@ -132,6 +132,37 @@ public class RouteSearchControllerTest {
     }
 
     @Test
+    public void onlyARouteThatIsCalmerInNothingWorseReplacesTheLiveOne() {
+        RouteSearchController.Calmed live = calmed(4.5, 32.0, 7.0);
+        assertTrue(calmed(1.5, 17.0, 3.4).calmerThan(live));
+        assertFalse(live.calmerThan(calmed(1.5, 17.0, 3.4)));
+        assertFalse(live.calmerThan(live));
+        assertFalse(calmed(1.75, 59.0, 7.0).calmerThan(live));
+        assertFalse(calmed(4.0, 30.0, 12.0).calmerThan(live));
+        assertTrue(calmed(4.5, 20.0, 7.2).calmerThan(live));
+        assertTrue(live.calmerThan(null));
+    }
+
+    @Test
+    public void theRivalPoolKeepsOnlyRoutesOfTheShortestLength() throws Exception {
+        RouteSearchController controller = new Rig(1).controller;
+        List<InputRow> three = Arrays.asList(new InputRow(), new InputRow(), new InputRow());
+        controller.offerRival(three, "a");
+        controller.offerRival(three, "a");
+        assertEquals(1, controller.rivalCount());
+        controller.offerRival(Arrays.asList(new InputRow(), new InputRow(), new InputRow()), "b");
+        assertEquals(2, controller.rivalCount());
+        controller.offerRival(Arrays.asList(new InputRow(), new InputRow()), "c");
+        assertEquals(1, controller.rivalCount());
+        controller.offerRival(three, "a");
+        assertEquals(1, controller.rivalCount());
+    }
+
+    private static RouteSearchController.Calmed calmed(double watch, double sum, double largest) {
+        return new RouteSearchController.Calmed(new ArrayList<List<InputRow>>(), new double[]{watch, sum, largest}, "");
+    }
+
+    @Test
     public void theFirstCalmChoiceThatPassesIsUsedAndTheRawRouteOnlyWhenNoneDoes() {
         Rig rig = new Rig(0);
         List<InputRow> calm = rowsOf(3);

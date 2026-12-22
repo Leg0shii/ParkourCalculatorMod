@@ -473,6 +473,20 @@ public final class RouteBench {
     private int earlyTicks;
     private boolean timedOut;
 
+    private Double facingBefore(int at) {
+        Double facing = null;
+        for (int i = 0; i < Math.min(at, inputData.size()); i++) {
+            InputRow r = inputData.get(i);
+            double yaw = r.getYaw() == null ? 0.0 : r.getYaw();
+            if (r.isYawLocked()) {
+                facing = yaw;
+            } else if (facing != null) {
+                facing += yaw;
+            }
+        }
+        return facing;
+    }
+
     private void insertedStats() {
         int at = routes.insertedAt();
         int n = routes.foundTicks();
@@ -480,10 +494,18 @@ public final class RouteBench {
         double largest = 0.0;
         double sum = 0.0;
         int space = 0;
+        Double facing = facingBefore(at);
         StringBuilder sb = new StringBuilder();
         for (int i = at; i < Math.min(inputData.size(), at + n); i++) {
             InputRow r = inputData.get(i);
             double yaw = r.getYaw() == null ? 0.0 : r.getYaw();
+            if (r.isYawLocked()) {
+                double turn = facing == null ? 0.0 : Math.IEEEremainder(yaw - facing, 360.0);
+                facing = yaw;
+                yaw = turn;
+            } else if (facing != null) {
+                facing += yaw;
+            }
             largest = Math.max(largest, Math.abs(yaw));
             sum += Math.abs(yaw);
             if (r.isKeyActive(InputRow.Key.JUMP)) space++;
@@ -521,7 +543,8 @@ public final class RouteBench {
                     js.append('"').append(k.name()).append('"');
                 }
                 js.append("],\"yaw\":").append(r.getYaw() == null ? "0" : Double.toString(r.getYaw()))
-                        .append(",\"pitch\":").append(r.getPitch() == null ? "0" : Double.toString(r.getPitch())).append('}');
+                        .append(",\"pitch\":").append(r.getPitch() == null ? "0" : Double.toString(r.getPitch()))
+                        .append(r.isYawLocked() ? ",\"locked\":true}" : "}");
             }
             js.append("]}");
             try {
