@@ -38,7 +38,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
             for (ExactLearn.Spot p : here) {
                 if (p.edges == null) learn.expand(p);
                 for (ExactLearn.Edge e : p.edges) {
-                    if (e.to == null ? t + 2 < real.size() : e.to.y != b.posY || e.to.vy != b.motionY || e.to.ground != b.onGround || (e.to.gait & ~ProofNode.gait(b)) != 0) continue;
+                    if (e.to == null ? t + 2 < real.size() : e.to.y != b.posY || e.to.vy != b.motionY || e.to.ground != b.onGround || (e.to.gait & ProofNode.SHAPE & ~ProofNode.gait(b)) != 0) continue;
                     boolean any = false;
                     for (ExactLearn.Move m : e.all.moves) any |= real(m, s, b);
                     if (!any) continue;
@@ -147,6 +147,8 @@ final class ExactLearnRun implements ExactLearn.Judge {
         ExactRun run = new ExactRun(c);
         run.say = System.out::println;
         final int[] out = {ExactLearn.DEAD};
+        int passes = Integer.getInteger("pkc.learn.passes", 0);
+        if (passes > 0) run.passes = run.passes.subList(0, passes);
         run.decide = (trail, open, nanos) -> {
             ExactLearn learn = new ExactLearn(c, trail, open);
             ExactLearnRun judge = new ExactLearnRun(learn);
