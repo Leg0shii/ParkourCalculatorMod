@@ -673,6 +673,7 @@ final class ExactLearn {
     int deepest;
     int widest;
     boolean unsure;
+    private final int width;
     long deadline;
     BooleanSupplier stop;
     Consumer<String> say;
@@ -698,6 +699,7 @@ final class ExactLearn {
         rules = problem.rules();
         rules.horizon = problem.horizon;
         rules.liquids = problem.liquids;
+        width = problem.modes == null ? 0 : problem.modes.width;
         ProofSearch.Goal g = problem.goal;
         goal = new double[] {g.minX, g.maxX, g.minZ, g.maxZ};
         solver = new ExactChainSolver(problem.horizon + 2);
@@ -829,6 +831,7 @@ final class ExactLearn {
 
     private Edge[] before(Spot s) {
         for (ExactLearn l = older; l != null; l = l.older) {
+            if (l.width != width) continue;
             Spot had = l.spots.get(s.key());
             if (had != null && had.edges != null) return had.edges;
         }
@@ -850,16 +853,22 @@ final class ExactLearn {
         boolean many = false;
         String kind = m.kind();
         for (Edge e : before) {
-            if (e.all == only || (e.to == null) != (to == null) || to != null && !e.to.key().equals(to.key()) || !e.all.moves[0].kind().equals(kind)) continue;
+            if ((e.to == null) != (to == null) || to != null && !e.to.key().equals(to.key())) continue;
             for (Move o : e.all.moves) {
-                if (o.mode != m.mode || !inside(m.place, o.place) || apart(m.after, o.after, m.step, true) || apart(m.step.next, o.step.next, m.step, false)) continue;
-                if (inside(m.after, o.after) && inside(m.step.next, o.step.next) && (m.speed == null || inside(m.speed, o.speed))) return e.all;
+                boolean same = o.kind().equals(kind);
+                if (same && covers(o, m)) return e.all;
+                if (e.all == only || o.mode != m.mode || apart(m.place, o.place, m.step, false)) continue;
+                if (same && (apart(m.after, o.after, m.step, true) || apart(m.step.next, o.step.next, m.step, false))) continue;
                 many |= only != null;
                 only = e.all;
-                break;
             }
         }
         return only == null || many || m.speed != null ? NEW : only;
+    }
+
+    private static boolean covers(Move o, Move m) {
+        return o.mode == m.mode && inside(m.place, o.place) && inside(m.after, o.after) && inside(m.step.next, o.step.next) && inside(m.step.past, o.step.past)
+                && (m.step.backs & ~o.step.backs) == 0 && (m.speed == null || inside(m.speed, o.speed));
     }
 
     private static boolean inside(double[] a, double[] b) {
