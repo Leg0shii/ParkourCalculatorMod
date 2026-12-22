@@ -80,7 +80,7 @@ public final class RouteSearchController {
     private static final int MEMBER_LANE_THREADS = 10;
     private static final long LANE_POLL_MILLIS = 50L;
     private static final long FEED_POLL_MILLIS = 15L;
-    private static final long PROBE_GRACE_NANOS = Long.getLong("pkc.route.probeGraceMs", 1000L) * 1_000_000L;
+    private static final long PROBE_GRACE_NANOS = Long.getLong("pkc.route.probeGraceMs", 250L) * 1_000_000L;
     private static final long FRONT_HOP_SIMS = Long.getLong("pkc.route.frontHopSims", 1_000_000L);
     private static final String FRONT_BEAMS = System.getProperty("pkc.route.frontBeams", "100:1000000:10,300:4500000:10,1000:10000000:1000,8000:90000000:1000");
     private static final long FRONT_HOP_NANOS = 20_000_000_000L;
