@@ -15,6 +15,7 @@ import de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverTable;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -40,6 +41,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private int searchedFrom = NONE;
     private int before;
     private boolean[] groundAfter = new boolean[0];
+    private Supplier<Set<Integer>> selection = Collections::emptySet;
 
     RouteSpan(InputData inputData, AngleSolverState solverState, RouteSearchController search, Settings settings,
               IntFunction<TickState> states, IntFunction<Float> pitches, Supplier<String> markKey, Runnable changed, Runnable settingsChanged) {
@@ -164,8 +166,19 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     @Override
     public int rowForMark(Set<Integer> selectedRows) {
         if (!shown() || search.isRunning() || inputData.size() == 0) return NONE;
-        if (mode != RouteWindow.Mode.EXTEND) return selectedRows.isEmpty() ? end() : NONE;
+        if (keepsSelection(selectedRows)) return NONE;
+        if (mode != RouteWindow.Mode.EXTEND) return end();
         return hasPendingGoal() ? lastRow() : nextGoal();
+    }
+
+    private boolean keepsSelection(Set<Integer> selectedRows) {
+        if (selectedRows.isEmpty()) return false;
+        return mode != RouteWindow.Mode.EXTEND || selectedRows.size() > 1 || !selectedRows.contains(lastRow())
+                || !isLanding(lastRow()) || goalConstraints(lastRow()).isEmpty();
+    }
+
+    void setSelection(Supplier<Set<Integer>> selection) {
+        this.selection = selection;
     }
 
     boolean isGoal(int row) {
@@ -323,7 +336,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private RouteWindow.Panel ready() {
         String refusal = refusal();
         if (mode == RouteWindow.Mode.EXTEND) {
-            if (refusal != null) return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "No goal yet", NO_CLOCK).next(markHint("Look at the goal block and press %s."));
+            if (refusal != null) return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "No goal yet", NO_CLOCK).next(markHint("", "look at the goal block and press %s."));
             return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Ready", NO_CLOCK).text(way());
         }
         if (refusal != null) return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Not ready", NO_CLOCK).text(refusal);
@@ -349,9 +362,13 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         return ticks == 1 ? "this tick" : "these " + ticks + " ticks";
     }
 
-    private String markHint(String text) {
+    private String markHint(String lead, String text) {
         String key = markKey.get();
-        return String.format(Locale.ROOT, text, key == null || key.isEmpty() ? "the constraint key" : key);
+        Set<Integer> rows = selection.get();
+        String deselect = !keepsSelection(rows) ? ""
+                : rows.size() > 1 ? "deselect your ticks, then " : "deselect tick " + (rows.iterator().next() + 1) + ", then ";
+        String hint = lead + deselect + String.format(Locale.ROOT, text, key == null || key.isEmpty() ? "the constraint key" : key);
+        return Character.toUpperCase(hint.charAt(0)) + hint.substring(1);
     }
 
     private RouteWindow.Panel running() {
@@ -383,7 +400,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         if (search.pressedAt() >= 0) panel.row("Button", String.format(Locale.ROOT, "Click at tick %d", search.pressedAt() + 1));
         if (settings.routeCalmer && search.pressedAt() < 0 && search.pathChoice() == null && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
         if (extended) {
-            return mode == RouteWindow.Mode.EXTEND ? panel.next(markHint("Next: look at a block and press %s.")) : panel;
+            return mode == RouteWindow.Mode.EXTEND ? panel.next(markHint("Next: ", "look at a block and press %s.")) : panel;
         }
         String missed = missedLanding(from + ticks + 1);
         if (missed != null) panel.warn("After End", missed);
