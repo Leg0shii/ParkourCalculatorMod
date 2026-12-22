@@ -199,13 +199,15 @@ final class RouteJointScript {
         thrust = new double[n][];
         stayOf = new int[n];
         int t = 0;
+        double[][] ended = null;
         for (int k = 0; k < row.legs.length; k++) {
             RouteJointPool.Leg leg = row.legs[k];
+            double[][][] shape = leg.shapes.get(Math.min(leg.shapes.size() - 1, Math.max(0, lean - RouteJointPool.LEANS + 1)));
             int count = k == 0 ? 0 : row.counts[k - 1];
             if (k > 0) {
                 RouteJointPool.Leg before = row.legs[k - 1];
-                double[] a = before.path[before.steps.length];
-                double[] b = leg.path[0];
+                double[] a = ended[before.steps.length];
+                double[] b = shape[0][0];
                 Stay stay = new Stay();
                 stay.first = t;
                 stay.ticks = count;
@@ -236,13 +238,14 @@ final class RouteJointScript {
             }
             for (int j = 0; j < leg.steps.length; j++) {
                 stayOf[t] = k > 0 && j == 0 ? k - 1 : -1;
-                path[t] = leg.path[j].clone();
-                thrust[t] = leg.thrust[j].clone();
+                path[t] = shape[0][j].clone();
+                thrust[t] = shape[1][j].clone();
                 steps[t++] = leg.steps[j];
             }
+            ended = shape[0];
         }
         RouteJointPool.Leg last = row.legs[row.legs.length - 1];
-        path[n] = last.path[last.steps.length].clone();
+        path[n] = ended[last.steps.length].clone();
         if (offset == 0) {
             path[0] = new double[]{start.posX, start.posZ};
         }
