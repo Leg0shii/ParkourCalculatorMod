@@ -375,7 +375,7 @@ public final class PlanSearch {
         if (!map.hasGoal()) {
             return "no ground in the goal";
         }
-        forward = new PlanForward(map, limit - 1, config.cancelled);
+        forward = new PlanForward(map, limit - 1, config.cancelled, config.threads);
         firstPossibleTick = forward.seekGoal();
         return firstPossibleTick >= 0 ? "" : config.cancelled.getAsBoolean() ? "stopped" : NO_WAY;
     }

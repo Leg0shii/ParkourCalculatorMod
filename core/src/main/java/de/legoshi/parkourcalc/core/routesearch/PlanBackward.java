@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,8 +40,9 @@ final class PlanBackward {
     private final List<Flight> ordered = new ArrayList<Flight>();
     private final List<PlanCells[]> layers = new ArrayList<PlanCells[]>();
     private final Map<Integer, PlanCells[][]> handed = new HashMap<Integer, PlanCells[][]>();
-    private BitSet[][] durations;
-    private int seenClimbs;
+    private PlanClimbs climbs;
+    private PlanClimbs.Ends ends;
+    private boolean[] climbing;
     private PlanCells[][] standing;
     private int horizon = -1;
     private double groundSpeed;
@@ -58,9 +58,9 @@ final class PlanBackward {
     }
 
     PlanCells[][] upTo(int ticks, double speed, PlanCells[][] reached, PlanClimbs climbs) {
-        if (speed > groundSpeed || ticks > horizon || climbs.size() > seenClimbs) {
-            seenClimbs = climbs.size();
-            durations = climbs.durations();
+        if (ticks > horizon) {
+            this.climbs = climbs;
+            ends = climbs.ends();
             restart(ticks, Math.max(speed, groundSpeed), reached);
         }
         while (layers.size() <= ticks) {
@@ -139,6 +139,7 @@ final class PlanBackward {
                 f.now[i] = f.earliest > horizon - left - i ? null : airborne(f, i, later);
             }
         }
+        climbing = climbs.from(ends, later);
         PlanCells[] out = new PlanCells[later.length];
         for (int s = 0; s < out.length; s++) {
             out[s] = standing[horizon - left][s] == null ? null : standing(s, later, standing[horizon - left][s]);
@@ -151,7 +152,7 @@ final class PlanBackward {
         if (s.bouncy) {
             return spare(possible.copy());
         }
-        if (climbs(surface)) {
+        if (climbing[surface]) {
             return spare(possible.copy());
         }
         double distance = groundSpeed + PlanReach.push(s.slipperiness);
@@ -169,18 +170,6 @@ final class PlanBackward {
         PlanCells walked = flight(surface, false).now[0];
         out = joined(out, s.perch ? walked : reach.without(walked, map.solid[surface]));
         return reach.within(out, possible);
-    }
-
-    private boolean climbs(int surface) {
-        for (int to = 0; to < map.surfaces.length; to++) {
-            BitSet taken = durations[surface][to];
-            for (int d = taken == null ? -1 : taken.nextSetBit(0); d >= 0 && d <= layers.size(); d = taken.nextSetBit(d + 1)) {
-                if (layers.get(layers.size() - d)[to] != null) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private PlanCells airborne(Flight f, int i, PlanCells[] later) {
