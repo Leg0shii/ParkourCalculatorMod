@@ -131,7 +131,10 @@ public final class RouteSearchController {
     private boolean rawFirst = !"false".equals(System.getProperty("pkc.route.rawFirst"));
     private boolean frontEnabled = !"false".equals(System.getProperty("pkc.route.front"));
     private boolean frontCarry = !"false".equals(System.getProperty("pkc.route.frontCarry"));
-    private boolean frontLander = Boolean.getBoolean("pkc.route.frontLander");
+    private boolean frontTakesWorkers = Boolean.getBoolean("pkc.route.frontTakesWorkers");
+    private boolean frontLander = !"false".equals(System.getProperty("pkc.route.frontLander"));
+    private volatile RouteLander frontLand;
+    private static final long FRONT_LANDER_WAIT_NANOS = 1_500_000_000L;
     private volatile List<InputRow> carryRows;
     private volatile boolean carryStop;
     private boolean fieldAsync = !"false".equals(System.getProperty("pkc.route.fieldAsync"));
@@ -1241,7 +1244,9 @@ public final class RouteSearchController {
         final StringBuffer note = new StringBuffer();
         final java.util.concurrent.atomic.AtomicInteger alive = new java.util.concurrent.atomic.AtomicInteger(lanes);
         final long t0 = System.nanoTime();
-        frontShare = lanes;
+        frontShare = frontTakesWorkers ? lanes : 0;
+        final RouteLander ownLander = frontLander ? new RouteLander(waveOn(template), 1) : null;
+        frontLand = ownLander;
         for (int i = 0; i < lanes; i++) {
             Thread t = new Thread(() -> {
                 try {
@@ -1262,6 +1267,21 @@ public final class RouteSearchController {
                 } finally {
                     SimTrace.enter(null);
                     if (alive.decrementAndGet() == 0) {
+                        if (ownLander != null) {
+                            try {
+                                long until = System.nanoTime() + FRONT_LANDER_WAIT_NANOS;
+                                while (frontRun == run && !portfolioStopped && frontRows == null && ownLander.waiting() > 0
+                                        && System.nanoTime() < until) {
+                                    Thread.sleep(LANE_POLL_MILLIS);
+                                    frontLanded(run, ownLander);
+                                }
+                                frontLanded(run, ownLander);
+                            } catch (Throwable ignored) {
+                            }
+                            note.append(" lander[").append(ownLander.note()).append(", tries ").append(ownLander.tries()).append("]");
+                            ownLander.close();
+                            if (frontLand == ownLander) frontLand = null;
+                        }
                         String done = String.format(Locale.ROOT, "%d lanes, %.1fs:%s", lanes, (System.nanoTime() - t0) / 1e9, note);
                         if (frontRun == run) {
                             frontShare = 0;
@@ -1275,6 +1295,17 @@ public final class RouteSearchController {
             }, "pkc-route-front-" + i);
             t.setDaemon(true);
             t.start();
+        }
+    }
+
+    private void frontLanded(Object run, RouteLander own) {
+        List<InputRow> lb = own.best();
+        if (lb == null) return;
+        synchronized (frontLock) {
+            if (frontRun == run && (frontRows == null || lb.size() < frontRows.size())) {
+                frontSource = "front lander";
+                frontRows = lb;
+            }
         }
     }
 
@@ -1325,8 +1356,11 @@ public final class RouteSearchController {
             while (frontRun == run && !portfolioStopped && frontRows == null && m.status() == RouteSearch.Status.RUNNING
                     && m.simTicks() < cap) {
                 m.run(LANDER_SLICE_NANOS);
-                RouteLander l = lander;
-                if (frontLander && l != null && frontRun == run) l.offer(shorterMisses(m.nearMisses()), 7);
+                RouteLander fl = frontLand;
+                if (fl != null && frontRun == run) {
+                    fl.offer(m.nearMisses(), width);
+                    frontLanded(run, fl);
+                }
             }
         } finally {
             synchronized (frontSearches) {
@@ -1357,6 +1391,9 @@ public final class RouteSearchController {
         synchronized (frontSearches) {
             for (RouteSearch m : frontSearches) m.cancel();
         }
+        RouteLander own = frontLand;
+        frontLand = null;
+        if (own != null) own.close();
     }
 
     private String liveFrontNote() {
@@ -1975,6 +2012,7 @@ public final class RouteSearchController {
                     if (d != Integer.MAX_VALUE && d != (i >= 2 ? plainVer : ver)) settled = false;
                 }
                 if (carry != null && carry.isAlive()) settled = false;
+                if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
                 if (settled || System.nanoTime() > capEnd) break;
                 Thread.sleep(LANE_POLL_MILLIS);
             }
@@ -2524,7 +2562,7 @@ public final class RouteSearchController {
             String firstFrom = landedFirst == null ? "" : landedSource(landedFirst);
             if (landedFirst != null || current.status() == RouteSearch.Status.FOUND) {
                 stopProbe();
-                stopStaged();
+                if (!frontWon || !frontCarry) stopStaged();
                 stopFront();
             }
             Thread carry = null;
@@ -2599,6 +2637,7 @@ public final class RouteSearchController {
                 s.cancel();
                 carry.join();
             }
+            stopStaged();
             closeLander();
             recalm(template);
         } catch (Throwable t) {
