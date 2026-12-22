@@ -33,6 +33,7 @@ final class WindowRollout {
     static final int SOONER = "false".equals(System.getProperty("pkc.plan.turnsSooner")) ? 0 : 1;
     private static final boolean KEEPS_OFF = !"false".equals(System.getProperty("pkc.plan.keepsOffWalls"));
     private static final PlanLadder[] NO_SIDES = {};
+    static final boolean LEANS = !"false".equals(System.getProperty("pkc.route.leans"));
     private static final boolean GRIPS = !"false".equals(System.getProperty("pkc.route.grips"));
     private static final double LEAST_PRESS = 1.0e-4;
     private static final double TURN_HAIR = 1.0e-9;
@@ -363,7 +364,7 @@ final class WindowRollout {
         double fromX = p.posX;
         double fromZ = p.posZ;
         movement.tick(p, keys[t]);
-        unpressed[t] = contact.climbedTo && climbsTo[t] >= 0 && t < contact.kicks.length && contact.kicks[t] && !p.collidedHorizontally;
+        unpressed[t] = contact.climbedTo && climbsTo[t] >= 0 && t < contact.kicks.length && contact.kicks[t] && (!p.collidedHorizontally || LEANS && p.motionY != PlanPool.KICK);
         if (unpressed[t]) {
             p.motionY = PlanPool.KICK;
             p.collidedHorizontally = true;

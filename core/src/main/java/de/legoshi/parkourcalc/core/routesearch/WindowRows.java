@@ -272,6 +272,9 @@ final class WindowRows {
             double left = wall.normalX != 0 ? wall.normalX * (wall.wall - p.posX) : wall.normalZ * (wall.wall - p.posZ);
             add(t, -wall.normalX, -wall.normalZ, left + PRESSED);
         }
+        if (WindowRollout.LEANS && climbing && !end && !swims && flown.climbedTo && flown.kicked != null && t <= flown.release) {
+            leans(flown, t);
+        }
         if (climbing && !end && flown.beside != null && flown.climbedTo && (t == flown.turn || t == flown.release && t > flown.turn)) {
             FastPlayer p = rollout.states[t];
             PlanLadder face = flown.beside;
@@ -514,6 +517,22 @@ final class WindowRows {
         }
         add(beside, alongX ? -1 : 0, alongX ? 0 : -1, whole[0] - at + HAIR);
         add(beside, alongX ? 1 : 0, alongX ? 0 : 1, at - whole[1] + HAIR);
+    }
+
+    private void leans(WindowContact flown, int t) {
+        PlanLadder wall = flown.kicked;
+        FastPlayer p = rollout.states[t];
+        boolean alongX = wall.normalX == 0;
+        double[] dry = flown.kicks[t - 1] ? wall.dryFor(p.posY, p.posY - rollout.states[t - 1].posY) : null;
+        if (dry != null) {
+            stayDry(dry, alongX, t);
+        }
+        if (t < flown.release) {
+            double[] wet = wall.column();
+            double at = alongX ? p.posX : p.posZ;
+            add(t, alongX ? -1 : 0, alongX ? 0 : -1, wet[alongX ? 0 : 2] - at + HAIR);
+            add(t, alongX ? 1 : 0, alongX ? 0 : 1, at - wet[alongX ? 1 : 3] + HAIR);
+        }
     }
 
     private void besideClimb(WindowContact flown, int t) {
