@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -14,12 +15,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public final class ContactSwap {
+
+    private static final boolean DROPS_IDLE = !"false".equals(System.getProperty("pkc.route.swapDropsIdle"));
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -50,6 +55,9 @@ public final class ContactSwap {
         public long shiftInnerAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerAfter", "13")));
         public long shiftLongAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftLongAfter", "16")));
         public long shiftWork = Long.getLong("pkc.route.swapShiftWork", 400_000L);
+        public boolean guides = !"false".equals(System.getProperty("pkc.route.swapGuides"));
+        public double vainRank = Double.parseDouble(System.getProperty("pkc.route.swapVainRank", "8"));
+        public int shiftLongest = Integer.getInteger("pkc.route.swapShiftLongest", 120);
         public int shiftWide = Integer.getInteger("pkc.route.swapShiftWide", 2);
         public double shiftInnerRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerRank", "0.1"));
         public double shiftWideRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftWideRank", "3"));
@@ -66,6 +74,7 @@ public final class ContactSwap {
         public String note = "";
     }
 
+    private static final int MOST_BROKEN = 20;
     private static final int SHORTEST = 4;
     private static final long HELD_BYTES = 1800L;
     private static final int FIRST_JOINT = 2;
@@ -87,6 +96,7 @@ public final class ContactSwap {
     private long gainedAt;
     private long gainedNanos;
     private long jumpedNanos;
+    private final Set<List<Object>> vain = ConcurrentHashMap.newKeySet();
     private long keptNanos;
     private int keptBusy;
     private final AtomicLong nanosUsed = new AtomicLong();
@@ -96,6 +106,7 @@ public final class ContactSwap {
     private boolean over;
     private int busy;
     private Throwable failure;
+    private int broken;
 
     public ContactSwap(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -327,7 +338,11 @@ public final class ContactSwap {
         }
         shed();
         if (problem != null) {
-            failure = problem;
+            broken++;
+            h.done = true;
+            h.search = null;
+            failure = problem instanceof Error || broken >= MOST_BROKEN ? problem : null;
+            note(String.format(Locale.ROOT, "%n broken: %s by %s", problem, h));
         } else if (hit != null && hit.found && lines.contains(h.line) && h.loose) {
             if (h.line.hunts.get(h.name) == h) {
                 h.line.lead(h, hit);
@@ -678,6 +693,7 @@ public final class ContactSwap {
         long heldNow;
         volatile PlanForward forward;
         volatile boolean shut;
+        private List<Object> likeness;
 
         Hunt(Line line, List<Object> name, int from, int to, boolean climbs) {
             this.line = line;
@@ -698,7 +714,22 @@ public final class ContactSwap {
 
         double rank() {
             int size = caught != null ? 1 : (to - from) / config.quickTicks;
-            return Math.max(used, config.firstWork * (double) (size * size)) * line.behind * (below == null ? 1.0 : shifts ? shiftRank() : kept != null ? config.keepRank : share == 1.0 ? config.lastRank : config.diveRank);
+            return Math.max(used, config.firstWork * (double) (size * size)) * line.behind * (vain() ? config.vainRank : 1.0) * (below == null ? 1.0 : shifts ? shiftRank() : kept != null ? config.keepRank : share == 1.0 ? config.lastRank : config.diveRank);
+        }
+
+        private boolean vain() {
+            if (config.vainRank == 1.0 || loose || lead != null || route == null) {
+                return false;
+            }
+            if (likeness == null) {
+                List<Object> out = new ArrayList<Object>(Arrays.<Object>asList(to - from, to == route.ticks(), below != null, share, shifts, wide, kept == null ? 0 : kept.size(), caught != null));
+                for (PlanKept.Contact contact : line.order(from, to)) {
+                    FastPlayer at = contact.landed;
+                    out.addAll(Arrays.<Object>asList(contact.leave, contact.tick, at.onGround, Math.floor(at.posX), Math.floor(at.posY), Math.floor(at.posZ)));
+                }
+                likeness = out;
+            }
+            return vain.contains(likeness);
         }
 
         private boolean inner() {
@@ -706,7 +737,7 @@ public final class ContactSwap {
         }
 
         long shiftAfter() {
-            return line.route.ticks() >= config.leadsFrom ? config.shiftLongAfterNanos : inner() ? config.shiftInnerAfterNanos : config.shiftAfterNanos;
+            return line.route.ticks() >= config.shiftLongest ? 0L : line.route.ticks() >= config.leadsFrom ? config.shiftLongAfterNanos : inner() ? config.shiftInnerAfterNanos : config.shiftAfterNanos;
         }
 
         private double shiftRank() {
@@ -716,6 +747,7 @@ public final class ContactSwap {
         void shorterThan(int tick) {
             to = tick;
             route = line.route;
+            likeness = null;
             forward = null;
             shut = false;
             if (search != null) {
@@ -748,6 +780,9 @@ public final class ContactSwap {
                 below.shut = done && search.ways() == null;
             }
             if (done) {
+                if (likeness != null) {
+                    vain.add(likeness);
+                }
                 describe();
                 search = null;
             }
@@ -767,6 +802,7 @@ public final class ContactSwap {
             PlanSearch under = below == null ? null : below.search;
             c.kept = shifts ? null : kept;
             c.shifted = shifts ? kept : null;
+            c.guide = shifts && config.guides ? new PlanGuide(Arrays.copyOfRange(route.states, from, to + 1), Arrays.copyOfRange(route.keys, from, to), Arrays.copyOfRange(route.yaws, from, to), kept) : null;
             c.shiftedWide = wide;
             c.shiftedOpen = shifts && !route.states[to].onGround;
             c.keptCatch = caught;
@@ -806,7 +842,7 @@ public final class ContactSwap {
 
         void describe() {
             if (search != null) {
-                note(String.format(Locale.ROOT, "%n [%s %s]", this, search.note()));
+                note(String.format(Locale.ROOT, "%n [%s %s]", this, search.note() + (tail == null ? "" : tail.note())));
             }
         }
 
@@ -889,7 +925,11 @@ public final class ContactSwap {
         }
     }
 
-    private Route play(int[] keys, float[] yaws) {
+    private Route play(int[] pressed, float[] yaws) {
+        int[] keys = pressed.clone();
+        if (DROPS_IDLE && config.fromBefore == Integer.MAX_VALUE) {
+            WaveYaw.dropIdleJumps(world, worlds, origin, keys, yaws);
+        }
         Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<FastPlayer> states = new ArrayList<FastPlayer>();

@@ -394,6 +394,12 @@ public final class PathOracleCheck {
             }
             out.cause = (only.deepest == 0 ? "first " : "after ") + around(next + 1, from + only.reached, to);
             out.stuck = next + 1;
+            FastPlayer first = states[from];
+            for (PlanLadder l : map.ladders) {
+                if (Math.abs(l.x + 0.5 - first.posX) < 2.0 && Math.abs(l.z + 0.5 - first.posZ) < 2.0) {
+                    out.say("ladder %d %d..%d %d side %d %d wall %.4f spans %s", l.x, l.low, l.high, l.z, l.normalX, l.normalZ, l.wall, l.spans(first.posY));
+                }
+            }
             out.plan = only.text;
             out.say("deepest%s, stuck before %d", only.text, next + 1);
             return false;
@@ -453,6 +459,13 @@ public final class PathOracleCheck {
         out.verdict = miss > RELAXED ? Verdict.RELAXED_MISS : Verdict.NOT_LANDED;
         out.cause = best.same < to - from ? "model parts at" + around(from + best.same + 1, from, to) : (best.walls ? "walls stop it, " : "") + (best.broken > 0 ? "row" + best.cause : "own keys fit, " + shape(from, to));
         out.say("plan%s", text(best.draft.path, map));
+        StringBuilder touches = new StringBuilder();
+        for (int t = from + 1; t <= to; t++) {
+            if (states[t].collidedHorizontally) {
+                touches.append(' ').append(t - from);
+            }
+        }
+        out.say("walls touched at%s", touches.length() == 0 ? " no tick" : touches);
         out.say("%d drafts, own keys same up to %d of %d, broken rows %d worst %.4g, relaxed miss %.4g nearest %.4g %s", drafts.size(), best.same, to - from, best.broken, best.worst, miss, nearest, best.cause);
         if (best.same == to - from) {
             out.say("from its own path: free %s, along walls %s, screen's trail %s", fromOwnPath(best.candidate, from, false, ownTrail(best.candidate, from)),

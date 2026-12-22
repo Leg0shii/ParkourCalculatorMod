@@ -21,6 +21,7 @@ final class WindowRollout {
     static final byte SIDEWAYS = 1;
     static final byte RELEASED = 2;
     static final byte SLANTED = 3;
+    static final byte STRAIGHT = 4;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double INERTIA = 0.005;
     private static final boolean GROUND_STOPS = !"false".equals(System.getProperty("pkc.plan.groundStops"));
@@ -69,6 +70,7 @@ final class WindowRollout {
     final int[] bumpsUnder = new int[MAX_TICKS];
     final int[] climbsTo = new int[MAX_TICKS + 1];
     final boolean[] unpressed = new boolean[MAX_TICKS + 1];
+    final PlanLadder[] past = new PlanLadder[MAX_TICKS];
     final int[] keys = new int[MAX_TICKS];
     boolean keepsTurns = KEEPS_TURNS;
     final float[] yaws = new float[MAX_TICKS];
@@ -129,6 +131,10 @@ final class WindowRollout {
         for (int i = 0; i <= MAX_TICKS; i++) {
             states[i] = new FastPlayer();
         }
+    }
+
+    void forget() {
+        knownPlan = null;
     }
 
     void startAt(FastPlayer start) {
@@ -349,7 +355,7 @@ final class WindowRollout {
             keys[t] |= FastMovement.JUMP;
         }
         if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
-            keys[t] = eased[t] == SLANTED ? keys[t] | FastMovement.A : eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
+            keys[t] = eased(keys[t], eased[t]);
         }
         if (contact.climbedTo && t == contact.slack) {
             keys[t] &= ~(FastMovement.W | FastMovement.A);
@@ -363,7 +369,8 @@ final class WindowRollout {
         }
         p.yaw = yaws[t];
         FastWorld world = ground ? groundWorld(plan, sinks ? at + 1 : at, leaves, steps) : airWorld(contact, p, hanging, t - airborne);
-        movement.world(world);
+        past[t] = !ground && contact.passes && t >= contact.release && p.motionY < -SLIDE ? contact.fallsPast(p) : null;
+        movement.world(past[t] == null ? world : scene.still(world));
         double before = p.posY;
         double fromX = p.posX;
         double fromZ = p.posZ;
@@ -382,7 +389,7 @@ final class WindowRollout {
             movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;
-        if (stop != null || unpressed[t] || snaps || lifted) {
+        if (stop != null || unpressed[t] || past[t] != null || !ground && contact.brushes(t) || snaps || lifted) {
             track.refuse(t);
         } else {
             track.record(t, states[t], p, keys[t], world, room(plan, contact, world));
@@ -559,6 +566,16 @@ final class WindowRollout {
         return (float) (keepsTurns ? yaw + 360.0 * Math.rint((before - yaw) / 360.0) : yaw);
     }
 
+    private static int eased(int keys, byte how) {
+        if (how == STRAIGHT) {
+            return keys & ~FastMovement.A;
+        }
+        if (how == SLANTED) {
+            return keys | FastMovement.A;
+        }
+        return how == SIDEWAYS ? keys & ~FastMovement.W | FastMovement.A : keys & ~(FastMovement.W | FastMovement.A);
+    }
+
     static double turn(int keys) {
         return (keys & FastMovement.A) == 0 ? 0.0 : (keys & FastMovement.W) == 0 ? 90.0 : 45.0;
     }
@@ -593,6 +610,9 @@ final class WindowRollout {
     }
 
     private FastWorld airWorld(WindowContact contact, FastPlayer p, int hanging, int flown) {
+        if (contact.brushes(t)) {
+            return contact.rungs;
+        }
         if (contact.grabsBare()) {
             if (hanging != 0) {
                 return realWalls && contact.ladder.wet() ? scene.real : contact.ladder.bare;

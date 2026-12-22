@@ -31,6 +31,8 @@ public class PlanSearchTest {
 
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind CARPET = BlockKind.of("minecraft:carpet", 0, 0.6F, new double[]{0, 0, 0, 1, 0.0625, 1});
+
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
     private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
@@ -76,6 +78,10 @@ public class PlanSearchTest {
     }
 
     private void assertLands(PlanSearch.Result r, double x, double z, double y) {
+        assertLands(r, x, z, y, 0.0);
+    }
+
+    private void assertLands(PlanSearch.Result r, double x, double z, double y, double past) {
         FastPlayer p = new FastPlayer();
         p.copyFrom(from);
         Movement189 movement = new Movement189(world);
@@ -85,7 +91,7 @@ public class PlanSearchTest {
         }
         assertTrue(p.onGround);
         assertEquals(y, p.posY, 1.0e-9);
-        assertTrue(Math.abs(p.posX - x - 0.5) <= 0.8 && Math.abs(p.posZ - z - 0.5) <= 0.8);
+        assertTrue(Math.abs(p.posX - x - 0.5) <= 0.8 + past && Math.abs(p.posZ - z - 0.5) <= 0.8);
     }
 
     @Test
@@ -333,6 +339,24 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void bouncesOffASlimeBlockFarBelow() {
+        for (int y = 1; y <= 9; y++) {
+            world.set(0, y, 0, STONE);
+        }
+        world.set(8, 5, 0, STONE);
+        new Movement189(world).setPosition(from, 0.5, 10.0, 0.5);
+        for (int z = -1; z <= 1; z++) {
+            for (int x = 3; x <= 5; x++) {
+                world.set(x, 0, z, SLIME);
+            }
+        }
+        config.cancelled = () -> !lengths.isEmpty();
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(8, 0, 6.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 8, 0, 6.0);
+    }
+
+    @Test
     public void landsOnABlockTheGameStepsOntoFromBelow() {
         for (int x = 1; x <= 4; x++) {
             for (int z = -1; z <= 1; z++) {
@@ -346,6 +370,75 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertEquals(16, r.ticks);
         assertLands(r, 5, 0, 1.0);
+    }
+
+    @Test
+    public void isHeldHardlyAboveTheFloorByASlabItSlipsPast() {
+        for (int x = -3; x <= 3; x++) {
+            for (int z = -3; z <= 3; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        world.set(0, 1, 0, SLAB);
+        Movement189 movement = new Movement189(world);
+        movement.setPosition(from, 1.75, 1.5 - 0.0784000015258789, 1.0);
+        from.motionX = -0.2;
+        from.motionY = -0.15523200451660202;
+        from.motionZ = 0.13;
+        from.onGround = false;
+        FastPlayer end = new FastPlayer();
+        end.copyFrom(from);
+        for (int t = 0; t < 3; t++) {
+            movement.tick(end, 0);
+        }
+        assertTrue(end.onGround);
+        assertEquals(1.0358, end.posY, 1.0e-4);
+        PlanSearch.Result r = new PlanSearch(world, null, from, at(end), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(3, r.ticks);
+    }
+
+    @Test
+    public void jumpsOutOfATrapdoorThatClosedOnThePlayer() {
+        world.set(0, 0, 0, STONE);
+        world.set(0, 2, 0, TRAPDOOR);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 0, 2.1875), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 0, 0, 2.1875);
+    }
+
+    @Test
+    public void bouncesOnACarpetOverASlimeBlock() {
+        for (int x = 3; x <= 7; x++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, 0, z, STONE);
+                world.set(x, 1, z, CARPET);
+            }
+        }
+        world.set(0, 3, 0, STONE);
+        world.set(8, 2, 0, STONE);
+        new Movement189(world).setPosition(from, 0.5, 4.0, 0.5);
+        config.maxWork = 20_000_000L;
+        assertFalse(new PlanSearch(world, null, from, on(8, 0, 3.0), config).run().found);
+        world.set(5, 0, 0, SLIME);
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        config.cancelled = () -> !lengths.isEmpty();
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(8, 0, 3.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 8, 0, 3.0);
+    }
+
+    @Test
+    public void endsPastTheEdgeOfTheBlockItLandsOn() {
+        world.set(0, 0, 0, STONE);
+        world.set(3, 0, 0, STONE);
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, 4.35, 4.6, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
+        PlanSearch.Result r = new PlanSearch(world, null, from, new ConstraintGoal(box, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 3, 0, 1.0, 0.3);
     }
 
     @Test
@@ -365,6 +458,23 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertEquals(8, r.ticks);
         assertLands(r, 0, 2, 1.0);
+    }
+
+    @Test
+    public void catchesABlockItsFirstTickOnlyJustReaches() {
+        world.set(1, 0, 1, STONE);
+        new Movement189(world).setPosition(from, 2.4705, 1.65658248110962, 0.4701);
+        from.motionX = -0.15613490034644265;
+        from.motionY = -0.5169479491049732;
+        from.motionZ = 0.20896294088225353;
+        from.onGround = false;
+        from.sprinting = true;
+        from.moveForward = 0.98F;
+        from.jumpMovementFactor = 0.026F;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(1, 1, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(2, r.ticks);
+        assertLands(r, 1, 1, 1.0);
     }
 
     @Test
@@ -607,9 +717,61 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void bouncesOffSlimeFarBelowTheGoal() {
+        world.set(0, 9, 0, STONE);
+        for (int x = 3; x <= 6; x++) {
+            world.set(x, -6, 0, SLIME);
+        }
+        world.set(10, 0, 0, STONE);
+        new Movement189(world).setPosition(from, 0.5, 10.0, 0.5);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(10, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 10, 0, 1.0);
+    }
+
+    @Test
+    public void fallsAlongABeamBeforeItWalksUnderneath() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        for (int z = -1; z <= 1; z++) {
+            world.set(1, 3, z, STONE);
+        }
+        new Movement189(world).setPosition(from, 0.65, 1.97, 0.5);
+        from.onGround = false;
+        from.motionX = 0.2;
+        from.motionY = 0.0;
+        config.maxWork = 20_000L;
+        config.cancelled = () -> !lengths.isEmpty();
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(2, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 2, 0, 1.0);
+    }
+
+    @Test
     public void saysWhatItDoesNotCover() {
         PlanSearch.Result r = search(on(20, 0, 25.0)).run();
         assertFalse(r.covered);
         assertTrue(r.note, r.note.startsWith("not covered"));
+    }
+
+    @Test
+    public void catchesALadderAfterABounceOnSlimeAsSoonAsTheGameDoes() {
+        ConstraintGoal goal = on(9, 0, 2.0);
+        search(goal);
+        world.set(6, 0, 0, AIR);
+        world.set(9, 1, 1, AIR);
+        for (int x = 3; x <= 5; x++) {
+            world.set(x, -5, 0, SLIME);
+        }
+        for (int y = -2; y <= 1; y++) {
+            world.set(9, y, 0, STONE);
+            world.set(8, y, 0, LADDER);
+        }
+        config.cancelled = () -> lengths.contains(51);
+        PlanSearch.Result r = new PlanSearch(world, null, from, goal, config).run();
+        assertEquals(51, r.ticks);
+        assertLands(r, 9, 0, 2.0);
     }
 }

@@ -59,6 +59,8 @@ final class WindowRows {
         }
     }
 
+    private static final boolean WALLS_TO_LADDER = !"false".equals(System.getProperty("pkc.window.wallsToLadder"));
+
     static final class Target {
         final List<double[]> rects = new ArrayList<double[]>();
         double[] motion;
@@ -298,7 +300,7 @@ final class WindowRows {
             if (!floats) {
                 collectHang(flown.ladder, t, end);
             }
-            if (end || flown.climbedTo && !floats) {
+            if (end || flown.climbedTo && !floats && (!WALLS_TO_LADDER || t <= flown.release)) {
                 return;
             }
             climbing = false;

@@ -48,21 +48,38 @@ final class PlanCatchChains {
 
     private static final class Ways {
         final PlanWholePlace place;
-        final double weight;
+        final int ladder;
+        final double height;
         final PriorityQueue<Chain> open = new PriorityQueue<Chain>(16, Comparator.<Chain>comparingDouble(c -> c.weight * c.cost).thenComparingDouble(c -> c.weight));
-        final Map<String, int[]> alike = new HashMap<String, int[]>();
+        final List<Chain> all = new ArrayList<Chain>();
+        int soonest = Integer.MAX_VALUE;
+        double weight;
         long cost;
 
-        Ways(PlanWholePlace place, double weight) {
+        Ways(PlanWholePlace place, PlanCandidate way, double height) {
             this.place = place;
-            this.weight = weight;
+            this.height = height;
+            ladder = way.grab.ladder;
         }
 
         void add(PlanCandidate way) {
-            int groups = alike.size() + 1;
-            int[] group = alike.computeIfAbsent(way.plan.text(), k -> new int[]{groups, 0});
-            double at = (double) group[0] * ++group[1];
-            open.add(new Chain(Collections.singletonList(way), place, way.ticks, way.ticks + 1, Math.pow(at, STEEP)));
+            Chain chain = new Chain(way, place);
+            all.add(chain);
+            open.add(chain);
+            soonest = Math.min(soonest, way.ticks);
+        }
+
+        void rank() {
+            all.sort(Comparator.<Chain>comparingInt(c -> c.used).thenComparingInt(c -> -c.stem.get(0).grab.enter).thenComparing(c -> c.text));
+            Map<String, int[]> alike = new HashMap<String, int[]>();
+            for (Chain chain : all) {
+                int groups = alike.size() + 1;
+                int[] group = alike.computeIfAbsent(chain.text, k -> new int[]{groups, 0});
+                chain.weight = Math.pow((double) group[0] * ++group[1], STEEP);
+            }
+            List<Chain> waiting = new ArrayList<Chain>(open);
+            open.clear();
+            open.addAll(waiting);
         }
     }
 
@@ -70,7 +87,8 @@ final class PlanCatchChains {
         final List<PlanCandidate> stem;
         final PlanWholePlace place;
         final int used;
-        final double weight;
+        final String text;
+        double weight;
         int target;
         long cost;
         boolean fits;
@@ -79,12 +97,12 @@ final class PlanCatchChains {
         boolean more;
         int step;
 
-        Chain(List<PlanCandidate> stem, PlanWholePlace place, int used, int target, double weight) {
-            this.stem = stem;
+        Chain(PlanCandidate way, PlanWholePlace place) {
             this.place = place;
-            this.used = used;
-            this.target = target;
-            this.weight = weight;
+            stem = Collections.singletonList(way);
+            text = way.plan.text();
+            used = way.ticks;
+            target = used + 1;
         }
     }
 
@@ -136,7 +154,7 @@ final class PlanCatchChains {
 
     void ask(PlanCandidate way, int target) {
         synchronized (asked) {
-            most = Math.max(most, Math.min(target + AHEAD, WindowRollout.MAX_TICKS));
+            most = Math.max(most, Math.min(target + AHEAD, whole.last()));
             asked.add(way);
         }
     }
@@ -204,7 +222,15 @@ final class PlanCatchChains {
         for (PlanCandidate way : fresh) {
             ways++;
             PlanWholePlace place = list.at(way.grab.ladder, whole.forward.height(way.grab));
-            places.computeIfAbsent(place, k -> new Ways(place, Math.pow(places.size() + 1, STEEP))).add(way);
+            places.computeIfAbsent(place, k -> new Ways(place, way, whole.forward.height(way.grab))).add(way);
+        }
+        if (!fresh.isEmpty()) {
+            List<Ways> order = new ArrayList<Ways>(places.values());
+            order.sort(Comparator.<Ways>comparingInt(w -> -w.all.size()).thenComparingInt(w -> w.soonest).thenComparingInt(w -> w.ladder).thenComparingDouble(w -> w.height));
+            for (int i = 0; i < order.size(); i++) {
+                order.get(i).weight = Math.pow(i + 1, STEEP);
+                order.get(i).rank();
+            }
         }
     }
 

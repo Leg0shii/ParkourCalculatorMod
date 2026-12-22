@@ -5,22 +5,25 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 class PlanDeadEnds {
 
     private static final int WITNESSES = Integer.getInteger("pkc.route.witnesses", 8);
 
-    private final Map<Integer, Map<List<Object>, Integer>> openings = new ConcurrentHashMap<Integer, Map<List<Object>, Integer>>();
+    private final Map<Integer, Map<List<Object>, Set<List<Object>>>> openings = new ConcurrentHashMap<Integer, Map<List<Object>, Set<List<Object>>>>();
 
     void add(Collection<PlanTree.Landing> path, int tick) {
-        openings.computeIfAbsent(tick, k -> new ConcurrentHashMap<List<Object>, Integer>()).merge(opening(path, tick), 1, Integer::sum);
+        openings.computeIfAbsent(tick, k -> new ConcurrentHashMap<List<Object>, Set<List<Object>>>())
+                .computeIfAbsent(opening(path, tick), k -> ConcurrentHashMap.newKeySet()).add(whole(path));
     }
 
     boolean covers(Collection<PlanTree.Landing> path, int from, int to) {
-        for (Map.Entry<Integer, Map<List<Object>, Integer>> e : openings.entrySet()) {
+        for (Map.Entry<Integer, Map<List<Object>, Set<List<Object>>>> e : openings.entrySet()) {
             int tick = e.getKey();
-            if (tick >= from && tick < to && e.getValue().getOrDefault(opening(path, tick), 0) >= WITNESSES) {
+            Set<List<Object>> witnesses = tick >= from && tick < to ? e.getValue().get(opening(path, tick)) : null;
+            if (witnesses != null && witnesses.size() >= WITNESSES) {
                 return true;
             }
         }
@@ -49,14 +52,14 @@ class PlanDeadEnds {
 
     int size() {
         int n = 0;
-        for (Map<List<Object>, Integer> known : openings.values()) {
+        for (Map<List<Object>, Set<List<Object>>> known : openings.values()) {
             n += known.size();
         }
         return n;
     }
 
     private static List<Object> opening(Collection<PlanTree.Landing> path, int tick) {
-        Object[] out = new Object[9 * path.size()];
+        Object[] out = new Object[10 * path.size()];
         int n = 0;
         for (PlanTree.Landing landing : path) {
             if (landing.leg.leave > tick) {
@@ -68,6 +71,7 @@ class PlanDeadEnds {
             out[n++] = landing.leg.grab == null ? PlanMap.NONE : landing.leg.grab.ladder;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.release;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.turn;
+            out[n++] = landing.leg.brushed;
             if (landing.tick > tick + 1) {
                 break;
             }

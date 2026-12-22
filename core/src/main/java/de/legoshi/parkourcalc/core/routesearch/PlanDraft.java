@@ -21,6 +21,7 @@ final class PlanDraft {
     boolean[] bounces;
     int[] floors;
     PlanReach.Climb[] climbs;
+    PlanReach.Leg[] legs;
     double[][] anchors;
     double[][] trail;
     final List<double[][]> others = new ArrayList<double[][]>();
@@ -48,6 +49,7 @@ final class PlanDraft {
         bounces = new boolean[n];
         floors = new int[n];
         climbs = new PlanReach.Climb[n];
+        legs = new PlanReach.Leg[n];
         anchors = new double[n][];
         for (int i = 0; i < n; i++) {
             PlanTree.Landing in = i < before ? null : path.get(i - before);
@@ -57,6 +59,7 @@ final class PlanDraft {
             roofs[i] = in == null ? Double.NaN : in.leg.roof;
             bounces[i] = in != null && in.bounce > PlanReach.BOUNCE;
             floors[i] = in == null ? PlanMap.NONE : in.leg.floor;
+            legs[i] = in == null ? null : in.leg;
             climbs[i] = in == null ? null : in.leg.climb;
             ground[i] = out == null ? ticks - landed : out.leg.leave - landed + 1;
             exits[i] = out == null ? WindowContact.Exit.END : out.leg.exit;
@@ -86,7 +89,7 @@ final class PlanDraft {
     }
 
     private double[][] joined(PlanMap map, double[][] line) {
-        if (!JOINED || line[ticks].length < 3) {
+        if (!JOINED || grab != null || line[ticks].length < 3) {
             return line;
         }
         PlanCells[] layers = null;
