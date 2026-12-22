@@ -42,6 +42,10 @@ final class ExactRun {
         int FOUND = 2;
 
         int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception;
+
+        default boolean thinned() {
+            return false;
+        }
     }
 
     final ExactCase problem;
@@ -233,6 +237,10 @@ final class ExactRun {
         report.seconds += (System.nanoTime() - begin) / 1e9;
         report.found = verdict == Decide.FOUND;
         tell("DECIDED %s seconds %.2f", verdict == Decide.FOUND ? "found" : verdict == Decide.REFUSED ? "refused" : "unknown", (System.nanoTime() - begin) / 1e9);
+        if (verdict == Decide.UNKNOWN && decide.thinned()) {
+            trail = new ProofTrail(r.layers, true);
+            tell("THINNED %s", trail.kept);
+        }
         if (verdict == Decide.REFUSED) {
             report.open = null;
             if (!report.unsupported && !report.leftRegion) report.refused = problem.horizon;

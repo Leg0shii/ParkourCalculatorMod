@@ -98,6 +98,7 @@ final class ExactRivalTree {
     Lander lander;
     boolean found;
     int failed;
+    ExactRivalField thin;
 
     interface Lander {
         boolean land(List<double[]> states, List<ExactRivalPlace> places);
@@ -134,6 +135,7 @@ final class ExactRivalTree {
         for (int e = 0; e < f.edges; e++) if (f.from[e] > 0 && !mixed[f.from[e]] && f.jump[e] == 0) f.jump[e] = ExactRivalCut.LEAPT;
         root = new Step(null, null, true);
         if (PROBE > 0) f = probe(f, threads);
+        thin = f;
         Leaf all = new Leaf(f, root);
         all.part = 1;
         open.add(all);
@@ -173,7 +175,7 @@ final class ExactRivalTree {
                     Thread[] crew = new Thread[Math.min(threads, kinds.size())];
                     for (int c = 0; c < crew.length; c++) {
                         crew[c] = new Thread(() -> {
-                            for (Integer k = left.poll(); k != null; k = left.poll()) if (dies(now.with(Collections.singletonList(only(now, at, own, Collections.singleton(k), true))), own)) dead.add(k);
+                            for (Integer k = left.poll(); k != null; k = left.poll()) if (dies(now.with(Collections.singletonList(only(now, at, own, Collections.singleton(k), true))))) dead.add(k);
                         }, "exact rival probe " + c);
                         crew[c].setDaemon(true);
                         crew[c].start();
@@ -203,8 +205,9 @@ final class ExactRivalTree {
         return ExactRivalCut.edges(tick, shut, "");
     }
 
-    private boolean dies(ExactRivalField f, int level) {
+    private boolean dies(ExactRivalField f) {
         if (f.openEdges() == 0) return true;
+        int level = ExactRivalJoin.LEVELS - 1;
         for (int l = 0; l < level; l++) if (join.width(f, l) <= WIDE) level = l;
         ExactRivalField j = join.join(f, level);
         if (j.openEdges() == 0) return true;
