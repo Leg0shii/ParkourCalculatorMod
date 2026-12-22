@@ -260,6 +260,7 @@ public final class PlanSearch {
     private boolean ready;
     private Task helping;
     private final PlanStarts starts = new PlanStarts();
+    private final Set<List<Integer>> followed = new LinkedHashSet<List<Integer>>();
 
     private abstract static class Task {
         final Stage stage;
@@ -996,6 +997,9 @@ public final class PlanSearch {
     }
 
     private void follow(List<Integer> order) {
+        if (!followed.add(new ArrayList<Integer>(order))) {
+            return;
+        }
         PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
         root.alive = first.alive;
         int from = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));

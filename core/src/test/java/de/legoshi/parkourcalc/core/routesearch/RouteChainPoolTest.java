@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -63,6 +64,15 @@ public class RouteChainPoolTest {
 
     @Test
     public void bothSolversShortenARouteThatWaits() {
+        shortens(1, 1);
+    }
+
+    @Test
+    public void severalFreshSolversShareTheWork() {
+        shortens(21, 3);
+    }
+
+    private static void shortens(int threads, int workers) {
         FastWorld world = world();
         FastPlayer start = new FastPlayer();
         new Movement189(world).setPosition(start, 0.5, 1.0, -1.5);
@@ -80,20 +90,22 @@ public class RouteChainPoolTest {
         Arrays.fill(yaws, 0, WAITS, known.yaws[0]);
         System.arraycopy(known.keys, 0, keys, WAITS, known.keys.length);
         System.arraycopy(known.yaws, 0, yaws, WAITS, known.yaws.length);
-        RouteChainPool pool = new RouteChainPool(() -> new RouteJointRows(world, null, start, goal, config.cancelled));
+        RouteChainPool pool = new RouteChainPool(threads, () -> new RouteJointRows(world, null, start, goal, config.cancelled));
         for (int i = 0; i < FLIGHTS; i++) {
             pool.add(Arrays.copyOf(keys, WAITS + 1 + i), Arrays.copyOf(yaws, WAITS + 1 + i), false);
         }
         pool.add(keys, yaws, true);
-        int[] shortest = {keys.length};
-        while (pool.busy() && !config.cancelled.getAsBoolean()) {
-            pool.slice((k, y) -> {
-                shortest[0] = Math.min(shortest[0], k.length);
-                pool.add(k, y, true);
-            });
-        }
+        AtomicInteger shortest = new AtomicInteger(keys.length);
+        PlanLoose.together(workers, () -> {
+            while (pool.busy() && !config.cancelled.getAsBoolean()) {
+                pool.slice((k, y) -> {
+                    shortest.accumulateAndGet(k.length, Math::min);
+                    pool.add(k, y, true);
+                });
+            }
+        });
         assertFalse(pool.busy());
-        assertTrue(pool.note(), shortest[0] <= known.keys.length);
+        assertTrue(pool.note(), shortest.get() <= known.keys.length);
         assertTrue(pool.note(), pool.note().contains("renewed 3 times"));
     }
 }

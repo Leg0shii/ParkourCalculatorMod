@@ -14,8 +14,19 @@ final class RouteChainPool {
     private static final int MOST_ROWS = 2000;
     private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "8"));
 
-    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.route.poolFresh", "3"));
+    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.route.poolFresh", "0"));
     private static final double LEAST = Double.parseDouble(System.getProperty("pkc.route.poolLeast", "6"));
+
+    private static final int BESIDE = Integer.getInteger("pkc.route.poolBeside", 0);
+
+    private static final class Renewed {
+        final RouteJointRows rows;
+        long spent;
+
+        Renewed(RouteJointRows rows) {
+            this.rows = rows;
+        }
+    }
 
     private static final class Given {
         final int[] keys;
@@ -32,8 +43,8 @@ final class RouteChainPool {
     private final Supplier<RouteJointRows> maker;
     private final RouteJointRows grown;
     private final List<Given> all = new ArrayList<Given>();
-    private RouteJointRows renewed;
-    private long spent;
+    private final List<Renewed> renewed = new ArrayList<Renewed>();
+    private final int beside;
     private long grownNanos;
     private long renewedNanos;
     private int flights;
@@ -45,7 +56,8 @@ final class RouteChainPool {
     private final StringBuilder note = new StringBuilder();
     private final StringBuilder told = new StringBuilder();
 
-    RouteChainPool(Supplier<RouteJointRows> maker) {
+    RouteChainPool(int threads, Supplier<RouteJointRows> maker) {
+        this.beside = BESIDE > 0 ? BESIDE : Math.max(1, Math.min(4, threads / 7));
         this.maker = maker;
         this.grown = maker.get();
     }
@@ -58,8 +70,10 @@ final class RouteChainPool {
                 arrived |= arrives;
                 flights += arrives ? 0 : 1;
             }
-            if (arrives && renewed != null && keys.length < shortest) {
-                renewed.add(keys, yaws, true);
+            if (arrives && keys.length < shortest) {
+                for (Renewed now : renewed) {
+                    now.rows.add(keys, yaws, true);
+                }
             }
             shortest = arrives ? Math.min(shortest, keys.length) : shortest;
         }
@@ -68,7 +82,7 @@ final class RouteChainPool {
     boolean slice(BiConsumer<int[], float[]> found) {
         boolean first;
         synchronized (this) {
-            first = renewedNanos <= FRESH * grownNanos;
+            first = renewedNanos < FRESH * grownNanos;
         }
         return first ? renewedSlice(found) || grownSlice(found) : grownSlice(found) || renewedSlice(found);
     }
@@ -83,23 +97,28 @@ final class RouteChainPool {
     }
 
     private boolean renewedSlice(BiConsumer<int[], float[]> found) {
-        RouteJointRows now = again();
-        if (now == null) {
-            return false;
-        }
-        long began = System.nanoTime();
-        boolean ran = now.slice((keys, yaws) -> {
-            synchronized (this) {
-                note.append(' ').append(keys.length);
+        for (int i = 0; i < beside; i++) {
+            Renewed now = again(i);
+            if (now == null) {
+                return false;
             }
-            found.accept(keys, yaws);
-        });
-        synchronized (this) {
-            long took = System.nanoTime() - began;
-            renewedNanos += took;
-            spent += now == renewed ? took : 0L;
+            long began = System.nanoTime();
+            boolean ran = now.rows.slice((keys, yaws) -> {
+                synchronized (this) {
+                    note.append(' ').append(keys.length);
+                }
+                found.accept(keys, yaws);
+            });
+            if (ran) {
+                synchronized (this) {
+                    long took = System.nanoTime() - began;
+                    renewedNanos += took;
+                    now.spent += took;
+                }
+                return true;
+            }
         }
-        return ran;
+        return false;
     }
 
     private boolean fresh() {
@@ -110,19 +129,21 @@ final class RouteChainPool {
         return RENEWALS > 0 && arrived && (fresh() || asked > 0 && round < RENEWALS);
     }
 
-    private boolean working() {
-        return renewed != null && spent < (fresh() ? LEAST : SECONDS) * 1.0e9 && renewed.busy();
+    private boolean working(Renewed now) {
+        return now.spent < (fresh() ? LEAST : SECONDS) * 1.0e9 && now.rows.busy();
     }
 
-    private synchronized RouteJointRows again() {
-        if (working()) {
-            return renewed;
+    private synchronized Renewed again(int at) {
+        for (int i = renewed.size() - 1; i >= 0; i--) {
+            if (!working(renewed.get(i))) {
+                told.append("\n        again: ").append(renewed.remove(i).rows.note());
+            }
+        }
+        if (at < renewed.size()) {
+            return renewed.get(at);
         }
         if (!due()) {
             return null;
-        }
-        if (renewed != null) {
-            told.append("\n        again: ").append(renewed.note());
         }
         round = fresh() ? 0 : round;
         asked = flights;
@@ -131,17 +152,21 @@ final class RouteChainPool {
             Collections.shuffle(order, new Random(round));
         }
         renewals++;
-        spent = 0L;
-        renewed = maker.get();
+        Renewed now = new Renewed(maker.get());
         for (Given g : order) {
-            renewed.add(g.keys, g.yaws, g.arrives);
+            now.rows.add(g.keys, g.yaws, g.arrives);
         }
         round++;
-        return renewed;
+        renewed.add(now);
+        return now;
     }
 
     synchronized boolean busy() {
-        return grown.busy() || working() || due();
+        boolean working = false;
+        for (Renewed now : renewed) {
+            working |= working(now);
+        }
+        return grown.busy() || working || due();
     }
 
     List<double[]> wishes(int ticks) {
@@ -149,6 +174,11 @@ final class RouteChainPool {
     }
 
     synchronized String note() {
-        return grown.note() + "\nrenewed " + renewals + " times over " + all.size() + " rows, found" + (note.length() == 0 ? " nothing" : note) + told + (renewed == null ? "" : "\n        again: " + renewed.note());
+        StringBuilder out = new StringBuilder(grown.note()).append("\nrenewed ").append(renewals).append(" times over ").append(all.size()).append(" rows, found");
+        out.append(note.length() == 0 ? " nothing" : note).append(told);
+        for (Renewed now : renewed) {
+            out.append("\n        again: ").append(now.rows.note());
+        }
+        return out.toString();
     }
 }

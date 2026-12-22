@@ -14,8 +14,8 @@ public final class RouteJointRows {
 
     private static final long SLICE_NANOS = 150_000_000L;
     private static final int MOST_WAITING = 400;
+    private static final int VARY_EACH = Integer.getInteger("pkc.route.jointVaryEach", 6);
     private static final boolean WISHES = !"false".equals(System.getProperty("pkc.route.jointWishes"));
-    private static final int FRESH = Integer.getInteger("pkc.route.jointFresh", -1);
 
     private static final class Given {
         final int[] keys;
@@ -35,6 +35,7 @@ public final class RouteJointRows {
     private final StringBuilder note = new StringBuilder();
     private final List<Given> waiting = new ArrayList<Given>();
     private int best = Integer.MAX_VALUE;
+    private int fresh = Integer.getInteger("pkc.route.jointFresh", -1);
     private RouteJointPool.Row shortest;
     private RouteJointPool.Row wished;
     private final List<double[]> open = new ArrayList<double[]>();
@@ -43,10 +44,12 @@ public final class RouteJointRows {
     private int wishTicks = -1;
     private boolean busy;
     private boolean done = true;
+    private int rounds;
     private int routes;
     private int refused;
     private int landings;
     private long nanos;
+    private long sliced;
     private long landNanos;
 
     public RouteJointRows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, BooleanSupplier stopped) {
@@ -79,6 +82,13 @@ public final class RouteJointRows {
             continue;
         }
         return out[0];
+    }
+
+    public RouteJointRows inventing(int most) {
+        pool.hops = true;
+        pool.catches = true;
+        fresh = most;
+        return this;
     }
 
     public synchronized void add(int[] keys, float[] yaws, boolean arrives) {
@@ -115,8 +125,12 @@ public final class RouteJointRows {
             return false;
         }
         long began = System.nanoTime();
+        sliced = began;
         RouteJointLand landed = null;
         try {
+            if (!fresh.isEmpty()) {
+                pool.thin(false);
+            }
             for (Given g : fresh) {
                 routes++;
                 RouteJointPool.Row row = pool.row(g.keys, g.yaws, g.arrives);
@@ -132,7 +146,7 @@ public final class RouteJointRows {
                 synchronized (this) {
                     best = Math.min(best, landed.keys.length);
                 }
-                note.append(' ').append(landed.keys.length);
+                note.append(' ').append(landed.keys.length).append(String.format(Locale.ROOT, " at %.1f", (nanos + System.nanoTime() - began) / 1.0e9));
             }
         } finally {
             nanos += System.nanoTime() - began;
@@ -148,12 +162,15 @@ public final class RouteJointRows {
 
     private RouteJointLand round() {
         int below = best();
+        if (below != Integer.MAX_VALUE && ++rounds % VARY_EACH == 0) {
+            pool.vary(below, false);
+        }
         RouteJointPool.Row row = below == Integer.MAX_VALUE ? null : pool.next(below);
         if (row == null) {
             if (below != Integer.MAX_VALUE && shortest != null && wishing(shortest)) {
                 return null;
             }
-            done = below == Integer.MAX_VALUE || !pool.vary() && !(FRESH >= 0 && shortest != null && pool.fresh(shortest, FRESH));
+            done = below == Integer.MAX_VALUE || !pool.outdated() && !pool.vary(below, true) && !pool.thin(true) && !(fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
             return null;
         }
         RouteJointPlan plan = pool.solve(row);
@@ -206,7 +223,7 @@ public final class RouteJointRows {
     }
 
     public String note() {
-        return String.format(Locale.ROOT, "whole route: %d routes (%d refused), %d flights, %d of %d own landings, %d landings in %.1f s, %d cuts, %d windows, %.1f s, found%s",
-                routes, refused, pool.legs(), pool.freshKept, pool.freshTried, landings, landNanos / 1.0e9, pool.cutCount, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
+        return String.format(Locale.ROOT, "whole route: %d routes (%d refused), %d flights, %d of %d own climbs, %d of %d own landings, %d landings in %.1f s, %d cuts, %d asked again, %d windows, %.1f s, found%s",
+                routes, refused, pool.legs(), pool.catchKept, pool.catchTried, pool.freshKept, pool.freshTried, landings, landNanos / 1.0e9, pool.cutCount, pool.askedAgain, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
     }
 }
