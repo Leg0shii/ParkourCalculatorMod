@@ -30,12 +30,12 @@ final class ExactGate {
         return whole;
     }
 
-    boolean take(ProofNode node, double low, double high) {
+    boolean take(ProofNode node, double low, double high, double slowest, double fastest) {
         if (!node.ground || top.y < low - LEVEL || top.y > high + LEVEL) return false;
         ProofSet part = node.set.cutPlace(ProofSet.X, top.minX, top.maxX);
         if (part != null) part = part.cutPlace(ProofSet.Z, top.minZ, top.maxZ);
         if (part == null || part.empty()) return false;
-        boolean still = Math.abs(node.vy - REST) < LEVEL;
+        boolean still = Math.abs(slowest - REST) < LEVEL && Math.abs(fastest - REST) < LEVEL;
         ProofSet usual = part.in(ExactSetShape.USUAL);
         synchronized (this) {
             strange |= !still;

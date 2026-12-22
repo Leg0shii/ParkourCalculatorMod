@@ -665,7 +665,7 @@ final class ProofSearch {
             if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
             parent.hit = true;
             parent.alive = true;
-            if (gate != null && gate.take(node, from, to)) return;
+            if (gate != null && gate.take(node, from, to, shape == null ? node.vy : shape.slowest(), shape == null ? node.vy : shape.fastest())) return;
         }
         Key key = key(node, from, shape);
         if (held(made, key, node.set, from, to, shape, parent)) return;

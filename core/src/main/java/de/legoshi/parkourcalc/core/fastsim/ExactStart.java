@@ -62,6 +62,9 @@ final class ExactStart {
         player.motionY = (0.0D - 0.08D) * 0.9800000190734863D;
         player.onGround = true;
         player.collidedHorizontally = false;
+        player.inWater = false;
+        player.inWeb = false;
+        player.jumpTicks = 0;
         player.jumpMovementFactor = 0.026F;
     }
 
