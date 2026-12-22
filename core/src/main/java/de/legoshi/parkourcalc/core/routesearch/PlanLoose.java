@@ -18,6 +18,7 @@ public final class PlanLoose {
         public boolean squeeze = true;
         public double[] rooms = {1.65, 1.4, 1.9, 1.2};
         public double[] descents = {0.8, 0.55, 0.3};
+        public boolean byOrder = false;
         public double dive = 0.1;
         public double spread = 1.0;
         public double tried = 0.15;
@@ -113,6 +114,7 @@ public final class PlanLoose {
         c.listWork = config.listWork;
         c.eager = true;
         c.eagerMiss = config.tried;
+        c.byOrder = config.byOrder;
         c.dive = config.dive;
         c.spread = config.spread;
         c.mostRepeats = config.repeats;
