@@ -40,10 +40,10 @@ final class ExactRail implements ExactLookAhead {
     private final double[] dirZ = new double[ProofSearch.ANGLES];
 
     ExactRail(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, int from, int to, int less, BooleanSupplier stop) {
-        this(timeline, world, path, from, to, less, stop, null);
+        this(timeline, world, path, from, to, less, stop, AROUND, null);
     }
 
-    ExactRail(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, int from, int to, int less, BooleanSupplier stop, ExactCase known) {
+    ExactRail(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, int from, int to, int less, BooleanSupplier stop, double room, ExactCase known) {
         this.path = path;
         this.less = less;
         this.from = from;
@@ -55,7 +55,7 @@ final class ExactRail implements ExactLookAhead {
         pad = down;
         FastPlayer end = path.get(pad);
         ProofSearch.Goal there = new ProofSearch.Goal(end.posX - BESIDE, end.posX + BESIDE, end.posZ - BESIDE, end.posZ + BESIDE, end.posY, ExactCase.GOAL_TOLERANCE);
-        window = known != null ? known : new ExactCase(later, later == null ? world : later[0], path.get(from), there, pad - less - from, true, null, stop, () -> 0);
+        window = known != null ? known : new ExactCase(later, later == null ? world : later[0], path.get(from), there, pad - less - from, true, null, stop, () -> 0, frame(path.subList(from, pad + 1), there, room));
         for (int i = 0; i < least.length; i++) {
             double a = 2.0 * Math.PI * i / least.length;
             dirX[i] = StrictMath.cos(a);
@@ -64,7 +64,7 @@ final class ExactRail implements ExactLookAhead {
         }
     }
 
-    ExactCase whole(FastWorld[] timeline, FastWorld world, ProofSearch.Goal goal) {
+    private static double[] frame(List<FastPlayer> path, ProofSearch.Goal goal, double room) {
         double[] frame = {goal.minX, goal.y, goal.minZ, goal.maxX, goal.y, goal.maxZ};
         for (FastPlayer q : path) {
             frame[0] = Math.min(frame[0], q.posX);
@@ -75,9 +75,14 @@ final class ExactRail implements ExactLookAhead {
             frame[5] = Math.max(frame[5], q.posZ);
         }
         for (int k = 0; k < 3; k++) {
-            frame[k] = Math.floor(frame[k]) - AROUND;
-            frame[k + 3] = Math.ceil(frame[k + 3]) + AROUND;
+            frame[k] = Math.floor(frame[k]) - room;
+            frame[k + 3] = Math.ceil(frame[k + 3]) + room;
         }
+        return frame;
+    }
+
+    ExactCase whole(FastWorld[] timeline, FastWorld world, ProofSearch.Goal goal) {
+        double[] frame = frame(path, goal, AROUND);
         return new ExactCase(timeline, world, path.get(0), goal, horizon, frame);
     }
 

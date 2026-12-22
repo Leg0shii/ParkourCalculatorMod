@@ -22,6 +22,8 @@ final class ExactWindow {
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.rail.close"));
     static final String CLOSE = "cut close by";
     private static final double TUBE = 0.8;
+    private static final double BESIDE_IT = 2.0;
+    private static final double FREELY = 6.0;
 
     final FastWorld[] timeline;
     final FastWorld world;
@@ -135,7 +137,7 @@ final class ExactWindow {
     private int ask(List<FastPlayer> way, ProofSearch.Goal target, int from, int to, int less, List<FastPlayer> guide, long nanos) throws Exception {
         long until = System.nanoTime() + nanos;
         BooleanSupplier over = new ExactLane.Halt(() -> stop.getAsBoolean() || System.nanoTime() > until);
-        ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over, known);
+        ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over, tube || close() ? BESIDE_IT : FREELY, known);
         known = rail.window;
         rail.guide = guide;
         long built = System.nanoTime();
