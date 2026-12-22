@@ -15,6 +15,7 @@ import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteCompressor;
 import de.legoshi.parkourcalc.core.routesearch.RouteLander;
+import de.legoshi.parkourcalc.core.routesearch.RouteMemory;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.DistanceField;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
@@ -25,6 +26,7 @@ import de.legoshi.parkourcalc.core.routesearch.StagedRoute;
 import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
 import de.legoshi.parkourcalc.core.routesearch.PlanLoose;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteAhead;
 import de.legoshi.parkourcalc.core.routesearch.RouteBound;
 import de.legoshi.parkourcalc.core.routesearch.TailSearch;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
@@ -92,6 +94,10 @@ public final class RouteSearchController {
     private static final int RIVAL_POOL = 24;
     private static final double RIVAL_APART = 0.05;
     private static final double SAME_TURN = 0.5;
+    private static final long QUIET_NANOS = Long.getLong("pkc.route.quietMs", 5000L) * 1_000_000L;
+    private static final long PLAN_QUIET_NANOS = Long.getLong("pkc.route.planQuietMs", 10000L) * 1_000_000L;
+    private static final long SWAP_QUIET_NANOS = Long.getLong("pkc.route.swapQuietMs", 10000L) * 1_000_000L;
+    private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.quietShare", "1.5"));
     private static final double FLICK = Double.parseDouble(System.getProperty("pkc.route.flick", "60"));
     private static final long RIVAL_NANOS = Long.getLong("pkc.route.rivalMs", 2500L) * 1_000_000L;
     private static final long RETRY_HOP_SIMS = Long.getLong("pkc.route.retryHopSims", 300_000L);
@@ -108,7 +114,7 @@ public final class RouteSearchController {
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
     private static final String PLAN_TASK = "plan";
     private static final String LOOSE_TASK = "loose";
-    private static final int LOOSE_THREADS = Integer.getInteger("pkc.route.looseThreads", 0);
+    private static final int LOOSE_THREADS = Integer.getInteger("pkc.route.looseThreads", 1);
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
     private static final long RETRY_SMALL_SIMS = Long.getLong("pkc.route.retrySmallSims", 750_000L);
     private static final long RETRY_SMALL_ROW_NANOS = Long.getLong("pkc.route.retrySmallRowMs", 250L) * 1_000_000L;
@@ -171,6 +177,7 @@ public final class RouteSearchController {
     private volatile int laneBestTicks;
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
+    private volatile boolean planCovers;
     private volatile boolean laneStop;
     private volatile RouteSearch racePartner;
     private volatile StagedRoute staged;
@@ -219,6 +226,10 @@ public final class RouteSearchController {
     private boolean tailCarry = !"false".equals(System.getProperty("pkc.route.tailCarry"));
     private boolean plans = !"false".equals(System.getProperty("pkc.route.plan"));
     private volatile Object tailRun;
+    private volatile Object planRun;
+    private volatile Object carriedRun;
+    private volatile List<InputRow> carriedLead;
+    private volatile List<InputRow> carriedRows;
     private volatile boolean tailWarm;
     private volatile WaveRoute unlooping;
     private volatile int unloopTicks;
@@ -335,6 +346,15 @@ public final class RouteSearchController {
     private volatile String laneSource = "";
     private volatile List<InputRow> liveRows;
     private final List<List<InputRow>> refusedRows = new ArrayList<List<InputRow>>();
+    private static final long AHEAD_WAIT_NANOS = 300_000_000L;
+    private final RouteAhead ahead = new RouteAhead(new RouteMemory());
+    private volatile RouteMemory.Request aheadRequest;
+    private volatile long aheadSignature;
+    private volatile String aheadNote = "";
+    private long aheadSince;
+    private boolean aheadAsked;
+    private java.util.function.BooleanSupplier busy = () -> false;
+    private volatile RouteCrew crew = new RouteCrew();
     private volatile RouteFeed feed = new RouteFeed(null, null, null, 1, 0, 0L);
     private volatile InputRow feedTemplate;
     private volatile String liveSource = "";
@@ -915,6 +935,7 @@ public final class RouteSearchController {
             stages.setLength(0);
         }
         firstFoundNanos = 0L;
+        aheadRequest = null;
         insertedAt = -1;
         resetOffers(Integer.MAX_VALUE);
         userStopped = false;
@@ -945,6 +966,8 @@ public final class RouteSearchController {
         stopProbe();
         probing = false;
         routeBound = null;
+        planCovers = false;
+        dropCarried();
         laneStop = false;
         laneBestTicks = 0;
         probeNote = "";
@@ -1089,7 +1112,7 @@ public final class RouteSearchController {
             if (had != null && had.foundRows != null) return;
             probe = p;
         }
-        Thread t = new Thread(p, "pkc-route-probe");
+        Thread t = crew.thread(RouteCrew.Rank.REST, "pkc-route-probe", p);
         t.setDaemon(true);
         t.start();
     }
@@ -1366,6 +1389,7 @@ public final class RouteSearchController {
         if (!frontEnabled || f == null || field == null) return;
         final Object run = new Object();
         routeBound = null;
+        planCovers = false;
         frontRun = run;
         frontRows = null;
         frontSource = "";
@@ -1424,14 +1448,16 @@ public final class RouteSearchController {
         final long t0 = System.nanoTime();
         frontShare = frontTakesWorkers ? lanes
                 : widest == null ? 0 : frontBeamWorkers(Integer.parseInt(widest.split(":")[0])) - 1;
-        final RouteLander ownLander = frontLander ? new RouteLander(waveOn(template), workerCount() >= 16 ? 2 : 1) : null;
+        final RouteLander ownLander = !frontLander ? null
+                : crew.make(RouteCrew.Rank.REST, () -> new RouteLander(waveOn(template), workerCount() >= 16 ? 2 : 1));
         frontLand = ownLander;
         frontLandTraced = ownLander;
         for (int i = 0; i < queues.size(); i++) {
             final java.util.Queue<String> queue = queues.get(i);
             final boolean tailing = queue == tailQueue || PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek());
             final boolean waits = queue == tailQueue && i > 0 && queues.get(i - 1) == queue;
-            Thread t = new Thread(() -> {
+            boolean leads = PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek());
+            Thread t = crew.thread(leads ? RouteCrew.Rank.LEAD : RouteCrew.Rank.REST, "pkc-route-front-" + i, () -> {
                 try {
                     if (waits) awaitTails(run);
                     String task;
@@ -1483,7 +1509,7 @@ public final class RouteSearchController {
                         }
                     }
                 }
-            }, "pkc-route-front-" + i);
+            });
             t.setDaemon(true);
             t.start();
         }
@@ -1494,10 +1520,11 @@ public final class RouteSearchController {
         if (!frontEnabled || !plans || !tailCarry || !retryPlan || f == null || field == null) return;
         final Object run = new Object();
         routeBound = null;
+        planCovers = false;
         tailLater = null;
         tailRun = run;
         tailLanes.incrementAndGet();
-        Thread t = new Thread(() -> {
+        Thread t = crew.thread(carriedRun == null ? RouteCrew.Rank.LEAD : RouteCrew.Rank.SECOND, "pkc-route-retry-plan", () -> {
             StringBuffer note = new StringBuffer();
             long t0 = System.nanoTime();
             try {
@@ -1509,7 +1536,7 @@ public final class RouteSearchController {
                 tailLanes.decrementAndGet();
                 frontNote += String.format(Locale.ROOT, " | retry row plan, %.1fs:%s", (System.nanoTime() - t0) / 1e9, note);
             }
-        }, "pkc-route-retry-plan");
+        });
         t.setDaemon(true);
         t.start();
     }
@@ -1527,6 +1554,48 @@ public final class RouteSearchController {
 
     private void awaitTails(Object run) throws InterruptedException {
         while (!tailWarm && feed.ticks() == 0 && frontRows == null && tailsWanted(run)) Thread.sleep(TAIL_POLL_MILLIS);
+    }
+
+    private boolean planWanted(Object run) {
+        return tailsWanted(run) || !portfolioStopped && carriedRun == run;
+    }
+
+    private int leadTicks(Object run) {
+        List<InputRow> lead = carriedLead;
+        return carriedRun == run && lead != null ? lead.size() : 0;
+    }
+
+    private void carryPlan(int row) {
+        if (carriedRun == null || row >= endAt) return;
+        List<InputRow> lead = new ArrayList<InputRow>(endAt - row);
+        for (int i = row; i < endAt; i++) lead.add(inputData.get(i).copy());
+        carriedLead = lead;
+    }
+
+    private void dropCarried() {
+        carriedRun = null;
+        carriedLead = null;
+        carriedRows = null;
+    }
+
+    private void planRoute(Object run, List<InputRow> rows) {
+        if (carriedRun != run) {
+            tailRoute(run, rows, "plan");
+            return;
+        }
+        List<InputRow> had = carriedRows;
+        if (had == null || rows.size() < had.size()) carriedRows = rows;
+    }
+
+    private List<InputRow> carriedRoute() {
+        List<InputRow> rows = carriedRows;
+        List<InputRow> lead = carriedLead;
+        if (rows == null || lead == null) return null;
+        carriedRows = null;
+        List<InputRow> whole = new ArrayList<InputRow>(lead.size() + rows.size());
+        for (InputRow row : lead) whole.add(row.copy());
+        whole.addAll(rows);
+        return whole;
     }
 
     private boolean tailsWanted(Object run) {
@@ -1581,12 +1650,7 @@ public final class RouteSearchController {
         long t0 = System.nanoTime();
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
-        FastPlayer start = ((FastSimulator.State) f.start).player.copy();
-        if (template != null) {
-            start.speed = template.getSpeedAmplifier();
-            start.jumpBoost = template.getJumpBoostAmplifier();
-            start.slowness = template.getSlownessAmplifier();
-        }
+        FastPlayer start = planStart(f, template);
         final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
         final StringBuffer gains = new StringBuffer();
         final int[] known = {Integer.MAX_VALUE};
@@ -1595,28 +1659,54 @@ public final class RouteSearchController {
         c.maxWork = PLAN_WORK;
         c.crewWork = PLAN_CREW_WORK;
         c.waterWork = PLAN_WATER_WORK;
-        c.threads = PLAN_THREADS > 0 ? PLAN_THREADS : workerCount() >= 16 ? 4 : workerCount() >= 8 ? 2 : 1;
+        c.threads = PLAN_THREADS > 0 ? PLAN_THREADS : workerCount();
         c.cancelled = () -> {
-            int best = feed.ticks();
+            int best = feed.ticks() - leadTicks(run);
             if (best > 0 && best < known[0]) {
                 known[0] = best;
                 search[0].shorterThan(best);
             }
-            return !tailsWanted(run);
+            return !planWanted(run);
         };
-        c.onRoute = (keys, yaws) -> {
+        final RouteAhead.Found landing = (keys, yaws) -> {
             List<InputRow> rows = build.rows(keys, yaws);
             boolean lands = rows != null && build.lands(rows);
             gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
             if (lands) {
-                search[0].keepCrew();
-                tailRoute(run, rows, "plan");
+                if (search[0] != null) search[0].keepCrew();
+                planRoute(run, rows);
             }
+            return lands;
         };
+        c.onRoute = landing::lands;
         c.proves = STOP_PROVEN;
-        search[0] = new PlanSearch(base, timeline, start, g, c);
-        PlanSearch.Result r = search[0].run();
-        if (tailRun == run) routeBound = r.bound;
+        final RouteCrew own = crew;
+        long since = own.enter("plan");
+        planRun = run;
+        PlanSearch.Result r;
+        try {
+            if (RouteAhead.ON && retryRow < 0) {
+                RouteMemory.Request request = new RouteMemory.Request(base, timeline, start, g);
+                aheadRequest = request;
+                r = ahead.press(request, c.threads, () -> !planWanted(run), () -> Math.max(0, feed.ticks() - leadTicks(run)), landing);
+            } else {
+                search[0] = new PlanSearch(base, timeline, start, g, c);
+                r = search[0].run();
+            }
+        } catch (InterruptedException e) {
+            return null;
+        } finally {
+            own.leave("plan", since, c.threads);
+            if (planRun == run) planRun = null;
+        }
+        if (r == null) {
+            note.append(" plan[stopped,").append(gains).append(']');
+            return null;
+        }
+        if (tailRun == run) {
+            routeBound = r.bound;
+            planCovers = r.covered;
+        }
         if (feed.ticks() > 0) note.append(" bound[").append(r.bound.note(feed.ticks())).append("]");
         note.append(String.format(Locale.ROOT, " plan[%s, first possible %d,%s %.1fM work, %.1fs]", r.note, r.firstPossibleTick, gains,
                 r.work / 1e6, (System.nanoTime() - t0) / 1e9));
@@ -1633,12 +1723,7 @@ public final class RouteSearchController {
         long t0 = System.nanoTime();
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
-        FastPlayer start = ((FastSimulator.State) f.start).player.copy();
-        if (template != null) {
-            start.speed = template.getSpeedAmplifier();
-            start.jumpBoost = template.getJumpBoostAmplifier();
-            start.slowness = template.getSlownessAmplifier();
-        }
+        FastPlayer start = planStart(f, template);
         final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
         final StringBuffer gains = new StringBuffer();
         final PlanLoose[] search = new PlanLoose[1];
@@ -1982,7 +2067,7 @@ public final class RouteSearchController {
         stagedShare = st.onPath() ? share : 0;
         final int count = st.stages();
         final long t0 = System.nanoTime();
-        Thread t = new Thread(() -> {
+        Thread t = crew.thread(RouteCrew.Rank.REST, "pkc-route-staged", () -> {
             SimTrace.enter("staged");
             try {
                 while (!st.onPath() && staged == st && System.nanoTime() - t0 < STAGED_BESIDE_DELAY_NANOS) {
@@ -1999,11 +2084,11 @@ public final class RouteSearchController {
                 SimTrace.enter(null);
                 if (staged == st) stagedShare = 0;
             }
-        }, "pkc-route-staged");
+        });
         t.setDaemon(true);
         t.start();
         if (!st.onPath() || STAGED_RETRY_ROWS <= 0) return;
-        Thread r = new Thread(() -> {
+        Thread r = crew.thread(RouteCrew.Rank.REST, "pkc-route-staged-retry", () -> {
             SimTrace.enter("staged retry");
             try {
                 while (staged == st && t.isAlive() && !st.wide()) Thread.sleep(20L);
@@ -2013,7 +2098,7 @@ public final class RouteSearchController {
             } finally {
                 SimTrace.enter(null);
             }
-        }, "pkc-route-staged-retry");
+        });
         r.setDaemon(true);
         r.start();
     }
@@ -2255,7 +2340,15 @@ public final class RouteSearchController {
         onUserChange.accept(e);
     }
 
+    public void onWorldChange() {
+        onDocumentReplaced();
+        ahead.close();
+    }
+
     public void onDocumentReplaced() {
+        aheadRequest = null;
+        aheadSignature = 0L;
+        ahead.pause();
         stopPortfolio();
         if (search != null) search.cancel();
         RouteShortener sh = shortener;
@@ -2278,6 +2371,7 @@ public final class RouteSearchController {
 
     public void poll() {
         pollRun();
+        lookAhead();
         if (runLogPending && phase != Phase.RUNNING) {
             runLogPending = false;
             if (!quiet) System.out.println(runLine());
@@ -2287,9 +2381,9 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s",
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | thread seconds: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote, choiceNote, feed.ledger());
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), crew.ledger());
     }
 
     private void pollRun() {
@@ -2344,6 +2438,7 @@ public final class RouteSearchController {
         WaveRoute w = wave;
         if (w != null) w.cancel();
         feed.stop(userStopped);
+        dropCarried();
         WaveRoute c = calming;
         if (c != null) c.cancel();
         closeLander();
@@ -2470,6 +2565,8 @@ public final class RouteSearchController {
         if (hl != null) submit(hl, "front hop");
         List<InputRow> tl = tailLater;
         if (tl != null) submit(tl, tailSource);
+        List<InputRow> cd = carriedRoute();
+        if (cd != null) submit(cd, "plan of the End row");
     }
 
     private Thread watchLanes() {
@@ -2502,6 +2599,7 @@ public final class RouteSearchController {
             basinsSeen.add(first);
             feed.found(first, source);
         }
+        crew.yieldToLead();
     }
 
     private boolean submitPlain(List<InputRow> rows, String source) {
@@ -2543,7 +2641,7 @@ public final class RouteSearchController {
         final java.util.concurrent.atomic.AtomicInteger waveOn = new java.util.concurrent.atomic.AtomicInteger(-1);
         final java.util.concurrent.atomic.AtomicInteger secondOn = new java.util.concurrent.atomic.AtomicInteger(-1);
         final boolean wavePlain = improving && !membersFirst && !"false".equals(System.getProperty("pkc.route.wavePlain"));
-        Thread waveLane = new Thread(() -> {
+        Thread waveLane = crew.thread(RouteCrew.Rank.REST, "pkc-route-wave-lane", () -> {
             try {
                 while (!laneStop && !portfolioStopped) {
                     List<InputRow> rows;
@@ -2600,12 +2698,14 @@ public final class RouteSearchController {
                         }
                         if (shortenIdle && cheapDone(doneOn)) c.threads = Math.max(c.threads, total);
                     };
+                    long since = crew.enter("wave");
                     List<InputRow> waved = waveRoute(template, rows, nanos, waveThreads, !stream ? null : got -> {
                         synchronized (laneLock) {
                             submit(got, "wave");
                             if ((wavePlain ? plainBest : laneBest) == got) waveOn.set(wavePlain ? plainVersion : laneVersion);
                         }
                     });
+                    crew.leave("wave", since, waveThreads);
                     SimTrace.enter(null);
                     stage("wave [" + lastGuideNote + "]", tw, rows.size(), size(waved));
                     if (stream) {
@@ -2625,8 +2725,8 @@ public final class RouteSearchController {
                 SimTrace.enter(null);
                 doneOn.set(0, Integer.MAX_VALUE);
             }
-        }, "pkc-route-wave-lane");
-        Thread memberLane = new Thread(() -> {
+        });
+        Thread memberLane = crew.thread(RouteCrew.Rank.REST, "pkc-route-member-lane", () -> {
             if (membersFirst) {
                 try {
                     List<Thread> runs = new ArrayList<Thread>();
@@ -2653,7 +2753,9 @@ public final class RouteSearchController {
                     RouteSearch m = member(config, k, laneBestTicks - 1, index, template, g, patches, memberThreads);
                     long tk = System.nanoTime();
                     int before = laneBestTicks;
+                    long since = crew.enter("members");
                     runSliced(m, Math.min(PORTFOLIO_AFTER_FOUND_NANOS, left));
+                    crew.leave("members", since, memberThreads);
                     stage("p" + k, tk, before, m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
                     settleMember(m);
                     portfolioExpanded += m.expanded();
@@ -2666,8 +2768,8 @@ public final class RouteSearchController {
                 SimTrace.enter(null);
                 doneOn.set(1, Integer.MAX_VALUE);
             }
-        }, "pkc-route-member-lane");
-        Thread squeezeLane = new Thread(() -> {
+        });
+        Thread squeezeLane = crew.thread(RouteCrew.Rank.REST, "pkc-route-squeeze-lane", () -> {
             try {
                 while (!laneStop && !portfolioStopped) {
                     List<InputRow> rows;
@@ -2694,7 +2796,9 @@ public final class RouteSearchController {
                     shortener = sh;
                     long ts = System.nanoTime();
                     SimTrace.enter("improve shorten");
+                    long since = crew.enter("shorten");
                     List<InputRow> cut = sh.shorten(rows, budget);
+                    crew.leave("shorten", since, shortenThreads);
                     SimTrace.enter(null);
                     shortener = null;
                     stage("shorten", ts, rows.size(), size(cut));
@@ -2723,8 +2827,8 @@ public final class RouteSearchController {
                 SimTrace.enter(null);
                 doneOn.set(2, Integer.MAX_VALUE);
             }
-        }, "pkc-route-squeeze-lane");
-        Thread compressOwn = new Thread(() -> {
+        });
+        Thread compressOwn = crew.thread(RouteCrew.Rank.REST, "pkc-route-compress-lane", () -> {
             try {
                 while (compressRuns && !laneStop && !portfolioStopped) {
                     List<InputRow> rows;
@@ -2756,8 +2860,8 @@ public final class RouteSearchController {
                 SimTrace.enter(null);
                 doneOn.set(3, Integer.MAX_VALUE);
             }
-        }, "pkc-route-compress-lane");
-        Thread spliceOwn = new Thread(() -> {
+        });
+        Thread spliceOwn = crew.thread(RouteCrew.Rank.SECOND, "pkc-route-splice-lane", () -> {
             try {
                 int extras = 0;
                 while (ownSplice && !laneStop && !portfolioStopped) {
@@ -2821,18 +2925,18 @@ public final class RouteSearchController {
                 splicing = null;
                 doneOn.set(4, Integer.MAX_VALUE);
             }
-        }, "pkc-route-splice-lane");
+        });
         final java.util.concurrent.atomic.AtomicInteger windowOn = new java.util.concurrent.atomic.AtomicInteger(-1);
-        Thread windowOwn = new Thread(() -> runWindows(template, doneOn, windowOn, capEnd), "pkc-route-window-lane");
+        Thread windowOwn = crew.thread(RouteCrew.Rank.SECOND, "pkc-route-window-lane", () -> runWindows(template, doneOn, windowOn, capEnd));
         final java.util.concurrent.atomic.AtomicBoolean swapOver = new java.util.concurrent.atomic.AtomicBoolean(!swapLane);
-        Thread swapOwn = new Thread(() -> {
+        Thread swapOwn = crew.thread(RouteCrew.Rank.LEAD, "pkc-route-swap-lane", () -> {
             try {
-                if (swapLane) runSwaps(template, Math.max(1, total / SWAP_SHARE));
+                if (swapLane) runSwaps(template, swapShare(total));
             } catch (Throwable ignored) {
             } finally {
                 swapOver.set(true);
             }
-        }, "pkc-route-swap-lane");
+        });
         Thread[] lanes = {windowOwn, swapOwn, waveLane, memberLane, squeezeLane, compressOwn, spliceOwn};
         for (Thread t : lanes) {
             t.setDaemon(true);
@@ -2898,6 +3002,13 @@ public final class RouteSearchController {
                     stage("shortest for the known moves", System.nanoTime(), rows.size(), rows.size());
                     break;
                 }
+                WaveRoute swaps = swapping;
+                if (swaps != null) swaps.swapThreads(swapShare(total));
+                boolean swapped = swapOver.get() || swaps != null && swaps.swapResting(rows);
+                if (gainsAreOver(swapped)) {
+                    stage("quiet", System.nanoTime(), rows.size(), rows.size());
+                    break;
+                }
                 boolean settled = true;
                 for (int i = 0; i < doneOn.length(); i++) {
                     int d = doneOn.get(i);
@@ -2907,8 +3018,7 @@ public final class RouteSearchController {
                 if (waveSecond && wavePlain && secondDue && secondOn.get() != ver && doneOn.get(0) != Integer.MAX_VALUE) settled = false;
                 if (hopKept && frontHop != null) settled = false;
                 if (tailLanes.get() > 0) settled = false;
-                WaveRoute swaps = swapping;
-                if (!swapOver.get() && (swaps == null || !swaps.swapResting(rows))) settled = false;
+                if (!swapped) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
                 if (settled || System.nanoTime() > capEnd) break;
                 Thread.sleep(LANE_POLL_MILLIS);
@@ -2939,13 +3049,30 @@ public final class RouteSearchController {
         }
     }
 
+    private static final long SWAP_WAIT_NANOS = Long.getLong("pkc.route.swapWaitMs", 2000L) * 1_000_000L;
     private static final int SWAP_SHARE = Integer.getInteger("pkc.route.swapShare", 4);
+
+    private int swapShare(int total) {
+        if (tailLanes.get() == 0) return Math.max(1, total * 3 / 4);
+        String source = laneSource;
+        boolean planLeads = source != null && (source.startsWith("plan") || source.startsWith("loose"));
+        boolean fresh = System.nanoTime() - firstFoundNanos < SWAP_WAIT_NANOS;
+        return Math.max(1, planLeads || fresh ? total / SWAP_SHARE : total / 2);
+    }
+
+    private boolean gainsAreOver(boolean swapped) {
+        long quiet = feed.quietNanos();
+        long pace = workerCount() < 16 ? 1L : 2L;
+        if (tailLanes.get() > 0 && quiet < PLAN_QUIET_NANOS / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
+        return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
+    }
 
     private void runSwaps(InputRow template, int threads) {
         WaveRoute w = waveOn(template);
         swapping = w;
         long ts = System.nanoTime();
         SimTrace.enter("improve swap");
+        long since = crew.enter("swap");
         int before = laneBestTicks;
         try {
             if (laneStop || portfolioStopped) return;
@@ -2955,6 +3082,7 @@ public final class RouteSearchController {
                 }
             }, got -> submit(got, "swap"), threads);
         } finally {
+            crew.leave("swap", since, threads);
             SimTrace.enter(null);
             stage("swap lane [" + w.swapNote() + "]", ts, before, laneBestTicks);
         }
@@ -2986,6 +3114,7 @@ public final class RouteSearchController {
                 if (laneStop || portfolioStopped) break;
                 long tw = System.nanoTime();
                 SimTrace.enter("improve window");
+                long since = crew.enter("window");
                 List<InputRow> cut = null;
                 try {
                     cut = w.window(rows, got -> {
@@ -2994,6 +3123,7 @@ public final class RouteSearchController {
                         }
                     });
                 } finally {
+                    crew.leave("window", since, 1);
                     SimTrace.enter(null);
                     windowing = null;
                     stage("window [" + w.windowNote + ", " + w.windowSims / 1000L + "k sims]", tw, rows.size(), size(cut));
@@ -3045,6 +3175,7 @@ public final class RouteSearchController {
         splicing = w;
         long ts = System.nanoTime();
         String was = SimTrace.enter("improve " + name);
+        long since = crew.enter(name);
         List<InputRow> cut = null;
         improveGained = false;
         try {
@@ -3053,6 +3184,7 @@ public final class RouteSearchController {
                 submit(got, "improve");
             });
         } finally {
+            crew.leave(name, since, threads);
             SimTrace.enter(was);
             splicing = null;
             stage(name + " [" + w.improveNote + ", " + String.format(Locale.ROOT, "%.1fM sims", w.improveSims / 1e6) + "]", ts,
@@ -3167,10 +3299,10 @@ public final class RouteSearchController {
     }
 
     private void unloopBeside(InputRow template, List<InputRow> rows) {
-        Thread t = new Thread(() -> {
+        Thread t = crew.thread(RouteCrew.Rank.SECOND, "pkc-route-unloop", () -> {
             unloop(template, rows);
             SimTrace.enter(null);
-        }, "pkc-route-unloop");
+        });
         t.setDaemon(true);
         t.start();
     }
@@ -3353,6 +3485,7 @@ public final class RouteSearchController {
 
     private void resetOffers(int ceiling) {
         feed.stop(false);
+        crew = new RouteCrew();
         final long began = System.nanoTime();
         feed = new RouteFeed(n -> waveOn(feedTemplate).threads(n), rows -> rateOf(rows), this::stage, workerCount(), ceiling, began);
         liveTicks = 0;
@@ -3454,10 +3587,82 @@ public final class RouteSearchController {
         liveSource = c.source;
         liveRows = rows;
         feed.shown(liveTicks);
+        remember(rows);
         foundTicks = copies.size();
         failure = null;
         onUserChange.accept(e);
         rowsSignature = inputData.rowSignatureHash();
+    }
+
+    private void remember(List<InputRow> rows) {
+        RouteMemory.Request request = aheadRequest;
+        if (request == null) return;
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        waveOn(feedTemplate).played(rows, keys, yaws);
+        ahead.memory().remember(request, keys, yaws);
+    }
+
+    void setBusy(java.util.function.BooleanSupplier busy) {
+        this.busy = busy;
+    }
+
+    private void lookAhead() {
+        if (!RouteAhead.ON || !fastModel) return;
+        boolean ready = canSearch() && !busy.getAsBoolean();
+        long now = System.nanoTime();
+        long signature = ready ? aheadSignature() : 0L;
+        if (signature != aheadSignature) {
+            aheadSignature = signature;
+            aheadSince = now;
+            aheadAsked = false;
+            if (!isRunning()) ahead.pause();
+            return;
+        }
+        if (!ready || aheadAsked || now - aheadSince < AHEAD_WAIT_NANOS) return;
+        aheadAsked = true;
+        final int e = endIndex();
+        final Checkpoint cp = checkpointAt.apply(e);
+        if (cp == null) return;
+        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints());
+        final ConstraintGoal g = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPosition(cp).y));
+        final RouteSearch.Patches p = frozenPatches();
+        final InputRow template = inputData.get(Math.max(0, e - 1)).copy();
+        final FastRoute f = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, g.region(), p, e, MAX_TICKS));
+        if (f == null) return;
+        Thread t = new Thread(() -> {
+            try {
+                FastWorld[] timeline = f.timeline(p, e, MAX_TICKS);
+                RouteMemory.Request request = new RouteMemory.Request(timeline != null ? timeline[0] : f.world, timeline,
+                        planStart(f, template), g);
+                if (aheadSignature == signature) ahead.prepare(request);
+            } catch (RuntimeException failed) {
+                aheadNote = "ahead failed: " + failed;
+            }
+        }, "pkc-route-ahead-setup");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
+    }
+
+    private long aheadSignature() {
+        int e = endIndex();
+        AABB r = new ConstraintGoal(solverState.tickConstraintsOrNull(e).getConstraints()).region();
+        BlockOverrides overrides = inputData.getBlockOverrides();
+        return 1L + java.util.Arrays.hashCode(new long[] {inputData.rowSignatureHash(), e, Double.doubleToLongBits(r.min.x),
+                Double.doubleToLongBits(r.min.y), Double.doubleToLongBits(r.min.z), Double.doubleToLongBits(r.max.x),
+                Double.doubleToLongBits(r.max.y), Double.doubleToLongBits(r.max.z),
+                overrides == null ? 0 : overrides.all().size()}) & Long.MAX_VALUE;
+    }
+
+    private static FastPlayer planStart(FastRoute f, InputRow template) {
+        FastPlayer start = ((FastSimulator.State) f.start).player.copy();
+        if (template != null) {
+            start.speed = template.getSpeedAmplifier();
+            start.jumpBoost = template.getJumpBoostAmplifier();
+            start.slowness = template.getSlownessAmplifier();
+        }
+        return start;
     }
 
     private void refused(RouteFeed.Candidate c) {
@@ -3527,7 +3732,7 @@ public final class RouteSearchController {
                 sliceTrail.setLength(0);
                 sliceSeen.clear();
             }
-            lander = new RouteLander(waveOn(template), landerThreads());
+            lander = crew.make(RouteCrew.Rank.REST, () -> new RouteLander(waveOn(template), landerThreads()));
             SimTrace.enter("worker setup");
             long started = System.nanoTime();
             long capEnd = started + PORTFOLIO_TOTAL_NANOS;
@@ -3651,6 +3856,7 @@ public final class RouteSearchController {
                     s.cancel();
                     s.run(1_000_000L);
                 }
+                carriedRun = planRun;
                 switchPending = true;
                 return;
             }
@@ -3733,6 +3939,7 @@ public final class RouteSearchController {
             closeLander();
             stopFront();
             tailRun = null;
+            if (!switchPending) dropCarried();
             carryStop = true;
             if (feed.ticks() > 0) feed.finish();
             if (feed.ticks() > 0) stopStaged();
@@ -3748,7 +3955,7 @@ public final class RouteSearchController {
     }
 
     private Thread startCarry(final RouteSearch s, final int bound) {
-        Thread carry = new Thread(() -> {
+        Thread carry = crew.thread(RouteCrew.Rank.REST, "pkc-route-carry", () -> {
             SimTrace.enter("p0 carry");
             long tk = System.nanoTime();
             try {
@@ -3771,7 +3978,7 @@ public final class RouteSearchController {
             } finally {
                 SimTrace.enter(null);
             }
-        }, "pkc-route-carry");
+        });
         carry.setDaemon(true);
         carry.start();
         return carry;
@@ -4049,6 +4256,7 @@ public final class RouteSearchController {
                 retryRow = p.foundRow;
                 seedRows = p.foundRows;
                 startsInAir = false;
+                carryPlan(p.foundRow);
                 startAt(p.foundRow, p.foundCp, Long.MAX_VALUE);
                 return;
             }
