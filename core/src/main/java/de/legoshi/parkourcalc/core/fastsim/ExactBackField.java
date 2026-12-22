@@ -13,6 +13,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 final class ExactBackField implements ExactLookAhead {
 
@@ -252,19 +253,21 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private Way[][] ways() {
-        Way[][] ways = new Way[pads.length][];
-        long[] masks = new long[2];
-        for (int i = 0; i < pads.length; i++) {
-            if (pads[i].goal || pads[i].pool) continue;
-            List<Way> own = new ArrayList<Way>();
-            for (int j = 0; j < pads.length; j++) {
-                if (!map.close(pads[i], pads[j], horizon - pads[i].fromStart - pads[j].toGoal)) continue;
-                map.ways(pads[i], pads[j], masks);
-                if ((masks[0] | masks[1]) != 0) own.add(pads[i].ladder ? new Way(j, masks[0], masks[1]) : new Way(j, masks[0] & ~masks[1], masks[1]));
-            }
-            ways[i] = own.toArray(new Way[0]);
-        }
+        final Way[][] ways = new Way[pads.length][];
+        IntStream all = IntStream.range(0, pads.length);
+        (THREADS > 1 ? all.parallel() : all).forEach(i -> ways[i] = ways(i));
         return ways;
+    }
+
+    private Way[] ways(int i) {
+        long[] masks = new long[2];
+        List<Way> own = new ArrayList<Way>();
+        for (int j = 0; j < pads.length; j++) {
+            if (!map.close(pads[i], pads[j], horizon - pads[i].fromStart - pads[j].toGoal)) continue;
+            map.ways(pads[i], pads[j], masks);
+            if ((masks[0] | masks[1]) != 0) own.add(pads[i].ladder ? new Way(j, masks[0], masks[1]) : new Way(j, masks[0] & ~masks[1], masks[1]));
+        }
+        return own.toArray(new Way[0]);
     }
 
     private void fill() {

@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 final class ExactLong {
 
     static final int NEVER = 1 << 20;
+    static final boolean KEEP = Boolean.getBoolean("pkc.long.early");
     static final int BLOCK = 16;
     private static final int MARGIN = 4;
     private static final double SLACK = 1.0e-7;
@@ -24,6 +25,7 @@ final class ExactLong {
     private static final double ROUNDING = 1.0e-12;
     private static final double HEIGHT = 1.8F;
     private static final double TIE = 3.0e-12;
+    private static final int PIECE = 3;
     private static final double EDGE = 2.0e-9;
     private static final double DRAG = 0.9800000190734863D;
     private static final double FALL = Math.log(DRAG);
@@ -48,6 +50,7 @@ final class ExactLong {
         boolean rough = Boolean.getBoolean("pkc.long.rough");
         double root = Double.parseDouble(System.getProperty("pkc.long.root", "0"));
         double[] split = split(System.getProperty("pkc.long.split", ""));
+        int sides = Integer.getInteger("pkc.long.sides", 8);
         int threads = Integer.getInteger("pkc.long.threads", 3);
 
         Settings() {
@@ -58,6 +61,9 @@ final class ExactLong {
             grid = Double.parseDouble(parts[0]);
             root = Double.parseDouble(parts[1]);
             split = split(parts[2]);
+            if (parts.length > 3) sides = Integer.parseInt(parts[3]);
+            if (sides > 8 && parts.length > 3) ExactLongBox.fine(sides);
+            else ExactLongBox.shape();
         }
     }
 
@@ -122,6 +128,7 @@ final class ExactLong {
         final double low;
         final double high;
         double[] set;
+        double[] early;
         double[] fresh;
         int gait;
         int freshGait;
@@ -430,6 +437,7 @@ final class ExactLong {
             set[v + 2 * q] = Math.min(set[v + 2 * q], SLACK - edge(s, 0, 0));
             set[v + 3 * q] = Math.min(set[v + 3 * q], SLACK - edge(s, 1, 0));
         }
+        if (KEEP && s.set == null) s.early = set.clone();
         s.set = set;
         s.gait = gait;
         s.icy |= s.freshIcy;
@@ -504,7 +512,7 @@ final class ExactLong {
                     y1 = range[1];
                     moved = !fixed && y0 != y1;
                 }
-                child(w, book, b, node, y0, y1, moved && low == from.low ? EDGE + ROUNDING : 0.0, moved && high == from.high ? EDGE + ROUNDING : 0.0, last[time], keep);
+                child(w, book, b, node, y0, y1, moved && low == from.low ? EDGE + ROUNDING : 0.0, moved && high == from.high ? EDGE + ROUNDING : 0.0, last[time], keep, from, moved ? node.y - at : Double.NaN);
             }
         });
         if (rules.leftRegion && at < bottom && from.vy <= 0.0) return;
@@ -512,7 +520,7 @@ final class ExactLong {
         else if (rules.unsupported) w.wetNow = true;
     }
 
-    private void child(Worker w, ExactLongTape.Book book, Block b, ProofNode node, double y0, double y1, double under, double over, int until, boolean keep) {
+    private void child(Worker w, ExactLongTape.Book book, Block b, ProofNode node, double y0, double y1, double under, double over, int until, boolean keep, Place from, double shift) {
         if (y1 < lowest - 1.0) return;
         ProofSet set = node.set instanceof ExactLongTape.Pen ? node.set : book.creep(node.set);
         if (set == null) return;
@@ -531,21 +539,41 @@ final class ExactLong {
         if (x0 < world[0] - 1 || x1 > world[2] + 1 || z0 < world[1] - 1 || z1 > world[3] + 1) w.leftNow = true;
         if (!keep || x1 < world[0] - 1 || x0 > world[2] + 1 || z1 < world[1] - 1 || z0 > world[3] + 1) return;
         double y = node.ground || node.vy == HOLD ? snap(node.y) : node.y;
-        boolean climbs = node.vy == CLIMB || node.vy == SLIDE || node.vy == HOLD && w.ladder;
-        boolean hangs = node.ground && Double.isNaN(near(y));
-        if (y0 == y1 && !climbs && !hangs && (node.ground || !settings.rough)) {
+        boolean climbs = !node.ground && (node.vy == CLIMB || node.vy == SLIDE || node.vy == HOLD && w.ladder);
+        boolean hangs = node.ground && (y0 != y1 || Double.isNaN(near(y)));
+        if (y0 == y1 && !climbs && !(hangs && settings.rough) && (node.ground || !settings.rough)) {
             Key like = new Key(Double.doubleToLongBits(y + 0.0), 0, node.vy, node.ground, 0, 0, 0, 0);
             spread(book, y == node.y ? b : null, like, node, y, y, set, x0, x1, z0, z1, until);
             return;
         }
-        int scale = hangs ? 2 : climbs ? 1 : settings.rough ? 2 : w.scale;
+        if (!node.ground && !climbs && w.scale >= PIECE && !Double.isNaN(shift)) {
+            double line = flight(from.key.ground ? LEAP : from.vy) - flight(node.vy);
+            if (Math.abs(line - shift) < 1.0e-9) {
+                spread(book, null, new Key(from.key.y, w.scale, node.vy, false, 0, 0, 0, 0), node, from.low + line - TIE, from.high + line + TIE, set, x0, x1, z0, z1, until);
+                return;
+            }
+        }
+        int scale = hangs && settings.rough ? 2 : hangs || climbs || w.scale >= PIECE ? 1 : settings.rough ? 2 : w.scale;
         double wide = scale == 2 ? settings.broad : settings.wide;
         double flight = flight(node.ground ? LEAP : node.vy);
         long first = (long) Math.floor((y0 + under + flight + TIE) / wide);
         long most = Math.max(first, (long) Math.floor((y1 - over + flight - TIE) / wide));
         for (long k = first; k <= most; k++) {
-            Key like = new Key(k, scale, node.vy, node.ground, 0, 0, 0, 0);
-            spread(book, null, like, node, k * wide - flight - EDGE, (k + 1) * wide - flight + EDGE, set, x0, x1, z0, z1, until);
+            double low = k * wide - flight - EDGE;
+            double high = (k + 1) * wide - flight + EDGE;
+            if (!hangs) {
+                spread(book, null, new Key(k, scale, node.vy, node.ground, 0, 0, 0, 0), node, low, high, set, x0, x1, z0, z1, until);
+                continue;
+            }
+            int piece = PIECE;
+            for (double at = low; at < high; piece++) {
+                Double top = levels.higher(at + 2 * EDGE);
+                double to = top == null || top >= high - 2 * EDGE ? high : top;
+                if (y1 >= at + EDGE && y0 <= to - EDGE) {
+                    spread(book, null, new Key(k, piece, node.vy, true, 0, 0, 0, 0), node, at == low ? low : at - EDGE, to == high ? high : to + EDGE, set, x0, x1, z0, z1, until);
+                }
+                at = to;
+            }
         }
     }
 

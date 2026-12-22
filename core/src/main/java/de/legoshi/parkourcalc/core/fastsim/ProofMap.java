@@ -193,7 +193,7 @@ final class ProofMap {
     private int[][] webWays = new int[0][];
     private ExactPads grid;
     private long[][] flights;
-    private final Map<List<Object>, long[]> bumped = new HashMap<List<Object>, long[]>();
+    private final Map<List<Object>, long[]> bumped = new ConcurrentHashMap<List<Object>, long[]>();
     private Pad[] useful = new Pad[0];
     private static final int MOST_WINDOWS = 20000;
     private static final double HEIGHT_GRID = 64.0D;

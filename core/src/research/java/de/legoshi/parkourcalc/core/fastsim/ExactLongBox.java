@@ -2,27 +2,60 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 final class ExactLongBox {
 
-    static final int SIDES = Integer.getInteger("pkc.long.sides", 8);
-    static final int QUARTER = SIDES / 4;
-    private static final int LOOP = SIDES - 1;
-    private static final int BACK = SIDES / 2;
-    static final int NEXT = SIDES;
-    static final int SPEED = 2 * SIDES;
-    static final double[] LEAD = leads();
-    static final int[] COLUMN = columns();
-    static final int SIZE = SIDES * (LEAD.length + 1);
-    static final double[] DX = turns(0);
-    static final double[] DZ = turns(-QUARTER);
-    private static final double[][] MIX = mixes();
     static final double PAD = 1.0e-10;
+    private static final int TURNS = 3;
     private static final double GAP = 1.0e-8;
+    static int SIDES;
+    static int QUARTER;
+    private static int LOOP;
+    private static int BACK;
+    static int NEXT;
+    static int SPEED;
+    static double[] LEAD;
+    static int[] COLUMN;
+    static int SIZE;
+    static double[] DX;
+    static double[] DZ;
+    private static double[][] MIX;
+    private static boolean USUAL;
 
-    private static final boolean USUAL = SIDES == 8 && LEAD.length == 5 && !Boolean.getBoolean("pkc.long.plain");
+    static {
+        shape();
+    }
+
+    static void shape() {
+        shape(Integer.getInteger("pkc.long.sides", 8), System.getProperty("pkc.long.leads", "2.7381,5.36,11.1112"));
+    }
+
+    static void shape(int sides, String leads) {
+        SIDES = sides;
+        QUARTER = sides / 4;
+        LOOP = sides - 1;
+        BACK = sides / 2;
+        NEXT = sides;
+        SPEED = 2 * sides;
+        LEAD = leads(leads);
+        COLUMN = columns();
+        SIZE = SIDES * (LEAD.length + 1);
+        DX = turns(0);
+        DZ = turns(-QUARTER);
+        MIX = mixes();
+        USUAL = SIDES == 8 && leads.equals("2.7381,5.36,11.1112") && !Boolean.getBoolean("pkc.long.plain");
+    }
+
+    static void fine(int sides) {
+        StringBuilder leads = new StringBuilder();
+        double lead = 1.0;
+        for (int i = 0; i < 13; i++) leads.append(lead = 1.0 + AIR * lead).append(",");
+        shape(sides, leads + "11.1112");
+    }
+
+    private static final double AIR = 0.91F;
     private static final double R = StrictMath.sqrt(0.5);
     private static final double RR = StrictMath.sqrt(2.0);
-    private static final double G2 = USUAL ? LEAD[2] - LEAD[1] : 0.0;
-    private static final double G3 = USUAL ? LEAD[3] - LEAD[2] : 0.0;
-    private static final double G4 = USUAL ? LEAD[4] - LEAD[3] : 0.0;
+    private static final double G2 = 2.7381 - 1.0;
+    private static final double G3 = 5.36 - 2.7381;
+    private static final double G4 = 11.1112 - 5.36;
     private static final double I2 = 1.0 / G2;
     private static final double I3 = 1.0 / G3;
     private static final double I4 = 1.0 / G4;
@@ -58,8 +91,8 @@ final class ExactLongBox {
         return o.toArray(new double[0][]);
     }
 
-    private static double[] leads() {
-        String[] more = System.getProperty("pkc.long.leads", "2.7381,5.36,11.1112").split(",");
+    private static double[] leads(String text) {
+        String[] more = text.split(",");
         int n = more[0].isEmpty() ? 0 : more.length;
         double[] o = new double[2 + n];
         o[1] = 1.0;
@@ -295,38 +328,55 @@ final class ExactLongBox {
     static boolean tighten(double[] o) {
         if (USUAL) return usual(o);
         int n = LEAD.length;
+        double[] wide = new double[SIDES + 2 * TURNS];
         for (int round = 0; round < 2; round++) {
-            for (int i = 0; i < n; i++) round(o, COLUMN[i]);
-            round(o, SPEED);
-            for (int d = 0; d < SIDES; d++) {
-                int b = d + BACK & LOOP;
-                for (int i = 1; i < n; i++) {
-                    int c = COLUMN[i - 1];
-                    int e = COLUMN[i];
-                    double gap = LEAD[i] - LEAD[i - 1];
-                    o[e + d] = Math.min(o[e + d], o[c + d] + gap * o[SPEED + d] + PAD);
-                    o[SPEED + d] = Math.min(o[SPEED + d], (o[e + d] + o[c + b]) / gap + PAD);
-                }
-                for (int i = n - 1; i > 0; i--) {
-                    int c = COLUMN[i - 1];
-                    double gap = LEAD[i] - LEAD[i - 1];
-                    o[c + d] = Math.min(o[c + d], o[COLUMN[i] + d] + gap * o[SPEED + b] + PAD);
-                    if (i > 1) {
-                        double before = LEAD[i - 1] - LEAD[i - 2];
-                        o[c + d] = Math.min(o[c + d], (gap * o[COLUMN[i - 2] + d] + before * o[COLUMN[i] + d]) / (gap + before) + PAD);
-                    }
-                }
+            for (int i = 0; i <= n; i++) smooth(o, i * SIDES, wide);
+            for (int i = 1; i < n; i++) {
+                double gap = LEAD[i] - LEAD[i - 1];
+                further(o, COLUMN[i - 1], COLUMN[i], gap);
+                slower(o, COLUMN[i], COLUMN[i - 1], 1.0 / gap, 0, BACK);
+                slower(o, COLUMN[i], COLUMN[i - 1], 1.0 / gap, BACK, -BACK);
+            }
+            for (int i = n - 1; i > 0; i--) {
+                double gap = LEAD[i] - LEAD[i - 1];
+                nearer(o, COLUMN[i - 1], COLUMN[i], gap, 0, BACK);
+                nearer(o, COLUMN[i - 1], COLUMN[i], gap, BACK, -BACK);
+                if (i == 1) continue;
+                double before = LEAD[i - 1] - LEAD[i - 2];
+                between(o, COLUMN[i - 1], COLUMN[i - 2], COLUMN[i], gap / (gap + before), before / (gap + before));
             }
         }
         return !empty(o);
     }
 
-    private static void round(double[] a, int c) {
-        for (int d = 0; d < SIDES; d++) {
-            double best = a[c + d];
-            for (double[] m : MIX) best = Math.min(best, m[2] * a[c + (d + (int) m[0] & LOOP)] + m[3] * a[c + (d - (int) m[1] & LOOP)] + PAD);
-            a[c + d] = best;
-        }
+    private static void further(double[] o, int from, int to, double gap) {
+        int v = SPEED;
+        for (int d = 0; d < SIDES; d++) o[to + d] = Math.min(o[to + d], o[from + d] + gap * o[v + d] + PAD);
+    }
+
+    private static void slower(double[] o, int far, int near, double share, int first, int turn) {
+        int v = SPEED;
+        for (int d = first; d < first + BACK; d++) o[v + d] = Math.min(o[v + d], (o[far + d] + o[near + d + turn]) * share + PAD);
+    }
+
+    private static void nearer(double[] o, int to, int from, double gap, int first, int turn) {
+        int v = SPEED;
+        for (int d = first; d < first + BACK; d++) o[to + d] = Math.min(o[to + d], o[from + d] + gap * o[v + d + turn] + PAD);
+    }
+
+    private static void between(double[] o, int to, int low, int high, double first, double second) {
+        for (int d = 0; d < SIDES; d++) o[to + d] = Math.min(o[to + d], first * o[low + d] + second * o[high + d] + PAD);
+    }
+
+    private static void smooth(double[] o, int c, double[] wide) {
+        System.arraycopy(o, c, wide, TURNS, SIDES);
+        System.arraycopy(o, c + SIDES - TURNS, wide, 0, TURNS);
+        System.arraycopy(o, c, wide, TURNS + SIDES, TURNS);
+        for (double[] m : MIX) mixed(o, c, wide, TURNS + (int) m[0], TURNS - (int) m[1], m[2], m[3]);
+    }
+
+    private static void mixed(double[] o, int c, double[] wide, int up, int down, double first, double second) {
+        for (int d = 0; d < SIDES; d++) o[c + d] = Math.min(o[c + d], first * wide[up + d] + second * wide[down + d] + PAD);
     }
 
     static void advance(double[] a, double[] o, double stopX, double stopZ, double keepX, double keepZ) {
@@ -338,7 +388,7 @@ final class ExactLongBox {
                 o[d] = a[NEXT + d] + PAD;
                 o[SPEED + d] = keepX * a[SPEED + d] + PAD;
             }
-            for (int i = 1; i < n; i++) further(a, o, COLUMN[i], 1.0 + LEAD[i] * keepX);
+            for (int i = 1; i < n; i++) ahead(a, o, COLUMN[i], 1.0 + LEAD[i] * keepX);
             return;
         }
         for (int d = 0; d < SIDES; d++) {
@@ -359,7 +409,7 @@ final class ExactLongBox {
         }
     }
 
-    private static void further(double[] a, double[] o, int to, double lead) {
+    private static void ahead(double[] a, double[] o, int to, double lead) {
         int n = LEAD.length;
         int hi = 1;
         while (hi < n && LEAD[hi] < lead) hi++;

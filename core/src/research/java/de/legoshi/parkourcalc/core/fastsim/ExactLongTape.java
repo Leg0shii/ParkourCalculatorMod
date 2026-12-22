@@ -257,7 +257,7 @@ final class ExactLongTape {
     }
 
     final byte[] kind;
-    final byte[] column;
+    final short[] column;
     final short[] parent;
     final int[] at;
     final double[] args;
@@ -287,7 +287,7 @@ final class ExactLongTape {
             size += book.ops.get(i).args.length;
         }
         kind = new byte[count];
-        column = new byte[count];
+        column = new short[count];
         parent = new short[count];
         at = new int[count];
         args = new double[size];
@@ -297,7 +297,7 @@ final class ExactLongTape {
             Op op = book.ops.get(i);
             int k = now[i];
             kind[k] = (byte) op.kind;
-            column[k] = (byte) op.column;
+            column[k] = (short) op.column;
             parent[k] = (short) (i == 0 ? 0 : now[op.parent]);
             at[k] = m;
             System.arraycopy(op.args, 0, args, m, op.args.length);

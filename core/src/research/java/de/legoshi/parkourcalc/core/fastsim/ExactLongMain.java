@@ -84,7 +84,7 @@ public final class ExactLongMain {
         }
         System.out.println(left);
         tell(p, run, follow, horizon);
-        say("BOUND %s limit %d at least %d", p.label, limit, bound);
+        say("BOUND %s limit %d at least %d, blocks not copied: %s", p.label, limit, bound, known.unseen());
     }
 
     private static void walk(RouteBenchSuite.Problem p, ExactLong run, Follow follow, int horizon, int limit, long deadline) throws Exception {
@@ -106,13 +106,27 @@ public final class ExactLongMain {
             int q = ExactLongBox.QUARTER;
             int v = ExactLongBox.SPEED;
             for (ExactLong.Place at : chain) {
-                double[] s = at.set;
-                say("STEP %d y %.4f..%.4f vy %.4f %s x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", at.since, at.low, at.high, at.vy, at.key.ground ? "g" : run.climbs(at) ? "l" : "-", -s[2 * q], s[0], -s[3 * q], s[q],
+                double[] s = at.early != null ? at.early : at.set;
+                say("STEP %d s" + at.key.scale + " y %.4f..%.4f vy %.4f %s x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", at.since, at.low, at.high, at.vy, at.key.ground ? "g" : run.climbs(at) ? "l" : "-", -s[2 * q], s[0], -s[3 * q], s[q],
                         -s[v + 2 * q], s[v], -s[v + 3 * q], s[v + q]);
             }
         }
         census(run);
         follow.print();
+        for (String at : System.getProperty("pkc.long.show", "").split("/")) {
+            if (at.isEmpty()) continue;
+            String[] part = at.split(",");
+            int from = Integer.parseInt(part[0]);
+            double low = Double.parseDouble(part[1]);
+            double high = Double.parseDouble(part[2]);
+            for (ExactLong.Place place : run.places.values()) {
+                if (place.early == null || place.since != from || place.high < low || place.low > high) continue;
+                double[] s = place.early;
+                int q = ExactLongBox.QUARTER;
+                int v = ExactLongBox.SPEED;
+                say("SHOW %d y %.4f..%.4f vy %.4f %s x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", place.since, place.low, place.high, place.vy, place.key.ground ? "g" : "-", -s[2 * q], s[0], -s[3 * q], s[q], -s[v + 2 * q], s[v], -s[v + 3 * q], s[v + q]);
+            }
+        }
     }
 
     private static ProofTiles.Tile point(FastPlayer q) {
