@@ -110,7 +110,7 @@ final class PlanMap implements Cloneable {
         high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
-        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), low, high, times, stop);
+        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), world, low, high, times, stop);
         cornerX = low[0] - BORDER;
         cornerZ = low[2] - BORDER;
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
@@ -137,6 +137,7 @@ final class PlanMap implements Cloneable {
         List<PlanLadder> holds = PlanLadder.collect(world, low, high);
         pools = swims ? PlanPool.collect(world, low, high).toArray(new PlanPool[0]) : new PlanPool[0];
         for (int i = 0; i < pools.length; i++) {
+            pools[i].floor(world);
             List<PlanLadder> wet = PlanLadder.wet(pools[i], i, blocks);
             pools[i].walls = new int[wet.size()];
             for (int k = 0; k < wet.size(); k++) {
