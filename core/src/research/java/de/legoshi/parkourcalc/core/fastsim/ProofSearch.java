@@ -6,10 +6,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -53,6 +49,7 @@ final class ProofSearch {
         final double high;
         List<Entry> sources;
         double[] probe;
+        boolean own;
         volatile boolean alive;
 
         Entry(ProofNode node, Entry parent, int joins, double low, double high) {
@@ -81,6 +78,10 @@ final class ProofSearch {
             cellX = n.cellX;
             cellZ = n.cellZ;
             gait = n.gait;
+        }
+
+        int shard() {
+            return hashCode() >>> 7 & SHARDS - 1;
         }
 
         @Override
@@ -119,6 +120,8 @@ final class ProofSearch {
     }
 
     private static final double ROUNDING = 1.0e-12;
+    private static final int SHARDS = 64;
+    private static final int CHUNK = 16;
     private static final int EARLY = Integer.getInteger("pkc.proof.early", 20);
     static final int ANGLES = ProofSet.ANGLES;
     private static final double[] LEADS = {0.0, 2.0, 6.0};
@@ -176,12 +179,23 @@ final class ProofSearch {
     }
 
     private static final class Made {
-        final Map<Key, List<Entry>> map = new HashMap<Key, List<Entry>>();
+        final List<Map<Key, List<Entry>>> shards = new ArrayList<Map<Key, List<Entry>>>(SHARDS);
         long made;
-        long joins;
         long pruned;
         long doubled;
         long ahead;
+        Entry hit;
+        final long[] joinsOf = new long[SHARDS];
+
+        Made() {
+            for (int i = 0; i < SHARDS; i++) shards.add(new HashMap<Key, List<Entry>>());
+        }
+
+        long joins() {
+            long sum = 0;
+            for (long n : joinsOf) sum += n;
+            return sum;
+        }
     }
 
     private static final double[] PROBE_X = new double[8];
@@ -214,10 +228,12 @@ final class ProofSearch {
     }
 
     private void add(Made made, Key key, Entry entry) {
-        List<Entry> list = made.map.get(key);
+        int shard = key.shard();
+        Map<Key, List<Entry>> map = made.shards.get(shard);
+        List<Entry> list = map.get(key);
         if (list == null) {
             list = new ArrayList<Entry>(1);
-            made.map.put(key, list);
+            map.put(key, list);
         }
         ProofNode node = entry.node;
         int best = -1;
@@ -238,10 +254,12 @@ final class ProofSearch {
             return;
         }
         Entry into = list.get(best);
+        if (!into.own) into.node.set = into.node.set.copy();
         into.node.set.join(node.set);
         double low = Math.min(entry.low, into.low);
         double high = Math.max(entry.high, into.high);
         Entry joined = new Entry(into.node, into.parent, into.joins + entry.joins + 1, low, high);
+        joined.own = true;
         joined.sources = into.sources;
         if (into.probe != null && entry.probe != null) {
             joined.probe = into.probe;
@@ -249,7 +267,7 @@ final class ProofSearch {
         }
         if (joined.sources != null) for (Entry s : entry.sources) if (joined.sources.get(joined.sources.size() - 1) != s) joined.sources.add(s);
         list.set(best, joined);
-        made.joins++;
+        made.joinsOf[shard]++;
     }
 
     private boolean dead(ProofNode node, double low, double high, int left) {
@@ -289,11 +307,11 @@ final class ProofSearch {
         };
     }
 
-    private void expand(Entry from, ProofRules own, Made made, Entry[] hit) {
+    private void expand(Entry from, ProofRules own, Made made) {
         ProofNode n = from.node;
         if (from.low == from.high) {
             own.wanted = wanted(n.tick + 1, 0.0, 0.0);
-            own.step(n, sink(from, n.y, n.y, n.y, null, made, hit));
+            own.step(n, sink(from, n.y, n.y, n.y, null, made));
             return;
         }
         ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy);
@@ -302,12 +320,12 @@ final class ProofSearch {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
             made.doubled++;
             own.wanted = wanted(n.tick + 1, part[0] - part[2], part[1] - part[2]);
-            own.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, part[0], part[1], part[2], heights, made, hit));
+            own.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, part[0], part[1], part[2], heights, made));
         }
     }
 
     private Consumer<ProofNode> sink(final Entry parent, final double low, final double high, final double at, final ProofHeights heights,
-                                     final Made made, final Entry[] hit) {
+                                     final Made made) {
         return new Consumer<ProofNode>() {
             @Override
             public void accept(ProofNode node) {
@@ -320,7 +338,7 @@ final class ProofSearch {
                     to = high + (node.y - at) + ROUNDING;
                 }
                 if (goal.possible(node, from, to)) {
-                    if (hit[0] == null) hit[0] = new Entry(node, parent, 0, from, to);
+                    if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
                     parent.alive = true;
                 }
                 if (trail != null && !trail.meets(node.tick, from, to, node.vy, node.ground, node.set)) {
@@ -354,42 +372,58 @@ final class ProofSearch {
         };
     }
 
-    private Made spread(final List<Entry> now, List<ProofRules> workers, ExecutorService pool, Entry[][] hits) throws Exception {
-        final AtomicInteger next = new AtomicInteger();
-        List<Future<Made>> futures = new ArrayList<Future<Made>>();
-        for (int w = 0; w < threads; w++) {
-            final ProofRules own = workers.get(w);
-            final Entry[] hit = hits[w];
-            futures.add(pool.submit(() -> {
-                Made made = new Made();
-                for (int i = next.getAndIncrement(); i < now.size(); i = next.getAndIncrement()) {
-                    if (System.nanoTime() > deadline) break;
-                    boolean before = own.unsupported;
-                    own.unsupported = false;
-                    expand(now.get(i), own, made, hit);
-                    if (own.unsupported) now.get(i).alive = true;
-                    own.unsupported |= before;
+    private Made spread(final List<Entry> now, final List<ProofRules> workers, ExactCrew crew) {
+        return crew.run(now.size(), CHUNK, SHARDS, Made::new, (worker, index, made) -> {
+            ProofRules own = workers.get(worker);
+            boolean before = own.unsupported;
+            own.unsupported = false;
+            expand(now.get(index), own, made);
+            if (own.unsupported) now.get(index).alive = true;
+            own.unsupported |= before;
+        }, new ExactCrew.Join<Made>() {
+            @Override
+            public void shard(Made into, Made from, int shard) {
+                into.joinsOf[shard] += from.joinsOf[shard];
+                for (Map.Entry<Key, List<Entry>> e : from.shards.get(shard).entrySet()) {
+                    for (Entry entry : e.getValue()) add(into, e.getKey(), entry);
                 }
-                return made;
-            }));
-        }
-        Made all = null;
-        for (Future<Made> f : futures) {
-            Made part = f.get();
-            if (all == null) {
-                all = part;
-                continue;
+                from.shards.set(shard, null);
             }
-            all.made += part.made;
-            all.joins += part.joins;
-            all.pruned += part.pruned;
-            all.doubled += part.doubled;
-            all.ahead += part.ahead;
-            for (Map.Entry<Key, List<Entry>> e : part.map.entrySet()) {
-                for (Entry entry : e.getValue()) add(all, e.getKey(), entry);
+
+            @Override
+            public void rest(Made into, Made from) {
+                into.made += from.made;
+                into.pruned += from.pruned;
+                into.doubled += from.doubled;
+                into.ahead += from.ahead;
+                if (into.hit == null) into.hit = from.hit;
             }
+        }, () -> System.nanoTime() > deadline);
+    }
+
+    private static List<Entry> ordered(Made made) {
+        List<Entry> out = new ArrayList<Entry>();
+        for (Map<Key, List<Entry>> shard : made.shards) for (List<Entry> list : shard.values()) out.addAll(list);
+        out.sort(ProofSearch::order);
+        return out;
+    }
+
+    private static int order(Entry a, Entry b) {
+        ProofNode n = a.node;
+        ProofNode m = b.node;
+        int by = Double.compare(a.low, b.low);
+        if (by == 0) by = Double.compare(n.vy, m.vy);
+        if (by == 0) by = Boolean.compare(n.ground, m.ground);
+        if (by == 0) by = Integer.compare(n.gait, m.gait);
+        if (by == 0 && n.tile != null && m.tile != null) {
+            by = Double.compare(n.tile.x0, m.tile.x0);
+            if (by == 0) by = Double.compare(n.tile.z0, m.tile.z0);
+            if (by == 0) by = Double.compare(n.tile.x1, m.tile.x1);
+            if (by == 0) by = Double.compare(n.tile.z1, m.tile.z1);
         }
-        return all;
+        if (by == 0) by = Double.compare(a.high, b.high);
+        if (by == 0) by = Double.compare(n.y, m.y);
+        return by;
     }
 
     private List<ProofRules> workers() {
@@ -416,37 +450,31 @@ final class ProofSearch {
             result.goal = first;
         }
         List<ProofRules> workers = workers();
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        try {
+        try (ExactCrew crew = new ExactCrew(threads)) {
             for (int tick = 0; tick < horizon && (through || result.goalTick < 0) && !layer.isEmpty(); tick++) {
                 result.perLayer.add(layer.size());
                 result.nodes += layer.size();
                 if (through) result.layers.add(layer);
                 if (watch != null) watch.layer(tick, layer);
                 final List<Entry> now = layer;
-                final Entry[][] hits = new Entry[threads][1];
-                Made all = spread(now, workers, pool, hits);
-                result.made += all.made;
-                result.joins += all.joins;
-                result.pruned += all.pruned;
-                result.doubled += all.doubled;
-                result.ahead += all.ahead;
-                for (Entry[] hit : hits) {
-                    if (hit[0] == null || result.goalTick >= 0) continue;
-                    result.goalTick = tick + 1;
-                    result.goal = hit[0];
-                }
-                if ((through || result.goalTick < 0) && System.nanoTime() > deadline) {
+                Made all = spread(now, workers, crew);
+                if (all == null) {
                     result.stopped = true;
                     break;
                 }
-                layer = new ArrayList<Entry>();
-                for (List<Entry> list : all.map.values()) layer.addAll(list);
+                result.made += all.made;
+                result.joins += all.joins();
+                result.pruned += all.pruned;
+                result.doubled += all.doubled;
+                result.ahead += all.ahead;
+                if (all.hit != null && result.goalTick < 0) {
+                    result.goalTick = tick + 1;
+                    result.goal = all.hit;
+                }
+                layer = ordered(all);
                 result.reachedLayers = tick + 1;
             }
             if (watch != null && !result.stopped && result.goalTick < 0) watch.layer(result.reachedLayers, layer);
-        } finally {
-            pool.shutdownNow();
         }
         for (ProofRules r : workers) {
             unsupported |= r.unsupported;
