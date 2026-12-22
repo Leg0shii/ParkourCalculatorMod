@@ -94,6 +94,12 @@ final class ExactLearn {
     private static final boolean GROUPS = !"false".equals(System.getProperty("pkc.learn.kinds"));
     private static final boolean WHOLE = Boolean.getBoolean("pkc.learn.whole");
     private static final boolean PLACES = Boolean.getBoolean("pkc.learn.places");
+    private static final boolean SLOPES = !"false".equals(System.getProperty("pkc.learn.slopes"));
+    private static final boolean SHARP = !"false".equals(System.getProperty("pkc.learn.sharp"));
+    private static final boolean NARROW = !"false".equals(System.getProperty("pkc.learn.narrow"));
+    private static final double[] SHARES = {0.25, 1.0, 4.0};
+    private static final double CLOSER = 0.02 * SAME;
+    private static final int MOST_SHARP = Integer.getInteger("pkc.learn.mostSharp", 12);
     private static final int MOST_ARRIVING = 12;
     private static final int MOST_PLACED = 300;
     private static final double REST_PUSH = 1.0e-6;
@@ -146,7 +152,20 @@ final class ExactLearn {
 
         boolean contains(Move o) {
             return inside(o.place, place) && inside(o.after, after) && inside(o.step.next, step.next) && inside(o.step.past, step.past) && inside(o.box, box) && (o.step.backs & ~step.backs) == 0
-                    && (speed == null ? o.speed == null : o.speed != null && inside(o.speed, speed));
+                    && (speed == null ? o.speed == null : o.speed != null && inside(o.speed, speed)) && (!SLOPES && !SHARP || within(o.from.set, from.set));
+        }
+
+        private static boolean within(ProofSet now, ProofSet had) {
+            if (now == had) return true;
+            if (had.isPaired()) return false;
+            ExactSetShape shape = had.shape;
+            for (int i = 0; i < shape.angles; i++) {
+                double x = shape.px[i];
+                double z = shape.pz[i];
+                for (int k = 0; k < shape.count; k++) if (now.support(x, z, shape.leads[k]) > had.support(x, z, shape.leads[k]) + CLOSER) return false;
+                if (now.supportSpeed(x, z) > had.supportSpeed(x, z) + CLOSER) return false;
+            }
+            return true;
         }
 
         boolean maybe(Move o) {
@@ -205,6 +224,8 @@ final class ExactLearn {
         int backs;
         final boolean mixed;
         final double[][] sides = new double[8][6];
+        private ProofSet whole;
+        private volatile double[][] slopes;
         private Bunch low;
         private Bunch high;
 
@@ -241,6 +262,56 @@ final class ExactLearn {
                 sides[i][4] = -sign * box[i] - SAME;
                 sides[i][5] = SIDE;
             }
+        }
+
+        private synchronized ProofSet place() {
+            if (whole != null) return whole;
+            Set<ProofSet> all = Collections.newSetFromMap(new IdentityHashMap<ProofSet, Boolean>());
+            ProofSet out = null;
+            for (Move m : moves) {
+                if (!all.add(m.from.set)) continue;
+                if (out == null) out = m.from.set.copy();
+                else out.join(m.from.set);
+            }
+            whole = out;
+            return out;
+        }
+
+        double least(double[] row) {
+            return row[4] - place().support(-row[0], -row[1], -row[2], -row[3]) - SAME;
+        }
+
+        double[] beyond(double[] state) {
+            if (moves.length == 0) return null;
+            if (slopes == null) slopes = slopes();
+            double most = SURE;
+            double[] best = null;
+            for (double[] row : slopes) {
+                double over = at(row, state);
+                if (over <= most) continue;
+                most = over;
+                best = row;
+            }
+            return best;
+        }
+
+        private double[][] slopes() {
+            ProofSet whole = place();
+            ExactSetShape shape = whole.shape;
+            List<double[]> out = new ArrayList<double[]>();
+            for (int i = 0; i < shape.angles; i++) {
+                double x = shape.px[i];
+                double z = shape.pz[i];
+                for (int k = 0; k <= shape.count; k++) {
+                    boolean fast = k == shape.count;
+                    double lead = fast ? 1.0 : shape.leads[k];
+                    double far = fast ? whole.supportSpeed(x, z) : whole.support(x, z, lead);
+                    double by = fast ? 0.0 : 1.0;
+                    double size = Math.max(by, Math.abs(lead) / 10.0);
+                    out.add(new double[] {by * x / size, by * z / size, lead * x / size, lead * z / size, (-far - SAME) / size});
+                }
+            }
+            return out.toArray(new double[0][]);
         }
 
         static void hull(double[] into, double[] from) {
@@ -652,22 +723,98 @@ final class ExactLearn {
             return false;
         }
 
-        double least(double[] row) {
+        private double boxed(double[] row) {
             double sum = row[4];
             for (int i = 0; i < 4; i++) sum += Math.min(row[i] * all.box[2 * i], row[i] * all.box[2 * i + 1]);
             return sum;
         }
 
+        double least(double[] row) {
+            double sum = boxed(row);
+            return SHARP && sum <= 0.0 && all.moves.length > 0 ? Math.max(sum, all.least(row)) : sum;
+        }
+
+        private double[][] limits() {
+            List<double[]> out = new ArrayList<double[]>(cuts);
+            ExactLandStep step = all.step;
+            if (step != null && all.speed == null && !step.unknown && !step.web && !all.creeps() && !(step.clamp < FAR)) for (int axis = 0; axis < 2; axis++) {
+                if (!step.free(axis) || step.keep[axis] != 1.0) continue;
+                double room = step.push + (all.slow(axis) ? SLOW : 0.0) + 1.0e-6;
+                double low = Math.max(all.next[2 * axis], all.after[2 * axis]) - room;
+                double high = Math.min(all.next[2 * axis + 1], all.after[2 * axis + 1]) + room;
+                if (high < FAR) out.add(slab(axis, 1.0, high));
+                if (low > -FAR) out.add(slab(axis, -1.0, -low));
+            }
+            return out.toArray(new double[0][]);
+        }
+
+        private static double[] slab(int axis, double sign, double most) {
+            double[] row = new double[5];
+            row[axis] = sign;
+            row[2 + axis] = sign;
+            row[4] = -most;
+            return row;
+        }
+
+        List<double[]> sharpest(List<double[]> all) {
+            List<double[]> rows = new ArrayList<double[]>();
+            double[][] limits = NARROW ? limits() : new double[0][];
+            for (double[] row : all) if (!misses(row, limits)) rows.add(row);
+            for (int i = rows.size() - 1; i >= 0 && NARROW; i--) {
+                boolean held = false;
+                for (int k = 0; k < rows.size() && !held; k++) held = k != i && reaches(rows.get(i), rows.get(k), -1.0);
+                if (held) rows.remove(i);
+            }
+            return rows;
+        }
+
+        boolean misses(double[] row, double[][] limits) {
+            if (least(row) > 0.0) return true;
+            if (!NARROW) return false;
+            for (double[] limit : limits) if (reaches(row, limit, 1.0)) return true;
+            return false;
+        }
+
+        private boolean reaches(double[] row, double[] other, double sign) {
+            double at = 0.0;
+            double most = -FAR;
+            for (double share : SHARES) {
+                double value = least(plus(row, other, sign * share));
+                if (value > 0.0) return true;
+                if (value <= most) continue;
+                most = value;
+                at = share;
+            }
+            for (double wide = 2.0; wide > 1.1; wide = Math.sqrt(wide)) {
+                double here = at;
+                for (int side = 0; side < 2; side++) {
+                    double share = side == 0 ? here / wide : here * wide;
+                    double value = least(plus(row, other, sign * share));
+                    if (value > 0.0) return true;
+                    if (value <= most) continue;
+                    most = value;
+                    at = share;
+                }
+            }
+            return false;
+        }
+
+        private static double[] plus(double[] a, double[] b, double share) {
+            double[] out = new double[5];
+            for (int i = 0; i < 5; i++) out[i] = a[i] + share * b[i];
+            return out;
+        }
+
         double share(double[] row) {
             double wide = 0.0;
             for (int i = 0; i < 4; i++) wide += Math.abs(row[i]) * (all.box[2 * i + 1] - all.box[2 * i]);
-            return (least(row) + wide) / Math.max(1.0e-12, wide);
+            return (boxed(row) + wide) / Math.max(1.0e-12, wide);
         }
 
         boolean implies(double[] a, double[] b) {
             double[] rest = new double[5];
             for (int i = 0; i < 5; i++) rest[i] = b[i] - a[i];
-            return least(rest) >= 0.0;
+            return boxed(rest) >= 0.0;
         }
 
         double speed(int side) {
@@ -890,6 +1037,7 @@ final class ExactLearn {
     private static final boolean HULL = !"false".equals(System.getProperty("pkc.learn.hull"));
     private static final boolean ORDERED = !"false".equals(System.getProperty("pkc.learn.ordered"));
     private long eases;
+    private long sloped;
     private long skipped;
     private final List<double[]> picks = new ArrayList<double[]>();
     private int pickedAt;
@@ -1218,6 +1366,14 @@ final class ExactLearn {
                     if (at(side, state) <= SURE || have.contains(side)) continue;
                     have.add(side);
                     more = true;
+                }
+                if (SLOPES) {
+                    double[] slope = part[t].beyond(state);
+                    if (slope != null && !have.contains(slope)) {
+                        have.add(slope);
+                        sloped++;
+                        more = true;
+                    }
                 }
                 double most = SURE;
                 double[] best = null;
@@ -2053,12 +2209,12 @@ final class ExactLearn {
             double[] row = Arrays.copyOfRange(r, 5 * t, 5 * t + 5);
             double size = Math.max(Math.max(Math.abs(row[0]), Math.abs(row[1])), Math.max(Math.abs(row[2]), Math.abs(row[3])) / 10.0);
             if (size > 1.0e-12) for (int i = 0; i < 5; i++) row[i] /= size;
-            if (e.least(row) > 0.0) continue;
+            if (e.boxed(row) > 0.0) continue;
             for (double[] o : rows) if (e.implies(o, row)) continue next;
             for (int i = rows.size() - 1; i >= 0; i--) if (e.implies(row, rows.get(i))) rows.remove(i);
             rows.add(row);
         }
-        return rows;
+        return !SHARP || rows.size() > MOST_SHARP ? rows : e.sharpest(rows);
     }
 
     private double[] joined(Edge e, int t, List<double[]> rows) {
@@ -2669,7 +2825,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped);
     }
 }
