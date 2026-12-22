@@ -358,7 +358,7 @@ final class WindowRows {
             region = chosen.stands(t, rollout.states[t], region, margin + EDGE);
         }
         obstacleCount = chosen != null && chosen.open ? 0 : obstacleCount;
-        double regionInset = margin + (end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE);
+        double regionInset = margin + (end ? 0.0 : EDGE);
         nearX = p.posX;
         nearZ = p.posZ;
         boolean behindWalls = !end && !stepped && (support != null && (climbing || rollout.realWalls) || lost && rollout.realWalls) && besideWalls(support, region, regionInset, p, t);
@@ -382,7 +382,7 @@ final class WindowRows {
             keepOut(foreign);
             keepOut(webs);
         }
-        addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped || rollout.hops[t - 1] != null);
+        addBox(t, p, support, region, end ? 0.0 : EDGE, stepped || rollout.hops[t - 1] != null);
     }
 
     private boolean beforeLadder(WindowContact flown, int t) {
