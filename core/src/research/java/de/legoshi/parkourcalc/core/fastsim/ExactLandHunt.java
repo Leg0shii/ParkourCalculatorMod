@@ -60,10 +60,12 @@ final class ExactLandHunt {
                 if (out != null) landed.add(out);
                 return out != null;
             };
-            if (known != null) System.out.println("HUNT known route followed to tick " + learn.follow(known));
+            ExactLearnRun judge = new ExactLearnRun(learn);
+            learn.judge = judge;
+            if (known != null) System.out.println("HUNT known route followed to tick " + judge.follow(known));
             int end = learn.run(Math.min(left, learnNanos));
             System.out.println(learn.state());
-            System.out.println("HUNT learn " + (end == ExactLearn.FREE ? "way" : end == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + learn.failed + " broken " + learn.broken + (learn.unsure ? " unsure" : ""));
+            System.out.println("HUNT learn " + (end == ExactLearn.FREE ? "way" : end == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + learn.failed + " broken " + judge.broken + (learn.unsure ? " unsure" : ""));
             return end == ExactLearn.FREE ? ExactRun.Decide.FOUND : learn.refused(end) && ExactLandSet.KNIFE == 0.0 ? ExactRun.Decide.REFUSED : ExactRun.Decide.UNKNOWN;
         };
         ExactReport report = run.run(nanos);
