@@ -220,7 +220,7 @@ final class PlanTree implements PlanReach.Landings {
                     reach.leave(surface, t, now, target);
                 }
             }
-            now = useful(surface, t + 1, reach.stay(surface, now));
+            now = map.landsAt(surface, t + 1) ? useful(surface, t + 1, reach.stay(surface, now)) : null;
         }
         follow(landings);
         if (!cut && plans.size() == before && refused == refusedBefore) {
@@ -257,7 +257,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return (guide == null || guide.next(path.size()) == contact) && wants.contact(contact, tick);
+        return (guide == null || guide.next(path.size()) == contact) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
     }
 
     @Override
