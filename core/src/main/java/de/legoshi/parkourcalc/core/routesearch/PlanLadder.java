@@ -50,6 +50,25 @@ final class PlanLadder {
         this.pool = pool;
     }
 
+    static void ease(FastWorld world, FastPlayer p) {
+        int x = WindowScene.floor(p.posX);
+        int y = WindowScene.floor(p.posY);
+        int z = WindowScene.floor(p.posZ);
+        if (p.motionY >= -PlanReach.SLIDE || p.onGround || p.inWater || p.inWeb || !world.at(x, y, z).has(BlockKind.LADDER)) {
+            return;
+        }
+        for (int cx = WindowScene.floor(p.minX); cx <= WindowScene.floor(p.maxX); cx++) {
+            for (int cy = y; cy <= WindowScene.floor(p.maxY); cy++) {
+                for (int cz = WindowScene.floor(p.minZ); cz <= WindowScene.floor(p.maxZ); cz++) {
+                    if (world.at(cx, cy, cz).has(BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB)) {
+                        return;
+                    }
+                }
+            }
+        }
+        p.motionY = -PlanReach.SLIDE;
+    }
+
     static List<PlanLadder> collect(FastWorld world, int[] low, int[] high) {
         List<PlanLadder> out = new ArrayList<PlanLadder>();
         for (int x = low[0]; x <= high[0]; x++) {

@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.ButtonAim;
 import de.legoshi.parkourcalc.core.fastsim.ButtonRay;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -38,8 +40,18 @@ public final class ButtonRoutes {
         final int round;
         final double rank;
         final int least;
+        final Place at;
+        final Step step;
+        final ButtonAim.Start start;
 
-        Task(PressedBlocks press, int click, int round, double rank, int least) {
+        Task(Place at, PressedBlocks press, int click, int round, double rank, int least) {
+            this(at, null, null, press, click, round, rank, least);
+        }
+
+        Task(Place at, Step step, ButtonAim.Start start, PressedBlocks press, int click, int round, double rank, int least) {
+            this.start = start;
+            this.at = at;
+            this.step = step;
             this.least = least;
             this.press = press;
             this.click = click;
@@ -53,6 +65,34 @@ public final class ButtonRoutes {
         PlanForward ways;
     }
 
+    private static final class Place {
+        final FastWorld[] plain;
+        final FastPlayer origin;
+        final int[] keys;
+        final float[] yaws;
+        final double pace;
+        final Map<PressedBlocks, Shared> maps = new IdentityHashMap<PressedBlocks, Shared>();
+
+        Place(FastWorld[] plain, FastPlayer origin, int[] keys, float[] yaws, double pace) {
+            this.pace = pace;
+            this.plain = plain;
+            this.origin = origin;
+            this.keys = keys;
+            this.yaws = yaws;
+        }
+    }
+
+    private static final class Step {
+        final PlanSearch search;
+        final double rank;
+        final List<Place> places = new ArrayList<Place>();
+
+        Step(PlanSearch search, double rank) {
+            this.rank = rank;
+            this.search = search;
+        }
+    }
+
     private static final int AROUND = 16;
     private static final double FASTEST = 0.45;
     private static final int STRIDE = 4;
@@ -62,6 +102,15 @@ public final class ButtonRoutes {
     private static final int AGAIN = 8;
     private static final int SLACK = 2;
     private static final long AGAIN_WORK = 150_000L;
+    private static final long STEP_WORK = 1_000_000L;
+    private static final int STEP_SLICES = 24;
+    private static final int PLACES = 3;
+    private static final int LONGER = 1;
+    private static final double STEP_LATER = 2.0;
+    private static final double PLACE_LATER = 6.0;
+    private static final double SOON = 0.05;
+    private static final double APART = 1.0e-3;
+    private static final double SIDE = 0.2999;
 
     private final FastWorld[] plain;
     private final FastPlayer origin;
@@ -71,7 +120,7 @@ public final class ButtonRoutes {
     private final PriorityQueue<Task> open = new PriorityQueue<Task>((x, y) -> Double.compare(x.rank, y.rank));
     private final StringBuilder note = new StringBuilder();
     private final long began = System.nanoTime();
-    private final Map<PressedBlocks, Shared> maps = new IdentityHashMap<PressedBlocks, Shared>();
+    private final Place base;
     private int busy;
     private int plans;
     private int landings;
@@ -89,6 +138,7 @@ public final class ButtonRoutes {
         this.goal = goal;
         this.reach = WaveRoute.reach(goal);
         this.config = config;
+        this.base = new Place(plain, this.origin, new int[0], new float[0], 1.0);
     }
 
     public static List<PressedBlocks> buttons(FastWorld world, FastPlayer origin, RouteGoal goal) {
@@ -109,11 +159,14 @@ public final class ButtonRoutes {
         List<PressedBlocks> order = new ArrayList<PressedBlocks>(buttons);
         order.sort((x, y) -> Double.compare(detour(x), detour(y)));
         for (PressedBlocks press : order) {
-            int first = soonest(press);
-            open.add(new Task(press, ButtonAim.ANY, 0, LATER * order.indexOf(press) - 1.0, 1));
-            for (int click = first; click < config.maxTicks; click++) {
-                int off = click - first;
-                open.add(new Task(press, click, 0, LATER * order.indexOf(press) + off + (off % STRIDE == 0 ? 0.0 : off % 2 == 0 ? 8.0 : 16.0), 1));
+            double rank = LATER * order.indexOf(press);
+            open.add(new Task(base, press, ButtonAim.ANY, 0, rank - 1.0, 1));
+            clicks(base, press, soonest(press), rank);
+            for (int[] hatch : press.hatches) {
+                Step step = onto(press, hatch, rank - 1.5);
+                if (step != null) {
+                    open.add(new Task(base, step, null, press, 1, 0, step.rank, 1));
+                }
             }
         }
         Thread[] crew = new Thread[Math.max(1, config.threads)];
@@ -135,6 +188,73 @@ public final class ButtonRoutes {
             throw new IllegalStateException(failure);
         }
         return best;
+    }
+
+    private void clicks(Place at, PressedBlocks press, int first, double rank) {
+        for (int click = first; click < at.plain.length - 1; click++) {
+            int off = click - first;
+            open.add(new Task(at, press, click, 0, rank + at.pace * (off + (off % STRIDE == 0 ? 0.0 : off % 2 == 0 ? 8.0 : 16.0)), 1));
+        }
+    }
+
+    private Step onto(PressedBlocks press, int[] hatch, double rank) {
+        BlockKind closed = plain[0].at(hatch[0], hatch[1], hatch[2]);
+        if (closed.boxCount != 1) {
+            return null;
+        }
+        double[] b = closed.boxes;
+        double top = hatch[1] + b[4];
+        double[] seen = new ButtonAim(origin, reach, press).seenFrom(plain[0], hatch[0] + b[0] - SIDE, hatch[0] + b[3] + SIDE, top, hatch[2] + b[2] - SIDE, hatch[2] + b[5] + SIDE);
+        if (seen == null) {
+            return null;
+        }
+        List<Constraint> on = new ArrayList<Constraint>();
+        on.add(Constraint.range(Constraint.Field.X, seen[0], seen[1], true, true));
+        on.add(Constraint.range(Constraint.Field.Z, seen[2], seen[3], true, true));
+        on.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, top));
+        PlanSearch.Config c = new PlanSearch.Config();
+        c.threads = 1;
+        c.maxTicks = config.maxTicks;
+        c.cancelled = config.cancelled;
+        c.slices = true;
+        c.siblings = true;
+        c.waterBeside = false;
+        return new Step(new PlanSearch(plain[0], plain, origin, new ConstraintGoal(on, top), c), rank);
+    }
+
+    private Task stepped(Task t) {
+        PlanSearch.Result r = t.step.search.slice(STEP_WORK);
+        synchronized (this) {
+            work += STEP_WORK;
+        }
+        if (r.found) {
+            reached(t, r.keys, r.yaws);
+        }
+        boolean more = r.covered && t.round + 1 < STEP_SLICES && t.step.places.size() < PLACES && !t.step.search.idle();
+        return more ? new Task(t.at, t.step, null, t.press, t.click, t.round + 1, t.rank + STEP_LATER, 1) : null;
+    }
+
+    private void reached(Task t, int[] keys, float[] yaws) {
+        FastPlayer[] played = ButtonAim.play(plain, origin, keys, yaws);
+        FastPlayer on = played[keys.length];
+        Place next = new Place(Arrays.copyOfRange(plain, keys.length, plain.length), on, keys, yaws, SOON);
+        List<ButtonAim.Start> starts = new ButtonAim(on, reach, t.press).openings(next.plain);
+        synchronized (this) {
+            for (Place o : t.step.places) {
+                if (keys.length > o.keys.length + LONGER || keys.length == o.keys.length && Math.abs(on.posX - o.origin.posX) + Math.abs(on.posZ - o.origin.posZ)
+                        + Math.abs(on.motionX - o.origin.motionX) + Math.abs(on.motionZ - o.origin.motionZ) < APART) {
+                    return;
+                }
+            }
+            t.step.places.add(next);
+            note.append(String.format(Locale.ROOT, ", on the trapdoor after %d at %.2fs", keys.length, (System.nanoTime() - began) / 1e9));
+            double rank = t.step.rank + SOON * PLACE_LATER * (t.step.places.size() - 1);
+            for (ButtonAim.Start start : starts) {
+                open.add(new Task(next, null, start, t.press, start.click, 0, rank + SOON * start.loss, 1));
+            }
+            clicks(next, t.press, 1, rank);
+            notifyAll();
+        }
     }
 
     public synchronized String note() {
@@ -180,10 +300,14 @@ public final class ButtonRoutes {
         return other > 0 ? Math.min(most, other - 1) : most;
     }
 
+    private int left(Place at) {
+        return limit() - at.keys.length;
+    }
+
     private synchronized Task next() {
         while (failure == null && !config.cancelled.getAsBoolean()) {
             Task t = open.poll();
-            if (t != null && t.click < limit() && (best == null || t.round < 2 || t.click + 1 < limit())) {
+            if (t != null && t.click < left(t.at) && (best == null || t.round < 2 || t.click + 1 < left(t.at))) {
                 busy++;
                 return t;
             }
@@ -207,7 +331,7 @@ public final class ButtonRoutes {
         for (Task t = next(); t != null; t = next()) {
             Task more = null;
             try {
-                more = plan(t);
+                more = t.step != null ? stepped(t) : t.start != null ? opened(t) : plan(t);
             } catch (Throwable e) {
                 synchronized (this) {
                     failure = e;
@@ -223,19 +347,19 @@ public final class ButtonRoutes {
         }
     }
 
-    private PlanForward shared(PressedBlocks press) {
+    private PlanForward shared(Place at, PressedBlocks press) {
         Shared known;
         synchronized (this) {
-            known = maps.computeIfAbsent(press, k -> new Shared());
+            known = at.maps.computeIfAbsent(press, k -> new Shared());
         }
         synchronized (known) {
             if (!known.drawn) {
                 known.drawn = true;
                 PlanSearch.Config c = new PlanSearch.Config();
-                c.maxTicks = config.maxTicks;
+                c.maxTicks = at.plain.length - 1;
                 c.cancelled = config.cancelled;
                 c.anyTick = true;
-                PlanForward ways = PlanSearch.mapped(plain[0], press.timeline(plain, 1), origin, goal, c);
+                PlanForward ways = PlanSearch.mapped(at.plain[0], press.timeline(at.plain, 1), at.origin, goal, c);
                 known.ways = ways == null || ways.map.timed == null ? null : ways;
             }
             return known.ways;
@@ -248,43 +372,72 @@ public final class ButtonRoutes {
         for (int i = 0; i < t.round; i++) {
             budget *= config.growth;
         }
-        ButtonAim aim = new ButtonAim(origin, reach, t.press);
+        ButtonAim aim = new ButtonAim(t.at.origin, reach, t.press);
         PlanSearch.Config c = new PlanSearch.Config();
         c.threads = 1;
         c.maxWork = budget;
-        c.maxTicks = Math.max(1, limit());
-        c.cancelled = () -> config.cancelled.getAsBoolean() || t.click >= limit();
+        c.maxTicks = Math.max(1, left(t.at));
+        c.cancelled = () -> config.cancelled.getAsBoolean() || t.click >= left(t.at);
         c.onRoute = (keys, yaws) -> landed(aim, t, keys, yaws);
-        PlanForward ways = shared(t.press);
+        PlanForward ways = shared(t.at, t.press);
         if (ways == null) {
             return null;
         }
-        if (t.click >= limit() || ways.firstGoalTick > limit()) {
+        if (t.click >= left(t.at) || ways.firstGoalTick > left(t.at)) {
             return null;
         }
         c.mapped = ways;
         c.view = ways.map.at(any ? ways.map.timed.changing(0, ButtonAim.OPEN_FROM, Integer.MAX_VALUE) : ways.map.timed.changing(0, t.click, t.click + t.press.ticks + 1));
         c.leastTicks = t.least;
         c.waterBeside = false;
-        PlanSearch.Result r = new PlanSearch(plain[0], any ? t.press.openFrom(plain, ButtonAim.OPEN_FROM) : t.press.timeline(plain, t.click), origin, goal, c).run();
+        PlanSearch.Result r = new PlanSearch(t.at.plain[0], any ? t.press.openFrom(t.at.plain, ButtonAim.OPEN_FROM) : t.press.timeline(t.at.plain, t.click), t.at.origin, goal, c).run();
         synchronized (this) {
             plans++;
             work += r.work;
         }
-        if (r.found && r.ticks + 1 < limit()) {
-            return new Task(t.press, t.click, t.round, t.rank + 1.0, r.ticks + 1);
+        if (r.found && r.ticks + 1 < left(t.at)) {
+            return new Task(t.at, t.press, t.click, t.round, t.rank + t.at.pace, Math.max(t.least, r.ticks) + 1);
         }
         boolean more = r.covered && r.work >= budget && t.round + 1 < config.rounds;
-        return more ? new Task(t.press, t.click, t.round + 1, any ? t.rank + 6.0 : t.rank + 40.0 * (t.round + 1), t.least) : null;
+        return more ? new Task(t.at, t.press, t.click, t.round + 1, any ? t.rank + 6.0 : t.rank + 40.0 * (t.round + 1), t.least) : null;
+    }
+
+    private Task opened(Task t) {
+        ButtonAim aim = new ButtonAim(t.at.origin, reach, t.press);
+        FastWorld[] later = t.press.timeline(t.at.plain, t.start.click);
+        int from = t.start.keys.length;
+        int most = left(t.at) - 1 - from;
+        if (most < 1) {
+            return null;
+        }
+        PlanSearch.Config c = new PlanSearch.Config();
+        c.threads = 1;
+        c.maxWork = AGAIN_WORK << 2 * t.round;
+        c.maxTicks = most;
+        c.cancelled = () -> config.cancelled.getAsBoolean() || from >= left(t.at);
+        c.waterBeside = false;
+        c.onRoute = (k, y) -> {
+            ButtonAim.Pressed next = k.length + from > left(t.at) ? null : aim.joined(t.at.plain, t.start, k, y);
+            if (next != null) {
+                settled(new ButtonAim(origin, reach, t.press).after(plain, t.at.keys, t.at.yaws, next));
+            }
+        };
+        PlanSearch.Result r = new PlanSearch(later[from], Arrays.copyOfRange(later, from, later.length), t.start.after, goal, c).run();
+        synchronized (this) {
+            plans++;
+            work += r.work;
+        }
+        boolean more = r.covered && r.work >= c.maxWork && t.round + 1 < config.rounds;
+        return more ? new Task(t.at, null, t.start, t.press, t.click, t.round + 1, t.rank + 6.0 * (t.round + 1), 1) : null;
     }
 
     private ButtonAim.Pressed again(ButtonAim aim, Task t, int[] keys, float[] yaws) {
-        List<ButtonAim.Start> starts = aim.starts(plain, keys, yaws, t.click);
+        List<ButtonAim.Start> starts = aim.starts(t.at.plain, keys, yaws, t.click);
         ButtonAim.Pressed[] found = new ButtonAim.Pressed[1];
         int tried = 0;
         for (ButtonAim.Start start : starts) {
             int from = start.keys.length;
-            int most = Math.min(best() == null ? keys.length + SLACK : limit() - 1, found[0] == null ? limit() : found[0].keys.length - 1) - from;
+            int most = Math.min(best() == null ? keys.length + SLACK : left(t.at) - 1, found[0] == null ? left(t.at) : found[0].keys.length - 1) - from;
             if (tried++ >= AGAIN || most < 1 || config.cancelled.getAsBoolean()) {
                 break;
             }
@@ -295,12 +448,12 @@ public final class ButtonRoutes {
             c.cancelled = config.cancelled;
             c.waterBeside = false;
             c.onRoute = (k, y) -> {
-                ButtonAim.Pressed next = aim.joined(plain, start, k, y);
+                ButtonAim.Pressed next = aim.joined(t.at.plain, start, k, y);
                 if (next != null && (found[0] == null || next.keys.length < found[0].keys.length)) {
                     found[0] = next;
                 }
             };
-            FastWorld[] later = t.press.timeline(plain, start.click);
+            FastWorld[] later = t.press.timeline(t.at.plain, start.click);
             PlanSearch.Result r = new PlanSearch(later[from], Arrays.copyOfRange(later, from, later.length), start.after, goal, c).run();
             synchronized (this) {
                 work += r.work;
@@ -314,13 +467,20 @@ public final class ButtonRoutes {
     }
 
     private void landed(ButtonAim aim, Task t, int[] keys, float[] yaws) {
-        if (keys.length > limit()) {
+        if (keys.length > left(t.at)) {
             return;
         }
-        ButtonAim.Pressed route = aim.aim(plain, keys, yaws, Math.min(t.click, keys.length - 1), t.click == ButtonAim.ANY ? 2 * AIMS : AIMS, config.cancelled);
+        ButtonAim.Pressed route = aim.aim(t.at.plain, keys, yaws, Math.min(t.click, keys.length - 1), t.click == ButtonAim.ANY ? 2 * AIMS : AIMS, config.cancelled);
         if (route == null) {
             route = again(aim, t, keys, yaws);
         }
+        if (route != null && t.at != base) {
+            route = new ButtonAim(origin, reach, t.press).after(plain, t.at.keys, t.at.yaws, route);
+        }
+        settled(route);
+    }
+
+    private void settled(ButtonAim.Pressed route) {
         synchronized (this) {
             landings++;
             if (route == null) {
@@ -331,7 +491,7 @@ public final class ButtonRoutes {
                 return;
             }
             best = route;
-            note.append(String.format(Locale.ROOT, ", %d (click %d, cost %.0f) at %.2fs", keys.length, route.click, route.cost, (System.nanoTime() - began) / 1e9));
+            note.append(String.format(Locale.ROOT, ", %d (click %d, cost %.0f) at %.2fs", route.keys.length, route.click, route.cost, (System.nanoTime() - began) / 1e9));
         }
         config.onRoute.accept(route);
     }
