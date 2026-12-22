@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -40,7 +42,12 @@ public final class BlockCourseBench {
         String only = System.getProperty("pkc.blocks.only", "");
         ExecutorService crew = Executors.newFixedThreadPool(Integer.getInteger("pkc.blocks.threads", 4));
         List<java.util.concurrent.Future<String>> rows = new ArrayList<java.util.concurrent.Future<String>>();
-        for (BlockCourses.Course c : BlockCourses.all()) {
+        List<BlockCourses.Course> courses = Integer.getInteger("pkc.blocks.mixed", 0) == 0 ? BlockCourses.all() : new ArrayList<BlockCourses.Course>();
+        for (int i = 0; i < Integer.getInteger("pkc.blocks.mixed", 0); i++) {
+            int seed = Integer.getInteger("pkc.blocks.from", 1) + i;
+            courses.add(Boolean.getBoolean("pkc.blocks.changing") ? BlockCourses.changing(seed) : Boolean.getBoolean("pkc.blocks.odd") ? BlockCourses.odd(seed) : Boolean.getBoolean("pkc.blocks.wild") ? BlockCourses.wild(seed) : BlockCourses.mixed(seed));
+        }
+        for (BlockCourses.Course c : courses) {
             if (only.isEmpty() || java.util.Arrays.asList(only.split(",")).contains(c.name)) {
                 rows.add(crew.submit(() -> row(c)));
             }
@@ -67,7 +74,10 @@ public final class BlockCourseBench {
             PlanSearch.Result r = new PlanSearch(c.world, c.timeline, c.start.copy(), c.goal, config).run();
             ticks = r.found ? r.ticks : 0;
             if (TRACE) {
-                System.out.println(c.name + " " + r.note);
+                for (String block : c.world.dump(-1, -2, -5, 23, 9, 5)) {
+                    System.out.println(c.name + " block " + (block.contains("air") ? "" : block));
+                }
+                System.out.println(c.name + " goal " + java.util.Arrays.toString(c.target) + " " + r.note);
                 trace(c, r.found ? r.keys : new int[0], r.yaws);
             }
             String broken = r.found && !lands(c, r.keys, r.yaws) ? " DOES NOT REPLAY" : "";
@@ -114,7 +124,7 @@ public final class BlockCourseBench {
     }
 
     private static boolean reached(BlockCourses.Course c, FastPlayer p) {
-        return p.onGround && Math.abs(p.posX - c.target[0]) <= 0.8 && Math.abs(p.posZ - c.target[2]) <= 0.8 && Math.abs(p.posY - c.target[1]) < 1.0e-6;
+        return c.goal.reached(new RouteProbe(new Vec3dCore(p.posX, p.posY, p.posZ), new Vec3dCore(p.motionX, p.motionY, p.motionZ), p.onGround, p.sprinting, false, false, Medium.NONE, p.yaw));
     }
 
     private static int beam(BlockCourses.Course c) {

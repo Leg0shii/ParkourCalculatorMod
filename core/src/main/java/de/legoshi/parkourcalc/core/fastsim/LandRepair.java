@@ -73,7 +73,7 @@ public final class LandRepair {
         this.worlds = worlds;
         this.goal = goal;
         this.config = config;
-        this.movement = new Movement189(world);
+        this.movement = Movement189.on(world);
         this.count = keys.length;
         this.keys = keys.clone();
         this.yaws = yaws.clone();

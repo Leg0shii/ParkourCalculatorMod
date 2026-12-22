@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.Arrays;
+
 final class PlanCells {
 
     int low;
@@ -9,6 +11,7 @@ final class PlanCells {
     long[] bits;
     double speed;
     double spill;
+    double lag;
     double height;
     PlanCells before;
     PlanDrift drift;
@@ -39,9 +42,18 @@ final class PlanCells {
     void describe(PlanCells o) {
         speed = o.speed;
         spill = o.spill;
+        lag = o.lag;
         height = o.height;
         before = o.before;
         drift = o.drift;
+    }
+
+    int hash() {
+        return Arrays.asList(low, high, west, east, speed, spill, lag, drift, Arrays.hashCode(bits)).hashCode();
+    }
+
+    boolean same(PlanCells o) {
+        return this == o || low == o.low && high == o.high && west == o.west && east == o.east && speed == o.speed && spill == o.spill && lag == o.lag && drift == o.drift && Arrays.equals(bits, o.bits);
     }
 
     int count() {
@@ -78,6 +90,7 @@ final class PlanCells {
         join(o);
         speed = Math.max(speed, o.speed);
         spill = Math.max(spill, o.spill);
+        lag = Math.max(lag, o.lag);
         drift = PlanDrift.joined(drift, o.drift);
     }
 

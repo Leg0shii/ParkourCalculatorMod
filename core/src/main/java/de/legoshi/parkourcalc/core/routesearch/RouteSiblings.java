@@ -383,7 +383,7 @@ final class RouteSiblings {
     }
 
     private void play(Route route) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         double[] path = new double[3 * route.keys.length];
         List<Integer> kind = new ArrayList<Integer>();

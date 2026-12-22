@@ -218,6 +218,11 @@ final class PlanLadder {
         return pool >= 0;
     }
 
+    boolean inReach(FastPlayer from, int ticks) {
+        double left = normalX != 0 ? normalX * (wall - from.posX) : normalZ * (wall - from.posZ);
+        return Math.abs(left) <= ticks * PlanReach.SLIDE + 1.0e-3;
+    }
+
     boolean besides(PlanLadder o) {
         return !wet() && !o.wet() && x == o.x && z == o.z && (normalX != 0) != (o.normalX != 0);
     }
@@ -278,6 +283,10 @@ final class PlanLadder {
     boolean spans(double feet) {
         int cell = WindowScene.floor(feet + SAME);
         return cell >= low && cell <= high && (wet() || touches(feet));
+    }
+
+    double inside(double feet) {
+        return Math.max(low, Math.min(high + 1 - PRESS, feet));
     }
 
     boolean holds(FastPlayer p) {

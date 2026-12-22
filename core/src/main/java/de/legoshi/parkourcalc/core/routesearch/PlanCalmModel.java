@@ -543,8 +543,8 @@ final class PlanCalmModel {
         count = 0;
         for (int t = 0; t < n; t++) {
             if (trace[t + 1].collidedVertically && !floors.get(t).isEmpty()) {
-                boolean steps = ground[t] && trace[t + 1].posY > trace[t].posY + SAME && !jumps[t]
-                        || !over(floors.get(t), trace[t]) && over(floors.get(t), trace[t + 1]);
+                boolean rises = ground[t] && !jumps[t] && (trace[t + 1].posY > trace[t].posY + SAME || stepsBack(floors.get(t), t));
+                boolean steps = rises || !over(floors.get(t), trace[t]) && over(floors.get(t), trace[t + 1]);
                 stay(floors.get(t), steps ? t + 1 : t, place);
                 if (sneaks[t] && ground[t] && trace[t + 1].onGround) {
                     stay(floors.get(t), t + 1, place);
@@ -705,11 +705,25 @@ final class PlanCalmModel {
         }
     }
 
+    private static double room(double[] r, double x, double z) {
+        return Math.min(Math.min(x - r[0], r[1] - x), Math.min(z - r[2], r[3] - z));
+    }
+
+    private boolean stepsBack(List<double[]> rects, int t) {
+        double before = -FAR;
+        double after = -FAR;
+        for (double[] r : rects) {
+            before = Math.max(before, room(r, x(trace[t], 0), x(trace[t], 1)));
+            after = Math.max(after, room(r, x(trace[t + 1], 0), x(trace[t + 1], 1)));
+        }
+        return before < -SAME && after > before;
+    }
+
     private void stay(List<double[]> rects, int t, double[][] place) {
         double[] best = null;
         double most = -FAR;
         for (double[] r : rects) {
-            double room = Math.min(Math.min(place[0][t] - r[0], r[1] - place[0][t]), Math.min(place[1][t] - r[2], r[3] - place[1][t]));
+            double room = room(r, place[0][t], place[1][t]);
             if (room > most) {
                 most = room;
                 best = r;

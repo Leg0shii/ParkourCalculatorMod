@@ -94,7 +94,7 @@ final class RouteStretches {
     }
 
     private FastPlayer[] play(FastPlayer origin) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         FastPlayer[] out = new FastPlayer[keys.length + 1];
         out[0] = p.copy();

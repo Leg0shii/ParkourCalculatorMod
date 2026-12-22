@@ -70,6 +70,10 @@ final class PlanEarlier {
         }
     }
 
+    boolean leads(PlanLadder ladder, int tick, double height) {
+        return !column(ladder).holds(tick, height, 0);
+    }
+
     boolean holds(PlanLadder ladder, int tick, double height) {
         return column(ladder).holds(tick, height, SETTLE);
     }

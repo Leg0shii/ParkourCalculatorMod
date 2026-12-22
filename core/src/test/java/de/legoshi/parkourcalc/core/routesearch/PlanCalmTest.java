@@ -28,6 +28,7 @@ public class PlanCalmTest {
     private static final BlockKind LAVA = BlockKind.of("minecraft:lava", 0, 0.6F, new double[0]);
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
+    private static final BlockKind LEDGE = BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0.75, 0, 0, 1, 1, 1});
     private static final double[] RECT = {8.7, 10.3, 0.7, 2.3};
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
@@ -220,6 +221,39 @@ public class PlanCalmTest {
         floor(0, 9, STONE);
         FastPlayer end = assertCalmsRun(6.0, FastMovement.W, p -> p.posX > 1.5 && p.posX < 1.8);
         assertFalse(end.sprinting);
+    }
+
+    @Test
+    public void calmsAWalkThatStepsBackOverAGap() {
+        for (int x = 0; x <= 7; x++) {
+            world.set(x, 0, 0, x == 3 ? LEDGE : STONE);
+        }
+        int[] keys = new int[16];
+        float[] yaws = new float[keys.length];
+        Movement189 movement = new Movement189(world);
+        movement.setPosition(from, 0.64, 1.0, 0.5);
+        FastPlayer p = from.copy();
+        int over = 0;
+        for (int t = 0; t < keys.length; t++) {
+            keys[t] = FastMovement.W | FastMovement.SPRINT;
+            yaws[t] = -90.0F + (t % 2 == 0 ? 6.0F : -6.0F);
+            p.yaw = yaws[t];
+            over += p.posX > 3.3 && p.posX < 3.45 ? 1 : 0;
+            movement.tick(p, keys[t]);
+            assertTrue(p.onGround);
+            assertEquals(1.0, p.posY, 0.0);
+        }
+        assertEquals(1, over);
+        double[] rect = {p.posX - 0.005, p.posX + 1.0, 0.2, 0.8};
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, rect[0], rect[1], true, true));
+        box.add(Constraint.range(Constraint.Field.Z, rect[2], rect[3], true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
+        config.runs = 6;
+        config.nanos = 20_000_000_000L;
+        PlanCalm.Result calm = PlanCalm.solve(world, null, from, keys, yaws, WaveRoute.reach(new ConstraintGoal(box, 1.0)), rect, config);
+        assertTrue(calm.note, calm.found);
+        assertTrue(calm.cost < 0.5 * PlanCalm.rate(from.yaw, yaws));
     }
 
     @Test

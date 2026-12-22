@@ -77,7 +77,7 @@ public final class TurnSmooth {
             prev = yaws[i];
             turn[i] = sum;
         }
-        this.movement = new Movement189(world);
+        this.movement = Movement189.on(world);
         this.before = new FastPlayer[n];
         for (int i = 0; i < n; i++) {
             before[i] = new FastPlayer();
