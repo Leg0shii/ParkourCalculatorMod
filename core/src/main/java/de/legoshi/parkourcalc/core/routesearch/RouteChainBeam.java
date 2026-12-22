@@ -94,7 +94,7 @@ final class RouteChainBeam {
         }
     }
 
-    private static final int KINDS = 9;
+    private static final int KINDS = 18;
     private static final int LONG_SPAN = 45;
     private static final double FIRST_PRICE = 2.0;
     private static final double MOST_CHEAPER = 6.0;
@@ -117,6 +117,9 @@ final class RouteChainBeam {
     private static final int LOOSE_GROUND = 4;
     private static final double LOOSE_SPEED = 0.12;
     private static final double LOOSE_QUICK = Double.parseDouble(System.getProperty("pkc.beam.looseQuick", "1.0"));
+    private static final double TAKE_OFF = Double.parseDouble(System.getProperty("pkc.beam.takeOff", "0.4"));
+    private static final int LATE = Integer.getInteger("pkc.beam.late", 12);
+    private static final int LATE_LOOKS = 3;
     private static final double DEEP_SIDE = 0.3;
     private static final double DEEP = Double.parseDouble(System.getProperty("pkc.beam.deep", "0"));
     private static final int WIDE_ORDERS = Integer.getInteger("pkc.beam.wideOrders", 72);
@@ -132,7 +135,7 @@ final class RouteChainBeam {
     private static final double AGAIN = Double.parseDouble(System.getProperty("pkc.beam.again", "6"));
     private static final double WAITS = Double.parseDouble(System.getProperty("pkc.beam.waits", "5"));
     private static final double WORK = Double.parseDouble(System.getProperty("pkc.beam.work", "3.5e5"));
-    private static final double SLOWER = WORK > 0.0 ? 2.0 : 1.0;
+    private static final double SLOWER = WORK > 0.0 ? Double.parseDouble(System.getProperty("pkc.beam.slower", "6")) : 1.0;
     private static final int PAUSED = Integer.getInteger("pkc.beam.paused", 4);
     private static final double OVERRUN = 2.0;
     private static final double RUN = 0.36;
@@ -158,6 +161,7 @@ final class RouteChainBeam {
     private static final double MORE_PATIENCE = 2.5;
     private static final double ROOM = Double.parseDouble(System.getProperty("pkc.beam.room", "6"));
     private static final double USUAL_ROOM = 8.0;
+    private static final double BEST_ROOM = Double.parseDouble(System.getProperty("pkc.beam.bestRoom", "12"));
     private static final double LEAST_ROOM = 0.5;
     private static final double OWN_LATER = 3.0;
     private static final int LOOSE = Integer.getInteger("pkc.beam.loose", 6);
@@ -434,7 +438,7 @@ final class RouteChainBeam {
         if (next != null) {
             open.remove(next);
             visits[next.next] += next.repeats() ? 0 : 1;
-            for (int t = next.passed; next.onto >= 0 && t < next.until; t++) {
+            for (int t = next.passed; next.onto >= 0 && !next.takeOff && t < next.until; t++) {
                 covered[t]++;
             }
             Arrival further = next.look == 0 ? next.further() : null;
@@ -589,11 +593,13 @@ final class RouteChainBeam {
         }
         again.onto = a.onto;
         again.until = a.until;
+        again.takeOff = a.takeOff;
         again.flown = a.flown;
         again.met = a.met;
         again.alone = a.alone;
         again.ledDone = a.ledDone;
         again.ownDone = a.ownDone;
+        again.lateDone = a.lateDone;
         again.least = a.least;
         again.longest = a.longest;
         again.slower = a.slower;
@@ -659,7 +665,41 @@ final class RouteChainBeam {
         say(String.format(Locale.ROOT, "%d/%d lead %d%s%s", walkedKeys.length, passed, child.lead, child.behind == 0.0 ? "" : String.format(Locale.ROOT, " less %.1f", child.behind), joined == null ? "" : " joins " + joined.keys.length));
         if (joined != null) {
             arrived(joined);
+        } else {
+            toTakeOff(child, whole ? j : i);
         }
+    }
+
+    private void toTakeOff(Arrival child, int i) {
+        int mark = child.passed;
+        int near = nearest(child.at, mark);
+        if (TAKE_OFF <= 0.0 || mark - near < LEAST_HOP || mark - near > AT_FIRST || !ahead(child)) {
+            return;
+        }
+        Arrival first = new Arrival(child.at, near, i, child.keys, child.yaws, null, child.at, i, child.root, 0, 0);
+        first.onto = i;
+        first.until = mark;
+        first.takeOff = true;
+        first.longest = mark - near;
+        first.least = RouteChainSeams.quickest(states[near], states[mark]);
+        first.flown = child.flown;
+        synchronized (this) {
+            open.add(first);
+        }
+    }
+
+    private int nearest(FastPlayer p, int mark) {
+        int best = mark;
+        for (Integer hop = hopsBefore.get(mark); hop != null; hop = hopsBefore.get(hop)) {
+            if (off(p, states[hop]) < off(p, states[best])) {
+                best = hop;
+            }
+        }
+        return best;
+    }
+
+    private static double off(FastPlayer p, FastPlayer q) {
+        return Math.hypot(p.posX - q.posX, p.posZ - q.posZ);
     }
 
     private void endsAt(Arrival a, PlanSearch.Given way, int j, FastPlayer end) {
@@ -936,6 +976,17 @@ final class RouteChainBeam {
         return new PlanSearch.Given(Arrays.copyOfRange(keys, from, to), Arrays.copyOfRange(yaws, from, to), start);
     }
 
+    private RouteGoal goal(Arrival a, int to) {
+        if (!a.takeOff) {
+            return goal(to, a.deep);
+        }
+        AABB top = landing.apply(to).region();
+        FastPlayer there = states[to];
+        return new RouteChainSeams.Landing(new AABB(
+                new Vec3dCore(Math.max(top.min.x, there.posX - TAKE_OFF), top.min.y, Math.max(top.min.z, there.posZ - TAKE_OFF)),
+                new Vec3dCore(Math.min(top.max.x, there.posX + TAKE_OFF), top.max.y, Math.min(top.max.z, there.posZ + TAKE_OFF))));
+    }
+
     private RouteGoal goal(int to, boolean deep) {
         RouteGoal whole = to == keys.length ? goal : landing.apply(to);
         int next = to == keys.length || !deep ? -1 : marks.indexOf(to) + 1;
@@ -1010,6 +1061,19 @@ final class RouteChainBeam {
                 a.exhausted(own && !a.deep, own);
                 return ways;
             }
+        }
+        List<Object> all = ends;
+        boolean late = old && own && !a.deep && LATE > 0 && c.maxTicks > LATE && a.level() < LATE_LOOKS && !a.lateDone;
+        if (late) {
+            c.leastTicks = c.maxTicks - LATE + 1;
+            ends = new ArrayList<Object>(all);
+            ends.add(LATE);
+            if (asked.settled(ends)) {
+                a.lateDone = true;
+                return search(a, rest, reached, j, true, longest);
+            }
+        }
+        if (old) {
             if (!asked.unknown(place)) {
                 return ways;
             }
@@ -1044,12 +1108,30 @@ final class RouteChainBeam {
         c.pauses = PAUSED > 0;
         c.cancelled = look;
         c.onRoute = look;
-        if (look.search == null && a.shares && !PlanMedium.holds(a.at)) {
-            a.mapped = a.mapped != null ? a.mapped : PlanSearch.mapped(worlds.apply(begins), later.apply(begins), a.at.copy(), goal(to, a.deep), c);
-            c.mapped = a.mapped;
+        double drawing = 0.0;
+        if (look.search == null && !PlanMedium.holds(a.at)) {
+            c.mapped = a.shares ? a.mapped : null;
+            if (c.mapped == null) {
+                look.draws = true;
+                c.mapped = PlanSearch.mapped(worlds.apply(begins), later.apply(begins), a.at.copy(), goal(a, to), c);
+                look.draws = false;
+            }
+            a.mapped = a.shares ? c.mapped : null;
+            drawing = look.busy();
+            if (c.mapped == null) {
+                asked.told(kind(a, own, to - begins), drawing, false);
+                if (!stopped.getAsBoolean() && j == a.aim(a.turn)) {
+                    a.exhausted(own && !a.deep, own);
+                    if (old) {
+                        asked.unknown(all);
+                    }
+                }
+                return ways;
+            }
+            look.goesOn(longest);
         }
         if (look.search == null) {
-            look.search = new PlanSearch(worlds.apply(begins), later.apply(begins), a.at.copy(), goal(to, a.deep), c);
+            look.search = new PlanSearch(worlds.apply(begins), later.apply(begins), a.at.copy(), goal(a, to), c);
         }
         long before = look.search.work();
         PlanSearch.Result hit = PAUSED > 0 ? look.search.slice(Math.max(1L, (long) (WORK * longest) - before)) : look.search.run();
@@ -1057,17 +1139,20 @@ final class RouteChainBeam {
         synchronized (this) {
             work += look.search.work() - before;
         }
-        asked.told(kind(a.old(), own, to - begins, a.onto >= 0), look.busy(), hit.keys != null && hit.keys.length <= to - begins);
-        say(String.format(Locale.ROOT, "%d/%d possible %d (%d to %d%s%s%s in %.1f s of %.1f)", begins, a.passed, hit.firstPossibleTick, hit.keys == null ? 0 : hit.keys.length, to - begins, a.deep ? " deep" : own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, before > 0L ? " again" : "", look.last, look.seconds()));
+        asked.told(kind(a, own, to - begins), drawing + look.busy(), hit.keys != null && hit.keys.length <= to - begins);
+        say(String.format(Locale.ROOT, "%d/%d possible %d (%d to %d%s%s%s%s in %.1f s of %.1f)", begins, a.passed, hit.firstPossibleTick, hit.keys == null ? 0 : hit.keys.length, to - begins, a.deep ? " deep" : a.takeOff ? " take-off" : own ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, before > 0L ? " again" : "", look.cut ? " cut" : "", look.last, look.seconds()));
         if (!a.deep && j == a.aim(a.turn) && hit.firstPossibleTick > 0) {
             rated(a, to, hit.firstPossibleTick);
         }
         if (hit.keys == null) {
             boolean over = !look.cut && !stopped.getAsBoolean() && (PAUSED <= 0 || look.search.idle());
-            if (over && j == a.aim(a.turn)) {
+            if (over && late && c.leastTicks > hit.firstPossibleTick) {
+                a.lateDone = true;
+                asked.unknown(ends);
+            } else if (over && j == a.aim(a.turn)) {
                 a.exhausted(own && !a.deep, own);
                 if (old) {
-                    asked.unknown(ends);
+                    asked.unknown(all);
                 }
             } else if (!over && j == a.aim(a.turn) && PAUSED > 0 && !look.cut && !stopped.getAsBoolean()) {
                 int most = offers.full() ? 0 : PAUSED;
@@ -1089,8 +1174,9 @@ final class RouteChainBeam {
         return kept;
     }
 
-    private static int kind(boolean old, boolean own, int span, boolean onto) {
-        return onto ? KINDS - 1 : (old ? 4 : 0) + (own ? 2 : 0) + (span > LONG_SPAN ? 1 : 0);
+    private static int kind(Arrival a, boolean own, int span) {
+        int first = a.onto >= 0 && !a.takeOff ? 8 : (a.old() ? 4 : 0) + (own ? 2 : 0) + (span > LONG_SPAN ? 1 : 0);
+        return a.look >= SLOW_LOOK ? KINDS / 2 + first : first;
     }
 
     private List<Object> asked(FastPlayer at, int from, int to, boolean own, int look) {
@@ -1146,6 +1232,7 @@ final class RouteChainBeam {
         final List<PlanSearch.Given> ways = new ArrayList<PlanSearch.Given>();
         PlanSearch search;
         volatile boolean cut;
+        volatile boolean draws;
         volatile double last = Double.NaN;
         volatile double lastWork;
         long worked;
@@ -1175,6 +1262,9 @@ final class RouteChainBeam {
 
         @Override
         public boolean getAsBoolean() {
+            if (draws) {
+                return stopped.getAsBoolean();
+            }
             boolean none = Double.isNaN(last);
             double limit = none ? longest : last + QUIET_SHARE * last + QUIET;
             double mostWork = none ? (PAUSED > 0 ? OVERRUN : 1.0) * WORK * longest : lastWork + QUIET_SHARE * lastWork + QUIET * WORK;
@@ -1240,8 +1330,10 @@ final class RouteChainBeam {
         double slower;
         boolean ledDone;
         boolean ownDone;
+        boolean lateDone;
         boolean shares;
         boolean deep;
+        boolean takeOff;
         int onto = -1;
         int until;
         PlanForward mapped;
@@ -1326,11 +1418,11 @@ final class RouteChainBeam {
         double rank() {
             boolean own = look == 0 ? old() && free(aim(turn), 0) : look % 2 == 1;
             double wished = old() && WISHED > 0.0 && wished(passed, to(aim(turn))) ? WISHED : 0.0;
-            return order() + cover() - wished + (YIELD > 0.0 ? asked.dearer(kind(old(), own, span(aim(turn)), onto >= 0)) : 0.0);
+            return order() + cover() - wished + (YIELD > 0.0 ? asked.dearer(kind(this, own, span(aim(turn)))) : 0.0);
         }
 
         private double cover() {
-            if (onto < 0) {
+            if (onto < 0 || takeOff) {
                 return 0.0;
             }
             int sum = 0;
@@ -1343,9 +1435,14 @@ final class RouteChainBeam {
         private double order() {
             double room = room();
             if (old() && look >= SLOW_LOOK) {
-                return turn * TURN + (SLOW_LOOK + level()) * AGAIN + look % 2 * OWN_LATER - gain() + ROOM * Math.log(USUAL_ROOM / Math.max(LEAST_ROOM, room)) / Math.log(2.0);
+                return turn * TURN + (SLOW_LOOK + level()) * AGAIN + look % 2 * OWN_LATER - gain() + ROOM * tight(room);
             }
-            return (old() && look == 0 && (turn == 0 || WIDE_AT_FIRST) && (!FREE_ONLY || free(aim(turn), 0)) ? turn == 0 ? -OLD_FIRST : -OLD_FIRST / 2.0 : 0.0) + visits[next] * VISIT + turn * (old() ? TURN : TURN_AHEAD) + (briefly() && look > 0 ? look - 1 : look) * AGAIN - gain() - HOPE * room;
+            return (takeOff && look == 0 ? -OLD_FIRST / 2.0 : 0.0) + (old() && look == 0 && (turn == 0 || WIDE_AT_FIRST) && (!FREE_ONLY || free(aim(turn), 0)) ? turn == 0 ? -OLD_FIRST : -OLD_FIRST / 2.0 : 0.0) + visits[next] * VISIT + turn * (old() ? TURN : TURN_AHEAD) + (briefly() && look > 0 ? look - 1 : look) * AGAIN - gain() - HOPE * (BEST_ROOM > 0.0 && old() ? BEST_ROOM - Math.abs(room - BEST_ROOM) : room);
+        }
+
+        private double tight(double room) {
+            double from = Math.max(LEAST_ROOM, room);
+            return BEST_ROOM > 0.0 ? (Math.abs(Math.log(from / BEST_ROOM)) - Math.log(BEST_ROOM / USUAL_ROOM)) / Math.log(2.0) : Math.log(USUAL_ROOM / from) / Math.log(2.0);
         }
 
         private double room() {
