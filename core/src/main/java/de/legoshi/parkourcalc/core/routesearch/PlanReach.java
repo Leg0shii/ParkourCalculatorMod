@@ -25,13 +25,15 @@ final class PlanReach {
         final Climb grab;
         final int floor;
         final long brushed;
+        final long sneaked;
         final int rung;
 
         Leg(int from, int leave, WindowContact.Exit exit) {
-            this(from, leave, exit, Double.NaN, null, null, PlanMap.NONE, 0L, PlanMap.NONE);
+            this(from, leave, exit, Double.NaN, null, null, PlanMap.NONE, 0L, 0L, PlanMap.NONE);
         }
 
-        private Leg(int from, int leave, WindowContact.Exit exit, double roof, Climb climb, Climb grab, int floor, long brushed, int rung) {
+        private Leg(int from, int leave, WindowContact.Exit exit, double roof, Climb climb, Climb grab, int floor, long brushed, long sneaked, int rung) {
+            this.sneaked = sneaked;
             this.brushed = brushed;
             this.rung = rung;
             this.from = from;
@@ -48,23 +50,27 @@ final class PlanReach {
         }
 
         Leg under(double feet) {
-            return new Leg(from, leave, exit, feet, climb, grab, floor, brushed, rung);
+            return new Leg(from, leave, exit, feet, climb, grab, floor, brushed, sneaked, rung);
         }
 
         Leg on(Climb climb) {
-            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, rung);
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, sneaked, rung);
         }
 
         Leg over(int floor) {
-            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, rung);
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, sneaked, rung);
         }
 
         Leg into(Climb grab) {
-            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, rung);
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed, sneaked, rung);
         }
 
         Leg brushing(int ladder, int tick) {
-            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, ladder);
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, sneaked, ladder);
+        }
+
+        Leg sneaking(int ladder, int tick) {
+            return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, sneaked | 1L << tick, ladder);
         }
 
         boolean brushes(int tick) {
@@ -72,7 +78,7 @@ final class PlanReach {
         }
 
         boolean same(Leg o) {
-            return brushed == o.brushed && rung == o.rung && from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0 && floor == o.floor
+            return brushed == o.brushed && sneaked == o.sneaked && rung == o.rung && from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0 && floor == o.floor
                     && (climb == null ? o.climb == null : o.climb != null && climb.same(o.climb));
         }
     }
@@ -861,13 +867,17 @@ final class PlanReach {
     }
 
     private void brush(Leg leg, int ladder, PlanCells inside, int tick, double height, int limit) {
-        if (!PlanMovesRungs.asks(map, leg, tick, map.ladders[ladder], height) || leg.rung >= 0 && !map.ladders[leg.rung].sameColumn(map.ladders[ladder])) {
+        boolean holds = PlanMovesSneaks.over(map, leg, tick, height);
+        if (!holds && !PlanMovesRungs.asks(map, leg, tick, map.ladders[ladder], height) || leg.rung >= 0 && !map.ladders[leg.rung].sameColumn(map.ladders[ladder])) {
             return;
         }
         for (int i = 0; i < ladder; i++) {
             if (!map.ladders[i].wet() && map.ladders[i].sameColumn(map.ladders[ladder]) && map.ladders[i].spans(height)) {
                 return;
             }
+        }
+        if (holds && leg.sneaked == 0L) {
+            PlanMovesSneaks.hold(this, leg, ladder, inside, tick, height, limit);
         }
         Flight slowed = new Flight(leg.brushing(ladder, tick), inside, tick, height, -SLIDE, 0.0, limit);
         step(slowed);
@@ -1238,6 +1248,7 @@ final class PlanReach {
             if (t + PlanSlack.TICKS < limit && !held.slips()) {
                 PlanSlack.leave(this, leg, held, face, cells, t, y, limit);
             }
+            PlanMovesSneaks.leave(this, leg, held, face, cells, t, y, limit);
             PlanMovesRoofs.wait(this, leg, held, face, cells, t, y, limit);
             PlanCells next = crept(cells, y, y + CLIMB, AIR_PUSH, SLIDE);
             y += CLIMB;
@@ -1266,7 +1277,7 @@ final class PlanReach {
         drop(leg, cells, tick, height, CLIMB, limit);
     }
 
-    private void drop(Leg leg, PlanCells cells, int tick, double height, double motion, int limit) {
+    void drop(Leg leg, PlanCells cells, int tick, double height, double motion, int limit) {
         if (!landings.falls(this, leg, cells, tick, height, motion)) {
             fly(leg, cells, tick, height, motion, 0.0, limit);
         }

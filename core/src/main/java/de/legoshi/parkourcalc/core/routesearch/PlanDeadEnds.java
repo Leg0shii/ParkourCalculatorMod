@@ -71,7 +71,7 @@ class PlanDeadEnds {
             out[n++] = landing.leg.grab == null ? PlanMap.NONE : landing.leg.grab.ladder;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.release;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.turn;
-            out[n++] = landing.leg.brushed;
+            out[n++] = landing.leg.sneaked == 0L ? (Object) landing.leg.brushed : Arrays.asList(landing.leg.brushed, landing.leg.sneaked);
             if (landing.tick > tick + 1) {
                 break;
             }
