@@ -95,11 +95,10 @@ final class ProofRuleSpread {
         if (like instanceof ProofBox) return ProofBox.hull(places, moves, keep);
         if (!ProofPair.ON) return ProofSet.hull(like.shape, places, moves, keep);
         double[] outerPlaces = outer(places, like.shape.angles);
-        double[] outerMoves = outer(moves, like.shape.angles);
         ProofSet all = null;
         for (int i = 0; i < outerPlaces.length; i += 2) {
-            for (int k = 0; k < outerMoves.length; k += 2) {
-                ProofSet one = ProofSet.point(like.shape, outerPlaces[i], outerPlaces[i + 1], keep * outerMoves[k], keep * outerMoves[k + 1], true);
+            for (int k = 0; k < moves.length; k += 2) {
+                ProofSet one = ProofSet.point(like.shape, outerPlaces[i], outerPlaces[i + 1], keep * moves[k], keep * moves[k + 1], true);
                 if (all == null) all = one;
                 else all.join(one);
             }
