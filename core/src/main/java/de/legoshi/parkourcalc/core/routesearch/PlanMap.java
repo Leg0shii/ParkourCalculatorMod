@@ -355,6 +355,14 @@ final class PlanMap implements Cloneable {
         return false;
     }
 
+    boolean keepsHeight(double from, double to) {
+        boolean out = ceilingsBetween(from + 2.0 * SAME, to).length > 0;
+        for (PlanHop hop : hops) {
+            out |= surfaces[hop.surface].height == from;
+        }
+        return out;
+    }
+
     double[] ceilingsBetween(double from, double to) {
         int low = rank(ceilings, from - SAME);
         return Arrays.copyOfRange(ceilings, low, Math.max(low, rank(ceilings, to - SAME)));
