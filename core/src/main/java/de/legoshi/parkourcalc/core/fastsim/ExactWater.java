@@ -23,7 +23,7 @@ final class ExactWater {
     private static final double INSET = ProofRuleLines.INSET;
     private static final double SLACK = 1.0e-7;
     private static final double DEEP = 0.4000000059604645D;
-    private static final double LAVA_INSET = 0.10000000149011612D;
+    static final double LAVA_INSET = 0.10000000149011612D;
     private static final double[] STILL = {0.0D, 0.0D, 0.0D};
     static final Medium DRY = new Medium(1.0D, 1.0D, STILL);
 
