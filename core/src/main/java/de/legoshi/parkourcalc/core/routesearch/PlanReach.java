@@ -68,12 +68,13 @@ final class PlanReach {
         final int height;
         final int release;
         final int kicks;
+        final int slack;
 
         Climb(int ladder, int enter, int presses, int touch, int height, int release) {
-            this(ladder, enter, presses, touch, height, release, 0);
+            this(ladder, enter, presses, touch, height, release, 0, 0);
         }
 
-        private Climb(int ladder, int enter, int presses, int touch, int height, int release, int kicks) {
+        private Climb(int ladder, int enter, int presses, int touch, int height, int release, int kicks, int slack) {
             this.ladder = ladder;
             this.enter = enter;
             this.presses = presses;
@@ -81,6 +82,7 @@ final class PlanReach {
             this.height = height;
             this.release = release;
             this.kicks = kicks;
+            this.slack = slack;
         }
 
         Climb until(int tick) {
@@ -88,11 +90,15 @@ final class PlanReach {
         }
 
         Climb until(int tick, int presses, int kicks) {
-            return new Climb(ladder, enter, presses, touch, height, tick, kicks);
+            return new Climb(ladder, enter, presses, touch, height, tick, kicks, 0);
+        }
+
+        Climb slackAt(int tick) {
+            return new Climb(ladder, enter, presses, touch, height, tick + PlanSlack.TICKS, kicks, tick + 1);
         }
 
         boolean same(Climb o) {
-            return ladder == o.ladder && enter == o.enter && presses == o.presses && touch == o.touch && kicks == o.kicks;
+            return ladder == o.ladder && enter == o.enter && presses == o.presses && touch == o.touch && kicks == o.kicks && slack == o.slack;
         }
     }
 
@@ -151,7 +157,7 @@ final class PlanReach {
     private static final double HEIGHT_SPAN = 60.0;
     private static final int EARLY_RELEASES = 3;
     static final double CLIMB = falling(0.2);
-    private static final double PEAK = CLIMB + falling(CLIMB) + SAME;
+    static final double PEAK = CLIMB + falling(CLIMB) + SAME;
     private static final double HEIGHTS = 50.0;
     private static final int WORDS_PER_TICK = 2000;
 
@@ -502,7 +508,7 @@ final class PlanReach {
         return within(out, map.free(height, height + WindowScene.BODY));
     }
 
-    private void fly(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
+    void fly(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
         PlanCells cells = from;
         double y = height;
         double vy = motion;
@@ -657,18 +663,29 @@ final class PlanReach {
         return wall.behind(low, high);
     }
 
+    private static boolean beside(PlanLadder wall, PlanCells before, PlanCells after, double feet) {
+        PlanDrift at = wall.normalX != 0 ? before.drift : after.drift;
+        if (at == null) {
+            return true;
+        }
+        double[] whole = wall.wholeAt(feet);
+        return wall.normalX != 0 ? at.north < whole[1] && at.south > whole[0] : at.west < whole[1] && at.east > whole[0];
+    }
+
     private PlanCells swum(PlanPool pool, PlanPool.Kick kick, PlanCells from, double height, double motion) {
         PlanCells cells = from;
         double y = height;
         double vy = motion;
         for (int n = 0; n < kick.ticks && cells != null; n++) {
             double v = settled(vy) + (kick.presses >> n & 1) * PlanPool.LIFT;
-            cells = drifted(within(cells, pool.outer), y, y + v);
+            PlanCells before = within(cells, pool.outer);
+            cells = drifted(before, y, y + v);
             y += v;
             vy = PlanPool.sinking(v);
             if (n == kick.ticks - 1) {
                 cells = within(cells, map.strips[kick.wall]);
                 cells = pool.blocksKick(y, v) ? without(cells, pool.inner) : cells;
+                cells = cells != null && beside(map.ladders[kick.wall], before, cells, y) ? cells : null;
             }
         }
         return cells;
@@ -691,7 +708,7 @@ final class PlanReach {
                     int presses = s.presses | jump << n;
                     PlanCells touching = map.ladders[held.ladder].touches(y) ? within(out, map.faces[held.ladder]) : null;
                     touching = pool.blocksKick(y, v) ? without(touching, pool.inner) : touching;
-                    if (touching != null) {
+                    if (touching != null && beside(map.ladders[held.ladder], s.cells, out, y)) {
                         add(next, new Stroke(touching, y, PlanPool.KICK, presses, s.kicks | 1 << n));
                     }
                     add(next, new Stroke(out, y, PlanPool.sinking(v), presses, s.kicks));
@@ -753,6 +770,9 @@ final class PlanReach {
             if (ends || t - tick < EARLY_RELEASES || map.topBetween(y + falling(CLIMB), y + PEAK)) {
                 fly(leg.on(held.until(t)), cells, t, y, CLIMB, 0.0, limit);
             }
+            if (t + PlanSlack.TICKS < limit) {
+                PlanSlack.leave(this, leg, held, cells, t, y, limit);
+            }
             if (ends) {
                 return;
             }
@@ -786,7 +806,7 @@ final class PlanReach {
         return false;
     }
 
-    private PlanCells crept(PlanCells cells, double y, double nextY, double push, double most) {
+    PlanCells crept(PlanCells cells, double y, double nextY, double push, double most) {
         double distance = Math.min(cells.speed + push, most);
         PlanCells open = within(cells, map.free(Math.min(y, nextY), Math.max(y, nextY) + WindowScene.BODY));
         if (open == null) {

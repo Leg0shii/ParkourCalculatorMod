@@ -191,6 +191,9 @@ final class WindowRollout {
         if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
             keys[t] = eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
         }
+        if (contact.climbedTo && t == contact.slack) {
+            keys[t] &= ~(FastMovement.W | FastMovement.A);
+        }
         yaws[t] = (float) (heading + turn(keys[t]));
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
@@ -282,7 +285,7 @@ final class WindowRollout {
             return hanging != 0 ? contact.ladder.bare : realWalls ? scene.real : scene.empty;
         }
         if (contact.climbedTo && contact.endsAtGrab) {
-            return scene.real;
+            return contact.flooded == null ? scene.real : t < contact.ladder.since ? contact.drained : contact.flooded;
         }
         if (contact.ladder != null) {
             if (hanging == 0) {

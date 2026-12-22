@@ -16,6 +16,7 @@ final class PlanSolver {
 
     private static final double UNSURE = 0.01;
     private static final double HOPELESS = 0.4;
+    private static final int PATIENT_PASSES = 2;
     private static final double SLIDES_ABOVE = 5.0e-3;
     private static final double SLIDES_BELOW = 0.4;
     private static final double SLIDES_GAIN = 0.8;
@@ -171,9 +172,11 @@ final class PlanSolver {
         double[] headings = chase(c, along(c));
         PlanRelax quick = descent.quick;
         descent.quick = null;
-        double[] out = headings == null ? null : descent.relax(c.plan, headings, RELAX_ROUNDS);
+        for (int pass = 0; pass < PATIENT_PASSES && headings != null; pass++) {
+            headings = descent.relax(c.plan, headings, RELAX_ROUNDS);
+        }
         descent.quick = quick;
-        return out;
+        return headings;
     }
 
     private double[] chased(PlanCandidate c) {
