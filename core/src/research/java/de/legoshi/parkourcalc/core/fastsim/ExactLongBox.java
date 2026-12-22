@@ -17,6 +17,22 @@ final class ExactLongBox {
     static final double PAD = 1.0e-10;
     private static final double GAP = 1.0e-8;
 
+    private static final boolean USUAL = SIDES == 8 && LEAD.length == 5 && !Boolean.getBoolean("pkc.long.plain");
+    private static final double R = StrictMath.sqrt(0.5);
+    private static final double RR = StrictMath.sqrt(2.0);
+    private static final double G2 = USUAL ? LEAD[2] - LEAD[1] : 0.0;
+    private static final double G3 = USUAL ? LEAD[3] - LEAD[2] : 0.0;
+    private static final double G4 = USUAL ? LEAD[4] - LEAD[3] : 0.0;
+    private static final double I2 = 1.0 / G2;
+    private static final double I3 = 1.0 / G3;
+    private static final double I4 = 1.0 / G4;
+    private static final double A1 = G2 / (1.0 + G2);
+    private static final double B1 = 1.0 / (1.0 + G2);
+    private static final double A2 = G3 / (G2 + G3);
+    private static final double B2 = G2 / (G2 + G3);
+    private static final double A3 = G4 / (G3 + G4);
+    private static final double B3 = G3 / (G3 + G4);
+
     private ExactLongBox() {
     }
 
@@ -208,7 +224,76 @@ final class ExactLongBox {
         return tighten(o);
     }
 
+    private static double less(double a, double b) {
+        return a < b ? a : b;
+    }
+
+    private static double corner(double own, double before2, double before, double after, double after2) {
+        double best = own;
+        double x = R * (after + before) + PAD;
+        if (x < best) best = x;
+        x = RR * after + before2 + PAD;
+        if (x < best) best = x;
+        x = after2 + RR * before + PAD;
+        return x < best ? x : best;
+    }
+
+    private static void corners(double[] o, int c) {
+        double a0 = o[c];
+        double a1 = o[c + 1];
+        double a2 = o[c + 2];
+        double a3 = o[c + 3];
+        double a4 = o[c + 4];
+        double a5 = o[c + 5];
+        double a6 = o[c + 6];
+        double a7 = o[c + 7];
+        o[c] = a0 = corner(a0, a6, a7, a1, a2);
+        o[c + 1] = a1 = corner(a1, a7, a0, a2, a3);
+        o[c + 2] = a2 = corner(a2, a0, a1, a3, a4);
+        o[c + 3] = a3 = corner(a3, a1, a2, a4, a5);
+        o[c + 4] = a4 = corner(a4, a2, a3, a5, a6);
+        o[c + 5] = a5 = corner(a5, a3, a4, a6, a7);
+        o[c + 6] = a6 = corner(a6, a4, a5, a7, a0);
+        o[c + 7] = corner(a7, a5, a6, a0, a1);
+    }
+
+    private static boolean usual(double[] o) {
+        for (int round = 0; round < 2; round++) {
+            for (int c = 0; c < 48; c += 8) corners(o, c);
+            for (int d = 0; d < 8; d++) {
+                int b = d + 4 & 7;
+                double p0 = o[d];
+                double p1 = o[8 + d];
+                double p2 = o[24 + d];
+                double p3 = o[32 + d];
+                double p4 = o[40 + d];
+                double v = o[16 + d];
+                p1 = less(p1, p0 + v + PAD);
+                v = less(v, p1 + o[b] + PAD);
+                p2 = less(p2, p1 + G2 * v + PAD);
+                v = less(v, (p2 + o[8 + b]) * I2 + PAD);
+                p3 = less(p3, p2 + G3 * v + PAD);
+                v = less(v, (p3 + o[24 + b]) * I3 + PAD);
+                p4 = less(p4, p3 + G4 * v + PAD);
+                v = less(v, (p4 + o[32 + b]) * I4 + PAD);
+                double back = o[16 + b];
+                p3 = less(less(p3, p4 + G4 * back + PAD), A3 * p2 + B3 * p4 + PAD);
+                p2 = less(less(p2, p3 + G3 * back + PAD), A2 * p1 + B2 * p3 + PAD);
+                p1 = less(less(p1, p2 + G2 * back + PAD), A1 * p0 + B1 * p2 + PAD);
+                p0 = less(p0, p1 + back + PAD);
+                o[d] = p0;
+                o[8 + d] = p1;
+                o[24 + d] = p2;
+                o[32 + d] = p3;
+                o[40 + d] = p4;
+                o[16 + d] = v;
+            }
+        }
+        return !empty(o);
+    }
+
     static boolean tighten(double[] o) {
+        if (USUAL) return usual(o);
         int n = LEAD.length;
         for (int round = 0; round < 2; round++) {
             for (int i = 0; i < n; i++) round(o, COLUMN[i]);
@@ -251,9 +336,9 @@ final class ExactLongBox {
         if (freeX && freeZ && keepX == keepZ) {
             for (int d = 0; d < SIDES; d++) {
                 o[d] = a[NEXT + d] + PAD;
-                for (int i = 1; i < n; i++) o[COLUMN[i] + d] = value(a, d, 1.0 + LEAD[i] * keepX) + PAD;
                 o[SPEED + d] = keepX * a[SPEED + d] + PAD;
             }
+            for (int i = 1; i < n; i++) further(a, o, COLUMN[i], 1.0 + LEAD[i] * keepX);
             return;
         }
         for (int d = 0; d < SIDES; d++) {
@@ -271,6 +356,30 @@ final class ExactLongBox {
                 if (shareZ > 0.0) p += freeZ ? shareZ * value(a, alongZ, 1.0 + LEAD[i] * keepZ) : DZ[d] * stopZ;
                 o[COLUMN[i] + d] = p + PAD;
             }
+        }
+    }
+
+    private static void further(double[] a, double[] o, int to, double lead) {
+        int n = LEAD.length;
+        int hi = 1;
+        while (hi < n && LEAD[hi] < lead) hi++;
+        int c = COLUMN[hi - 1];
+        double more = lead - LEAD[hi - 1];
+        if (hi == n) {
+            for (int d = 0; d < SIDES; d++) o[to + d] = a[c + d] + more * a[SPEED + d] + PAD;
+            return;
+        }
+        int e = COLUMN[hi];
+        double less = LEAD[hi] - lead;
+        double whole = 1.0 / (more + less);
+        double first = less * whole;
+        double second = more * whole;
+        for (int d = 0; d < SIDES; d++) {
+            double best = a[c + d] + more * a[SPEED + d];
+            double x = first * a[c + d] + second * a[e + d];
+            if (x < best) best = x;
+            x = a[e + d] + less * a[SPEED + (d + BACK & LOOP)];
+            o[to + d] = (x < best ? x : best) + PAD;
         }
     }
 

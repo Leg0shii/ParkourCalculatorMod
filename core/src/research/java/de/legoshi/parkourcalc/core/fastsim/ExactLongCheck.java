@@ -49,6 +49,7 @@ final class ExactLongCheck implements ExactBackField.Check {
     final AtomicInteger tired = new AtomicInteger();
     final AtomicInteger strange = new AtomicInteger();
     final LongAdder played = new LongAdder();
+    final LongAdder repeats = new LongAdder();
     double seconds;
     int late = ExactLong.NEVER;
 
@@ -206,6 +207,7 @@ final class ExactLongCheck implements ExactBackField.Check {
 
     private java.util.Set<Long> real(ExactLong.Worker w, ExactBackField field, int i, int left) {
         java.util.Set<Long> good = new java.util.HashSet<Long>();
+        java.util.Set<Long> dead = new java.util.HashSet<Long>();
         List<Start> from = starts(field, i);
         if (from.isEmpty() && full) return good;
         if (from.isEmpty()) {
@@ -222,8 +224,11 @@ final class ExactLongCheck implements ExactBackField.Check {
                 double[] set = begin(s, need, (part & 1) == 0, (part & 2) == 0);
                 if (set != null) add(layer, s.place, set, full ? s.place.gait : 0);
             }
-            if (!flies(w, field, layer, left, tries, good)) return null;
+            if (!flies(w, field, layer, left, tries, good, dead)) return null;
         }
+        dead.removeAll(good);
+        for (long option : dead) field.repeat(i, option);
+        repeats.add(dead.size());
         return good;
     }
 
@@ -265,7 +270,7 @@ final class ExactLongCheck implements ExactBackField.Check {
         return ExactLongBox.cut(half, out, ExactLongBox.SPEED, 1, south ? -EDGE : Double.NEGATIVE_INFINITY, south ? Double.POSITIVE_INFINITY : EDGE) ? out : null;
     }
 
-    private boolean flies(ExactLong.Worker w, ExactBackField field, Map<ExactLong.Place, Load> layer, int left, int[] tries, java.util.Set<Long> good) {
+    private boolean flies(ExactLong.Worker w, ExactBackField field, Map<ExactLong.Place, Load> layer, int left, int[] tries, java.util.Set<Long> good, java.util.Set<Long> dead) {
         for (int n = 1; n <= left && !layer.isEmpty(); n++) {
             int rest = left - n;
             Map<ExactLong.Place, Load> then = new IdentityHashMap<ExactLong.Place, Load>();
@@ -292,7 +297,7 @@ final class ExactLongCheck implements ExactBackField.Check {
                         continue;
                     }
                     ExactLong.Place to = edge.target;
-                    lands(field, to, made, rest, n, good);
+                    lands(field, to, made, rest, n, good, dead);
                     if (!to.key.ground) add(then, to, made.clone(), edge.gait);
                 }
             }
@@ -302,9 +307,10 @@ final class ExactLongCheck implements ExactBackField.Check {
         return true;
     }
 
-    private void lands(ExactBackField field, ExactLong.Place at, double[] set, int rest, int n, java.util.Set<Long> good) {
+    private void lands(ExactBackField field, ExactLong.Place at, double[] set, int rest, int n, java.util.Set<Long> good, java.util.Set<Long> dead) {
         ExactBackField.Look look = null;
         boolean asked = false;
+        boolean refused = false;
         for (int i : under(field, at, set)) {
             double[] need = field.needs[i][rest];
             if (need == null) continue;
@@ -314,8 +320,12 @@ final class ExactLongCheck implements ExactBackField.Check {
             if (!p.goal && !p.pool) {
                 if (look == null) look = new ExactBackField.Look(new ExactLongView(set));
                 if (!ExactBackField.meets(look, need)) continue;
-                if (!asked && at.key.ground && ahead.dead(at, set, rest)) return;
+                if (!asked) refused = at.key.ground && ahead.dead(at, set, rest);
                 asked = true;
+                if (refused) {
+                    dead.add(option);
+                    continue;
+                }
             }
             good.add(option);
         }
@@ -335,7 +345,7 @@ final class ExactLongCheck implements ExactBackField.Check {
     }
 
     String told() {
-        return String.format(java.util.Locale.ROOT, "asked %d refused %d skipped %d risky %d tired %d strange %d played %d places %d in %.1f s, out of time at %d", asked.get(), refused.get(), skipped.get(), risky.get(), tired.get(), strange.get(),
+        return String.format(java.util.Locale.ROOT, "asked %d refused %d skipped %d risky %d tired %d strange %d repeats %d played %d places %d in %.1f s, out of time at %d", asked.get(), refused.get(), skipped.get(), risky.get(), tired.get(), strange.get(), repeats.sum(),
                 played.sum(), run.places.size(), seconds, late == ExactLong.NEVER ? -1 : late);
     }
 }

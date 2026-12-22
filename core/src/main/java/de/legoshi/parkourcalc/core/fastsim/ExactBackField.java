@@ -2,9 +2,12 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -70,6 +73,7 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private final Check check;
+    private final Map<Integer, Set<Long>> again = new ConcurrentHashMap<Integer, Set<Long>>();
 
     private static final class Pull {
         final int[] at = new int[COUNT];
@@ -305,6 +309,12 @@ final class ExactBackField implements ExactLookAhead {
         if (!good.isEmpty()) take(i, k, new double[SIDES * COUNT], good);
     }
 
+    void repeat(int i, long option) {
+        Set<Long> own = again.get(i);
+        if (own == null) again.put(i, own = new HashSet<Long>());
+        own.add(option);
+    }
+
     static long option(int to, int n) {
         return (long) to << 20 | n;
     }
@@ -333,6 +343,7 @@ final class ExactBackField implements ExactLookAhead {
 
     private long take(int i, int k, double[] made, Set<Long> good) {
         long taken = 0;
+        Set<Long> asked = again.get(i);
         for (Way w : ways[i]) {
             int most = k - pads[w.to].toGoal;
             for (int n = 1; n <= most; n++) {
@@ -340,7 +351,7 @@ final class ExactBackField implements ExactLookAhead {
                 boolean walk = (w.walk >>> bit & 1L) != 0;
                 if (!walk && (w.jump >>> bit & 1L) == 0) continue;
                 double[] then = needs[w.to][k - n];
-                if (then == null || needs[i][k - 1] != null && n < k && then == needs[w.to][k - n - 1]) continue;
+                if (then == null || needs[i][k - 1] != null && n < k && then == needs[w.to][k - n - 1] && (asked == null || !asked.contains(option(w.to, n)))) continue;
                 if (good != null && !good.contains(option(w.to, n))) continue;
                 for (double[] grip : pads[i].ladder && !walk ? grips[i] : ANY) {
                     taken++;
