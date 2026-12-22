@@ -177,6 +177,10 @@ final class RowsBack {
             this.back = back;
         }
 
+        int ticksAfter() {
+            return back.ticks - joined.lead;
+        }
+
         void write(List<InputRow> all, int first) {
             joined.write(all, first + rows.size() - joined.lead, back);
         }

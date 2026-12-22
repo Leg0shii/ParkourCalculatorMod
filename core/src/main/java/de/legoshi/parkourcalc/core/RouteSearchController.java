@@ -383,6 +383,7 @@ public final class RouteSearchController {
     private BackJob backJob;
     private RowsBack.Fit backFit;
     private boolean backHeld;
+    private int backTicks;
     private boolean earlier = Boolean.getBoolean("pkc.route.earlier");
     private boolean earlierWanted;
     private boolean earlierOpen;
@@ -1254,6 +1255,7 @@ public final class RouteSearchController {
         RowsBack.Fit fit = backFit;
         backFit = null;
         backHeld = fit != null && fit.rows == rows;
+        backTicks = backHeld ? fit.ticksAfter() : 0;
         if (backHeld) fit.write(inputData.getRows(), first);
     }
 
@@ -1262,6 +1264,11 @@ public final class RouteSearchController {
         backJob = null;
         backFit = null;
         backHeld = false;
+        backTicks = 0;
+    }
+
+    public int ticksBack() {
+        return backTicks;
     }
 
     private void rememberAfter(int first, int next, RouteSearch.Patches patches) {

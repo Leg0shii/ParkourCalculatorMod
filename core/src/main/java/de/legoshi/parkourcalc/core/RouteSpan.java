@@ -210,6 +210,12 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         return ticksNow() > 0 ? change() : String.format(Locale.ROOT, "%d ticks now", before);
     }
 
+    private String afterEnd() {
+        int steered = search.ticksBack();
+        if (steered <= 0) return ", the rows after End moved up";
+        return String.format(Locale.ROOT, ". The first %d ticks after End turn differently now, then your rows run as before.", steered);
+    }
+
     private String change() {
         return String.format(Locale.ROOT, "%d to %d ticks", before, ticksNow());
     }
@@ -218,7 +224,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     public String message() {
         if (phase() == RouteWindow.Phase.FOUND) {
             return before == 0 ? String.format(Locale.ROOT, "%d ticks, from tick %d to %d", ticksNow(), start() + 1, end() + 1)
-                    : change() + ", the rows after End moved up";
+                    : change() + afterEnd();
         }
         String failure = search.failure();
         if (improving && phase() == RouteWindow.Phase.FAILED && failure.startsWith("No shorter")) {
