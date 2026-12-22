@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class ProofReach {
 
@@ -53,7 +54,7 @@ final class ProofReach {
         final long vy;
         final boolean ground;
         final boolean loose;
-        final double[][] lines;
+        final AtomicReferenceArray<double[]> lines;
         volatile Way[] ways;
 
         Key(double y, double vy, boolean ground, boolean loose, int ticks) {
@@ -61,7 +62,7 @@ final class ProofReach {
             this.y = Double.doubleToLongBits(y + 0.0);
             this.vy = Double.doubleToLongBits(vy + 0.0);
             this.ground = ground;
-            this.lines = new double[ticks + 1][];
+            this.lines = new AtomicReferenceArray<double[]>(ticks + 1);
         }
 
         double height() {
@@ -286,7 +287,7 @@ final class ProofReach {
     }
 
     private double[] ways(int ticks, Key key) {
-        double[] found = key.lines[ticks];
+        double[] found = key.lines.get(ticks);
         if (found != null) return found;
         found = NOTHING;
         double y = key.height();
@@ -304,7 +305,7 @@ final class ProofReach {
             }
             found = envelope(lines);
         }
-        key.lines[ticks] = found;
+        key.lines.set(ticks, found);
         return found;
     }
 
