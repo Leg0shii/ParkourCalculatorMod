@@ -13,6 +13,7 @@ final class ExactLandWay {
     final List<ProofNode> nodes = new ArrayList<ProofNode>();
     final List<ExactLandStep> steps = new ArrayList<ExactLandStep>();
     int[][] rests;
+    int[][] slides;
 
     int ticks() {
         return steps.size();
@@ -20,15 +21,26 @@ final class ExactLandWay {
 
     void free() {
         rests = new int[2][ticks() + 1];
+        slides = new int[2][ticks()];
     }
 
-    static ExactLandWay along(ExactCase c, List<FastPlayer> path) {
-        ProofRules rules = c.rules();
-        rules.horizon = c.horizon;
-        rules.liquids = c.liquids;
+    static ProofRules rules(RouteBenchSuite.Problem p, List<FastPlayer> path) {
+        double[] region = {1.0e9, 1.0e9, 1.0e9, -1.0e9, -1.0e9, -1.0e9};
+        for (FastPlayer q : path) {
+            double[] at = {q.posX, q.posY, q.posZ};
+            for (int i = 0; i < 3; i++) {
+                region[i] = Math.min(region[i], at[i] - 4.0);
+                region[i + 3] = Math.max(region[i + 3], at[i] + 4.0);
+            }
+        }
+        return new ProofRules(p.timeline, p.world, region, path.get(0));
+    }
+
+    static ExactLandWay along(ProofRules rules, List<FastPlayer> path) {
         ExactLandWay way = new ExactLandWay();
         FastPlayer start = path.get(0);
-        ProofNode at = c.first(rules, false);
+        ProofNode at = new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start),
+                ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ), null);
         way.nodes.add(at);
         for (int t = 1; t < path.size(); t++) {
             FastPlayer q = path.get(t);
@@ -65,6 +77,17 @@ final class ExactLandWay {
             FastPlayer q = path.get(t);
             if (q.motionX != 0.0 && Math.abs(q.motionX) < 0.005) way.rests[0][t] = RESTS;
             if (q.motionZ != 0.0 && Math.abs(q.motionZ) < 0.005) way.rests[1][t] = RESTS;
+        }
+        for (int t = 0; t < way.ticks(); t++) {
+            ExactLandStep step = way.steps.get(t);
+            if (step.clamp == ExactLandStep.FAR) continue;
+            FastPlayer p = path.get(t);
+            FastPlayer q = path.get(t + 1);
+            for (int axis = 0; axis < 2; axis++) {
+                double moved = axis == 0 ? q.posX - p.posX : q.posZ - p.posZ;
+                double speed = axis == 0 ? p.motionX : p.motionZ;
+                if (Math.abs(Math.abs(moved) - step.clamp) < 1.0e-9 || Math.abs(speed) > step.clamp + step.push) way.slides[axis][t] = speed > 0.0 ? 1 : -1;
+            }
         }
         return way;
     }
