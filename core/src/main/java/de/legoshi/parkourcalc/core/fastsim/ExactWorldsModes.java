@@ -24,7 +24,7 @@ final class ExactWorldsModes {
         FastWorld used(FastWorld world);
     }
 
-    static final int SHIFT = 7;
+    static final int SHIFT = 11;
     static final int GAIT = (1 << SHIFT) - 1;
     private static final int LARGEST = 1 << 30 - SHIFT;
     private static final int LARGEST_BESIDE_HANDS = 1 << 20;
@@ -394,7 +394,7 @@ final class ExactWorldsModes {
     boolean crowded(ProofNode node) {
         if (hands.length == 0) return false;
         List<Integer> near = near(node);
-        if (near.size() > MOST_HANDS || sets.size() > MOST_SETS) return true;
+        if (near.size() > MOST_HANDS || sets.size() > LARGEST / units[units.length - 1] - SPARE_SETS) return true;
         double[] own = around(node);
         for (int i : near) {
             for (int axis = 0; axis < 3; axis++) if (own[axis] < hands[i][axis] - ROOM + 1 || own[axis + 3] > hands[i][axis] + ROOM) return true;
