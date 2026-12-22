@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.function.BooleanSupplier;
 
 final class WarmCourse {
@@ -21,11 +22,28 @@ final class WarmCourse {
     private static final BlockKind SOUTH_LADDER = BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1});
     private static final BlockKind AIR = BlockKind.EMPTY;
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
+    private static final BlockKind[] TOPS = {
+            STONE, SLAB, FENCE, STONE,
+            BlockKind.of("minecraft:oak_stairs", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1, 0.5, 0.5, 0, 1, 1, 1}),
+            BlockKind.of("minecraft:glass_pane", 0, 0.6F, new double[]{0.4375, 0, 0, 0.5625, 1, 1, 0, 0, 0.4375, 1, 1, 0.5625}),
+            BlockKind.of("minecraft:skull", 1, 0.6F, new double[]{0.25, 0, 0.25, 0.75, 0.5, 0.75}),
+            BlockKind.of("minecraft:soul_sand", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1}),
+            BlockKind.of("minecraft:ice", 0, 0.98F, new double[]{0, 0, 0, 1, 1, 1}),
+            BlockKind.of("minecraft:trapdoor", 0, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1}),
+            BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1}),
+            BlockKind.of("minecraft:carpet", 0, 0.6F, new double[]{0, 0, 0, 1, 0.0625, 1})};
+    private static final BlockKind[] RUNGS = {
+            SOUTH_LADDER, EAST_LADDER,
+            BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}),
+            BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1})};
+    private static final int[] RUNG_X = {0, 1, 0, -1};
+    private static final int[] RUNG_Z = {1, 0, -1, 0};
+    private static final int MIX_CLUTTER = 30;
     private static final long ORDERS_FROM = 2_000L;
     private static final double REST_FALL = -0.0784000015258789;
     private static final double[] SHIFTS = {0.0, -0.2, 0.25, -0.35, 0.1};
 
-    enum Kind { CORNERS, LADDERS, TOWN, POOL, STAIRS }
+    enum Kind { CORNERS, LADDERS, TOWN, POOL, STAIRS, MIX }
 
     private final Kind kind;
     private final FastWorld world = new FastWorld(-10, -4, -12, 26, 24, 14);
@@ -76,6 +94,9 @@ final class WarmCourse {
                 fill(8, 1, 0, 8, 1, 0, STONE);
                 goal = top(8, 0, 2.0);
                 break;
+            case MIX:
+                goal = mix(new Random(round));
+                break;
             default:
                 for (int i = 0; i < 3; i++) {
                     fill(4 + 4 * i, i + 1, i % 2, 4 + 4 * i, i + 1, i % 2, STONE);
@@ -87,6 +108,41 @@ final class WarmCourse {
         movement.setPosition(start, 0.5 + shift, 1.0, 0.5 - shift / 2.0);
         start.motionY = REST_FALL;
         start.onGround = true;
+    }
+
+    private ConstraintGoal mix(Random random) {
+        for (int i = 0; i < MIX_CLUTTER; i++) {
+            world.set(2 + random.nextInt(14), random.nextInt(6), random.nextInt(11) - 5, TOPS[random.nextInt(TOPS.length)]);
+        }
+        int x = 1;
+        int y = 0;
+        int z = 0;
+        int stops = 2 + random.nextInt(2);
+        for (int i = 0; i < stops; i++) {
+            boolean last = i == stops - 1;
+            boolean climbs = random.nextInt(3) == 0;
+            x += climbs ? 3 : 3 + random.nextInt(2);
+            z += random.nextInt(4) - 1;
+            y += random.nextInt(2);
+            fill(x - 1, y + 1, z - 1, x + 1, y + 5, z + 1, AIR);
+            if (climbs) {
+                int side = random.nextInt(RUNGS.length);
+                int height = 2 + random.nextInt(2);
+                fill(x + RUNG_X[side], y, z + RUNG_Z[side], x + RUNG_X[side], y + height, z + RUNG_Z[side], STONE);
+                fill(x, y, z, x, y + height, z, RUNGS[side]);
+                x += RUNG_X[side];
+                z += RUNG_Z[side];
+                y += height;
+            } else {
+                BlockKind wet = random.nextInt(4) == 0 ? WATER : AIR;
+                fill(x, y + 1, z, x, y + 1, z, last ? AIR : wet);
+                fill(x, y, z, x, y, z, last ? STONE : TOPS[random.nextInt(TOPS.length)]);
+                if (random.nextInt(4) == 0) {
+                    fill(x, y + 3, z, x, y + 3, z, STONE);
+                }
+            }
+        }
+        return top(x, z, y + 1.0);
     }
 
     boolean run(long work, long calmNanos, BooleanSupplier cancelled) {
