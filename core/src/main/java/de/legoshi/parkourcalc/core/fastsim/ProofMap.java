@@ -1314,6 +1314,11 @@ final class ProofMap {
         }
 
         @Override
+        public boolean wet() {
+            return false;
+        }
+
+        @Override
         public double fastest(int n) {
             double most = window.arc[n + 1] - window.arc[n];
             return window.ground ? Math.max(most, jump[n + 1] - jump[n]) : most;

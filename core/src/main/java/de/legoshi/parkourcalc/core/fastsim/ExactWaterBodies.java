@@ -242,6 +242,8 @@ final class ExactWaterBodies {
         double fastest(int n);
 
         double slowest(int n);
+
+        boolean wet();
     }
 
     boolean dry(double x0, double x1, double z0, double z1, double low, double high) {
@@ -265,23 +267,38 @@ final class ExactWaterBodies {
     boolean through(ProofMap.Pad[] useful, Object body, Flight flight, double[] highest, double[] lowest, int ticks, int more) {
         for (Core c : cores) {
             if (c.body != body) continue;
+            double flow = c.body.flows ? ExactWater.FLOW : 0.0D;
+            double slip = 2.0D * OVER;
             for (int n = 1; n < ticks; n++) {
-                double low = Math.max(lowest[n], c.low[1] - 2.0D * OVER);
-                double high = Math.min(highest[n], c.high[1] + 2.0D * OVER);
+                double low = Math.max(lowest[n], c.low[1] - slip);
+                double high = Math.min(highest[n], c.high[1] + slip);
                 if (low > high) continue;
                 double[] place = new double[4];
                 double[] speed = new double[4];
                 boolean in = true;
                 for (int side = 0; side < 4 && in; side++) {
-                    place[side] = Math.min(flight.most(side, n), c.edge(side) + 2.0D * OVER);
-                    in = place[side] >= -c.edge(side ^ 1) - 2.0D * OVER;
+                    place[side] = Math.min(flight.most(side, n), c.edge(side) + slip);
+                    in = place[side] >= -c.edge(side ^ 1) - slip;
                 }
                 if (!in) continue;
-                double flow = c.body.flows ? ExactWater.FLOW : 0.0D;
                 for (int side = 0; side < 4; side++) speed[side] = flight.speed(side, n) + flow;
                 double fast = flight.fastest(n) + flow;
                 double slow = flight.slowest(n) - flow;
-                if (leaves(useful, c, place, speed, low, high, slow, fast, false, ticks - n, more)) return true;
+                double keep = flight.wet() ? 0.5D : n == 1 ? 0.54D : 0.9D;
+                for (int side = 0; side < 4; side++) {
+                    if (c.shut[side] || flight.most(side, n - 1) < c.edge(side) - slip) continue;
+                    double[] own = place.clone();
+                    double[] pace = speed.clone();
+                    own[side ^ 1] = Math.min(own[side ^ 1], -c.edge(side) + speed[side ^ 1] / keep + EDGE);
+                    pace[side] = flow;
+                    if (leaves(useful, c, own, pace, low, high, slow, fast, false, ticks - n, more)) return true;
+                }
+                double fall = Math.max(0.0D, -flight.slowest(n - 1)) + flow + EDGE;
+                if (highest[n - 1] >= c.high[1] - slip && high >= c.high[1] - fall
+                        && leaves(useful, c, place, speed, Math.max(low, c.high[1] - fall), high, slow, flight.wet() ? fast : Math.min(fast, flow), false, ticks - n, more)) return true;
+                double climb = Math.max(0.0D, flight.fastest(n - 1)) + flow + EDGE;
+                if (lowest[n - 1] <= c.low[1] + slip && low <= c.low[1] + climb
+                        && leaves(useful, c, place, speed, low, Math.min(high, c.low[1] + climb), slow, fast, false, ticks - n, more)) return true;
             }
         }
         return false;
@@ -297,12 +314,8 @@ final class ExactWaterBodies {
             rise = n == 0 ? Math.max(ExactWater.HOP, rise * KEEP - ExactWater.SINK) : (rise - 0.08D) * 0.98001D;
         }
         double top = Math.max(high, body.top) + apex + OVER;
-        double[] highest = new double[ticks + 2];
-        double[] lowest = new double[ticks + 2];
         double up = Math.max(fast, 0.0D) + flow;
         double down = Math.min(slow, 0.0D) - flow;
-        highest[0] = high;
-        lowest[0] = low;
         int[] leaves = new int[4];
         int first = LATEST;
         for (int side = 0; side < 4; side++) {
@@ -312,26 +325,99 @@ final class ExactWaterBodies {
             leaves[side] = n;
             first = Math.min(first, n);
         }
-        double[] ups = new double[ticks + 2];
-        double[] downs = new double[ticks + 2];
-        ups[0] = up;
-        downs[0] = down;
-        int out = 0;
-        for (int n = 1; n <= ticks + 1; n++) {
-            highest[n] = Math.min(top, highest[n - 1] + up + ExactWater.SWIM + OVER);
-            lowest[n] = lowest[n - 1] + down - OVER;
-            if (out == 0 && (highest[n] >= core.high[1] || lowest[n] <= core.low[1])) out = n;
-            up = Math.max(ExactWater.HOP, (up + ExactWater.SWIM) * KEEP - ExactWater.SINK) + flow;
-            down = Math.min(down * 0.8D - ExactWater.SINK, out > 0 || n > first ? (down - 0.08D) * 0.98D : 0.0D) - flow;
-            ups[n] = up;
-            downs[n] = down;
+        Swim swim = new Swim(core, ticks, low, high, up, down, flow, first);
+        if (goes(useful, new Way(body, place, speed, LATEST, -1, 0.0D, swim.inside()), low, high, ground, ticks, more)) return true;
+        if (swim.above <= ticks) {
+            Rise over = swim.leaving(swim.above, top, false);
+            if (goes(useful, new Way(body, place, speed, Math.min(swim.above, LATEST), -1, 0.0D, over), low, high, ground, ticks, more)) return true;
         }
-        if (goes(useful, new Way(body, place, speed, out == 0 ? LATEST : Math.min(out, LATEST), -1, 0.0D, ups, downs), highest, lowest, low, high, ground, ticks, more)) return true;
+        if (swim.below <= ticks) {
+            Rise under = swim.leaving(swim.below, top, body.pads.size() == 1);
+            if (goes(useful, new Way(body, place, speed, Math.min(swim.below, LATEST), -1, 0.0D, under), low, high, ground, ticks, more)) return true;
+        }
         for (int side = 0; side < 4; side++) {
             if (core.shut[side] || leaves[side] > ticks) continue;
-            if (goes(useful, new Way(body, place, speed, leaves[side], side ^ 1, -core.edge(side), ups, downs), highest, lowest, low, high, ground, ticks, more)) return true;
+            Rise beside = swim.leaving(leaves[side], top, false);
+            if (goes(useful, new Way(body, place, speed, leaves[side], side ^ 1, -core.edge(side), beside), low, high, ground, ticks, more)) return true;
         }
         return false;
+    }
+
+    private static final class Rise {
+        final double[] highest;
+        final double[] lowest;
+        final double[] ups;
+        final double[] downs;
+
+        Rise(double[] highest, double[] lowest, double[] ups, double[] downs) {
+            this.highest = highest;
+            this.lowest = lowest;
+            this.ups = ups;
+            this.downs = downs;
+        }
+    }
+
+    private static final class Swim {
+        final Core core;
+        final int size;
+        final double flow;
+        final int side;
+        final double[] highest;
+        final double[] lowest;
+        final double[] ups;
+        final double[] downs;
+        int above = LONGEST;
+        int below = LONGEST;
+
+        Swim(Core core, int ticks, double low, double high, double up, double down, double flow, int first) {
+            this.core = core;
+            this.flow = flow;
+            side = first - 1;
+            size = ticks + 2;
+            highest = new double[size];
+            lowest = new double[size];
+            ups = new double[size];
+            downs = new double[size];
+            highest[0] = high;
+            lowest[0] = low;
+            ups[0] = up;
+            downs[0] = down;
+            for (int n = 1; n < size; n++) {
+                double swum = (ups[n - 1] + ExactWater.SWIM) * KEEP - ExactWater.SINK + flow;
+                boolean hops = n >= side || highest[n - 1] + swum + STEP + OVER >= core.high[1] + 1.0D - TOP;
+                double most = highest[n - 1] + ups[n - 1] + ExactWater.SWIM + OVER;
+                double least = lowest[n - 1] + downs[n - 1] - OVER;
+                if (most >= core.high[1]) above = Math.min(above, n);
+                if (least <= core.low[1]) below = Math.min(below, n);
+                highest[n] = Math.min(most, core.high[1] + 2.0D * OVER);
+                lowest[n] = Math.max(least, core.low[1] - 2.0D * OVER);
+                ups[n] = Math.max(0.0D, hops ? Math.max(ExactWater.HOP + flow, swum) : swum);
+                downs[n] = Math.min(downs[n - 1] * 0.8D - ExactWater.SINK, n > side || n >= above || n >= below ? (downs[n - 1] - 0.08D) * 0.98D : 0.0D) - flow;
+            }
+        }
+
+        Rise inside() {
+            return new Rise(highest, lowest, ups, downs);
+        }
+
+        Rise leaving(int out, double top, boolean under) {
+            double[] most = highest.clone();
+            double[] least = lowest.clone();
+            double[] rise = ups.clone();
+            double[] fall = downs.clone();
+            for (int m = out; m < size; m++) {
+                double y = under ? core.low[1] + OVER : highest[m - 1] + ups[m - 1] + ExactWater.SWIM + OVER;
+                double v = under ? m >= side ? ExactWater.HOP + flow : 0.0D : ups[m];
+                most[m] = Math.min(top, m == out ? y : Math.max(y, most[m - 1] + rise[m - 1] + ExactWater.SWIM + OVER));
+                double hop = under && m < side ? 0.0D : ExactWater.HOP + flow;
+                rise[m] = m == out ? Math.max(v, hop) : Math.max(Math.max(v, hop), rise[m - 1] * KEEP - ExactWater.SINK + ExactWater.SWIM + flow);
+            }
+            for (int n = out; n < size; n++) {
+                least[n] = Math.min(lowest[n], least[n - 1] + fall[n - 1] - OVER);
+                fall[n] = Math.min(downs[n], (fall[n - 1] - 0.08D) * 0.98D - flow);
+            }
+            return new Rise(most, least, rise, fall);
+        }
     }
 
     private static final class Way implements Flight {
@@ -341,18 +427,21 @@ final class ExactWaterBodies {
         final int out;
         final int turned;
         final double from;
-        final double[] ups;
-        final double[] downs;
+        final Rise rise;
 
-        Way(Body body, double[] place, double[] speed, int out, int turned, double from, double[] ups, double[] downs) {
-            this.ups = ups;
-            this.downs = downs;
+        Way(Body body, double[] place, double[] speed, int out, int turned, double from, Rise rise) {
+            this.rise = rise;
             this.body = body;
             this.place = place;
             this.speed = speed;
             this.out = out;
             this.turned = turned;
             this.from = from;
+        }
+
+        @Override
+        public boolean wet() {
+            return true;
         }
 
         @Override
@@ -363,12 +452,12 @@ final class ExactWaterBodies {
 
         @Override
         public double fastest(int n) {
-            return ups[n] + ExactWater.SWIM;
+            return rise.ups[n] + ExactWater.SWIM;
         }
 
         @Override
         public double slowest(int n) {
-            return downs[n];
+            return rise.downs[n];
         }
 
         @Override
@@ -378,7 +467,9 @@ final class ExactWaterBodies {
         }
     }
 
-    private boolean goes(ProofMap.Pad[] useful, Way way, double[] highest, double[] lowest, double low, double high, boolean ground, int ticks, int more) {
+    private boolean goes(ProofMap.Pad[] useful, Way way, double low, double high, boolean ground, int ticks, int more) {
+        double[] highest = way.rise.highest;
+        double[] lowest = way.rise.lowest;
         List<Body> tried = null;
         for (ProofMap.Pad p : useful) {
             int n = ticks - p.toGoal;
