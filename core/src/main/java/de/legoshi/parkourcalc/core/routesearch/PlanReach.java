@@ -568,7 +568,7 @@ final class PlanReach {
         double y = height;
         double vy = motion;
         double first = push;
-        for (int t = tick; cells != null && t < limit && (vy > 0.0 || y >= Math.max(map.lowest - DEPTH, landings.lowest(t + 1) - STEP)); t++) {
+        for (int t = tick; cells != null && t < limit && goesOn(y, vy, t + 1); t++) {
             vy = settled(vy);
             if (first == 0.0) {
                 cells = grab(leg, cells, t, y, vy, limit);
@@ -602,13 +602,17 @@ final class PlanReach {
         }
     }
 
+    private boolean goesOn(double y, double motion, int tick) {
+        return motion > 0.0 || y >= Math.max(map.lowest - DEPTH, landings.lowest(tick) - STEP);
+    }
+
     private void flown(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
         if (flights == null) {
             flights = map.flights.take(map);
             before = flights.reach.touched;
         }
         PlanFlights.Step step = flights.from(from, height, motion, push, push > 0.0 ? map.surfaces[leg.from].slipperiness : 1.0, leg.climb != null);
-        for (int t = tick; step.cells != null && t < limit && (step.motion > 0.0 || step.y >= Math.max(map.lowest, landings.lowest(t + 1)) - DEPTH); t++) {
+        for (int t = tick; step.cells != null && t < limit && goesOn(step.y, step.motion, t + 1); t++) {
             for (int i = 0; i < map.ladders.length && !step.leaving && leg.climb == null; i++) {
                 PlanFlights.Hang hang = landings.wants(PlanOrders.ladder(i), t + 1) ? step.hang(i) : null;
                 if (hang != null) {
@@ -649,7 +653,7 @@ final class PlanReach {
                 landings.land(leg, s, t + 1, PlanFlights.after(from, out), map.surfaces[s].bouncy ? bounce(step.motion) : 0.0);
             }
         }
-        for (int i = 0; i < map.lifts.length && !step.leaving && !leg.bumped(); i++) {
+        for (int i = 0; i < map.lifts.length && !step.leaving; i++) {
             PlanLift lift = map.lifts[i];
             PlanCells out = landings.wants(lift.onto, t + 1) && lift.fits(map.surfaces, step.y, step.nextY) ? step.lifted(i) : null;
             if (out != null) {
