@@ -19,6 +19,7 @@ final class WindowRollout {
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double CLIMB_MOTION = 0.1;
+    private static final double SLIDE = 0.15F - 1.0e-9;
 
     static final class Phase {
         final int from;
@@ -52,9 +53,10 @@ final class WindowRollout {
     int stopAt = MAX_TICKS;
     boolean realWalls;
     boolean ignoreInertia;
+    boolean capped;
     long ticks;
 
-    private final FastPlayer origin;
+    private FastPlayer origin;
     private final WindowScene scene;
     private final Movement189 movement;
     private final FastPlayer player = new FastPlayer();
@@ -66,6 +68,10 @@ final class WindowRollout {
         for (int i = 0; i <= MAX_TICKS; i++) {
             states[i] = new FastPlayer();
         }
+    }
+
+    void startAt(FastPlayer start) {
+        origin = start;
     }
 
     boolean play(WindowPlan plan, double[] headings) {
@@ -93,13 +99,13 @@ final class WindowRollout {
             landsLowOn[t] = NONE;
             stepsTo[t] = NONE;
             bumpsUnder[t] = NONE;
-            climbsTo[t] = !ground && contact.ladder != null ? at : NONE;
+            climbsTo[t] = !ground && (contact.ladder != null || contact.climbedTo) ? at : NONE;
             keys[t] = leaves && contact.exit == WindowContact.Exit.JUMP ? LEAP : RUN;
-            if (climbsTo[t] < 0) {
+            if (climbsTo[t] < 0 || contact.climbedTo) {
                 hanging = 0;
                 airborne = t + 1;
             } else if (hanging > 0 || hanging == 0 && t - airborne >= contact.ladder.entry) {
-                hanging = WindowScene.holds(p) ? -1 : hanging + 1;
+                hanging = WindowScene.holds(p) && !contact.grabsBare() ? -1 : hanging + 1;
                 if (hanging > 0 && contact.ladder.sneaksAt(hanging - 1)) {
                     keys[t] |= FastMovement.SNEAK;
                 }
@@ -150,7 +156,7 @@ final class WindowRollout {
                 ground = true;
                 left = contact.ground;
             } else if (contact.endsAtGrab) {
-                if (WindowScene.holds(p)) {
+                if (WindowScene.holds(p) && !contact.grabsBare()) {
                     t++;
                     states[t].copyFrom(p);
                     break;
@@ -191,6 +197,9 @@ final class WindowRollout {
     }
 
     private FastWorld airWorld(WindowContact contact, FastPlayer p, int hanging, int flown) {
+        if (contact.grabsBare()) {
+            return hanging == 0 ? scene.empty : contact.ladder.bare;
+        }
         if (contact.ladder != null) {
             if (hanging == 0) {
                 return flown == contact.ladder.entry - 1 ? contact.ladder.threshold : contact.ladder.approach;
@@ -199,12 +208,12 @@ final class WindowRollout {
         }
         WindowContact support = support(contact);
         if (p.motionY <= 0.0 && p.posY >= support.height - 1.0e-9) {
-            return realWalls ? support.planeInReal : support.plane;
+            return realWalls || contact.climbedTo ? support.planeInReal : support.plane;
         }
         if (contact.ceiling != null && contact.lower == null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
             return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
         }
-        return realWalls ? scene.real : scene.empty;
+        return realWalls || contact.climbedTo ? scene.real : scene.empty;
     }
 
     void linearise(List<WindowRows.Gate> gates) {
@@ -227,6 +236,9 @@ final class WindowRollout {
                 boolean walls = realWalls || climbsTo[i] >= 0;
                 boolean hitX = walls && b.collidedHorizontally && b.motionX == 0.0;
                 boolean hitZ = walls && b.collidedHorizontally && b.motionZ == 0.0;
+                boolean slides = (b.medium & Movement189.MEDIUM_LADDER) != 0;
+                boolean cappedX = capped && slides && Math.abs(dx) >= SLIDE;
+                boolean cappedZ = capped && slides && Math.abs(dz) >= SLIDE;
                 double drag = a.onGround ? GROUND_DRAG : AIR_DRAG;
                 double dragX = !hitX && Math.abs(dx) > 1.0e-4 ? b.motionX / dx : drag;
                 double dragZ = !hitZ && Math.abs(dz) > 1.0e-4 ? b.motionZ / dz : drag;
@@ -241,10 +253,10 @@ final class WindowRollout {
                     moveX = passes(gates, i, true, a.motionX, keepX) * vx;
                     moveZ = passes(gates, i, false, a.motionZ, keepZ) * vz;
                 }
-                if (hitX) {
+                if (hitX || cappedX) {
                     moveX = 0.0;
                 }
-                if (hitZ) {
+                if (hitZ || cappedZ) {
                     moveZ = 0.0;
                 }
                 px += moveX;

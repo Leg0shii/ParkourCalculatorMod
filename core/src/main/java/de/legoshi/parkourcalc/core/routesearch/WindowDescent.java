@@ -37,6 +37,7 @@ final class WindowDescent {
     final WindowRows rows;
     final WindowMath math = new WindowMath();
     boolean climbing;
+    boolean alongWalls = true;
     int longest = WindowRollout.MAX_TICKS;
     double worst;
     boolean impossible;
@@ -74,7 +75,7 @@ final class WindowDescent {
         if (worst < (climbing ? 0.02 : 0.005) && !impossible && crossInertia(plan, headings, rounds)) {
             return true;
         }
-        return !climbing && worst < WALL_REACH && descendAlongWalls(plan, headings, rounds);
+        return !climbing && alongWalls && worst < WALL_REACH && descendAlongWalls(plan, headings, rounds);
     }
 
     private boolean descendAlongWalls(WindowPlan plan, double[] headings, int rounds) {
@@ -121,7 +122,7 @@ final class WindowDescent {
             int count = rows.count;
             double[] values = Arrays.copyOf(rows.value, count);
             WindowMath.Rows turn = math.rows(turnRows(count, n), count, n);
-            if (!rollout.realWalls && !climbing && ruledOut()) {
+            if (!rollout.realWalls && !climbing && alongWalls && ruledOut()) {
                 impossible = true;
                 break;
             }
@@ -465,6 +466,7 @@ final class WindowDescent {
             rollout.linearise(rows.gates);
             Relaxation relaxation = new Relaxation(plan, rollout.length);
             relaxation.run(rounds);
+            rows.until = Integer.MAX_VALUE;
             relaxedMiss = Math.sqrt(relaxation.cost);
             now = relaxation.headings(now);
             kept = now;

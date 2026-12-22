@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 final class PlanTree implements PlanReach.Landings {
@@ -34,11 +35,15 @@ final class PlanTree implements PlanReach.Landings {
     private static final long BOUNCE_SPAN = 1_000_000L;
 
     final List<PlanDraft> plans = new ArrayList<PlanDraft>();
+    final List<PlanDraft> grabs = new ArrayList<PlanDraft>();
     boolean cut;
     private final PlanMap map;
     private final PlanCells[][] remaining;
+    private final PlanCells[][] direct;
     private final int target;
+    private final PlanClimbs climbs;
     private final PlanDeadEnds deadEnds;
+    private final Set<List<Object>> grabbed;
     private final int mostPlans;
     private final long mostWork;
     private final BooleanSupplier stopped;
@@ -48,11 +53,14 @@ final class PlanTree implements PlanReach.Landings {
     private List<Landing> found;
     private int refused;
 
-    PlanTree(PlanMap map, PlanCells[][] remaining, int target, PlanDeadEnds deadEnds, int mostPlans, long mostWork, BooleanSupplier stopped) {
+    PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, int mostPlans, long mostWork, BooleanSupplier stopped) {
         this.map = map;
         this.remaining = remaining;
+        this.direct = direct;
         this.target = target;
+        this.climbs = climbs;
         this.deadEnds = deadEnds;
+        this.grabbed = grabbed;
         this.mostPlans = mostPlans;
         this.mostWork = mostWork;
         this.stopped = stopped;
@@ -136,6 +144,27 @@ final class PlanTree implements PlanReach.Landings {
             }
             known.add(cells);
         }
+    }
+
+    @Override
+    public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+        if (!climbs.arrives(climb, remaining, target)) {
+            return false;
+        }
+        if (map.held != null && path.isEmpty()) {
+            return true;
+        }
+        int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
+        path.add(new Landing(leg.on(climb), PlanMap.NONE, climb.touch, cells, 0.0));
+        if (deadEnds.covers(path, before, climb.touch)) {
+            refused++;
+        } else if (grabbed.add(PlanDeadEnds.whole(path))) {
+            PlanDraft draft = new PlanDraft(map, path, climb.touch, cells);
+            draft.climbsAgain = !climbs.arrives(climb, direct, target);
+            grabs.add(draft);
+        }
+        path.remove(path.size() - 1);
+        return false;
     }
 
     @Override

@@ -36,6 +36,7 @@ final class WindowContact implements Cloneable {
         final int entry;
         final boolean[] sneaks;
         Ladder freeEntry;
+        FastWorld bare;
 
         Ladder(int normalX, int normalZ, double wall, double[] cell, FastWorld approach, FastWorld threshold,
                FastWorld rising, FastWorld falling, int entry, boolean[] sneaks) {
@@ -81,6 +82,7 @@ final class WindowContact implements Cloneable {
     Ladder ladder;
     WindowContact lower;
     boolean endsAtGrab;
+    boolean climbedTo;
     double bumpHeight = Double.NaN;
     double bumpMotion;
 
@@ -92,6 +94,10 @@ final class WindowContact implements Cloneable {
 
     boolean supported() {
         return kind != null || endsAtGrab;
+    }
+
+    boolean grabsBare() {
+        return ladder != null && ladder.bare != null;
     }
 
     boolean bumpsAtTakeoff() {

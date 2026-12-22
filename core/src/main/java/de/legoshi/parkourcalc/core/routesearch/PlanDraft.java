@@ -10,8 +10,10 @@ final class PlanDraft {
     final int[] ground;
     final WindowContact.Exit[] exits;
     final double[] roofs;
+    final PlanReach.Climb[] climbs;
     final double[][] anchors;
     final double[][] trail;
+    boolean climbsAgain;
     final List<PlanTree.Landing> path = new ArrayList<PlanTree.Landing>();
 
     PlanDraft(PlanMap map, List<PlanTree.Landing> path, int ticks, PlanCells end) {
@@ -25,6 +27,7 @@ final class PlanDraft {
         ground = new int[n];
         exits = new WindowContact.Exit[n];
         roofs = new double[n];
+        climbs = new PlanReach.Climb[n];
         anchors = new double[n][];
         trail = new double[ticks + 1][];
         for (int i = 0; i < n; i++) {
@@ -33,6 +36,7 @@ final class PlanDraft {
             int landed = in == null ? 0 : in.tick;
             surfaces[i] = in == null ? map.start : in.surface;
             roofs[i] = in == null ? Double.NaN : in.leg.roof;
+            climbs[i] = in == null ? null : in.leg.climb;
             ground[i] = out == null ? ticks - landed : out.leg.leave - landed + 1;
             exits[i] = out == null ? WindowContact.Exit.END : out.leg.exit;
         }
@@ -40,7 +44,7 @@ final class PlanDraft {
         double z = map.goalZ;
         for (int i = n - 1; i >= 0; i--) {
             PlanCells cells = i < before ? map.origin() : path.get(i - before).cells;
-            double[] at = map.nearest(cells, map.support[surfaces[i]], x, z);
+            double[] at = surfaces[i] < 0 ? null : map.nearest(cells, map.support[surfaces[i]], x, z);
             if (at == null) {
                 at = map.nearest(cells, null, x, z);
             }
@@ -52,8 +56,11 @@ final class PlanDraft {
         PlanCells cells = end;
         for (int t = ticks; t >= 0; t--) {
             at = map.nearest(cells, null, at[0], at[1]);
-            trail[t] = at;
+            trail[t] = new double[]{at[0], at[1], cells.height};
             cells = cells.before;
+        }
+        if (surfaces[n - 1] < 0) {
+            trail[ticks] = map.ladders[climbs[n - 1].ladder].pressed(trail[ticks]);
         }
     }
 }

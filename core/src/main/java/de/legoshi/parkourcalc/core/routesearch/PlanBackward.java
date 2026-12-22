@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,8 @@ final class PlanBackward {
     private final Map<List<Object>, Flight> flights = new HashMap<List<Object>, Flight>();
     private final List<Flight> ordered = new ArrayList<Flight>();
     private final List<PlanCells[]> layers = new ArrayList<PlanCells[]>();
+    private BitSet[][] durations;
+    private int seenClimbs;
     private PlanCells[][] standing;
     private int horizon = -1;
     private double groundSpeed;
@@ -51,8 +54,10 @@ final class PlanBackward {
         return reach.work();
     }
 
-    PlanCells[][] upTo(int ticks, double speed, PlanCells[][] reached) {
-        if (speed > groundSpeed || ticks > horizon) {
+    PlanCells[][] upTo(int ticks, double speed, PlanCells[][] reached, PlanClimbs climbs) {
+        if (speed > groundSpeed || ticks > horizon || climbs.size() > seenClimbs) {
+            seenClimbs = climbs.size();
+            durations = climbs.durations();
             restart(ticks, Math.max(speed, groundSpeed), reached);
         }
         while (layers.size() <= ticks) {
@@ -142,6 +147,9 @@ final class PlanBackward {
         if (s.bouncy) {
             return spare(possible.copy());
         }
+        if (climbs(surface)) {
+            return spare(possible.copy());
+        }
         double distance = groundSpeed + PlanReach.push(s.slipperiness);
         PlanCells out = before(later[surface], distance);
         for (int other = 0; other < later.length; other++) {
@@ -153,6 +161,18 @@ final class PlanBackward {
         out = joined(out, flight(surface, true).now[0]);
         out = joined(out, reach.without(flight(surface, false).now[0], map.solid[surface]));
         return reach.within(out, possible);
+    }
+
+    private boolean climbs(int surface) {
+        for (int to = 0; to < map.surfaces.length; to++) {
+            BitSet taken = durations[surface][to];
+            for (int d = taken == null ? -1 : taken.nextSetBit(0); d >= 0 && d <= layers.size(); d = taken.nextSetBit(d + 1)) {
+                if (layers.get(layers.size() - d)[to] != null) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private PlanCells airborne(Flight f, int i, PlanCells[] later) {
