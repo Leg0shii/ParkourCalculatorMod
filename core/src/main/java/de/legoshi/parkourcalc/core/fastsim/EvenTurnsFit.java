@@ -37,6 +37,7 @@ final class EvenTurnsFit {
     double[] tail = new double[0];
     double trail;
     boolean open;
+    WaveSearch.Goal goal;
     double off;
     int broke;
     int pins;
@@ -198,6 +199,10 @@ final class EvenTurnsFit {
         pins = 0;
         double best = Double.POSITIVE_INFINITY;
         int slack = 0;
+        boolean free = open && goal != null;
+        boolean holding = false;
+        double safeX = old[a + n].posX;
+        double safeZ = old[a + n].posZ;
         for (int step = 0; step < steps; step++) {
             forward(a, n);
             if (broke > 0) {
@@ -226,6 +231,15 @@ final class EvenTurnsFit {
                 miss[rows++] = trace[pinned[i]].posZ - pinZ[i];
             }
             if (broke < 0) {
+                if (free) {
+                    boolean in = goal.reached(trace[n]);
+                    off = in ? 0.0 : 1.0;
+                    if (in && !holding) {
+                        safeX = trace[n].posX;
+                        safeZ = trace[n].posZ;
+                    }
+                    holding |= !in;
+                }
                 cost = score(n, before, keysBefore, after, keysAfter);
                 if (off < CLOSE) {
                     if (cost > best - 0.5) {
@@ -236,18 +250,25 @@ final class EvenTurnsFit {
                         break;
                     }
                 }
-                slope(rows, 0, false, n);
-                miss[rows++] = trace[n].posX - old[a + n].posX;
-                slope(rows, 1, false, n);
-                miss[rows++] = trace[n].posZ - old[a + n].posZ;
-                slope(rows, 0, true, n);
-                miss[rows++] = SPEED * (trace[n].motionX - old[a + n].motionX);
-                slope(rows, 1, true, n);
-                miss[rows++] = SPEED * (trace[n].motionZ - old[a + n].motionZ);
+                if (!free || holding) {
+                    slope(rows, 0, false, n);
+                    miss[rows++] = trace[n].posX - safeX;
+                    slope(rows, 1, false, n);
+                    miss[rows++] = trace[n].posZ - safeZ;
+                }
+                if (!free) {
+                    slope(rows, 0, true, n);
+                    miss[rows++] = SPEED * (trace[n].motionX - old[a + n].motionX);
+                    slope(rows, 1, true, n);
+                    miss[rows++] = SPEED * (trace[n].motionZ - old[a + n].motionZ);
+                }
             }
             if (step + 1 >= steps || !move(n, rows, before, after)) {
                 return false;
             }
+        }
+        if (free) {
+            return broke < 0 && off == 0.0 && cost < bar;
         }
         if (broke > 0 || off > CLOSE || cost >= bar || !like(trace[n], old[a + n])) {
             return false;
