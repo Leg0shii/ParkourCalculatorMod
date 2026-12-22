@@ -42,6 +42,7 @@ final class WindowDescent {
     double worst;
     boolean impossible;
     double relaxedMiss;
+    private double[] relaxedCost = new double[0];
 
     private final Replay replay;
     private final BooleanSupplier spent;
@@ -467,6 +468,10 @@ final class WindowDescent {
             Relaxation relaxation = new Relaxation(plan, rollout.length);
             relaxation.run(rounds);
             rows.until = Integer.MAX_VALUE;
+            relaxedCost = new double[rollout.length + 1];
+            for (int k = 0; k < rows.count; k++) {
+                relaxedCost[rows.tick[k]] += rows.value[k] > 0.0 ? rows.value[k] * rows.value[k] : 0.0;
+            }
             relaxedMiss = Math.sqrt(relaxation.cost);
             now = relaxation.headings(now);
             kept = now;
@@ -477,23 +482,14 @@ final class WindowDescent {
         return kept;
     }
 
-    int deadEnd(WindowPlan plan, double[] headings, int rounds, double most) {
-        if (!play(plan, headings)) {
-            return WindowRollout.NONE;
-        }
-        rollout.linearise(rows.gates);
-        int length = rollout.length;
-        double[] later = new double[length + 1];
-        Relaxation whole = new Relaxation(plan, length);
-        whole.run(rounds);
-        for (int k = 0; k < rows.count; k++) {
-            later[rows.tick[k]] += rows.value[k] > 0.0 ? rows.value[k] * rows.value[k] : 0.0;
-        }
+    int deadEnd(WindowPlan plan, double[] headings, int rounds, double most, int before) {
+        double[] later = relaxedCost;
+        double whole = relaxedMiss * relaxedMiss;
         double sum = 0.0;
         int found = WindowRollout.NONE;
-        for (int t = 1; t < length && found < 0; t++) {
+        for (int t = 1; t < Math.min(later.length - 1, before) && found < 0; t++) {
             sum += later[t];
-            if (sum < most * most || later[t] < DEAD_END_SHARE * whole.cost) {
+            if (sum < most * most || later[t] < DEAD_END_SHARE * whole) {
                 continue;
             }
             if (!play(plan, headings)) {

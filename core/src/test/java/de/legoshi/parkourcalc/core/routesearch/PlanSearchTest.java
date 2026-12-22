@@ -24,6 +24,7 @@ public class PlanSearchTest {
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
     private final PlanSearch.Config config = new PlanSearch.Config();
     private final List<Integer> lengths = new ArrayList<Integer>();
+    private final FastPlayer from = start();
 
     private static FastPlayer start() {
         FastPlayer p = new FastPlayer();
@@ -49,11 +50,12 @@ public class PlanSearchTest {
         world.set(6, 0, 0, STONE);
         world.set(9, 1, 1, STONE);
         config.onRoute = (keys, yaws) -> lengths.add(keys.length);
-        return new PlanSearch(world, null, start(), goal, config);
+        return new PlanSearch(world, null, from, goal, config);
     }
 
     private void assertLands(PlanSearch.Result r, double x, double z, double y) {
-        FastPlayer p = start();
+        FastPlayer p = new FastPlayer();
+        p.copyFrom(from);
         Movement189 movement = new Movement189(world);
         for (int i = 0; i < r.ticks; i++) {
             p.yaw = r.yaws[i];
@@ -99,6 +101,20 @@ public class PlanSearchTest {
 
     @Test
     public void climbsALadderToATopNoJumpReaches() {
+        assertClimbs();
+    }
+
+    @Test
+    public void climbsFromAStartOnTheLadder() {
+        Movement189 movement = new Movement189(world);
+        movement.setPosition(from, 5.575, 2.3, 0.5);
+        from.motionY = -0.2;
+        from.onGround = false;
+        from.medium = Movement189.MEDIUM_LADDER;
+        assertClimbs();
+    }
+
+    private void assertClimbs() {
         for (int y = 1; y <= 4; y++) {
             world.set(6, y, 0, STONE);
             world.set(5, y, 0, LADDER);

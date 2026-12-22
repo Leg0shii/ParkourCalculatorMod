@@ -100,18 +100,24 @@ final class PlanMap implements Cloneable {
         }
         lowest = deepest;
         start = origin.onGround ? under(origin) : NONE;
+        int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
+        held = ladder < 0 ? null : grip(origin, ladder);
     }
 
     PlanMap holding(FastPlayer player, int ladder) {
         try {
             PlanMap out = (PlanMap) clone();
             out.origin = player;
-            out.held = new PlanReach.Climb(ladder, 0, false, 0, PlanReach.rounded(player.posY, lowest), PlanReach.NEVER);
+            out.held = grip(player, ladder);
             out.start = NONE;
             return out;
         } catch (CloneNotSupportedException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    private PlanReach.Climb grip(FastPlayer player, int ladder) {
+        return new PlanReach.Climb(ladder, 0, false, 0, PlanReach.rounded(player.posY, lowest), PlanReach.NEVER);
     }
 
     int ladderUnder(FastPlayer player) {

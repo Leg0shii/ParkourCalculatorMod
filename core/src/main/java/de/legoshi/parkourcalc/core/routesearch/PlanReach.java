@@ -338,7 +338,7 @@ final class PlanReach {
         double y = height;
         double vy = motion;
         double first = push;
-        for (int t = tick; cells != null && t < limit && y >= map.lowest - DEPTH; t++) {
+        for (int t = tick; cells != null && t < limit && (vy > 0.0 || y >= map.lowest - DEPTH); t++) {
             vy = settled(vy);
             if (first == 0.0 && leg.climb == null) {
                 cells = grab(leg, cells, t, y, vy, limit);

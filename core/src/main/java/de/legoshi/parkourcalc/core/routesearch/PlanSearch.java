@@ -179,7 +179,7 @@ public final class PlanSearch {
         if (!goal.needsGround()) {
             return "goal in the air";
         }
-        if (origin.medium != 0 || origin.inWater || origin.inWeb) {
+        if ((origin.medium & ~Movement189.MEDIUM_LADDER) != 0 || origin.inWater || origin.inWeb) {
             return "start in a medium";
         }
         if (origin.speed != 0 || origin.slowness != 0 || origin.jumpBoost != 0) {
