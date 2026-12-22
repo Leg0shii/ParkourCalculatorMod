@@ -627,7 +627,7 @@ public final class WaveRoute {
         AABB r = goal.region();
         double[] rect = {finite(r.min.x, origin.posX - UNRANKED), finite(r.max.x, origin.posX + UNRANKED),
                 finite(r.min.z, origin.posZ - UNRANKED), finite(r.max.z, origin.posZ + UNRANKED)};
-        return PlanCalm.solve(world, worlds, origin, keys, yaws, reach(), rect, r.min.y, config);
+        return PlanCalm.solve(world, worlds, origin, keys, yaws, reach(), rect, config);
     }
 
     public List<InputRow> tidy(List<InputRow> rows) {

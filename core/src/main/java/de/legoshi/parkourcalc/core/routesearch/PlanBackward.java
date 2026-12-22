@@ -38,6 +38,7 @@ final class PlanBackward {
     private final Map<List<Object>, Flight> flights = new HashMap<List<Object>, Flight>();
     private final List<Flight> ordered = new ArrayList<Flight>();
     private final List<PlanCells[]> layers = new ArrayList<PlanCells[]>();
+    private final Map<Integer, PlanCells[][]> handed = new HashMap<Integer, PlanCells[][]>();
     private BitSet[][] durations;
     private int seenClimbs;
     private PlanCells[][] standing;
@@ -63,13 +64,14 @@ final class PlanBackward {
         while (layers.size() <= ticks) {
             layers.add(layers.isEmpty() ? goal() : layer(layers.size(), layers.get(layers.size() - 1)));
         }
-        return layers.subList(0, ticks + 1).toArray(new PlanCells[0][]);
+        return handed.computeIfAbsent(ticks, k -> layers.subList(0, k + 1).toArray(new PlanCells[0][]));
     }
 
     private void restart(int ticks, double speed, PlanCells[][] reached) {
         groundSpeed = speed;
         horizon = Math.min(ticks + SPARE_TICKS, reached.length - 1);
         layers.clear();
+        handed.clear();
         flights.clear();
         ordered.clear();
         airSpeed = 0.0;

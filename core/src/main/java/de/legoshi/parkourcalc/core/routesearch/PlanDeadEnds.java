@@ -26,12 +26,21 @@ final class PlanDeadEnds {
         return false;
     }
 
+    static List<Object> way(PlanDraft draft) {
+        int last = draft.path.size() - 1;
+        PlanReach.Leg leg = draft.path.get(last).leg;
+        List<Object> out = new ArrayList<Object>(opening(draft.path.subList(0, last), Integer.MAX_VALUE - 1));
+        out.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, leg.grab.enter));
+        return out;
+    }
+
     static List<Object> whole(Collection<PlanTree.Landing> path) {
         List<Object> out = new ArrayList<Object>(opening(path, Integer.MAX_VALUE - 1));
         for (PlanTree.Landing landing : path) {
-            PlanReach.Climb climb = landing.leg.climb;
-            if (climb != null) {
-                out.addAll(Arrays.<Object>asList(climb.enter, climb.sneaks, climb.touch));
+            for (PlanReach.Climb climb : new PlanReach.Climb[]{landing.leg.climb, landing.leg.grab}) {
+                if (climb != null) {
+                    out.addAll(Arrays.<Object>asList(climb.ladder, climb.enter, climb.presses, climb.touch, climb.release));
+                }
             }
         }
         return out;
@@ -55,7 +64,7 @@ final class PlanDeadEnds {
             out[n++] = landing.leg.leave;
             out[n++] = landing.leg.exit;
             out[n++] = landing.leg.roof;
-            out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.ladder;
+            out[n++] = landing.leg.grab == null ? PlanMap.NONE : landing.leg.grab.ladder;
             if (landing.tick > tick + 1) {
                 break;
             }

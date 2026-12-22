@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
 import java.util.ArrayList;
@@ -37,6 +38,12 @@ final class WindowContact implements Cloneable {
         final boolean[] sneaks;
         Ladder freeEntry;
         FastWorld bare;
+        PlanLadder plan;
+        PlanPool water;
+        int key = FastMovement.SNEAK;
+        int since;
+        double touchHeight;
+        double[] dry;
 
         Ladder(int normalX, int normalZ, double wall, double[] cell, FastWorld approach, FastWorld threshold,
                FastWorld rising, FastWorld falling, int entry, boolean[] sneaks) {
@@ -56,6 +63,18 @@ final class WindowContact implements Cloneable {
             Ladder out = new Ladder(normalX, normalZ, wall, cell, approach, threshold, rising, falling, entry, pattern);
             out.freeEntry = freeEntry;
             return out;
+        }
+
+        boolean wet() {
+            return plan != null && plan.wet();
+        }
+
+        double[] touch() {
+            if (plan == null) {
+                return cell;
+            }
+            double[] t = plan.wholeAt(touchHeight);
+            return new double[]{t[0], t[1], t[0], t[1]};
         }
 
         boolean entersFreely() {
@@ -83,6 +102,8 @@ final class WindowContact implements Cloneable {
     WindowContact lower;
     boolean endsAtGrab;
     boolean climbedTo;
+    int release;
+    boolean[] jumps = new boolean[0];
     double bumpHeight = Double.NaN;
     double bumpMotion;
 

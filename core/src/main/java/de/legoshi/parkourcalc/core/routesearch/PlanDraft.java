@@ -11,9 +11,11 @@ final class PlanDraft {
     final WindowContact.Exit[] exits;
     final double[] roofs;
     final PlanReach.Climb[] climbs;
+    final PlanReach.Climb grab;
     final double[][] anchors;
     final double[][] trail;
     boolean climbsAgain;
+    int room;
     final List<PlanTree.Landing> path = new ArrayList<PlanTree.Landing>();
 
     PlanDraft(PlanMap map, List<PlanTree.Landing> path, int ticks, PlanCells end) {
@@ -40,6 +42,7 @@ final class PlanDraft {
             ground[i] = out == null ? ticks - landed : out.leg.leave - landed + 1;
             exits[i] = out == null ? WindowContact.Exit.END : out.leg.exit;
         }
+        grab = path.isEmpty() ? null : path.get(path.size() - 1).leg.grab;
         double x = map.goalX;
         double z = map.goalZ;
         for (int i = n - 1; i >= 0; i--) {
@@ -60,7 +63,7 @@ final class PlanDraft {
             cells = cells.before;
         }
         if (surfaces[n - 1] < 0) {
-            trail[ticks] = map.ladders[climbs[n - 1].ladder].pressed(trail[ticks]);
+            trail[ticks] = map.ladders[grab.ladder].pressed(trail[ticks]);
         }
     }
 }

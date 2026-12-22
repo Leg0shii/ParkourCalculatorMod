@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
@@ -29,6 +30,10 @@ final class PlanSolver {
     private static final double START_NOISE = 25.0;
     private static final int PLAIN_STARTS = 10;
     private static final double[] NEAR_NOISE = {0.3, 1.0, 3.0, 10.0};
+    private static final double FIRST_PUSH = 0.1;
+    private static final double LEAST_PUSH = 3.0e-4;
+    private static final double[] BACKS = {2.0, 6.0, 20.0};
+    private static final int MOST_PUSHES = 40;
     private static final double FAILED = Double.MAX_VALUE;
 
     private final WindowRollout rollout;
@@ -59,6 +64,8 @@ final class PlanSolver {
     }
 
     private void prepare(PlanCandidate c) {
+        descent.hurried = false;
+        descent.repeats = c::repeats;
         descent.climbing = c.held != null;
         descent.alongWalls = c.grab == null;
         descent.longest = c.held != null ? c.ticks : WindowRollout.MAX_TICKS;
@@ -167,7 +174,12 @@ final class PlanSolver {
 
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
+        if (c.hopeless(start)) {
+            return false;
+        }
         double[] headings = headings(c, start);
+        descent.hurried = start > 0 && c.held == null;
+        c.failed();
         if (headings == null) {
             return false;
         }
@@ -178,6 +190,57 @@ final class PlanSolver {
             c.missed(descent.worst, headings);
         }
         return false;
+    }
+
+    void push(PlanCandidate c, Pushed pushed) {
+        double[] best = played(c.ticks);
+        try {
+            double step = FIRST_PUSH;
+            for (int i = 0; i < MOST_PUSHES && step > LEAST_PUSH; i++) {
+                boolean further = gains(c, best, pushed, step);
+                best = further ? played(c.ticks) : best;
+                step *= further ? 2.0 : 0.3;
+            }
+        } finally {
+            rows.ahead = null;
+        }
+    }
+
+    private boolean gains(PlanCandidate c, double[] from, Pushed pushed, double step) {
+        double[] headings = from.clone();
+        double[] ahead = pushed.beyond(step);
+        double least = ahead[2] - step;
+        rows.ahead = ahead;
+        if (descent.descend(c.plan, headings, SOLVE_ROUNDS) && pushed.gained()) {
+            return true;
+        }
+        for (double back : BACKS) {
+            double nearer = rows.reached - back * descent.worst;
+            if (descent.worst > step || nearer <= least) {
+                return false;
+            }
+            rows.ahead = pushed.beyond(nearer - least);
+            boolean solved = descent.descend(c.plan, headings, SOLVE_ROUNDS);
+            if (solved && pushed.gained()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    interface Pushed {
+        double[] beyond(double step);
+
+        boolean gained();
+    }
+
+    private double[] played(int ticks) {
+        double[] out = new double[WindowRollout.MAX_TICKS];
+        for (int t = 0; t < rollout.length; t++) {
+            out[t] = rollout.yaws[t] - ((rollout.keys[t] & FastMovement.A) != 0 ? 45.0 : 0.0);
+        }
+        Arrays.fill(out, rollout.length, out.length, out[Math.max(0, rollout.length - 1)]);
+        return out;
     }
 
     private double[] headings(PlanCandidate c, int start) {

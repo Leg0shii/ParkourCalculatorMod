@@ -1,6 +1,10 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 final class PlanCandidate {
 
@@ -12,8 +16,26 @@ final class PlanCandidate {
     final PlanReach.Climb held;
     final PlanLadder ladder;
     final int enters;
+    final AtomicInteger touches = new AtomicInteger();
     double miss = Double.MAX_VALUE;
     double[] start;
+    private static final int PATIENCE = 5;
+    private static final int LATE_SHARE = 32;
+    private static final double CLOSE = 3.0e-3;
+    private static final double TOUCHING = 1.0e-6;
+    private static final int TOUCH_REPAIRS = 3;
+    private static final int TOUCH_PATIENCE = 60;
+    private static final int CLOSE_PATIENCE = 30;
+    private static final double POSSIBLE = 1.0e-3;
+    private static final int POSSIBLE_PATIENCE = 20;
+    private static final double CLOSER = 0.9;
+
+    private static final double REPAIRED = 0.02;
+    private static final double SAME_MISS = 0.02;
+
+    private final List<Double> misses = new ArrayList<Double>();
+    private int idle;
+    private int repairs;
     private double nearest = Double.MAX_VALUE;
     private double[] nearestHeadings;
 
@@ -22,10 +44,9 @@ final class PlanCandidate {
         this.ticks = draft.ticks;
         this.trail = draft.trail;
         this.path = draft.path;
-        int last = draft.climbs.length - 1;
-        grab = draft.surfaces[last] < 0 ? draft.climbs[last] : null;
+        grab = draft.grab;
         held = map.held == null ? null : draft.climbs[0];
-        ladder = grab == null && held == null ? null : map.ladders[(grab == null ? held : grab).ladder];
+        ladder = grab == null && held == null ? null : map.ladders[(held == null ? grab : held).ladder];
         enters = grab == null ? Integer.MAX_VALUE : grab.enter;
         plan.maxTicks = grab == null ? plan.maxTicks : ticks;
     }
@@ -43,22 +64,93 @@ final class PlanCandidate {
             c.ground = draft.ground[i];
             c.exit = draft.exits[i];
             c.climbedTo = i == 0 && map.held != null;
+            c.release = c.climbedTo ? draft.climbs[0].release : 0;
             if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
                 c.ceiling = scene.ceilingAt(draft.roofs[i], from[0], from[1]);
             }
             if (grabs) {
-                PlanReach.Climb climb = draft.climbs[i];
                 int leave = draft.path.get(draft.path.size() - 1).leg.leave;
                 c.endsAtGrab = true;
-                c.ladder = scene.bareLadder(map.ladders[climb.ladder], climb.enter - leave - (i > 0 ? 1 : 0), climb.sneaks);
+                c.ladder = catching(draft, map, scene, draft.grab.enter - leave - (i > 0 ? 1 : 0));
+                c.ladder.since = c.climbedTo || c.ladder.wet() ? draft.grab.enter : 0;
+                c.ladder.bare = c.climbedTo ? null : c.ladder.bare;
+            }
+            if (c.climbedTo && map.ladders[map.held.ladder].wet() || c.climbedTo && grabs && map.ladders[draft.grab.ladder].wet()) {
+                c.jumps = jumps(draft, map);
             }
             out.contacts.add(c);
         }
         return out;
     }
 
+    synchronized boolean hopeless(int start) {
+        int patience = nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
+        return start % LATE_SHARE != 0 && idle >= patience;
+    }
+
+    synchronized boolean repeats(double miss) {
+        if (miss <= TOUCHING) {
+            return ++repairs > TOUCH_REPAIRS;
+        }
+        if (miss > REPAIRED) {
+            return false;
+        }
+        for (double known : misses) {
+            if (Math.abs(known - miss) < SAME_MISS * known) {
+                return true;
+            }
+        }
+        misses.add(miss);
+        return false;
+    }
+
+    synchronized void failed() {
+        idle++;
+    }
+
+    private static WindowContact.Ladder catching(PlanDraft draft, PlanMap map, WindowScene scene, int entry) {
+        PlanReach.Climb grab = draft.grab;
+        PlanLadder ladder = map.ladders[grab.ladder];
+        WindowContact.Ladder out = scene.bareLadder(ladder, entry, presses(grab.presses, grab.touch - grab.enter));
+        if (ladder.wet()) {
+            out.key = FastMovement.JUMP;
+            PlanPool pool = map.pools[ladder.pool];
+            out.water = pool;
+            double[][] trail = draft.trail;
+            double y = trail[draft.ticks][2];
+            out.dry = pool.blocksKick(y, y - trail[draft.ticks - 1][2]) ? pool.dryRect() : null;
+        }
+        out.plan = ladder;
+        out.touchHeight = draft.trail[draft.ticks][2];
+        return out;
+    }
+
+    private static boolean[] presses(int pattern, int ticks) {
+        boolean[] out = new boolean[ticks];
+        for (int i = 0; i < ticks; i++) {
+            out[i] = (pattern >> Math.min(i, 31) & 1) != 0;
+        }
+        return out;
+    }
+
+    private static boolean[] jumps(PlanDraft draft, PlanMap map) {
+        boolean[] out = new boolean[draft.ticks];
+        PlanReach.Climb held = draft.climbs[0];
+        if (map.ladders[held.ladder].wet()) {
+            System.arraycopy(presses(held.presses, held.release), 0, out, 0, held.release);
+        }
+        if (draft.grab != null && draft.path.size() == 1 && map.ladders[draft.grab.ladder].wet()) {
+            int ticks = draft.grab.touch - draft.grab.enter;
+            System.arraycopy(presses(draft.grab.presses, ticks), 0, out, draft.grab.enter, ticks);
+        }
+        return out;
+    }
+
     synchronized void missed(double worst, double[] headings) {
+        if (worst < nearest * CLOSER) {
+            idle = 0;
+        }
         if (worst < nearest) {
             nearest = worst;
             nearestHeadings = headings.clone();
