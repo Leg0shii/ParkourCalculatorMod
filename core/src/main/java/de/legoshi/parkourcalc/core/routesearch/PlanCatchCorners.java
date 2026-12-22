@@ -148,7 +148,7 @@ final class PlanCatchCorners {
                 }
                 tries++;
                 List<PlanCandidate> whole = Arrays.asList(ask.way, rest);
-                double miss = solver.begin(whole) ? solver.relax(POSSIBLE) : Double.MAX_VALUE;
+                double miss = solver.begin(whole) ? solver.relaxTwice(POSSIBLE) : Double.MAX_VALUE;
                 boolean opens = miss < POSSIBLE;
                 if (!opens && miss < STOP_NEAR && STOP_SHARE > 0.0 && !spent.getAsBoolean()) {
                     askStops(ask, rest, miss);

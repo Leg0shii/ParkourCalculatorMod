@@ -740,11 +740,21 @@ final class PlanWholeSolver {
     double relax(double most) {
         apart(true);
         try {
-            double out = relaxed(most);
-            return out >= most && most < WIDE && hint == null && !slows && lowest < BESIDE * BESIDE ? relaxed(WIDE) : out;
+            return relaxed(most);
         } finally {
             apart(false);
         }
+    }
+
+    double relaxTwice(double most) {
+        double out = relax(most);
+        if (out < most || most >= WIDE || hint != null || slows || lowest >= BESIDE * BESIDE) {
+            return out;
+        }
+        boolean refused = proven;
+        double again = relax(WIDE);
+        proven = again >= most && refused;
+        return again;
     }
 
     private void apart(boolean on) {
