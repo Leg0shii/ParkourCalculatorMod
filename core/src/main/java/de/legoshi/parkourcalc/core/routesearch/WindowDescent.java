@@ -772,6 +772,8 @@ final class WindowDescent {
         return false;
     }
 
+    private final PlanOdds close = new PlanOdds();
+
     private double settleClose(WindowPlan plan) {
         quick.take(rollout);
         quick.afresh();
@@ -823,8 +825,9 @@ final class WindowDescent {
             quick.mayGiveUp(outer == 0, trail != null);
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
             rows.until = Integer.MAX_VALUE;
-            if (STAYS_CLOSE && outer > 0 && !strays && cost > RELAX_FAR && play(plan, now)) {
+            if (STAYS_CLOSE && !climbing && outer > 0 && !strays && cost > RELAX_FAR && close.worth(1.0) && play(plan, now)) {
                 cost = settleClose(plan);
+                close.tell(1.0, cost <= RELAX_FAR);
             }
             relaxedMiss = Math.sqrt(cost);
             now = quick.headings(headings);
