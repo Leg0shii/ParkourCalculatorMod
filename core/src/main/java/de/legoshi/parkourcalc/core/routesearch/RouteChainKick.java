@@ -34,6 +34,7 @@ final class RouteChainKick {
     private static final double RUN = 0.3;
     private static final double DRIFT = 0.1;
     private static final double CARRY = 4.0;
+    private static final double HASTE = 40.0;
     private static final double PIECE = 0.25;
     private static final double JUMP_HIGH = 1.3;
     private static final double TAKEOFF = 9.0;
@@ -43,6 +44,10 @@ final class RouteChainKick {
     private static final double MARGIN = 5.0;
     private static final int AHEAD = 26;
     private static final int TURNS = 24;
+    private static final int LEVELS = 320;
+    private static final int SPEEDS = 97;
+    private static final double FINE = 0.01;
+    private static final double FASTEST = 0.6;
     private static final int DOTS = 16;
     private static final int WIDE = 2;
     private static final int ALIKE = 4;
@@ -52,7 +57,7 @@ final class RouteChainKick {
     private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
 
     private static final int[] SLIPS = {0, -1, 1};
-    private static final double[][] NONE = new double[0][];
+    private static final Spot[] NONE = new Spot[0];
 
     private final FastWorld[] worlds;
     private final FastPlayer from;
@@ -60,9 +65,10 @@ final class RouteChainKick {
     private final AABB region;
     private final int cap;
     private final List<double[]> pools = new ArrayList<double[]>();
-    private final List<double[]> kicks = new ArrayList<double[]>();
+    private final List<Spot> kicks = new ArrayList<Spot>();
+    private final Map<List<Object>, float[]> tables = new HashMap<List<Object>, float[]>();
     private final List<Way> ways = new ArrayList<Way>();
-    private final Map<Integer, double[][]> bands = new HashMap<Integer, double[][]>();
+    private final Map<Integer, Spot[]> bands = new HashMap<Integer, Spot[]>();
     private final List<double[]> ladders = new ArrayList<double[]>();
     private final Movement189 movement;
     private final double[] aimed = new double[2];
@@ -91,8 +97,8 @@ final class RouteChainKick {
         for (double[] pool : pools) {
             out.append("\npool ").append(Arrays.toString(pool));
         }
-        for (double[] kick : kicks) {
-            out.append("\nkick ").append(Arrays.toString(kick));
+        for (Spot kick : kicks) {
+            out.append("\nkick ").append(Arrays.toString(kick.rect)).append(" lift ").append(kick.lift).append(" after ").append(kick.after).append(" falling ").append(kick.after(kick.rect[2], -GRID));
         }
         for (double[] ladder : ladders) {
             out.append("\nladder ").append(Arrays.toString(ladder));
@@ -129,6 +135,10 @@ final class RouteChainKick {
                 }
             }
         }
+        for (double[] ladder : ladders) {
+            boolean near = pools.stream().anyMatch(pool -> off(ladder, Math.max(pool[0], Math.min(pool[1], ladder[0])), Math.max(pool[4], Math.min(pool[5], ladder[4]))) < FARTHEST);
+            ways.add(near ? new Way(world, ladder) : null);
+        }
         for (Map.Entry<Long, TreeSet<Double>> e : spots.entrySet()) {
             double wall = (e.getKey() >> 16) / 1000.0;
             boolean alongX = (e.getKey() >> 15 & 1L) == 0L;
@@ -146,28 +156,49 @@ final class RouteChainKick {
             }
             kick(alongX, over, wall, height, first, last);
         }
-        around(world);
     }
 
     private void kick(boolean alongX, boolean over, double wall, double y, double first, double last) {
         double a = over ? first - GRID / 2 : first;
         double b = over ? last + GRID / 2 : last;
         double lift = over ? Math.round(y + STEP) - STEP : -NEVER;
-        double[] spot = alongX ? new double[]{wall, wall, lift, y, a, b, NEVER} : new double[]{a, b, lift, y, wall, wall, NEVER};
+        Spot spot = new Spot(alongX ? new double[]{wall, wall, y, y, a, b} : new double[]{a, b, y, y, wall, wall}, alongX, lift);
         for (double[] ladder : ladders) {
-            double apart = off(ladder, Math.max(spot[0], Math.min(spot[1], ladder[0])), Math.max(spot[4], Math.min(spot[5], ladder[4])));
+            double apart = off(ladder, Math.max(spot.rect[0], Math.min(spot.rect[1], ladder[0])), Math.max(spot.rect[4], Math.min(spot.rect[5], ladder[4])));
             if (apart < FARTHEST && ladder[3] > y) {
-                spot[6] = Math.min(spot[6], AFTER_KICK + apart / DRIFT + Math.max(0.0, ladder[2] - y) / KICK);
+                spot.after = Math.min(spot.after, AFTER_KICK + apart / DRIFT + Math.max(0.0, ladder[2] - y) / KICK);
             }
         }
-        if (spot[6] >= NEVER) {
-            return;
+        if (spot.after < NEVER) {
+            rise(spot);
+            kicks.add(spot);
+            Spot[] same = bands.getOrDefault(band(y), NONE);
+            same = Arrays.copyOf(same, same.length + 1);
+            same[same.length - 1] = spot;
+            bands.put(band(y), same);
         }
-        kicks.add(spot);
-        double[][] same = bands.getOrDefault(band(y), NONE);
-        same = Arrays.copyOf(same, same.length + 1);
-        same[same.length - 1] = spot;
-        bands.put(band(y), same);
+    }
+
+    private static final class Spot {
+        final double[] rect;
+        final boolean alongX;
+        final double lift;
+        double after = NEVER;
+        double low;
+        double outX;
+        double outZ;
+        float[] rise;
+
+        Spot(double[] rect, boolean alongX, double lift) {
+            this.rect = rect;
+            this.alongX = alongX;
+            this.lift = lift;
+        }
+
+        double after(double y, double vy) {
+            double ticks = rise == null ? NEVER : read(rise, low, y, vy);
+            return ticks < NEVER ? ticks : after + (lift > -NEVER ? 1 : 0);
+        }
     }
 
     private static int band(double y) {
@@ -283,14 +314,87 @@ final class RouteChainKick {
         return Math.sqrt(dx * dx + dz * dz);
     }
 
-    private void around(FastWorld world) {
-        for (double[] ladder : ladders) {
-            boolean near = false;
-            for (double[] kick : kicks) {
-                near |= off(ladder, kick[0], kick[4]) < FARTHEST;
+    private void rise(Spot spot) {
+        double least = NEVER;
+        double x = (spot.rect[0] + spot.rect[1]) / 2;
+        double z = (spot.rect[4] + spot.rect[5]) / 2;
+        for (double[] pool : pools) {
+            for (int l = 0; l < ladders.size() && off(pool, x, z) < GRID && spot.rect[2] > pool[2] - BAND && spot.rect[2] < pool[3] + BAND; l++) {
+                double way = ways.get(l) == null ? NEVER : ways.get(l).at(x, z);
+                if (way < least && way < NEVER) {
+                    least = way;
+                    int flight = 0;
+                    double speed = 0.0;
+                    for (double reach = 0.0; reach < way && flight < AHEAD; flight++) {
+                        speed += MovementRules.SPRINT_AIR_PUSH;
+                        reach += speed;
+                        speed *= MovementRules.AIR_DRAG;
+                    }
+                    int ladder = l;
+                    int ticks = flight;
+                    spot.low = pool[2];
+                    if (spot.lift == -NEVER) {
+                        spot.outX = spot.alongX ? 0.0 : Math.signum(x - (pool[0] + pool[1]) / 2);
+                        spot.outZ = spot.alongX ? Math.signum(z - (pool[4] + pool[5]) / 2) : 0.0;
+                    }
+                    spot.rise = flight == AHEAD ? null : tables.computeIfAbsent(Arrays.<Object>asList(l, flight, spot.lift, pool[2], pool[3]), k -> table(ladders.get(ladder), ticks, spot.lift, pool[2], pool[3]));
+                }
             }
-            ways.add(near ? new Way(world, ladder) : null);
         }
+    }
+
+    private float[] table(double[] ladder, int ticks, double lift, double low, double high) {
+        float[] out = new float[LEVELS * SPEEDS];
+        for (int i = 0; i < LEVELS; i++) {
+            for (int k = 0; k < SPEEDS; k++) {
+                out[i * SPEEDS + k] = (float) flight(low + i * FINE, k * FINE - FASTEST, ticks, ladder);
+            }
+        }
+        boolean changed = true;
+        for (int sweep = 0; changed && sweep < 3 * AHEAD; sweep++) {
+            changed = false;
+            for (int i = LEVELS - 1; i >= 0; i--) {
+                double y = low + i * FINE;
+                for (int k = 0; k < SPEEDS; k++) {
+                    double vy = k * FINE - FASTEST;
+                    float least = out[i * SPEEDS + k];
+                    if (y < high) {
+                        for (int press = 0; press < 2; press++) {
+                            double up = vy + press * SWIM_UP;
+                            double next = up * MovementRules.WATER_FALL_DRAG - MovementRules.WATER_GRAVITY;
+                            least = Math.min(least, 1.0F + read(out, low, y + up, next));
+                            if (y + next >= lift) {
+                                least = Math.min(least, 1.0F + read(out, low, y + up, KICK));
+                            }
+                        }
+                    } else {
+                        least = Math.min(least, 1.0F + read(out, low, y + vy, (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG));
+                    }
+                    if (least < out[i * SPEEDS + k]) {
+                        out[i * SPEEDS + k] = least;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static float read(float[] table, double low, double y, double vy) {
+        int i = (int) Math.round((y - low) / FINE);
+        int k = (int) Math.round((vy + FASTEST) / FINE);
+        return i < 0 || i >= LEVELS || k >= SPEEDS ? (float) NEVER : table[i * SPEEDS + Math.max(0, k)];
+    }
+
+    private double flight(double y, double vy, int least, double[] ladder) {
+        for (int n = 0; n < AHEAD; n++) {
+            if (n >= least && y >= ladder[2] && y < ladder[3]) {
+                return n + climb(y, vy, ladder);
+            }
+            y += vy;
+            vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
+        }
+        return NEVER;
     }
 
     private static final class Way {
@@ -405,15 +509,15 @@ final class RouteChainKick {
             }
             boolean bathes = !node.held && wet(x, y, z, reach);
             if (bathes && swims) {
-                for (double[] kick : bands.getOrDefault(band(y), NONE)) {
-                    double miss = off(kick, x, z);
-                    boolean over = kick[2] > -NEVER;
-                    if (miss <= reach && (over ? y + (vy + SWIM_UP) * MovementRules.WATER_FALL_DRAG - MovementRules.WATER_GRAVITY >= kick[2] : n > 0)) {
-                        double ticks = (over ? 1 : 0) + n - part(reach, miss, speed) + kick[6];
+                for (Spot kick : bands.getOrDefault(band(y), NONE)) {
+                    double miss = off(kick.rect, x, z);
+                    boolean over = kick.lift > -NEVER;
+                    if (miss <= reach && (over ? y + (vy + SWIM_UP) * MovementRules.WATER_FALL_DRAG - MovementRules.WATER_GRAVITY >= kick.lift : n > 0)) {
+                        double ticks = n - part(reach, miss, speed) + kick.after(y, vy) - Math.max(0.0, Math.min(1.0, HASTE * (kick.outX * vx + kick.outZ * vz)));
                         if (ticks < best) {
                             best = ticks;
                             node.near = false;
-                            aim(kick, x, z);
+                            aim(kick.rect, x, z);
                         }
                     }
                 }
@@ -466,7 +570,10 @@ final class RouteChainKick {
             vy = (Math.max(vy, MovementRules.LADDER_CLIMB) - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
             ticks++;
         }
-        while (y >= floor && ticks < AHEAD) {
+        if (y < floor && y + Math.max(0.0, vy) * CARRY < floor) {
+            return NEVER;
+        }
+        while ((y >= floor || vy > 0.0) && ticks < AHEAD) {
             y += vy;
             vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
             ticks++;
@@ -539,14 +646,14 @@ final class RouteChainKick {
 
     private double onward(double x, double y, double z, double spare) {
         double best = NEVER;
-        for (double[] kick : kicks) {
-            if (kick[3] > y + JUMP_HIGH) {
+        for (Spot kick : kicks) {
+            if (kick.rect[2] > y + JUMP_HIGH) {
                 continue;
             }
-            double ticks = Math.max(TAKEOFF, Math.max(0.0, off(kick, x, z) - spare) / RUN) + kick[6];
+            double ticks = Math.max(TAKEOFF, Math.max(0.0, off(kick.rect, x, z) - spare) / RUN) + kick.after(kick.rect[2], -KICK);
             if (ticks < best) {
                 best = ticks;
-                aim(kick, x, z);
+                aim(kick.rect, x, z);
             }
         }
         return best;
