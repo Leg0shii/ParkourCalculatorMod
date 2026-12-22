@@ -529,6 +529,10 @@ final class ProofRuleStep {
                         highest[axis] = Math.max(highest[axis], high(set, axis));
                     }
                 }
+                if (entry != null) {
+                    lowest[axis] += Math.min(0.0D, entry[2 * axis] * keep);
+                    highest[axis] += Math.max(0.0D, entry[2 * axis] * keep);
+                }
                 if (highest[axis] < lowest[axis]) lowest[axis] = highest[axis] = (lowest[axis] + highest[axis]) / 2;
             }
             for (ExactWater.Run run : rules.water.runs(world, boxes, lowest, highest, feet + after + ExactWater.LIFT)) {
