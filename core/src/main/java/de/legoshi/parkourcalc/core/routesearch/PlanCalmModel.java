@@ -49,6 +49,7 @@ final class PlanCalmModel {
     private static final double SKIN = 0.001;
     private static final double FAR = 1.0e9;
     private static final double ALIKE = 1.0e-3;
+    private static final double TIGHT = 1.0e-3;
     private static final double SINK = 0.02;
     private static final double CLIMB = 0.6000000238418579;
     private static final double KICKED = 0.30000001192092896;
@@ -558,6 +559,18 @@ final class PlanCalmModel {
         sign[count] = way;
         limit[count] = bound;
         count++;
+    }
+
+    void tighten(FastPlayer[] played) {
+        for (int k = 0; k < count; k++) {
+            if (kind[k] != PLACE || played[tick[k]] == null) {
+                continue;
+            }
+            double over = limit[k] + sign[k] * x(played[tick[k]], axis[k]);
+            if (over > 0.0 && over < TIGHT) {
+                limit[k] += Math.min(over, SAFE);
+            }
+        }
     }
 
     void hold(Path path) {
