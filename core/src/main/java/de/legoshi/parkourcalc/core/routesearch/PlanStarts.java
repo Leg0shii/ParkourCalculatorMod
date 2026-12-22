@@ -17,6 +17,10 @@ final class PlanStarts {
     private static final double SURE = 100.0;
     private static final double WORTH = Double.parseDouble(System.getProperty("pkc.plan.startWorth", "0.01"));
     private static final int SELDOM = Integer.getInteger("pkc.plan.startSeldom", 32);
+    private static final int FAR = 3;
+    private static final double CLOSE = 0.03;
+    private static final int FAR_FIRST = Integer.getInteger("pkc.plan.startFarFirst", 8);
+    private static final int FAR_AGAIN = Integer.getInteger("pkc.plan.startFarAgain", 4096);
     private static final int AGAIN = Integer.getInteger("pkc.plan.startAgain", 8);
 
     private final int size = KINDS * USUAL.length * USUAL[0].length;
@@ -25,13 +29,21 @@ final class PlanStarts {
     private final AtomicIntegerArray asked = new AtomicIntegerArray(size);
 
     boolean pays(PlanCandidate c, int start) {
-        if (!ON || start == 0) {
+        if (!ON) {
             return true;
         }
+        int missed = missClass(c);
         int at = at(c, start);
-        double usual = USUAL[missClass(c)][startClass(start)];
+        if (missed == MISSES.length && c.starts() == 0) {
+            return start == 0 && asked.getAndIncrement(at) % FAR_FIRST == 0;
+        }
+        if (start == 0) {
+            return true;
+        }
+        double usual = USUAL[missed][startClass(start)];
         double share = (landed.get(at) + SURE * usual) / (tried.get(at) + SURE);
-        return share >= WORTH || asked.getAndIncrement(at) % (start == 1 ? AGAIN : SELDOM) == 0;
+        int every = missed >= FAR && c.nearest() > CLOSE ? FAR_AGAIN : start == 1 ? AGAIN : SELDOM;
+        return share >= WORTH || asked.getAndIncrement(at) % every == 0;
     }
 
     void tell(PlanCandidate c, int start, boolean ok) {
