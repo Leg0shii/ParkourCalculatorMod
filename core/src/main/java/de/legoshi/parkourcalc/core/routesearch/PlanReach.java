@@ -355,7 +355,8 @@ final class PlanReach {
             return null;
         }
         out.speed = speed;
-        out.spill = cover - PlanQuickGrow.covered(radius);
+        out.spill = cover - radius;
+        out.lag = PlanQuickGrow.lag(radius, cells.lag);
         out.height = height;
         out.before = linked ? cells : null;
         out.drift = drifting(cells, distance, speed, PlanDrift.ANY);
@@ -1127,7 +1128,7 @@ final class PlanReach {
     PlanCells landing(PlanCells cells, int surface, double y, double distance, double speed) {
         double top = map.surfaces[surface].height;
         PlanCells on = within(standing(cells, surface), map.free(top, y + WindowScene.BODY));
-        PlanCells out = on == null ? null : travelled(on, distance, speed, top, top, top + WindowScene.BODY);
+        PlanCells out = on == null ? null : travelled(anywhere(on), distance, speed, top, top, top + WindowScene.BODY);
         return map.surfaces[surface].bouncy ? slowed(out, 0.0) : out;
     }
 

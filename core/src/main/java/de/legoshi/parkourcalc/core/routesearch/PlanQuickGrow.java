@@ -7,7 +7,11 @@ final class PlanQuickGrow {
 
     private static final ConcurrentHashMap<Integer, int[][]> DISKS = new ConcurrentHashMap<Integer, int[][]>();
 
-    private static final ConcurrentHashMap<Integer, Double> COVERED = new ConcurrentHashMap<Integer, Double>();
+    private static final int UNEVEN = 3;
+    private static final double SHORT = UNEVEN - Math.sqrt(8.0);
+    private static final double SPARE = Math.sqrt(12.5) - UNEVEN;
+    private static final double WIDE = 0.61;
+    private static final double MOST_LAG = 0.15;
 
     private final int rows;
     private final int words;
@@ -21,43 +25,30 @@ final class PlanQuickGrow {
         this.words = words;
     }
 
-    private static int[][] disk(int radius) {
-        int[][] known = DISKS.get(radius);
-        return known != null ? known : DISKS.computeIfAbsent(radius, PlanQuickGrow::measured);
+    static boolean wide(int radius, double lag) {
+        return radius == UNEVEN && lag >= MOST_LAG;
     }
 
-    private static int[][] measured(int radius) {
+    static double lag(int radius, double lag) {
+        return radius != UNEVEN ? lag : wide(radius, lag) ? lag - SPARE : lag + SHORT;
+    }
+
+    private static int[][] disk(int radius, boolean wide) {
+        int key = wide ? -radius : radius;
+        int[][] known = DISKS.get(key);
+        return known != null ? known : DISKS.computeIfAbsent(key, k -> measured(radius, radius + (wide ? WIDE : PlanReach.ROUNDING)));
+    }
+
+    private static int[][] measured(int radius, double reach) {
         int[][] out = new int[radius + 1][];
         int n = 0;
         for (int up = radius; up >= 0; up--) {
-            int side = (int) Math.floor(Math.sqrt((radius + PlanReach.ROUNDING) * (radius + PlanReach.ROUNDING) - up * up));
+            int side = (int) Math.floor(Math.sqrt(reach * reach - up * up));
             if (n == 0 || side > out[n - 1][0]) {
                 out[n++] = new int[]{side, up};
             }
         }
         return Arrays.copyOf(out, n);
-    }
-
-    static double covered(int radius) {
-        Double known = COVERED.get(radius);
-        return known != null ? known : COVERED.computeIfAbsent(radius, k -> flattest(k, disk(k)));
-    }
-
-    private static double flattest(int radius, int[][] disk) {
-        double least = radius;
-        for (int[] a : disk) {
-            for (int[] b : disk) {
-                double x = a[1] - b[1];
-                double z = b[0] - a[0];
-                double reach = (a[0] * x + a[1] * z) / Math.sqrt(x * x + z * z);
-                boolean side = x > 0.0;
-                for (int[] c : disk) {
-                    side &= c[0] * x + c[1] * z <= a[0] * x + a[1] * z;
-                }
-                least = side ? Math.min(least, reach) : least;
-            }
-        }
-        return least;
     }
 
     PlanCells grown(PlanCells cells, int radius, long[] mask) {
@@ -99,7 +90,7 @@ final class PlanQuickGrow {
         int home = (cells.low - low + 1) * stride;
         int top = home;
         int bottom = home + sourceSize;
-        int[][] disk = disk(radius);
+        int[][] disk = disk(radius, wide(radius, cells.lag));
         int side = 0;
         for (int i = 0; i <= disk.length; i++) {
             for (int up = i == 0 ? 0 : disk[i - 1][1] - (i < disk.length ? disk[i][1] : 0); up > 0; up--) {
