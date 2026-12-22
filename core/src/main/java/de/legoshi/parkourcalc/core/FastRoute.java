@@ -261,16 +261,6 @@ final class FastRoute {
         return ((FastSimulator.State) start).player.copy();
     }
 
-    static FastPlayer player(FastWorld world, Start from) {
-        FastSimulator sim = new FastSimulator(Movement189.on(world));
-        sim.setStartPosition(from.position);
-        sim.setStartVelocity(from.velocity);
-        sim.setStartYaw(from.yaw);
-        sim.resetToStart();
-        if (from.resume != null) resume(sim.player(), from.resume);
-        return sim.player().copy();
-    }
-
     static boolean inReach(Vec3dCore pos, AABB goal) {
         return box(pos, goal) != null;
     }

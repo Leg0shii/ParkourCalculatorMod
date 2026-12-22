@@ -23,12 +23,13 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.IntFunction;
+import java.util.function.BooleanSupplier;
 
 final class RowsBack {
 
     static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.rowsBack", "false"));
     private static final int MOST = 60;
+    private static final int MOST_FOUND = 400;
     private static final int[] LEADS = {0, 12, 24, 40};
     private static final int CHECKED = 200;
     private static final double SAME_HEIGHT = 1.0e-6;
@@ -42,14 +43,14 @@ final class RowsBack {
     private final FastPlayer[] states;
     private final FastWorld[] timeline;
     private final int most;
-    private final FastRoute world;
+    private FastRoute origin;
+    private FastWorld[] before;
     private final RouteSearch.Patches patches;
     private final int spanFirst;
     private int changed;
-    private String note = "";
+    private volatile String note = "";
 
     private RowsBack(FastRoute world, List<InputRow> old, FastWorld[] timeline, RouteSearch.Patches patches, int spanFirst) {
-        this.world = world;
         this.patches = patches;
         this.spanFirst = spanFirst;
         this.old = old;
@@ -88,7 +89,7 @@ final class RowsBack {
         return mc.runOnServerThread(() -> {
             FastRoute.Start start = FastRoute.Start.read(real, end);
             AABB region = region(real, end, old, first, patches);
-            FastRoute world = FastRoute.build(mc, start, region, patches, spanFirst, first - spanFirst + old.size());
+            FastRoute world = FastRoute.build(mc, start, region, patches, first, old.size());
             if (world == null) return null;
             FastWorld[] timeline = world.timeline(patches, first, old.size());
             if (timeline == null) {
@@ -130,27 +131,55 @@ final class RowsBack {
         changed = 0;
     }
 
-    boolean bend(List<InputRow> rows, int first, List<InputRow> found, IntFunction<FastRoute.Start> at, RouteGoal goal) {
+    void start(FastRoute fast) {
+        origin = fast;
+        before = null;
+    }
+
+    Fit fit(List<List<InputRow>> choices, RouteGoal goal, BooleanSupplier stopped) {
         long began = System.nanoTime();
         StringBuilder tried = new StringBuilder();
-        boolean held = false;
+        Fit out = null;
+        for (int i = 0; i < choices.size() && out == null; i++) {
+            List<InputRow> found = choices.get(i);
+            if (found.isEmpty()) continue;
+            tried.append(i == 0 ? "" : " / ");
+            out = fit(found, goal, stopped, tried);
+        }
+        note = String.format(Locale.ROOT, "back %s, %.0f ms", tried, (System.nanoTime() - began) / 1.0e6);
+        return out;
+    }
+
+    private Fit fit(List<InputRow> found, RouteGoal goal, BooleanSupplier stopped, StringBuilder tried) {
         int last = -1;
         for (int lead : LEADS) {
             int k = Math.min(lead, found.size());
-            if (k == last) break;
+            if (k == last || stopped.getAsBoolean()) return null;
             last = k;
-            Joined joined = new Joined(at.apply(found.size() - k), found, k);
+            Joined joined = new Joined(found, k);
             RunReturn.Result back = joined.solve();
             boolean good = back.keys != null && joined.holds(back, goal);
             if (k == 0) tried.append(String.format(Locale.ROOT, "off %.3f", Math.hypot(joined.came.posX - states[0].posX, joined.came.posZ - states[0].posZ)));
-            tried.append(String.format(Locale.ROOT, ", lead %d %s", k, good ? "back in " + (back.ticks - k) : back.keys == null ? "none" : "breaks"));
-            if (!good) continue;
-            joined.write(rows, first + found.size() - k, back);
-            held = true;
-            break;
+            tried.append(String.format(Locale.ROOT, ", lead %d %s", k, good ? "in " + (back.ticks - k) : back.keys == null ? "none" : "breaks"));
+            if (good) return new Fit(found, joined, back);
         }
-        note = String.format(Locale.ROOT, "%s, %.0f ms", tried, (System.nanoTime() - began) / 1.0e6);
-        return held;
+        return null;
+    }
+
+    final class Fit {
+        final List<InputRow> rows;
+        private final Joined joined;
+        private final RunReturn.Result back;
+
+        private Fit(List<InputRow> rows, Joined joined, RunReturn.Result back) {
+            this.rows = rows;
+            this.joined = joined;
+            this.back = back;
+        }
+
+        void write(List<InputRow> all, int first) {
+            joined.write(all, first + rows.size() - joined.lead, back);
+        }
     }
 
     private final class Joined {
@@ -163,33 +192,45 @@ final class RowsBack {
         private final FastPlayer came;
         private final List<InputRow> effects = new ArrayList<InputRow>();
 
-        Joined(FastRoute.Start start, List<InputRow> found, int lead) {
+        Joined(List<InputRow> found, int lead) {
             this.lead = lead;
             int n = lead + old.size();
+            int skipped = found.size() - lead;
             allKeys = new int[n];
             allYaws = new float[n];
             all = new FastPlayer[n + 1];
-            effects.addAll(found.subList(found.size() - lead, found.size()));
+            effects.addAll(found.subList(skipped, found.size()));
             effects.addAll(old);
-            FastWorld[] before = lead == 0 ? null : world.timeline(patches, spanFirst + found.size() - lead, lead);
-            worlds = new FastWorld[n + 1];
-            for (int i = 0; i < lead; i++) worlds[i] = before == null ? world.world : before[i];
-            System.arraycopy(timeline, 0, worlds, lead, old.size() + 1);
-            FastPlayer p = FastRoute.player(worlds[0], start);
-            effects(p, effects.get(0));
-            from = p.copy();
-            Movement189 movement = Movement189.on(worlds[0]);
-            for (int i = 0; i < lead; i++) {
-                InputRow row = effects.get(i);
-                effects(p, row);
-                all[i] = p.copy();
-                if (row.getYaw() != null) p.yaw = row.isYawLocked() ? row.getYaw() : p.yaw + row.getYaw();
-                allKeys[i] = pressed(row);
-                allYaws[i] = p.yaw;
-                movement.world(worlds[i]);
-                movement.tick(p, allKeys[i]);
+            if (before == null) {
+                before = origin.timeline(patches, spanFirst, MOST_FOUND);
+                if (before == null) {
+                    before = new FastWorld[MOST_FOUND + 1];
+                    Arrays.fill(before, origin.world);
+                }
             }
+            worlds = new FastWorld[n + 1];
+            for (int i = 0; i < lead; i++) worlds[i] = before[Math.min(MOST_FOUND, skipped + i)];
+            System.arraycopy(timeline, 0, worlds, lead, old.size() + 1);
+            FastPlayer p = origin.startPlayer();
+            FastPlayer at = null;
+            Movement189 movement = Movement189.on(before[0]);
+            for (int i = 0; i < found.size(); i++) {
+                InputRow row = found.get(i);
+                effects(p, row);
+                if (i == skipped) at = p.copy();
+                if (i >= skipped) all[i - skipped] = p.copy();
+                if (row.getYaw() != null) p.yaw = row.isYawLocked() ? row.getYaw() : p.yaw + row.getYaw();
+                int key = pressed(row);
+                if (i >= skipped) {
+                    allKeys[i - skipped] = key;
+                    allYaws[i - skipped] = p.yaw;
+                }
+                movement.world(before[Math.min(MOST_FOUND, i)]);
+                movement.tick(p, key);
+            }
+            effects(p, old.get(0));
             came = p.copy();
+            from = at == null ? came : at;
             System.arraycopy(keys, 0, allKeys, lead, old.size());
             System.arraycopy(yaws, 0, allYaws, lead, old.size());
             System.arraycopy(states, 0, all, lead, old.size() + 1);
