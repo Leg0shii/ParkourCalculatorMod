@@ -393,32 +393,23 @@ public final class ExactLane implements Runnable {
         int level = again ? 0 : config.freeWide[freeLevel];
         asked = best - 1;
         full = false;
-        List<Free> open = new ArrayList<Free>();
+        List<Free> open = Collections.synchronizedList(new ArrayList<Free>());
         int crew = crew();
         AtomicBoolean done = new AtomicBoolean();
-        if (!again && freeHit >= 0 && freeHit < span && freeBold > 1) open.add(new Free(way, freeHit, level, 0, freeBold, crew, done));
-        freeBold = 1;
-        for (int i = crew - open.size(); i > 0 && (again ? !freeCut.isEmpty() : freeLap < span); i--) {
-            int[] cut = again ? freeCut.poll() : null;
-            int at = again ? cut[0] : (freeStart + freeLap) % span;
-            int wide = again ? cut[2] : level;
-            int round = again ? cut[1] : freeAsked.answer(at, wide);
-            if (!again) freeLap += Math.min(span - at, freeAsked.next(at, wide) - at);
-            if (!again && round > 0 && round < ExactWindow.ROUNDS) freeCut.add(new int[] {at, round, wide});
-            if (again || round == ExactAsked.NEW) open.add(new Free(way, at, wide, round, 1, crew, done));
-            else i++;
-        }
-        if (open.isEmpty()) return true;
+        long until = System.nanoTime() + ExactWindow.nanos(config.freeNanos, 0);
+        Runnable worker = () -> {
+            for (Free next = next(way, level, span, crew, done, open, until); next != null; next = next(way, level, span, crew, done, open, until)) next.run();
+        };
         List<Thread> helpers = new ArrayList<Thread>();
-        for (int i = 1; i < open.size(); i++) {
-            Thread helper = new Thread(open.get(i), "route-exact-free-" + i);
+        for (int i = 1; i < crew; i++) {
+            Thread helper = new Thread(worker, "route-exact-free-" + i);
             helper.setDaemon(true);
             helper.setPriority(Thread.currentThread().getPriority());
             helper.start();
             helpers.add(helper);
         }
         try {
-            open.get(0).run();
+            worker.run();
         } finally {
             for (Thread helper : helpers) helper.join();
         }
@@ -440,6 +431,26 @@ public final class ExactLane implements Runnable {
             handedAt = best;
         }
         return true;
+    }
+
+    private Free next(Way way, int level, int span, int crew, AtomicBoolean done, List<Free> open, long until) {
+        synchronized (open) {
+            if (done.get() || over() || ticks() != way.ticks() || !open.isEmpty() && System.nanoTime() > until) return null;
+            Free free = null;
+            if (level > 0 && freeBold > 1 && freeHit >= 0 && freeHit < span) free = new Free(way, freeHit, level, 0, freeBold, crew, done);
+            freeBold = 1;
+            while (free == null && (level > 0 ? freeLap < span : !freeCut.isEmpty())) {
+                int[] cut = level > 0 ? null : freeCut.poll();
+                int at = cut != null ? cut[0] : (freeStart + freeLap) % span;
+                int wide = cut != null ? cut[2] : level;
+                int round = cut != null ? cut[1] : freeAsked.answer(at, wide);
+                if (cut == null) freeLap += Math.min(span - at, freeAsked.next(at, wide) - at);
+                if (cut != null || round == ExactAsked.NEW) free = new Free(way, at, wide, round, 1, crew, done);
+                else if (round < ExactWindow.ROUNDS) freeCut.add(new int[] {at, round, wide});
+            }
+            if (free != null) open.add(free);
+            return free;
+        }
     }
 
     private boolean near(Way way) throws Exception {
