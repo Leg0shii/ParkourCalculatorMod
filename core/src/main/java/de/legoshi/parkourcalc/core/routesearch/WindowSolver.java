@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -92,7 +93,9 @@ public final class WindowSolver {
         return worlds == null ? world : worlds[Math.min(tick, worlds.length - 1)];
     }
 
-    private boolean shorten(int[] keys, float[] yaws) {
+    private boolean shorten(int[] pressed, float[] yaws) {
+        int[] keys = pressed.clone();
+        WaveYaw.dropIdleJumps(world, worlds, origin, keys, yaws);
         FastPlayer[] trace = play(keys, yaws);
         int free = afterMedium(trace, ~0);
         int climbs = afterMedium(trace, ~LADDER);
