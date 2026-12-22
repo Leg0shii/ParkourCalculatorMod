@@ -191,10 +191,25 @@ public class RouteSearchControllerTest {
         rig.state.setFootprint(2, 5.001, 6.999, -0.999, 0.999);
         rig.controller.recalculate(2, 1);
         rig.finish();
-        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
         int found = rig.controller.foundTicks();
         assertEquals(5 + found, rig.inputs.size());
         assertEquals(0, rig.rangeCount(2));
+        assertEquals(2, rig.rangeCount(2 + found));
+        Vec3dCore at = rig.positionAtStartOf(2 + found);
+        assertTrue(at.x >= 5.001 && at.x <= 6.999);
+    }
+
+    @Test
+    public void recalculateReplacesRowsThatMissTheEndByARouteOfAnyLength() {
+        Rig rig = new Rig(5);
+        rig.state.setFootprint(3, 5.001, 6.999, -0.999, 0.999);
+        rig.controller.recalculate(2, 2);
+        rig.finish();
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int found = rig.controller.foundTicks();
+        assertTrue(found > 1);
+        assertEquals(4 + found, rig.inputs.size());
         assertEquals(2, rig.rangeCount(2 + found));
     }
 

@@ -1131,13 +1131,15 @@ public final class RouteSearchController {
         List<InputRow> old = new ArrayList<InputRow>(spanRows);
         for (int i = 0; i < spanRows; i++) old.add(inputData.get(spanFirst + i));
         RouteProbe end = played(old, cp, frozenPatches(), spanFirst);
-        ConstraintGoal g = trimGoal(spanFirst + spanRows, end);
-        TickConstraints own = solverState.tickConstraintsOrNull(spanFirst + spanRows);
-        boolean place = own != null && new ConstraintGoal(own.getConstraints()).hasPlace();
-        if (g == null || spanRows == 0 && !place) return null;
+        TickConstraints at = solverState.tickConstraintsOrNull(spanFirst + spanRows);
+        ConstraintGoal own = at == null ? null : new ConstraintGoal(at.getConstraints());
+        boolean place = own != null && own.hasPlace();
+        if (!place && spanRows == 0) return null;
         trimEndYaw = end.yaw;
         spanCurrent = spanRows;
-        spanCap = spanRows > 0 && g.reached(end) ? spanRows : Integer.MAX_VALUE;
+        if (place && (spanRows == 0 || !own.reached(end))) return own;
+        ConstraintGoal g = trimGoal(spanFirst + spanRows, end);
+        if (g != null && g.reached(end)) spanCap = spanRows;
         return g;
     }
 
