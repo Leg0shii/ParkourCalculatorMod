@@ -74,7 +74,13 @@ final class ExactAttackWitness {
 
     boolean lands() {
         List<FastPlayer> path = path();
-        return lands(path.get(path.size() - 1));
+        FastPlayer end = path.get(path.size() - 1);
+        return lands(end) && stands(ticks(), end);
+    }
+
+    boolean stands(int tick, FastPlayer p) {
+        for (double[] b : ProofWalks.boxes(at(tick - 1), p.minX, p.posY - 0.01, p.minZ, p.maxX, p.posY + 0.01, p.maxZ)) if (b[4] == p.posY) return true;
+        return false;
     }
 
     List<String> lines() {

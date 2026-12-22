@@ -169,7 +169,7 @@ final class ExactAttackMaker {
             }
         }
         List<Found> all = new ArrayList<Found>();
-        for (Found f : first.values()) if (f.keys.length >= 3) all.add(f);
+        for (Found f : first.values()) if (f.keys.length >= 3 && w.stands(f.keys.length, f.at)) all.add(f);
         if (all.isEmpty()) return null;
         Found pick = null;
         for (int i = 0; i < 3; i++) {
@@ -188,6 +188,15 @@ final class ExactAttackMaker {
         return p.onGround && Math.abs(p.posY - top) < 1.0e-6 ? dx * p.posX + dz * p.posZ : Double.NEGATIVE_INFINITY;
     }
 
+    ExactAttackWitness pushed(ExactAttackWitness w) {
+        Found found = new Found();
+        List<FastPlayer> path = w.path();
+        found.at = path.get(path.size() - 1);
+        found.keys = w.keys;
+        found.yaws = w.yaws;
+        return push(w, new Movement189(w.times[0]), found);
+    }
+
     private ExactAttackWitness push(ExactAttackWitness w, Movement189 model, Found found) {
         double[][] ways = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
         double[] way = ways[random.nextInt(ways.length)];
@@ -201,7 +210,8 @@ final class ExactAttackMaker {
         int n = keys.length;
         float ahead = (float) Math.toDegrees(Math.atan2(-way[0], way[1]));
         double[] scales = {60.0, 10.0, 1.0, 0.1, 0.01, 0.001};
-        for (int i = 0; i < climbs; i++) {
+        int tries = random.nextInt(4) == 0 ? random.nextInt(2) * 200 : climbs;
+        for (int i = 0; i < tries; i++) {
             int[] k = keys.clone();
             float[] y = yaws.clone();
             int changes = 1 + random.nextInt(3) / 2;
@@ -265,6 +275,6 @@ final class ExactAttackMaker {
         made.minZ = low[1];
         made.maxZ = high[1];
         made.label = w.label + " ticks " + n + " way " + (int) way[0] + " " + (int) way[1];
-        return made.lands() ? made : null;
+        return made.lands() && made.stands(n, at) ? made : null;
     }
 }

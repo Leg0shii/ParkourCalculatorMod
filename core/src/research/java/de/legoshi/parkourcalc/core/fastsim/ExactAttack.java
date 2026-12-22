@@ -15,8 +15,12 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class ExactAttack {
 
     private static final double TOLERANCE = 1.0e-7;
+    private static final String[] PLANS = {"b1:0.02:4:2 1:0.02:1:2 4:0.01:1:2 p4:0.004:1:1", "b1:0.02:4:2 1:0.02:1:2", "1:0.02:4:2 1:0.02:1:2 4:0.004:1:1",
+            "b1:0.02:4:2 p4:0.001:1:1", "p1:0.02:1:2 p2:0.02:1:1", "1:0.02:1:1"};
 
-    private final long end;
+    private final long begin = System.nanoTime();
+    private long end;
+    private ExactAttackCases cases;
     private final double each = Double.parseDouble(System.getProperty("pkc.attack.each", "3"));
     private final int show = Integer.getInteger("pkc.attack.show", 3);
     private final boolean shrink = !"false".equals(System.getProperty("pkc.attack.shrink"));
@@ -30,7 +34,7 @@ public final class ExactAttack {
     private final ProofWalks.Counters events = new ProofWalks.Counters();
 
     private ExactAttack(double seconds) {
-        end = System.nanoTime() + (long) (seconds * 1e9);
+        end = begin + (long) (seconds * 1e9);
     }
 
     public static void main(String[] args) throws Exception {
@@ -39,6 +43,11 @@ public final class ExactAttack {
         if (args.length > 0 && args[0].equals("bank")) {
             for (int i = 1; i < args.length; i++) for (ExactAttackWitness w : ExactAttackWitness.read(Paths.get(args[i]))) attack.one(w, 0L);
         } else {
+            if (args.length > 0 && args[0].equals("cases")) {
+                Path data = Paths.get(System.getProperty("pkc.attack.data", "/mnt/project-files/route-search/global/data"));
+                attack.cases = new ExactAttackCases(data.resolve("cases.tsv"), data.resolve("best"), System.getProperty("pkc.attack.cases", ""));
+                attack.end = System.nanoTime() + (attack.end - attack.begin);
+            }
             int threads = Integer.getInteger("pkc.attack.threads", 3);
             List<Thread> all = new ArrayList<Thread>();
             for (int i = 0; i < threads; i++) {
@@ -56,7 +65,8 @@ public final class ExactAttack {
         ExactAttackMaker maker = new ExactAttackMaker(random, System.getProperty("pkc.attack.worlds", "arena,thin,posts,traps,traps,gaps,gaps,ladders,bounce,changing"),
                 Integer.getInteger("pkc.attack.ticks", 14), Integer.getInteger("pkc.attack.climbs", 8000));
         while (System.nanoTime() < end) {
-            ExactAttackWitness w = maker.next();
+            ExactAttackWitness w = cases == null ? maker.next() : cases.next(random, Integer.getInteger("pkc.attack.least", 5), Integer.getInteger("pkc.attack.ticks", 14));
+            if (cases != null && w != null) w = maker.pushed(w);
             if (w == null) {
                 count("no route made");
                 continue;
@@ -83,7 +93,7 @@ public final class ExactAttack {
             shown.put(kind, n == null ? 1 : n + 1);
             if (n != null && n >= show) return;
         }
-        ExactAttackWitness small = shrink ? shrink(w, choice, kind) : w;
+        ExactAttackWitness small = shrink && cases == null ? shrink(w, choice, kind) : w;
         String now = tried(small, choice, false);
         show(small, now == null ? fault : now, choice);
     }
@@ -160,11 +170,13 @@ public final class ExactAttack {
     }
 
     private List<ExactRun.Pass> plan(Random random) {
-        String[] plans = passes.isEmpty() ? new String[] {"0:0.02:4:2 1:0.02:1:2", "0:0.02:4:2 1:0.02:1:2", "1:0.02:4:2 1:0.02:1:2 4:0.004:1:1", "0:0.02:4:2 4:0.001:1:1", "1:0.02:1:1"} : passes.split(";");
+        String[] plans = passes.isEmpty() ? PLANS : passes.split(";");
         List<ExactRun.Pass> out = new ArrayList<ExactRun.Pass>();
         for (String one : plans[random.nextInt(plans.length)].split(" ")) {
             String[] p = one.split(":");
-            out.add(new ExactRun.Pass(Integer.parseInt(p[0]), Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])));
+            boolean box = p[0].startsWith("b");
+            boolean paired = p[0].startsWith("p");
+            out.add(new ExactRun.Pass(box, paired, Integer.parseInt(box || paired ? p[0].substring(1) : p[0]), Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])));
         }
         return out;
     }
