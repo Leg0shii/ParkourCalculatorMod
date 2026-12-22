@@ -65,6 +65,8 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         rows.anyMotion = c.grab != null;
+        descent.hurried = false;
+        descent.repeats = c::repeats;
         descent.climbing = c.held != null;
         descent.alongWalls = c.grab == null;
         descent.longest = c.held != null ? c.ticks : WindowRollout.MAX_TICKS;
@@ -173,7 +175,12 @@ final class PlanSolver {
 
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
+        if (c.hopeless(start)) {
+            return false;
+        }
         double[] headings = headings(c, start);
+        descent.hurried = start > 0 && c.held == null;
+        c.failed();
         if (headings == null) {
             return false;
         }

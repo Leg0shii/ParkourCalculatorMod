@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -18,6 +19,23 @@ final class PlanCandidate {
     final AtomicInteger touches = new AtomicInteger();
     double miss = Double.MAX_VALUE;
     double[] start;
+    private static final int PATIENCE = 5;
+    private static final int LATE_SHARE = 32;
+    private static final double CLOSE = 3.0e-3;
+    private static final double TOUCHING = 1.0e-6;
+    private static final int TOUCH_REPAIRS = 3;
+    private static final int TOUCH_PATIENCE = 60;
+    private static final int CLOSE_PATIENCE = 30;
+    private static final double POSSIBLE = 1.0e-3;
+    private static final int POSSIBLE_PATIENCE = 20;
+    private static final double CLOSER = 0.9;
+
+    private static final double REPAIRED = 0.02;
+    private static final double SAME_MISS = 0.02;
+
+    private final List<Double> misses = new ArrayList<Double>();
+    private int idle;
+    private int repairs;
     private double nearest = Double.MAX_VALUE;
     private double[] nearestHeadings;
 
@@ -66,6 +84,31 @@ final class PlanCandidate {
         return out;
     }
 
+    synchronized boolean hopeless(int start) {
+        int patience = nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
+        return start % LATE_SHARE != 0 && idle >= patience;
+    }
+
+    synchronized boolean repeats(double miss) {
+        if (miss <= TOUCHING) {
+            return ++repairs > TOUCH_REPAIRS;
+        }
+        if (miss > REPAIRED) {
+            return false;
+        }
+        for (double known : misses) {
+            if (Math.abs(known - miss) < SAME_MISS * known) {
+                return true;
+            }
+        }
+        misses.add(miss);
+        return false;
+    }
+
+    synchronized void failed() {
+        idle++;
+    }
+
     private static WindowContact.Ladder catching(PlanDraft draft, PlanMap map, WindowScene scene, int entry) {
         PlanReach.Climb grab = draft.grab;
         PlanLadder ladder = map.ladders[grab.ladder];
@@ -105,6 +148,9 @@ final class PlanCandidate {
     }
 
     synchronized void missed(double worst, double[] headings) {
+        if (worst < nearest * CLOSER) {
+            idle = 0;
+        }
         if (worst < nearest) {
             nearest = worst;
             nearestHeadings = headings.clone();

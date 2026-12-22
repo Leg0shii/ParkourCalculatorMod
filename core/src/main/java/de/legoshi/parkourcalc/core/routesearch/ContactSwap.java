@@ -27,6 +27,7 @@ public final class ContactSwap {
         public int workGrowth = 4;
         public int passes = 5;
         public int longest = 72;
+        public int quickTicks = 12;
         public int threads = 1;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
@@ -111,9 +112,12 @@ public final class ContactSwap {
         final List<Stretch> stretches = stretches(route);
         final Hunt hunt = new Hunt();
         long budget = config.firstWork;
+        final long last = (long) (config.firstWork * Math.pow(config.workGrowth, config.passes - 1));
         for (int pass = 0; pass < config.passes && !stretches.isEmpty() && hunt.found == null && !spent(); pass++, budget *= config.workGrowth) {
             final long room = budget;
-            final Iterator<Stretch> left = new ArrayList<Stretch>(stretches).iterator();
+            List<Stretch> ready = new ArrayList<Stretch>(stretches);
+            ready.removeIf(s -> room < entry(s) && room < last);
+            final Iterator<Stretch> left = ready.iterator();
             Runnable work = () -> {
                 for (Stretch s = next(left, hunt); s != null; s = next(left, hunt)) {
                     try {
@@ -138,6 +142,11 @@ public final class ContactSwap {
             stretches.removeIf(s -> s.exhausted);
         }
         return hunt.found;
+    }
+
+    private long entry(Stretch s) {
+        long size = s.ticks() / config.quickTicks;
+        return config.firstWork * size * size;
     }
 
     private Stretch next(Iterator<Stretch> left, Hunt hunt) {
