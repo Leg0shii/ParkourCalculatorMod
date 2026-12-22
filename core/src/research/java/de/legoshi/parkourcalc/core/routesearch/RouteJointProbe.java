@@ -31,6 +31,10 @@ public final class RouteJointProbe {
 
     public static void pool(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, List<int[]> keys, List<float[]> yaws, BiConsumer<int[], float[]> save) {
         long began = System.nanoTime();
+        java.util.Map<String, Integer> top = new java.util.TreeMap<String, Integer>();
+        if (Boolean.getBoolean("pkc.joint.samples")) {
+            sample(Thread.currentThread(), top);
+        }
         RouteJointPool pool = new RouteJointPool(world, worlds, start, new double[]{goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z});
         int best = Integer.MAX_VALUE;
         for (int i = 0; i < keys.size(); i++) {
@@ -54,7 +58,11 @@ public final class RouteJointProbe {
             RouteJointPool.Row row = pool.next(best);
             thinking += System.nanoTime() - t0;
             if (row == null) {
-                System.out.println("NONE under " + best);
+                System.out.println("NONE under " + best + " legs " + pool.legs() + " ms " + (System.nanoTime() - began) / 1000000);
+                if (pool.vary()) {
+                    System.out.println("VARY legs " + pool.legs());
+                    continue;
+                }
                 break;
             }
             int ticks = row.ticks();
@@ -83,6 +91,35 @@ public final class RouteJointProbe {
                 pool.close(row);
             }
         }
+        synchronized (top) {
+            top.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(40).forEach(e -> System.out.println("SAMPLE " + e.getValue() + " " + e.getKey()));
+        }
         System.out.println("END best " + best + " ms " + (System.nanoTime() - began) / 1000000 + " master ms " + thinking / 1000000 + " solves " + pool.solves + " windows " + pool.windows + " cuts " + pool.cutCount);
+    }
+
+    private static void sample(Thread of, java.util.Map<String, Integer> top) {
+        Thread t = new Thread(() -> {
+            while (true) {
+                try {
+                    Thread.sleep(4L);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                java.util.Set<String> seen = new java.util.HashSet<String>();
+                StackTraceElement[] all = of.getStackTrace();
+                synchronized (top) {
+                    if (all.length > 0) {
+                        top.merge("SELF " + all[0].getClassName().replaceAll(".*\\.", "") + "." + all[0].getMethodName(), 1, Integer::sum);
+                    }
+                    for (StackTraceElement e : all) {
+                        if (e.getClassName().contains("RouteJoint") && seen.add(e.getMethodName())) {
+                            top.merge(e.getClassName().replaceAll(".*\\.", "") + "." + e.getMethodName(), 1, Integer::sum);
+                        }
+                    }
+                }
+            }
+        });
+        t.setDaemon(true);
+        t.start();
     }
 }

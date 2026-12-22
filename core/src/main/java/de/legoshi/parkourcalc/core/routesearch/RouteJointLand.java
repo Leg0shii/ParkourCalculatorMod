@@ -561,7 +561,16 @@ final class RouteJointLand {
             }
         }
         said = "end";
-        landed = WaveRoute.reach(goal).reached(p);
+        landed = WaveRoute.reach(goal).reached(p) && ends(p);
         return landed;
+    }
+
+    private boolean ends(FastPlayer p) {
+        double[] g = plan.goal;
+        return g.length <= 4 || within(p.posX, g[0], g[1]) && within(p.posZ, g[2], g[3]) && within(p.motionX, g[4], g[5]) && within(p.motionZ, g[6], g[7]);
+    }
+
+    private static boolean within(double v, double low, double high) {
+        return v >= low - 1.0e-6 && v <= high + 1.0e-6;
     }
 }

@@ -97,6 +97,7 @@ final class RouteJointScript {
     final boolean whole;
     Step last;
     private final int[] eras;
+    private int offset;
 
     RouteJointScript(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
         this.world = world;
@@ -163,6 +164,7 @@ final class RouteJointScript {
         worlds = pool.worlds;
         start = pool.start;
         eras = eras(worlds);
+        offset = row.offset;
         whole = true;
         int n = row.ticks();
         steps = new Step[n];
@@ -214,7 +216,9 @@ final class RouteJointScript {
         }
         RouteJointPool.Leg last = row.legs[row.legs.length - 1];
         path[n] = last.path[last.steps.length].clone();
-        path[0] = new double[]{start.posX, start.posZ};
+        if (offset == 0) {
+            path[0] = new double[]{start.posX, start.posZ};
+        }
     }
 
     private static int[] eras(FastWorld[] worlds) {
@@ -226,11 +230,11 @@ final class RouteJointScript {
     }
 
     FastWorld at(int tick) {
-        return worlds == null ? world : worlds[Math.min(tick, worlds.length - 1)];
+        return worlds == null ? world : worlds[Math.min(tick + offset, worlds.length - 1)];
     }
 
     private int era(int tick) {
-        return eras == null ? 0 : eras[Math.min(tick, eras.length - 1)];
+        return eras == null ? 0 : eras[Math.min(tick + offset, eras.length - 1)];
     }
 
     int eraCount() {
@@ -461,7 +465,25 @@ final class RouteJointScript {
             }
             return joined(out).toArray(new double[0][]);
         }
-        return out.toArray(new double[0][]);
+        return widest(out).toArray(new double[0][]);
+    }
+
+    private static List<double[]> widest(List<double[]> rects) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] r : rects) {
+            boolean inside = false;
+            for (int i = out.size() - 1; i >= 0 && !inside; i--) {
+                double[] o = out.get(i);
+                inside = o[0] <= r[0] && o[1] >= r[1] && o[2] <= r[2] && o[3] >= r[3];
+                if (!inside && r[0] <= o[0] && r[1] >= o[1] && r[2] <= o[2] && r[3] >= o[3]) {
+                    out.remove(i);
+                }
+            }
+            if (!inside) {
+                out.add(r);
+            }
+        }
+        return out;
     }
 
     static List<double[]> joined(List<double[]> rects) {

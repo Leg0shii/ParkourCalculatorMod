@@ -39,19 +39,32 @@ public final class RouteJointRows {
     private int refused;
     private int landings;
     private long nanos;
+    private long landNanos;
 
     public RouteJointRows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, BooleanSupplier stopped) {
+        this(world, worlds, start, goal, null, 0.0, 0.0, stopped);
+    }
+
+    public RouteJointRows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, FastPlayer end, double place, double speed, BooleanSupplier stopped) {
         this.goal = goal;
         this.stopped = stopped;
         AABB region = goal.region();
-        pool = new RouteJointPool(world, worlds, start, new double[]{region.min.x, region.max.x, region.min.z, region.max.z});
+        double[] box = {region.min.x, region.max.x, region.min.z, region.max.z};
+        if (end != null) {
+            box = new double[]{end.posX - place, end.posX + place, end.posZ - place, end.posZ + place, end.motionX - speed, end.motionX + speed, end.motionZ - speed, end.motionZ + speed};
+        }
+        pool = new RouteJointPool(world, worlds, start, box);
         pool.over = stopped;
     }
 
     public static PlanSearch.Given shorter(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws, long mostNanos, BooleanSupplier stopped) {
+        return shorter(world, worlds, start, goal, null, 0.0, 0.0, keys, yaws, mostNanos, stopped);
+    }
+
+    public static PlanSearch.Given shorter(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, FastPlayer end, double place, double speed, int[] keys, float[] yaws, long mostNanos, BooleanSupplier stopped) {
         long began = System.nanoTime();
         BooleanSupplier over = () -> stopped.getAsBoolean() || System.nanoTime() - began > mostNanos;
-        RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, over);
+        RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, end, place, speed, over);
         rows.add(keys, yaws, true);
         PlanSearch.Given[] out = new PlanSearch.Given[1];
         while (out[0] == null && !over.getAsBoolean() && rows.slice((k, y) -> out[0] = new PlanSearch.Given(k, y))) {
@@ -78,6 +91,10 @@ public final class RouteJointRows {
         waiting.clear();
         done &= out.isEmpty();
         return out;
+    }
+
+    public synchronized boolean busy() {
+        return busy || best != Integer.MAX_VALUE && (!done || !waiting.isEmpty());
     }
 
     private synchronized int best() {
@@ -121,7 +138,7 @@ public final class RouteJointRows {
         int below = best();
         RouteJointPool.Row row = below == Integer.MAX_VALUE ? null : pool.next(below);
         if (row == null) {
-            done = true;
+            done = below == Integer.MAX_VALUE || !pool.vary();
             return null;
         }
         RouteJointPlan plan = pool.whole(row);
@@ -130,8 +147,11 @@ public final class RouteJointRows {
             return null;
         }
         landings++;
+        long began = System.nanoTime();
         RouteJointLand land = pool.land(row, plan, goal);
-        if (land != null && (land.landed || land.land(goal))) {
+        boolean landed = land != null && (land.landed || land.land(goal));
+        landNanos += System.nanoTime() - began;
+        if (landed) {
             return land;
         }
         if (!stopped.getAsBoolean()) {
@@ -141,7 +161,7 @@ public final class RouteJointRows {
     }
 
     public String note() {
-        return String.format(Locale.ROOT, "whole route: %d routes (%d refused), %d flights, %d landings, %d cuts, %d windows, %.1f s, found%s",
-                routes, refused, pool.legs(), landings, pool.cutCount, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
+        return String.format(Locale.ROOT, "whole route: %d routes (%d refused), %d flights, %d landings in %.1f s, %d cuts, %d windows, %.1f s, found%s",
+                routes, refused, pool.legs(), landings, landNanos / 1.0e9, pool.cutCount, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
     }
 }
