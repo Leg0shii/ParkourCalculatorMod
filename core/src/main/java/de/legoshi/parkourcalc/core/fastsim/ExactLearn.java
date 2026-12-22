@@ -72,6 +72,8 @@ final class ExactLearn {
     private static final double LINE = 1.0e-6;
     private static final double ROOM = Double.parseDouble(System.getProperty("pkc.learn.room", "0"));
     private static final int THIN = Integer.getInteger("pkc.learn.thin", 31);
+    private static final boolean UPRIGHT = Boolean.getBoolean("pkc.learn.upright");
+    private static final double SNEAKS = 0.1 * Math.sqrt(2.0) * 0.3 * 0.98;
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
     private static final double INSIDE = Double.parseDouble(System.getProperty("pkc.learn.inside", "1.0e-7"));
@@ -1005,6 +1007,7 @@ final class ExactLearn {
                             if (seeks && (THIN & 16) != 0) return;
                         }
                     }
+                    if (seeks && UPRIGHT && n.ground && Math.abs(step.push - SNEAKS) < 1.0e-4) return;
                     if (seeks && (THIN & 1) != 0 && touches(step, box(plain))) return;
                     if (problem.goal.possible(bare, next.y, next.y)) {
                         Move m = new Move(n, box, tile, bare, step, goal, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
