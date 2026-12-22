@@ -1698,9 +1698,13 @@ public final class RouteSearch {
     }
 
     private long phaseKey(RouteProbe p) {
-        long y = (long) Math.floor(p.position.y / config.phaseHeight) & 0xFFFFL;
-        long vy = (long) Math.floor(p.velocity.y / config.phaseVelocity) & 0xFFL;
-        return (y << 16) | (vy << 4) | ((long) p.medium.ordinal() << 1) | (p.onGround ? 1L : 0L);
+        return phaseKey(p.position.y, p.velocity.y, p.medium.ordinal(), p.onGround);
+    }
+
+    private long phaseKey(double py, double pvy, int medium, boolean onGround) {
+        long y = (long) Math.floor(py / config.phaseHeight) & 0xFFFFL;
+        long vy = (long) Math.floor(pvy / config.phaseVelocity) & 0xFFL;
+        return (y << 16) | (vy << 4) | ((long) medium << 1) | (onGround ? 1L : 0L);
     }
 
     private void roundRobin(List<List<Node>> groups, List<Node> chosen) {
@@ -1873,6 +1877,8 @@ public final class RouteSearch {
     }
 
     private static final boolean PRUNE_TWINS = !Boolean.getBoolean("pkc.route.noPrune");
+    private static final boolean BARE_CHILDREN = !Boolean.getBoolean("pkc.route.probeChildren");
+    private static final double REACH_SLACK = 1.0e-3;
     private static final boolean LAZY_STATES = !Boolean.getBoolean("pkc.route.eagerStates");
     private static final boolean PICK_UNSORTED = !Boolean.getBoolean("pkc.route.sortedPick");
     private static final boolean SAME_PATCHES = !Boolean.getBoolean("pkc.route.patchEveryTick");
@@ -1918,6 +1924,7 @@ public final class RouteSearch {
         final Simulator sim;
         final FastSimulator fast;
         final boolean lean;
+        private boolean bare;
         final boolean risingHolds;
         final InputRow scratch = new InputRow();
         long ticks;
@@ -2151,6 +2158,8 @@ public final class RouteSearch {
         Expansion expand(Node n, long ordinal) {
             this.ordinal = ordinal;
             expanding = n;
+            bare = BARE_CHILDREN && LAZY_STATES && fast != null && lazyProbes && config.cost == null && !config.takeoffValue
+                    && !config.landingAudit && config.revisitCost == 0.0;
             clearOwn();
             out = new Expansion();
             long before = ticks;
@@ -2419,6 +2428,8 @@ public final class RouteSearch {
                 double turnCost = n.turnCost + Math.abs(delta) * config.turnCostPerDegree;
                 if (lean && !fast.player().onGround) {
                     offerAirborne(a, delta, turnCost);
+                } else if (lean && !mayReach(fast.player())) {
+                    offerCurrent(a, delta, turnCost, 1);
                 } else {
                     RouteProbe p = RouteProbe.read(sim);
                     offer(n, a, delta, null, turnCost, p, 1, 0);
@@ -2437,7 +2448,46 @@ public final class RouteSearch {
                 out.skip();
                 return;
             }
-            keep(action, delta, null, turnCost, RouteProbe.read(sim), 1, 0);
+            keepCurrent(action, delta, turnCost, 1);
+        }
+
+        private boolean mayReach(FastPlayer q) {
+            if (!q.onGround) return false;
+            AABB box = goal.region();
+            return q.posX >= box.min.x - REACH_SLACK && q.posX <= box.max.x + REACH_SLACK
+                    && q.posZ >= box.min.z - REACH_SLACK && q.posZ <= box.max.z + REACH_SLACK;
+        }
+
+        private void offerCurrent(RouteAction action, float delta, double turnCost, int hold) {
+            FastPlayer q = fast.player();
+            if (q.posY < floorY) return;
+            cellAt(q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, (q.onGround ? 1 : 0) | (q.sprinting ? 2 : 0)
+                    | (q.sneaking ? 4 : 0) | (fast.getCurrentTickMedium().ordinal() << 3));
+            if (visited.contains(kx, ky, kz, kvx, kvy, kvz, kflags, khash)) return;
+            if (!cheapest(hold, turnCost)) {
+                out.skip();
+                return;
+            }
+            keepCurrent(action, delta, turnCost, hold);
+        }
+
+        private void keepCurrent(RouteAction action, float delta, double turnCost, int hold) {
+            if (!bare || hold > lazyHold) {
+                keep(action, delta, null, turnCost, RouteProbe.read(sim), hold, 0);
+                return;
+            }
+            FastPlayer q = fast.player();
+            Medium medium = fast.getCurrentTickMedium();
+            double score = estimate(q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, q.onGround, medium, null) + turnCost;
+            if (score == Double.POSITIVE_INFINITY) {
+                out.skip();
+                return;
+            }
+            int index = out.count++;
+            blockFor(hold).add(kx, ky, kz, kvx, kvy, kvz, kflags, khash, turnCost, score,
+                    spreadKey(q.posX, q.posY, q.posZ, q.motionX, q.motionZ, medium.ordinal(), q.collidedHorizontally, q.onGround),
+                    ordinal * 4096L + index, expanding, action, delta, hold, medium.ordinal(), null,
+                    phased ? (int) phaseKey(q.posY, q.motionY, medium.ordinal(), q.onGround) : 0);
         }
 
         private void holds(Node n, Checkpoint cp) {
@@ -2491,7 +2541,8 @@ public final class RouteSearch {
                         if (prune && (grounded || (fast.player().medium & WET) != 0)) idle = false;
                         if (CHECK_TWINS && prune) holdSeen[i][ran] = fast.player().copy();
                         ran++;
-                        if (lean && t < count - 1 && !fast.player().onGround) {
+                        if (lean && !mayReach(fast.player())) {
+                            p = null;
                             if (fast.player().posY < floorY) {
                                 dead = true;
                                 break;
@@ -2511,7 +2562,11 @@ public final class RouteSearch {
                         }
                     }
                     done = count;
-                    if (!dead) offer(n, a, delta, null, turnCost, p, count, 0);
+                    if (!dead && p == null) {
+                        offerCurrent(a, delta, turnCost, count);
+                    } else if (!dead) {
+                        offer(n, a, delta, null, turnCost, p, count, 0);
+                    }
                 }
                 holdCounted[i] = out.count - before;
                 holdIdle[i] = idle;
@@ -2875,14 +2930,19 @@ public final class RouteSearch {
     }
 
     private long spreadKey(RouteProbe p) {
-        long x = (long) Math.floor(p.position.x / config.spreadCell) & 0x1FFFFF;
-        long z = (long) Math.floor(p.position.z / config.spreadCell) & 0x1FFFFF;
-        long y = (long) Math.floor(p.position.y / config.spreadCell) & 0xFFFFL;
-        long medium = p.medium.ordinal() & 0xFL;
-        long key = mix((x << 43) | (z << 22) | (y << 6) | (medium << 2) | (p.wallCollision ? 2L : 0L) | (p.onGround ? 1L : 0L));
+        return spreadKey(p.position.x, p.position.y, p.position.z, p.velocity.x, p.velocity.z, p.medium.ordinal(),
+                p.wallCollision, p.onGround);
+    }
+
+    private long spreadKey(double px, double py, double pz, double pvx, double pvz, int inMedium, boolean wall, boolean onGround) {
+        long x = (long) Math.floor(px / config.spreadCell) & 0x1FFFFF;
+        long z = (long) Math.floor(pz / config.spreadCell) & 0x1FFFFF;
+        long y = (long) Math.floor(py / config.spreadCell) & 0xFFFFL;
+        long medium = inMedium & 0xFL;
+        long key = mix((x << 43) | (z << 22) | (y << 6) | (medium << 2) | (wall ? 2L : 0L) | (onGround ? 1L : 0L));
         if (config.spreadVelocity <= 0.0) return key;
-        long vx = (long) Math.floor(p.velocity.x / config.spreadVelocity) & 0xFFFFL;
-        long vz = (long) Math.floor(p.velocity.z / config.spreadVelocity) & 0xFFFFL;
+        long vx = (long) Math.floor(pvx / config.spreadVelocity) & 0xFFFFL;
+        long vz = (long) Math.floor(pvz / config.spreadVelocity) & 0xFFFFL;
         return mix(key ^ (vx << 16) ^ vz);
     }
 
@@ -2912,17 +2972,23 @@ public final class RouteSearch {
     }
 
     double estimate(RouteProbe p) {
-        double straight = lowerBound(p);
+        return estimate(p.position.x, p.position.y, p.position.z, p.velocity.x, p.velocity.y, p.velocity.z, p.onGround,
+                p.medium, p);
+    }
+
+    private double estimate(double px, double py, double pz, double vx, double vy, double vz, boolean onGround, Medium medium,
+                            RouteProbe p) {
+        double straight = lowerBound(px, py, pz);
         if (config.cost != null) {
             double c = config.cost.ticksToGoal(p);
             if (!Double.isNaN(c) && !Double.isInfinite(c)) return Math.max(c * config.costWeight, straight);
         }
         DistanceField field = config.field;
         if (field == null || !config.useField) return straight;
-        double v = field.distance(p);
-        if (config.landingValue && !p.onGround && p.medium == Medium.NONE && !Double.isNaN(v)) {
+        double v = field.distance(px, py, pz, onGround);
+        if (config.landingValue && !onGround && medium == Medium.NONE && !Double.isNaN(v)) {
             long l0 = System.nanoTime();
-            double land = field.landing(p.position.x, p.position.y, p.position.z, p.velocity.x, p.velocity.y, p.velocity.z,
+            double land = field.landing(px, py, pz, vx, vy, vz,
                     config.landingThrust, config.landingTicks, config.landingTickCost, config.landingSteerCost,
                     config.landingExtraLayers, config.landingGoalArea ? goal.region() : null);
             landingNanos.add(System.nanoTime() - l0);
@@ -2936,7 +3002,7 @@ public final class RouteSearch {
             }
             if (!Double.isNaN(land)) v = land;
         }
-        if (config.takeoffValue && p.onGround && p.medium == Medium.NONE && !Double.isNaN(v) && !Double.isInfinite(v)) {
+        if (config.takeoffValue && onGround && medium == Medium.NONE && !Double.isNaN(v) && !Double.isInfinite(v)) {
             long l0 = System.nanoTime();
             double off = takeoff(p, field);
             takeoffNanos.add(System.nanoTime() - l0);
@@ -2952,12 +3018,12 @@ public final class RouteSearch {
         if (Double.isInfinite(v)) return straight + field.maxFinite() + config.unreachableCost;
         double score = Math.max(v, straight);
         if (config.momentumWeight > 0.0) {
-            double[] w = field.waypoint(p);
+            double[] w = field.waypoint(px, py, pz, onGround);
             if (w != null) {
-                double dx = w[0] - p.position.x;
-                double dz = w[1] - p.position.z;
+                double dx = w[0] - px;
+                double dz = w[1] - pz;
                 double len = Math.sqrt(dx * dx + dz * dz);
-                if (len > 1.0e-6) score -= config.momentumWeight * (p.velocity.x * dx + p.velocity.z * dz) / len;
+                if (len > 1.0e-6) score -= config.momentumWeight * (vx * dx + vz * dz) / len;
             }
         }
         return score;
@@ -3014,12 +3080,15 @@ public final class RouteSearch {
     }
 
     double lowerBound(RouteProbe p) {
+        return lowerBound(p.position.x, p.position.y, p.position.z);
+    }
+
+    private double lowerBound(double px, double py, double pz) {
         AABB r = goal.region();
-        Vec3dCore pos = p.position;
-        double gx = gap(pos.x, r.min.x, r.max.x);
-        double gz = gap(pos.z, r.min.z, r.max.z);
+        double gx = gap(px, r.min.x, r.max.x);
+        double gz = gap(pz, r.min.z, r.max.z);
         double horizontal = Math.sqrt(gx * gx + gz * gz);
-        double up = Math.max(0.0, r.min.y - pos.y);
+        double up = Math.max(0.0, r.min.y - py);
         return horizontal / config.topHorizontalSpeed + up / config.topClimbSpeed;
     }
 

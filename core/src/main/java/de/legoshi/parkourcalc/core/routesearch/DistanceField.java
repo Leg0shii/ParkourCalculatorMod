@@ -292,10 +292,14 @@ public final class DistanceField {
     }
 
     public double distance(RouteProbe p) {
-        int s = bestState(p);
+        return distance(p.position.x, p.position.y, p.position.z, p.onGround);
+    }
+
+    public double distance(double px, double py, double pz, boolean onGround) {
+        int s = bestState(px, py, pz, onGround);
         if (s == NO_STATE) return Double.NaN;
         if (s == UNREACHABLE) return Double.POSITIVE_INFINITY;
-        return value(p.position, s);
+        return value(px, py, pz, s);
     }
 
     public int[] climbWall(Vec3dCore position) {
@@ -488,7 +492,11 @@ public final class DistanceField {
     }
 
     public double[] waypoint(RouteProbe p) {
-        int s = bestState(p);
+        return waypoint(p.position.x, p.position.y, p.position.z, p.onGround);
+    }
+
+    public double[] waypoint(double px, double py, double pz, boolean onGround) {
+        int s = bestState(px, py, pz, onGround);
         if (s < 0) return null;
         int start = s / STATES;
         int column = start % sx | (start / sx) % sz << 10;
@@ -509,18 +517,21 @@ public final class DistanceField {
     }
 
     private int bestState(RouteProbe p) {
-        Vec3dCore pos = p.position;
-        int y = (int) Math.floor(pos.y + EPS) - y0;
+        return bestState(p.position.x, p.position.y, p.position.z, p.onGround);
+    }
+
+    private int bestState(double px, double py, double pz, boolean onGround) {
+        int y = (int) Math.floor(py + EPS) - y0;
         if (y < 0 || y >= sy) return NO_STATE;
-        int ax = (int) Math.floor(pos.x - RouteProbe.HALF_WIDTH + EPS) - x0;
-        int bx = (int) Math.floor(pos.x + RouteProbe.HALF_WIDTH - EPS) - x0;
-        int az = (int) Math.floor(pos.z - RouteProbe.HALF_WIDTH + EPS) - z0;
-        int bz = (int) Math.floor(pos.z + RouteProbe.HALF_WIDTH - EPS) - z0;
-        int cx = (int) Math.floor(pos.x) - x0;
-        int cz = (int) Math.floor(pos.z) - z0;
+        int ax = (int) Math.floor(px - RouteProbe.HALF_WIDTH + EPS) - x0;
+        int bx = (int) Math.floor(px + RouteProbe.HALF_WIDTH - EPS) - x0;
+        int az = (int) Math.floor(pz - RouteProbe.HALF_WIDTH + EPS) - z0;
+        int bz = (int) Math.floor(pz + RouteProbe.HALF_WIDTH - EPS) - z0;
+        int cx = (int) Math.floor(px) - x0;
+        int cz = (int) Math.floor(pz) - z0;
         int best = NO_STATE;
         double bestValue = Double.NaN;
-        int ground = p.onGround ? 1 : 0;
+        int ground = onGround ? 1 : 0;
         for (int x = Math.max(ax, 0); x <= bx && x < sx; x++) {
             for (int z = Math.max(az, 0); z <= bz && z < sz; z++) {
                 int s = stand[index(x, y, z) * 2 + ground];
@@ -535,7 +546,7 @@ public final class DistanceField {
                     s &= ~CLIMB_BIT;
                 }
                 if (ax == bx && az == bz) return s;
-                double v = value(pos, s);
+                double v = value(px, py, pz, s);
                 if (Double.isNaN(bestValue) || v < bestValue) {
                     bestValue = v;
                     best = s;
@@ -561,25 +572,25 @@ public final class DistanceField {
         return cell < 0 || cell >= targets.length ? null : targets[cell];
     }
 
-    private double value(Vec3dCore pos, int s) {
+    private double value(double px, double py, double pz, int s) {
         int l = s * LINK;
         float d = Float.intBitsToFloat(links[l]);
         int at = links[l + 2];
         if (at < 0) return d;
         float ahead = Float.intBitsToFloat(links[l + 1]);
         int ny = (at >> 20 & 1023) + y0;
-        double ddy = gap(pos.y, ny, ny + 1);
+        double ddy = gap(py, ny, ny + 1);
         double ddx;
         double ddz;
         if ((at & AREA_BIT) == 0) {
             int nx = (at & 1023) + x0;
             int nz = (at >> 10 & 1023) + z0;
-            ddx = gap(pos.x, nx, nx + 1);
-            ddz = gap(pos.z, nz, nz + 1);
+            ddx = gap(px, nx, nx + 1);
+            ddz = gap(pz, nz, nz + 1);
         } else {
             double[] area = targets[via[s] / STATES];
-            ddx = gap(pos.x, area[0], area[1]);
-            ddz = gap(pos.z, area[2], area[3]);
+            ddx = gap(px, area[0], area[1]);
+            ddz = gap(pz, area[2], area[3]);
         }
         double gap = ddx * ddx + ddy * ddy + ddz * ddz;
         double t = gap >= 1.0 ? 1.0 : Math.sqrt(gap);
