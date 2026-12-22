@@ -39,7 +39,7 @@ final class PlanDeadEnds {
         for (PlanTree.Landing landing : path) {
             for (PlanReach.Climb climb : new PlanReach.Climb[]{landing.leg.climb, landing.leg.grab}) {
                 if (climb != null) {
-                    out.addAll(Arrays.<Object>asList(climb.ladder, climb.enter, climb.presses, climb.touch, climb.release));
+                    out.addAll(Arrays.<Object>asList(climb.ladder, climb.enter, climb.presses, climb.kicks, climb.touch, climb.release));
                 }
             }
         }

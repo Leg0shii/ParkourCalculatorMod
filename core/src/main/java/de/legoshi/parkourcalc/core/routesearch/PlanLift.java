@@ -70,6 +70,7 @@ final class PlanLift {
         out.open = scene.empty;
         out.plane = scene.empty;
         out.planeInReal = scene.real;
+        out.planeOverReal = scene.real;
         return out;
     }
 

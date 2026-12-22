@@ -11,6 +11,7 @@ final class PlanCells {
     double spill;
     double height;
     PlanCells before;
+    PlanDrift drift;
 
     PlanCells(int low, int high, int west, int east) {
         this.low = low;
@@ -40,6 +41,7 @@ final class PlanCells {
         spill = o.spill;
         height = o.height;
         before = o.before;
+        drift = o.drift;
     }
 
     int count() {
@@ -63,6 +65,7 @@ final class PlanCells {
         join(o);
         speed = Math.max(speed, o.speed);
         spill = Math.max(spill, o.spill);
+        drift = PlanDrift.joined(drift, o.drift);
     }
 
     private void join(PlanCells o) {
@@ -77,7 +80,7 @@ final class PlanCells {
 
     boolean inside(PlanCells o) {
         if (speed > o.speed + 1.0e-9 || speed == o.speed && spill > o.spill + 1.0e-9
-                || low < o.low || high > o.high || west < o.west || east > o.east) {
+                || !PlanDrift.covers(o.drift, drift) || low < o.low || high > o.high || west < o.west || east > o.east) {
             return false;
         }
         for (int z = low; z <= high; z++) {
