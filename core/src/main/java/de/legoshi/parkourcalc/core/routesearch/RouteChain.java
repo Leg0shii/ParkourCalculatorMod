@@ -996,7 +996,11 @@ public final class RouteChain {
                 }
             }
         }
-        int spare = config.crowded.getAsBoolean() ? 0 : result.found() ? config.openWhenFound : config.open;
+        boolean crowded = config.crowded.getAsBoolean();
+        if (crowded) {
+            map.forget();
+        }
+        int spare = crowded ? 0 : result.found() ? config.openWhenFound : config.open;
         int most = spare + config.threads;
         while (open.size() > most) {
             Leg worst = open.get(0);

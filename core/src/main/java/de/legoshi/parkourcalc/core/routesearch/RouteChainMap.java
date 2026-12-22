@@ -149,6 +149,7 @@ final class RouteChainMap {
         }
         crew.shutdown();
         kicked.clear();
+        wet = null;
     }
 
     private PlanMap swimming(FastWorld world, FastPlayer origin, List<AABB> places) {
@@ -956,6 +957,10 @@ final class RouteChainMap {
             }
         }
         return out;
+    }
+
+    void forget() {
+        around.clear();
     }
 
     PlanForward swimmable(FastPlayer player, Node from, Node to, AABB goal, BooleanSupplier stopped) {
