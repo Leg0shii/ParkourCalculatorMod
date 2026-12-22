@@ -153,7 +153,6 @@ final class RouteChainBeam {
     private static final int OLD_DEEPEST = Integer.getInteger("pkc.beam.oldDeepest", DEEPEST);
     private static final boolean ALL_WAYS = Boolean.getBoolean("pkc.beam.allWays");
     private static final boolean LED_FIRST = !"false".equals(System.getProperty("pkc.beam.ledFirst"));
-    private static final double AFTER_MAP = Double.parseDouble(System.getProperty("pkc.beam.afterMap", "1.0"));
     private static final double QUICK = Double.parseDouble(System.getProperty("pkc.beam.quick", "0.5"));
     private static final double QUICK_AHEAD = Double.parseDouble(System.getProperty("pkc.beam.quickAhead", "0.7"));
     private static final boolean FREE_FIRST = !"false".equals(System.getProperty("pkc.beam.freeFirst"));
@@ -1088,7 +1087,6 @@ final class RouteChainBeam {
                 }
                 return ways;
             }
-            longest = Math.max(longest, AFTER_MAP * drawing);
             look.goesOn(longest);
         }
         if (look.search == null) {

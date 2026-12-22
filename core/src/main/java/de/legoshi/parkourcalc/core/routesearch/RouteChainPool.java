@@ -14,7 +14,7 @@ final class RouteChainPool {
     private static final int MOST_ROWS = 2000;
     private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "8"));
 
-    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.route.poolFresh", "3"));
+    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.route.poolFresh", "0"));
     private static final double LEAST = Double.parseDouble(System.getProperty("pkc.route.poolLeast", "6"));
 
     private static final int BESIDE = Integer.getInteger("pkc.route.poolBeside", 0);
@@ -82,7 +82,7 @@ final class RouteChainPool {
     boolean slice(BiConsumer<int[], float[]> found) {
         boolean first;
         synchronized (this) {
-            first = renewedNanos <= FRESH * grownNanos;
+            first = renewedNanos < FRESH * grownNanos;
         }
         return first ? renewedSlice(found) || grownSlice(found) : grownSlice(found) || renewedSlice(found);
     }
