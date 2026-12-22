@@ -55,8 +55,7 @@ final class PlanCatchCorners {
         Desk(PlanCorners.Lander lander, BooleanSupplier spent) {
             this.spent = spent;
             solver = new PlanWholeSolver(scene, target, origin, lander::lands);
-            trunks = new PlanWholeTrunks(solver, POSSIBLE, spent);
-            trunks.over(whole.map, scene);
+            trunks = shared.beside(solver, spent);
             tails = changes ? null : new PlanWholeTails(scene, target, origin);
         }
 
@@ -92,6 +91,7 @@ final class PlanCatchCorners {
     private final FastPlayer origin;
     private final PlanWholeMap whole;
     private final boolean changes;
+    private final PlanWholeTrunks shared = new PlanWholeTrunks(null, POSSIBLE, () -> false);
     private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final Set<List<Object>> seen = new HashSet<List<Object>>();
     private final Map<List<Object>, PlanMap> places = new ConcurrentHashMap<List<Object>, PlanMap>();
@@ -113,6 +113,7 @@ final class PlanCatchCorners {
         this.origin = origin;
         this.whole = whole;
         this.changes = changes;
+        shared.over(whole.map, scene);
         whole.held = (draft, from) -> {
             WindowPlan plan = PlanCandidate.plan(draft, from, scene);
             return plan == null ? null : new PlanCandidate(plan, draft, from);

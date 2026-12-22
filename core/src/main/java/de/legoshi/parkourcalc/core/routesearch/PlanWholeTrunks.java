@@ -8,11 +8,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
@@ -35,10 +35,10 @@ final class PlanWholeTrunks {
     private final PlanWholeSolver solver;
     private final double possible;
     private final BooleanSupplier stopped;
-    private final Map<List<Object>, Boolean> refused = new HashMap<List<Object>, Boolean>();
-    private final Map<List<Object>, Integer> stays = new HashMap<List<Object>, Integer>();
-    private final Map<List<Object>, PlanWholeSolver.Hint> hints = new HashMap<List<Object>, PlanWholeSolver.Hint>();
-    private final Set<List<Object>> doubtful = new HashSet<List<Object>>();
+    private Map<List<Object>, Boolean> refused = new ConcurrentHashMap<List<Object>, Boolean>();
+    private Map<List<Object>, Integer> stays = new ConcurrentHashMap<List<Object>, Integer>();
+    private Map<List<Object>, PlanWholeSolver.Hint> hints = new ConcurrentHashMap<List<Object>, PlanWholeSolver.Hint>();
+    private Set<List<Object>> doubtful = ConcurrentHashMap.newKeySet();
     private int[] like;
     private int start;
     private PlanWholeTails tails;
@@ -63,6 +63,17 @@ final class PlanWholeTrunks {
         out.start = PlanMap.NONE;
         out.tails = tails;
         out.from = from;
+        return out;
+    }
+
+    PlanWholeTrunks beside(PlanWholeSolver solver, BooleanSupplier stopped) {
+        PlanWholeTrunks out = new PlanWholeTrunks(solver, possible, stopped);
+        out.like = like;
+        out.start = start;
+        out.refused = refused;
+        out.stays = stays;
+        out.hints = hints;
+        out.doubtful = doubtful;
         return out;
     }
 
