@@ -1099,6 +1099,8 @@ public final class RouteSearch {
                 landingNanos.sum() / 1e9, landingCalls.sum() / 1000, landingDead.sum() / 1000, funnelRolls.sum(),
                 funnelTicks.sum(), funnelHits.sum());
         if (config.landingAudit) more += " audit " + landingWrong.sum() + " wrong of " + landingAudited.sum();
+        if (config.takeoffValue) more += String.format(java.util.Locale.ROOT, " takeoff %.2f cpu s %dk calls %dk dead",
+                takeoffNanos.sum() / 1e9, takeoffCalls.sum() / 1000, takeoffDead.sum() / 1000);
         return base + more;
     }
 
@@ -2106,7 +2108,7 @@ public final class RouteSearch {
             long l0 = System.nanoTime();
             double land = field.landing(p.position.x, p.position.y, p.position.z, p.velocity.x, p.velocity.y, p.velocity.z,
                     config.landingThrust, config.landingTicks, config.landingTickCost, config.landingSteerCost,
-                    config.landingExtraLayers);
+                    config.landingExtraLayers, config.landingGoalArea ? goal.region() : null);
             landingNanos.add(System.nanoTime() - l0);
             landingCalls.increment();
             if (Double.isInfinite(land)) {
@@ -2115,6 +2117,18 @@ public final class RouteSearch {
                 land = v + config.landingDeadCost;
             }
             if (!Double.isNaN(land)) v = land;
+        }
+        if (config.takeoffValue && p.onGround && p.medium == Medium.NONE && !Double.isNaN(v) && !Double.isInfinite(v)) {
+            long l0 = System.nanoTime();
+            double off = takeoff(p, field);
+            takeoffNanos.add(System.nanoTime() - l0);
+            takeoffCalls.increment();
+            if (Double.isInfinite(off)) {
+                takeoffDead.increment();
+                v = v + config.landingDeadCost;
+            } else if (!Double.isNaN(off)) {
+                v = off + config.takeoffTie * v;
+            }
         }
         if (Double.isNaN(v)) return straight + field.maxFinite();
         if (Double.isInfinite(v)) return straight + field.maxFinite() + config.unreachableCost;
@@ -2129,6 +2143,42 @@ public final class RouteSearch {
             }
         }
         return score;
+    }
+
+    private final java.util.concurrent.atomic.LongAdder takeoffNanos = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder takeoffCalls = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder takeoffDead = new java.util.concurrent.atomic.LongAdder();
+
+    private double takeoff(RouteProbe p, DistanceField field) {
+        double ux = p.velocity.x;
+        double uz = p.velocity.z;
+        double speed = Math.sqrt(ux * ux + uz * uz);
+        double hx;
+        double hz;
+        if (speed >= config.takeoffMinSpeed) {
+            hx = ux / speed;
+            hz = uz / speed;
+        } else {
+            double[] w = field.waypoint(p);
+            double dx = w == null ? 0.0 : w[0] - p.position.x;
+            double dz = w == null ? 0.0 : w[1] - p.position.z;
+            double len = Math.sqrt(dx * dx + dz * dz);
+            if (len < 1.0e-6) {
+                AABB r = goal.region();
+                dx = (r.min.x + r.max.x) * 0.5 - p.position.x;
+                dz = (r.min.z + r.max.z) * 0.5 - p.position.z;
+                len = Math.sqrt(dx * dx + dz * dz);
+            }
+            if (len < 1.0e-6) {
+                dx = 1.0;
+                len = 1.0;
+            }
+            hx = dx / len;
+            hz = dz / len;
+        }
+        return field.takeoff(p.position.x, p.position.y, p.position.z, ux, uz, hx, hz, config.takeoffTicks, config.takeoffSlack,
+                config.landingThrust, config.landingTicks, config.landingTickCost, config.takeoffSteerCost,
+                config.landingExtraLayers, config.landingGoalArea ? goal.region() : null);
     }
 
     private void auditLanding(RouteProbe from, RouteProbe to) {

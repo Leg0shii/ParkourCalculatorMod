@@ -782,4 +782,193 @@ public final class DistanceField {
         double t = Math.min(1.0, Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz));
         return dist[next] + (d - dist[next]) * t;
     }
+    private static final double RUN_PUSH = 0.1274;
+    private static final double JUMP_PUSH = 0.3274;
+    private static final double GROUND_DRAG = 0.546;
+
+    public double takeoff(double px, double py, double pz, double vx, double vz, double hx, double hz, int runTicks,
+                          double slack, double thrust, int maxTicks, double tickCost, double steerCost, int extraLayers,
+                          AABB goal) {
+        double qx = px;
+        double qz = pz;
+        double ux = vx;
+        double uz = vz;
+        double best = Double.POSITIVE_INFINITY;
+        boolean unknown = false;
+        boolean ran = true;
+        double lastX = px;
+        double lastZ = pz;
+        int cy = (int) Math.floor(py + EPS) - y0;
+        for (int k = 0; k <= runTicks; k++) {
+            if (k > 0) {
+                boolean held = standing(qx, cy, qz);
+                double fromX = qx;
+                double fromZ = qz;
+                double dx = ux + RUN_PUSH * hx;
+                double dz = uz + RUN_PUSH * hz;
+                qx += dx;
+                qz += dz;
+                ux = dx * GROUND_DRAG;
+                uz = dz * GROUND_DRAG;
+                int cx = (int) Math.floor(qx) - x0;
+                int cz = (int) Math.floor(qz) - z0;
+                if (!inside(cx, cy, cz) || !passable(cx, cy, cz)) {
+                    ran = false;
+                    break;
+                }
+                if (held) {
+                    lastX = fromX;
+                    lastZ = fromZ;
+                }
+                if (!held) {
+                    double d = landingFrom(qx, py - 0.0784, qz, ux, -0.1552, uz, thrust, maxTicks, tickCost, steerCost,
+                            extraLayers, 0.0, 0.0, goal);
+                    if (Double.isNaN(d)) unknown = true;
+                    else if (k * tickCost + d < best) best = k * tickCost + d;
+                    if (k > 1) {
+                        double lo = 0.0;
+                        double hi = 1.0;
+                        for (int i = 0; i < 5; i++) {
+                            double mid = (lo + hi) * 0.5;
+                            if (standing(fromX + (lastX - fromX) * mid, cy, fromZ + (lastZ - fromZ) * mid)) hi = mid;
+                            else lo = mid;
+                        }
+                        double ex = qx + (lastX - fromX) * hi;
+                        double ez = qz + (lastZ - fromZ) * hi;
+                        double e = landingFrom(ex + ux, py + 0.42, ez + uz, ux * GROUND_DRAG, 0.3332, uz * GROUND_DRAG, thrust,
+                                maxTicks, tickCost, steerCost, extraLayers, JUMP_PUSH + slack, JUMP_PUSH * GROUND_DRAG, goal);
+                        if (Double.isNaN(e)) unknown = true;
+                        else if ((k + 1) * tickCost + e < best) best = (k + 1) * tickCost + e;
+                    }
+                    ran = false;
+                    break;
+                }
+            }
+            double d = landingFrom(qx + ux, py + 0.42, qz + uz, ux * GROUND_DRAG, 0.3332, uz * GROUND_DRAG, thrust, maxTicks,
+                    tickCost, steerCost, extraLayers, JUMP_PUSH + slack, JUMP_PUSH * GROUND_DRAG, goal);
+            if (Double.isNaN(d)) unknown = true;
+            else if ((k + 1) * tickCost + d < best) best = (k + 1) * tickCost + d;
+        }
+        if (ran) {
+            int cx = (int) Math.floor(qx) - x0;
+            int cz = (int) Math.floor(qz) - z0;
+            int s = stateAt(cx, cy, cz, true);
+            if (s >= 0) {
+                double d = runTicks * tickCost + valueAt(qx, py, qz, s);
+                if (d < best) best = d;
+            }
+        }
+        if (best < Double.POSITIVE_INFINITY) return best;
+        return unknown ? Double.NaN : Double.POSITIVE_INFINITY;
+    }
+
+    public double landing(double px, double py, double pz, double vx, double vy, double vz, double thrust, int maxTicks,
+                          double tickCost, double steerCost, int extraLayers, AABB goal) {
+        return landingFrom(px, py, pz, vx, vy, vz, thrust, maxTicks, tickCost, steerCost, extraLayers, 0.0, 0.0, goal);
+    }
+
+    private double landingFrom(double px, double py, double pz, double vx, double vy, double vz, double thrust, int maxTicks,
+                               double tickCost, double steerCost, int extraLayers, double reach0, double boost, AABB goal) {
+        double y = py;
+        double w = vy;
+        double f = 1.0;
+        double drift = 0.0;
+        double reach = 0.0;
+        int layer = (int) Math.floor(y + EPS);
+        double best = Double.POSITIVE_INFINITY;
+        int left = -1;
+        int lowest = landingFloor();
+        for (int n = 1; n <= maxTicks; n++) {
+            y += w;
+            w = (w - 0.08) * 0.98;
+            int now = (int) Math.floor(y + EPS);
+            if (now < layer) {
+                double cx = px + vx * drift;
+                double cz = pz + vz * drift;
+                for (int l = layer; l > now && left != 0; l--) {
+                    if (l - y0 >= sy) continue;
+                    double v = landingLayerIn(cx, cz, l, reach + reach0 + boost * drift, steerCost, goal) + n * tickCost;
+                    if (v < best) best = v;
+                    if (left > 0) left--;
+                    else if (left < 0 && best < Double.POSITIVE_INFINITY) left = extraLayers;
+                }
+            }
+            drift += f;
+            f *= 0.91;
+            reach += thrust * drift;
+            layer = now;
+            if (left == 0 || now < lowest) return best;
+        }
+        return best < Double.POSITIVE_INFINITY ? best : Double.NaN;
+    }
+
+    private double landingLayerIn(double cx, double cz, int wy, double reach, double steerCost, AABB goal) {
+        if (goal == null) return landingLayer(cx, cz, wy, reach, steerCost);
+        int y = wy - y0;
+        if (y < 0 || y >= sy) return Double.POSITIVE_INFINITY;
+        double wide = reach + RouteProbe.HALF_WIDTH;
+        int ax = (int) Math.floor(cx - wide) - x0;
+        int bx = (int) Math.floor(cx + wide) - x0;
+        int az = (int) Math.floor(cz - wide) - z0;
+        int bz = (int) Math.floor(cz + wide) - z0;
+        int[] bounds = layerBounds(y);
+        if (ax < bounds[0]) ax = bounds[0];
+        if (az < bounds[2]) az = bounds[2];
+        if (bx > bounds[1]) bx = bounds[1];
+        if (bz > bounds[3]) bz = bounds[3];
+        double best = Double.POSITIVE_INFINITY;
+        for (int z = az; z <= bz; z++) {
+            for (int x = ax; x <= bx; x++) {
+                int c = index(x, y, z);
+                byte known = landingKind[c];
+                if (known == 0) {
+                    known = landingKindNow(x, y, z);
+                    landingKind[c] = known;
+                }
+                if (known == 1) continue;
+                int s = c * STATES + GROUNDED;
+                double grow = known == 3 ? RouteProbe.HALF_WIDTH : 0.0;
+                double lx = x + x0;
+                double hx = lx + 1.0;
+                double lz = z + z0;
+                double hz = lz + 1.0;
+                double glx = lx - grow;
+                double ghx = hx + grow;
+                double glz = lz - grow;
+                double ghz = hz + grow;
+                if (dist[s] == 0f) {
+                    if (goal.min.x > glx) glx = goal.min.x;
+                    if (goal.max.x < ghx) ghx = goal.max.x;
+                    if (goal.min.z > glz) glz = goal.min.z;
+                    if (goal.max.z < ghz) ghz = goal.max.z;
+                    if (glx > ghx || glz > ghz) continue;
+                }
+                double ex = cx < glx ? glx : cx > ghx ? ghx : cx;
+                double ez = cz < glz ? glz : cz > ghz ? ghz : cz;
+                double d = Math.sqrt((ex - cx) * (ex - cx) + (ez - cz) * (ez - cz));
+                if (d > reach) continue;
+                double qx = ex < lx ? lx : ex > hx ? hx : ex;
+                double qz = ez < lz ? lz : ez > hz ? hz : ez;
+                double v = valueAt(qx, wy, qz, s) + (reach > 1.0e-9 ? steerCost * d / reach : 0.0);
+                if (v < best) best = v;
+            }
+        }
+        return best;
+    }
+
+    private boolean standing(double qx, int cy, double qz) {
+        int ax = (int) Math.floor(qx - RouteProbe.HALF_WIDTH + EPS) - x0;
+        int bx = (int) Math.floor(qx + RouteProbe.HALF_WIDTH - EPS) - x0;
+        int az = (int) Math.floor(qz - RouteProbe.HALF_WIDTH + EPS) - z0;
+        int bz = (int) Math.floor(qz + RouteProbe.HALF_WIDTH - EPS) - z0;
+        for (int x = ax; x <= bx; x++) {
+            for (int z = az; z <= bz; z++) {
+                if (!inside(x, cy, z)) continue;
+                Kind k = kindAt(x, cy, z);
+                if (k == Kind.STEP || k == Kind.CLIMB || k == Kind.WATER) return true;
+                if (inside(x, cy - 1, z) && hasTop(x, cy - 1, z)) return true;
+            }
+        }
+        return false;
+    }
 }
