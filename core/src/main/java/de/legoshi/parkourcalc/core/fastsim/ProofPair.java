@@ -20,9 +20,11 @@ final class ProofPair {
     private static final Stencils[] TABLES = new Stencils[2 * (ProofSet.COUNT + 1)];
 
     private static int[] picks(String text) {
-        String[] parts = text.trim().split(" +");
-        int[] picks = new int[parts.length];
-        for (int k = 0; k < picks.length; k++) picks[k] = Math.min(ProofSet.COUNT - 1, ProofSet.ZERO + Integer.parseInt(parts[k]));
+        int[] picks = Arrays.stream(text.trim().split(" +"))
+            .mapToInt(part -> ProofSet.ZERO + Integer.parseInt(part))
+            .filter(pick -> pick >= 0)
+            .map(pick -> Math.min(ProofSet.COUNT - 1, pick))
+            .sorted().distinct().toArray();
         if (picks[picks.length - 1] != ProofSet.COUNT - 1) throw new IllegalArgumentException("the last lead is the limit of the air drag");
         return picks;
     }
