@@ -86,6 +86,7 @@ public final class RouteChainSeams {
     private static final double LEAST_PULL = 1.0e-9;
     private static final double CARRIED = 0.2;
     private static final double SLOWEST = 6.0e-5;
+    private static final int STEEP_SKIPS = 2;
     private static final double BLIND = 4.0;
     private static final double ALIKE_PLACE = 0.25;
     private static final double ALIKE_GAIN = 0.3;
@@ -864,6 +865,17 @@ public final class RouteChainSeams {
         return false;
     }
 
+    private int far(Stand stand) {
+        if (!steep(stand)) {
+            return marks.length;
+        }
+        int far = stand.mark;
+        while (far < marks.length - 1 && far < stand.mark + STEEP_SKIPS && first(stand.player, far + 1) >= 0) {
+            far++;
+        }
+        return far;
+    }
+
     private boolean rate() {
         FastPlayer from = null;
         int mark = 0;
@@ -1081,7 +1093,7 @@ public final class RouteChainSeams {
         Stride next = null;
         double least = Double.MAX_VALUE;
         for (Stride s : strides) {
-            double rank = !s.free() || !any && steep(s.from) ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from)) * (1.0 + s.workers);
+            double rank = !s.free() || !any && s.to > far(s.from) ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from)) * (1.0 + s.workers);
             if (rank < least) {
                 least = rank;
                 next = s;
@@ -1090,11 +1102,9 @@ public final class RouteChainSeams {
         Stand from = null;
         int to = 0;
         for (Stand stand : stands) {
-            if (!any && steep(stand)) {
-                continue;
-            }
+            int far = any ? marks.length : far(stand);
             int better = better(stand);
-            for (int k = stand.mark + 1; k < marks.length && k <= stand.mark + config.skips && better < config.crowd; k++) {
+            for (int k = stand.mark + 1; k < marks.length && k <= Math.min(far, stand.mark + config.skips) && better < config.crowd; k++) {
                 int ticks = marks[k].tick - stand.tick;
                 if (ticks <= 0 || ticks > config.strideTicks || stand.aimed(marks[k].player) || k < marks.length - 2 && beside(marks[k].player, marks[k + 1].player) || stand.tick > 0 && k < marks.length - 1 && beside(stand.player, marks[k].player)) {
                     continue;
