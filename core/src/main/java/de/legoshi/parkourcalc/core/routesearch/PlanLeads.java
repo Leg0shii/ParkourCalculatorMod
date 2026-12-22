@@ -11,7 +11,7 @@ final class PlanLeads {
     private static final double MOST = Double.parseDouble(System.getProperty("pkc.route.nearLead", "12"));
     private static final double STEP = 1.0;
     static final Near FAR = new Near();
-    static final Lead NONE = new Lead();
+    static final Lead NONE = new Lead(false);
 
     static final class Near {
         private double miss = PlanSolver.SCREEN;
@@ -32,8 +32,13 @@ final class PlanLeads {
     }
 
     static final class Lead {
+        final boolean late;
         final Near best = new Near();
         private final Map<List<Object>, Near> kinds = new HashMap<List<Object>, Near>();
+
+        private Lead(boolean late) {
+            this.late = late;
+        }
 
         synchronized Near of(PlanDraft draft) {
             return this == NONE || draft.grab != null ? FAR : kinds.computeIfAbsent(kind(draft), k -> new Near());
@@ -52,8 +57,8 @@ final class PlanLeads {
 
     private final Map<List<Integer>, Lead> columns = new HashMap<List<Integer>, Lead>();
 
-    synchronized Lead of(PlanLadder ladder) {
-        return columns.computeIfAbsent(Arrays.asList(ladder.x, ladder.z), k -> new Lead());
+    synchronized Lead of(PlanLadder ladder, boolean late) {
+        return columns.computeIfAbsent(Arrays.asList(ladder.x, ladder.z, late ? 1 : 0), k -> new Lead(late));
     }
 
     private static List<Object> kind(PlanDraft draft) {
