@@ -43,11 +43,14 @@ public final class SpliceSearch {
         public int tries = 4;
         public int pool = 48;
         public long tryNanos = 150_000_000L;
+        public long tryReplays = 4000L;
         public long budgetNanos = 10_000_000_000L;
         public int threads = 2;
         public int passes = 64;
         public int levels = 3;
         public int chains = 2;
+        public int quickBeam = 120;
+        public int quickStride = 3;
         public int leadAhead = 5;
         public double leadBonus = 0.25;
         public BooleanSupplier cancelled;
@@ -132,7 +135,7 @@ public final class SpliceSearch {
         SpliceSearch search = new SpliceSearch(world, worlds, origin, goal, landing, config);
         long began = System.nanoTime();
         search.end = began + config.budgetNanos;
-        Result plain = search.run(keys, yaws, new int[]{0, 1, 2}, "plain first");
+        Result plain = search.run(keys, yaws, config.quickBeam > 0 ? new int[]{3, 0, 1, 2} : new int[]{0, 1, 2}, "plain first");
         Result out = plain;
         if (config.chains > 1 && config.levels > 2 && !search.stopped()) {
             Result led = search.run(keys, yaws, new int[]{2, 0, 1}, "lead first");
@@ -164,15 +167,15 @@ public final class SpliceSearch {
             int step = 0;
             for (int pass = 0; pass < config.passes && !stopped(); pass++) {
                 int level = order[step];
-                beam = config.beam;
-                stride = Math.max(1, config.stride);
+                beam = level == 3 ? config.quickBeam : config.beam;
+                stride = Math.max(1, level == 3 ? config.quickStride : config.stride);
                 ahead = level >= 2 ? config.leadAhead : config.ahead;
                 lead = level >= 2 ? config.leadBonus : config.lead;
                 tries = config.tries;
                 reachPos = config.reachPos;
                 reachSpeed = config.reachSpeed;
                 tryNanos = config.tryNanos;
-                depth = level == 0 ? config.depth : config.deepDepth;
+                depth = level == 0 || level == 3 ? config.depth : config.deepDepth;
                 long passBegan = System.nanoTime();
                 long simsBefore = sims.get();
                 long landBefore = landTicks.get();
@@ -227,7 +230,7 @@ public final class SpliceSearch {
                         landTicks.get() - landBefore, joins.get() - joinsBefore, landings.get() - landingsBefore));
                 if (best == null) {
                     step++;
-                    if (step >= Math.min(order.length, config.levels)) {
+                    if (step >= order.length || order[step] != 3 && order[step] >= config.levels) {
                         break;
                     }
                     continue;
@@ -429,6 +432,7 @@ public final class SpliceSearch {
             System.arraycopy(keys, j.at, k, head, n - j.at);
             System.arraycopy(yaws, j.at, y, head, n - j.at);
             LandRepair.Config c = landing.config(Math.min(tryNanos, Math.max(1L, end - System.nanoTime())));
+            c.maxReplays = config.tryReplays;
             LandRepair.Result fixed = LandRepair.repair(world, worlds, origin, k, y, goal, c);
             landTicks.addAndGet(fixed.ticksRun);
             if (fixed.landed && fixed.ticks < n) {

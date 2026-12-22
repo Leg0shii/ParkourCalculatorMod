@@ -25,6 +25,7 @@ public final class LandRepair {
         public int hold = 12;
         public int passes = 40;
         public long budgetNanos = 2_000_000_000L;
+        public long maxReplays = Long.MAX_VALUE;
         public BooleanSupplier cancelled;
     }
 
@@ -259,7 +260,8 @@ public final class LandRepair {
     }
 
     private boolean stopped(long end) {
-        return System.nanoTime() > end || config.cancelled != null && config.cancelled.getAsBoolean();
+        return replays >= config.maxReplays || System.nanoTime() > end
+                || config.cancelled != null && config.cancelled.getAsBoolean();
     }
 
     private double strafe(int i, double miss) {

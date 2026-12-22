@@ -764,6 +764,8 @@ public class RouteBenchSuite {
             c.ahead = Integer.getInteger("pkc.splice.ahead", c.ahead);
             c.tries = Integer.getInteger("pkc.splice.tries", c.tries);
             c.levels = Integer.getInteger("pkc.splice.levels", c.levels);
+            c.quickBeam = Integer.getInteger("pkc.splice.quick", c.quickBeam);
+            c.tryReplays = Long.getLong("pkc.splice.replays", c.tryReplays);
             c.chains = Integer.getInteger("pkc.splice.chains", c.chains);
             c.lead = Double.parseDouble(System.getProperty("pkc.splice.lead", String.valueOf(c.lead)));
             c.reachPos = Double.parseDouble(System.getProperty("pkc.splice.pos", String.valueOf(c.reachPos)));
