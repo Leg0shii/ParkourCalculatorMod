@@ -124,8 +124,8 @@ final class PlanReach {
             return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, slack, false);
         }
 
-        Climb slipping(int beside, int tick) {
-            return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, tick - 1, false);
+        Climb slipping(int beside, int tick, int free) {
+            return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, tick - free, false);
         }
 
         boolean slips() {
@@ -227,7 +227,7 @@ final class PlanReach {
     private static final int EARLY_RELEASES = LETS_GO_LATER ? 6 : 3;
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.plan.turns"));
     private static final boolean SLIPS = !"false".equals(System.getProperty("pkc.plan.slips"));
-    private static final int TURN_STEP = 2;
+    static final int TURN_STEP = 2;
     private static final boolean CROSSES = !"false".equals(System.getProperty("pkc.plan.crosses"));
     private static final boolean LEAVES_WATER = !"false".equals(System.getProperty("pkc.plan.waterToLadder"));
     private static final int ACROSS_TICKS = PlanAcross.TICKS_HELD;
@@ -831,7 +831,7 @@ final class PlanReach {
             if (inside == null) {
                 continue;
             }
-            if (landings.wants(PlanOrders.ladder(i), t + 1)) {
+            if (landings.wants(PlanOrders.ladder(i), t + 1) && !PlanMovesRungs.repeats(map, leg, map.ladders[i])) {
                 hang(leg, i, inside, t, y, vy, limit);
             }
             if (crosses) {
@@ -859,7 +859,7 @@ final class PlanReach {
     }
 
     private void brush(Leg leg, int ladder, PlanCells inside, int tick, double height, int limit) {
-        if (!PlanMovesRungs.asks(map, leg, tick) || leg.rung >= 0 && !map.ladders[leg.rung].sameColumn(map.ladders[ladder])) {
+        if (!PlanMovesRungs.asks(map, leg, tick, map.ladders[ladder], height) || leg.rung >= 0 && !map.ladders[leg.rung].sameColumn(map.ladders[ladder])) {
             return;
         }
         for (int i = 0; i < ladder; i++) {
@@ -1241,15 +1241,11 @@ final class PlanReach {
             y += CLIMB;
             for (int i = 0; TURNS && i < map.ladders.length && held.turn < 0; i++) {
                 PlanCells corner = i != face && map.ladders[i].besides(map.ladders[face]) && map.ladders[i].spans(y) ? within(next, map.strips[i]) : null;
-                if (corner != null && map.ladders[i].inReach(map.origin, t + 1) && turns++ % TURN_STEP == 0) {
+                if (corner != null && nears(held, i, t + 1) && turns++ % TURN_STEP == 0) {
                     rise(leg, held.turning(i, t + 1), i, corner, t + 1, y, limit);
                 }
-                if (SLIPS && next != null && t + 2 < limit && i != face && map.ladders[i].besides(map.ladders[face]) && map.ladders[i].spans(y + falling(CLIMB)) && map.ladders[i].inReach(map.origin, t + 2)) {
-                    PlanCells later = crept(next, y, y + falling(CLIMB), AIR_PUSH, SLIDE);
-                    PlanCells caught = later == null ? null : within(later, map.strips[i]);
-                    if (caught != null && slips++ % TURN_STEP == 0) {
-                        rise(leg, held.slipping(i, t + 2), i, caught, t + 2, y + falling(CLIMB), limit);
-                    }
+                if (SLIPS && next != null && i != face && map.ladders[i].besides(map.ladders[face])) {
+                    slips = PlanMovesSlips.slip(this, leg, held, face, i, next, t + 1, y, limit, slips);
                 }
             }
             if (ends) {
@@ -1257,6 +1253,11 @@ final class PlanReach {
             }
             cells = within(next, map.strips[face]);
         }
+    }
+
+    boolean nears(Climb held, int face, int tick) {
+        boolean start = map.held != null && held.touch == 0 && held.ladder == map.held.ladder && held.height == map.held.height;
+        return !start || map.ladders[face].inReach(map.origin, tick);
     }
 
     void drop(Leg leg, PlanCells cells, int tick, double height, int limit) {

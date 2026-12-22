@@ -31,6 +31,19 @@ public final class PlanMovesCensus {
         return (p.medium & Movement189.MEDIUM_LADDER) != 0;
     }
 
+    private void pressed(FastWorld world, FastPlayer p, int tick) {
+        int[] low = {WindowScene.floor(p.posX), WindowScene.floor(p.posY) - 2, WindowScene.floor(p.posZ)};
+        int[] high = {low[0], low[1] + 4, low[2]};
+        boolean corner = false;
+        for (PlanLadder face : PlanLadder.collect(world, low, high)) {
+            if (face.holds(p) && !face.narrow()) {
+                return;
+            }
+            corner |= face.holds(p);
+        }
+        add(corner ? "CORNER" : "HELD BY NOTHING KNOWN", tick);
+    }
+
     private void count(FastWorld world, FastPlayer[] s, int from) {
         String flight = "START";
         boolean climbed = false;
@@ -51,6 +64,9 @@ public final class PlanMovesCensus {
             if (!a.onGround && a.motionY > 0.0 && b.collidedVertically) {
                 flight = b.motionY > 0.0 ? "SOLE" : "BUMP";
                 add("HEAD in flight " + flight, tick);
+            }
+            if (WindowScene.holds(b) && !b.onGround) {
+                pressed(world, b, tick);
             }
             if (onRungs(b) && !b.onGround) {
                 boolean climbs = b.motionY > 0.1 && b.collidedHorizontally;

@@ -2020,7 +2020,7 @@ public final class PlanSearch {
         PlanLevel at = level;
         for (PlanCandidate c = candidate; c != null; c = at.root.by, at = at.root.under) {
             for (PlanReach.Climb climb : c.draft.climbs) {
-                if (climb != null && climb.slips()) {
+                if (climb != null && (climb.slips() || climb.beside >= 0 && at.root.map.ladders[climb.beside].narrow())) {
                     return true;
                 }
             }

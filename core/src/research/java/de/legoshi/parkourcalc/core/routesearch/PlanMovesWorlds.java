@@ -28,7 +28,7 @@ final class PlanMovesWorlds {
         out.put(0, 0, 0, STONE).put(1, 0, 0, STONE);
         double[] goal = "rungs".equals(kind) ? rungs(out, random) : "falls".equals(kind) ? falls(out, random) : "steps".equals(kind) ? steps(out, random)
                 : "drops".equals(kind) ? drops(out, random) : "cage".equals(kind) ? cage(out, random) : "pool".equals(kind) ? pool(out, random)
-                : "gaps".equals(kind) ? gaps(out, random) : "corners".equals(kind) ? corners(out, random) : "posts".equals(kind) ? posts(out, random) : roofs(out, random);
+                : "gaps".equals(kind) ? gaps(out, random) : "corners".equals(kind) ? corners(out, random) : "posts".equals(kind) ? posts(out, random) : "twins".equals(kind) ? twins(out, random) : roofs(out, random);
         out.from(0.5, 1.0);
         if (random.nextInt(3) > 0) {
             out.start.motionX = 0.12 * random.nextDouble();
@@ -221,5 +221,27 @@ final class PlanMovesWorlds {
         int far = random.nextInt(3) - 1;
         c.put(at + 1, high, far, STONE);
         return new double[]{at + 1, high + 1.0, far};
+    }
+
+    private static double[] twins(BlockCourses.Course c, Random random) {
+        int at = 2 + random.nextInt(2);
+        int middle = 1 + random.nextInt(2);
+        int high = middle + 1 + random.nextInt(2);
+        int side = random.nextInt(2) * 2 - 1;
+        boolean corner = random.nextBoolean();
+        for (int y = 0; y <= high; y++) {
+            c.put(at + 1, y, 0, STONE);
+            if (y <= middle) {
+                c.put(at, y, 0, LADDER_EAST);
+            }
+            if (y >= middle - random.nextInt(2)) {
+                if (corner) {
+                    c.put(at + 1, y, side, side > 0 ? LADDER_NORTH : LADDER_SOUTH);
+                } else {
+                    c.put(at + 1, y, side, STONE).put(at, y, side, LADDER_EAST);
+                }
+            }
+        }
+        return new double[]{at + 1, high + 1.0, 0};
     }
 }

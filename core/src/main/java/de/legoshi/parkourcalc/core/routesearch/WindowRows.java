@@ -283,7 +283,7 @@ final class WindowRows {
         }
         if (climbing && !end && rollout.unpressed[t - 1]) {
             FastPlayer p = rollout.states[t];
-            PlanLadder wall = flown.kicked;
+            PlanLadder wall = flown.kicked != null ? flown.kicked : flown.beside != null && t >= flown.turn ? flown.beside : flown.grip;
             double left = wall.normalX != 0 ? wall.normalX * (wall.wall - p.posX) : wall.normalZ * (wall.wall - p.posZ);
             add(t, -wall.normalX, -wall.normalZ, left + PRESSED);
         }
@@ -300,7 +300,7 @@ final class WindowRows {
             besideClimb(flown, t);
         }
         if (climbing && !end && flown.climbedTo && flown.grip != null && (flown.endsAtGrab || BESIDE_CLIMB) && t <= flown.release) {
-            stayOn(BESIDE_CLIMB && flown.beside != null && t >= flown.turn ? flown.beside : flown.grip, t);
+            stayOn(BESIDE_CLIMB && flown.beside != null && t >= flown.turn ? flown.beside : flown.grip, t, t > flown.slipAt && t <= flown.slipTo);
         }
         if (swims) {
             if (end && flown.endsAtGrab) {
@@ -495,7 +495,12 @@ final class WindowRows {
             return;
         }
         double[] cell = end ? ladder.touch() : ladder.cell;
-        if (end && ladder.normalX != 0 && ladder.wet()) {
+        boolean narrow = end && ladder.plan != null && ladder.plan.narrow();
+        if (narrow && ladder.normalX != 0) {
+            add(t, 0, -1, ladder.cell[2] - p.posZ);
+            add(t, 0, 1, p.posZ - ladder.cell[3]);
+        }
+        if (end && ladder.normalX != 0 && (ladder.wet() || narrow && t > 1)) {
             FastPlayer before = rollout.states[t - 1];
             add(t - 1, 0, -1, cell[2] - before.posZ + HAIR);
             add(t - 1, 0, 1, before.posZ - cell[3] + HAIR);
@@ -598,15 +603,15 @@ final class WindowRows {
         FastPlayer p = rollout.states[t];
         PlanLadder face = flown.beside != null && t >= flown.turn ? flown.beside : flown.grip;
         for (PlanLadder side : flown.sides) {
-            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY)) {
+            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY) && PlanMovesCorners.stands(side, p)) {
                 add(t, side.normalX, side.normalZ, (side.normalX != 0 ? side.normalX * (p.posX - side.wall) : side.normalZ * (p.posZ - side.wall)) - margin);
             }
         }
     }
 
-    private void stayOn(PlanLadder grip, int t) {
+    private void stayOn(PlanLadder grip, int t, boolean slips) {
         FastPlayer p = rollout.states[t];
-        double[] along = grip.tangent();
+        double[] along = slips ? grip.cell() : grip.tangent();
         boolean alongX = grip.normalX == 0;
         double at = alongX ? p.posX : p.posZ;
         add(t, alongX ? -1 : 0, alongX ? 0 : -1, along[0] - at);

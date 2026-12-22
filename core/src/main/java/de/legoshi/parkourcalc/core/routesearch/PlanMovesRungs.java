@@ -1,13 +1,32 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+
 final class PlanMovesRungs {
 
     private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.rungs"));
+    private static final boolean ANYWHERE = "true".equals(System.getProperty("pkc.plan.rungsAnywhere"));
 
     private PlanMovesRungs() {
     }
 
-    static boolean asks(PlanMap map, PlanReach.Leg leg, int tick) {
-        return tick < Long.SIZE && leg.climb == null && (leg.from >= 0 ? ON : map.held == null);
+    static boolean asks(PlanMap map, PlanReach.Leg leg, int tick, PlanLadder ladder, double height) {
+        if (tick >= Long.SIZE || leg.climb != null) {
+            return false;
+        }
+        return leg.from < 0 ? map.held == null : ON && (ANYWHERE || pinched(map.ground, ladder, WindowScene.floor(height)));
+    }
+
+    static boolean repeats(PlanMap map, PlanReach.Leg leg, PlanLadder ladder) {
+        return ON && !ANYWHERE && leg.from >= 0 && leg.climb == null && leg.rung >= 0 && map.ladders[leg.rung].sameColumn(ladder);
+    }
+
+    private static boolean pinched(FastWorld world, PlanLadder ladder, int feet) {
+        return shut(world, ladder.x - 1, feet, ladder.z) && shut(world, ladder.x + 1, feet, ladder.z)
+                || shut(world, ladder.x, feet, ladder.z - 1) && shut(world, ladder.x, feet, ladder.z + 1);
+    }
+
+    private static boolean shut(FastWorld world, int x, int feet, int z) {
+        return world.at(x, feet, z).boxCount > 0 || world.at(x, feet + 1, z).boxCount > 0;
     }
 }
