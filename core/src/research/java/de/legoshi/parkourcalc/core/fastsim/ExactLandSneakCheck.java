@@ -39,7 +39,7 @@ final class ExactLandSneakCheck {
                     if (!back) continue;
                     held++;
                     final FastPlayer q = p;
-                    ProofRules rules = ExactLandWay.rules(world, a, p);
+                    ProofRules rules = ExactLandTrace.rules(world, a, p);
                     final double spread = random.nextInt(2) == 0 ? 0.0 : 0.02;
                     ProofSet set = ProofSet.point(a.posX, a.posZ, a.motionX, a.motionZ);
                     if (spread > 0.0) {

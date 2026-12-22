@@ -21,6 +21,7 @@ final class ExactLearn {
 
     static final int RIGHT = 1;
     static final int LEFT = -1;
+    static final int FITS = 2;
 
     static final int FREE = 0;
     static final int DEAD = 1;
@@ -41,6 +42,7 @@ final class ExactLearn {
     private static final int MOST_ROWS = Integer.getInteger("pkc.learn.rows", 24);
     private static final double KNIFE = Double.parseDouble(System.getProperty("pkc.learn.knife", "0"));
     private static final int TRIES = 6;
+    private static final int[] SLIDES = {FITS, RIGHT, LEFT};
     private static final double FAR = Double.POSITIVE_INFINITY;
 
     static final class Move {
@@ -279,6 +281,7 @@ final class ExactLearn {
     private final Bunch[] part;
     private final int[] rests;
     private final int[] signs;
+    private final int[] slides;
     private final List<List<double[]>> used = new ArrayList<List<double[]>>();
     private final List<double[]> picks = new ArrayList<double[]>();
     private int pickedAt;
@@ -321,6 +324,7 @@ final class ExactLearn {
         part = new Bunch[problem.horizon + 1];
         rests = new int[2 * problem.horizon + 2];
         signs = new int[2 * problem.horizon + 2];
+        slides = new int[2 * problem.horizon + 2];
         for (int t = 0; t <= problem.horizon + 1; t++) used.add(new ArrayList<double[]>());
         ProofNode first = problem.first(rules, false, false, ExactSetShape.USUAL);
         start = new Spot(0, first.y, first.vy, first.ground, first.gait);
@@ -498,9 +502,10 @@ final class ExactLearn {
                 up = -Math.min(0.0, Math.max(-SLOW, least));
             }
             if (step.clamp < FAR) {
-                solver.between(ExactChainSolver.MOVE, t, axis, -step.clamp, step.clamp);
-                down = Math.min(down, Math.min(0.0, step.clamp - most));
-                up = Math.max(up, Math.max(0.0, -step.clamp - least));
+                int slide = slides[i];
+                solver.between(ExactChainSolver.MOVE, t, axis, slide == RIGHT ? step.clamp : -step.clamp, slide == LEFT ? -step.clamp : step.clamp);
+                if (slide == OPEN || slide == RIGHT) down = Math.min(down, Math.min(0.0, step.clamp - most));
+                if (slide == OPEN || slide == LEFT) up = Math.max(up, Math.max(0.0, -step.clamp - least));
             }
             solver.drift(t, axis, down, up);
         }
@@ -536,7 +541,7 @@ final class ExactLearn {
         if (System.nanoTime() > deadline) return OVER;
         tell();
         if (s.edges == null) expand(s);
-        if (rules.unsupported || rules.leftRegion) {
+        if (rules.unsupported || rules.leftRegion || problem.modes != null) {
             unsure = true;
             return OVER;
         }
@@ -727,6 +732,27 @@ final class ExactLearn {
             best = i;
         }
         if (best < 0) {
+            for (int i = 0; i < 2 * length; i++) {
+                double limit = part[i / 2].step.clamp;
+                if (slides[i] != OPEN || !(limit < FAR) || part[i / 2].speed != null) continue;
+                double drift = solver.value[ExactChainSolver.DRIFT][i];
+                double move = solver.value[ExactChainSolver.MOVE][i];
+                double off = Math.min(Math.abs(drift), drift < 0.0 ? limit - move : limit + move);
+                if (off <= most) continue;
+                most = off;
+                best = i;
+            }
+            if (best >= 0) {
+                for (int slide : SLIDES) {
+                    slides[best] = slide;
+                    int end = solve(length) ? DEAD : FREE;
+                    if (end == DEAD) own.add(reason(length));
+                    else end = choose(length, own);
+                    if (end != DEAD) return end;
+                }
+                slides[best] = OPEN;
+                return DEAD;
+            }
             ExactLandWay way = hand(length);
             if (lander != null && !lander.lands(way)) {
                 failed++;
@@ -764,6 +790,7 @@ final class ExactLearn {
         }
         way.free();
         for (int t = 0; t < length; t++) for (int axis = 0; axis < 2; axis++) if (rests[2 * t + axis] == RESTS) way.rests[axis][t] = ExactLandWay.RESTS;
+        for (int t = 0; t < length; t++) for (int axis = 0; axis < 2; axis++) if (slides[2 * t + axis] == RIGHT || slides[2 * t + axis] == LEFT) way.slides[axis][t] = slides[2 * t + axis];
         return way;
     }
 
@@ -895,6 +922,7 @@ final class ExactLearn {
         run.decide = (trail, open, nanos) -> {
             ExactLearn learn = new ExactLearn(c, trail, open);
             if (real != null) System.out.println("LEARN real way of " + (real.size() - 1) + " ticks followed up to " + learn.follow(real));
+            if (Boolean.getBoolean("pkc.learn.all")) learn.lander = way -> false;
             long begin = System.nanoTime();
             out[0] = learn.run((long) (learnSeconds * 1e9));
             learn.report(out[0], (System.nanoTime() - begin) / 1e9);
