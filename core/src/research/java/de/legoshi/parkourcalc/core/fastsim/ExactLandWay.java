@@ -28,7 +28,7 @@ final class ExactLandWay {
         rules.liquids = c.liquids;
         ExactLandWay way = new ExactLandWay();
         FastPlayer start = path.get(0);
-        ProofNode at = c.first(rules, false);
+        ProofNode at = c.first(rules, false, false);
         way.nodes.add(at);
         for (int t = 1; t < path.size(); t++) {
             FastPlayer q = path.get(t);
