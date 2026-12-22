@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.fastsim.RouteBenchSuite;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
@@ -215,6 +216,10 @@ public final class ControllerBench {
         double total = (System.nanoTime() - t0) / 1e9;
         Snapshot end = meter.snapshot(t0);
         meter.close();
+        for (int i = 0; i < 200 && CalmerLength.ON && c.pathChoice() == null; i++) {
+            Thread.sleep(10L);
+            c.poll();
+        }
         if (c.pathChoice() != null) swaps(rig, c);
         boolean valid = last > 0 && rig.lands(c.insertedAt(), last) && rig.sameAfterSaving(c.insertedAt(), last);
         System.out.println(String.format(Locale.ROOT, "CTL %s %s threads %d | first %s | final %s | total %.1f s%s, real %.1f s | %s%s", name, how, threads,
@@ -248,6 +253,7 @@ public final class ControllerBench {
             int ticks = choice.ticks(path);
             System.out.println(String.format(Locale.ROOT, "  path %d: %d ticks, largest %.0f sum %.0f, lands %b, rows %d (were %d), turns %s", path, ticks,
                     choice.largest(path), choice.turned(path), rig.lands(at, ticks), rig.inputs.size(), rows, turns(rig.inputs.getRows(), at, ticks)));
+            if (TAIL > 0) System.out.println("    " + rig.afterwards(at, ticks) + ", ticks back " + c.ticksBack());
         }
         System.out.println("  back to the same rows: " + before.equals(rig.absolute(at, new ArrayList<InputRow>(rig.inputs.getRows().subList(at, rig.inputs.size())))));
     }

@@ -419,7 +419,7 @@ public class RouteSearchControllerTest {
         List<InputRow> longer = new ArrayList<InputRow>();
         longer.add(new InputRow());
         for (InputRow r : shortest) longer.add(r.copy());
-        rig.controller.offerPath(first, shortest, new double[]{4.0, 140.0, 39.0, 5.8}, longer, new double[]{3.0, 117.0, 25.0, 4.9});
+        rig.controller.offerPath(first, shortest, new double[]{4.0, 140.0, 39.0, 5.8}, longer, new double[]{3.0, 117.0, 25.0, 4.9}, null);
     }
 
     @Test
