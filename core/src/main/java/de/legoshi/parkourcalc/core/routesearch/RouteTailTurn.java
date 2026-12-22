@@ -7,8 +7,8 @@ import java.util.function.Function;
 final class RouteTailTurn {
 
     private static final boolean ON = !"false".equals(System.getProperty("pkc.route.tailWindows"));
-    private static final long STILL_NANOS = Long.getLong("pkc.route.tailStill", 4000L) * 1_000_000L;
-    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.tailShare", "0.7"));
+    private static final long STILL_NANOS = Long.getLong("pkc.route.tailStill", 8000L) * 1_000_000L;
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.tailShare", "0.5"));
     private static final long WAIT_MILLIS = 20L;
 
     private final int threads;
