@@ -2,12 +2,14 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -18,6 +20,7 @@ public class PlanCalmTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final double[] RECT = {8.7, 10.3, 0.7, 2.3};
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
@@ -82,6 +85,41 @@ public class PlanCalmTest {
             }
         }
         assertCalms(5.0);
+    }
+
+    @Test
+    public void calmsASwim() {
+        for (int x = 0; x <= 8; x++) {
+            for (int z = -1; z <= 1; z++) {
+                boolean pool = x >= 2 && x <= 4 && z == 0;
+                world.set(x, 0, z, pool ? WATER : STONE);
+                world.set(x, -1, z, STONE);
+            }
+        }
+        int[] keys = new int[80];
+        float[] yaws = new float[80];
+        FastPlayer p = from.copy();
+        Movement189 movement = new Movement189(world);
+        int n = 0;
+        while ((p.posX < 6.0 || !p.onGround) && n < keys.length) {
+            keys[n] = FastMovement.W | FastMovement.SPRINT | (p.posY < 1.0 ? FastMovement.JUMP : 0);
+            yaws[n] = -90.0F + (n % 2 == 0 ? 12.0F : -12.0F);
+            p.yaw = yaws[n];
+            movement.tick(p, keys[n]);
+            n++;
+        }
+        assertEquals("x " + p.posX, 1.0, p.posY, 0.0);
+        double[] rect = {6.0, 7.0, 0.2, 0.8};
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, rect[0], rect[1], true, true));
+        box.add(Constraint.range(Constraint.Field.Z, rect[2], rect[3], true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
+        config.runs = 6;
+        config.nanos = 20_000_000_000L;
+        PlanCalm.Result calm = PlanCalm.solve(world, null, from, Arrays.copyOf(keys, n), Arrays.copyOf(yaws, n),
+                WaveRoute.reach(new ConstraintGoal(box, 1.0)), rect, config);
+        assertTrue(calm.note, calm.found);
+        assertTrue(calm.cost < 0.5 * PlanCalm.rate(from.yaw, Arrays.copyOf(yaws, n)));
     }
 
     @Test
