@@ -106,6 +106,13 @@ public final class PlanWholeProbe {
                 for (int t = 0; t <= d.ticks; t++) {
                     off = Math.max(off, Math.abs(d.trail[t][2] - states[from + t].posY));
                 }
+                if (off < nearest && Boolean.getBoolean("pkc.whole.trails")) {
+                    StringBuilder heights = new StringBuilder("   trail ladder ").append(d.grab == null ? -1 : d.grab.ladder).append(String.format(Locale.ROOT, " off %.4f |", off));
+                    for (int t = 0; t <= d.ticks; t++) {
+                        heights.append(String.format(Locale.ROOT, " %.4f/%.4f", d.trail[t][2], states[from + t].posY));
+                    }
+                    System.out.println(heights);
+                }
                 nearest = Math.min(nearest, off);
                 if (off < 2.0e-3) {
                     same.add(d);

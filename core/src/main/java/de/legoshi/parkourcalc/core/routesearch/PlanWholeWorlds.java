@@ -23,7 +23,7 @@ final class PlanWholeWorlds {
 
     FastWorld at(WindowContact contact, int tick) {
         if (contact.kicked != null) {
-            return tick < contact.release ? water(contact.kicked) : contact.endsAtGrab && tick >= contact.ladder.since ? water(contact.ladder.plan) : scene.empty;
+            return tick < contact.release ? water(contact.kicked) : !contact.endsAtGrab || tick < contact.ladder.since ? scene.empty : contact.ladder.wet() ? water(contact.ladder.plan) : scene.rungs(contact.ladder.plan);
         }
         return tick < contact.release ? wall(contact.grip, contact.beside) : rungs(contact.grip);
     }
@@ -33,7 +33,7 @@ final class PlanWholeWorlds {
     }
 
     static boolean swims(WindowContact contact) {
-        return contact.climbedTo && contact.kicked != null && (!contact.endsAtGrab || contact.ladder.wet());
+        return contact.climbedTo && contact.kicked != null;
     }
 
     private FastWorld water(PlanLadder l) {

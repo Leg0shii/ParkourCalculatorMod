@@ -365,7 +365,7 @@ final class WindowRows {
                 own();
                 obstacle(flown.kicked.column(), false);
             }
-            if (chosen != null && !end && climb >= 0 && beforeLadder(flown, t)) {
+            if (chosen != null && !end && climb >= 0 && (beforeLadder(flown, t) || swims && outsideLadder(flown, t))) {
                 own();
                 obstacle(flown.ladder.cell, false);
             }
@@ -418,6 +418,14 @@ final class WindowRows {
         if (!flown.grabsBare() || flown.ladder.wet() || (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) != 0) {
             return false;
         }
+        return besideRungs(flown, t);
+    }
+
+    private boolean outsideLadder(WindowContact flown, int t) {
+        return flown.catchesDry() && t >= flown.release && t < flown.ladder.since && besideRungs(flown, t);
+    }
+
+    private boolean besideRungs(WindowContact flown, int t) {
         int feet = WindowScene.floor(rollout.states[t].posY);
         return feet >= flown.ladder.plan.low && feet <= flown.ladder.plan.high;
     }

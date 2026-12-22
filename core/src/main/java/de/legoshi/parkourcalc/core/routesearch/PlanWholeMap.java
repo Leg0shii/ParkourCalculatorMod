@@ -90,7 +90,7 @@ final class PlanWholeMap {
             long[] arrivals = forward.climbs.arrivals(straight, ladder, height);
             return arrivals != null && PlanTicks.has(arrivals, ticks);
         }
-        return forward.climbs.leads(ladder, height, ticks, (next, after) -> map.ladders[next.ladder].wet() && goesOn(face(next.ladder), next.height, after, touches - 1));
+        return forward.climbs.leads(ladder, height, ticks, (next, after) -> goesOn(face(next.ladder), next.height, after, touches - 1));
     }
 
     int face(int ladder) {
@@ -105,7 +105,7 @@ final class PlanWholeMap {
 
     boolean refuses(PlanMap from, PlanReach.Climb grab) {
         PlanLadder to = from.ladders[grab.ladder];
-        return from.held != null && to.wet() != from.ladders[from.held.ladder].wet() || from.held != null && !to.wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(to));
+        return from.held != null && to.wet() && !from.ladders[from.held.ladder].wet() || from.held != null && !to.wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(to));
     }
 
     PlanTree tree(PlanMap from, int ticks, PlanOrders.Guide guide, Set<List<Object>> known, int mostPlans, long mostWork) {

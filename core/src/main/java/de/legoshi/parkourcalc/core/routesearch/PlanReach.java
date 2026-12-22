@@ -728,7 +728,7 @@ final class PlanReach {
     }
 
     private void touchWalls(Leg leg, PlanCells cells, int tick, double height, int limit) {
-        for (int i = 0; i < map.ladders.length && (leg.climb == null || crosses(leg)); i++) {
+        for (int i = 0; i < map.ladders.length && (leg.climb == null || crosses(leg) || LEAVES_WATER && leaves(leg)); i++) {
             if (free(leg, i) && !map.ladders[i].wet() && map.ladders[i].spans(height) && landings.wants(PlanOrders.ladder(i), tick)) {
                 touchWall(leg, i, cells, tick, height, limit);
             }
