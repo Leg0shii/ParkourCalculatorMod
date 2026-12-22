@@ -55,12 +55,14 @@ public class Movement1122Test {
             assertSame(rules, m.rules());
             assertEquals(rules.speedCut, m.speedCut(), 0.0D);
             assertEquals(rules.sneakProbe, m.sneakProbe(), 0.0D);
+            assertEquals(rules.sprintTicks, m.sprintTicks());
             assertEquals(rules.lowSneak, m.lowSneak());
             assertEquals(rules.foldedYaw, m.foldedYaw());
             assertEquals(rules.bouncyBeds, m.bouncyBeds());
             assertEquals(rules.hatchLadders, m.hatchLadders());
             assertEquals(rules.hatchLadders, (m.climbNear() & FastWorld.NEAR_HATCH) != 0);
             assertEquals(rules.openLiquidEdge, m.openLiquidEdge());
+            assertEquals(rules.wideGather, m.wideGather());
             assertEquals(rules.facedFlow, m.facedFlow());
             assertSame(rules, MovementRules.forVersion(rules.version));
         }
