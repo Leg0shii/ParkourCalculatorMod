@@ -19,6 +19,7 @@ final class PlanSolver {
     private static final double SLIDES_BELOW = 0.4;
     private static final double SLIDES_GAIN = 0.8;
     static final double SCREEN = 0.15;
+    private static final double AGAIN = 0.25;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
     private static final double MARGIN = 2.0e-5;
@@ -100,7 +101,7 @@ final class PlanSolver {
         if (!OLD && c.held == null) {
             c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
-            if (c.miss > UNSURE && c.miss < SCREEN) {
+            if (c.miss > UNSURE && c.miss < AGAIN) {
                 chaseAgain(c);
             }
             if (c.miss > SLIDES_ABOVE && c.miss < SLIDES_BELOW && c.grab != null && !c.ladder.wet() && c.grab.presses != 0) {

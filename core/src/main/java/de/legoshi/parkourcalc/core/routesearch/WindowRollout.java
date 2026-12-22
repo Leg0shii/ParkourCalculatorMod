@@ -55,6 +55,7 @@ final class WindowRollout {
     int length;
     int stopAt = MAX_TICKS;
     boolean realWalls;
+    WindowSides.Side stop;
     boolean ignoreInertia;
     boolean capped;
     long ticks;
@@ -194,7 +195,12 @@ final class WindowRollout {
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
         double before = p.posY;
+        double fromX = p.posX;
+        double fromZ = p.posZ;
         movement.tick(p, keys[t]);
+        if (stop != null) {
+            stop.hit(scene.real, p, fromX, fromZ);
+        }
         ticks++;
         if (!p.onGround && p.collidedVertically && p.posY > before) {
             bumpsUnder[t] = leaves ? at + 1 : at;
@@ -304,7 +310,7 @@ final class WindowRollout {
             double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
             double dx = b.posX - a.posX;
             double dz = b.posZ - a.posZ;
-            boolean walls = realWalls || climbsTo[i] >= 0;
+            boolean walls = hitsWalls(i);
             boolean hitX = walls && b.collidedHorizontally && b.motionX == 0.0;
             boolean hitZ = walls && b.collidedHorizontally && b.motionZ == 0.0;
             boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
@@ -320,6 +326,10 @@ final class WindowRollout {
             dragX = !hitX && Math.abs(dx) > 1.0e-4 ? b.motionX / dx : drag;
             dragZ = !hitZ && Math.abs(dz) > 1.0e-4 ? b.motionZ / dz : drag;
         }
+    }
+
+    private boolean hitsWalls(int tick) {
+        return realWalls || stop != null || climbsTo[tick] >= 0;
     }
 
     void linearise(List<WindowRows.Gate> gates) {
@@ -339,7 +349,7 @@ final class WindowRollout {
                 double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
                 double dx = b.posX - a.posX;
                 double dz = b.posZ - a.posZ;
-                boolean walls = realWalls || climbsTo[i] >= 0;
+                boolean walls = hitsWalls(i);
                 boolean hitX = walls && b.collidedHorizontally && b.motionX == 0.0;
                 boolean hitZ = walls && b.collidedHorizontally && b.motionZ == 0.0;
                 boolean slides = (b.medium & Movement189.MEDIUM_LADDER) != 0;
@@ -382,7 +392,7 @@ final class WindowRollout {
         double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
         double dx = b.posX - a.posX;
         double dz = b.posZ - a.posZ;
-        boolean walls = realWalls || climbsTo[i] >= 0;
+        boolean walls = hitsWalls(i);
         boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
         boolean stopsX = walls && b.collidedHorizontally && b.motionX == 0.0 || slides && Math.abs(dx) >= SLIDE;
         boolean stopsZ = walls && b.collidedHorizontally && b.motionZ == 0.0 || slides && Math.abs(dz) >= SLIDE;
@@ -406,7 +416,7 @@ final class WindowRollout {
         FastPlayer b = states[i + 1];
         double moved = alongX ? b.posX - a.posX : b.posZ - a.posZ;
         double motion = alongX ? b.motionX : b.motionZ;
-        boolean hit = (realWalls || climbsTo[i] >= 0) && b.collidedHorizontally && motion == 0.0;
+        boolean hit = hitsWalls(i) && b.collidedHorizontally && motion == 0.0;
         return !hit && Math.abs(moved) > 1.0e-4 ? motion / moved : a.onGround ? GROUND_DRAG : AIR_DRAG;
     }
 
