@@ -328,6 +328,13 @@ public final class PlanSearch {
         return result;
     }
 
+    void settle(long budget) {
+        mostWork = work.get() + budget;
+        if (config.proves && searching && result.bound.triedUnder(limit) && !stopped()) {
+            prove();
+        }
+    }
+
     long work() {
         return work.get() + (forward == null ? 0L : forward.work());
     }
