@@ -222,6 +222,9 @@ final class WindowRows {
         if (!end && flown != null && flown.climbedTo && flown.endsAtGrab && t >= flown.ladder.since) {
             region = Collections.singletonList(flown.ladder.cell);
         }
+        if (!end && region == null && bounced(plan, t)) {
+            region = plan.contact(rollout.standsOn[t - 1]).bounces;
+        }
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
         if ((!rollout.realWalls || stepped) && !climbing) {
@@ -238,6 +241,10 @@ final class WindowRows {
             return;
         }
         addBox(t, p, support, region, end ? 0.0 : EDGE, stepped);
+    }
+
+    private boolean bounced(WindowPlan plan, int t) {
+        return rollout.standsOn[t - 1] >= 0 && !rollout.states[t - 1].onGround && !plan.contact(rollout.standsOn[t - 1]).bounces.isEmpty();
     }
 
     private boolean stepsBack(WindowPlan plan, List<double[]> support, int t) {

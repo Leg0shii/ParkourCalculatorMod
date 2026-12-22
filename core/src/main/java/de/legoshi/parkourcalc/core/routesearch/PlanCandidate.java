@@ -57,7 +57,7 @@ final class PlanCandidate {
             double[] at = draft.anchors[i];
             boolean grabs = draft.surfaces[i] < 0;
             double height = grabs ? draft.trail[draft.ticks][2] : map.surfaces[draft.surfaces[i]].height;
-            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : scene.contactAt(at[0], height, at[1]);
+            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : scene.contactAt(at[0], height, at[1], draft.bounces[i]);
             if (c.kind == null && !grabs) {
                 return null;
             }
