@@ -385,6 +385,12 @@ final class ProofSearch {
         return false;
     }
 
+    private boolean hopeless(ProofNode node, double low, double high, double slow, double fast, int left) {
+        spread(node, low, high, slow, fast);
+        for (ExactLookAhead a : ahead) if ((liquids == null || a.swims()) && (looking || a.always()) && a.rough(node, left)) return true;
+        return false;
+    }
+
     private boolean sunk(ProofNode node, double low, double high, double slow, double fast, int left) {
         spread(node, low, high, slow, fast);
         for (ExactLookAhead a : ahead) if (a.swims() && a.dead(node, left)) return true;
@@ -675,7 +681,7 @@ final class ProofSearch {
             int left = horizon - node.tick;
             ProofNode cut = null;
             boolean wet = false;
-            if (liquids != null && !once(node) && sunk(node, from, to, slow, fast, left)) {
+            if (!once(node) ? liquids != null && sunk(node, from, to, slow, fast, left) : hopeless(node, from, to, slow, fast, left)) {
                 made.pruned++;
                 made.ahead++;
                 return;

@@ -518,18 +518,18 @@ final class ExactHeights {
                     out.addAll(split(open, heights, 0.0));
                     continue;
                 }
-                open = moved(open, heights, 1.0, 0.0);
-                if (heights.walled() && heights.water()) open = moved(open, heights, GAINS[0], RISE);
-                if (heights.walled() && heights.lava()) open = moved(open, heights, GAINS[1], RISE);
+                open = moved(open, heights, 1.0, 0.0, ProofHeights.SWIM);
+                if (heights.walled() && heights.water()) open = moved(open, heights, GAINS[0], RISE, ProofHeights.HOP);
+                if (heights.walled() && heights.lava()) open = moved(open, heights, GAINS[1], RISE, ProofHeights.HOP);
                 out.addAll(open);
             }
         }
         return out;
     }
 
-    private static List<Piece> moved(List<Piece> open, ProofHeights heights, double gain, double shift) {
+    private static List<Piece> moved(List<Piece> open, ProofHeights heights, double gain, double shift, int reads) {
         List<Piece> out = new ArrayList<Piece>(open.size() + 1);
-        for (Piece part : open) out.addAll(split(part, heights, gain, shift));
+        for (Piece part : open) out.addAll(split(part, heights, gain, shift, reads));
         return out;
     }
 
@@ -539,9 +539,9 @@ final class ExactHeights {
             for (Piece part : split(band, 1.0, 0.0, heights.cuts(band.shape.low(), band.shape.high(), band.v))) {
                 List<Piece> open = new ArrayList<Piece>(2);
                 open.add(part);
-                if (heights.web() && heights.walled()) open = split(open, heights, 0.0, RISE, 0.0, 0.0);
+                if (heights.web() && heights.walled()) open = split(open, heights, 0.0, RISE, 0.0, 0.0, ProofHeights.HOP);
                 if (heights.liquid() && pulls != null) for (double pull : pulls.at(part.y)) open = swims(open, heights, pull);
-                if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, 0.0, 0.0);
+                if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, 0.0, 0.0, ProofHeights.STAY);
                 out.addAll(split(open, heights, 0.0));
             }
         }
@@ -555,20 +555,20 @@ final class ExactHeights {
             open = bent;
         }
         for (double lift : LIFTS) {
-            open = split(open, heights, 1.0, 0.0, pull, lift);
-            if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, pull, lift);
+            open = split(open, heights, 1.0, 0.0, pull, lift, ProofHeights.SWIM);
+            if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, pull, lift, ProofHeights.STAY);
             if (!heights.walled()) continue;
-            if (heights.water()) open = split(open, heights, GAINS[0], RISE, pull, lift);
-            if (heights.lava()) open = split(open, heights, GAINS[1], RISE, pull, lift);
+            if (heights.water()) open = split(open, heights, GAINS[0], RISE, pull, lift, ProofHeights.HOP);
+            if (heights.lava()) open = split(open, heights, GAINS[1], RISE, pull, lift, ProofHeights.HOP);
         }
         return open;
     }
 
-    private static List<Piece> split(List<Piece> open, ProofHeights heights, double gain, double rise, double pull, double lift) {
+    private static List<Piece> split(List<Piece> open, ProofHeights heights, double gain, double rise, double pull, double lift, int reads) {
         List<Piece> out = new ArrayList<Piece>(open.size() + 1);
         for (Piece part : open) {
             boolean still = Math.abs(part.v + pull) < heights.still();
-            out.addAll(split(part, heights, still ? 0.0 : gain, gain * (still ? lift : pull + lift) + rise));
+            out.addAll(split(part, heights, still ? 0.0 : gain, gain * (still ? lift : pull + lift) + rise, reads));
         }
         return out;
     }
@@ -577,13 +577,13 @@ final class ExactHeights {
         List<Piece> out = new ArrayList<Piece>(open.size() + 1);
         for (Piece part : open) {
             if (Math.abs(part.v) < heights.still()) out.add(part);
-            else out.addAll(split(part, heights, 1.0, shift));
+            else out.addAll(split(part, heights, 1.0, shift, ProofHeights.STAY));
         }
         return out;
     }
 
-    private static List<Piece> split(Piece part, ProofHeights heights, double byV, double shift) {
-        double[] cuts = heights.cuts(shift - part.shape.most(-1.0, -byV), shift + part.shape.most(1.0, byV));
+    private static List<Piece> split(Piece part, ProofHeights heights, double byV, double shift, int reads) {
+        double[] cuts = heights.cuts(shift - part.shape.most(-1.0, -byV), shift + part.shape.most(1.0, byV), reads);
         for (int i = 0; i < cuts.length; i++) cuts[i] -= shift;
         return split(part, 1.0, byV, cuts);
     }
