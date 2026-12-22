@@ -201,6 +201,7 @@ public final class PlanSearch {
 
     private static final int BEHIND_RANK = 8;
     private static final int MOST_ORDER_RANK = 8;
+    private static final int GRABS_AT_ONCE = 16;
     private static final int CLIMB_RANK = 4;
     private static final int MOST_KICKS = 3;
     private static final int KICK_SPAN = 3;
@@ -691,10 +692,11 @@ public final class PlanSearch {
         Map<List<Object>, Integer> variants = new HashMap<List<Object>, Integer>();
         List<Level> order = new ArrayList<Level>();
         tree.grabs.sort(Comparator.comparingInt(d -> -d.room));
+        int place = 0;
         for (PlanDraft draft : tree.grabs) {
             boolean wet = level.root.map.ladders[draft.grab.ladder].wet();
             int variant = wet ? variants.merge(PlanDeadEnds.way(draft), 1, Integer::sum) - 1 : 0;
-            int later = Math.min(variant * VARIANT_RANK, MOST_VARIANT_RANK) + (draft.climbsAgain ? CLIMB_RANK : 0);
+            int later = Math.min(variant * VARIANT_RANK, MOST_VARIANT_RANK) + (draft.climbsAgain ? CLIMB_RANK : 0) + later(place++ / GRABS_AT_ONCE);
             Level at = ranks.computeIfAbsent(later, k -> new Level(level.root, level.target, extra + k, BY_LADDER));
             at.left++;
             order.add(at);
