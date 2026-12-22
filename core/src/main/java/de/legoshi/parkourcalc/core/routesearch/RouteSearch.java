@@ -79,6 +79,7 @@ public final class RouteSearch {
     private final int lazyHold;
     private final java.util.ArrayDeque<List<Node>> held = new java.util.ArrayDeque<List<Node>>();
     private boolean lazyProbes;
+    private final boolean phased;
     private final List<Expander> expanders = new ArrayList<Expander>();
     private ExecutorService pool;
     private final InputRow template;
@@ -150,7 +151,8 @@ public final class RouteSearch {
         if (config.reference != null && !config.reference.isEmpty()) {
             traceReference(start, config.reference);
         }
-        this.lazyProbes = LAZY_STATES && !CHECK_TWINS && config.phaseShare <= 0.0 && referenceProbes.isEmpty()
+        this.phased = config.phaseShare > 0.0;
+        this.lazyProbes = LAZY_STATES && !CHECK_TWINS && (PICK_UNSORTED || !phased) && referenceProbes.isEmpty()
                 && (int) Math.round(config.beamWidth * config.noveltyShare) <= 0;
         if (goal.reached(probe)) {
             found = root;
@@ -645,6 +647,7 @@ public final class RouteSearch {
         final long[] seqs = new long[total];
         final long[] spreads = new long[total];
         final long[] refs = new long[total];
+        final int[] phases = phased ? new int[total] : null;
         List<Callable<Void>> fills = new ArrayList<Callable<Void>>();
         for (int s = 0; s < SHARDS; s++) {
             final int shard = s;
@@ -657,8 +660,10 @@ public final class RouteSearch {
                     for (int k = 0; k < winnerCounts[shard]; k++, at++) {
                         long ref = from[k];
                         int i = (int) ref;
-                        long[] d = rows.get((int) (ref >>> 32)).chunks[i >>> CHUNK_BITS].data;
+                        Chunk chunk = rows.get((int) (ref >>> 32)).chunks[i >>> CHUNK_BITS];
+                        long[] d = chunk.data;
                         int o = (i & CHUNK_MASK) << 3;
+                        if (phases != null) phases[at] = chunk.phases[i & CHUNK_MASK];
                         scores[at] = Double.longBitsToDouble(d[o + 5]);
                         mediums[at] = (byte) (d[o + 3] & 15L);
                         seqs[at] = d[o + 7];
@@ -676,12 +681,11 @@ public final class RouteSearch {
         candidateMediums = mediums;
         candidateCount = total;
         int novelSlots = (int) Math.round(config.beamWidth * config.noveltyShare);
-        boolean unsorted = PICK_UNSORTED && novelSlots <= 0 && config.phaseShare <= 0.0 && referenceProbes.isEmpty()
-                && total > 0;
+        boolean unsorted = PICK_UNSORTED && novelSlots <= 0 && referenceProbes.isEmpty() && total > 0;
         if (unsorted) {
             lastCandidates = null;
             List<Node> chosen = new ArrayList<Node>();
-            pickUnsorted(scores, seqs, spreads, mediums, refs, total, rows, chosen);
+            pickUnsorted(scores, seqs, spreads, mediums, refs, phases, total, rows, chosen);
             release(rows);
             finishLayer(null, chosen, s0);
             return;
@@ -920,7 +924,7 @@ public final class RouteSearch {
     }
 
     private void pickUnsorted(final double[] score, final long[] seq, final long[] spread, byte[] medium, long[] refs,
-                              final int total, List<Cands> rows, List<Node> chosen) {
+                              int[] phases, final int total, List<Cands> rows, List<Node> chosen) {
         int best = 0;
         int ladders = 0;
         int ladder = Medium.LADDER.ordinal();
@@ -973,6 +977,7 @@ public final class RouteSearch {
                 if (!any) break;
             }
         }
+        if (phases != null) taken = phasePick(score, seq, phases, refs, total, taken, rows, chosen);
         long g0 = System.nanoTime();
         final boolean[] skip = taken;
         final int parts = PICK_PARTS;
@@ -1111,6 +1116,95 @@ public final class RouteSearch {
         count = pickRounds(score, seq, members, starts, order, near, groups, picked, count);
         sortByScore(picked, 0, count, score, seq);
         for (int k = 0; k < count; k++) chosen.add(nodeOf(rows, refs[picked[k]], picked[k]));
+    }
+
+    private boolean[] phasePick(double[] score, long[] seq, int[] phases, long[] refs, int total, boolean[] skip,
+                                List<Cands> rows, List<Node> chosen) {
+        int limit = Math.min(config.beamWidth, chosen.size() + (int) Math.round(config.beamWidth * config.phaseShare));
+        if (chosen.size() >= limit) return skip;
+        int size = 256;
+        int[] keys = new int[size];
+        int[] ids = new int[size];
+        int[] counts = new int[64];
+        int mask = size - 1;
+        int buckets = 0;
+        int[] bucketOf = new int[total];
+        int live = 0;
+        for (int i = 0; i < total; i++) {
+            if (skip != null && skip[i]) {
+                bucketOf[i] = -1;
+                continue;
+            }
+            int key = phases[i];
+            int at = (key ^ (key >>> 15)) * 0x9E3779B1 >>> 16 & mask;
+            while (ids[at] != 0 && keys[at] != key) at = (at + 1) & mask;
+            int b = ids[at] - 1;
+            if (b < 0) {
+                if (buckets * 2 >= size) {
+                    int[] oldKeys = keys;
+                    int[] oldIds = ids;
+                    size <<= 1;
+                    mask = size - 1;
+                    keys = new int[size];
+                    ids = new int[size];
+                    for (int o = 0; o < oldKeys.length; o++) {
+                        if (oldIds[o] == 0) continue;
+                        int k = oldKeys[o];
+                        int to = (k ^ (k >>> 15)) * 0x9E3779B1 >>> 16 & mask;
+                        while (ids[to] != 0) to = (to + 1) & mask;
+                        keys[to] = k;
+                        ids[to] = oldIds[o];
+                    }
+                    at = (key ^ (key >>> 15)) * 0x9E3779B1 >>> 16 & mask;
+                    while (ids[at] != 0) at = (at + 1) & mask;
+                }
+                if (buckets == counts.length) counts = Arrays.copyOf(counts, buckets * 2);
+                b = buckets++;
+                keys[at] = key;
+                ids[at] = buckets;
+            }
+            counts[b]++;
+            bucketOf[i] = b;
+            live++;
+        }
+        int[] begin = new int[buckets + 1];
+        for (int b = 0; b < buckets; b++) begin[b + 1] = begin[b] + counts[b];
+        int[] fill = Arrays.copyOf(begin, buckets);
+        int[] members = new int[live];
+        for (int i = 0; i < total; i++) {
+            int b = bucketOf[i];
+            if (b >= 0) members[fill[b]++] = i;
+        }
+        int depthCap = config.phaseDepth;
+        int[] heads = new int[buckets];
+        int[] sizes = new int[buckets];
+        int used = 0;
+        for (int b = 0; b < buckets; b++) {
+            int take = Math.min(counts[b], depthCap);
+            if (take <= 0) continue;
+            if (take < counts[b]) smallestFirst(score, seq, members, begin[b], begin[b + 1], take);
+            sortByScore(members, begin[b], begin[b] + take, score, seq);
+            sizes[b] = take;
+            heads[used++] = members[begin[b]];
+        }
+        sortByScore(heads, 0, used, score, seq);
+        boolean[] taken = skip != null ? skip : new boolean[total];
+        for (int round = 0; chosen.size() < limit; round++) {
+            boolean any = false;
+            for (int k = 0; k < used; k++) {
+                int b = bucketOf[heads[k]];
+                if (round >= sizes[b]) continue;
+                any = true;
+                if (chosen.size() >= limit) break;
+                int i = members[begin[b] + round];
+                Node n = nodeOf(rows, refs[i], i);
+                n.chosen = true;
+                chosen.add(n);
+                taken[i] = true;
+            }
+            if (!any) break;
+        }
+        return taken;
     }
 
     private int pickRounds(final double[] score, final long[] seq, final int[] members, final int[] starts,
@@ -2430,7 +2524,7 @@ public final class RouteSearch {
                 heavy.lazy = lazy;
             }
             blockFor(hold).add(c, turnCost, score, spread, ordinal * 4096L + index, expanding, action, delta, hold,
-                    p.medium.ordinal(), heavy);
+                    p.medium.ordinal(), heavy, phased ? (int) phaseKey(p) : 0);
         }
     }
 
@@ -2757,6 +2851,7 @@ public final class RouteSearch {
         final RouteAction[] actions = new RouteAction[CHUNK];
         final float[] deltas = new float[CHUNK];
         Proposal[] heavy;
+        int[] phases;
     }
 
     private final class Cands {
@@ -2767,7 +2862,7 @@ public final class RouteSearch {
         int size;
 
         void add(Cell c, double cost, double score, long spread, long seq, Node parent, RouteAction action, float delta,
-                 int hold, int medium, Proposal h) {
+                 int hold, int medium, Proposal h, int phase) {
             int at = size;
             int i = at & CHUNK_MASK;
             if (i == 0) {
@@ -2790,6 +2885,10 @@ public final class RouteSearch {
             ch.parents[i] = parent;
             ch.actions[i] = action;
             ch.deltas[i] = delta;
+            if (phased) {
+                if (ch.phases == null) ch.phases = new int[CHUNK];
+                ch.phases[i] = phase;
+            }
             if (h != null) {
                 if (ch.heavy == null) ch.heavy = new Proposal[CHUNK];
                 ch.heavy[i] = h;
