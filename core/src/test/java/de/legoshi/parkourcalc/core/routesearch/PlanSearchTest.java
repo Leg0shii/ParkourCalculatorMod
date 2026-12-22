@@ -174,6 +174,22 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void landsOnTheLastBitOfACornerOutOfTheAir() {
+        from.sprinting = true;
+        from.onGround = false;
+        from.jumpMovementFactor = 0.026F;
+        from.prevMoveForward = 1.0F;
+        new Movement189(world).setPosition(from, 1.470910507515, 1.65658248110962, -0.530279679804);
+        from.motionX = -0.15613490034644265;
+        from.motionY = -0.5169479491049732;
+        from.motionZ = 0.20896294088225353;
+        world.set(0, 0, 0, STONE);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(2, r.ticks);
+    }
+
+    @Test
     public void stepsBackOntoItsBlockForARunUp() {
         world.set(0, 5, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
         world.set(1, 5, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1}));
