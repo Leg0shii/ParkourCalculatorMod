@@ -374,7 +374,7 @@ final class PlanReach {
     }
 
     PlanCells standing(PlanCells cells, int surface) {
-        PlanCells out = within(cells, map.support[surface]);
+        PlanCells out = PlanRim.standing(this, map, cells, surface);
         if (out == null || out.drift == null) {
             return out;
         }
