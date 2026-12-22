@@ -17,7 +17,8 @@ import java.util.function.Consumer;
 
 final class RouteJointPool {
 
-    private static final double STRANGE = Double.parseDouble(System.getProperty("pkc.route.jointStrange", "3"));
+    private static final double[] PRICES = prices(System.getProperty("pkc.route.jointPrices", "9,3"));
+    private double strange = PRICES[0];
     private static final int MOST_LOOKS = 200000;
     private static final boolean HOPS = Boolean.getBoolean("pkc.route.jointHops");
     private static final boolean CATCHES = Boolean.getBoolean("pkc.route.jointCatches");
@@ -475,9 +476,18 @@ final class RouteJointPool {
         return false;
     }
 
+    private static double[] prices(String text) {
+        String[] parts = text.split(",");
+        double[] out = new double[parts.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = Double.parseDouble(parts[i]);
+        }
+        return out;
+    }
+
     private double after(Leg leg, int count, Leg next) {
         boolean seen = next.place < leg.least.length && leg.least[next.place] > 0 && count >= leg.least[next.place];
-        return count - 1 + next.steps.length + (seen ? 0.0 : STRANGE);
+        return count - 1 + next.steps.length + (seen ? 0.0 : strange);
     }
 
     private void ahead(Leg leg, Set<Leg> sure) {
@@ -561,8 +571,12 @@ final class RouteJointPool {
     }
 
     Row next(int below) {
-        if (STRANGE >= 0.0) {
-            return likely(below);
+        for (int i = 0; i < PRICES.length && PRICES[0] >= 0.0; i++) {
+            strange = PRICES[i];
+            Row row = likely(below);
+            if (row != null || i == PRICES.length - 1) {
+                return row;
+            }
         }
         if (stale) {
             for (Node node : nodes) {
