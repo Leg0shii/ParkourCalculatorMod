@@ -28,6 +28,9 @@ final class WindowRollout {
     private static final double RUN_PUSH = 0.1274;
     private static final double LEAP_PUSH = 0.3249;
     private static final double LEAST_PART = 0.2;
+    private static final double KEPT_HEIGHT = 1.0e-7;
+    private static final double GRAVITY = 0.08;
+    private static final double FALL_DRAG = 0.98F;
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double CLIMB_MOTION = 0.1;
@@ -79,6 +82,7 @@ final class WindowRollout {
     int stopAt = MAX_TICKS;
     boolean realWalls;
     PlanWholeWorlds whole;
+    double[] heights;
     WindowSides.Side stop;
     boolean ignoreInertia;
     boolean capped;
@@ -232,7 +236,7 @@ final class WindowRollout {
             if (!advance(plan, headings[t])) {
                 return false;
             }
-            if (!ground && contact.endsAtGrab && !contact.grabsBare()
+            if (!ground && contact.endsAtGrab && !contact.grabsBare() && (whole == null || !whole.flies(contact))
                     && (contact.climbedTo ? contact.ladder.plan.holds(player) : WindowScene.holds(player))) {
                 break;
             }
@@ -372,12 +376,13 @@ final class WindowRollout {
         if (p.onGround && p.inWater && climbsTo[t] >= 0 && (contact.ladder != null || Math.abs(p.posY - contact.height) > SAME_HEIGHT)) {
             p.onGround = false;
         }
+        boolean lifted = whole != null && whole.flights && heights != null && at == 0 && !ground && keepsHeight(contact, p);
         if (stop != null) {
-            stop.hit(scene.real, p, fromX, fromZ);
+            stop.stops(scene.real, p, fromX, fromZ);
             movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;
-        if (stop != null || unpressed[t] || snaps) {
+        if (stop != null || unpressed[t] || snaps || lifted) {
             track.refuse(t);
         } else {
             track.record(t, states[t], p, keys[t], world, room(plan, contact, world));
@@ -425,7 +430,7 @@ final class WindowRollout {
             }
             ground = true;
             left = contact.ground;
-        } else if (!contact.endsAtGrab && contact.ladder == null && p.motionY < 0.0 && p.posY < support(contact).height - 1.0e-9) {
+        } else if (!contact.endsAtGrab && contact.ladder == null && p.motionY < 0.0 && p.posY < support(contact).height - 1.0e-9 && (whole == null || !whole.waits(contact, t))) {
             return false;
         }
         track.placed(t, placed);
@@ -434,6 +439,26 @@ final class WindowRollout {
         states[t].copyFrom(p);
         track.keep(t, p, at, ground, left, hanging, airborne);
         return true;
+    }
+
+    private boolean keepsHeight(WindowContact contact, FastPlayer p) {
+        int lands = t + 1;
+        while (lands < heights.length && (lands <= contact.release || contact.endsAtGrab || !landsAt(contact, heights[lands]))) {
+            lands++;
+        }
+        if (t + 1 >= lands || Math.abs(p.posY - heights[t + 1]) <= KEPT_HEIGHT && !p.onGround) {
+            return false;
+        }
+        double fallen = (heights[t + 1] - heights[t] - GRAVITY) * FALL_DRAG;
+        p.motionY = t + 2 < lands ? heights[t + 2] - heights[t + 1] : fallen;
+        p.onGround = false;
+        p.collidedVertically = false;
+        movement.setPosition(p, p.posX, heights[t + 1], p.posZ);
+        return true;
+    }
+
+    private static boolean landsAt(WindowContact contact, double height) {
+        return Math.abs(height - contact.height) <= KEPT_HEIGHT || contact.lower != null && Math.abs(height - contact.lower.height) <= KEPT_HEIGHT;
     }
 
     private WindowTrack.Room room(WindowPlan plan, WindowContact contact, FastWorld world) {
@@ -586,6 +611,9 @@ final class WindowRollout {
                 return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
             }
             return realWalls ? scene.real : scene.empty;
+        }
+        if (whole != null && whole.flies(contact)) {
+            return whole.flight(contact, t);
         }
         boolean apart = whole != null && whole.covers(contact);
         if (apart && (t < contact.release || contact.endsAtGrab)) {
