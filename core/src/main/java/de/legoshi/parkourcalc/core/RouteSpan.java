@@ -56,7 +56,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         this.changed = changed;
         this.settingsChanged = settingsChanged;
         search.setPrefersCalmer(() -> settings.routeCalmer);
-        search.setPressesButtons(() -> settings.routeButtons && searched == RouteWindow.Mode.EXTEND, pitches);
+        search.setPressesButtons(() -> settings.routeButtons, pitches);
     }
 
     @Override
@@ -307,7 +307,8 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         solverState.setRouteStartTick(from);
         solverState.setRouteEndTick(end);
         searchedFrom = from;
-        if (mode == RouteWindow.Mode.IMPROVE) search.shortenSpan(from, end - 1);
+        if (mode == RouteWindow.Mode.IMPROVE && settings.routeButtons && search.pressesIn(from, end - 1)) search.improvePress(from, end - 1);
+        else if (mode == RouteWindow.Mode.IMPROVE) search.shortenSpan(from, end - 1);
         else search.searchSpan(from, end - 1);
     }
 
@@ -343,9 +344,6 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         }
         if (refusal != null) return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Not ready", NO_CLOCK).text(refusal);
         int ticks = end() - start();
-        if (settings.routeButtons) {
-            return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Ready", NO_CLOCK).text("Only Extend presses buttons for now. This search leaves them alone.");
-        }
         return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Ready", NO_CLOCK).text(mode == RouteWindow.Mode.IMPROVE
                 ? String.format(Locale.ROOT, "%d ticks now. Route looks for fewer.", ticks)
                 : ticks == 0 ? way() : String.format(Locale.ROOT, "Finds a new route for %s and ignores your rows.", these(ticks)));
