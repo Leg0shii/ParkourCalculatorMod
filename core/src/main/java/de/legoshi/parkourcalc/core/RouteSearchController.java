@@ -1241,6 +1241,7 @@ public final class RouteSearchController {
         BackJob job = backJob;
         if (job == null) {
             RouteFeed.Candidate c = feed.take();
+            if (c != null && fast != null) back.start(fast);
             if (c != null) backJob = new BackJob(back, c, goal, () -> rowsBack != back);
             return null;
         }
@@ -1282,8 +1283,6 @@ public final class RouteSearchController {
         if (!RowsBack.ON || !fastModel || next >= inputData.size()) return;
         Checkpoint end = checkpointAt.apply(next);
         RowsBack back = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches);
-        if (back == null || fast == null) return;
-        back.start(fast);
         rowsBack = back;
     }
 

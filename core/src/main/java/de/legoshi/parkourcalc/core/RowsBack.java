@@ -137,6 +137,7 @@ final class RowsBack {
     }
 
     void start(FastRoute fast) {
+        if (origin == fast) return;
         origin = fast;
         before = null;
     }
