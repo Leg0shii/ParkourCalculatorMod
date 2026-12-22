@@ -46,8 +46,9 @@ public final class ContactSwap {
         public double keepRank = Double.parseDouble(System.getProperty("pkc.route.swapKeepRank", shiftRank > 0.0 ? "0.3" : "0.03"));
         public long keepAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapKeepAfter", "2")));
         public boolean shiftInner = !"false".equals(System.getProperty("pkc.route.swapShiftInner"));
-        public long shiftAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftAfter", "0.3")));
-        public long shiftInnerAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerAfter", "2")));
+        public long shiftAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftAfter", "12")));
+        public long shiftInnerAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerAfter", "13")));
+        public long shiftLongAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftLongAfter", "16")));
         public long shiftWork = Long.getLong("pkc.route.swapShiftWork", 400_000L);
         public int shiftWide = Integer.getInteger("pkc.route.swapShiftWide", 2);
         public double shiftInnerRank = Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerRank", "0.1"));
@@ -85,6 +86,7 @@ public final class ContactSwap {
     private Route best;
     private long gainedAt;
     private long gainedNanos;
+    private long jumpedNanos;
     private long keptNanos;
     private int keptBusy;
     private final AtomicLong nanosUsed = new AtomicLong();
@@ -256,6 +258,7 @@ public final class ContactSwap {
             Hunt next = null;
             Hunt early = null;
             long still = nanosUsed.get() - gainedNanos;
+            long settled = nanosUsed.get() - jumpedNanos;
             Line shortest = shortest();
             Map<List<Object>, Integer> alike = new HashMap<List<Object>, Integer>();
             for (Line line : lines) {
@@ -271,7 +274,7 @@ public final class ContactSwap {
                     if (h.shifts && !h.busy && !h.done && (h.after == null || h.after.done) && (early == null || h.rank() < early.rank())) {
                         early = h;
                     }
-                    if (!h.busy && !h.done && (h.after == null || h.after.done) && (h.shifts || h.kept != null || (!h.below.done || h.below.shed) && h.below.searched()) && (h.shifts ? still >= h.shiftAfter() : h.share < 1.0 || line == shortest && (h.kept == null ? still >= config.lastAfterNanos : still >= (h.caught == null ? config.keepAfterNanos : config.catchAfterNanos) && keptBusy < Math.max(1, most - 1) && keptNanos <= config.keepShare * still)) && (next == null || h.rank() < next.rank())) {
+                    if (!h.busy && !h.done && (h.after == null || h.after.done) && (h.shifts || h.kept != null || (!h.below.done || h.below.shed) && h.below.searched()) && (h.shifts ? settled >= h.shiftAfter() : h.share < 1.0 || line == shortest && (h.kept == null ? still >= config.lastAfterNanos : still >= (h.caught == null ? config.keepAfterNanos : config.catchAfterNanos) && keptBusy < Math.max(1, most - 1) && keptNanos <= config.keepShare * still)) && (next == null || h.rank() < next.rank())) {
                         next = h;
                     }
                 }
@@ -336,6 +339,7 @@ public final class ContactSwap {
                 note(String.format(Locale.ROOT, "%n -> %d at %.1fM work by %s", shorter.ticks(), work.get() / 1.0e6, h));
                 gainedAt = work.get();
                 gainedNanos = nanosUsed.get();
+                jumpedNanos = h.shifts ? jumpedNanos : gainedNanos;
                 keptNanos = 0L;
                 if (shorter.ticks() < best.ticks()) {
                     best = shorter;
@@ -702,7 +706,7 @@ public final class ContactSwap {
         }
 
         long shiftAfter() {
-            return inner() ? config.shiftInnerAfterNanos : config.shiftAfterNanos;
+            return line.route.ticks() >= config.leadsFrom ? config.shiftLongAfterNanos : inner() ? config.shiftInnerAfterNanos : config.shiftAfterNanos;
         }
 
         private double shiftRank() {

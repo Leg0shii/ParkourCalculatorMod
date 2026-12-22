@@ -11,6 +11,7 @@ final class PlanSolver {
 
     private static final boolean HELD_HURRY = !"false".equals(System.getProperty("pkc.plan.heldHurry"));
     private static final boolean HELD_ENDS = !"false".equals(System.getProperty("pkc.plan.heldEnds"));
+    boolean keepsTurns = WindowRollout.KEEPS_TURNS;
     private static final double UNSURE = 0.01;
     private static final double HOPELESS = 0.4;
     private static final int PATIENT_PASSES = 2;
@@ -141,7 +142,7 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         rows.anyMotion = c.grab != null;
-        rollout.keepsTurns = WindowRollout.KEEPS_TURNS && c.grab == null && c.held == null;
+        rollout.keepsTurns = keepsTurns && c.grab == null && c.held == null;
         rows.wallsAfterClimb = c.blocked;
         rows.asideLater = c.aside;
         descent.hurried = false;
