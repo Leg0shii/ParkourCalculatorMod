@@ -80,7 +80,7 @@ public final class RouteJointProbe {
         pool.over = () -> false;
         for (int kind = 0; kind < 4; kind++) {
             pool.thin(kind > 1);
-            pool.exact = kind % 2 == 1;
+            pool.exact(kind % 2 == 1);
             for (int a = 0; a <= row.counts.length; a++) {
                 for (int b = a - 1; b < row.counts.length; b++) {
                     if (b + 1 < row.legs.length && !pool.holds(row, a, b)) {
@@ -131,7 +131,7 @@ public final class RouteJointProbe {
         for (int v = 0; v < hopeless.length; v++) {
             RouteJointPool.hopeless = hopeless[v];
             RouteJointPool.doubtMost = same[v];
-            pool.exact = true;
+            pool.exact(true);
             long t0 = System.nanoTime();
             int asked = 0;
             StringBuilder missed = new StringBuilder();
@@ -202,7 +202,7 @@ public final class RouteJointProbe {
                     continue;
                 }
                 System.out.println("FRESH none tried " + pool.freshTried);
-                if (pool.vary(1 << 20, true)) {
+                if (pool.vary(1 << 20, true, null)) {
                     System.out.println("VARY legs " + pool.legs());
                     continue;
                 }
