@@ -8,10 +8,6 @@ public final class ButtonRay {
     private static final double SNEAK = 1.54;
     private static final int SAMPLES = 24;
     private static final double SURE = 0.15;
-    private static final double[] FULL = {0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
-    private static final double[] NONE = new double[0];
-    private static final double WIDE = 0.1875;
-    private static final double DEEP = 0.125;
 
     private ButtonRay() {
     }
@@ -57,7 +53,7 @@ public final class ButtonRay {
     }
 
     static double[] facing(FastWorld world, FastPlayer p, int[] button) {
-        double[] shape = shape(world.at(button[0], button[1], button[2]));
+        double[] shape = world.at(button[0], button[1], button[2]).sight;
         double middle = Math.toDegrees(Math.atan2(-(button[0] + 0.5 - p.posX), button[2] + 0.5 - p.posZ));
         double low = 0.0;
         double high = 0.0;
@@ -76,7 +72,7 @@ public final class ButtonRay {
     }
 
     private static double[] range(FastWorld world, double[] eye, int[] at, double yaw) {
-        double[] b = shape(world.at(at[0], at[1], at[2]));
+        double[] b = world.at(at[0], at[1], at[2]).sight;
         double wx = -Math.sin(Math.toRadians(yaw));
         double wz = Math.cos(Math.toRadians(yaw));
         double in = 0.0;
@@ -111,7 +107,7 @@ public final class ButtonRay {
         double a = Math.toRadians(yaw);
         double b = Math.toRadians(pitch);
         double[] way = {-Math.sin(a) * Math.cos(b), -Math.sin(b), Math.cos(a) * Math.cos(b)};
-        double most = enter(eye, way, button[0], button[1], button[2], shape(world.at(button[0], button[1], button[2])), 0);
+        double most = enter(eye, way, button[0], button[1], button[2], world.at(button[0], button[1], button[2]).sight, 0);
         if (!(most <= REACH)) {
             return false;
         }
@@ -127,7 +123,7 @@ public final class ButtonRay {
                     if (x == button[0] && y == button[1] && z == button[2] || !world.contains(x, y, z)) {
                         continue;
                     }
-                    double[] boxes = shape(world.at(x, y, z));
+                    double[] boxes = world.at(x, y, z).sight;
                     for (int i = 0; i + 5 < boxes.length; i += 6) {
                         if (enter(eye, way, x, y, z, boxes, i) <= most) {
                             return false;
@@ -158,32 +154,5 @@ public final class ButtonRay {
             out = Math.min(out, Math.max(p, q));
         }
         return in <= out ? in : Double.POSITIVE_INFINITY;
-    }
-
-    private static double[] shape(BlockKind k) {
-        if (PressedBlocks.isButton(k)) {
-            return button(k.meta & 7);
-        }
-        if (k.has(BlockKind.AIR | BlockKind.WATER | BlockKind.LAVA)) {
-            return NONE;
-        }
-        return k.boxes.length == 0 ? FULL : k.boxes;
-    }
-
-    private static double[] button(int side) {
-        switch (side) {
-            case 1:
-                return new double[]{0.0, 0.375, 0.5 - WIDE, DEEP, 0.625, 0.5 + WIDE};
-            case 2:
-                return new double[]{1.0 - DEEP, 0.375, 0.5 - WIDE, 1.0, 0.625, 0.5 + WIDE};
-            case 3:
-                return new double[]{0.5 - WIDE, 0.375, 0.0, 0.5 + WIDE, 0.625, DEEP};
-            case 4:
-                return new double[]{0.5 - WIDE, 0.375, 1.0 - DEEP, 0.5 + WIDE, 0.625, 1.0};
-            case 5:
-                return new double[]{0.5 - WIDE, 0.0, 0.375, 0.5 + WIDE, DEEP, 0.625};
-            default:
-                return new double[]{0.5 - WIDE, 1.0 - DEEP, 0.375, 0.5 + WIDE, 1.0, 0.625};
-        }
     }
 }
