@@ -198,6 +198,9 @@ final class WindowRollout {
                 keys[t] |= contact.ladder.key;
             }
         }
+        if (contact.catchesDry() && t >= contact.ladder.since && contact.ladder.sneaksAt(t - contact.ladder.since)) {
+            keys[t] |= contact.ladder.key;
+        }
         if (contact.climbedTo && t < contact.jumps.length && contact.jumps[t]) {
             keys[t] |= FastMovement.JUMP;
         }
