@@ -68,7 +68,7 @@ final class PlanOffer {
         return RANK_PER_TICK * saves;
     }
 
-    BitSet[] leaves(int depth, int offset) {
+    PlanLeaves leaves(int depth, int offset) {
         BitSet[] out = new BitSet[order.size() - depth];
         int saved = saved(depth, offset);
         for (int i = 0; i < out.length; i++) {
@@ -76,7 +76,7 @@ final class PlanOffer {
             out[i] = new BitSet();
             out[i].set(Math.max(0, leave - Math.max(saves, saved)), Math.max(0, leave - saved) + 1);
         }
-        return out;
+        return new PlanLeaves(out);
     }
 
     boolean touches(int depth, int offset, PlanDraft draft) {
