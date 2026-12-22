@@ -58,6 +58,12 @@ final class PlanDrift {
         return new PlanDrift(west + x0, east + x1, north + z0, south + z1, x0 * drag, x1 * drag, z0 * drag, z1 * drag);
     }
 
+    int turning(double push) {
+        double p = push * EXTRA + SLACK;
+        return (low(slowX) - p > 0.0 ? EAST : 0) | (high(fastX) + p < 0.0 ? WEST : 0)
+                | (low(slowZ) - p > 0.0 ? SOUTH : 0) | (high(fastZ) + p < 0.0 ? NORTH : 0);
+    }
+
     PlanDrift inside(double fromX, double toX, double fromZ, double toZ) {
         double x0 = Math.max(west, fromX);
         double x1 = Math.min(east, toX);
