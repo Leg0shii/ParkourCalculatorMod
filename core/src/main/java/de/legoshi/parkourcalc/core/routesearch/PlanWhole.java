@@ -53,6 +53,7 @@ public final class PlanWhole {
         public final List<Double> open = new ArrayList<Double>();
         public final List<String> plans = new ArrayList<String>();
         public int unsettled;
+        public int ways;
         public boolean cut;
         public boolean finished;
     }
@@ -188,7 +189,7 @@ public final class PlanWhole {
             return out;
         }
         for (int touches = 1; touches <= config.mostTouches && ticks >= first; touches++) {
-            target(ticks, touches);
+            out.ways += target(ticks, touches);
             for (Way way : lastOpen) {
                 out.open.add(way.miss);
                 out.plans.add(way.text());
@@ -200,7 +201,7 @@ public final class PlanWhole {
         return out;
     }
 
-    private void target(int ticks, int touches) {
+    private int target(int ticks, int touches) {
         long began = System.nanoTime();
         listed = 0L;
         solved = 0L;
@@ -244,6 +245,7 @@ public final class PlanWhole {
         result.notes.add(String.format(Locale.ROOT, "%d ticks: %d touches | %d ways without a ladder, %d open; %d touches listed; %d ways over a ladder, %d open%s; %d landed | %.2f s: list %.2f, relax %.2f (%d, %.0f us), land %.2f",
                 ticks, touches, without, withoutOpen, list.pieces, tried[0] - without, open.size() - withoutOpen, list.cut ? ", list cut" : "", landed, 1.0e-9 * (System.nanoTime() - began),
                 1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)) + String.format(Locale.ROOT, " | unsettled %d stops %d shut %d of %d nodes %d passes %d rounds %d", unsettled, solver.stopped, solver.shut, solver.reaches, solver.allNodes, solver.passes, solver.chain.rounds));
+        return tried[0];
     }
 
     private void join(List<PlanCandidate> before, PlanWholePlace from, int ticks, int touches, List<Way> open, int[] tried) {
@@ -361,13 +363,13 @@ public final class PlanWhole {
     private FastPlayer[] bounds() {
         FastPlayer low = origin.copy();
         FastPlayer high = origin.copy();
-        AABB r = goal.region();
-        low.posX = Math.min(low.posX, finite(r.min.x, low.posX));
-        low.posY = Math.min(low.posY, finite(r.min.y, low.posY));
-        low.posZ = Math.min(low.posZ, finite(r.min.z, low.posZ));
-        high.posX = Math.max(high.posX, finite(r.max.x, high.posX));
-        high.posY = Math.max(high.posY, finite(r.max.y, high.posY));
-        high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
+        AABB r = PlanArea.closed(goal.region(), origin);
+        low.posX = Math.min(low.posX, r.min.x);
+        low.posY = Math.min(low.posY, r.min.y);
+        low.posZ = Math.min(low.posZ, r.min.z);
+        high.posX = Math.max(high.posX, r.max.x);
+        high.posY = Math.max(high.posY, r.max.y);
+        high.posZ = Math.max(high.posZ, r.max.z);
         return new FastPlayer[]{low, high};
     }
 

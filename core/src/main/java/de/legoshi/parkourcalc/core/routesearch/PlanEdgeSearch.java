@@ -19,11 +19,13 @@ final class PlanEdgeSearch {
     private static final double HOPE = 0.02;
     private static final double AWAY = 0.05;
     private static final double LEAST = 1.0e-7;
+    private static final double ZERO = -1.0e-6;
 
     final PlanEdge edge;
     PlanEdge.Found plain;
     PlanEdge.Found best;
     int nodes;
+    boolean far;
     private final PlanEdgeSides sides;
     private final PriorityQueue<Node> open = new PriorityQueue<Node>(Node::order);
     private final Set<String> seen = new HashSet<String>();
@@ -71,15 +73,12 @@ final class PlanEdgeSearch {
     }
 
     PlanEdge.Found run(int mostNodes, double enough, double giveUpUnder) {
-        return run(mostNodes, enough, giveUpUnder, Math.max(0.0, giveUpUnder));
-    }
-
-    private PlanEdge.Found run(int mostNodes, double enough, double giveUpUnder, double least) {
-        floor = least;
+        floor = Math.max(ZERO, giveUpUnder);
         Node first = new Node(null, null, new byte[2 * edge.n], Collections.<Integer, PlanEdgeSides.Flip>emptyMap(), null, PlanEdgeCone.MOST_ROOM, 0.0);
         seen.add(first.name());
         solve(first);
-        if (plain.room < giveUpUnder) {
+        far = plain.room < giveUpUnder;
+        if (far) {
             return null;
         }
         more(mostNodes, enough);
@@ -112,7 +111,7 @@ final class PlanEdgeSearch {
         }
         if (f.thrustX != null) {
             boolean stays = node.flip != null && sides.stays(node.flip, node.flips);
-            if (!stays || floor < 0.0) {
+            if (!stays) {
                 spread(node, f);
             }
         }

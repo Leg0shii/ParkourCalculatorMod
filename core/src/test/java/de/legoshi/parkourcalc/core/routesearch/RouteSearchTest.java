@@ -187,7 +187,7 @@ public class RouteSearchTest {
         final DistanceField field = DistanceField.build(grid(world), VINE_START, goal.region(), 8, 8, new DistanceField.Costs());
         RouteShortener shortener = new RouteShortener(s.sim, s.start, 0, RouteSearch.Patches.NONE, () -> {
             RouteSearchConfig c = new RouteSearchConfig();
-            c.beamWidth = 8;
+            c.beamWidth = 4;
             c.ladderApproachTicks = 24;
             c.field = field;
             return c;
@@ -199,7 +199,7 @@ public class RouteSearchTest {
                 rs.setWorkers(sims);
             }
             return rs;
-        }).variant(c -> c.spreadCell = 0.25);
+        }).suffix(8, 8, 3).variant(c -> c.spreadCell = 0.25);
         return shortener.shorten(rows, BUDGET);
     }
 
@@ -322,11 +322,12 @@ public class RouteSearchTest {
                 .add(Cell.SOLID, 3, 0, -5, 4, 3, 2);
         Setup a = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
         Setup b = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
-        RouteSearch first = a.search(stand(6, -1, 0, 0.0), new RouteSearchConfig());
-        RouteSearch second = b.search(stand(6, -1, 0, 0.0), new RouteSearchConfig());
+        RouteSearch first = a.search(stand(6, -1, 0, 0.0), narrow());
+        RouteSearch second = b.search(stand(6, -1, 0, 0.0), narrow());
         first.run(BUDGET);
         second.step(1_000_000L);
         second.run(BUDGET);
+        assertFalse(first.rows().isEmpty());
         assertEquals(describe(first.rows()), describe(second.rows()));
         assertEquals(first.expanded(), second.expanded());
     }
@@ -413,6 +414,12 @@ public class RouteSearchTest {
         assertEquals(170.0, RouteSearch.wrapDegrees(-190.0), 1e-9);
         assertEquals(-180.0, RouteSearch.wrapDegrees(180.0), 1e-9);
         assertEquals(10.0, RouteSearch.wrapDegrees(730.0), 1e-9);
+    }
+
+    private static RouteSearchConfig narrow() {
+        RouteSearchConfig config = new RouteSearchConfig();
+        config.beamWidth = 150;
+        return config;
     }
 
     private static BlockGrid grid(final World world) {
