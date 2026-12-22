@@ -33,6 +33,8 @@ final class ExactRun {
         }
     }
 
+    private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "0").split(",");
+    static final boolean ROUNDED = joined();
     interface Decide {
         int UNKNOWN = 0;
         int REFUSED = 1;
@@ -93,6 +95,11 @@ final class ExactRun {
         return ExactSetShape.of(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
     }
 
+    private static boolean joined() {
+        for (String speed : SPEEDS) if (Double.parseDouble(speed) > 0.0) return true;
+        return false;
+    }
+
     private static double number(String[] list, int i) {
         return Double.parseDouble(list[Math.min(i, list.length - 1)]);
     }
@@ -122,6 +129,7 @@ final class ExactRun {
             search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
             search.through = i + 1 < turns || cell != null || decide != null;
+            search.speeds = number(SPEEDS, i);
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
             report.passes++;

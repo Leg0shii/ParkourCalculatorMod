@@ -6,6 +6,7 @@ final class ProofBox extends ProofSet {
     private static final double HALF_ROOT = StrictMath.sqrt(0.5);
     private static final double[] DX = {1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT, 0, HALF_ROOT};
     private static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
+    private static final double ROOT = StrictMath.sqrt(2.0);
     private static final double PAD = 1.0e-10;
     private static final double GAP = 1.0e-8;
 
@@ -218,14 +219,33 @@ final class ProofBox extends ProofSet {
     }
 
     private ProofSet cut(int axis, int column, double low, double high) {
-        ProofBox out = (ProofBox) copy();
-        double[] a = column == 0 ? out.place : column == 1 ? out.next : out.speed;
+        double[] a = column == 0 ? place : column == 1 ? next : speed;
         int up = side(axis, 1);
         int down = side(axis, -1);
-        if (a[up] <= high && a[down] <= -low) return out;
-        a[up] = Math.min(a[up], high);
-        a[down] = Math.min(a[down], -low);
-        if (a[up] + a[down] < -GAP) return null;
+        double most = Math.min(a[up], high);
+        double least = Math.min(a[down], -low);
+        if (most == a[up] && least == a[down]) return copy();
+        if (most + least < -GAP) return null;
+        ProofBox out = (ProofBox) copy();
+        a = column == 0 ? out.place : column == 1 ? out.next : out.speed;
+        a[up] = most;
+        a[down] = least;
+        return out.settled();
+    }
+
+    @Override
+    ProofSet cutPlaces(double lowX, double highX, double lowZ, double highZ) {
+        double east = Math.min(place[0], highX);
+        double west = Math.min(place[4], -lowX);
+        double south = Math.min(place[2], highZ);
+        double north = Math.min(place[6], -lowZ);
+        if (east == place[0] && west == place[4] && south == place[2] && north == place[6]) return this;
+        if (east + west < -GAP || south + north < -GAP) return null;
+        ProofBox out = (ProofBox) copy();
+        out.place[0] = east;
+        out.place[4] = west;
+        out.place[2] = south;
+        out.place[6] = north;
         return out.settled();
     }
 
@@ -236,12 +256,19 @@ final class ProofBox extends ProofSet {
             around(speed);
             for (int d = 0; d < SIDES; d++) {
                 int b = back(d);
-                place[d] = Math.min(place[d], next[d] + speed[b] + PAD);
-                next[d] = Math.min(next[d], place[d] + speed[d] + PAD);
-                speed[d] = Math.min(speed[d], next[d] + place[b] + PAD);
+                double p = place[d];
+                double n = next[d];
+                double s = speed[d];
+                p = Math.min(p, n + speed[b] + PAD);
+                n = Math.min(n, p + s + PAD);
+                s = Math.min(s, n + place[b] + PAD);
+                place[d] = p;
+                next[d] = n;
+                speed[d] = s;
             }
+            if (empty()) return null;
         }
-        return empty() ? null : this;
+        return this;
     }
 
     @Override
@@ -265,14 +292,30 @@ final class ProofBox extends ProofSet {
     }
 
     private static void around(double[] a) {
-        for (int d = 1; d < SIDES; d += 2) {
-            a[d] = Math.min(a[d], HALF_ROOT * (a[d - 1] + a[d + 1 & SIDES - 1]) + PAD);
-        }
-        for (int d = 0; d < SIDES; d += 2) {
-            double first = a[d + 1] / HALF_ROOT + a[d + 6 & SIDES - 1];
-            double second = a[d + 7 & SIDES - 1] / HALF_ROOT + a[d + 2 & SIDES - 1];
-            a[d] = Math.min(a[d], Math.min(first, second) + PAD);
-        }
+        double a0 = a[0];
+        double a2 = a[2];
+        double a4 = a[4];
+        double a6 = a[6];
+        double a1 = Math.min(a[1], HALF_ROOT * (a0 + a2) + PAD);
+        double a3 = Math.min(a[3], HALF_ROOT * (a2 + a4) + PAD);
+        double a5 = Math.min(a[5], HALF_ROOT * (a4 + a6) + PAD);
+        double a7 = Math.min(a[7], HALF_ROOT * (a6 + a0) + PAD);
+        a[1] = a1;
+        a[3] = a3;
+        a[5] = a5;
+        a[7] = a7;
+        a1 *= ROOT;
+        a3 *= ROOT;
+        a5 *= ROOT;
+        a7 *= ROOT;
+        a0 = Math.min(a0, Math.min(a1 + a6, a7 + a2) + PAD);
+        a2 = Math.min(a2, Math.min(a3 + a0, a1 + a4) + PAD);
+        a4 = Math.min(a4, Math.min(a5 + a2, a3 + a6) + PAD);
+        a6 = Math.min(a6, Math.min(a7 + a4, a5 + a0) + PAD);
+        a[0] = a0;
+        a[2] = a2;
+        a[4] = a4;
+        a[6] = a6;
     }
 
     @Override

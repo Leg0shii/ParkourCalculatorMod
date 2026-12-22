@@ -76,8 +76,9 @@ final class ExactCase {
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
-        double bottom = liquids != null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && ExactWater.ON ? map != null ? Math.max(heights[1], map.top()) : high : heights[1]) + 3.0);
+        double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
+        double top = liquids != null && ExactWater.ON ? map == null ? high : Math.max(heights[1], map.top()) : heights[1];
+        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(top) + 3.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
 

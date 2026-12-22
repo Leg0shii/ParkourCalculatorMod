@@ -18,7 +18,10 @@ final class ExactBack {
     private static final double SPRINT = 1.0D + 0.30000001192092896D;
     private static final double LEAP = 0.42F;
     private static final double LOOSE = 1.0e-6;
-    private static final int OWN_RULES = BlockKind.SOUL_SAND | BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
+    private static final int OWN_RULES = BlockKind.SOUL_SAND | BlockKind.WEB;
+    private static final int LIQUID = BlockKind.WATER | BlockKind.LAVA;
+    private static final double SWIM_PUSH = ExactWater.THRUST * SINE + 1.0e-7;
+    private static final double CURRENT = ExactWater.FLOW * SINE;
     private static final int ANY = -1;
     private static final int CHUNK = 8;
     private static final Target UNREACHED = new Target(0.0, 0.0, 0.0, false, ANY, null);
@@ -56,6 +59,7 @@ final class ExactBack {
         final int gait;
         final double[] need;
         volatile List<Wall> walls;
+        volatile Target eased;
 
         Target(double low, double high, double vy, boolean ground, int gait, double[] need) {
             this.gait = gait;
@@ -172,15 +176,25 @@ final class ExactBack {
 
     private ProofSet back(Worker worker, ProofSearch.Entry e, boolean ends, double[] own, List<Target> targets) {
         ProofNode node = e.node;
+        int deepest = floor(e.low + Math.min(0.0, e.shape == null ? node.vy : e.shape.slowest())) - 2;
+        int tallest = floor(e.high + HEIGHT + STEP + Math.max(0.0, e.shape == null ? node.vy : e.shape.fastest())) + 1;
         FastWorld world = rules.worldAt(node.tick);
         int x0 = floor(ExactBackPull.low(own, 0, ExactBackPull.ZERO));
         int x1 = floor(ExactBackPull.high(own, 0, ExactBackPull.ZERO));
         int z0 = floor(ExactBackPull.low(own, 1, ExactBackPull.ZERO));
         int z1 = floor(ExactBackPull.high(own, 1, ExactBackPull.ZERO));
-        int near = world.near(x0 - 2, floor(e.low + Math.min(0.0, node.vy)) - 2, z0 - 2, x1 + 2, floor(e.high + HEIGHT + STEP + Math.max(0.0, node.vy)) + 1, z1 + 2);
-        if ((near & OWN_RULES) != 0) {
+        int near = world.near(x0 - 2, deepest, z0 - 2, x1 + 2, tallest, z1 + 2);
+        boolean liquid = (near & LIQUID) != 0;
+        if ((near & OWN_RULES) != 0 || liquid && rules.water == null) {
             worker.open++;
             return node.set;
+        }
+        int media = ExactWater.IN_AIR;
+        boolean flows = false;
+        if (liquid) {
+            media = rules.water.media(world, ExactBackPull.low(own, 0, ExactBackPull.ZERO), ExactBackPull.high(own, 0, ExactBackPull.ZERO),
+                    ExactBackPull.low(own, 1, ExactBackPull.ZERO), ExactBackPull.high(own, 1, ExactBackPull.ZERO), e.low, e.high);
+            flows = rules.water.flowing(world, x0 - 2, deepest, z0 - 2, x1 + 2, tallest, z1 + 2);
         }
         boolean ladder = false;
         List<Double> keeps = new ArrayList<Double>(2);
@@ -201,9 +215,16 @@ final class ExactBack {
                 for (int y = floor(e.low - 0.5); y <= floor(e.high + STEP); y++) slime |= world.at(x, y, z).has(BlockKind.SLIME);
             }
         }
+        if (slime && (media != ExactWater.IN_AIR || e.shape != null)) {
+            worker.open++;
+            return node.set;
+        }
         double vy = Math.abs(node.vy) < 0.005D ? 0.0D : node.vy;
         double[] sum = ExactBackPull.nothing();
         boolean any = false;
+        if ((media & ExactWater.IN_WATER) != 0) any |= swum(worker, sum, own, e, ends, world, targets, (double) 0.8F, SWIM_PUSH + (flows ? CURRENT : 0.0D), flows);
+        if ((media & ExactWater.IN_LAVA) != 0) any |= swum(worker, sum, own, e, ends, world, targets, 0.5D, SWIM_PUSH, flows);
+        if ((media & ExactWater.IN_AIR) == 0) keeps.clear();
         for (double ground : keeps) {
             double stroll = node.ground ? walk(ground) : node.slow() ? WALK_AIR_PUSH : AIR_PUSH;
             double walk = node.ground && !node.contact() ? stroll * SPRINT : stroll;
@@ -215,12 +236,13 @@ final class ExactBack {
                 if (targets != null) {
                     for (Target t : targets) {
                         boolean plain = t.ground || t.vy == (vy - 0.08D) * 0.9800000190734863D && vy != LEAP && vy != 0.0D;
-                        link(worker, sum, own, e, world, t, keep, plain ? walk : leap, creep, ladder);
+                        link(worker, sum, own, e, world, flows ? eased(t) : t, keep, plain ? walk : leap, creep, ladder, false);
                         any = true;
                     }
                 }
                 if (ends) {
-                    link(worker, sum, own, e, world, goal(own, keep, walk), keep, walk, creep, ladder);
+                    Target last = goal(own, keep, walk);
+                    link(worker, sum, own, e, world, flows ? eased(last) : last, keep, walk, creep, ladder, false);
                     any = true;
                 }
             }
@@ -228,6 +250,29 @@ final class ExactBack {
         if (!any) return null;
         ProofSet base = node.set instanceof ProofBox ? new ProofSet(own) : node.set.in(ExactSetShape.USUAL);
         return base.meet(new ProofSet(sum));
+    }
+
+    private boolean swum(Worker worker, double[] sum, double[] own, ProofSearch.Entry e, boolean ends, FastWorld world, List<Target> targets, double keep, double push, boolean flows) {
+        double creep = push * SNEAK + (flows ? CURRENT : 0.0D);
+        worker.pull.rest = ExactBackPull.STOPPED + (flows ? CURRENT : 0.0D);
+        if (targets != null) for (Target t : targets) link(worker, sum, own, e, world, flows ? eased(t) : t, keep, push, creep, false, true);
+        if (ends) {
+            Target last = goal(own, keep, push);
+            link(worker, sum, own, e, world, flows ? eased(last) : last, keep, push, creep, false, true);
+        }
+        worker.pull.rest = ExactBackPull.STOPPED;
+        return targets != null || ends;
+    }
+
+    private static Target eased(Target t) {
+        if (t.eased != null) return t.eased;
+        double[] need = t.need.clone();
+        for (int p = 0; p < ExactBackPull.ANGLES; p++) {
+            int row = p * ExactBackPull.WIDTH;
+            for (int k = 0; k < ExactBackPull.COUNT; k++) need[row + k] += Math.abs(ProofSet.LEADS[k]) * CURRENT;
+            need[row + ExactBackPull.SPEED] += CURRENT;
+        }
+        return t.eased = new Target(t.low, t.high, t.vy, t.ground, t.gait, need);
     }
 
     private double walk(double keep) {
@@ -259,13 +304,13 @@ final class ExactBack {
         return new Target(goal.y - goal.tolerance, goal.y + goal.tolerance, 0.0, true, ANY, need);
     }
 
-    private void link(Worker worker, double[] sum, double[] own, ProofSearch.Entry e, FastWorld world, Target t, double keep, double push, double sneak, boolean ladder) {
+    private void link(Worker worker, double[] sum, double[] own, ProofSearch.Entry e, FastWorld world, Target t, double keep, double push, double sneak, boolean ladder, boolean wet) {
         worker.edges++;
         ExactBackPull pull = worker.pull;
         boolean known = t.gait != ANY && !(e.node.set instanceof ProofBox);
         boolean slow = t.gait != ANY && (t.gait & ProofNode.SLOW) != 0;
         double creep = e.node.ground && (slow || t.ground || !known) ? sneak : 0.0;
-        if (slow && !t.ground && !e.node.contact()) push = sneak;
+        if (slow && !wet && !t.ground && !e.node.contact()) push = sneak;
         if (!known || (t.gait & ProofNode.CONTACT) == 0) {
             pull.free(sum, own, t.need, keep, push, ladder);
             if (creep > 0.0) pull.crept(sum, own, t.need, keep, creep, ladder);
