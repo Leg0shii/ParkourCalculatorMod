@@ -467,6 +467,7 @@ public final class PlanSearch {
         this.world = world;
         this.timeline = timeline;
         this.origin = start.copy();
+        origin.onGround &= !origin.inWater;
         this.goal = goal;
         this.config = config;
         this.limit = Math.min(config.maxTicks, WindowRollout.MAX_TICKS) + 1;

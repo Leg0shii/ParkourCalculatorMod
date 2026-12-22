@@ -347,6 +347,9 @@ final class WindowRollout {
             p.motionY = PlanPool.KICK;
             p.collidedHorizontally = true;
         }
+        if (p.onGround && p.inWater && climbsTo[t] >= 0 && (contact.ladder != null || Math.abs(p.posY - contact.height) > SAME_HEIGHT)) {
+            p.onGround = false;
+        }
         if (stop != null) {
             stop.hit(scene.real, p, fromX, fromZ);
             movement.setPosition(p, p.posX, p.posY, p.posZ);

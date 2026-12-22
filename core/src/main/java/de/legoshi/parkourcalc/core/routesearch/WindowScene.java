@@ -406,9 +406,9 @@ final class WindowScene {
 
     private FastWorld bareRungs(PlanLadder l) {
         FastWorld out = empty.copy();
-        for (int y = l.low; y <= l.high; y++) {
+        for (int y = l.floored() ? l.low - 1 : l.low; y <= l.high; y++) {
             BlockKind own = real.at(l.x, y, l.z);
-            BlockKind bare = new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
+            BlockKind bare = y < l.low ? own : new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
             for (int x = l.x - LADDER_SPREAD; x <= l.x + LADDER_SPREAD; x++) {
                 for (int z = l.z - LADDER_SPREAD; z <= l.z + LADDER_SPREAD; z++) {
                     out.set(x, y, z, bare);
