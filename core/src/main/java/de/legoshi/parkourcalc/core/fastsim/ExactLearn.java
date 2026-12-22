@@ -390,21 +390,29 @@ final class ExactLearn {
         }
 
         List<List<double[]>> claims(Edge e, int t) {
+            return claims(e, t, new IdentityHashMap<Reason, List<List<double[]>>>());
+        }
+
+        private List<List<double[]>> claims(Edge e, int t, Map<Reason, List<List<double[]>>> read) {
+            List<List<double[]>> had = read.get(this);
+            if (had != null) return had;
             List<List<double[]>> out = new ArrayList<List<double[]>>();
             if (row != null) {
                 List<double[]> own = new ArrayList<double[]>();
                 if (e.least(Arrays.copyOfRange(row, 5 * t, 5 * t + 5)) <= 0.0) own.add(row);
                 out.add(own);
-                return out;
+            } else if (tick < t) {
+                Set<List<double[]>> all = Collections.newSetFromMap(new IdentityHashMap<List<double[]>, Boolean>());
+                for (Reason part : parts) for (List<double[]> claim : part.claims(e, t, read)) if (all.add(claim)) out.add(claim);
+            } else if (parts.size() == 1) {
+                out = parts.get(0).claims(e, t, read);
+            } else {
+                List<double[]> all = new ArrayList<double[]>();
+                Set<double[]> rows = Collections.newSetFromMap(new IdentityHashMap<double[], Boolean>());
+                for (Reason part : parts) for (double[] r : shortest(part.claims(e, t, read))) if (rows.add(r)) all.add(r);
+                out.add(all);
             }
-            if (tick < t) {
-                for (Reason part : parts) out.addAll(part.claims(e, t));
-                return out;
-            }
-            if (parts.size() == 1) return parts.get(0).claims(e, t);
-            List<double[]> all = new ArrayList<double[]>();
-            for (Reason part : parts) all.addAll(shortest(part.claims(e, t)));
-            out.add(all);
+            read.put(this, out);
             return out;
         }
 
