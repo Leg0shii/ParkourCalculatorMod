@@ -197,6 +197,18 @@ public class PlanSearchTest {
         assertLands(r, 0, 2, 1.0);
     }
 
+    @Test
+    public void standsOnTheRimOfASlimeBlockLikeOnStone() {
+        world.set(0, 0, 0, SLIME);
+        world.set(5, 0, 0, STONE);
+        new Movement189(world).setPosition(from, 1.15, 1.0, 0.5);
+        config.cancelled = () -> !lengths.isEmpty();
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(5, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 5, 0, 1.0);
+    }
+
     private void assertClimbs() {
         for (int y = 1; y <= 4; y++) {
             world.set(6, y, 0, STONE);
