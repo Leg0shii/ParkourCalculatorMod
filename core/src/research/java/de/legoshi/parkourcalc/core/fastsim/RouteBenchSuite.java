@@ -573,6 +573,7 @@ public class RouteBenchSuite {
     }
 
     static Strategy strategy(String name) {
+        if (name.equals("tails")) return (p, budget) -> TailBench.run(p, budget);
         if (name.equals("beam")) return (p, budget) -> firstFind(p, budget, false, 0L);
         if (name.equals("field")) return (p, budget) -> fieldBuild(p);
         if (name.equals("engid")) return (p, budget) -> engineIdentity(p, budget);
