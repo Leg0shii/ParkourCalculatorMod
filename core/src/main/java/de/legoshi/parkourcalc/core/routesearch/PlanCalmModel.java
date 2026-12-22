@@ -49,6 +49,7 @@ final class PlanCalmModel {
     private static final double SKIN = 0.001;
     private static final double FAR = 1.0e9;
     private static final double ALIKE = 1.0e-3;
+    private static final double TIGHT = 1.0e-3;
     private static final double SINK = 0.02;
     private static final double CLIMB = 0.6000000238418579;
     private static final double KICKED = 0.30000001192092896;
@@ -78,7 +79,6 @@ final class PlanCalmModel {
     private final double[] drag;
     private final int[][] hit;
     private final double[][] wall;
-    private final double[][] fixed;
     private final double[][] bias;
     private final boolean[] wet;
     private final double[][] push;
@@ -105,6 +105,7 @@ final class PlanCalmModel {
         final double[][] raw = new double[2][n];
         final double[][] move = new double[2][n];
         final boolean[][] keeps = new boolean[2][n];
+        final boolean[][] clamped = new boolean[2][n];
         double[] miss = new double[0];
         double missed;
     }
@@ -125,7 +126,6 @@ final class PlanCalmModel {
         drag = new double[n];
         hit = new int[2][n];
         wall = new double[2][n];
-        fixed = new double[2][n];
         bias = new double[2][n];
         wet = new boolean[n];
         push = new double[2][n];
@@ -178,7 +178,7 @@ final class PlanCalmModel {
             }
             wet[t] = (b.medium & Movement189.MEDIUM_WATER) != 0;
             ground[t] = a.onGround && !wet[t];
-            jumps[t] = ground[t] && (keys[t] & FastMovement.JUMP) != 0 && b.posY > a.posY && b.jumpTicks == 10;
+            jumps[t] = ground[t] && (keys[t] & FastMovement.JUMP) != 0 && b.jumpTicks == 10;
             sneaks[t] = (keys[t] & FastMovement.SNEAK) != 0;
             blocked[t] = a.collidedHorizontally;
             double slip = wet[t] ? WATER : a.onGround ? worldAt(t).at(floor(a.posX), floor(a.minY) - 1, floor(a.posZ)).slipperiness * AIR : AIR;
@@ -191,8 +191,7 @@ final class PlanCalmModel {
                 double from = motion(a, i);
                 double move = (Math.abs(from) < INERTIA ? 0.0 : from) + v[i];
                 if (rung[t] && Math.abs(move) > RUNG_SPEED) {
-                    fixed[i][t] = Math.signum(move) * RUNG_SPEED;
-                    move = fixed[i][t];
+                    move = Math.signum(move) * RUNG_SPEED;
                 }
                 double moved = x(b, i) - x(a, i);
                 boolean stopped = b.collidedHorizontally && motion(b, i) == 0.0;
@@ -301,12 +300,24 @@ final class PlanCalmModel {
                 }
             }
         }
+        if (jumps[t] && bumps && !over(floor, a)) {
+            gap = "clipped jump at " + t;
+        }
         bodies.add(body);
         sweeps.add(sweep);
         floors.add(floor);
         rungs.add(ladders);
         pools.add(pool);
         tops.add(over);
+    }
+
+    private static boolean over(List<double[]> rects, FastPlayer p) {
+        for (double[] r : rects) {
+            if (p.posX > r[0] && p.posX < r[1] && p.posZ > r[2] && p.posZ < r[3]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean[][] held;
@@ -342,13 +353,6 @@ final class PlanCalmModel {
                 if (hit[i][t] != 0) {
                     lean(i, t, place);
                     row(RAW, t, i, -hit[i][t], hit[i][t] * wall[i][t] + PUSH);
-                }
-                if (fixed[i][t] != 0.0) {
-                    double way = Math.signum(fixed[i][t]);
-                    row(MOVE, t, i, -way, RUNG_SPEED + SAFE);
-                } else if (rung[t]) {
-                    row(MOVE, t, i, 1, -RUNG_SPEED + SAFE);
-                    row(MOVE, t, i, -1, -RUNG_SPEED + SAFE);
                 }
             }
         }
@@ -573,13 +577,25 @@ final class PlanCalmModel {
         count++;
     }
 
+    void tighten(FastPlayer[] played) {
+        for (int k = 0; k < count; k++) {
+            if (kind[k] != PLACE || played[tick[k]] == null) {
+                continue;
+            }
+            double over = limit[k] + sign[k] * x(played[tick[k]], axis[k]);
+            if (over > 0.0 && over < TIGHT) {
+                limit[k] += Math.min(over, SAFE);
+            }
+        }
+    }
+
     void hold(Path path) {
         held = path.keeps.clone();
         for (int i = 0; i < 2; i++) {
             held[i] = path.keeps[i].clone();
             for (int t = 1; t < n; t++) {
                 double speed = drag[t - 1] * path.move[i][t - 1] + kick[i][t - 1] + push[i][t];
-                if (hit[i][t - 1] != 0 || fixed[i][t - 1] != 0.0 || Math.abs(Math.abs(speed) - INERTIA) > DOUBT) {
+                if (hit[i][t - 1] != 0 || path.clamped[i][t - 1] || Math.abs(Math.abs(speed) - INERTIA) > DOUBT) {
                     continue;
                 }
                 double rest = kick[i][t - 1] + push[i][t];
@@ -614,7 +630,8 @@ final class PlanCalmModel {
                 double move = (keeps ? speed : 0.0) + out.thrust[i][t];
                 out.keeps[i][t] = keeps;
                 out.move[i][t] = move;
-                double goes = fixed[i][t] != 0.0 ? fixed[i][t] : move;
+                out.clamped[i][t] = rung[t] && Math.abs(move) > RUNG_SPEED;
+                double goes = goes(out, i, t);
                 out.raw[i][t] = p + goes;
                 if (hit[i][t] != 0) {
                     p = wall[i][t];
@@ -641,7 +658,7 @@ final class PlanCalmModel {
     }
 
     private double goes(Path path, int i, int t) {
-        return fixed[i][t] != 0.0 ? fixed[i][t] : path.move[i][t];
+        return path.clamped[i][t] ? Math.signum(path.move[i][t]) * RUNG_SPEED : path.move[i][t];
     }
 
     void slope(int k, Path path, double[] line, double[] pull) {
@@ -656,13 +673,13 @@ final class PlanCalmModel {
             speed = 1.0;
         } else if (kind[k] != PLACE) {
             t = tick[k];
-            boolean stiff = kind[k] == RAW && fixed[i][t] != 0.0;
+            boolean stiff = kind[k] == RAW && path.clamped[i][t];
             put(k, t, stiff ? 0.0 : 1.0, path, line, pull);
             speed = !stiff && path.keeps[i][t] ? 1.0 : 0.0;
             t--;
         }
         for (; t >= 0 && hit[i][t] == 0; t--) {
-            double gain = fixed[i][t] != 0.0 ? 0.0 : place + drag[t] * speed;
+            double gain = path.clamped[i][t] ? 0.0 : place + drag[t] * speed;
             put(k, t, gain, path, line, pull);
             speed = path.keeps[i][t] ? gain : 0.0;
         }
@@ -693,7 +710,7 @@ final class PlanCalmModel {
             for (int i = 0; i < 2; i++) {
                 off = Math.max(off, Math.abs(x(b, i) - path.place[i][t + 1]));
                 if (hit[i][t] == 0 && !(b.collidedHorizontally && motion(b, i) == 0.0)) {
-                    double goes = fixed[i][t] != 0.0 ? fixed[i][t] : path.move[i][t];
+                    double goes = goes(path, i, t);
                     double extra = x(b, i) - x(played[t], i) - goes;
                     if (Math.abs(extra) < ALIKE) {
                         bias[i][t] = extra;
