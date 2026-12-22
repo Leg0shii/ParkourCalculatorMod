@@ -105,7 +105,7 @@ public final class ExactMemory {
         return new double[] {goal.min.x, goal.min.y, goal.min.z, goal.max.x, goal.max.y, goal.max.z};
     }
 
-    private static String state(FastPlayer p) {
+    static String state(FastPlayer p) {
         return p.posX + " " + p.posY + " " + p.posZ + " " + p.motionX + " " + p.motionY + " " + p.motionZ + " " + p.onGround + " " + p.inWater + " " + p.inWeb
                 + " " + ProofNode.gait(p) + " " + p.speed + " " + p.slowness + " " + p.jumpBoost;
     }
