@@ -119,6 +119,7 @@ public final class ControllerBench {
         Snapshot first = null;
         boolean stopped = false;
         long pollMax = 0L;
+        long stoppedAt = 0L;
         while (c.isRunning()) {
             long p = System.nanoTime();
             c.poll();
@@ -146,6 +147,12 @@ public final class ControllerBench {
                 c.cancel();
                 stopped = true;
             }
+            if (stopped && stoppedAt == 0L) stoppedAt = System.currentTimeMillis();
+            if (stopped && System.currentTimeMillis() - stoppedAt > 12_000L) {
+                System.out.println("  STUCK: the controller still runs 12 s after Stop");
+                stacks();
+                break;
+            }
             Thread.sleep(frame);
         }
         c.poll();
@@ -167,6 +174,20 @@ public final class ControllerBench {
         System.out.println("  path to " + (first == null ? "the end" : "the first route") + ": " + f.path());
         System.out.println(table(f, end));
         if (Boolean.getBoolean("pkc.ctl.log")) System.out.println("  " + c.runLine());
+    }
+
+    private static void stacks() {
+        for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+            if (e.getValue().length == 0) continue;
+            boolean route = false;
+            for (StackTraceElement f : e.getValue()) route |= f.getClassName().contains("routesearch") || f.getClassName().contains("RouteSearchController");
+            if (!route) continue;
+            StringBuilder sb = new StringBuilder("  " + e.getKey().getName() + ":");
+            for (StackTraceElement f : e.getValue()) {
+                if (f.getClassName().startsWith("de.legoshi")) sb.append(" < ").append(f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1)).append('.').append(f.getMethodName()).append(':').append(f.getLineNumber());
+            }
+            System.out.println(sb);
+        }
     }
 
     private static String table(Snapshot first, Snapshot end) {
