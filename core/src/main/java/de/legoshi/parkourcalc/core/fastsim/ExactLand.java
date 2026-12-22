@@ -101,7 +101,7 @@ final class ExactLand {
         now = new Choice(way.rests, new int[radius.length], new double[radius.length], new double[radius.length]);
         for (int t = 0; t < radius.length; t++) {
             ExactLandStep step = way.steps.get(t);
-            radius[t] = step.unknown ? 0.045 : Math.min(way.most[t], step.push / 1.00006);
+            radius[t] = step.lost() ? 0.045 : Math.min(way.most[t], step.push / 1.00006);
             if (step.push > 0.2 && radius[t] < 0.2) now.leaps[t] = WALKS;
             if (way.least[t] <= 0.0) continue;
             now.leaps[t] = LEAPS;
@@ -138,7 +138,7 @@ final class ExactLand {
                 cone.stop[axis][g] = last != null && !last.free(axis);
                 if (cone.stop[axis][g]) cone.wall[axis][g] = last.stop[axis];
                 cone.back[axis][g] = way.back[axis][t];
-                cone.still[axis][g] = way.still[axis][t];
+                cone.share[axis][g] = way.still[axis][t] ? 0.0 : step.share(axis);
                 int slides = way.slides[axis][t];
                 double by = slides * way.limit(t);
                 cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * way.limit(t - 1);
@@ -298,7 +298,7 @@ final class ExactLand {
 
     private double kept(ExactLandStep last, int axis, int t) {
         if (last == null || !last.free(axis) || now.rests[axis][t] == ExactLandWay.RESTS) return 0.0;
-        return last.unknown ? 0.546 : last.keep[axis];
+        return last.lost() ? 0.546 : last.keep[axis];
     }
 
     private static double[] moved(double[] rows, double by) {
@@ -417,7 +417,7 @@ final class ExactLand {
 
     private static double needed(ExactLandStep step, int axis, double place, double speed) {
         double stop = step.stop[axis];
-        double off = stop - place - (Math.abs(speed) < SLOW ? 0.0 : speed);
+        double off = (stop - place) / (step.web ? ExactBlocks.WEB_WALK : 1.0) - (Math.abs(speed) < SLOW ? 0.0 : speed);
         if (Math.abs(step.next[2 * axis] - stop) < NEXT_TO) return Math.max(off, Double.MIN_VALUE);
         if (Math.abs(step.next[2 * axis + 1] - stop) < NEXT_TO) return Math.min(off, -Double.MIN_VALUE);
         return off;
@@ -531,7 +531,7 @@ final class ExactLand {
 
     private double went(FastPlayer p, FastPlayer q, int axis, int t) {
         if (way.back[axis][t] != 0.0 || way.still[axis][t]) return (axis == 0 ? q.motionX : q.motionZ) / way.steps.get(t).keep[axis];
-        return axis == 0 ? q.posX - p.posX : q.posZ - p.posZ;
+        return (axis == 0 ? q.posX - p.posX : q.posZ - p.posZ) / way.steps.get(t).share(axis);
     }
 
     private static boolean known(List<Move> list, Move q) {

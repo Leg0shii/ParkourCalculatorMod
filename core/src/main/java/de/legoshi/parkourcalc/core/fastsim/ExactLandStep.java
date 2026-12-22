@@ -24,6 +24,14 @@ final class ExactLandStep {
     final double[] past = {-FAR, FAR, -FAR, FAR};
     int backs = 15;
 
+    boolean lost() {
+        return unknown && !web;
+    }
+
+    double share(int axis) {
+        return web && free(axis) ? ExactBlocks.WEB_WALK : 1.0;
+    }
+
     ExactLandStep copy() {
         ExactLandStep out = new ExactLandStep();
         System.arraycopy(place, 0, out.place, 0, 4);
