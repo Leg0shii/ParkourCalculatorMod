@@ -348,7 +348,7 @@ public final class PlanSearch {
     private static final boolean OFF_LADDER = !"false".equals(System.getProperty("pkc.route.offLadder"));
     private static final double OFF_LADDER_MISS = Double.parseDouble(System.getProperty("pkc.route.offLadderMiss", "0.5"));
     private static final double NEAR_MISS = Double.parseDouble(System.getProperty("pkc.plan.nearMiss", "0.01"));
-    private static final int NEAR_STARTS = 4;
+    private static final int NEAR_STARTS = Integer.getInteger("pkc.plan.nearStarts", 2);
     private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
     private static final double LEAST_SPREAD = Double.parseDouble(System.getProperty("pkc.plan.leastSpread", "0.02"));
