@@ -769,8 +769,7 @@ final class ProofMap {
         return NEVER;
     }
 
-    private int swims(Pad from, Pad to) {
-        double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE;
+    private int[] swim(Pad from, Pad to) {
         double rise = to.low - from.high - EDGE;
         int first = NEVER;
         if (rise > 0.0) {
@@ -787,8 +786,19 @@ final class ProofMap {
             first = Math.min(first, Math.max(step, rise <= 0.0 ? first : soars(rise - STEP)));
             last = Math.max(last, latest(soar, from.high, to, STEP));
         }
-        for (int n = first; n <= last && n <= LONGEST; n++) if (waded[to.plain() ? n - 1 : n] >= gap) return n;
+        return new int[] {first, last};
+    }
+
+    private int swims(Pad from, Pad to) {
+        double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE;
+        int[] when = swim(from, to);
+        for (int n = when[0]; n <= when[1] && n <= LONGEST; n++) if (waded[to.plain() ? n - 1 : n] >= gap) return n;
         return NEVER;
+    }
+
+    private long swum(Pad from, Pad to) {
+        int first = swims(from, to);
+        return first >= NEVER ? 0L : later(Math.min(BITS, first)) & upTo(swim(from, to)[1]);
     }
 
     private int ticks(Pad from, Pad to, int limit) {
@@ -1168,6 +1178,10 @@ final class ProofMap {
     void ways(Pad from, Pad to, long[] out) {
         out[0] = 0;
         out[1] = 0;
+        if (from.pool) {
+            out[0] = swum(from, to);
+            return;
+        }
         if (!from.slime && to.low - STEP > from.high + effects.apex + EDGE) return;
         double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE - (from.ladder ? 0.0 : overrun);
         double[] reach = from.ladder ? hung : walked;
@@ -1247,11 +1261,19 @@ final class ProofMap {
         return arrives(set, low, high, slow, fast, ground, ticks, false);
     }
 
+    boolean near(ProofSet set, double low, double high, double slow, double fast, boolean ground, int ticks) {
+        return arrives(set, low, high, slow, fast, ground, ticks, false, false);
+    }
+
     boolean wets(ProofSet set, double low, double high, double slow, double fast, boolean ground, int ticks) {
         return pools > 0 && arrives(set, low, high, slow, fast, ground, ticks, true);
     }
 
     private boolean arrives(ProofSet set, double low, double high, double slow, double vy, boolean ground, int ticks, boolean wet) {
+        return arrives(set, low, high, slow, vy, ground, ticks, wet, true);
+    }
+
+    private boolean arrives(ProofSet set, double low, double high, double slow, double vy, boolean ground, int ticks, boolean wet, boolean whole) {
         double x0 = -set.support(-1, 0, 0);
         double x1 = set.support(1, 0, 0);
         double z0 = -set.support(0, -1, 0);
@@ -1276,7 +1298,7 @@ final class ProofMap {
             double[] place = {x1, -x0, z1, -z0};
             double[] speed = {right, left, forth, back};
             if (bodies.soaked(useful, place, speed, low, high, slow, vy, ground, ticks)) return true;
-            entry = new Entry(window, place, speed, ticks);
+            if (whole) entry = new Entry(window, place, speed, ticks);
         }
         for (int i = 0; i < useful.length; i++) {
             Pad p = useful[i];

@@ -54,6 +54,7 @@ final class ProofSearch {
         List<Entry> late;
         int toGoal;
         double[] probe;
+        int cases = 63;
         boolean own;
         int id;
         volatile boolean hit;
@@ -155,6 +156,8 @@ final class ProofSearch {
     private static final double[] LEADS = {0.0, 2.0, 6.0};
     private static final int MOST_SPEEDS = 6;
     private static final int RANGED = 1 << 30;
+    private static final boolean LIFTS = !"false".equals(System.getProperty("pkc.heights.lifts"));
+    private static final double SWUM = 0.02;
     private static final boolean AIMED = !"false".equals(System.getProperty("pkc.heights.aimed"));
 
     private final Supplier<ProofRules> rules;
@@ -175,6 +178,9 @@ final class ProofSearch {
     private final double[] dirZ = new double[ANGLES];
     ProofMap map;
     ExactLookAhead[] ahead = {};
+    private boolean looking = true;
+    private static final int LOOKED = 5000;
+    private static final int RARE = 50;
     ProofTrail trail;
     double[][] cuts;
     ProofTiles tiles;
@@ -340,7 +346,14 @@ final class ProofSearch {
     private boolean dead(ProofNode node, double low, double high, int left) {
         node.low = low;
         node.high = high;
-        for (ExactLookAhead a : ahead) if (a.dead(node, left)) return true;
+        if (looking) for (ExactLookAhead a : ahead) if (a.dead(node, left)) return true;
+        return false;
+    }
+
+    private boolean sunk(ProofNode node, double low, double high, int left) {
+        node.low = low;
+        node.high = high;
+        for (ExactLookAhead a : ahead) if (a.swims() && a.dead(node, left)) return true;
         return false;
     }
 
@@ -398,15 +411,18 @@ final class ProofSearch {
     private void expand(Entry from, ProofRules own, Made made) {
         ProofNode n = from.node;
         if (from.shape != null) {
-            ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.slowest(), from.shape.fastest(), n.ground, own.effects);
             ProofTiles.Tile tile = own.tile(n);
             Map<Move, Held> moved = new LinkedHashMap<Move, Held>();
-            for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, own.water, own.worldAt(n.tick), n.set, tile))) {
-                if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
-                made.doubled++;
-                own.wanted = wanted(n.tick + 1, piece);
-                own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, heights, moved, made));
+            for (ExactHeights.Turn turn : from.shape.turns(own, own.worldAt(n.tick), n, tile, LIFTS && !slime && wide >= SWUM)) {
+                own.heightMode = turn.mode;
+                for (ExactHeights.Piece piece : turn.pieces) {
+                    if (ExactHeights.thin(piece) && turn.heights.grazes(tile, piece.y)) continue;
+                    made.doubled++;
+                    own.wanted = wanted(n.tick + 1, piece);
+                    own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, turn.heights, moved, made));
+                }
             }
+            own.heightMode = 0;
             for (Held held : moved.values()) take(from, held, made);
             return;
         }
@@ -621,7 +637,12 @@ final class ProofSearch {
             int left = horizon - node.tick;
             ProofNode cut = null;
             boolean wet = false;
-            boolean ahead = map == null || map.alive(node.set, from, to, slow, fast, node.ground, left);
+            if (liquids != null && slow == fast && sunk(node, from, to, left) && !liquids.beside(node.set, from, to, slow, fast, left)) {
+                made.pruned++;
+                made.ahead++;
+                return;
+            }
+            boolean ahead = map == null || (once(node) ? map.near(node.set, from, to, slow, fast, node.ground, left) : map.alive(node.set, from, to, slow, fast, node.ground, left));
             if (ahead) {
                 wet = liquids != null && !(left > EARLY && (trail != null || node.set instanceof ProofBox)) && liquids.possible(node, from, to, slow, fast, left);
                 double[] lines = wet ? null : lines(node, from, to, shape, left);
@@ -716,13 +737,19 @@ final class ProofSearch {
     }
 
     private List<Entry> open(final List<Entry> layer, ExactCrew crew, Result result) {
-        if (!prune || ahead.length == 0 || layer.isEmpty() || !once(layer.get(0).node)) return layer;
+        if (!prune || ahead.length == 0 && map == null || layer.isEmpty() || !once(layer.get(0).node)) return layer;
         final boolean[] shut = new boolean[layer.size()];
         crew.run(layer.size(), CHUNK, 1, () -> shut, (worker, index, into) -> {
             Entry e = layer.get(index);
             int left = horizon - e.node.tick;
-            shut[index] = e.shape == null && dead(e.node, e.low, e.high, left)
-                    && (liquids == null || !liquids.possible(e.node, e.low, e.high, e.node.vy, e.node.vy, left));
+            double slow = e.shape == null ? e.node.vy : e.shape.slowest();
+            double fast = e.shape == null ? e.node.vy : e.shape.fastest();
+            if (map != null && !map.alive(e.node.set, e.low, e.high, slow, fast, e.node.ground, left)) {
+                shut[index] = liquids == null || !liquids.beside(e.node.set, e.low, e.high, slow, fast, left);
+                return;
+            }
+            shut[index] = slow == fast && dead(e.node, e.low, e.high, left)
+                    && (liquids == null || !liquids.possible(e.node, e.low, e.high, slow, fast, left));
         }, new ExactCrew.Join<boolean[]>() {
             @Override
             public void shard(boolean[] into, boolean[] from, int shard) {
@@ -813,6 +840,7 @@ final class ProofSearch {
                 result.pruned += all.pruned;
                 result.doubled += all.doubled;
                 result.ahead += all.ahead;
+                looking &= result.made < LOOKED || (long) RARE * result.ahead >= result.made;
                 if (all.hit != null && result.goalTick < 0) {
                     result.goalTick = tick + 1;
                     result.goal = all.hit;

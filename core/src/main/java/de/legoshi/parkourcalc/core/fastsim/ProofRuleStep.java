@@ -20,6 +20,7 @@ final class ProofRuleStep {
     private static final int SHORT = 2;
     static final boolean CROUCH_ALWAYS = Boolean.getBoolean("pkc.proof.crouch");
     private static final double STEP = 0.6F;
+    private static final boolean STEP_HIDES = !"false".equals(System.getProperty("pkc.proof.stephides"));
     private static final double SLACK = 1.0e-7;
     private static final double INNER = 1.0e-8;
     private static final double FASTEST = 0.6F * 0.91F * (0.6F * 0.91F) * (0.6F * 0.91F);
@@ -293,7 +294,7 @@ final class ProofRuleStep {
     private void tick(ProofSet set, boolean web) {
         this.web = web;
         if (!touchesMedium(from[0], from[1], feet, head)) {
-            dry(set);
+            if (rules.heightMode != ExactHeights.LIFTED) dry(set);
             return;
         }
         if (rules.water == null) {
@@ -303,6 +304,7 @@ final class ProofRuleStep {
         double[] cellX = {lines[0].low(cell(0)), lines[0].high(cell(0))};
         double[] cellZ = {lines[1].low(cell(1)), lines[1].high(cell(1))};
         for (ExactWater.Piece piece : rules.water.pieces(world, set, cellX, cellZ, placeLow.clone(), placeHigh.clone(), feet, head - feet)) {
+            if (rules.heightMode == (piece.medium.wet() ? ExactHeights.DRY : ExactHeights.LIFTED)) continue;
             medium = piece.medium;
             range(piece.set);
             if (medium.wet()) swim(piece.set);
@@ -317,6 +319,14 @@ final class ProofRuleStep {
         double vy = node.vy + medium.flow[1];
         vy = game.cut(vy);
         double sneakPush = ExactWater.THRUST * SNEAK_INPUT;
+        if (rules.heightMode == ExactHeights.LIFTED) {
+            own = true;
+            for (Branch part : stopped(carried)) {
+                branch = part.gait;
+                go(part.set, ExactWater.THRUST, sneakPush, node.vy, false);
+            }
+            return;
+        }
         own = vy != 0.0D;
         for (Branch part : stopped(carried)) {
             branch = part.gait;
@@ -552,13 +562,47 @@ final class ProofRuleStep {
         for (Part x : split(moved, 0, wallsX)) {
             double[] wallsZ = walls(1, from[1], x.rep, low, high);
             for (Part z : split(x.set, 1, wallsZ)) {
-                land(z.set, x, z, low, high, dy, vy, sneaking);
+                ProofSet met = canStep && !x.free() && hides(z.set, 0, x.stop, from[1], low, high) ? barely(z.set, 0, x.stop) : z.set;
+                if (met != null && canStep && !z.free() && hides(z.set, 1, z.stop, x.rep, low, high)) met = barely(met, 1, z.stop);
+                if (met != null) land(met, x, z, low, high, dy, vy, sneaking);
                 if (canStep && x.free() && !z.free()) {
                     climb(z.set, x, z.side > 0 ? new double[] {Double.NEGATIVE_INFINITY, z.stop} : new double[] {z.stop, Double.POSITIVE_INFINITY}, vy, sneaking);
                 }
             }
             if (canStep && !x.free()) climb(x.set, x, wallsZ, vy, sneaking);
         }
+    }
+
+    private static ProofSet barely(ProofSet set, int axis, double stop) {
+        return set.cutNext(axis, stop - SLACK, stop + SLACK);
+    }
+
+    private boolean hides(ProofSet set, int axis, double stop, double cross, double low, double high) {
+        if (!STEP_HIDES) return false;
+        double most = bottom(axis, stop, cross, low, high) - head;
+        if (most < ProofRuleLines.SAME) most = STEP;
+        for (double lift : lifts()) if (lift <= most + ProofRuleLines.SAME && !passes(set, feet + lift - ProofRuleLines.SAME, head + lift)) return false;
+        return true;
+    }
+
+    private double bottom(int axis, double stop, double cross, double low, double high) {
+        int a = axis == 0 ? 0 : 2;
+        int c = 2 - a;
+        double least = Double.POSITIVE_INFINITY;
+        for (double[] b : boxes) {
+            if (!(high > b[1] + ProofRuleLines.SAME && low < b[4] && cross + HALF > b[c] && cross - HALF < b[c + 3])) continue;
+            if (b[a] - HALF == stop || b[a + 3] + HALF == stop) least = Math.min(least, b[1]);
+        }
+        return least;
+    }
+
+    private boolean passes(ProofSet set, double low, double high) {
+        for (Part x : split(set, 0, walls(0, from[0], from[1], low, high))) {
+            if (!x.free()) return false;
+            double[] stops = walls(1, from[1], x.rep, low, high);
+            if (low(x.set, 1) < stops[0] || high(x.set, 1) > stops[1]) return false;
+        }
+        return true;
     }
 
     private TreeSet<Double> lifts() {

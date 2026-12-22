@@ -111,9 +111,14 @@ final class ExactLearnRun implements ExactLearn.Judge {
             off = Math.max(off, ExactLearn.Move.outside(m.place, axis, from));
             if (!m.step.free(axis)) {
                 off = Math.max(off, Math.abs(to - m.step.stop[axis]));
+                size = Math.hypot(size, Math.max(0.0, Math.abs(to - from) - Math.signum(to - from) * v));
                 continue;
             }
             off = Math.max(off, Math.max(ExactLearn.Move.outside(m.after, axis, to), ExactLearn.Move.outside(m.step.next, axis, to)));
+            if (m.loose()) {
+                off = Math.max(off, ExactLearn.Move.outside(m.speed, axis, after));
+                continue;
+            }
             if (m.step.crept && !m.loose()) {
                 double wish = after / m.step.keep[axis];
                 size = Math.hypot(size, wish - v);
@@ -121,6 +126,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
                 off = Math.max(off, Math.max(Math.min(0.0, wish) - go, go - Math.max(0.0, wish)));
                 continue;
             }
+            off = Math.max(off, Math.abs(to - from) - m.step.clamp);
             if (Math.abs(to - from) < m.step.clamp - 1.0e-9) size = Math.hypot(size, to - from - v);
             if (after == 0.0 && to != from) off = Math.max(off, 1.0);
         }
