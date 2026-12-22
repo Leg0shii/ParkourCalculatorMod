@@ -29,6 +29,7 @@ public final class RouteLander {
     private static final int LAST_ROUND = 3;
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.route.landNear", "0.1"));
     private static final double PROGRESS = 0.8;
+    private static final double MODEL_START = Double.parseDouble(System.getProperty("pkc.route.modelStart", "0.05"));
     private static final double LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.landLateShare", "0.1"));
     private static final long LATE_POLL_MILLIS = 20L;
 
@@ -284,7 +285,7 @@ public final class RouteLander {
                 long before = model.ticks();
                 if (model.land(start, plan, turns)) {
                     rows = route.rows(model.landedKeys(), model.landedYaws());
-                } else if (model.bestKeys() != null && model.missAfter() < closest) {
+                } else if (model.bestKeys() != null && model.missAfter() < closest && model.restError() <= MODEL_START) {
                     keys = model.bestKeys();
                     yaws = model.bestYaws();
                 }

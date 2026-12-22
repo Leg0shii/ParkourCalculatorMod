@@ -77,10 +77,12 @@ public final class ModelLander {
     private final boolean[] heldZ = new boolean[MAX];
     private final boolean[] wallX = new boolean[MAX];
     private final boolean[] wallZ = new boolean[MAX];
-    private final double[] shiftX = new double[MAX + 1];
-    private final double[] shiftZ = new double[MAX + 1];
     private final double[] pathX = new double[MAX + 1];
     private final double[] pathZ = new double[MAX + 1];
+    private final double[] modelX = new double[MAX + 1];
+    private final double[] modelZ = new double[MAX + 1];
+    private final boolean[] stoppedX = new boolean[MAX + 1];
+    private final boolean[] stoppedZ = new boolean[MAX + 1];
     private final double[][] slope = new double[ROWS][MAX];
     private final double[][] normal = new double[ROWS][ROWS + 1];
     private final double[] excess = new double[ROWS];
@@ -385,12 +387,24 @@ public final class ModelLander {
         crossingMiss = Math.max(LEVEL, offPatch(cross.posX, cross.posZ));
         for (int t = goalTick; t <= goalTick + 1; t++) {
             boolean over = t == goalTick;
-            bound(t, true, 1.0, over ? patch[1] : x1 - insetX);
-            bound(t, true, -1.0, over ? -patch[0] : -(x0 + insetX));
-            bound(t, false, 1.0, over ? patch[3] : z1 - insetZ);
-            bound(t, false, -1.0, over ? -patch[2] : -(z0 + insetZ));
+            if (over || !hitsX(goalTick)) {
+                bound(t, true, 1.0, over ? patch[1] : x1 - insetX);
+                bound(t, true, -1.0, over ? -patch[0] : -(x0 + insetX));
+            }
+            if (over || !hitsZ(goalTick)) {
+                bound(t, false, 1.0, over ? patch[3] : z1 - insetZ);
+                bound(t, false, -1.0, over ? -patch[2] : -(z0 + insetZ));
+            }
         }
         return true;
+    }
+
+    private boolean hitsX(int tick) {
+        return at[tick + 1].collidedHorizontally && at[tick + 1].motionX == 0.0;
+    }
+
+    private boolean hitsZ(int tick) {
+        return at[tick + 1].collidedHorizontally && at[tick + 1].motionZ == 0.0;
     }
 
     private void bound(int tick, boolean onX, double sign, double limit) {
@@ -503,8 +517,8 @@ public final class ModelLander {
             boolean ladder = (a.medium & Movement189.MEDIUM_LADDER) != 0;
             heldX[i] = ladder && Math.abs(movedX) > LADDER_SPEED;
             heldZ[i] = ladder && Math.abs(movedZ) > LADDER_SPEED;
-            wallX[i] = b.collidedHorizontally && b.motionX == 0.0;
-            wallZ[i] = b.collidedHorizontally && b.motionZ == 0.0;
+            wallX[i] = hitsX(i);
+            wallZ[i] = hitsZ(i);
             pathX[i] = a.posX;
             pathZ[i] = a.posZ;
             turn[i] = 0.0;
@@ -513,26 +527,28 @@ public final class ModelLander {
         pathZ[to] = at[to].posZ;
     }
 
-    private void shift(int from, int to) {
-        double px = 0.0;
-        double pz = 0.0;
-        double vx = 0.0;
-        double vz = 0.0;
-        shiftX[from] = 0.0;
-        shiftZ[from] = 0.0;
+    private void forward(int from, int to) {
+        double px = pathX[from];
+        double pz = pathZ[from];
+        double vx = at[from].motionX;
+        double vz = at[from].motionZ;
+        modelX[from] = px;
+        modelZ[from] = pz;
         for (int i = from; i < to; i++) {
             double c = Math.cos(turn[i]);
             double s = Math.sin(turn[i]);
             turnedX[i] = c * thrustX[i] - s * thrustZ[i];
             turnedZ[i] = s * thrustX[i] + c * thrustZ[i];
-            double ux = wallX[i] || heldX[i] ? 0.0 : vx + turnedX[i] - thrustX[i];
-            double uz = wallZ[i] || heldZ[i] ? 0.0 : vz + turnedZ[i] - thrustZ[i];
-            px = wallX[i] ? 0.0 : px + ux;
-            pz = wallZ[i] ? 0.0 : pz + uz;
-            shiftX[i + 1] = px;
-            shiftZ[i + 1] = pz;
-            vx = ux * friction[i];
-            vz = uz * friction[i];
+            stoppedX[i] = Math.abs(vx) < INERTIA;
+            stoppedZ[i] = Math.abs(vz) < INERTIA;
+            double ux = heldX[i] ? pathX[i + 1] - pathX[i] : (stoppedX[i] ? 0.0 : vx) + turnedX[i];
+            double uz = heldZ[i] ? pathZ[i + 1] - pathZ[i] : (stoppedZ[i] ? 0.0 : vz) + turnedZ[i];
+            px = wallX[i] ? pathX[i + 1] : px + ux;
+            pz = wallZ[i] ? pathZ[i + 1] : pz + uz;
+            vx = wallX[i] ? 0.0 : ux * friction[i];
+            vz = wallZ[i] ? 0.0 : uz * friction[i];
+            modelX[i + 1] = px;
+            modelZ[i + 1] = pz;
         }
     }
 
@@ -541,12 +557,12 @@ public final class ModelLander {
         double lambda = 1.0e-6;
         double best = Double.POSITIVE_INFINITY;
         for (int round = 0; round < SOLVE_STEPS; round++) {
-            shift(from, to);
+            forward(from, to);
             int active = 0;
             double value = 0.0;
             for (int r = 0; r < rows; r++) {
                 int t = rowTick[r];
-                double p = rowOnX[r] ? pathX[t] + shiftX[t] : pathZ[t] + shiftZ[t];
+                double p = rowOnX[r] ? modelX[t] : modelZ[t];
                 double over = rowSign[r] * p - rowBound[r];
                 if (over <= -ACTIVE) {
                     continue;
@@ -560,9 +576,10 @@ public final class ModelLander {
                 double reach = 1.0;
                 boolean[] wall = rowOnX[r] ? wallX : wallZ;
                 boolean[] held = rowOnX[r] ? heldX : heldZ;
+                boolean[] stopped = rowOnX[r] ? stoppedX : stoppedZ;
                 for (int i = t - 1; i >= from && !wall[i]; i--) {
                     if (i < t - 1) {
-                        reach = held[i + 1] ? 1.0 : 1.0 + friction[i] * reach;
+                        reach = held[i + 1] || stopped[i + 1] ? 1.0 : 1.0 + friction[i] * reach;
                     }
                     if (held[i]) {
                         continue;
