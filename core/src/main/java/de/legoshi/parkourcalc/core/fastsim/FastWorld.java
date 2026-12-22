@@ -22,6 +22,7 @@ public final class FastWorld {
     private final int fx, fy, fz;
     private final int wy;
     private final long[] boxed;
+    private final long[] tall;
     private int version;
 
     private static final int SPECIAL = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND | BlockKind.LADDER;
@@ -49,6 +50,7 @@ public final class FastWorld {
         this.nearFlags = new byte[chunkFlags.length];
         this.wy = (sy + 63) >> 6;
         this.boxed = new long[sx * sz * wy];
+        this.tall = new long[boxed.length];
         intern(BlockKind.EMPTY);
     }
 
@@ -74,6 +76,7 @@ public final class FastWorld {
         this.fz = o.fz;
         this.wy = o.wy;
         this.boxed = o.boxed.clone();
+        this.tall = o.tall.clone();
         this.palette.addAll(o.palette);
         this.index.putAll(o.index);
         this.lookup = o.lookup.clone();
@@ -124,6 +127,15 @@ public final class FastWorld {
             boxed[word] |= 1L << dy;
         } else {
             boxed[word] &= ~(1L << dy);
+        }
+        boolean high = false;
+        for (int q = 0; q < kind.boxCount; q++) {
+            if (!(kind.boxes[q * 6 + 4] <= 1.0D)) high = true;
+        }
+        if (high) {
+            tall[word] |= 1L << dy;
+        } else {
+            tall[word] &= ~(1L << dy);
         }
         int marks = (kind.flags & SPECIAL) | (kind.boxCount > 0 ? NEAR_BOXED : 0);
         if (marks != 0) {
@@ -204,6 +216,12 @@ public final class FastWorld {
             }
         }
         return found;
+    }
+
+    public boolean tallAt(int x, int y, int z) {
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return false;
+        return (tall[(dz * sx + dx) * wy + (dy >> 6)] & 1L << dy) != 0L;
     }
 
     public long boxedBits(int x, int z, int minY, int maxY) {

@@ -532,7 +532,8 @@ public final class Movement189 implements FastMovement {
         }
         for (int x = i; x < j; x++) {
             for (int z = i1; z < j1; z++) {
-                long bits = w.boxedBits(x, z, k - 1, l - 1);
+                long bits = w.boxedBits(x, z, k, l - 1) << 1;
+                if (w.tallAt(x, k - 1, z)) bits |= 1L;
                 while (bits != 0L) {
                     int y = k - 1 + Long.numberOfTrailingZeros(bits);
                     bits &= bits - 1L;
