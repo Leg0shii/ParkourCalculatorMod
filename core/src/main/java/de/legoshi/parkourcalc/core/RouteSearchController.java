@@ -2911,6 +2911,11 @@ public final class RouteSearchController {
                 }
                 WaveRoute w = waveOn(template);
                 windowOn.set(ver);
+                w.swapStale = () -> {
+                    synchronized (laneLock) {
+                        return laneStop || windowOn.get() != laneVersion;
+                    }
+                };
                 windowing = w;
                 if (laneStop || portfolioStopped) break;
                 long tw = System.nanoTime();
