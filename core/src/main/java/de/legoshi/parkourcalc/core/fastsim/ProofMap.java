@@ -664,8 +664,9 @@ final class ProofMap {
     }
 
     int over(double level, int most, ProofNode start) {
-        if (!media.isEmpty()) return 0;
         int first = apex(start) >= level ? 0 : NEVER;
+        int slowed = NEVER;
+        for (Head m : media) slowed = Math.min(slowed, passing(m, start.set));
         for (Pad p : pads) {
             p.fromStart = NEVER;
             p.toGoal = 0;
@@ -673,7 +674,12 @@ final class ProofMap {
         grid.bound();
         forward(most, start);
         for (Pad p : pads) if (p.high + effects.apex + EDGE >= level) first = Math.min(first, p.fromStart);
-        return first >= NEVER ? NEVER : first + falls(DROP, level, goal.y + goal.tolerance);
+        return Math.min(slowed, first >= NEVER ? NEVER : first + falls(DROP, level, goal.y + goal.tolerance));
+    }
+
+    private int passing(Head m, ProofSet from) {
+        double there = gap(m, -from.support(-1, 0, 0), from.support(1, 0, 0), -from.support(0, -1, 0), from.support(0, 1, 0));
+        return Math.max(0, distance(there) + distance(gap(m, goal.minX, goal.maxX, goal.minZ, goal.maxZ)) - 1);
     }
 
     private double apex(ProofNode start) {
