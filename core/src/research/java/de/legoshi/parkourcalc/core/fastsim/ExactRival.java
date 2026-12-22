@@ -355,7 +355,7 @@ final class ExactRival {
         }
     }
 
-    private static ExactRivalField read(String file, List<String> names, boolean[] unsupported) throws Exception {
+    static ExactRivalField read(String file, List<String> names, boolean[] unsupported) throws Exception {
         try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.FileInputStream(file))) {
             Stored s = (Stored) in.readObject();
             names.addAll(s.names);
@@ -435,7 +435,7 @@ final class ExactRival {
         show(names, f);
     }
 
-    private static void say(String format, Object... values) {
+    static void say(String format, Object... values) {
         System.out.println(String.format(Locale.ROOT, format, values));
     }
 }
