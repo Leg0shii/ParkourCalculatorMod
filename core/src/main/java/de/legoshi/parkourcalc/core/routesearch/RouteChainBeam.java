@@ -26,6 +26,10 @@ final class RouteChainBeam {
     interface Offers {
         boolean offer(int[] keys, float[] yaws);
 
+        default boolean beside(int[] keys, float[] yaws) {
+            return true;
+        }
+
         default int ticks() {
             return Integer.MAX_VALUE;
         }
@@ -92,6 +96,7 @@ final class RouteChainBeam {
     private final Set<List<Object>> known;
     private int busy;
     private int told;
+    private int besideTicks = Integer.MAX_VALUE;
     private long nanos;
     private long work;
     private final StringBuilder note = new StringBuilder();
@@ -341,10 +346,13 @@ final class RouteChainBeam {
             synchronized (this) {
                 splices.add(splice);
             }
+            if (!wide(splice)) {
+                beside();
+            }
             for (int i = 0; i < REGROUPS && !stopped.getAsBoolean(); i++) {
                 List<Splice> used;
                 synchronized (this) {
-                    used = together();
+                    used = together(true);
                 }
                 PlanSearch.Given way = rows(used);
                 if (way.keys.length >= told() || offered(way) || way.keys.length >= offers.ticks() || used.size() < 2) {
@@ -421,17 +429,45 @@ final class RouteChainBeam {
         note.append(" -> ").append(ticks);
     }
 
-    private List<Splice> together() {
+    private boolean wide(Splice s) {
+        return 2 * (s.to - s.from) > keys.length;
+    }
+
+    private void beside() {
+        List<Splice> used;
+        PlanSearch.Given way;
+        synchronized (this) {
+            used = together(false);
+            way = rows(used);
+            if (way.keys.length >= besideTicks || way.keys.length < told) {
+                return;
+            }
+            besideTicks = way.keys.length;
+        }
+        if (!offers.beside(way.keys, way.yaws)) {
+            synchronized (this) {
+                besideTicks = Integer.MAX_VALUE;
+            }
+            if (used.size() > 1) {
+                keepApart(used);
+            }
+        }
+    }
+
+    private List<Splice> together(boolean all) {
         splices.sort((a, b) -> Integer.compare(a.to, b.to));
         Arrays.fill(saved, 0);
         Splice last = null;
         for (int i = 0; i < splices.size(); i++) {
             Splice s = splices.get(i);
+            if (!all && wide(s)) {
+                continue;
+            }
             s.before = null;
             s.sum = s.saved();
             for (int k = 0; k < i && splices.get(k).to <= s.from; k++) {
                 Splice p = splices.get(k);
-                if (!p.ends && p.sum + s.saved() > s.sum && !unfit.contains(Arrays.asList(p, s))) {
+                if ((all || !wide(p)) && !p.ends && p.sum + s.saved() > s.sum && !unfit.contains(Arrays.asList(p, s))) {
                     s.sum = p.sum + s.saved();
                     s.before = p;
                 }
