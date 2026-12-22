@@ -97,6 +97,7 @@ public final class PlanSearch {
     }
 
     private static final int CLIMB_RANK = 4;
+    private static final int SPARE_CLIMB_RANK = 3;
     private static final double PLACES = 50.0;
     private static final double SAME_HEIGHT = 1.0e-6;
 
@@ -191,9 +192,9 @@ public final class PlanSearch {
         if (!map.hasGoal()) {
             return "no ground in the goal";
         }
-        forward = new PlanForward(map, limit - 1);
+        forward = new PlanForward(map, limit - 1, config.cancelled);
         firstPossibleTick = forward.seekGoal();
-        return firstPossibleTick < 0 ? "goal out of reach" : "";
+        return firstPossibleTick >= 0 ? "" : config.cancelled.getAsBoolean() ? "stopped" : "goal out of reach";
     }
 
     private void search() {
@@ -349,8 +350,9 @@ public final class PlanSearch {
                     }
                 }
                 if (!tree.grabs.isEmpty()) {
-                    Level near = new Level(root, level.target, level.extra);
-                    Level far = new Level(root, level.target, level.extra + CLIMB_RANK);
+                    int extra = level.extra + (tree.plans.isEmpty() ? 0 : SPARE_CLIMB_RANK);
+                    Level near = new Level(root, level.target, extra);
+                    Level far = new Level(root, level.target, extra + CLIMB_RANK);
                     for (PlanDraft draft : tree.grabs) {
                         (draft.climbsAgain ? far : near).left++;
                     }

@@ -199,6 +199,7 @@ public final class WaveRoute {
         StringBuilder note = new StringBuilder(cut != null ? loopNote : "");
         guideNote = note.toString();
         guideProfile = "";
+        List<InputRow> settledRows = null;
         while (guide < guides.length && !cancelled) {
             long left = end - System.nanoTime();
             if (left <= 0L) {
@@ -246,12 +247,13 @@ public final class WaveRoute {
             keys = result.keys;
             yaws = result.yaws;
             bound = result.ticks;
+            settledRows = null;
             tube = trace(origin, keys, yaws);
             Consumer<List<InputRow>> gain = guidedGain;
             if (gain != null) {
-                List<InputRow> got = rows(keys, yaws);
-                if (got != null) {
-                    gain.accept(got);
+                settledRows = settle(origin, keys, yaws);
+                if (settledRows != null) {
+                    gain.accept(settledRows);
                 }
             }
         }
@@ -259,6 +261,10 @@ public final class WaveRoute {
         if (keys == null) {
             return cut;
         }
+        return settledRows != null ? settledRows : settle(origin, keys, yaws);
+    }
+
+    private List<InputRow> settle(FastPlayer origin, int[] keys, float[] yaws) throws Exception {
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach());
         if (smooth.reached) {
             TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, smooth.keys, smooth.yaws, reach(),

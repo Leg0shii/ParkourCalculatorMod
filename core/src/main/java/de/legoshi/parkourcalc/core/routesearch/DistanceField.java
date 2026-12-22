@@ -29,6 +29,9 @@ public final class DistanceField {
     private static final int LINK = 3;
     private static final int WAYPOINT_STEPS = 6;
     private static final double CONTACT = 0.1;
+    private static final double CONTACT_EPS = 1.0e-4;
+    private static final int DEEP_FALL = 4;
+    private static final double AIR_SPEED = 0.3;
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int[] SIDE_EDGE = {FieldSolver.EDGE_WEST, FieldSolver.EDGE_EAST, FieldSolver.EDGE_NORTH, FieldSolver.EDGE_SOUTH};
 
@@ -64,11 +67,15 @@ public final class DistanceField {
     private final Vec3dCore origin;
     private final AABB goal;
     private final Costs costs;
+    private final boolean steep;
+    private final boolean headroom;
 
     private DistanceField(BlockGrid grid, Vec3dCore origin, AABB goal, Costs costs, int x0, int y0, int z0, int x1, int y1, int z1) {
         this.origin = origin;
         this.goal = goal;
         this.costs = costs;
+        this.steep = false;
+        this.headroom = false;
         this.x0 = x0;
         this.y0 = y0;
         this.z0 = z0;
@@ -110,7 +117,7 @@ public final class DistanceField {
         maxFinite = 0f;
     }
 
-    private DistanceField(DistanceField read, boolean exact) {
+    private DistanceField(DistanceField read, boolean headroom, boolean steep) {
         this.x0 = read.x0;
         this.y0 = read.y0;
         this.z0 = read.z0;
@@ -120,7 +127,7 @@ public final class DistanceField {
         this.kinds = read.kinds;
         this.tops = read.tops;
         this.narrow = read.narrow;
-        this.edges = exact ? read.tops : allEdges(kinds.length);
+        this.edges = read.tops;
         this.targets = read.targets;
         this.dist = new float[kinds.length * STATES];
         this.via = new int[kinds.length * STATES];
@@ -134,6 +141,8 @@ public final class DistanceField {
         this.origin = read.origin;
         this.goal = read.goal;
         this.costs = read.costs;
+        this.steep = steep;
+        this.headroom = headroom;
     }
 
     private static AABB highest(List<AABB> boxes) {
@@ -143,11 +152,23 @@ public final class DistanceField {
         return out;
     }
 
-    public AABB narrowTop(int wx, int wy, int wz) {
+    public AABB standArea(int wx, int wy, int wz) {
         int x = wx - x0;
         int y = wy - y0;
         int z = wz - z0;
-        return inside(x, y, z) ? narrow.get(index(x, y, z)) : null;
+        AABB top = inside(x, y, z) ? narrow.get(index(x, y, z)) : null;
+        if (top == null) top = new AABB(new Vec3dCore(wx, wy, wz), new Vec3dCore(wx + 1, wy + 1, wz + 1));
+        double side = RouteProbe.HALF_WIDTH - CONTACT_EPS;
+        double lx = walled(x - 1, y, z) ? wx + RouteProbe.HALF_WIDTH : top.min.x - side;
+        double hx = walled(x + 1, y, z) ? wx + 1 - RouteProbe.HALF_WIDTH : top.max.x + side;
+        double lz = walled(x, y, z - 1) ? wz + RouteProbe.HALF_WIDTH : top.min.z - side;
+        double hz = walled(x, y, z + 1) ? wz + 1 - RouteProbe.HALF_WIDTH : top.max.z + side;
+        return new AABB(new Vec3dCore(Math.max(lx, top.min.x - side), top.max.y, Math.max(lz, top.min.z - side)),
+                new Vec3dCore(Math.min(hx, top.max.x + side), top.max.y, Math.min(hz, top.max.z + side)));
+    }
+
+    private boolean walled(int x, int y, int z) {
+        return kindAt(x, y + 1, z) == Kind.SOLID || kindAt(x, y + 2, z) == Kind.SOLID;
     }
 
     private static byte[] allEdges(int cells) {
@@ -170,6 +191,8 @@ public final class DistanceField {
         this.origin = built.origin;
         this.goal = built.goal;
         this.costs = built.costs;
+        this.steep = built.steep;
+        this.headroom = built.headroom;
         this.targets = built.targets;
         this.dist = built.dist;
         this.via = built.via;
@@ -236,19 +259,82 @@ public final class DistanceField {
     }
 
     public DistanceField exactTops() {
-        if (edges == tops || !hasNarrowTops()) return null;
-        DistanceField exact = new DistanceField(this, true).solve();
+        if (exact()) return null;
+        boolean flat = fallsTooFlat();
+        if (!flat && !hasNarrowTops() && !skimsLedge()) return null;
+        DistanceField exact = new DistanceField(this, true, false).solve();
+        if (flat || exact.fallsTooFlat()) {
+            DistanceField steeper = new DistanceField(this, true, true).solve();
+            if (steeper.reaches(origin)) return steeper;
+        }
+        if (!exact.reaches(origin)) exact = new DistanceField(this, false, false).solve();
         return exact.reaches(origin) ? exact : null;
     }
 
+    private boolean exact() {
+        return edges == tops;
+    }
+
     private boolean reaches(Vec3dCore from) {
+        return nearestState(from) >= 0;
+    }
+
+    private int nearestState(Vec3dCore from) {
         int x = (int) Math.floor(from.x) - x0;
         int y = (int) Math.floor(from.y + EPS) - y0;
         int z = (int) Math.floor(from.z) - z0;
-        if (!inside(x, y, z)) return false;
+        if (!inside(x, y, z)) return -1;
         int s = index(x, y, z) * STATES;
-        for (int b = 0; b < STATES; b++) if (!Float.isInfinite(dist[s + b])) return true;
+        int best = -1;
+        for (int b = 0; b < STATES; b++) {
+            if (!Float.isInfinite(dist[s + b]) && (best < 0 || dist[s + b] < dist[best])) best = s + b;
+        }
+        return best;
+    }
+
+    private boolean fallsTooFlat() {
+        int layer = sx * sz;
+        int left = -1;
+        int s = nearestState(origin);
+        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+            int c = s / STATES;
+            if (s % STATES != GROUNDED) continue;
+            if (left >= 0) {
+                int drop = left / layer - c / layer;
+                double dx = c % sx - left % sx;
+                double dz = (c / sx) % sz - (left / sx) % sz;
+                if (drop >= DEEP_FALL && Math.sqrt(dx * dx + dz * dz) - 1.0 > AIR_SPEED * fallTicks(drop)) return true;
+            }
+            left = c;
+        }
         return false;
+    }
+
+    private static int fallTicks(double drop) {
+        double y = 0.0;
+        double vy = 0.42;
+        int ticks = 0;
+        while (y > -drop) {
+            y += vy;
+            vy = (vy - 0.08) * 0.98;
+            ticks++;
+        }
+        return ticks;
+    }
+
+    private boolean skimsLedge() {
+        int s = nearestState(origin);
+        for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
+            if (blockedLedge(s / STATES)) return true;
+        }
+        return false;
+    }
+
+    private boolean blockedLedge(int cell) {
+        int x = cell % sx;
+        int y = cell / (sx * sz);
+        int z = (cell / sx) % sz;
+        return !inWater(x, y, z) && kindAt(x, y, z) != Kind.CLIMB && footing(x, y, z, false) && !footing(x, y, z, true);
     }
 
     private boolean hasNarrowTops() {
@@ -301,8 +387,8 @@ public final class DistanceField {
     private DistanceField solve() {
         byte[] codes = new byte[kinds.length];
         for (int c = 0; c < codes.length; c++) codes[c] = (byte) kinds[c].ordinal();
-        FieldSolver solver = new FieldSolver(codes, edges, support, dist, via, x0, y0, z0, sx, sy, sz);
-        return new DistanceField(this, solver.solve(goal, costs));
+        FieldSolver solver = new FieldSolver(codes, edges, headroom, support, dist, via, x0, y0, z0, sx, sy, sz);
+        return new DistanceField(this, solver.solve(goal, costs, steep));
     }
 
     private boolean supported(int x, int y, int z) {
@@ -322,10 +408,15 @@ public final class DistanceField {
     }
 
     private boolean footing(int x, int y, int z) {
+        return footing(x, y, z, headroom);
+    }
+
+    private boolean footing(int x, int y, int z, boolean headroom) {
         if (kindAt(x, y, z) == Kind.STEP || hasTop(x, y - 1, z)) return true;
         for (int i = 0; i < SIDES.length; i++) {
             int[] d = SIDES[i];
             if (hasTop(x + d[0], y - 1, z + d[1]) && kindAt(x + d[0], y, z + d[1]) != Kind.SOLID
+                    && (!headroom || kindAt(x + d[0], y + 1, z + d[1]) != Kind.SOLID)
                     && (edgeAt(x + d[0], y - 1, z + d[1]) & SIDE_EDGE[i]) != 0) return true;
         }
         return false;
@@ -509,18 +600,21 @@ public final class DistanceField {
         if (s < 0) return out;
         int layer = sx * sz;
         boolean flown = false;
+        boolean skimmed = false;
         long own = anchorKey(anchorAt(s / STATES));
         long last = own;
         for (int step = 0; step < dist.length && s >= 0; step++, s = via[s]) {
             int[] anchor = anchorAt(s / STATES);
             long key = anchorKey(anchor);
             flown |= s % STATES != GROUNDED;
+            skimmed |= withTops && s % STATES != GROUNDED && blockedLedge(s / STATES);
             if (withTops && flown && anchor == null && s % STATES == GROUNDED && dist[s] > 0f) {
-                int top = narrowSupport(s / STATES);
+                int top = stageSupport(s / STATES, skimmed);
                 if (top >= 0) {
                     out.add(new int[]{ANCHOR_TOP, top % sx + x0, (top / sx) % sz + z0, top / layer + y0, top / layer + y0 + 1});
                 }
                 flown = false;
+                skimmed = false;
             }
             if (key == last) continue;
             last = key;
@@ -541,20 +635,21 @@ public final class DistanceField {
         return out;
     }
 
-    private int narrowSupport(int cell) {
+    private int stageSupport(int cell, boolean anyBlock) {
         int x = cell % sx;
         int y = cell / (sx * sz);
         int z = (cell / sx) % sz;
         if (y == 0 || kindAt(x, y, z) == Kind.STEP || inWater(x, y, z)) return -1;
         int below = index(x, y - 1, z);
-        if (hasTop(x, y - 1, z)) return narrow.containsKey(below) ? below : -1;
+        if (hasTop(x, y - 1, z)) return narrow.containsKey(below) || anyBlock && kindAt(x, y - 1, z) == Kind.SOLID ? below : -1;
         int found = -1;
         for (int i = 0; i < SIDES.length; i++) {
             int[] d = SIDES[i];
             if (!inside(x + d[0], y - 1, z + d[1]) || !hasTop(x + d[0], y - 1, z + d[1]) || kindAt(x + d[0], y, z + d[1]) == Kind.SOLID
+                    || headroom && kindAt(x + d[0], y + 1, z + d[1]) == Kind.SOLID
                     || (edgeAt(x + d[0], y - 1, z + d[1]) & SIDE_EDGE[i]) == 0) continue;
             int side = index(x + d[0], y - 1, z + d[1]);
-            if (!narrow.containsKey(side)) return -1;
+            if (!narrow.containsKey(side) && !(anyBlock && kindAt(x + d[0], y - 1, z + d[1]) == Kind.SOLID)) return -1;
             if (found < 0) found = side;
         }
         return found;

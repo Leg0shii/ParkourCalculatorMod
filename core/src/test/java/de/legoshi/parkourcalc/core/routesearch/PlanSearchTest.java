@@ -19,6 +19,8 @@ public class PlanSearchTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
     private final PlanSearch.Config config = new PlanSearch.Config();
     private final List<Integer> lengths = new ArrayList<Integer>();
@@ -93,6 +95,18 @@ public class PlanSearchTest {
         PlanSearch.Result together = search(on(9, 1, 2.0)).run();
         assertEquals(alone, together.ticks);
         assertLands(together, 9, 1, 2.0);
+    }
+
+    @Test
+    public void climbsALadderToATopNoJumpReaches() {
+        for (int y = 1; y <= 4; y++) {
+            world.set(6, y, 0, STONE);
+            world.set(5, y, 0, LADDER);
+        }
+        config.cancelled = () -> !lengths.isEmpty();
+        PlanSearch.Result r = search(on(6, 0, 5.0)).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 6, 0, 5.0);
     }
 
     @Test

@@ -5,15 +5,13 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 public final class TopGoal implements RouteGoal {
 
-    private static final double SIDE = RouteProbe.HALF_WIDTH - 1.0e-4;
     private static final double EPS = 1.0e-3;
     private static final double STEP = 0.5;
 
     private final AABB region;
 
-    public TopGoal(AABB block) {
-        this.region = new AABB(new Vec3dCore(block.min.x - SIDE, block.max.y, block.min.z - SIDE),
-                new Vec3dCore(block.max.x + SIDE, block.max.y + STEP, block.max.z + SIDE));
+    public TopGoal(AABB area) {
+        this.region = new AABB(area.min, new Vec3dCore(area.max.x, area.max.y + STEP, area.max.z));
     }
 
     @Override

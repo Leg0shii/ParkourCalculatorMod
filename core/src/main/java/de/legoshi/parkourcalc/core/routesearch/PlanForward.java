@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 final class PlanForward implements PlanReach.Landings {
 
@@ -21,17 +22,19 @@ final class PlanForward implements PlanReach.Landings {
     private final PlanCells[][] nodes;
     private final PlanBackward backward;
     private final PlanBackward direct;
-    private final PlanClimbs none;
     final PlanClimbs climbs;
+    private final PlanClimbs none;
     private final Map<List<Integer>, Drops> drops = new HashMap<List<Integer>, Drops>();
     private final Set<List<Integer>> dropped = new HashSet<List<Integer>>();
     private final Map<Integer, Map<List<Number>, PlanCells>> bounces = new HashMap<Integer, Map<List<Number>, PlanCells>>();
+    private final BooleanSupplier stopped;
     private long extraWork;
     private double speed;
     private int next;
 
-    PlanForward(PlanMap map, int limit) {
+    PlanForward(PlanMap map, int limit, BooleanSupplier stopped) {
         this.map = map;
+        this.stopped = stopped;
         this.limit = limit;
         this.climbs = new PlanClimbs(map.surfaces.length);
         this.reach = new PlanReach(map, this, false);
@@ -51,7 +54,7 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     int seekGoal() {
-        while (firstGoalTick < 0 && next <= limit) {
+        while (firstGoalTick < 0 && next <= limit && !stopped.getAsBoolean()) {
             advance(next);
         }
         return firstGoalTick;
@@ -159,7 +162,7 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     private void settle(int surface, int tick, PlanCells cells, double bounce) {
-        if (tick > limit) {
+        if (tick > limit || stopped.getAsBoolean()) {
             return;
         }
         if (bounce > 0.0 && tick < limit) {
