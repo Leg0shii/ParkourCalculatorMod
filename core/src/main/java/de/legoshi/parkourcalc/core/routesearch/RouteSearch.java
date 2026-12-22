@@ -138,6 +138,7 @@ public final class RouteSearch {
         this.config = config;
         this.actions = config.actions();
         this.holds = config.holdActions();
+        indexCombos();
         this.template = template;
         this.startRow = startRow;
         this.patches = patches == null ? Patches.NONE : patches;
@@ -310,13 +311,15 @@ public final class RouteSearch {
                     if (System.nanoTime() >= end) break;
                     continue;
                 }
-                if (layerIndex < layer.size()) {
-                    int count = Math.min(layer.size() - layerIndex, BATCH_PER_WORKER * expanders.size());
+                if (layerIndex < (refining ? refineNodes : layer).size()) {
+                    int count = Math.min((refining ? refineNodes : layer).size() - layerIndex, BATCH_PER_WORKER * expanders.size());
                     expandBatch(layerIndex, count);
                     layerIndex += count;
                     if (System.nanoTime() >= end) break;
                     continue;
                 }
+                if (config.adaptiveExpand && !refining && layer.size() >= REFINE_FROM && planRefine()) continue;
+                refining = false;
                 advance();
             }
         } finally {
@@ -338,11 +341,14 @@ public final class RouteSearch {
     }
 
     private void expandBatch(int from, int count) {
-        final List<Node> nodes = layer;
+        final List<Node> nodes = refining ? refineNodes : layer;
         final int base = from;
         final int total = count;
         final Expansion[] out = new Expansion[count];
-        final long firstOrdinal = expanded + 1;
+        if (from == 0 && !refining) layerOrdinal = expanded + 1;
+        final boolean again = refining;
+        final boolean coarse = config.adaptiveExpand && !again && layer.size() >= REFINE_FROM;
+        final long firstOrdinal = layerOrdinal + from;
         final AtomicInteger cursor = new AtomicInteger();
         List<Callable<Void>> tasks = new ArrayList<Callable<Void>>();
         for (final Expander e : expanders) {
@@ -351,7 +357,8 @@ public final class RouteSearch {
                 @Override
                 public Void call() {
                     for (int i = cursor.getAndIncrement(); i < total; i = cursor.getAndIncrement()) {
-                        out[i] = e.expand(nodes.get(base + i), firstOrdinal + i);
+                        out[i] = again ? e.refine(nodes.get(base + i), layerOrdinal + refineIndex[base + i], refineMasks[base + i])
+                                : e.expand(nodes.get(base + i), firstOrdinal + i, coarse);
                     }
                     return null;
                 }
@@ -363,7 +370,7 @@ public final class RouteSearch {
         expandNanos += t1 - t0;
         for (int i = 0; i < count; i++) {
             Node n = nodes.get(base + i);
-            expanded++;
+            if (!again) expanded++;
             simTicks += out[i].ticks;
             if (!LAZY_STATES) n.checkpoint = null;
             if (out[i].goals != null) {
@@ -371,7 +378,7 @@ public final class RouteSearch {
                     int length = chainLength(n) + p.hold;
                     if (goalHit == null || length < chainLength(goalHit)
                             || (length == chainLength(goalHit) && p.turnCost < goalHit.turnCost)) {
-                        goalHit = p.node(n, expanded);
+                        goalHit = p.node(n, again ? layerOrdinal + refineIndex[base + i] : expanded);
                     }
                 }
             }
@@ -380,6 +387,160 @@ public final class RouteSearch {
             }
         }
         accountNanos += System.nanoTime() - t1;
+    }
+
+    private boolean planRefine() {
+        if (goalHit != null && chainLength(goalHit) <= depth + 1) return false;
+        int next = depth + 1;
+        final List<Cands> rows = new ArrayList<Cands>();
+        List<Cands> lost = orphaned.get(next);
+        if (lost != null) rows.addAll(lost);
+        for (Expander e : expanders) {
+            Cands row = e.pending.get(next);
+            if (row != null && row.size > 0) rows.add(row);
+        }
+        long m0 = System.nanoTime();
+        long incoming = 0;
+        for (Cands b : rows) incoming += b.size;
+        long[] masks = new long[layer.size()];
+        if (incoming == 0L) {
+            Arrays.fill(masks, (1L << OTHER_MOVE) - 1L);
+        } else {
+            markPicked(rows, incoming, masks);
+        }
+        refineNodes = new ArrayList<Node>();
+        refineIndex = new int[layer.size()];
+        refineMasks = new long[layer.size()];
+        for (int k = 0; k < masks.length; k++) {
+            if (masks[k] == 0L) continue;
+            refineIndex[refineNodes.size()] = k;
+            refineMasks[refineNodes.size()] = masks[k];
+            refineNodes.add(layer.get(k));
+        }
+        refined += refineNodes.size();
+        refining = true;
+        layerIndex = 0;
+        mergeNanos += System.nanoTime() - m0;
+        return true;
+    }
+
+    private void markPicked(final List<Cands> rows, long incoming, long[] masks) {
+        eachPart(rows.size(), incoming, new Part() {
+            @Override
+            public void run(int row) {
+                rows.get(row).byShard();
+            }
+        });
+        final long[][] winners = new long[SHARDS][];
+        final int[] counts = new int[SHARDS];
+        eachPart(SHARDS, incoming, new Part() {
+            @Override
+            public void run(int shard) {
+                counts[shard] = mergeShard(rows, shard, winners);
+            }
+        });
+        int total = 0;
+        for (int c : counts) total += c;
+        double[] score = new double[total];
+        long[] seq = new long[total];
+        long[] spread = new long[total];
+        long[] refs = new long[total];
+        byte[] medium = new byte[total];
+        int best = -1;
+        int at = 0;
+        int ladders = 0;
+        for (int shard = 0; shard < SHARDS; shard++) {
+            for (int k = 0; k < counts[shard]; k++, at++) {
+                long ref = winners[shard][k];
+                int i = (int) ref;
+                long[] d = rows.get((int) (ref >>> 32)).chunks[i >>> CHUNK_BITS].data;
+                int o = (i & CHUNK_MASK) << 3;
+                refs[at] = ref;
+                score[at] = Double.longBitsToDouble(d[o + 5]);
+                spread[at] = d[o + 6];
+                seq[at] = d[o + 7];
+                medium[at] = (byte) (d[o + 3] & 15L);
+                if (medium[at] == Medium.LADDER.ordinal()) ladders++;
+                if (best < 0 || score[at] < score[best] || (score[at] == score[best] && seq[at] < seq[best])) best = at;
+            }
+        }
+        Grouped climb = null;
+        if (config.climbShare > 0.0 && ladders > 0) {
+            climb = group(score, seq, spread, total, medium, Medium.LADDER.ordinal(), null);
+        }
+        Grouped all = group(score, seq, spread, total, null, -1, null);
+        int near = 0;
+        while (near < all.groups && score[all.heads[all.order[near]]] <= score[best] + config.groupMargin) near++;
+        for (int k = 0; k < layer.size(); k++) layer.get(k).slot = k;
+        markParents(rows, refs, score, seq, climb, all, near, masks);
+    }
+
+    private void markParents(List<Cands> rows, long[] refs, double[] score, long[] seq, Grouped climb, Grouped all, int near,
+                             long[] masks) {
+        int width = Math.max(1, (int) Math.round(config.beamWidth * config.adaptiveWidth));
+        int[] picked = new int[width];
+        int climbing = 0;
+        if (climb != null) {
+            int[] climbers = new int[(int) Math.round(width * config.climbShare)];
+            climbing = pickRounds(score, seq, climb.members, climb.starts, climb.order, 0, climb.groups, climbers, 0);
+            System.arraycopy(climbers, 0, picked, 0, climbing);
+        }
+        int count = pickRounds(score, seq, all.members, all.starts, all.order, 0, near, picked, climbing);
+        count = pickRounds(score, seq, all.members, all.starts, all.order, near, all.groups, picked, count);
+        for (int k = 0; k < count; k++) {
+            long ref = refs[picked[k]];
+            int i = (int) ref;
+            Chunk chunk = rows.get((int) (ref >>> 32)).chunks[i >>> CHUNK_BITS];
+            Node parent = chunk.parents[i & CHUNK_MASK];
+            if (parent.slot < 0 || parent.slot >= layer.size() || layer.get(parent.slot) != parent) continue;
+            Integer combo = comboOf.get(chunk.actions[i & CHUNK_MASK]);
+            masks[parent.slot] |= 1L << (combo == null ? OTHER_MOVE : combo);
+        }
+    }
+
+    private static final int REFINE_FROM = 64;
+    private static final int REFINE_INDEX = 2048;
+    private static final int OTHER_MOVE = 60;
+    private static final double SAME_HEADING = 7.5;
+    private final Map<RouteAction, Integer> comboOf = new java.util.IdentityHashMap<RouteAction, Integer>();
+    private int[] actionCombo;
+    private double[] comboHeading;
+    private boolean refining;
+    private long layerOrdinal;
+    private long refined;
+    private List<Node> refineNodes = Collections.emptyList();
+    private int[] refineIndex = new int[0];
+    private long[] refineMasks = new long[0];
+
+    private void indexCombos() {
+        actionCombo = new int[actions.size()];
+        comboHeading = new double[64];
+        Map<Set<Key>, Integer> known = new HashMap<Set<Key>, Integer>();
+        for (int i = 0; i < actions.size(); i++) {
+            RouteAction a = actions.get(i);
+            Integer c = known.get(a.keys());
+            if (c == null) {
+                c = known.size();
+                known.put(a.keys(), c);
+                double forward = (a.keys().contains(Key.W) ? 1 : 0) - (a.keys().contains(Key.S) ? 1 : 0);
+                double strafe = (a.keys().contains(Key.D) ? 1 : 0) - (a.keys().contains(Key.A) ? 1 : 0);
+                comboHeading[c] = forward == 0.0 && strafe == 0.0 ? Double.NaN : StrictMath.toDegrees(StrictMath.atan2(strafe, forward));
+            }
+            actionCombo[i] = c;
+            comboOf.put(a, c);
+        }
+    }
+
+    private boolean refines(int action, long mask, float delta) {
+        int c = actionCombo[action];
+        if ((mask >>> c & 1L) != 0L) return true;
+        if (Double.isNaN(comboHeading[c])) return false;
+        double heading = comboHeading[c] + delta;
+        for (long m = mask & ((1L << OTHER_MOVE) - 1L); m != 0L; m &= m - 1L) {
+            double other = comboHeading[Long.numberOfTrailingZeros(m)];
+            if (Math.abs(wrapDegrees(heading - other)) <= SAME_HEADING) return true;
+        }
+        return false;
     }
 
     private void archiveRound() {
@@ -1850,6 +2011,7 @@ public final class RouteSearch {
         String base = String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s cands %dk kept %dk held %d MB",
                 expandNanos / 1e9, accountNanos / 1e9, mergeNanos / 1e9, sortNanos / 1e9, groupNanos / 1e9, pickNanos / 1e9,
                 elapsedNanos / 1e9, mergedIn / 1000, mergedOut / 1000, chunksMade * (CHUNK * 76L) >> 20);
+        if (config.adaptiveExpand) base += " refined " + refined;
         if (LAYER_PROFILE) {
             StringBuilder parts = new StringBuilder(base).append(" | barriers ").append(barrierCount).append(" wakes ")
                     .append(wakeCount).append(" | layer end cpu ms of the stepping thread");
@@ -2180,7 +2342,34 @@ public final class RouteSearch {
             return row;
         }
 
-        Expansion expand(Node n, long ordinal) {
+        private boolean coarse;
+        private long wanted;
+
+        Expansion refine(Node n, long ordinal, long mask) {
+            this.ordinal = ordinal;
+            expanding = n;
+            clearOwn();
+            out = new Expansion();
+            out.count = REFINE_INDEX;
+            coarse = false;
+            wanted = mask;
+            long before = ticks;
+            Checkpoint cp = n.checkpoint;
+            holds(n, cp);
+            ladderApproach(n, cp);
+            ladderEntry(n, cp);
+            single(n, cp);
+            Expansion done = out;
+            done.ticks = ticks - before;
+            out = null;
+            expanding = null;
+            wanted = 0L;
+            return done;
+        }
+
+        Expansion expand(Node n, long ordinal, boolean coarse) {
+            this.coarse = coarse;
+            this.wanted = 0L;
             this.ordinal = ordinal;
             expanding = n;
             bare = BARE_CHILDREN && LAZY_STATES && fast != null && lazyProbes && config.cost == null && !config.takeoffValue
@@ -2190,9 +2379,11 @@ public final class RouteSearch {
             long before = ticks;
             Checkpoint cp = n.checkpoint;
             funnel(n, cp);
-            holds(n, cp);
-            ladderApproach(n, cp);
-            ladderEntry(n, cp);
+            if (!coarse) {
+                holds(n, cp);
+                ladderApproach(n, cp);
+                ladderEntry(n, cp);
+            }
             single(n, cp);
             random(n, cp);
             Expansion done = out;
@@ -2426,9 +2617,13 @@ public final class RouteSearch {
                 RouteAction a = actions.get(i);
                 float delta = a.facesGoal() ? faceGoal(n) : a.turn();
                 if (a.facesGoal() && Math.abs(delta) < 0.5f) continue;
+                boolean plain = !a.facesGoal() && a.turn() == 0f;
+                if (coarse && !plain) continue;
+                if (wanted != 0L && (plain || singleStill[i] >= 0 || !refines(i, wanted, delta))) continue;
                 if (prune) {
                     int same = singleStill[i];
-                    if (same < 0 && singleTwin[i] >= 0 && singleIdle[singleTwin[i]]) same = singleTwin[i];
+                    if (same < 0 && singleTwin[i] >= 0 && singleIdle[singleTwin[i]]
+                            && (wanted == 0L || refines(singleTwin[i], wanted, delta))) same = singleTwin[i];
                     if (same >= 0) {
                         if (CHECK_TWINS) {
                             sim.restoreCheckpoint(cp);

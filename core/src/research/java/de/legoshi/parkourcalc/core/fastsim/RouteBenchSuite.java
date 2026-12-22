@@ -599,6 +599,7 @@ public class RouteBenchSuite {
         if (name.equals("hop")) return (p, budget) -> hop(p, budget);
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
+        if (name.equals("firstland")) return (p, budget) -> firstLand(p, budget);
         if (name.equals("beamrace")) return (p, budget) -> beamRace(p, budget);
         if (name.equals("ladder")) return (p, budget) -> widthLadder(p, budget);
         if (name.equals("anchor")) return (p, budget) -> anchorLand(p, budget);
@@ -1391,6 +1392,69 @@ public class RouteBenchSuite {
         if (Boolean.getBoolean("pkc.suite.trail")) r.note += " trail " + lander.trail();
         lander.close();
         r.total = (System.nanoTime() - t0) / 1e9;
+        if (rows == null) return r;
+        r.found = true;
+        r.ticks = rows.size();
+        r.rows = rows;
+        r.valid = p.replays(rows);
+        lastRows = rows;
+        return r;
+    }
+
+    static Result firstLand(final Problem p, long budget) throws Exception {
+        Result r = new Result();
+        long cap = (long) (Double.parseDouble(System.getProperty("pkc.suite.simCap", "40")) * 1e6);
+        int perLayer = Integer.getInteger("pkc.suite.tryPerLayer", 6);
+        RouteSearchConfig c = baseConfig(p);
+        if (c.nearMisses <= 0) c.nearMisses = 200;
+        c.nearMissRadius = Double.parseDouble(System.getProperty("pkc.suite.missRadius", "0.5"));
+        RouteSearch s = p.search(p.start, p.startRow, c);
+        de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                p.timeline != null ? p.timeline[0] : p.world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+        java.util.Set<Long> tried = new java.util.HashSet<Long>();
+        List<InputRow> rows = null;
+        String how = "";
+        long t0 = System.nanoTime();
+        long cpu0 = cpuNanos();
+        long searchCpu = 0L;
+        int tries = 0;
+        RouteSearch.Status st = RouteSearch.Status.RUNNING;
+        while (rows == null && st == RouteSearch.Status.RUNNING && s.simTicks() < cap) {
+            int d = s.depth();
+            long b0 = cpuNanos();
+            while (s.depth() == d && st == RouteSearch.Status.RUNNING) st = s.step(1L);
+            searchCpu += cpuNanos() - b0;
+            if (st == RouteSearch.Status.FOUND) {
+                rows = s.rows();
+                how = "beam";
+                break;
+            }
+            int now = 0;
+            for (RouteSearch.NearMiss m : s.nearMisses()) {
+                if (m.rows == null || m.rows.isEmpty()) continue;
+                if (!tried.add(((long) m.ticks << 32) ^ Double.doubleToLongBits(m.distance))) continue;
+                if (now++ >= perLayer) {
+                    tried.remove(((long) m.ticks << 32) ^ Double.doubleToLongBits(m.distance));
+                    break;
+                }
+                tries++;
+                rows = w.repair(m.rows, 3_000_000_000L);
+                if (rows != null) {
+                    how = String.format(Locale.ROOT, "miss %dt %.3f", m.ticks, m.distance);
+                    break;
+                }
+            }
+        }
+        r.total = (System.nanoTime() - t0) / 1e9;
+        r.first = r.total;
+        r.best = r.total;
+        String note = String.format(Locale.ROOT, "FL simsM %.2f depth %d ticks %s searchCpu %.2f perNode %.1f tries %d %s", s.simTicks() / 1e6, s.depth(),
+                rows == null ? "-" : String.valueOf(rows.size()), searchCpu / 1e9, s.simTicks() / (double) Math.max(1L, s.expanded()), tries, how);
+        if (st == RouteSearch.Status.RUNNING) {
+            s.cancel();
+            s.run(1_000_000L);
+        }
+        r.note = note + " profile " + s.profile();
         if (rows == null) return r;
         r.found = true;
         r.ticks = rows.size();

@@ -10,6 +10,8 @@ import java.util.Set;
 
 public final class RouteSearchConfig {
 
+    public static final boolean ADAPTIVE_EXPAND = Boolean.getBoolean("pkc.route.adaptiveExpand");
+
     public int maxTicks = 200;
     public int beamWidth = 300;
     public double spreadCell = 0.5;
@@ -43,6 +45,8 @@ public final class RouteSearchConfig {
     public double ladderEntryReach = 3.0;
     public int[] ladderEntryHolds = {0, 1, 2, 3};
     public float[] holdTurns = {0f, RouteAction.FACE_GOAL};
+    public boolean adaptiveExpand = ADAPTIVE_EXPAND;
+    public double adaptiveWidth = 2.0;
     public boolean archive = false;
     public double archiveCell = 1.0 / 32.0;
     public double archiveVelocityCell = 1.0 / 32.0;
