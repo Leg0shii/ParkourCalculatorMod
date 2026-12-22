@@ -171,6 +171,10 @@ final class ProofTrail {
         return out;
     }
 
+    boolean timeless() {
+        return horizon > 0;
+    }
+
     int size() {
         int n = 0;
         for (int k : kept) n += k;
