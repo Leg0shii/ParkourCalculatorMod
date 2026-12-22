@@ -180,6 +180,22 @@ final class RouteOrderDual {
         Arrays.fill(rowOf, 0, KINDS * (n + 1), -1);
     }
 
+    Object[] saved() {
+        return new Object[]{rows, Arrays.copyOf(tick, rows), Arrays.copyOf(side, rows), Arrays.copyOf(moves, rows), Arrays.copyOf(limit, rows), Arrays.copyOf(price, rows), Arrays.copyOf(bound, KINDS * (n + 1)), Arrays.copyOf(rowOf, KINDS * (n + 1))};
+    }
+
+    void back(Object[] state) {
+        rows = (Integer) state[0];
+        System.arraycopy(state[1], 0, tick, 0, rows);
+        System.arraycopy(state[2], 0, side, 0, rows);
+        System.arraycopy(state[3], 0, moves, 0, rows);
+        System.arraycopy(state[4], 0, limit, 0, rows);
+        System.arraycopy(state[5], 0, price, 0, rows);
+        System.arraycopy(state[6], 0, bound, 0, KINDS * (n + 1));
+        System.arraycopy(state[7], 0, rowOf, 0, KINDS * (n + 1));
+        fresh = false;
+    }
+
     void clear(int at, int which) {
         int key = KINDS * at + which;
         bound[key] = OPEN;

@@ -30,6 +30,11 @@ final class RouteOrderFlight {
     private static final double ALIKE = 0.03;
     private static final double LOOSELY = 0.3;
     private static final int AROUND = 3;
+    private static final int WHOLE = 14;
+    private static final int WHOLE_ROUNDS = 8;
+    private static final double NEARLY = 0.999;
+    private static final double HALFWAY = 0.7;
+    private static final double NARROW = 4.0e-3;
     static final double STILL = 0.005;
     private static final double WALKS = 0.021;
     private static final int FIRMER = 4;
@@ -532,8 +537,8 @@ final class RouteOrderFlight {
         always();
         startX = known.x[from];
         startZ = known.z[from];
-        startMoveX = anchor.before == null ? anchor.moveX : anchor.moves(known, 0);
-        startMoveZ = anchor.before == null ? anchor.moveZ : anchor.moves(known, 1);
+        startMoveX = anchor.before == null ? moving(anchor.moveX) : anchor.moves(known, 0);
+        startMoveZ = anchor.before == null ? moving(anchor.moveZ) : anchor.moves(known, 1);
         glide();
         label.miss = settle(wishX, wishZ, most);
         label.miss = label.miss > most || !firms ? label.miss : firm(label.miss, wishX, wishZ, most);
@@ -603,9 +608,9 @@ final class RouteOrderFlight {
         for (int t = done + 1; t <= n; t++) {
             if (stands.get(t) != null && stands.get(t).size() == 1) {
                 double[] rect = stands.get(t).get(0);
-                bound(t, 0, inside - rect[0]);
+                bound(t, 0, -rect[0] - inside);
                 bound(t, 1, rect[1] - inside);
-                bound(t, 2, inside - rect[2]);
+                bound(t, 2, -rect[2] - inside);
                 bound(t, 3, rect[3] - inside);
             }
         }
@@ -749,6 +754,27 @@ final class RouteOrderFlight {
         return n;
     }
 
+    String prices() {
+        StringBuilder out = new StringBuilder();
+        List<int[]> all = new ArrayList<int[]>();
+        for (int t = 0; t <= n; t++) {
+            for (int which = 0; which < 2 * RouteOrderDual.STEP; which++) {
+                if (relax.price(t, which) > 0.0) {
+                    all.add(new int[]{t, which});
+                }
+            }
+        }
+        all.sort((a, b) -> Double.compare(relax.price(b[0], b[1]), relax.price(a[0], a[1])));
+        for (int[] row : all.subList(0, Math.min(24, all.size()))) {
+            out.append(String.format(Locale.ROOT, " | %d side %d limit %.6f price %.4f", offset + row[0], row[1], relax.bound(row[0], row[1]), relax.price(row[0], row[1])));
+        }
+        return out.toString();
+    }
+
+    String limits(int t) {
+        return String.format(Locale.ROOT, " t %d x %.6f..%.6f z %.6f..%.6f grip %d", offset + t, -relax.bound(t, 0), relax.bound(t, 1), -relax.bound(t, 2), relax.bound(t, 3), grips[t]);
+    }
+
     boolean jumps(int k) {
         return jumps[k];
     }
@@ -792,6 +818,76 @@ final class RouteOrderFlight {
         return now + lacks * lacks;
     }
 
+    int slows(int from, int to) {
+        for (int t = from; t < Math.min(n, to); t++) {
+            for (int axis = 0; axis < 2; axis++) {
+                double speed = Math.abs(carried(axis == 1, t));
+                if (speed > 1.0e-5 && speed < STILL && !speeds.containsKey(2 * t + axis)) {
+                    return 2 * t + axis;
+                }
+            }
+        }
+        return -1;
+    }
+
+    void slow(boolean alongX, int t, int way) {
+        int side = RouteOrderDual.STEP + (alongX ? 0 : 2);
+        relax.clear(t - 1, side);
+        relax.clear(t - 1, side + 1);
+        relax.still(alongX, t, way == 0);
+        speeds.put(2 * t + (alongX ? 1 : 0), way);
+        steps(alongX, t, way);
+    }
+
+    double whole(double miss, double wishX, double wishZ, double most) {
+        int until = Math.min(n, done + WHOLE);
+        Object[] before = relax.saved();
+        double[] wasX = Arrays.copyOf(relax.leanX, n);
+        double[] wasZ = Arrays.copyOf(relax.leanZ, n);
+        double now = miss;
+        int side = 1;
+        boolean part = false;
+        for (int round = 0; round < WHOLE_ROUNDS; round++) {
+            part = false;
+            for (int k = done; k < until; k++) {
+                if (jumps[k] || relax.push[k] == 0.0 || halted(true, k + 1) || halted(false, k + 1)) {
+                    continue;
+                }
+                double x = relax.thrustX[k];
+                double z = relax.thrustZ[k];
+                double much = Math.hypot(x, z);
+                double turn = much > NEARLY ? 0.0 : side * Math.acos(Math.min(1.0, much)) * (round == 0 ? 1.0 : HALFWAY);
+                side = much > NEARLY ? side : -side;
+                part |= much <= NEARLY;
+                if (much > 1.0e-9) {
+                    relax.leanX[k] = LEANS * (x * Math.cos(turn) - z * Math.sin(turn)) / much;
+                    relax.leanZ[k] = LEANS * (x * Math.sin(turn) + z * Math.cos(turn)) / much;
+                }
+            }
+            if (!part) {
+                break;
+            }
+            now = again(wishX, wishZ, most);
+        }
+        if (now <= Math.max(FITS, miss)) {
+            return now;
+        }
+        System.arraycopy(wasX, 0, relax.leanX, 0, n);
+        System.arraycopy(wasZ, 0, relax.leanZ, 0, n);
+        relax.back(before);
+        return again(wishX, wishZ, most);
+    }
+
+    double over(int t, FastPlayer p) {
+        double sum = 0.0;
+        for (int side = 0; side < RouteOrderDual.STEP; side++) {
+            double at = side < 2 ? p.posX : p.posZ;
+            double over = halted(side < 2, t) ? 0.0 : ((side & 1) == 0 ? -at : at) - relax.bound(t, side) - 0.9 * inside;
+            sum += over > 0.0 ? over * over : 0.0;
+        }
+        return sum;
+    }
+
     void passed(int t, FastPlayer p) {
         done = t;
         if (t > 0) {
@@ -829,14 +925,26 @@ final class RouteOrderFlight {
     }
 
     double again(double wishX, double wishZ, double most) {
+        Object[] before = relax.saved();
         double miss = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
         if (miss <= FITS) {
             return miss;
         }
+        Object[] known = relax.saved();
         relax.open();
         sides.clear();
         Arrays.fill(trails, null);
         always();
+        double anew = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
+        if (anew < miss) {
+            return anew;
+        }
+        relax.back(known);
+        double again = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
+        if (again <= 2.0 * miss) {
+            return again;
+        }
+        relax.back(before);
         return firm(settle(wishX, wishZ, most), wishX, wishZ, most);
     }
 
@@ -998,9 +1106,9 @@ final class RouteOrderFlight {
             double z = relax.placeZ[t];
             double[] rect = stands.get(t) == null ? null : nearest(stands.get(t), x, z);
             if (rect != null) {
-                boolean added = x < rect[0] && bound(t, 0, inside - rect[0]);
+                boolean added = x < rect[0] && bound(t, 0, -rect[0] - inside);
                 added |= x > rect[1] && bound(t, 1, rect[1] - inside);
-                added |= z < rect[2] && bound(t, 2, inside - rect[2]);
+                added |= z < rect[2] && bound(t, 2, -rect[2] - inside);
                 added |= z > rect[3] && bound(t, 3, rect[3] - inside);
                 if (added) {
                     worst = Math.max(worst, off(rect, x, z));
@@ -1038,7 +1146,13 @@ final class RouteOrderFlight {
         return added;
     }
 
+    private static double moving(double speed) {
+        return Math.abs(speed) < STILL ? 0.0 : speed;
+    }
+
     private boolean bound(int tick, int side, double limit) {
+        double room = limit + relax.bound(tick, side ^ 1);
+        limit = side < RouteOrderDual.STEP && room < 0.0 && room > -NARROW ? -relax.bound(tick, side ^ 1) : limit;
         if (relax.bound(tick, side) <= limit + SAME) {
             return false;
         }

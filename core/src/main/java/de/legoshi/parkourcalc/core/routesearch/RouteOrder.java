@@ -822,7 +822,7 @@ final class RouteOrder {
         void go() {
             if (from.surface >= 0 && from.bounce <= 0.0) {
                 PlanCells cells = from.cells;
-                for (run = 0; run <= config.runs && cells != null && (real != null || from.tick + run + from.left <= config.target); run++) {
+                for (run = 0; run <= (real != null ? LONGEST : config.runs) && cells != null && (real != null || from.tick + run + from.left <= config.target); run++) {
                     if (really(from.tick + run, map.surfaces[from.surface].height)) {
                         fly(cells);
                     }

@@ -36,6 +36,9 @@ final class RouteOrderExact {
     private static final double MISS = 1.0e-7;
     private static final double[] WAYS = {0.0, 0.0, 1.0, -1.0, 0.5, -0.5};
     private static final double HALF = 0.5;
+    private static final double WHOLE = 0.999;
+    private static final int SLOWS = 6;
+    private static final int AHEAD = 14;
     private static final double ENOUGH = 2.5e-11;
     private static final double LOST_WAY = 4.0e-4;
     private static final double SAME_MISS = 1.0e-9;
@@ -101,6 +104,9 @@ final class RouteOrderExact {
         if (miss > HOPELESS) {
             note = text + " [" + flight.broken() + "]";
             return null;
+        }
+        if (miss > 0.25 * room * room) {
+            text.append(flight.prices());
         }
         long t0 = System.nanoTime();
         PlanSearch.Given steered = steer(from, begins, n, wish * wishX, wish * wishZ, text);
@@ -200,8 +206,17 @@ final class RouteOrderExact {
         double worst = 0.0;
         int worstAt = 0;
         int asked = 0;
+        flight.passed(0, at);
+        slowed(0, at, flight.again(wishX, wishZ, SLACK), wishX, wishZ);
+        double known = 0.0;
+        String was = "";
+        String last = "";
         for (int k = 0; k < n; k++) {
             movement.world(worlds.apply(begins + k));
+            was = flight.limits(k + 1);
+            if (!flight.jumps(k) && Math.hypot(flight.thrustX(k), flight.thrustZ(k)) < WHOLE) {
+                known = flight.whole(known, wishX, wishZ, SLACK);
+            }
             double x = flight.thrustX(k);
             double z = flight.thrustZ(k);
             double much = Math.hypot(x, z);
@@ -235,8 +250,13 @@ final class RouteOrderExact {
                     continue;
                 }
                 asked++;
+                double drift = Math.hypot(p.posX - flight.placeX(k + 1), p.posZ - flight.placeZ(k + 1));
+                if (way == 0 && drift > DRIFTS) {
+                    text.append(String.format(Locale.ROOT, " | tick %d much %.3f drifts %.4f hits %s halts %s at %.4f %.4f %.4f planned %.4f %.4f from %.4f %.4f keys %d factor %.3f medium %d", k + 1, much, drift, p.collidedHorizontally, halts, p.posX, p.posY, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), at.posX, at.posZ, press, at.jumpMovementFactor, p.medium));
+                }
+                double over = flight.over(k + 1, p);
                 flight.passed(k + 1, p);
-                double miss = k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK);
+                double miss = over + (k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK));
                 if (miss < least) {
                     least = miss;
                     best = p;
@@ -245,12 +265,14 @@ final class RouteOrderExact {
                 }
             }
             if (best == null || least > LOST_WAY) {
+                refused += String.format(Locale.ROOT, " at %.6f %.4f %.6f hits %s%s%s was%s", at.posX, at.posY, at.posZ, at.collidedHorizontally, flight.limits(k), flight.limits(k + 1), last);
                 text.append(String.format(Locale.ROOT, " | steering ends at %d of %d, much %.3f, miss %.5f worst %.5f at %d%s [%s]", k + 1, n, much, best == null ? -1.0 : Math.sqrt(least), Math.sqrt(worst), worstAt, refused, flight.broken()));
                 return null;
             }
+            last = was;
             flight.passed(k + 1, best);
             if (k + 1 < n) {
-                flight.again(wishX, wishZ, SLACK);
+                known = slowed(k + 1, best, flight.again(wishX, wishZ, SLACK), wishX, wishZ);
             }
             worstAt = least > worst ? k + 1 : worstAt;
             worst = Math.max(worst, least);
@@ -258,6 +280,33 @@ final class RouteOrderExact {
         }
         text.append(String.format(Locale.ROOT, " | steered past the goal at %.4f %.4f %.4f", at.posX, at.posY, at.posZ));
         return null;
+    }
+
+    private double slowed(int from, FastPlayer p, double miss, double wishX, double wishZ) {
+        double now = miss;
+        for (int more = 0; more < SLOWS; more++) {
+            int key = flight.slows(from + 1, from + AHEAD);
+            if (key < 0) {
+                return now;
+            }
+            boolean alongX = (key & 1) != 0;
+            int ahead = flight.carried(alongX, key >> 1) < 0.0 ? -1 : 1;
+            int best = 0;
+            double fewest = Double.MAX_VALUE;
+            for (int way : new int[]{0, ahead, -ahead}) {
+                if (fewest > ENOUGH) {
+                    flight.slow(alongX, key >> 1, way);
+                    flight.passed(from, p);
+                    double off = flight.again(wishX, wishZ, SLACK);
+                    best = off < fewest ? way : best;
+                    fewest = Math.min(fewest, off);
+                }
+            }
+            flight.slow(alongX, key >> 1, best);
+            flight.passed(from, p);
+            now = flight.again(wishX, wishZ, SLACK);
+        }
+        return now;
     }
 
     private static double[] shrunk(double[] r) {

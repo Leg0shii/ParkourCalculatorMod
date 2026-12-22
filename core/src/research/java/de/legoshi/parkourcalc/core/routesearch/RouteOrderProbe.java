@@ -82,7 +82,7 @@ public final class RouteOrderProbe {
             for (int t = 0; t < states.length; t++) {
                 lane.known[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
                 if (t < Integer.getInteger("pkc.order.real", 0)) {
-                    System.out.println(String.format(Locale.ROOT, "REAL %d %.4f %.4f %.4f medium %d hits %s ground %s sprints %s push %.3f", t, states[t].posX, states[t].posY, states[t].posZ, states[t].medium, states[t].collidedHorizontally, states[t].onGround, states[t].sprinting, states[t].jumpMovementFactor));
+                    System.out.println(String.format(Locale.ROOT, "REAL %d %.6f %.4f %.6f medium %d hits %s ground %s sprints %s push %.3f", t, states[t].posX, states[t].posY, states[t].posZ, states[t].medium, states[t].collidedHorizontally, states[t].onGround, states[t].sprinting, states[t].jumpMovementFactor));
                 }
             }
         }
@@ -198,7 +198,8 @@ public final class RouteOrderProbe {
         float[] yaws = new float[keys.length];
         for (int i = 0; i < keys.length; i++) {
             int gap = text.get(i).indexOf(' ');
-            keys[i] = keys(text.get(i).substring(0, gap));
+            String held = text.get(i).substring(0, gap);
+            keys[i] = Character.isDigit(held.charAt(0)) ? Integer.parseInt(held) : keys(held);
             yaws[i] = Float.parseFloat(text.get(i).substring(gap + 1));
         }
         return new PlanSearch.Given(keys, yaws);
