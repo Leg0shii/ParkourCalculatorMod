@@ -5,7 +5,7 @@ class ProofSet {
     static final int X = 0;
     static final int Z = 1;
 
-    static final int ANGLES = Integer.getInteger("pkc.proofset.angles", 8);
+    static final int ANGLES = Integer.getInteger("pkc.proofset.angles", 16);
     static final double AIR_KEEP = 0.91F;
     static final double[] LEADS = leads(Integer.getInteger("pkc.proofset.back", 2), Integer.getInteger("pkc.proofset.air", 12));
     static final int COUNT = LEADS.length;
