@@ -164,6 +164,23 @@ public final class ExactLongMain {
             return lost;
         }
 
+        private void hops() {
+            List<int[]> found = new ArrayList<int[]>();
+            int before = 0;
+            for (int i = 1; i < path.size(); i++) {
+                boolean lands = path.get(i).onGround && !path.get(i - 1).onGround;
+                if (!lands && i + 1 < path.size() || earliest[i] == ExactLong.NEVER) continue;
+                found.add(new int[] {before, i, i - earliest[i] - (before - earliest[before])});
+                before = i;
+            }
+            found.sort((a, b) -> b[2] - a[2]);
+            for (int[] hop : found.subList(0, Math.min(10, found.size()))) {
+                FastPlayer a = path.get(hop[0]);
+                FastPlayer b = path.get(hop[1]);
+                say("HOP ticks %d to %d, %d more than needed so far, from %.2f %.2f %.2f to %.2f %.2f %.2f", hop[0], hop[1], hop[2], a.posX, a.posY, a.posZ, b.posX, b.posY, b.posZ);
+            }
+        }
+
         void print() {
             StringBuilder out = new StringBuilder("ALONG tick/earliest/need");
             int lost = 0;
@@ -177,6 +194,7 @@ public final class ExactLongMain {
             }
             System.out.println(out);
             say("ROUTE ticks %d lost %d", path.size() - 1, lost);
+            hops();
         }
     }
 
