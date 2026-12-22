@@ -75,7 +75,7 @@ final class PlanPress {
             descent.play(c.plan, headings);
             rollout.realWalls = false;
             int hit = from + 1;
-            while (hit < end && hit <= rollout.length && !stops(rollout.states[hit], side)) {
+            while (hit < end && hit <= rollout.length && stopped(rollout.states[hit - 1], rollout.states[hit], side) == null) {
                 hit++;
             }
             if (hit >= end || hit > rollout.length) {
@@ -85,8 +85,7 @@ final class PlanPress {
                 continue;
             }
             before = hit;
-            FastPlayer p = rollout.states[hit];
-            WindowSides.Side wall = side[0] != 0 ? new WindowSides.Side(side[0] > 0 ? 0 : 1, p.posX) : new WindowSides.Side(side[1] > 0 ? 2 : 3, p.posZ);
+            WindowSides.Side wall = stopped(rollout.states[hit - 1], rollout.states[hit], side);
             rollout.stop = wall;
             descent.rows.sides.passed = wall;
             for (int until = hit; until < Math.min(end, hit + LONGEST); until++) {
@@ -111,7 +110,19 @@ final class PlanPress {
         }
     }
 
-    private static boolean stops(FastPlayer p, int[] side) {
-        return p.collidedHorizontally && (side[0] != 0 ? p.motionX : p.motionZ) == 0.0;
+    private static WindowSides.Side stopped(FastPlayer before, FastPlayer p, int[] side) {
+        if (!p.collidedHorizontally) {
+            return null;
+        }
+        boolean x = p.motionX == 0.0 && way(p.posX - before.posX, before.motionX, side[0]) != 0.0;
+        boolean z = p.motionZ == 0.0 && way(p.posZ - before.posZ, before.motionZ, side[1]) != 0.0;
+        if (x && (side[0] != 0 || !z)) {
+            return new WindowSides.Side(way(p.posX - before.posX, before.motionX, side[0]) > 0.0 ? 0 : 1, p.posX);
+        }
+        return z ? new WindowSides.Side(way(p.posZ - before.posZ, before.motionZ, side[1]) > 0.0 ? 2 : 3, p.posZ) : null;
+    }
+
+    private static double way(double moved, double motion, int side) {
+        return moved != 0.0 ? moved : side != 0 ? side : motion;
     }
 }
