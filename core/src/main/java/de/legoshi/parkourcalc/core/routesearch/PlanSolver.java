@@ -24,10 +24,12 @@ final class PlanSolver {
     private static final int CHASE_ROUNDS = 15;
     private static final int CHASE_TRIES = 6;
     private static final double CHASE_TURN = 0.7;
-    private static final double CHASE_GAIN = 0.999;
+    private static final double CHASE_GAIN = 0.95;
     private static final double STANDSTILL = 0.05;
     private static final int FOLLOW_TURNS = 24;
     private static final int STEER_AHEAD = 4;
+    private static final int STEER_FAR = 8;
+    private static final double GROUND_DRAG = 0.546;
     private static final double EDGE = 0.02;
     private static final double MOST_ASIDE = 0.85;
     private static final int FAST_WIDTH = 16;
@@ -104,7 +106,7 @@ final class PlanSolver {
             c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
             if (c.miss > UNSURE && c.miss < AGAIN) {
-                chaseAgain(c);
+                again(c);
             }
             return c.miss < SCREEN;
         }
@@ -168,8 +170,37 @@ final class PlanSolver {
         return headings == null ? null : descent.relaxQuickly(c.plan, headings, null);
     }
 
-    private void chaseAgain(PlanCandidate c) {
-        double[] start = chased(c);
+    private void again(PlanCandidate c) {
+        better(c, steeredFreely(c));
+        if (c.miss > SCREEN) {
+            better(c, chased(c));
+        }
+    }
+
+    private double[] steeredFreely(PlanCandidate c) {
+        double[] out = new double[WindowRollout.MAX_TICKS];
+        rollout.begin(c.plan);
+        for (int t = 0; t < c.ticks; t++) {
+            FastPlayer p = rollout.player();
+            int ahead = Math.min(STEER_FAR, c.ticks - t);
+            double drag = p.onGround ? GROUND_DRAG : PlanReach.DRAG;
+            double coast = 0.0;
+            for (int k = 0; k < ahead; k++) {
+                coast = 1.0 + drag * coast;
+            }
+            double[] at = c.trail[t + ahead];
+            double dx = at[0] - p.posX - coast * p.motionX;
+            double dz = at[1] - p.posZ - coast * p.motionZ;
+            out[t] = Math.toDegrees(Math.atan2(-dx, dz));
+            if (!rollout.step(c.plan, out[t])) {
+                return null;
+            }
+        }
+        Arrays.fill(out, c.ticks, out.length, out[c.ticks - 1]);
+        return descent.relaxQuickly(c.plan, out, null);
+    }
+
+    private void better(PlanCandidate c, double[] start) {
         if (start != null && descent.relaxedMiss < c.miss) {
             c.start = start;
             c.miss = descent.relaxedMiss;
@@ -408,17 +439,13 @@ final class PlanSolver {
             rollout.linearise(rows.gates);
             double[][] hessian = new double[n][n];
             double[] right = new double[n];
+            normal(rollout.gainX, rollout.thrustZ, n, hessian);
+            normal(rollout.gainZ, rollout.thrustX, n, hessian);
             for (int t = 1; t <= n; t++) {
                 double ex = c.trail[t][0] - rollout.states[t].posX;
                 double ez = c.trail[t][1] - rollout.states[t].posZ;
                 for (int j = 0; j < t; j++) {
-                    double ax = -rollout.gainX[t][j] * rollout.thrustZ[j];
-                    double az = rollout.gainZ[t][j] * rollout.thrustX[j];
-                    right[j] += ax * ex + az * ez;
-                    for (int i = 0; i <= j; i++) {
-                        hessian[j][i] -= ax * rollout.gainX[t][i] * rollout.thrustZ[i];
-                        hessian[j][i] += az * rollout.gainZ[t][i] * rollout.thrustX[i];
-                    }
+                    right[j] += rollout.gainZ[t][j] * rollout.thrustX[j] * ez - rollout.gainX[t][j] * rollout.thrustZ[j] * ex;
                 }
             }
             boolean gained = false;
@@ -443,6 +470,26 @@ final class PlanSolver {
             }
         }
         return headings;
+    }
+
+    private static void normal(double[][] gain, double[] thrust, int n, double[][] hessian) {
+        for (int j = 0; j < n; j++) {
+            double once = gain[j + 1][j];
+            if (once == 0.0) {
+                continue;
+            }
+            double sum = 0.0;
+            double squares = 0.0;
+            for (int t = j + 1; t <= n; t++) {
+                sum += gain[t][j];
+                squares += gain[t][j] * gain[t][j];
+            }
+            for (int i = 0; i < j; i++) {
+                double moves = (gain[j + 1][i] - gain[j][i]) / once;
+                hessian[j][i] += thrust[j] * thrust[i] * (gain[j][i] * sum + moves * squares);
+            }
+            hessian[j][j] += thrust[j] * thrust[j] * squares;
+        }
     }
 
     private double distance(PlanCandidate c, double[] headings) {
