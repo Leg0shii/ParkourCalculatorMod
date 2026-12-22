@@ -1244,8 +1244,13 @@ final class ProofMap {
         Window window = window(low, high, slow, vy, ground);
         double[] leads = ground ? groundLeads : airLeads;
         double[] pushes = ground ? groundPushes : airPushes;
-        Entry entry = bodies != null && !wet && pools > 0 && ticks < LONGEST - 2 && bodies.dry(x0, x1, z0, z1, low, high)
-                ? new Entry(window, new double[] {x1, -x0, z1, -z0}, new double[] {right, left, forth, back}, ticks) : null;
+        Entry entry = null;
+        if (bodies != null && !wet && pools > 0 && ticks < LONGEST - 2) {
+            double[] place = {x1, -x0, z1, -z0};
+            double[] speed = {right, left, forth, back};
+            if (bodies.soaked(useful, place, speed, low, high, slow, vy, ground, ticks)) return true;
+            entry = new Entry(window, place, speed, ticks);
+        }
         for (int i = 0; i < useful.length; i++) {
             Pad p = useful[i];
             if (p.toGoal > ticks) break;
