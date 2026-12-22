@@ -9,6 +9,7 @@ final class ExactRace implements ExactRun.Decide {
 
     private static final double[] ROOM = {0.0, 1.0e-4, 0.0, 1.0e-3};
 
+    private static final boolean GUIDED = !"false".equals(System.getProperty("pkc.race.guide"));
     private final ExactCase problem;
     private final int racers;
     private final long most;
@@ -31,7 +32,7 @@ final class ExactRace implements ExactRun.Decide {
         one.before = learn -> {
             learn.dice = seed == 0 ? null : new Random(seed);
             learn.margin = ROOM[seed % ROOM.length];
-            learn.guide = seed % 2 == 1 ? guide : null;
+            learn.guide = GUIDED && seed % 2 == 1 ? guide : null;
         };
         if (Boolean.getBoolean("pkc.race.say")) one.say = line -> System.out.println("RACE " + seed + " " + line);
         long begin = System.nanoTime();

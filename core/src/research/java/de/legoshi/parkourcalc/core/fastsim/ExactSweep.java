@@ -9,9 +9,10 @@ import java.util.Locale;
 public final class ExactSweep {
 
     private static final int LEAST = 6;
-    private static final int REACH = 45;
+    private static final int REACH = Integer.getInteger("pkc.sweep.reach", 45);
     private static final int AIR = Integer.getInteger("pkc.sweep.air", 6);
-    private static final int OVERLAP = Integer.getInteger("pkc.sweep.overlap", 10);
+    private static final int LATER = Integer.getInteger("pkc.sweep.later", 1);
+    private static final double[] OVERLAPS = numbers("pkc.sweep.overlaps", "10,18,26,4");
     private static final int MOST = Integer.getInteger("pkc.sweep.most", 130);
     private static final double END = 3.0;
     private static final int LESS = Integer.getInteger("pkc.sweep.less", 1);
@@ -78,13 +79,18 @@ public final class ExactSweep {
         List<String> now = start;
         int k = next;
         while (k < stops.size()) {
-            int at = Math.max(0, now.size() - OVERLAP);
+            int at = 0;
             int far = k;
-            while (far + 1 < stops.size() && stops.get(far + 1).tick - saved - at <= REACH) far++;
             List<String> found = null;
-            for (int s = far; s >= k && found == null && !late(); s--) {
-                found = ask(now, at, stops.get(s), stops.get(s).tick - saved - at, "  THEN").rows;
-                far = s;
+            for (int o = 0; o < OVERLAPS.length && found == null && !late(); o++) {
+                at = Math.max(0, now.size() - (int) OVERLAPS[o]);
+                far = k;
+                while (far + 1 < stops.size() && stops.get(far + 1).tick - saved - at <= REACH) far++;
+                int most = far;
+                for (int s = most; s >= k && found == null && !late(); s--) {
+                    found = ask(now, at, stops.get(s), stops.get(s).tick - saved - at, "  THEN").rows;
+                    far = s;
+                }
             }
             if (found == null) return null;
             now = joined(now, at, found);
@@ -122,10 +128,24 @@ public final class ExactSweep {
         }
         if (last + 1 == stops.size()) return kept(whole);
         if (late()) return false;
-        whole = rest(whole, last + 1, stops.get(last).tick - whole.size());
+        List<String> landed = whole;
+        int saved = stops.get(last).tick - landed.size();
+        whole = rest(landed, last + 1, saved);
         if (whole != null) return kept(whole);
-        if (!late()) System.out.println("LOST after " + stops.get(last).tick);
+        if (late()) return false;
+        System.out.println("LOST after " + stops.get(last).tick);
+        other(landed, last, at);
         return false;
+    }
+
+    private void other(List<String> landed, int last, int at) throws Exception {
+        List<String> whole = null;
+        for (int behind = 0; behind <= LATER && whole == null && !late(); behind++) whole = last + 1 == stops.size() ? landed : rest(landed, last + 1, -behind);
+        String name = file + ".other-" + at + "-" + stops.get(last).tick;
+        if (whole == null) ExactPieces.write(Paths.get(name + "-part"), landed);
+        if (whole == null) return;
+        ExactPieces.write(Paths.get(name), whole);
+        System.out.println("OTHER " + whole.size());
     }
 
     private boolean shorter(int i) throws Exception {
@@ -134,7 +154,10 @@ public final class ExactSweep {
             if (w > 0 && windows[w - 1] >= stop.tick) return false;
             int at = Math.max(0, stop.tick - (int) windows[w]);
             ExactSweepNotes.Note a = ask(rows, at, stop, stop.tick - at - LESS, "ASK");
-            if (a.rows != null && LESS <= 0) continue;
+            if (a.rows != null && LESS <= 0) {
+                other(joined(rows, at, a.rows), i, at);
+                continue;
+            }
             if (a.rows != null) return onward(i, at, a.rows);
             if (a.verdict.equals("OPEN")) return false;
         }
