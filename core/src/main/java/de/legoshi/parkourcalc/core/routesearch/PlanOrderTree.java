@@ -21,9 +21,9 @@ final class PlanOrderTree implements PlanReach.Landings {
         final List<Integer> contacts;
         final int room;
         final int repeats;
-        final BitSet[] leaves;
+        final PlanLeaves leaves;
 
-        Order(List<Integer> contacts, int room, int repeats, BitSet[] leaves) {
+        Order(List<Integer> contacts, int room, int repeats, PlanLeaves leaves) {
             this.repeats = repeats;
             this.leaves = leaves;
             this.contacts = contacts;
@@ -98,23 +98,28 @@ final class PlanOrderTree implements PlanReach.Landings {
             room = ticks.isEmpty() ? before.room : Math.min(before.room, ticks.size());
         }
 
-        BitSet[] leaves(Collection<Arrival> ends) {
+        PlanLeaves leaves(Collection<Arrival> ends) {
             int depth = 0;
             for (Node at = this; at.before != null; at = at.before) {
                 depth++;
             }
-            BitSet[] out = new BitSet[depth];
+            PlanLeaves out = new PlanLeaves(depth);
             Collection<Arrival> live = ends;
             while (depth > 0) {
-                BitSet from = new BitSet();
                 Set<Arrival> earlier = Collections.newSetFromMap(new IdentityHashMap<Arrival, Boolean>());
                 for (Arrival a : live) {
+                    out.land(depth, a.tick);
                     for (Map.Entry<Integer, Set<Arrival>> link : a.links.entrySet()) {
-                        from.set(link.getKey());
+                        for (Arrival from : link.getValue()) {
+                            out.add(depth - 1, from.tick, link.getKey());
+                        }
+                        if (link.getValue().isEmpty()) {
+                            out.add(depth - 1, 0, link.getKey());
+                        }
                         earlier.addAll(link.getValue());
                     }
                 }
-                out[--depth] = from;
+                depth--;
                 live = earlier;
             }
             return out;

@@ -23,7 +23,7 @@ final class PlanWholeSpread implements PlanReach.Landings {
         }
     }
 
-    private static final double BOUNCE_SCALE = 1000.0;
+    private static final double BOUNCE_SCALE = PlanReach.BOUNCES;
 
     final int limit;
     final long[] goals = PlanTicks.none();

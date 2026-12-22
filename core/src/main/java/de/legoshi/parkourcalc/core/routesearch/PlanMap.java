@@ -117,14 +117,17 @@ final class PlanMap implements Cloneable {
                 WindowScene.floor(Math.min(z0, origin.posZ)) - SIDE - wider};
         high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
+        int[] near = low.clone();
+        low[1] = PlanSprings.deepest(world, low, high, Math.min(y0, origin.posY), Math.max(y1, origin.posY));
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
         List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), world, low, high, times, stop);
+        stands.removeIf(s -> !s.bouncy && s.height < near[1]);
         cornerX = low[0] - BORDER;
         cornerZ = low[2] - BORDER;
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
         words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
         blocks = blocks(world, low, high);
-        slows = slows(world, low, high);
+        slows = slows(world, near, high);
         stop.check();
         stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posZ}, new double[]{goalX, goalZ}, effects.jump));
         if (origin.onGround && under(stands, origin, world) < 0) {
@@ -145,8 +148,8 @@ final class PlanMap implements Cloneable {
         for (int i = 0; i < ceilings.length; i++) {
             ceilings[i] -= WindowScene.BODY;
         }
-        List<PlanLadder> holds = PlanLadder.collect(world, low, high);
-        pools = swims ? PlanPool.collect(world, low, high).toArray(new PlanPool[0]) : new PlanPool[0];
+        List<PlanLadder> holds = PlanLadder.collect(world, near, high);
+        pools = swims ? PlanPool.collect(world, near, high).toArray(new PlanPool[0]) : new PlanPool[0];
         for (int i = 0; i < pools.length; i++) {
             pools[i].floor(world);
             List<PlanLadder> wet = PlanLadder.wet(pools[i], i, blocks);

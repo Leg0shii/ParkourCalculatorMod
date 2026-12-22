@@ -12,7 +12,7 @@ import java.util.function.BooleanSupplier;
 
 final class PlanSift implements PlanReach.Landings {
 
-    private static final double BOUNCE_SCALE = 1000.0;
+    private static final double BOUNCE_SCALE = PlanReach.BOUNCES;
 
     final BitSet leaves = new BitSet();
     final BitSet standing = new BitSet();
