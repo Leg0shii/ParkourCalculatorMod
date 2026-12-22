@@ -15,6 +15,7 @@ final class RouteJointScript {
 
     static final double HALF = MovementRules.HALF_WIDTH;
     private static final double SAME = 1.0e-7;
+    static final double SNEAK_PART = Math.sqrt(2.0) * MovementRules.INPUT_SCALE * MovementRules.SNEAK_SCALE;
     private static final double W_PART = MovementRules.INPUT_SCALE;
 
     static final class Step {
@@ -41,6 +42,7 @@ final class RouteJointScript {
         boolean cutX;
         boolean cutZ;
         boolean walks;
+        boolean sneaks;
         double[] cell;
         double[] cellAfter;
         double[] slime;
@@ -56,6 +58,7 @@ final class RouteJointScript {
         int ticks;
         Step run;
         double height;
+        boolean springs;
     }
 
     final FastWorld world;
@@ -67,11 +70,16 @@ final class RouteJointScript {
     final int[] stayOf;
     final List<Stay> stays = new ArrayList<Stay>();
     final boolean whole;
+    private final int[] eras;
 
     RouteJointScript(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
         this.world = world;
         this.worlds = worlds;
         this.start = start.copy();
+        eras = worlds == null ? null : new int[worlds.length];
+        for (int i = 1; eras != null && i < eras.length; i++) {
+            eras[i] = eras[i - 1] + (worlds[i] == worlds[i - 1] ? 0 : 1);
+        }
         int n = keys.length;
         steps = new Step[n];
         path = new double[n + 1][];
@@ -93,7 +101,7 @@ final class RouteJointScript {
             double[] go = motion(b);
             thrust[i] = new double[]{p.posX - b.posX - go[0], p.posZ - b.posZ - go[1]};
             dry &= !b.inWater && !p.inWater;
-            collidedEarlier = b.collidedHorizontally;
+            collidedEarlier = b.collidedHorizontally || steps[i].sneaks;
         }
         whole = dry;
         for (int i = 0; i < n; ) {
@@ -110,6 +118,7 @@ final class RouteJointScript {
             stay.first = i;
             stay.ticks = j - i + 1;
             stay.height = steps[i].from;
+            stay.springs = i > 0 && steps[i - 1].bounces;
             stay.run = run(steps[i], i);
             for (int k = i; k <= j; k++) {
                 stayOf[k] = stays.size();
@@ -121,6 +130,14 @@ final class RouteJointScript {
 
     FastWorld at(int tick) {
         return worlds == null ? world : worlds[Math.min(tick, worlds.length - 1)];
+    }
+
+    private int era(int tick) {
+        return eras == null ? 0 : eras[Math.min(tick, eras.length - 1)];
+    }
+
+    int eraCount() {
+        return eras == null ? 1 : eras[eras.length - 1] + 1;
     }
 
     private static double[] motion(FastPlayer p) {
@@ -154,7 +171,7 @@ final class RouteJointScript {
         s.grounded = b.onGround;
         s.stands = p.onGround;
         s.floor = p.posY;
-        s.jump = b.onGround && !p.onGround && p.posY > b.posY + 0.1;
+        s.jump = b.onGround && !p.onGround && p.posY > b.posY + 0.1 && b.motionY < 0.1;
         s.bumps = p.collidedVertically && !p.onGround;
         s.ladder = (p.medium & Movement189.MEDIUM_LADDER) != 0;
         s.bounces = p.onGround && p.motionY > 0.1;
@@ -180,6 +197,10 @@ final class RouteJointScript {
             s.radius = groundPush(slip, b.collidedHorizontally);
         } else {
             s.radius = slowAir ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
+        }
+        s.sneaks = s.ladder && !p.onGround && !b.onGround && p.posY == b.posY && b.motionY < 0.0;
+        if (s.sneaks) {
+            s.radius *= SNEAK_PART;
         }
         if (p.collidedHorizontally) {
             s.signX = p.motionX == 0.0 ? touches(w, p, true) : 0;
@@ -285,7 +306,7 @@ final class RouteJointScript {
     private double[][] around(Step s, Map<Long, double[][]> known, int what, double x, double z, int tick) {
         int cx = floor(x);
         int cz = floor(z);
-        long key = ((long) cx << 32) ^ (cz & 0xffffffffL);
+        long key = ((long) era(tick) << 48) ^ ((long) (cx & 0xffffff) << 24) ^ (cz & 0xffffff);
         double[][] out = known.get(key);
         if (out == null) {
             out = gather(s, what, cx, cz, at(tick));

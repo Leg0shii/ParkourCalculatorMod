@@ -39,13 +39,28 @@ public final class RouteJointProbe {
             RouteJointPlan base = new RouteJointPlan(new RouteJointScript(world, worlds, start, keys, yaws), new double[]{-1e9, 1e9, -1e9, 1e9}, keys.length + 40);
             base.begin(RouteJointPlan.ownCounts(base.script), null);
             System.out.println("INSIDE" + base.inside(40));
-            for (int t = 118; t < 134 && keys.length > 260; t++) {
+            for (int t = 140; t < 152 && keys.length > 260; t++) {
+                RouteJointScript.Step s = base.steps[t];
+                System.out.println("at " + t + " " + base.x[t] + " " + base.z[t] + " y " + s.from + ">" + s.to + " stands " + s.stands + " floor " + s.floor);
+                if (s.stands) {
+                    for (double[] r : base.script.tops(s, base.x[t], base.z[t], t)) {
+                        System.out.println("   top " + java.util.Arrays.toString(r));
+                    }
+                    for (double[] r : RouteJointScript.boxes(world, (int) base.x[t], (int) base.z[t], s.floor - 1.2, s.floor + 0.1)) {
+                        System.out.println("   box " + java.util.Arrays.toString(r));
+                    }
+                }
+            }
+            for (int t = 1180; t < 134 && keys.length > 260; t++) {
                 RouteJointScript.Step s = base.steps[t];
                 System.out.println(t + " " + base.x[t] + " " + base.z[t] + " y " + s.from + ">" + s.to + " ladder " + s.ladder + " climbs " + s.climbs + " stop " + s.stopX + s.stopZ + " carry " + s.carry + " u " + base.chain.thrustX[t] + " " + base.chain.thrustZ[t] + " r " + s.radius);
             }
         }
         if (what.equals("greedy")) {
             greedy();
+        }
+        if (what.equals("search")) {
+            search();
         }
         if (what.equals("price")) {
             price();
@@ -54,13 +69,60 @@ public final class RouteJointProbe {
 
     private boolean land(RouteJointPlan plan) {
         long began = System.nanoTime();
+        int inside = plan.inside();
+        plan.spread(25);
+        System.out.print("inside " + inside + " > " + plan.inside() + " ");
         RouteJointLand land = new RouteJointLand(plan);
-        boolean landed = land.land(goal);
+        boolean landed = land.walk(goal);
+        System.out.println(String.format(Locale.ROOT, "WALK %d %b miss %.7f ms %.1f %s %s", plan.n, landed, land.miss, (System.nanoTime() - began) / 1.0e6, land.said, plan.where(5)));
+        landed = landed || land.land(goal);
         System.out.println(String.format(Locale.ROOT, "LAND %d %b miss %.7f rounds %d ms %.1f %s %s", plan.n, landed, land.miss, land.rounds, (System.nanoTime() - began) / 1.0e6, java.util.Arrays.toString(plan.counts), landed ? "" : land.said + plan.where(8)));
         if (landed) {
             save.accept(land.keys, land.yaws);
         }
         return landed;
+    }
+
+    private void search() {
+        long began = System.nanoTime();
+        RouteJointScript script = new RouteJointScript(world, worlds, start, keys, yaws);
+        double[] region = {goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z};
+        RouteJointSearch search = new RouteJointSearch(script, region);
+        RouteJointPlan base = search.plan();
+        base.begin(RouteJointPlan.ownCounts(script), null);
+        System.out.println("OWN " + base.settle(1.0e-13) + " flown " + search.flown() + " eras " + script.eraCount());
+        RouteJointPlan[] likes = {base};
+        int last = 0;
+        long end = began + Long.getLong("pkc.joint.seconds", 40L) * 1000000000L;
+        for (int round = 0; System.nanoTime() < end; round++) {
+            int[] counts = search.next(1000);
+            if (counts == null) {
+                System.out.println("NONE left");
+                return;
+            }
+            int ticks = search.ticks(counts);
+            if (ticks != last) {
+                System.out.println("ATLEAST " + ticks + " round " + round + " cuts " + search.cuts.size() + " windows " + search.windows + " ms " + (System.nanoTime() - began) / 1000000);
+                last = ticks;
+            }
+            RouteJointPlan plan = search.plan();
+            plan.begin(counts, base);
+            double cost = plan.settle(1.0e-13);
+            if (cost < RouteJointSearch.CLEAN) {
+                System.out.println("OPEN " + ticks + " " + java.util.Arrays.toString(counts) + " ms " + (System.nanoTime() - began) / 1000000);
+                if (land(plan)) {
+                    System.out.println("LANDED ms " + (System.nanoTime() - began) / 1000000);
+                    return;
+                }
+                search.cuts.add(new RouteJointSearch.Cut(0, counts));
+                continue;
+            }
+            boolean local = search.learn(counts, plan, likes);
+            if (round < 40 || !local) {
+                RouteJointSearch.Cut cut = search.cuts.get(search.cuts.size() - 1);
+                System.out.println("CUT " + ticks + " miss " + Math.sqrt(cost) + " stays " + cut.from + ".." + cut.to() + " most " + java.util.Arrays.toString(cut.most) + (local ? "" : " only as a whole"));
+            }
+        }
     }
 
     private void greedy() {
@@ -74,7 +136,7 @@ public final class RouteJointProbe {
         base.begin(own, null);
         base.settle(1.0e-13);
         java.util.Random random = new java.util.Random(5);
-        for (int round = 0; round < 12; round++) {
+        for (int round = 0; round < Integer.getInteger("pkc.joint.rounds", 12); round++) {
             long began = System.nanoTime();
             RouteJointPlan at = base;
             java.util.List<Integer> open = new java.util.ArrayList<Integer>();

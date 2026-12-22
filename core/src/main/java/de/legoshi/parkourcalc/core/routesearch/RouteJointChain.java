@@ -12,6 +12,7 @@ final class RouteJointChain {
     private static final int GAINS = 10;
 
     int n;
+    int from;
     double startX;
     double startZ;
     double moveX;
@@ -100,9 +101,9 @@ final class RouteJointChain {
         double z = startZ;
         double mx = moveX;
         double mz = moveZ;
-        placeX[0] = x;
-        placeZ[0] = z;
-        for (int t = 0; t < n; t++) {
+        placeX[from] = x;
+        placeZ[from] = z;
+        for (int t = from; t < n; t++) {
             double ux = thrustX[t];
             double uz = thrustZ[t];
             mx = carryX[t] * mx + ux;
@@ -171,7 +172,7 @@ final class RouteJointChain {
         System.arraycopy(thrustZ, 0, lastZ, 0, n);
         double size = 1.0;
         for (int line = 0; line < LINE_ROUNDS; line++) {
-            for (int j = 0; j < n; j++) {
+            for (int j = from; j < n; j++) {
                 thrustX[j] = lastX[j] + size * turnX[j];
                 thrustZ[j] = lastZ[j] + size * turnZ[j];
             }
@@ -202,7 +203,7 @@ final class RouteJointChain {
         double q1 = 0.0;
         double q2 = 0.0;
         double q3 = 0.0;
-        for (int j = n - 1; j >= 0; j--) {
+        for (int j = n - 1; j >= from; j--) {
             if (stopX[j]) {
                 p00 = p01 = p02 = p03 = p11 = p12 = p13 = 0.0;
                 q0 = q1 = 0.0;
@@ -327,7 +328,7 @@ final class RouteJointChain {
         double mx = 0.0;
         double z = 0.0;
         double mz = 0.0;
-        for (int j = 0; j < n; j++) {
+        for (int j = from; j < n; j++) {
             int g = GAINS * j;
             double ux = -gains[g] - gains[g + 2] * x - gains[g + 3] * mx - gains[g + 4] * z - gains[g + 5] * mz;
             double uz = -gains[g + 1] - gains[g + 6] * x - gains[g + 7] * mx - gains[g + 8] * z - gains[g + 9] * mz;
