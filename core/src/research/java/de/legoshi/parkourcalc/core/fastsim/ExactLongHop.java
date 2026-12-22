@@ -127,7 +127,7 @@ final class ExactLongHop {
         lastPath = "";
         int built = build(to, at, 1);
         int found = built == READY ? search() : built;
-        if (found != OPEN || DEEPER == 0) return found;
+        if (found != OPEN || DEEPER == 0 || to.key.ground || at < Integer.getInteger("pkc.long.from", 0)) return found;
         left = most;
         built = build(to, at, DEEPER);
         return built == READY ? search() : built;

@@ -236,6 +236,7 @@ final class ExactLong {
     final Place goalPlace = new Place(new Key(0L, -1, 0.0, true, -1, -1, -1, -1), null, 0.0, 0.0, 0.0);
     private boolean asks;
     int limit = NEVER;
+    int front;
     ExactLongNeed left;
     ExactCase known;
     ExactLongAhead field;
@@ -487,11 +488,23 @@ final class ExactLong {
     }
 
     private boolean late(Place s, int now) {
-        int left = limit - now;
+        return late(s, s.set, limit - now);
+    }
+
+    private boolean late(Place s, double[] set, int left) {
         if (left < 0) return true;
-        if (!field.dead(s, s.set, left)) return false;
+        if (!field.dead(s, set, left)) return false;
         if (known.liquids == null) return true;
-        return !known.liquids.possible(new ExactLongView(s.set), s.low, s.high, s.vy, left);
+        return !known.liquids.possible(new ExactLongView(set), s.low, s.high, s.vy, left);
+    }
+
+    private int front(List<Place> layer) {
+        if (field == null || asks) return tick + 1;
+        int left = limit - tick;
+        List<Place> ends = new ArrayList<Place>(layer);
+        ends.addAll(pending);
+        for (Place p : ends) while (left > 0 && !late(p, p.set == null ? p.fresh : p.set, left - 1)) left--;
+        return tick + Math.max(1, left);
     }
 
     private static boolean anchors(double vy, boolean ground) {
@@ -832,6 +845,7 @@ final class ExactLong {
                 for (Future<?> f : jobs) f.get();
                 if (System.nanoTime() > deadline) {
                     stopped = true;
+                    front = front(now);
                     break;
                 }
                 boolean hit = false;

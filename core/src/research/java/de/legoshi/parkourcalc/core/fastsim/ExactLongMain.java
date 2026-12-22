@@ -59,11 +59,11 @@ public final class ExactLongMain {
             if (lessons > 0) {
                 if (one.lines == null) one.lines = new ExactLongLines();
                 one.through = false;
-                long until = from + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9);
+                long end = from + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9);
                 for (int i = 0; i < lessons; i++) {
                     Follow near = new Follow(follow.path);
                     one.watch = near;
-                    one.run(limit, until);
+                    one.run(limit, end);
                     if (one.stopped) break;
                     List<ExactLong.Place> ends = near.landings();
                     if (one.finish != null) ends.add(0, one.finish);
@@ -79,12 +79,26 @@ public final class ExactLongMain {
                 one.watch = beside;
                 one.through = true;
             }
-            one.run(limit, from + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9));
-            boolean whole = one.firstWet == ExactLong.NEVER && one.firstLeft == ExactLong.NEVER;
-            int found = one.goalTick >= 0 ? one.goalTick : one.stopped ? one.tick + 1 : limit + 1;
-            if (whole) bound = Math.max(bound, found);
-            say("ROUND %d of %s limit %d at least %d %s places %d in %.1f s lost %d%s", ++number, text, limit, found, one.goalTick >= 0 ? "goal met" : one.stopped ? "not finished" : "nothing left", one.places.size(), (System.nanoTime() - from) / 1e9, beside.lost(),
-                    whole ? "" : " NO BOUND, a way was not followed from tick " + Math.min(one.firstWet, one.firstLeft));
+            long until = from + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9);
+            int step = Integer.getInteger("pkc.long.step", 0);
+            one.through = step == 0;
+            int now = step > 0 ? Math.min(limit, Integer.getInteger("pkc.long.first", limit)) : limit;
+            boolean whole;
+            while (true) {
+                long own = System.nanoTime();
+                one.limit = now;
+                one.run(now, until);
+                whole = one.firstWet == ExactLong.NEVER && one.firstLeft == ExactLong.NEVER;
+                int found = one.goalTick >= 0 ? one.goalTick : one.stopped ? one.front : now + 1;
+                if (whole) bound = Math.max(bound, found);
+                say("ROUND %d of %s limit %d at least %d %s places %d in %.1f s lost %d%s", ++number, text, now, found, one.goalTick >= 0 ? "goal met" : one.stopped ? "stopped at tick " + one.tick + "," : "nothing left", one.places.size(), (System.nanoTime() - own) / 1e9, beside.lost(),
+                        whole ? "" : " NO BOUND, a way was not followed from tick " + Math.min(one.firstWet, one.firstLeft));
+                if (one.goalTick >= 0 || one.stopped || !whole || now >= limit) break;
+                now = Math.min(limit, now + step);
+                beside = new Follow(follow.path);
+                one.watch = beside;
+                one.clear();
+            }
             if (one.goalTick < 0 || one.stopped || !whole) {
                 run = one;
                 follow = beside;
