@@ -100,6 +100,7 @@ public final class PlanSearch {
     private volatile int limit;
     private volatile int firstPossibleTick = -1;
     private PlanMap map;
+    private final PlanDeadEnds deadEnds = new PlanDeadEnds();
     private PlanForward forward;
     private WindowScene scene;
     private long orders;
@@ -291,7 +292,7 @@ public final class PlanSearch {
         return new Task(Stage.LIST, level, round) {
             @Override
             void run(PlanSolver solver) {
-                PlanTree tree = new PlanTree(map, forward.remaining(level.target), level.target, config.mostPlans << round,
+                PlanTree tree = new PlanTree(map, forward.remaining(level.target), level.target, deadEnds, config.mostPlans << round,
                         config.listWork << 2 * round, () -> level.target >= limit || stopped());
                 tree.grow();
                 work.addAndGet(tree.work());
@@ -316,9 +317,14 @@ public final class PlanSearch {
         return new Task(Stage.SCREEN, level, round) {
             @Override
             void run(PlanSolver solver) {
-                WindowPlan plan = PlanCandidate.plan(draft, map, scene);
+                boolean dead = deadEnds.covers(draft.path, 0, level.target);
+                WindowPlan plan = dead ? null : PlanCandidate.plan(draft, map, scene);
                 PlanCandidate candidate = plan == null ? null : new PlanCandidate(plan, draft);
                 boolean passes = candidate != null && solver.screen(candidate);
+                int tick = passes || candidate == null ? -1 : solver.deadEnd(candidate);
+                if (tick > 0) {
+                    deadEnds.add(draft.path, tick);
+                }
                 synchronized (level) {
                     if (passes) {
                         level.passed.add(candidate);
@@ -417,8 +423,8 @@ public final class PlanSearch {
     }
 
     private String describe() {
-        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "first possible %d, %d surfaces, %.1fM work", firstPossibleTick,
-                map.surfaces.length, result.work / 1.0e6));
+        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "first possible %d, %d surfaces, %d dead ends, %.1fM work", firstPossibleTick,
+                map.surfaces.length, deadEnds.size(), result.work / 1.0e6));
         for (Stage stage : Stage.values()) {
             out.append(String.format(Locale.ROOT, ", %s %.2f s", stage.name().toLowerCase(Locale.ROOT), nanos.get(stage.ordinal()) / 1.0e9));
         }

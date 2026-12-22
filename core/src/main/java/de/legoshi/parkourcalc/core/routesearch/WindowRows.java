@@ -55,6 +55,7 @@ final class WindowRows {
     final List<Gate> gates = new ArrayList<Gate>();
     double margin;
     boolean stepsFromEdge;
+    int until = Integer.MAX_VALUE;
     final Set<Integer> grabs = new HashSet<Integer>();
     int count;
     final double[] value = new double[CAPACITY];
@@ -128,7 +129,7 @@ final class WindowRows {
             addMotion(end, false, -1, target.motion[2]);
             addMotion(end, false, 1, -target.motion[3]);
         }
-        for (int t = 1; t <= rollout.length; t++) {
+        for (int t = 1; t <= Math.min(until, rollout.length); t++) {
             collectTick(plan, t);
         }
     }

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.ArrayList;
 import java.util.List;
 
 final class PlanDraft {
@@ -11,9 +12,13 @@ final class PlanDraft {
     final double[] roofs;
     final double[][] anchors;
     final double[][] trail;
+    final List<PlanTree.Landing> path = new ArrayList<PlanTree.Landing>();
 
     PlanDraft(PlanMap map, List<PlanTree.Landing> path, int ticks, PlanCells end) {
         this.ticks = ticks;
+        for (PlanTree.Landing landing : path) {
+            this.path.add(landing.bare());
+        }
         int before = map.origin.onGround ? 1 : 0;
         int n = path.size() + before;
         surfaces = new int[n];
