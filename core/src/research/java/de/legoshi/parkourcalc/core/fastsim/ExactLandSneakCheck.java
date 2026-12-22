@@ -90,8 +90,13 @@ final class ExactLandSneakCheck {
             push = Math.hypot(push, w - v);
             double c = to - from;
             if (c < Math.min(0.0, w) - 1.0e-7 || c > Math.max(0.0, w) + 1.0e-7) return "move " + axis + " " + c + " of " + w;
+            double back = w - c;
+            if (Math.abs(c) > 1.0e-7 && Math.abs(back - 0.05 * Math.rint(back / 0.05)) > 1.0e-7) return "pull " + axis + " " + back + " left " + c;
             if (to < step.after[2 * axis] - 1.0e-6 || to > step.after[2 * axis + 1] + 1.0e-6) return "box " + axis;
         }
+        double off = 1.0;
+        for (double one : step.strengths()) off = Math.min(off, Math.abs(one - push) / Math.max(one, 0.01));
+        if (step.free(0) && step.free(1) && off > 2.0e-4) return "strength " + push + " of " + step.push;
         return push > step.push + 1.0e-7 ? "push " + push + " of " + step.push : null;
     }
 }

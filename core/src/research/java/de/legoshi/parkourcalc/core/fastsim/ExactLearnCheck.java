@@ -111,6 +111,14 @@ public final class ExactLearnCheck {
         if (w.end != null) c.end(w.end, 0, w.end[4]);
     }
 
+    private static void rings(ExactChainSolver c, Random r) {
+        for (int t = 0; t < c.ticks; t++) {
+            if (r.nextInt(3) > 0) continue;
+            double half = Math.PI / (2 + r.nextInt(12));
+            c.ring(t, r.nextDouble() * 7.0, c.push[t] * (0.7 + 0.29 * r.nextDouble()) * Math.cos(half));
+        }
+    }
+
     private static double reached(ExactChainSolver c, int t) {
         double s = c.rest[t];
         for (int k = 0; k < 2; k++) s += c.weights[4 * t + k] * c.value[ExactChainSolver.PLACE][2 * t + k] + c.weights[4 * t + 2 + k] * c.value[ExactChainSolver.SPEED][2 * t + k];
@@ -133,6 +141,7 @@ public final class ExactLearnCheck {
                 rounds = 0;
             }
             load(c, way(new Random(i)));
+            if (Boolean.getBoolean("pkc.check.rings")) rings(c, new Random(~i));
             c.solve();
             rounds += c.rounds;
             if (c.upper <= 0.0) open++;
