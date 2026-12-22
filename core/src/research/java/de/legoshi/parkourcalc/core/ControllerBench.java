@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastParityRun;
@@ -237,6 +238,8 @@ public final class ControllerBench {
         double largest = 0.0;
         int hard = 0;
         int turning = 0;
+        float[] yaws = new float[count];
+        double at = 0.0;
         Double facing = null;
         for (int i = 0; i < from + count; i++) {
             InputRow row = rows.get(i);
@@ -251,12 +254,14 @@ public final class ControllerBench {
                 if (facing != null) facing += turn;
             }
             if (i < from) continue;
+            at += turn;
+            yaws[i - from] = (float) at;
             sum += Math.abs(turn);
             largest = Math.max(largest, Math.abs(turn));
             if (Math.abs(turn) > 20.0) hard++;
             if (Math.abs(turn) > 0.02) turning++;
         }
-        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d", largest, sum, hard, turning, count);
+        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d, watch %.1f", largest, sum, hard, turning, count, TurnSmooth.watch(0f, yaws));
     }
 
     private static void stacks() {

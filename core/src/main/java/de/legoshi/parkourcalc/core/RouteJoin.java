@@ -8,6 +8,7 @@ import java.util.Set;
 
 final class RouteJoin {
 
+    static final boolean SHOWN = Boolean.getBoolean("pkc.route.joinButton");
     private static final int NONE = -1;
     private static final int MOST_TICKS = 110;
 

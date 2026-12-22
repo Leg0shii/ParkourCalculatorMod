@@ -139,6 +139,7 @@ final class PlanMap implements Cloneable {
         List<PlanLadder> holds = PlanLadder.collect(world, low, high);
         pools = swims ? PlanPool.collect(world, low, high).toArray(new PlanPool[0]) : new PlanPool[0];
         for (int i = 0; i < pools.length; i++) {
+            pools[i].floor(world);
             List<PlanLadder> wet = PlanLadder.wet(pools[i], i, blocks);
             pools[i].walls = new int[wet.size()];
             for (int k = 0; k < wet.size(); k++) {
