@@ -70,12 +70,12 @@ final class ExactRun {
     private static final double WORTH_LATE = 0.9;
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
-    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 1500);
-    private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "0.5"));
+    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 4000);
+    private static final double SOON_SHARE = Double.parseDouble(System.getProperty("pkc.proof.soonShare", "1.0"));
     private static final int SECTORS = Integer.getInteger("pkc.proof.sectors", 8);
     private static final double THIN_LATE = Double.parseDouble(System.getProperty("pkc.proof.thinLate", "0.4"));
     private static final double THIN_SHARE = Double.parseDouble(System.getProperty("pkc.proof.thinShare", "0.25"));
-    private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", 8000);
+    private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", 20000);
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
