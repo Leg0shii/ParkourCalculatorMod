@@ -245,9 +245,6 @@ final class RouteJointLand {
                     before = cost();
                 }
                 worst = Math.max(worst, before);
-                if (TRACE && before > 1.0e-9 && t % 5 == 0) {
-                    System.out.println("  walk " + t + " cost " + Math.sqrt(before) + plan.where(5));
-                }
             }
             double ux = c.thrustX[t];
             double uz = c.thrustZ[t];
@@ -324,6 +321,10 @@ final class RouteJointLand {
             c.radius[t + 1] = rests ? afterRest : after;
             heading[t] = chosen;
             state = first;
+            if (TRACE && best > Math.max(1.0e-11, 1.5 * before)) {
+                RouteJointScript.Step s = plan.steps[t];
+                System.out.println(String.format(java.util.Locale.ROOT, "  walk %d %.2e > %.2e push %.4f of %.4f rest %b ladder %b climbs %b jump %b stop %b %b at %.5f %.5f move %.5f %.5f next x %.5f %.5f z %.5f %.5f", t, Math.sqrt(before), Math.sqrt(best), length, full, rests, s.ladder, s.climbs, s.jump, s.stopX, s.stopZ, state[0], state[1], state[2], state[3], c.low[2 * t + 2], c.high[2 * t + 2], c.low[2 * t + 3], c.high[2 * t + 3]) + plan.where(4));
+            }
         }
         c.from = 0;
         c.startX = startX;

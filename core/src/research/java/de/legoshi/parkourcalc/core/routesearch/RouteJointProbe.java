@@ -62,6 +62,9 @@ public final class RouteJointProbe {
         if (what.equals("search")) {
             search();
         }
+        if (what.equals("windows")) {
+            windows();
+        }
         if (what.equals("price")) {
             price();
         }
@@ -77,10 +80,45 @@ public final class RouteJointProbe {
         System.out.println(String.format(Locale.ROOT, "WALK %d %b miss %.7f ms %.1f %s %s", plan.n, landed, land.miss, (System.nanoTime() - began) / 1.0e6, land.said, plan.where(5)));
         landed = landed || land.land(goal);
         System.out.println(String.format(Locale.ROOT, "LAND %d %b miss %.7f rounds %d ms %.1f %s %s", plan.n, landed, land.miss, land.rounds, (System.nanoTime() - began) / 1.0e6, java.util.Arrays.toString(plan.counts), landed ? "" : land.said + plan.where(8)));
+        if (!landed && land.said.contains("height")) {
+            int bad = Integer.parseInt(land.said.split(" ")[1]);
+            for (int t = bad - 2; t <= bad + 1; t++) {
+                RouteJointScript.Step q = plan.steps[t];
+                RouteJointChain c = plan.chain;
+                System.out.println(" state " + t + " stay " + plan.stayAt[t] + " " + c.placeX[t] + " " + c.placeZ[t] + " y " + q.from + ">" + q.to + " stands " + q.stands + " grounded " + q.grounded
+                        + " x " + c.low[2 * t] + ".." + c.high[2 * t] + " z " + c.low[2 * t + 1] + ".." + c.high[2 * t + 1] + " tops " + java.util.Arrays.deepToString(plan.script.tops(q, c.placeX[t], c.placeZ[t], t))
+                        + " walls " + java.util.Arrays.deepToString(plan.script.sweep(q, c.placeX[t], c.placeZ[t], t)));
+            }
+        }
         if (landed) {
             save.accept(land.keys, land.yaws);
         }
         return landed;
+    }
+
+    private void windows() {
+        RouteJointScript script = new RouteJointScript(world, worlds, start, keys, yaws);
+        double[] region = {goal.region().min.x, goal.region().max.x, goal.region().min.z, goal.region().max.z};
+        RouteJointSearch search = new RouteJointSearch(script, region);
+        int[] own = RouteJointPlan.ownCounts(script);
+        System.out.println("own " + java.util.Arrays.toString(own));
+        for (int more = 0; more < 4; more++) {
+            for (int width = 1; width < 3; width++) {
+                for (int a = 0; a + width <= own.length; a++) {
+                    int[] counts = own.clone();
+                    for (int k = a; k < a + width; k++) {
+                        counts[k] += script.stays.get(k).springs ? 0 : more;
+                    }
+                    RouteJointPlan p = search.plan();
+                    p.begin(counts, null);
+                    p.window(a, a + width - 1);
+                    double cost = p.settle(1.0e-13);
+                    if (cost > RouteJointSearch.CLEAN) {
+                        System.out.println("SHUT more " + more + " stays " + a + ".." + (a + width - 1) + " cost " + cost + " from " + p.first + " to " + p.n + p.where(6) + p.inside(3));
+                    }
+                }
+            }
+        }
     }
 
     private void search() {
@@ -105,11 +143,10 @@ public final class RouteJointProbe {
                 System.out.println("ATLEAST " + ticks + " round " + round + " cuts " + search.cuts.size() + " windows " + search.windows + " ms " + (System.nanoTime() - began) / 1000000);
                 last = ticks;
             }
-            RouteJointPlan plan = search.plan();
-            plan.begin(counts, base);
-            double cost = plan.settle(1.0e-13);
+            RouteJointPlan plan = search.whole(counts, likes);
+            double cost = plan.cost;
             if (cost < RouteJointSearch.CLEAN) {
-                System.out.println("OPEN " + ticks + " " + java.util.Arrays.toString(counts) + " ms " + (System.nanoTime() - began) / 1000000);
+                System.out.println("OPEN " + ticks + " " + java.util.Arrays.toString(counts) + " ms " + (System.nanoTime() - began) / 1000000 + " solves " + search.solves + " windows " + search.windows);
                 if (land(plan)) {
                     System.out.println("LANDED ms " + (System.nanoTime() - began) / 1000000);
                     return;
@@ -120,7 +157,7 @@ public final class RouteJointProbe {
             boolean local = search.learn(counts, plan, likes);
             if (round < 40 || !local) {
                 RouteJointSearch.Cut cut = search.cuts.get(search.cuts.size() - 1);
-                System.out.println("CUT " + ticks + " miss " + Math.sqrt(cost) + " stays " + cut.from + ".." + cut.to() + " most " + java.util.Arrays.toString(cut.most) + (local ? "" : " only as a whole"));
+                System.out.println((search.exact ? "RIM" : "CUT") + " " + ticks + " miss " + Math.sqrt(cost) + " stays " + cut.from + ".." + cut.to() + " most " + java.util.Arrays.toString(cut.most) + (local ? "" : " only as a whole"));
             }
         }
     }

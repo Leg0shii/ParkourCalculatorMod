@@ -28,6 +28,7 @@ final class RouteJointChain {
     final double[] high;
     final double[] lowMove;
     final double[] highMove;
+    final boolean[] full;
     final boolean[] clamps;
     final boolean[] heldX;
     final boolean[] heldZ;
@@ -63,6 +64,7 @@ final class RouteJointChain {
         high = new double[2 * most + 2];
         lowMove = new double[2 * most + 2];
         highMove = new double[2 * most + 2];
+        full = new boolean[most];
         clamps = new boolean[most];
         heldX = new boolean[most];
         heldZ = new boolean[most];
@@ -129,6 +131,12 @@ final class RouteJointChain {
             double over = Math.sqrt(ux * ux + uz * uz) - radius[t];
             if (over > 0.0) {
                 sum += DISK_WEIGHT * over * over;
+            }
+            if (full[t]) {
+                double lack = radius[t] - (ux * nearX[t] + uz * nearZ[t]) / radius[t];
+                if (lack > 0.0) {
+                    sum += DISK_WEIGHT * lack * lack;
+                }
             }
             double dx = ux - nearX[t];
             double dz = uz - nearZ[t];
@@ -257,6 +265,18 @@ final class RouteJointChain {
                 hxx += wide + more * ex * ex;
                 hxz += more * ex * ez;
                 hzz += wide + more * ez * ez;
+            }
+            if (full[j]) {
+                double ex = nearX[j] / radius[j];
+                double ez = nearZ[j] / radius[j];
+                double lack = radius[j] - (ux * ex + uz * ez);
+                if (lack > 0.0) {
+                    gx -= 2.0 * DISK_WEIGHT * lack * ex;
+                    gz -= 2.0 * DISK_WEIGHT * lack * ez;
+                    hxx += 2.0 * DISK_WEIGHT * ex * ex;
+                    hxz += 2.0 * DISK_WEIGHT * ex * ez;
+                    hzz += 2.0 * DISK_WEIGHT * ez * ez;
+                }
             }
             double r0 = p00 + p01;
             double r1 = p01 + p11;

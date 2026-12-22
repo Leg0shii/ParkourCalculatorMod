@@ -9,6 +9,7 @@ final class RouteJointSearch {
     static final double CLEAN = 1.0e-10;
     private static final double ENOUGH = 1.0e-13;
     private static final int MORE = 4;
+    static final int LEANS = 3;
 
     static final class Cut {
         final int from;
@@ -40,10 +41,12 @@ final class RouteJointSearch {
     private final int[] highest;
     private final int most;
     final List<Cut> cuts = new ArrayList<Cut>();
+    private final List<int[]> known = new ArrayList<int[]>();
     private final int[] least;
     private int[] found;
     private int foundSum;
     private final int[] trial;
+    boolean exact;
     long solves;
     long windows;
 
@@ -62,6 +65,9 @@ final class RouteJointSearch {
             sum += stay.ticks;
             room += highest[i];
         }
+        exact = true;
+        knows(RouteJointPlan.ownCounts(script), 0, stays - 1);
+        exact = false;
         flown = script.steps.length - sum;
         most = flown + room + 2;
     }
@@ -71,16 +77,63 @@ final class RouteJointSearch {
     }
 
     boolean open(int[] counts, int a, int b, RouteJointPlan[] likes) {
+        for (int[] k : known) {
+            if ((k[stays + 2] == 1 || !exact) && k[0] <= a && k[1] >= b) {
+                boolean above = true;
+                for (int i = a; i <= b && above; i++) {
+                    above = counts[i] >= k[i + 2];
+                }
+                if (above) {
+                    return true;
+                }
+            }
+        }
         windows++;
         for (RouteJointPlan like : likes) {
-            RouteJointPlan p = plan();
-            p.begin(counts, like);
-            p.window(a, b);
-            if (p.settle(ENOUGH) < CLEAN) {
-                return true;
+            for (int lean = 0; lean < LEANS; lean++) {
+                RouteJointPlan p = plan();
+                p.begin(counts, like, lean);
+                p.window(a, b);
+                if (p.settle(ENOUGH) < CLEAN && (!exact || p.jumpsFull(ENOUGH) < CLEAN)) {
+                    knows(counts, a, b);
+                    return true;
+                }
             }
         }
         return false;
+    }
+
+    void knows(int[] counts, int a, int b) {
+        int[] k = new int[stays + 3];
+        k[0] = a;
+        k[1] = b;
+        k[stays + 2] = exact ? 1 : 0;
+        System.arraycopy(counts, 0, k, 2, stays);
+        known.add(k);
+    }
+
+    RouteJointPlan whole(int[] counts, RouteJointPlan[] likes) {
+        RouteJointPlan best = null;
+        exact = false;
+        for (RouteJointPlan like : likes) {
+            for (int lean = 0; lean < LEANS; lean++) {
+                RouteJointPlan p = plan();
+                p.begin(counts, like, lean);
+                boolean open = p.settle(ENOUGH) < CLEAN;
+                if (open) {
+                    exact = true;
+                    p.jumpsFull(ENOUGH);
+                }
+                solves++;
+                if (best == null || (open || !exact) && p.cost < best.cost) {
+                    best = p;
+                }
+                if (p.cost < CLEAN) {
+                    return p;
+                }
+            }
+        }
+        return best;
     }
 
     int[] next(int below) {
