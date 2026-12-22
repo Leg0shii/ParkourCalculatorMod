@@ -11,6 +11,7 @@ final class PlanSolver {
 
     private static final boolean HELD_HURRY = !"false".equals(System.getProperty("pkc.plan.heldHurry"));
     private static final boolean HELD_ENDS = !"false".equals(System.getProperty("pkc.plan.heldEnds"));
+    boolean keepsTurns = WindowRollout.KEEPS_TURNS;
     private static final boolean FIRMLY = !"false".equals(System.getProperty("pkc.route.firmly"));
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.plan.walks"));
     private static final double STROLL = 0.87;
@@ -145,7 +146,7 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         rows.anyMotion = c.grab != null;
-        rollout.keepsTurns = WindowRollout.KEEPS_TURNS && c.grab == null && c.held == null;
+        rollout.keepsTurns = keepsTurns && c.grab == null && c.held == null;
         rows.wallsAfterClimb = c.blocked;
         rows.asideLater = c.aside;
         descent.hurried = false;
