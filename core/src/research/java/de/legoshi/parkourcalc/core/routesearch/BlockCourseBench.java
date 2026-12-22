@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -43,7 +45,7 @@ public final class BlockCourseBench {
         List<BlockCourses.Course> courses = Integer.getInteger("pkc.blocks.mixed", 0) == 0 ? BlockCourses.all() : new ArrayList<BlockCourses.Course>();
         for (int i = 0; i < Integer.getInteger("pkc.blocks.mixed", 0); i++) {
             int seed = Integer.getInteger("pkc.blocks.from", 1) + i;
-            courses.add(Boolean.getBoolean("pkc.blocks.odd") ? BlockCourses.odd(seed) : Boolean.getBoolean("pkc.blocks.wild") ? BlockCourses.wild(seed) : BlockCourses.mixed(seed));
+            courses.add(Boolean.getBoolean("pkc.blocks.changing") ? BlockCourses.changing(seed) : Boolean.getBoolean("pkc.blocks.odd") ? BlockCourses.odd(seed) : Boolean.getBoolean("pkc.blocks.wild") ? BlockCourses.wild(seed) : BlockCourses.mixed(seed));
         }
         for (BlockCourses.Course c : courses) {
             if (only.isEmpty() || java.util.Arrays.asList(only.split(",")).contains(c.name)) {
@@ -122,7 +124,7 @@ public final class BlockCourseBench {
     }
 
     private static boolean reached(BlockCourses.Course c, FastPlayer p) {
-        return p.onGround && Math.abs(p.posX - c.target[0]) <= 0.8 && Math.abs(p.posZ - c.target[2]) <= 0.8 && Math.abs(p.posY - c.target[1]) < 1.0e-6;
+        return c.goal.reached(new RouteProbe(new Vec3dCore(p.posX, p.posY, p.posZ), new Vec3dCore(p.motionX, p.motionY, p.motionZ), p.onGround, p.sprinting, false, false, Medium.NONE, p.yaw));
     }
 
     private static int beam(BlockCourses.Course c) {

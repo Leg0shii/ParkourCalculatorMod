@@ -66,9 +66,6 @@ final class PlanRelax {
     final double[] startZ;
     private final double[] bestX;
     private final double[] bestZ;
-    private final double[] keptX;
-    private final double[] keptBound;
-    private final double[] keptZ;
     long passes;
     double lower;
     double upper;
@@ -107,9 +104,6 @@ final class PlanRelax {
         startZ = new double[mostTicks + 1];
         bestX = new double[mostTicks];
         bestZ = new double[mostTicks];
-        keptX = new double[mostTicks];
-        keptBound = new double[rows];
-        keptZ = new double[mostTicks];
         gains = new double[GAINS * mostTicks];
         turnX = new double[mostTicks];
         turnZ = new double[mostTicks];
@@ -172,34 +166,6 @@ final class PlanRelax {
     void afresh() {
         System.arraycopy(nearX, 0, thrustX, 0, n);
         System.arraycopy(nearZ, 0, thrustZ, 0, n);
-    }
-
-    void keep() {
-        System.arraycopy(bestX, 0, keptX, 0, n);
-        System.arraycopy(bestZ, 0, keptZ, 0, n);
-    }
-
-    void keepSides(WindowRows rows, WindowRollout rollout) {
-        take(rows, rollout);
-        System.arraycopy(bound, 0, keptBound, 0, SIDES * (n + 1));
-    }
-
-    boolean otherSides(WindowRows rows, WindowRollout rollout) {
-        take(rows, rollout);
-        for (int k = SIDES; k < SIDES * (n + 1); k++) {
-            if (Math.abs(bound[k] - keptBound[k]) > SAME) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    void asKept() {
-        System.arraycopy(keptX, 0, thrustX, 0, n);
-        System.arraycopy(keptZ, 0, thrustZ, 0, n);
-        follow(n);
-        System.arraycopy(placeX, 0, startX, 0, n + 1);
-        System.arraycopy(placeZ, 0, startZ, 0, n + 1);
     }
 
     void hurry(boolean on) {

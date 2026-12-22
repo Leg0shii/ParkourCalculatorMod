@@ -38,8 +38,6 @@ final class WindowRows {
     static final double AHEAD = 6.5;
     private static final double EDGE_STEP = 0.52;
     private static final double EDGE_STEP_INSET = 0.01;
-    private static final double SWEEP_LEAD = 0.5;
-    private static final double SWEEP_KEEP = 0.8;
 
     static final class Gate {
         final int tick;
@@ -104,7 +102,6 @@ final class WindowRows {
     private final double[] wanted = new double[CANDIDATES];
     private final double[] beside = new double[2 * OBSTACLES];
     private final double[] box = new double[4];
-    private final int[] diagonal = new int[OBSTACLES];
     private final Around[] arounds = new Around[AROUNDS];
     private long seen;
     private List<double[]> footing;
@@ -184,47 +181,6 @@ final class WindowRows {
 
     FastPlayer before(int t) {
         return rollout.states[t - 1];
-    }
-
-    void sweep(WindowPlan plan, boolean forward) {
-        int n = rollout.length;
-        int step = forward ? 1 : -1;
-        double wasX = 0.0;
-        double wasZ = 0.0;
-        double movedX = 0.0;
-        double movedZ = 0.0;
-        for (int i = 0; i < n; i++) {
-            int t = forward ? i + 1 : n - i;
-            FastPlayer p = rollout.states[t];
-            boolean first = !forward && i == 0;
-            double x = p.posX;
-            double z = p.posZ;
-            FastPlayer from = rollout.states[first ? t : t - step];
-            double fromX = i == 0 ? from.posX : wasX;
-            double fromZ = i == 0 ? from.posZ : wasZ;
-            p.posX = from.posX + SWEEP_LEAD * (x - fromX);
-            p.posZ = from.posZ + SWEEP_LEAD * (z - fromZ);
-            count = 0;
-            collectTick(plan, t);
-            p.posX += held(t, normalX, x + SWEEP_KEEP * movedX - p.posX);
-            p.posZ += held(t, normalZ, z + SWEEP_KEEP * movedZ - p.posZ);
-            movedX = p.posX - x;
-            movedZ = p.posZ - z;
-            wasX = x;
-            wasZ = z;
-        }
-    }
-
-    private double held(int t, double[] normal, double wish) {
-        double low = -FAR;
-        double high = FAR;
-        for (int k = 0; k < count; k++) {
-            if (tick[k] == t && lead[k] == 0.0) {
-                high = normal[k] > 0.0 ? Math.min(high, -value[k]) : high;
-                low = normal[k] < 0.0 ? Math.max(low, value[k]) : low;
-            }
-        }
-        return Math.max(low, Math.min(high, wish));
     }
 
     private void getAhead(int t) {
@@ -989,7 +945,6 @@ final class WindowRows {
         box[3] = FAR;
         narrow(box, support, EDGE);
         narrow(box, region, regionEdge);
-        int diagonals = 0;
         for (int i = 0; i < obstacleCount; i++) {
             if (chosen != null && chosen.takes(this, t, p, obstacles, 4 * i, atFeet[i] && !stepped, box)) {
                 continue;
@@ -999,10 +954,6 @@ final class WindowRows {
             double north = obstacles[i * 4 + 2] - nearZ;
             double south = nearZ - obstacles[i * 4 + 3];
             double most = Math.max(Math.max(west, east), Math.max(north, south));
-            if (SPARE && Math.max(west, east) > 0.0 && Math.max(north, south) > 0.0) {
-                diagonal[diagonals++] = i;
-                continue;
-            }
             if (most == west) {
                 box[1] = Math.min(box[1], obstacles[i * 4]);
             } else if (most == east) {
@@ -1013,16 +964,14 @@ final class WindowRows {
                 } else {
                     box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
                 }
+            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && rollout.climbsTo[0] < 0 && tooEarly(t - 1, i, most == north) > Math.min(-west, -east)) {
+                if (west > east) {
+                    box[1] = Math.min(box[1], obstacles[i * 4]);
+                } else {
+                    box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
+                }
             } else {
                 boolean stopsNorth = most == north;
-                if (CORNERS && atFeet[i] && t > 1 && !stepped && west < 0.0 && east < 0.0 && passesLater(t, i, stopsNorth, Math.max(west, east))) {
-                    if (west > east) {
-                        box[1] = Math.min(box[1], obstacles[i * 4]);
-                    } else {
-                        box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
-                    }
-                    continue;
-                }
                 if (stopsNorth) {
                     box[3] = Math.min(box[3], obstacles[i * 4 + 2]);
                 } else {
@@ -1036,9 +985,6 @@ final class WindowRows {
                     }
                 }
             }
-        }
-        for (int k = 0; k < diagonals; k++) {
-            clear(diagonal[k]);
         }
         if (sides.recording && support == null) {
             sides.record(obstacles, obstacleCount, box, p);
@@ -1062,40 +1008,12 @@ final class WindowRows {
         }
     }
 
-    private void clear(int obstacle) {
-        int k = 4 * obstacle;
-        if (box[1] <= obstacles[k] || box[0] >= obstacles[k + 1] || box[3] <= obstacles[k + 2] || box[2] >= obstacles[k + 3]) {
-            return;
-        }
-        double west = obstacles[k] - nearX;
-        double east = nearX - obstacles[k + 1];
-        double north = obstacles[k + 2] - nearZ;
-        double south = nearZ - obstacles[k + 3];
-        double most = Math.max(Math.max(west, east), Math.max(north, south));
-        if (most == west) {
-            box[1] = Math.min(box[1], obstacles[k]);
-        } else if (most == east) {
-            box[0] = Math.max(box[0], obstacles[k + 1]);
-        } else if (most == north) {
-            box[3] = Math.min(box[3], obstacles[k + 2]);
-        } else {
-            box[2] = Math.max(box[2], obstacles[k + 3]);
-        }
+    private double tooEarly(int before, int i, boolean stopsNorth) {
+        double z = rollout.states[before].posZ;
+        return stopsNorth ? z - obstacles[i * 4 + 2] : obstacles[i * 4 + 3] - z;
     }
 
-    private static final boolean SPARE = !"false".equals(System.getProperty("pkc.route.spareWalls"));
     private static final double HALF_BODY = 0.3;
-    private static final boolean CORNERS = !"false".equals(System.getProperty("pkc.route.corners"));
-
-    double lateness = 1.0;
-    boolean corners;
-
-    private boolean passesLater(int t, int obstacle, boolean stopsNorth, double aside) {
-        double before = rollout.states[t - 1].posZ;
-        double over = stopsNorth ? before - obstacles[obstacle * 4 + 2] : obstacles[obstacle * 4 + 3] - before;
-        corners |= over > 0.0;
-        return over < HALF_BODY && over > -aside * lateness;
-    }
 
     private void narrow(double[] box, List<double[]> rects, double edge) {
         if (rects == null) {

@@ -223,7 +223,7 @@ final class PlanCalmModel {
         return (SETS[set] & W) != 0 && !sneaks[t] && !blocked[t];
     }
 
-    private void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
+    void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
         boolean fast = !wet[t] && (ground[t] ? sprintsAfter(t, set) : sprintBefore);
         double size = set == STILL ? 0.0 : pace[t] * (fast ? FAST : 1.0) * length(set, sneaks[t]);
         double rad = Math.toRadians(yaw);
@@ -673,6 +673,10 @@ final class PlanCalmModel {
 
     private double goes(Path path, int i, int t) {
         return path.clamped[i][t] ? Math.signum(path.move[i][t]) * RUNG_SPEED : path.move[i][t];
+    }
+
+    int end(int k) {
+        return kind[k] == PLACE ? tick[k] : tick[k] + 1;
     }
 
     void slope(int k, Path path, double[] line, double[] pull) {
