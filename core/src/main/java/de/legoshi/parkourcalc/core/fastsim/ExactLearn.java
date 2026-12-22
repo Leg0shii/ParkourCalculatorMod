@@ -347,7 +347,7 @@ final class ExactLearn {
         if (n.tick < layers.size()) {
             for (ProofSearch.Entry e : layers.get(n.tick)) {
                 ProofNode m = e.node;
-                if (!e.alive || m.vy != n.vy || m.ground != n.ground || (m.gait & ~n.gait) != 0 || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT) continue;
+                if (!e.alive || m.vy != n.vy || m.ground != n.ground || (m.state() & ~n.gait) != 0 || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT) continue;
                 ProofTiles.Tile o = rules.tile(m);
                 String at = o.x0 + " " + o.x1 + " " + o.z0 + " " + o.z1;
                 ProofNode same = tiles.get(at);

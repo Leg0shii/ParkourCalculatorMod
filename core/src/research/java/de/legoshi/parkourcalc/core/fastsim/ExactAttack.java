@@ -122,6 +122,9 @@ public final class ExactAttack {
         return out;
     }
 
+    private static final boolean WALK = !"false".equals(System.getProperty("pkc.attack.walk"));
+    private final AtomicLong walks = new AtomicLong();
+
     private String test(ExactAttackWitness w, Random random, boolean count) throws Exception {
         final List<FastPlayer> path = w.path();
         final int last = w.ticks();
@@ -160,8 +163,24 @@ public final class ExactAttack {
                 why[0] = found;
             }
         };
+        final String[] walk = {null};
+        if (WALK && w.times.length == 1 && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
+            ExactLearn learn = new ExactLearn(c, trail, open);
+            ExactLearnRun judge = new ExactLearnRun(learn);
+            learn.judge = judge;
+            learn.lander = way -> false;
+            int held = judge.follow(path);
+            int answer = learn.run(nanos / 2);
+            walks.incrementAndGet();
+            if (learn.unsure) return ExactRun.Decide.UNKNOWN;
+            if (held < last) walk[0] = "WALK HOLDS THE PATH ONLY UP TO tick " + held + " of " + last;
+            else if (judge.broken > 0) walk[0] = "WALK REFUSED A REAL STATE " + judge.broken + " times of " + judge.judged;
+            else if (learn.refused(answer)) walk[0] = "WALK REFUSED";
+            return ExactRun.Decide.UNKNOWN;
+        };
         ExactReport report = run.run((long) (each * 1e9));
         nodes.addAndGet(report.nodes);
+        if (walk[0] != null && lost[0] < 0) return walk[0];
         report.unseen = "";
         if (count) count(report.stopped ? "stopped by time" : !report.certain() ? "unsupported" : report.open != null ? "open at " + (report.open.ticks() == last ? "the same length" : "fewer ticks") : "refused");
         if (!report.certain()) return null;
@@ -257,7 +276,7 @@ public final class ExactAttack {
         StringBuilder never = new StringBuilder();
         for (String name : ProofWalks.NAMES) if (events.get(name) == 0L) never.append(name).append("; ");
         System.out.println("NEVER SEEN " + never);
-        System.out.println("TOTAL states " + states + " nodes " + nodes + " faults " + shown.size());
+        System.out.println("TOTAL walks " + walks + " states " + states + " nodes " + nodes + " faults " + shown.size());
         String out = System.getProperty("pkc.attack.bank");
         if (out == null || bank.isEmpty()) return;
         Path file = Paths.get(out);

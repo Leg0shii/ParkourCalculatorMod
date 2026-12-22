@@ -4,7 +4,8 @@ final class ProofNode {
 
     static final int CONTACT = 1;
     static final int SLOW = 2;
-    private static final int FLAGS = CONTACT | SLOW;
+    static final int BRANCH = 4;
+    private static final int BRANCHES = 15 * BRANCH;
 
     final int tick;
     final double y;
@@ -29,7 +30,11 @@ final class ProofNode {
     }
 
     boolean carries(FastPlayer p) {
-        return (gait & FLAGS & ~gait(p)) == 0;
+        return (state() & ~gait(p)) == 0;
+    }
+
+    int state() {
+        return gait & ~BRANCHES;
     }
 
     boolean contact() {
