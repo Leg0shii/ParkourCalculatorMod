@@ -291,6 +291,34 @@ public class StagedRouteTest {
         assertTrue(goal.reached(RouteProbe.read(sim)));
     }
 
+    @Test
+    public void theLandingBehindABlockedEdgeIsAStage() {
+        final FastWorld world = new FastWorld(-6, 0, -6, 26, 40, 10);
+        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+        for (int x = -3; x <= 6; x++) world.set(x, 33, 0, stone);
+        for (int x = 1; x <= 3; x++) world.set(x, 35, 0, stone);
+        for (int z = 2; z <= 6; z++) {
+            for (int x = 17; x <= 20; x++) world.set(x, 2, z, stone);
+        }
+        Vec3dCore from = new Vec3dCore(-1.5, 34.0, 1.2);
+        List<Constraint> on = new ArrayList<Constraint>();
+        on.add(Constraint.range(Constraint.Field.X, 17.0, 20.0, true, true));
+        on.add(Constraint.range(Constraint.Field.Z, 2.0, 6.0, true, true));
+        on.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 3.0));
+        ConstraintGoal goal = new ConstraintGoal(on, 3.0);
+        DistanceField field = DistanceField.build(grid(world), from, goal.region(), 16, 24, new DistanceField.Costs());
+        RouteProbe start = RouteProbe.read(simulator(world, from));
+        assertTrue(field.anchors(start, true).isEmpty());
+        DistanceField exact = field.exactTops();
+        assertNotNull(exact);
+        List<int[]> stops = exact.anchors(start, true);
+        assertEquals(1, stops.size());
+        assertArrayEquals(new int[]{DistanceField.ANCHOR_TOP, 4, 0, 33, 34}, stops.get(0));
+        AABB area = exact.standArea(4, 33, 0);
+        assertEquals(4.3, area.min.x, 1.0e-3);
+        assertEquals(1.3, area.max.z, 1.0e-3);
+    }
+
     private static FastWorld tower() {
         FastWorld world = new FastWorld(-6, 0, -10, 18, 12, 10);
         BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
