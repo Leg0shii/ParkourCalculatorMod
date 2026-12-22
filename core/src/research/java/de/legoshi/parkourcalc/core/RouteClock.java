@@ -15,7 +15,15 @@ public final class RouteClock {
 
     private static final long STEP_MILLIS = 10L;
     private static final double SPEED = Double.parseDouble(System.getProperty("pkc.ctl.speed", "1"));
-    private static final String[] FOREIGN = {"C1 ", "C2 ", "Sweeper", "Signal", "Common-Cleaner", "ctl-", "Service"};
+    private static final String[] FOREIGN = {"Sweeper", "Signal", "Common-Cleaner", "Service"};
+    private static final int COUNTED = 0;
+    private static final int IGNORED = 1;
+    private static final int JIT = 2;
+    private static final int GC = 3;
+    private static final int OWN = 4;
+    private static volatile long ownNanos;
+    private static volatile long jitNanos;
+    private static volatile long gcNanos;
 
     private static final class Mark {
         final long real;
@@ -47,6 +55,18 @@ public final class RouteClock {
     private RouteClock() {
     }
 
+    public static double jitCpu() {
+        return jitNanos / 1.0e9;
+    }
+
+    public static double ownCpu() {
+        return ownNanos / 1.0e9;
+    }
+
+    public static double gcCpu() {
+        return gcNanos / 1.0e9;
+    }
+
     public static long nanoTime() {
         return (long) mark.at(System.nanoTime());
     }
@@ -62,17 +82,25 @@ public final class RouteClock {
                 for (String id : ids) {
                     long[] before = threads.get(id);
                     if (before == null) {
-                        before = new long[] {0L, 0L, foreign(id) ? 1L : 0L};
+                        before = new long[] {0L, 0L, kind(id)};
                         threads.put(id, before);
                     }
-                    if (before[2] == 1L) continue;
+                    if (before[2] == IGNORED) continue;
                     long[] now = read(id);
                     if (now == null) {
                         threads.remove(id);
                         continue;
                     }
-                    run += Math.max(0L, now[0] - before[0]);
-                    wait += Math.max(0L, now[1] - before[1]);
+                    long ran = Math.max(0L, now[0] - before[0]);
+                    if (before[2] == JIT) {
+                        jitNanos += ran;
+                    } else if (before[2] == OWN) {
+                        ownNanos += ran;
+                    } else {
+                        if (before[2] == GC) gcNanos += ran;
+                        run += ran;
+                        wait += Math.max(0L, now[1] - before[1]);
+                    }
                     before[0] = now[0];
                     before[1] = now[1];
                 }
@@ -88,14 +116,17 @@ public final class RouteClock {
         }
     }
 
-    private static boolean foreign(String id) {
+    private static int kind(String id) {
         try {
             String name = new String(Files.readAllBytes(Paths.get("/proc/self/task", id, "comm")), StandardCharsets.UTF_8);
-            for (String f : FOREIGN) if (name.startsWith(f)) return true;
+            if (name.startsWith("ctl-")) return OWN;
+            if (name.startsWith("C1 ") || name.startsWith("C2 ")) return JIT;
+            if (name.startsWith("GC ") || name.startsWith("G1 ")) return GC;
+            for (String f : FOREIGN) if (name.startsWith(f)) return IGNORED;
         } catch (IOException e) {
-            return true;
+            return IGNORED;
         }
-        return false;
+        return COUNTED;
     }
 
     private static long[] read(String id) {

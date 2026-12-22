@@ -229,7 +229,7 @@ public class RouteBenchSuite {
         }
     }
 
-    static void saveRows(String path, List<InputRow> rows) throws java.io.IOException {
+    public static void saveRows(String path, List<InputRow> rows) throws java.io.IOException {
         StringBuilder sb = new StringBuilder("{\"label\":\"out\",\"at\":0,\"rows\":[");
         for (int i = 0; i < rows.size(); i++) {
             InputRow r = rows.get(i);
@@ -638,7 +638,7 @@ public class RouteBenchSuite {
         fp.inWeb = Boolean.parseBoolean(wet[1]);
     }
 
-    static List<InputRow> loadRows(String path) throws java.io.IOException {
+    public static List<InputRow> loadRows(String path) throws java.io.IOException {
         com.google.gson.JsonObject o = new com.google.gson.JsonParser().parse(new String(Files.readAllBytes(Paths.get(path)), StandardCharsets.UTF_8)).getAsJsonObject();
         List<InputRow> out = new ArrayList<InputRow>();
         for (com.google.gson.JsonElement e : o.getAsJsonArray("rows")) {

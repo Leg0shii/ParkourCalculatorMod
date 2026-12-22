@@ -104,6 +104,7 @@ public final class RouteSearchController {
     private volatile RouteLander lander;
     private volatile RetryProbe probe;
     private volatile List<InputRow> seedRows;
+    private List<InputRow> openingRoute;
     private volatile boolean switchPending;
     private volatile boolean probing;
     private final Object laneLock = new Object();
@@ -119,6 +120,7 @@ public final class RouteSearchController {
     private boolean stagedEnabled = !"false".equals(System.getProperty("pkc.route.staged"));
     private boolean probeEarly = Boolean.getBoolean("pkc.route.probeEarly");
     private int depthBand = Integer.getInteger("pkc.route.depthBand", 60);
+    private boolean membersAfterLander = Boolean.getBoolean("pkc.route.membersAfterLander");
     private boolean probeFirstPass = Boolean.getBoolean("pkc.route.probeFirstPass");
     private long wideStart;
     private final List<RouteSearch> activeMembers = new ArrayList<RouteSearch>();
@@ -345,6 +347,10 @@ public final class RouteSearchController {
     void setRetryNanos(long airFirst, long retry) {
         airFirstNanos = airFirst;
         retryNanos = retry;
+    }
+
+    void setOpeningRoute(List<InputRow> rows) {
+        openingRoute = rows;
     }
 
     void setSliceNanos(long sliceNanos) {
@@ -821,7 +827,7 @@ public final class RouteSearchController {
         stagedRows = null;
         stagedNote = "";
         wideStart = 0L;
-        seedRows = null;
+        seedRows = openingRoute;
         switchPending = false;
         rowsSignature = inputData.rowSignatureHash();
         failure = null;
@@ -2048,7 +2054,7 @@ public final class RouteSearchController {
                         search = b.found;
                         winner = b.member;
                     }
-                    next = b.found != null ? b.member + 1 : PORTFOLIO.length;
+                    next = b.found != null ? b.member + 1 : membersAfterLander ? 1 : PORTFOLIO.length;
                     List<Simulator> sample = fast.workers(1);
                     p0Note = String.format(Locale.ROOT, "p0 %s | sims %.1fM expanded %dk | gc %d ms | workers %d %s sim %s | heap %d of %d MB | bands %s",
                             s.profile(), s.simTicks() / 1e6, s.expanded() / 1000, gcMillis() - gc0, mainWorkers(),

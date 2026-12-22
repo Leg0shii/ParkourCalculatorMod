@@ -26,7 +26,6 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.io.IOException;
-import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
 import java.lang.reflect.InvocationHandler;
@@ -134,6 +133,8 @@ public final class ControllerBench {
                 }
                 trail.append(String.format(Locale.ROOT, "%s%.1fs %d (%s)", last == 0 ? "" : " > ", at, live, c.liveSource()));
                 last = live;
+                String out = System.getProperty("pkc.ctl.rowsOut");
+                if (out != null) RouteBenchSuite.saveRows(out + "." + live, rig.inputs.getRows().subList(c.insertedAt(), c.insertedAt() + live));
                 finalAt = at;
                 if (untilFirst) {
                     c.cancel();
@@ -181,9 +182,10 @@ public final class ControllerBench {
         double[] a = first.sum();
         double[] b = end.sum();
         sb.append(String.format(Locale.ROOT, "%n  %-22s | %8.2f %8.2f %9.2f | %8.2f %8.2f %9.2f", "all stages", first.at, a[1], a[2], end.at, b[1], b[2]));
-        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "process", "", first.process, "", "", end.process, ""));
-        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8.2f %8s %9s | %8.2f %8s %9s", "JIT compile time", first.jit, "", "", end.jit, "", ""));
-        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8.2f %8s %9s | %8.2f %8s %9s", "GC time", first.gc, "", "", end.gc, "", ""));
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "whole process", "", first.process, "", "", end.process, ""));
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "JIT threads", "", first.jit, "", "", end.jit, ""));
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "GC threads", "", first.gc, "", "", end.gc, ""));
+        sb.append(String.format(Locale.ROOT, "%n  %-22s | %8s %8.2f %9s | %8s %8.2f %9s", "bench's own threads", "", first.own, "", "", end.own, ""));
         return sb.toString();
     }
 
@@ -195,6 +197,7 @@ public final class ControllerBench {
         double process;
         double jit;
         double gc;
+        double own;
 
         double[] of(String stage) {
             double[] v = stages.get(stage);
@@ -236,8 +239,9 @@ public final class ControllerBench {
         private final Map<String, Long> cpu = new HashMap<String, Long>();
         private final List<SimTrace.Slot> all = new ArrayList<SimTrace.Slot>();
         private final double process0 = processCpu();
-        private final double jit0 = jit();
-        private final double gc0 = gc();
+        private final double jit0 = RouteClock.jitCpu();
+        private final double gc0 = RouteClock.gcCpu();
+        private final double own0 = RouteClock.ownCpu();
         private volatile boolean closed;
 
         Meter() {
@@ -319,8 +323,9 @@ public final class ControllerBench {
             }
             for (Map.Entry<String, Long> e : cpu.entrySet()) out.row(e.getKey())[1] = e.getValue() / 1e9;
             out.process = processCpu() - process0;
-            out.jit = jit() - jit0;
-            out.gc = gc() - gc0;
+            out.jit = RouteClock.jitCpu() - jit0;
+            out.gc = RouteClock.gcCpu() - gc0;
+            out.own = RouteClock.ownCpu() - own0;
             return out;
         }
 
@@ -332,17 +337,6 @@ public final class ControllerBench {
             java.lang.management.OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
             return os instanceof com.sun.management.OperatingSystemMXBean
                     ? ((com.sun.management.OperatingSystemMXBean) os).getProcessCpuTime() / 1e9 : Double.NaN;
-        }
-
-        private static double jit() {
-            java.lang.management.CompilationMXBean b = ManagementFactory.getCompilationMXBean();
-            return b == null ? Double.NaN : b.getTotalCompilationTime() / 1e3;
-        }
-
-        private static double gc() {
-            double sum = 0.0;
-            for (GarbageCollectorMXBean b : ManagementFactory.getGarbageCollectorMXBeans()) sum += Math.max(0L, b.getCollectionTime()) / 1e3;
-            return sum;
         }
     }
 
@@ -371,6 +365,14 @@ public final class ControllerBench {
             access = new WorldAccess(base, world, model);
             controller = new RouteSearchController(inputs, state, real, access, this::checkpoint, () -> { }, t -> { });
             controller.setFastThreads(threads);
+            String opening = System.getProperty("pkc.ctl.from");
+            if (opening != null) {
+                try {
+                    controller.setOpeningRoute(RouteBenchSuite.loadRows(opening));
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
             String cfg = System.getProperty("pkc.suite.cfg", "");
             if (!cfg.isEmpty()) controller.setTuning(c -> tune(c, cfg));
             controller.addEnd();
