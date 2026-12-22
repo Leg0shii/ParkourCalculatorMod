@@ -18,6 +18,7 @@ final class ProofMap {
     private static final double RUNG = 0.1181;
     private static final double AIR_PUSH = 0.02601;
     private static final int LONGEST = 200;
+    private static final double LARGEST_FALL = 4.0;
     private static final double[] DROP = arc(-0.0784000015258789);
     private static final double[] HANG = arc(CLIMB);
     private static final double[] SLIP = arc(-0.15D);
@@ -725,6 +726,16 @@ final class ProofMap {
 
     int pools() {
         return pools;
+    }
+
+    double[] heights() {
+        double low = Math.min(goal.y, lowStart);
+        double high = Math.max(goal.y, highest);
+        for (Pad p : useful) {
+            low = Math.min(low, p.low);
+            high = Math.max(high, p.high + effects.apex);
+        }
+        return new double[] {low - LARGEST_FALL, high + 0.1, 0};
     }
 
     double top() {
