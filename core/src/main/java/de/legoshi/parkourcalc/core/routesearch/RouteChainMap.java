@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -94,6 +95,7 @@ final class RouteChainMap {
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final int LONGEST = 64;
+    private static final int PERCH_ROUNDS = 3;
     private static final double RUNNING = 0.36;
     private static final double RUNG = 2.0;
     private static final double HIGHER = 0.05;
@@ -148,13 +150,51 @@ final class RouteChainMap {
     }
 
     RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
+        this(world, timeline, origin, places, Collections.<PlanSurface>emptyList(), threads, stopped);
+    }
+
+    static RouteChainMap withPerches(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
+        RouteChainMap out = new RouteChainMap(world, timeline, origin, places, threads, stopped);
+        List<PlanSurface> all = new ArrayList<PlanSurface>();
+        for (int i = 0; i < PERCH_ROUNDS && !out.lands() && !stopped.getAsBoolean(); i++) {
+            BitSet reached = out.reachedTops();
+            List<PlanSurface> more = PlanLift.between(out.map.tops(), reached, out.map.blocks, out.map.effects.jump);
+            all.addAll(more);
+            RouteChainMap next = more.isEmpty() ? out : new RouteChainMap(world, timeline, origin, places, all, threads, stopped);
+            if (next.reachedTops().cardinality() <= reached.cardinality()) {
+                break;
+            }
+            next.times += ", " + more.size() + " perches more";
+            out = next;
+        }
+        return out;
+    }
+
+    private BitSet reachedTops() {
+        double[] there = distances(start, true);
+        BitSet out = new BitSet();
+        for (Node node : nodes) {
+            if (node.stands() && !map.surfaces[node.surface].perch && there[node.id] < Double.POSITIVE_INFINITY) {
+                out.set(node.surface);
+            }
+        }
+        return out;
+    }
+
+    private boolean lands() {
+        double[] there = distances(start, true);
+        List<Node> on = on(goal);
+        return on.isEmpty() || on.stream().anyMatch(node -> there[node.id] < Double.POSITIVE_INFINITY);
+    }
+
+    private RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, List<PlanSurface> perches, int threads, BooleanSupplier stopped) {
         this.world = world;
         this.goal = places.get(places.size() - 1);
         long t0 = System.nanoTime();
         this.crew = new ForkJoinPool(Math.max(1, threads));
         AABB area = around(origin, places);
         PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
-        this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, PlanStop.NEVER).atAnyTick()).join();
+        this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, perches, PlanStop.NEVER).atAnyTick()).join();
         this.fallen = new PlanForward.Fallen(map, LONGEST);
         this.wet = SWIMS ? swimming() : null;
         this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
@@ -303,6 +343,11 @@ final class RouteChainMap {
     }
 
     private List<Node> ends(AABB at) {
+        List<Node> out = on(at);
+        return out.isEmpty() ? closest(at, new double[nodes.size()]) : out;
+    }
+
+    private List<Node> on(AABB at) {
         PlanCells cells = new PlanCells(0, map.rows - 1, 0, map.words - 1);
         cells.bits = map.area(new double[]{at.min.x, at.max.x, at.min.z, at.max.z});
         List<Node> out = new ArrayList<Node>();
@@ -311,7 +356,7 @@ final class RouteChainMap {
                 out.add(node);
             }
         }
-        return out.isEmpty() ? closest(at, new double[nodes.size()]) : out;
+        return out;
     }
 
     private List<Node> nearest(List<Node> ends) {

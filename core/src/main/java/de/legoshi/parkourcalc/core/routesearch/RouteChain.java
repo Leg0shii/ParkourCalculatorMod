@@ -498,7 +498,7 @@ public final class RouteChain {
 
     public double look() {
         if (map == null) {
-            map = new RouteChainMap(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
+            map = RouteChainMap.withPerches(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
             map.aim(goal.region());
             seams.map(map.map, map.fallen, map);
         }

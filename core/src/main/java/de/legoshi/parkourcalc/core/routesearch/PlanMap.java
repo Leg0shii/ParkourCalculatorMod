@@ -110,6 +110,10 @@ final class PlanMap implements Cloneable {
     }
 
     PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, int deeper, boolean springs, PlanStop stop) {
+        this(first, timed, origin, goal, swims, wider, deeper, springs, Collections.<PlanSurface>emptyList(), stop);
+    }
+
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, int deeper, boolean springs, List<PlanSurface> more, PlanStop stop) {
         this.timed = timed;
         FastWorld world = timed == null ? first : timed.loose;
         this.ground = world;
@@ -145,6 +149,7 @@ final class PlanMap implements Cloneable {
         slows = slows(world, near, high);
         stop.check();
         stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posY, origin.posZ}, new double[]{goalX, goal.min.y, goalZ}, effects.jump));
+        stands.addAll(more);
         if (origin.onGround && under(stands, origin, world) < 0) {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
             stands.add(PlanSurface.perch(origin.posY, new BitSet(), Collections.singletonList(here)));
@@ -362,6 +367,14 @@ final class PlanMap implements Cloneable {
 
     boolean presentIn(int surface, int version) {
         return present == null || present[surface] == null || present[surface].get(version);
+    }
+
+    List<PlanSurface> tops() {
+        List<PlanSurface> out = new ArrayList<PlanSurface>();
+        for (int i = 0; i < springsFrom && !surfaces[i].perch; i++) {
+            out.add(surfaces[i]);
+        }
+        return out;
     }
 
     PlanMap atAnyTick() {
