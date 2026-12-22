@@ -9,6 +9,7 @@ import java.util.List;
 final class PlanWholeStands {
 
     private static final double INSIDE = -1.0e-3;
+    static final double[] ANYWHERE = {-1.0e9, 1.0e9, -1.0e9, 1.0e9};
 
     static final class Union {
         final List<double[]> hull;
@@ -16,10 +17,16 @@ final class PlanWholeStands {
         private double x;
         private double z;
         private double inset;
+        private final boolean steps;
 
-        Union(List<double[]> rects) {
+        Union(List<double[]> rects, boolean steps) {
             this.rects = rects;
-            double[] all = rects.get(0).clone();
+            this.steps = steps;
+            if (steps) {
+                this.hull = Collections.singletonList(ANYWHERE);
+                return;
+            }
+            double[] all = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
             for (double[] r : rects) {
                 all[0] = Math.min(all[0], r[0]);
                 all[1] = Math.max(all[1], r[1]);
@@ -29,8 +36,8 @@ final class PlanWholeStands {
             this.hull = Collections.singletonList(all);
         }
 
-        boolean same(List<double[]> other) {
-            boolean out = rects.size() == other.size();
+        boolean same(List<double[]> other, boolean steps) {
+            boolean out = steps == this.steps && rects.size() == other.size();
             for (int i = 0; out && i < rects.size(); i++) {
                 out = rects.get(i) == other.get(i) || Arrays.equals(rects.get(i), other.get(i));
             }
@@ -38,6 +45,9 @@ final class PlanWholeStands {
         }
 
         boolean within(double[] span) {
+            if (steps) {
+                return true;
+            }
             double west = Double.MAX_VALUE;
             double east = -Double.MAX_VALUE;
             double north = Double.MAX_VALUE;
@@ -75,6 +85,9 @@ final class PlanWholeStands {
         PlanWholeSides.Choice[] children(int tick) {
             List<double[]> order = new ArrayList<double[]>(rects);
             order.sort(Comparator.comparingDouble(this::off));
+            if (steps) {
+                order.add(ANYWHERE);
+            }
             PlanWholeSides.Choice[] out = new PlanWholeSides.Choice[order.size()];
             for (int i = 0; i < out.length; i++) {
                 out[i] = new PlanWholeSides.Choice(tick, order.get(i), PlanWholeSides.STAND);
@@ -97,15 +110,34 @@ final class PlanWholeStands {
         }
     }
 
+    double[] spread(int t) {
+        return first[t] == null || first[t].steps ? null : first[t].hull.get(0).clone();
+    }
+
+    void cut(int t, double[] blocks, int count) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] rect : first[t].rects) {
+            double[] left = PlanWholeSides.without(rect, blocks, count);
+            if (left != null) {
+                out.add(left);
+            }
+        }
+        first[t] = new Union(out, false);
+    }
+
     boolean within(int t, double[] span) {
         return first[t] == null || first[t].within(span);
     }
 
     Union of(int t, List<double[]> rects) {
+        return of(t, rects, false);
+    }
+
+    Union of(int t, List<double[]> rects, boolean steps) {
         asked[t] = true;
         Union out = known[t];
-        if (out == null || !out.same(rects)) {
-            out = new Union(rects);
+        if (out == null || !out.same(rects, steps)) {
+            out = new Union(rects, steps);
             known[t] = out;
         }
         return out;

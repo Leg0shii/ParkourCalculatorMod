@@ -62,6 +62,15 @@ public final class PathOracleTas {
         states[ticks] = p.copy();
         worlds[ticks] = world;
         List<Stretch> out = new ArrayList<Stretch>();
+        String cuts = System.getProperty("pkc.oracle.cuts");
+        if (cuts != null) {
+            for (String cut : cuts.split(",")) {
+                int from = Integer.parseInt(cut.split(":")[0]) - 1;
+                int end = from + Integer.parseInt(cut.split(":")[1]);
+                out.add(stretch(states, worlds, keys, yaws, from, end));
+            }
+            return out;
+        }
         for (int end = LENGTHS[0]; end <= ticks; end++) {
             FastPlayer e = states[end];
             if (!e.onGround || states[end - 1].onGround && states[end - 1].posY == e.posY) {
@@ -72,17 +81,21 @@ public final class PathOracleTas {
                 if (from < 0 || !whole(broken, worlds, from, end)) {
                     continue;
                 }
-                Stretch s = new Stretch();
-                s.world = worlds[from];
-                s.from = from + 1;
-                s.start = states[from].copy();
-                s.keys = Arrays.copyOfRange(keys, from, end);
-                s.yaws = Arrays.copyOfRange(yaws, from, end);
-                s.end = e;
-                out.add(s);
+                out.add(stretch(states, worlds, keys, yaws, from, end));
             }
         }
         return out;
+    }
+
+    private static Stretch stretch(FastPlayer[] states, FastWorld[] worlds, int[] keys, float[] yaws, int from, int end) {
+        Stretch s = new Stretch();
+        s.world = worlds[from];
+        s.from = from + 1;
+        s.start = states[from].copy();
+        s.keys = Arrays.copyOfRange(keys, from, end);
+        s.yaws = Arrays.copyOfRange(yaws, from, end);
+        s.end = states[end];
+        return s;
     }
 
     private static boolean whole(boolean[] broken, FastWorld[] worlds, int from, int end) {

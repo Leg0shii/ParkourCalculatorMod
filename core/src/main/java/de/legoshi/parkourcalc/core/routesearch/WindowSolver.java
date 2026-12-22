@@ -153,7 +153,7 @@ public final class WindowSolver {
     }
 
     private boolean window(final FastPlayer[] trace, final int[] keys, final float[] yaws, final int from, final int to) {
-        if (to - from < SHORTEST || spent()) {
+        if (to - from < SHORTEST || to - from > WindowRollout.MAX_TICKS || spent()) {
             return false;
         }
         String name = Arrays.hashCode(Arrays.copyOfRange(keys, from, keys.length)) + ":"

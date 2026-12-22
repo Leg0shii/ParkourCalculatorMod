@@ -5,8 +5,10 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.Random;
 
 final class PlanWholeSolver {
@@ -35,7 +37,10 @@ final class PlanWholeSolver {
     }
 
     private static final double MARGIN = 2.0e-5;
+    static final double PRESSING = MARGIN + 5.0e-9;
     private static final double STILL = 0.005;
+    private static final double[] INSIDE = {3.0e-3, 1.0e-3, 3.0e-4};
+    private static final double ROOMY = 0.3;
     private static final double CLAMPED = 0.15F - 5.0e-10;
     private static final double INSET = 1.0e-4;
     private static final double DRAG = 0.91F;
@@ -44,6 +49,8 @@ final class PlanWholeSolver {
     private static final double[] NEXT = holds();
     private static final int MOST_NODES = Integer.getInteger("pkc.whole.nodes", 200);
     private static final int LEANS = Integer.getInteger("pkc.whole.leans", 8);
+    private static final double[] LOOKS = {9.0, 1.0, 30.0, 3.0};
+    private static final double AROUND = 1.2;
     private static final int AHEAD = 3;
     private static final double ASIDE = 0.3;
     private static final double FREE = 1.0e-4;
@@ -83,6 +90,10 @@ final class PlanWholeSolver {
     private static final int MOST_CUTS = 3;
     private static final int CUT_NODES = 40;
     private static final double SLOW = 0.04;
+    private static final boolean STANDING = !"false".equals(System.getProperty("pkc.whole.standing"));
+    private static final int GROUPED = Integer.getInteger("pkc.whole.grouped", 4);
+    private static final double HARDLY = 1.0 + 1.0e-6;
+    private static final double[] QUICK = {0.1, 0.01, 1.0e-3, 1.0e-4};
 
     final PlanWholeChain chain = new PlanWholeChain(WindowRollout.MAX_TICKS);
     double worst;
@@ -103,6 +114,7 @@ final class PlanWholeSolver {
     private final double[] span = new double[4];
     private final double[] stood = new double[4];
     private final double[] around = new double[4 * 64];
+    private final double[] room = new double[4 * 1024];
     long reaches;
     long shut;
     private final List<PlanWholeSides.Choice> kept = new ArrayList<PlanWholeSides.Choice>();
@@ -130,12 +142,27 @@ final class PlanWholeSolver {
     private final PlanWholeSides.Choice[][] walls = new PlanWholeSides.Choice[2][WindowRollout.MAX_TICKS + 1];
     private boolean walled;
     boolean stops;
+    boolean stopsTwice;
     boolean slows;
     private final int[] cutAxis = new int[MOST_CUTS];
     private final int[] cutTick = new int[MOST_CUTS];
     private int cuts;
     long stopped;
+    private final PlanWholeStops beside = new PlanWholeStops();
+    private final double[] pushedX = new double[WindowRollout.MAX_TICKS];
+    private final double[] pushedZ = new double[WindowRollout.MAX_TICKS];
+    private final double[] strength = new double[WindowRollout.MAX_TICKS];
+    private final double[] heldX = new double[WindowRollout.MAX_TICKS];
+    private final double[] heldZ = new double[WindowRollout.MAX_TICKS];
+    private final double[] leafX = new double[WindowRollout.MAX_TICKS + 1];
+    private final double[] leafZ = new double[WindowRollout.MAX_TICKS + 1];
+    private final double[] pathX = new double[WindowRollout.MAX_TICKS + 1];
+    private final double[] pathZ = new double[WindowRollout.MAX_TICKS + 1];
+    private final double[] stopX = new double[WindowRollout.MAX_TICKS];
+    private final double[] stopZ = new double[WindowRollout.MAX_TICKS];
     private Hint hint;
+    private final double[] pinX = new double[WindowRollout.MAX_TICKS];
+    private final double[] pinZ = new double[WindowRollout.MAX_TICKS];
     private final double[] bestZ = new double[WindowRollout.MAX_TICKS];
     private int count;
     private int ticks;
@@ -193,7 +220,7 @@ final class PlanWholeSolver {
 
     private static void toward(Piece piece) {
         double[][] trail = piece.plan.trail;
-        PlanReach.Climb held = piece.plan.held;
+        PlanReach.Climb held = piece.plan.held != null && piece.plan.ladder.wet() ? null : piece.plan.held;
         for (int t = 0; t < piece.plan.ticks; t++) {
             double[] to = trail[Math.min(piece.plan.ticks, t + AHEAD)];
             double x = to[0] - trail[t][0];
@@ -235,13 +262,13 @@ final class PlanWholeSolver {
 
     private FastPlayer touching(FastPlayer end, PlanLadder wall) {
         FastPlayer p = end.copy();
-        double[] side = wall.tangent();
+        double[] side = wall.wet() ? wall.wholeAt(p.posY) : wall.tangent();
         p.posX = wall.normalX != 0 ? p.posX : Math.max(side[0] + INSET, Math.min(side[1] - INSET, p.posX));
-        p.posZ = wall.normalZ != 0 ? p.posZ : Math.max(side[0] + INSET, Math.min(side[1] - INSET, p.posZ));
+        p.posZ = wall.normalZ != 0 || wall.wet() ? p.posZ : Math.max(side[0] + INSET, Math.min(side[1] - INSET, p.posZ));
         movement.setPosition(p, wall.normalX != 0 ? wall.wall : p.posX, p.posY, wall.normalZ != 0 ? wall.wall : p.posZ);
         p.motionX = wall.normalX != 0 ? 0.0 : p.motionX;
         p.motionZ = wall.normalZ != 0 ? 0.0 : p.motionZ;
-        p.motionY = PlanReach.CLIMB;
+        p.motionY = wall.wet() ? PlanPool.KICK : PlanReach.CLIMB;
         p.collidedHorizontally = true;
         return p;
     }
@@ -264,16 +291,20 @@ final class PlanWholeSolver {
                 r.link(j, link);
                 r.ignoreInertia = false;
                 boolean joint = i > 0 && j == 0;
-                chain.keepX[t] = joint && wall.normalX != 0 ? 0.0 : 1.0;
-                chain.keepZ[t] = joint && wall.normalZ != 0 ? 0.0 : 1.0;
-                chain.carryX[t] = joint ? wall.normalX != 0 ? 0.0 : link[2] * carried(a.motionX) : link[0];
-                chain.carryZ[t] = joint ? wall.normalZ != 0 ? 0.0 : link[3] * carried(a.motionZ) : link[1];
+                PlanLadder pressed = joint ? wall : r.snaps(j) ? piece.plan.plan.contact(0).kicked : null;
+                pinX[t] = pressed != null && pressed.wet() && pressed.normalX != 0 ? pressed.wall : Double.NaN;
+                pinZ[t] = pressed != null && pressed.wet() && pressed.normalZ != 0 ? pressed.wall : Double.NaN;
+                double drag = joint && wall.wet() ? PlanPool.DRAG : DRAG;
+                chain.keepX[t] = pressed != null && pressed.normalX != 0 ? 0.0 : 1.0;
+                chain.keepZ[t] = pressed != null && pressed.normalZ != 0 ? 0.0 : 1.0;
+                chain.carryX[t] = chain.keepX[t] == 0.0 ? 0.0 : joint ? link[2] * carried(a.motionX, drag) : link[0];
+                chain.carryZ[t] = chain.keepZ[t] == 0.0 ? 0.0 : joint ? link[3] * carried(a.motionZ, drag) : link[1];
                 chain.pushX[t] = link[2];
                 chain.pushZ[t] = link[3];
                 chain.nearX[t] = link[4];
                 chain.nearZ[t] = link[5];
                 chain.radius[t] = Math.sqrt(link[4] * link[4] + link[5] * link[5]);
-                boolean ladder = (b.medium & Movement189.MEDIUM_LADDER) != 0;
+                boolean ladder = (b.medium & Movement189.MEDIUM_LADDER) != 0 || planned && letsGo(piece, j);
                 if (!free && ladder && Math.abs(b.posX - a.posX) >= CLAMPED) {
                     chain.carryX[t] = 0.0;
                     chain.pushX[t] = 0.0;
@@ -283,7 +314,7 @@ final class PlanWholeSolver {
                     chain.pushZ[t] = 0.0;
                 }
                 chain.slides[t] = ladder;
-                if (planned && piece.plan.held != null && j < piece.plan.held.release) {
+                if (planned && piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release) {
                     climbing(piece, j, t, link);
                 }
                 if (t == 0) {
@@ -299,6 +330,15 @@ final class PlanWholeSolver {
             }
         }
         chain.uncut();
+    }
+
+    private static boolean letsGo(Piece piece, int j) {
+        PlanLadder ladder = piece.plan.ladder;
+        if (piece.plan.held == null || j != piece.plan.held.release || ladder.wet()) {
+            return false;
+        }
+        int feet = WindowScene.floor(piece.rollout.states[j].posY);
+        return feet >= ladder.low && feet <= ladder.high;
     }
 
     private void coast(Node node) {
@@ -354,8 +394,8 @@ final class PlanWholeSolver {
             if ((alongX || alongZ) && chain.radius[t] > BOOSTED) {
                 chain.radius[t] -= BOOST;
             }
-            chain.freeX[t + 1] = alongX ? edge(0, t) : chain.keepX[t] == 0.0 ? walls(t).posX : chain.freeX[t] + x;
-            chain.freeZ[t + 1] = alongZ ? edge(1, t) : chain.keepZ[t] == 0.0 ? walls(t).posZ : chain.freeZ[t] + z;
+            chain.freeX[t + 1] = alongX ? edge(0, t) : chain.keepX[t] == 0.0 ? Double.isNaN(pinX[t]) ? walls(t).posX : pinX[t] : chain.freeX[t] + x;
+            chain.freeZ[t + 1] = alongZ ? edge(1, t) : chain.keepZ[t] == 0.0 ? Double.isNaN(pinZ[t]) ? walls(t).posZ : pinZ[t] : chain.freeZ[t] + z;
         }
     }
 
@@ -420,8 +460,8 @@ final class PlanWholeSolver {
         return out;
     }
 
-    private static double carried(double motion) {
-        return Math.abs(motion) < STILL ? 0.0 : DRAG;
+    private static double carried(double motion, double drag) {
+        return Math.abs(motion) < STILL ? 0.0 : drag;
     }
 
     private double collect() {
@@ -431,6 +471,9 @@ final class PlanWholeSolver {
             piece.sides.forget();
             piece.rows.collect(piece.plan.plan);
             keepOnRungs(piece);
+            if (i + 1 < count) {
+                goesOn(piece, pool.get(i + 1));
+            }
             sum += piece.rows.cost();
         }
         for (int t = 1; walled && t <= ticks; t++) {
@@ -442,8 +485,32 @@ final class PlanWholeSolver {
         return sum;
     }
 
+    private static void goesOn(Piece piece, Piece next) {
+        PlanLadder wall = next.plan.ladder;
+        if (!wall.wet()) {
+            return;
+        }
+        int t = piece.plan.ticks;
+        FastPlayer p = piece.rollout.states[t];
+        double[] pool = wall.column();
+        boolean alongX = wall.normalX == 0;
+        double at = alongX ? p.posX : p.posZ;
+        double low = pool[alongX ? 0 : 2];
+        double high = pool[alongX ? 1 : 3];
+        boolean across = wall.wall > pool[alongX ? 2 : 0] && wall.wall < pool[alongX ? 3 : 1];
+        if (next.plan.held.release > 0) {
+            piece.rows.add(t, alongX ? -1 : 0, alongX ? 0 : -1, low - at);
+            piece.rows.add(t, alongX ? 1 : 0, alongX ? 0 : 1, at - high);
+        } else if (across && wall.floods(p.posY)) {
+            double[] to = next.plan.trail[Math.min(next.plan.ticks, AHEAD)];
+            int side = low + high > 2.0 * (alongX ? to[0] : to[1]) ? 1 : -1;
+            piece.rows.add(t, alongX ? side : 0, alongX ? 0 : side, side > 0 ? at - low : high - at);
+        }
+        piece.rows.lids(wall, t, next.rollout.states[1].posY);
+    }
+
     private static void keepOnRungs(Piece piece) {
-        if (piece.plan.held == null) {
+        if (piece.plan.held == null || piece.plan.ladder.wet()) {
             return;
         }
         PlanLadder ladder = piece.plan.ladder;
@@ -513,6 +580,22 @@ final class PlanWholeSolver {
 
     double relax() {
         return relax(Math.sqrt(FAILED));
+    }
+
+    double inside(List<PlanCandidate> plans) {
+        for (double margin : INSIDE) {
+            margins(margin);
+            try {
+                if (begin(plans) && relax() < ROOMY * margin) {
+                    return margin;
+                }
+            } finally {
+                margins(MARGIN);
+            }
+        }
+        begin(plans);
+        relax();
+        return 0.0;
     }
 
     static final class Hint {
@@ -634,9 +717,10 @@ final class PlanWholeSolver {
             opened(false);
             boolean settled = walled || miss > SAME_MISS * best || miss < done;
             best = Math.min(best, miss);
-            for (int i = 0; i < count; i++) {
-                steer(pool.get(i), 0);
+            if (miss <= best) {
+                settle();
             }
+            steer(0);
             if (settled) {
                 break;
             }
@@ -725,20 +809,21 @@ final class PlanWholeSolver {
         reach.onwards = false;
         int untilX = reach.passed(0);
         int untilZ = reach.passed(1);
-        if (untilX < ticks && untilZ < ticks) {
-            return FAILED;
+        reach.back(chain, 0, SLACK);
+        reach.back(chain, 1, SLACK);
+        List<Node> tries = stops(untilX, untilZ);
+        boolean settled = besideWalls(tries);
+        if (stopsTwice && !(leaf && least < done * done)) {
+            settled &= besideWalls(twice(untilX, untilZ));
         }
-        List<PlanWholeSides.Choice> walls = new ArrayList<PlanWholeSides.Choice>();
-        for (int i = 0; i < count; i++) {
-            Piece piece = pool.get(i);
-            for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
-                walls(piece, t, untilZ < ticks ? -1 : untilX, untilX < ticks ? -1 : untilZ, walls);
-            }
-        }
+        proven = settled;
+        return leaf ? Math.sqrt(least) : FAILED;
+    }
+
+    private boolean besideWalls(List<Node> tries) {
         boolean settled = true;
-        for (PlanWholeSides.Choice wall : walls) {
+        for (Node node : tries) {
             stopped++;
-            Node node = new Node(new Node(null, null), wall);
             choose(node);
             if (!forces(node)) {
                 continue;
@@ -746,6 +831,9 @@ final class PlanWholeSolver {
             if (!forced.isEmpty()) {
                 node.forced = forced.toArray(new PlanWholeSides.Choice[0]);
                 choose(node);
+            }
+            if (fallsShort()) {
+                continue;
             }
             collect();
             chain.afresh();
@@ -759,8 +847,303 @@ final class PlanWholeSolver {
                 break;
             }
         }
-        proven = settled;
-        return leaf ? Math.sqrt(least) : FAILED;
+        return settled;
+    }
+
+    private List<Node> twice(int untilX, int untilZ) {
+        choose(new Node(null, null));
+        unforced();
+        beside.widen(reach, chain, ticks);
+        List<PlanWholeSides.Choice> near = new ArrayList<PlanWholeSides.Choice>();
+        for (int i = 0; i < count; i++) {
+            Piece piece = pool.get(i);
+            for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
+                near.clear();
+                later(piece, t, near);
+                for (PlanWholeSides.Choice wall : near) {
+                    PlanWholeStops.Stop stop = new PlanWholeStops.Stop(wall);
+                    beside.follow(stop, chain, BOOSTED, BOOST, SLACK, ticks);
+                    if (stop.tail != null) {
+                        beside.cover(stop.axis(), stop.tail, ticks);
+                    }
+                    beside.all.add(stop);
+                }
+            }
+        }
+        boolean[] whole = {untilX == ticks, untilZ == ticks};
+        for (int axis = 0; axis < 2; axis++) {
+            beside.cover(axis, beside.wide[axis], ticks);
+        }
+        for (int i = 0; i < count; i++) {
+            beside.gather(pool.get(i), ticks);
+        }
+        List<Node> tries = new ArrayList<Node>();
+        for (int axis = 0; axis < 2; axis++) {
+            for (PlanWholeStops.Stop stop : beside.all) {
+                for (PlanWholeStops.Stop then : beside.all) {
+                    if (!whole[1 - axis] || stop.axis() != axis || then.axis() != axis || then.wall.tick <= stop.wall.tick || stop.onward == null || then.tail == null
+                            || !PlanWholeStops.passes(stop, beside.base[1 - axis], SLACK) || !PlanWholeStops.passes(then, beside.base[1 - axis], SLACK)) {
+                        continue;
+                    }
+                    double[] along = beside.joined(stop, then, SLACK, ticks);
+                    if (along != null && clears(stop, along, beside.base[1 - axis])) {
+                        tries.add(new Node(new Node(new Node(null, null), stop.wall), then.wall));
+                    }
+                }
+            }
+        }
+        corners(tries);
+        return tries;
+    }
+
+    private void corners(List<Node> tries) {
+        List<List<PlanWholeStops.Stop>> groups = new ArrayList<List<PlanWholeStops.Stop>>();
+        List<double[]> hulls = new ArrayList<double[]>();
+        for (int axis = 0; axis < 2; axis++) {
+            for (int at = 0; at <= ticks; at++) {
+                List<PlanWholeStops.Stop> group = new ArrayList<PlanWholeStops.Stop>();
+                for (PlanWholeStops.Stop stop : beside.all) {
+                    if (stop.axis() == axis && stop.wall.tick == at && stop.loose != null) {
+                        group.add(stop);
+                    }
+                }
+                groups.add(group);
+                hulls.add(PlanWholeStops.hull(PlanWholeStops.loose(group), ticks));
+            }
+        }
+        for (int a = 1; a <= ticks; a++) {
+            for (int b = 1; b <= ticks; b++) {
+                double[] acrossX = hulls.get(a);
+                double[] acrossZ = hulls.get(ticks + 1 + b);
+                if (a == b || acrossX == null || acrossZ == null || !clears(acrossX, acrossZ)) {
+                    continue;
+                }
+                for (PlanWholeStops.Stop x : groups.get(a)) {
+                    if (!PlanWholeStops.passes(x, acrossZ, SLACK) || !clears(x.loose, acrossZ)) {
+                        continue;
+                    }
+                    for (PlanWholeStops.Stop z : groups.get(ticks + 1 + b)) {
+                        if (PlanWholeStops.passes(x, z.loose, SLACK) && PlanWholeStops.passes(z, x.loose, SLACK) && clears(x.loose, z.loose)) {
+                            tries.add(new Node(new Node(new Node(null, null), x.wall), z.wall));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void later(Piece piece, int t, List<PlanWholeSides.Choice> out) {
+        int at = piece.from + t;
+        if (keptX[at - 1] == 0.0 || keptZ[at - 1] == 0.0) {
+            return;
+        }
+        for (int side = 0; side < 4; side++) {
+            stood[side] = beside.wide[side / 2][2 * at - 2 + side % 2];
+            span[side] = stood[side] + (side % 2 == 0 ? -FASTEST : FASTEST);
+        }
+        if (stood[0] > stood[1] || stood[2] > stood[3]) {
+            return;
+        }
+        double[] rects = Arrays.copyOf(room, 4 * piece.rows.within(piece.plan.plan, t, span, room));
+        for (int k = 0; k < rects.length; k += 4) {
+            double[] rect = Arrays.copyOfRange(rects, k, k + 4);
+            for (int side = 0; side < 4; side++) {
+                int axis = side / 2;
+                double edge = rect[side];
+                boolean lower = side % 2 == 0;
+                boolean meets = lower ? stood[side] <= edge + SLACK && beside.far[axis][2 * at + 1] >= edge - SLACK : stood[side] >= edge - SLACK && beside.far[axis][2 * at] <= edge + SLACK;
+                double west = axis == 0 ? stood[2] : Math.min(beside.far[0][2 * at], beside.wide[0][2 * at]);
+                double east = axis == 0 ? stood[3] : Math.max(beside.far[0][2 * at + 1], beside.wide[0][2 * at + 1]);
+                boolean across = west < rect[3 - 2 * axis] + SLACK && east > rect[2 - 2 * axis] - SLACK;
+                boolean allowed = edge >= reach.low[axis][at] - SLACK && edge <= reach.high[axis][at] + SLACK;
+                if (meets && across && allowed && !joins(out, 0, rect, side)) {
+                    PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, rect, side);
+                    c.stops = true;
+                    out.add(c);
+                }
+            }
+        }
+    }
+
+    private List<Node> stops(int untilX, int untilZ) {
+        List<PlanWholeSides.Choice> near = new ArrayList<PlanWholeSides.Choice>();
+        int[] from = new int[ticks + 2];
+        beside.begin(ticks);
+        for (int i = 0; i < count; i++) {
+            Piece piece = pool.get(i);
+            for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
+                near.clear();
+                walls(piece, t, untilX, untilZ, near);
+                for (PlanWholeSides.Choice wall : near) {
+                    beside.all.add(new PlanWholeStops.Stop(wall));
+                }
+                from[piece.from + t + 1] = beside.all.size();
+            }
+        }
+        beside.ending(reach, chain, 0, ticks);
+        beside.ending(reach, chain, 1, ticks);
+        beside.unlimited(ticks);
+        for (PlanWholeStops.Stop stop : beside.all) {
+            stop.loose = beside.loosens(stop, chain, BOOSTED, BOOST, SLACK, ticks);
+            if (stop.loose != null) {
+                beside.cover(stop.axis(), stop.loose, ticks);
+            }
+        }
+        boolean[] whole = {untilX == ticks, untilZ == ticks};
+        for (int axis = 0; axis < 2; axis++) {
+            whole[axis] = whole[axis] && reach.run(chain, axis, SLACK);
+            if (whole[axis]) {
+                beside.unstopped(reach, axis, ticks);
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            beside.gather(pool.get(i), ticks);
+        }
+        List<Node> tries = new ArrayList<Node>();
+        for (int at = 1; at <= ticks; at++) {
+            Node[] alone = new Node[from[at + 1] - from[at]];
+            for (int axis = 0; axis < 2; axis++) {
+                if (whole[1 - axis]) {
+                    alone(axis, from[at], from[at + 1], alone);
+                }
+            }
+            boolean first = at - 1 <= pieceAt(at).from;
+            for (int k = from[at]; k < from[at + 1]; k++) {
+                PlanWholeStops.Stop stop = beside.all.get(k);
+                if (alone[k - from[at]] != null) {
+                    tries.add(alone[k - from[at]]);
+                }
+                for (int j = from[at]; stop.axis() == 0 && stop.loose != null && j < from[at + 1]; j++) {
+                    PlanWholeStops.Stop other = beside.all.get(j);
+                    if (other.axis() == 1 && other.loose != null && both(stop, other, first, from[at])) {
+                        Node both = new Node(new Node(new Node(null, null), stop.wall), other.wall);
+                        both.seed = new double[][]{stop.along[0], other.along[1], null};
+                        tries.add(both);
+                    }
+                }
+            }
+        }
+        return tries;
+    }
+
+    private double[][] loosened(List<PlanWholeStops.Stop> stops, double[][] along) {
+        double[][] out = new double[along.length][];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = along[i] == null ? null : beside.loosens(stops.get(i), chain, BOOSTED, BOOST, SLACK, ticks);
+        }
+        return out;
+    }
+
+    private void alone(int axis, int from, int to, Node[] out) {
+        double[] across = beside.base[1 - axis];
+        List<PlanWholeStops.Stop> stops = beside.open(axis, from, to);
+        if (stops.isEmpty()) {
+            return;
+        }
+        double[][] near = PlanWholeStops.loose(stops);
+        beside.unlimited(ticks);
+        boolean settled = false;
+        for (int round = 0; round < GROUPED && !settled; round++) {
+            double[] hull = PlanWholeStops.hull(near, ticks);
+            if (hull == null) {
+                return;
+            }
+            boolean[] stale = new boolean[2];
+            for (int i = 0; i < count; i++) {
+                if (!beside.narrows(pool.get(i), axis == 0 ? hull : across, axis == 0 ? across : hull, SLACK, stale, ticks)) {
+                    return;
+                }
+            }
+            settled = !stale[0] && !stale[1];
+            if (stale[axis]) {
+                choose(new Node(null, null));
+                near = loosened(stops, near);
+            }
+            if (stale[1 - axis]) {
+                choose(new Node(new Node(null, null), stops.get(0).wall));
+                if (!runs(1 - axis, null)) {
+                    return;
+                }
+                across = PlanWholeStops.ranges(reach, 1 - axis, ticks);
+            }
+        }
+        for (int i = 0; i < near.length; i++) {
+            PlanWholeStops.Stop stop = stops.get(i);
+            if (near[i] != null && clears(stop, near[i], across) && along(stop, 2 + axis, from) && clears(stop, stop.along[2 + axis], across)
+                    && along(stop, 3 - axis, from) && clears(stop, stop.along[2 + axis], stop.along[3 - axis])) {
+                Node node = new Node(new Node(null, null), stop.wall);
+                node.seed = new double[][]{stop.along[2], stop.along[3], beside.limits};
+                out[beside.all.indexOf(stop) - from] = node;
+            }
+        }
+    }
+
+    private boolean runs(int axis, PlanWholeSides.Choice wall) {
+        unforced();
+        if (wall != null) {
+            tighten(wall);
+        }
+        limited(beside.limits, axis);
+        reaches++;
+        return !reach.shut(axis, ticks, PRESSING) && reach.run(chain, axis, SLACK);
+    }
+
+    private void limited(double[] limits, int axis) {
+        for (int t = 1; t <= ticks; t++) {
+            narrow(axis, t, limits[4 * t + 2 * axis], limits[4 * t + 2 * axis + 1]);
+        }
+    }
+
+    private boolean both(PlanWholeStops.Stop stop, PlanWholeStops.Stop other, boolean first, int from) {
+        return PlanWholeStops.meets(stop, other, other.loose, first, SLACK) && clears(stop.loose, other.loose) && along(stop, 0, from) && along(other, 1, from)
+                && PlanWholeStops.meets(stop, other, other.along[1], first, SLACK) && clears(stop.along[0], other.along[1]);
+    }
+
+    private boolean clears(PlanWholeStops.Stop stop, double[] own, double[] across) {
+        return stop.axis() == 0 ? clears(own, across) : clears(across, own);
+    }
+
+    private boolean clears(double[] x, double[] z) {
+        for (int i = 0; i < count; i++) {
+            if (!beside.clears(pool.get(i), x, z, ticks)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean along(PlanWholeStops.Stop stop, int kind, int first) {
+        if (stop.along[kind] == null && !beside.known(stop, kind, first)) {
+            choose(new Node(new Node(null, null), stop.wall));
+            if (kind < 2) {
+                beside.unlimited(ticks);
+            }
+            beside.put(stop, kind, reach, ticks, runs(kind & 1, stop.wall));
+        }
+        return PlanWholeStops.open(stop.along[kind]);
+    }
+
+    private boolean fallsShort() {
+        chain.open();
+        for (int t = 1; t <= ticks; t++) {
+            for (int axis = 0; axis < 2; axis++) {
+                chain.limit(t, axis == 0, false, -reach.low[axis][t]);
+                chain.limit(t, axis == 0, true, reach.high[axis][t]);
+            }
+        }
+        chain.enough = least;
+        chain.afresh();
+        for (double hold : QUICK) {
+            chain.hold = hold;
+            double cost = chain.relax();
+            if (chain.floor > least) {
+                return true;
+            }
+            if (cost < least) {
+                return false;
+            }
+        }
+        return false;
     }
 
     private void walls(Piece piece, int t, int untilX, int untilZ, List<PlanWholeSides.Choice> out) {
@@ -785,6 +1168,11 @@ final class PlanWholeSolver {
                 reach.forward(chain, axis, at, now);
             }
         }
+        if (at <= untilX + 1) {
+            boolean stands = reach.least[0][at] <= reach.high[0][at] && reach.most[0][at] >= reach.low[0][at];
+            now[0] = stands ? Math.max(reach.least[0][at], reach.low[0][at]) : reach.least[0][at];
+            now[1] = stands ? Math.min(reach.most[0][at], reach.high[0][at]) : reach.most[0][at];
+        }
         int first = out.size();
         for (int k = 0; k < found; k++) {
             double[] rect = Arrays.copyOfRange(around, 4 * k, 4 * k + 4);
@@ -798,8 +1186,8 @@ final class PlanWholeSolver {
                 double[] beside = axis == 0 ? stood : now;
                 boolean meets = side % 2 == 0 ? step > 0.0 && stood[side] <= edge + SLACK && reach.most[axis][at] >= edge - SLACK : step > 0.0 && stood[side] >= edge - SLACK && reach.least[axis][at] <= edge + SLACK;
                 boolean across = beside[2 - 2 * axis] < rect[3 - 2 * axis] + SLACK && beside[3 - 2 * axis] > rect[2 - 2 * axis] - SLACK;
-                boolean allowed = edge >= now[2 * axis] - SLACK && edge <= now[2 * axis + 1] + SLACK;
-                if (meets && across && allowed && !joins(out, first, rect, side)) {
+                boolean allowed = edge >= reach.low[axis][at] - SLACK && edge <= reach.high[axis][at] + SLACK;
+                if (meets && across && allowed && reach.continues(chain, axis, at, edge, 4.0 * SLACK) && !joins(out, first, rect, side)) {
                     PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, rect, side);
                     c.stops = true;
                     out.add(c);
@@ -841,21 +1229,34 @@ final class PlanWholeSolver {
         final Node before;
         final PlanWholeSides.Choice choice;
         final int depth;
+        final long key;
         double cost;
         double[] thrustX;
         double[] thrustZ;
         PlanWholeSides.Choice[] children;
         PlanWholeSides.Choice[] forced;
+        double[][] seed;
 
         Node(Node before, PlanWholeSides.Choice choice) {
             this.before = before;
             this.choice = choice;
             this.depth = before == null ? 0 : before.depth + 1;
+            this.key = before == null ? 0L : before.key + choice.key();
+        }
+
+        boolean has(PlanWholeSides.Choice wanted) {
+            for (Node node = this; node.before != null; node = node.before) {
+                if (node.choice.key() == wanted.key()) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
     private void branch(Node root, double cost) {
         PriorityQueue<Node> open = new PriorityQueue<Node>(16, (a, b) -> a.cost != b.cost ? Double.compare(a.cost, b.cost) : b.depth - a.depth);
+        Set<Long> seen = new HashSet<Long>();
         look(root, cost, open);
         proven = false;
         while (!open.isEmpty()) {
@@ -868,6 +1269,9 @@ final class PlanWholeSolver {
             }
             for (PlanWholeSides.Choice c : node.children) {
                 Node next = new Node(node, c);
+                if (!seen.add(next.key)) {
+                    continue;
+                }
                 choose(next);
                 if (bounded) {
                     if (!forces(next)) {
@@ -933,7 +1337,25 @@ final class PlanWholeSolver {
             for (int t = 1; t < piece.plan.ticks && piece.from + t <= ticks; t++) {
                 hull(piece, piece.from + t, piece.rollout.standsOn[t]);
                 hull(piece, piece.from + t, piece.rollout.stepsTo[t - 1]);
+                int under = piece.rollout.bumpsUnder[t];
+                if (under >= 0 && piece.plan.plan.contact(under).ceiling != null) {
+                    hull(piece.from + t, piece.plan.plan.contact(under).ceiling.rects);
+                }
+                standing(piece, t);
             }
+        }
+    }
+
+    private void standing(Piece piece, int t) {
+        double[] spread = STANDING ? piece.sides.stands.spread(t) : null;
+        if (spread == null) {
+            return;
+        }
+        piece.sides.stands.cut(t, room, piece.rows.within(piece.plan.plan, t, spread, room));
+        spread = piece.sides.stands.spread(t);
+        for (int side = 0; side < 4; side++) {
+            double limit = side % 2 == 0 ? -spread[side] : spread[side];
+            windows[side][piece.from + t] = windows[side][piece.from + t] == Double.MAX_VALUE ? Double.MAX_VALUE : Math.min(windows[side][piece.from + t], limit);
         }
     }
 
@@ -941,7 +1363,10 @@ final class PlanWholeSolver {
         if (contact < 0) {
             return;
         }
-        List<double[]> rects = piece.plan.plan.contact(contact).rects;
+        hull(t, piece.plan.plan.contact(contact).rects);
+    }
+
+    private void hull(int t, List<double[]> rects) {
         for (int k = 0; rects.size() > 1 && k < rects.size(); k++) {
             double[] r = rects.get(k);
             for (int side = 0; side < 4; side++) {
@@ -982,6 +1407,21 @@ final class PlanWholeSolver {
         reach.high[axis][t] = Math.min(reach.high[axis][t], high);
     }
 
+    private boolean[] sown(double[][] seed) {
+        boolean[] stale = {seed == null, seed == null};
+        for (int axis = 0; seed != null && axis < 2; axis++) {
+            if (seed[2] != null) {
+                limited(seed[2], axis);
+            }
+            for (int t = 1; t <= ticks; t++) {
+                reach.least[axis][t] = seed[axis][2 * t];
+                reach.most[axis][t] = seed[axis][2 * t + 1];
+                stale[axis] |= walls[axis][t] == null && (reach.least[axis][t] < reach.low[axis][t] - 2.0 * SLACK || reach.most[axis][t] > reach.high[axis][t] + 2.0 * SLACK);
+            }
+        }
+        return stale;
+    }
+
     private boolean forces(Node node) {
         forced.clear();
         unforced();
@@ -990,12 +1430,12 @@ final class PlanWholeSolver {
                 tighten(c);
             }
         }
-        boolean[] stale = {true, true};
+        boolean[] stale = sown(node.seed);
         for (int round = 0; round < FORCINGS; round++) {
             for (int axis = 0; axis < 2; axis++) {
                 if (stale[axis]) {
                     reaches++;
-                    if (reach.shut(axis, ticks) || !reach.run(chain, axis, SLACK)) {
+                    if (reach.shut(axis, ticks, PRESSING) || !reach.run(chain, axis, SLACK)) {
                         shut++;
                         return false;
                     }
@@ -1072,8 +1512,8 @@ final class PlanWholeSolver {
                 PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, rect, only);
                 forced.add(c);
                 piece.sides.made.add(c);
+                stale[only / 2] |= only % 2 == 0 ? span[only + 1] > rect[only] + HARDLY * SLACK : span[only - 1] < rect[only] - HARDLY * SLACK;
                 tighten(c);
-                stale[only / 2] = true;
             }
         }
         return true;
@@ -1180,7 +1620,7 @@ final class PlanWholeSolver {
         }
         if (cost >= least) {
             PlanWholeSides.Choice hurried = cost < FAR * FAR ? tooFast() : null;
-            if (hurried != null) {
+            if (hurried != null && !node.has(hurried)) {
                 node.cost = LAST * least;
                 node.thrustX = Arrays.copyOf(chain.thrustX, ticks);
                 node.thrustZ = Arrays.copyOf(chain.thrustZ, ticks);
@@ -1205,7 +1645,9 @@ final class PlanWholeSolver {
         }
         PlanWholeSides.Choice fast = cost > done * done ? tooFast() : null;
         PlanWholeSides.Choice[] weak = weak();
-        if (deepest == null && weak == null) {
+        boolean fits = deepest == null && weak == null;
+        fast = fast == null || !fits && cost < FREE * FREE || node.has(fast) ? null : fast;
+        if (fits) {
             aimed.clear();
             for (int t = 0; t < ticks; t++) {
                 if (chain.aimLeast[t] != 0.0) {
@@ -1220,6 +1662,7 @@ final class PlanWholeSolver {
             }
             System.arraycopy(chain.thrustX, 0, bestX, 0, ticks);
             System.arraycopy(chain.thrustZ, 0, bestZ, 0, ticks);
+            keepLeaf();
             if (fast == null) {
                 return;
             }
@@ -1288,25 +1731,127 @@ final class PlanWholeSolver {
         return cost;
     }
 
+    private void pin() {
+        for (int i = 0; i < count; i++) {
+            Piece piece = pool.get(i);
+            for (int t = 1; t <= piece.plan.ticks; t++) {
+                int at = piece.from + t;
+                span[0] = pathX[at] - AROUND;
+                span[1] = pathX[at] + AROUND;
+                span[2] = pathZ[at] - AROUND;
+                span[3] = pathZ[at] + AROUND;
+                int found = piece.rows.within(piece.plan.plan, t, span, around);
+                for (int k = 0; k < found; k++) {
+                    double[] rect = Arrays.copyOfRange(around, 4 * k, 4 * k + 4);
+                    if (!chosen(piece, at, rect)) {
+                        piece.sides.made.add(new PlanWholeSides.Choice(at, rect, passes(rect, at, t > 1)));
+                    }
+                }
+            }
+        }
+    }
+
+    private int passes(double[] rect, int at, boolean moved) {
+        boolean over = moved && pathX[at] > rect[0] && pathX[at] < rect[1];
+        double north = over ? Math.max(pathZ[at], pathZ[at - 1]) : pathZ[at];
+        double south = over ? Math.min(pathZ[at], pathZ[at - 1]) : pathZ[at];
+        double[] clear = {rect[0] - pathX[at], pathX[at] - rect[1], rect[2] - north, south - rect[3]};
+        int best = 0;
+        for (int side = 1; side < 4; side++) {
+            best = clear[side] > clear[best] ? side : best;
+        }
+        return best;
+    }
+
+    private void follow(double look) {
+        steer(0);
+        for (int i = 0; i < count; i++) {
+            Piece piece = pool.get(i);
+            if (i > 0) {
+                Piece before = pool.get(i - 1);
+                piece.rollout.startAt(touching(before.rollout.states[before.plan.ticks], wall(before)));
+            }
+            piece.rollout.begin(piece.plan.plan);
+            for (int j = 0; j < piece.plan.ticks; j++) {
+                follow(piece, j, look);
+                if (!piece.rollout.step(piece.plan.plan, piece.headings[j])) {
+                    return;
+                }
+            }
+        }
+    }
+
+    private void follow(Piece piece, int j, double look) {
+        int t = piece.from + j;
+        double radius = strength[t];
+        if (radius <= 0.0 || heldX[t] != 0.0 && heldZ[t] != 0.0) {
+            return;
+        }
+        FastPlayer p = piece.rollout.states[j];
+        double x = wanted(p.posX, p.motionX, pathX, t, look);
+        double z = wanted(p.posZ, p.motionZ, pathZ, t, look);
+        if (heldX[t] != 0.0 || heldZ[t] != 0.0) {
+            boolean stopsX = heldX[t] != 0.0;
+            double free = Math.max(-PRESSED * radius, Math.min(PRESSED * radius, stopsX ? z : x));
+            double press = Math.copySign(Math.sqrt(radius * radius - free * free), stopsX ? heldX[t] : heldZ[t]);
+            piece.headings[j] = Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
+            return;
+        }
+        piece.headings[j] = Math.toDegrees(Math.atan2(-x, z));
+    }
+
+    private static double wanted(double at, double motion, double[] path, int t, double look) {
+        double kept = Math.abs(motion) < STILL ? 0.0 : motion;
+        double off = at + kept - path[t + 1];
+        double fast = kept - path[t + 1] + path[t];
+        return -(off + look * fast) / (1.0 + look);
+    }
+
+    private void keepLeaf() {
+        System.arraycopy(chain.placeX, 0, leafX, 0, ticks + 1);
+        System.arraycopy(chain.placeZ, 0, leafZ, 0, ticks + 1);
+        for (int t = 0; t < ticks; t++) {
+            stopX[t] = chain.pushX[t] != 0.0 ? 0.0 : thrownX[t] == 0.0 ? chain.nearX[t] : chain.placeX[t + 1] - chain.placeX[t];
+            stopZ[t] = chain.pushZ[t] != 0.0 ? 0.0 : thrownZ[t] == 0.0 ? chain.nearZ[t] : chain.placeZ[t + 1] - chain.placeZ[t];
+        }
+    }
+
+    private void settle() {
+        System.arraycopy(leafX, 0, pathX, 0, ticks + 1);
+        System.arraycopy(leafZ, 0, pathZ, 0, ticks + 1);
+        System.arraycopy(bestX, 0, pushedX, 0, ticks);
+        System.arraycopy(bestZ, 0, pushedZ, 0, ticks);
+        System.arraycopy(strong, 0, strength, 0, ticks);
+        System.arraycopy(stopX, 0, heldX, 0, ticks);
+        System.arraycopy(stopZ, 0, heldZ, 0, ticks);
+    }
+
+    private void steer(int lean) {
+        for (int i = 0; i < count; i++) {
+            steer(pool.get(i), lean);
+        }
+    }
+
     private void steer(Piece piece, int lean) {
         int side = lean % 2 == 0 ? 1 : -1;
         int same = 0;
         for (int j = 0; j < piece.plan.ticks && piece.from + j < ticks; j++) {
             int t = piece.from + j;
-            double radius = chain.radius[t];
+            double radius = strength[t];
             if (radius <= 0.0) {
                 continue;
             }
-            double x = bestX[t];
-            double z = bestZ[t];
-            boolean stopsX = chain.pushX[t] == 0.0;
-            boolean stopsZ = chain.pushZ[t] == 0.0;
+            double x = pushedX[t];
+            double z = pushedZ[t];
+            boolean stopsX = heldX[t] != 0.0;
+            boolean stopsZ = heldZ[t] != 0.0;
             if (stopsX && stopsZ) {
+                piece.headings[j] = both(piece, j, t);
                 continue;
             }
             if (stopsX || stopsZ) {
                 double free = Math.max(-PRESSED * radius, Math.min(PRESSED * radius, stopsX ? z : x));
-                double press = Math.copySign(Math.sqrt(radius * radius - free * free), stopsX ? chain.nearX[t] : chain.nearZ[t]);
+                double press = Math.copySign(Math.sqrt(radius * radius - free * free), stopsX ? heldX[t] : heldZ[t]);
                 piece.headings[j] = Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
                 continue;
             }
@@ -1322,6 +1867,17 @@ final class PlanWholeSolver {
             }
             piece.headings[j] = heading;
         }
+    }
+
+    private double both(Piece piece, int j, int t) {
+        boolean climbs = piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release;
+        if (!climbs) {
+            return Math.toDegrees(Math.atan2(-heldX[t], heldZ[t]));
+        }
+        double rest = Math.sqrt(1.0 - PRESSED * PRESSED);
+        double x = Math.copySign(thrownX[t] == 0.0 ? rest : PRESSED, heldX[t]);
+        double z = Math.copySign(thrownZ[t] == 0.0 ? rest : PRESSED, heldZ[t]);
+        return Math.toDegrees(Math.atan2(-x, z));
     }
 
     private double most() {
@@ -1367,9 +1923,22 @@ final class PlanWholeSolver {
 
     boolean land(int most) {
         double nearest = FAILED;
-        for (int lean = 0; lean < LEANS; lean++) {
-            for (int i = 0; i < count; i++) {
-                steer(pool.get(i), lean);
+        List<List<PlanWholeSides.Choice>> open = new ArrayList<List<PlanWholeSides.Choice>>();
+        for (int i = 0; i < count; i++) {
+            open.add(new ArrayList<PlanWholeSides.Choice>(pool.get(i).sides.made));
+        }
+        for (int i = 0; i < 2 * LOOKS.length + LEANS; i++) {
+            if (i == 0) {
+                pin();
+            }
+            for (int k = 0; i == LOOKS.length && k < count; k++) {
+                pool.get(k).sides.made.clear();
+                pool.get(k).sides.made.addAll(open.get(k));
+            }
+            if (i < 2 * LOOKS.length) {
+                follow(LOOKS[i % LOOKS.length]);
+            } else {
+                steer(i - 2 * LOOKS.length);
             }
             if (descend(most)) {
                 return true;

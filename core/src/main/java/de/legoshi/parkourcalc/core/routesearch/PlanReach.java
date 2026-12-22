@@ -174,7 +174,7 @@ final class PlanReach {
             return false;
         }
 
-        default void catches(PlanAcross.Catch caught, int tick, int limit) {
+        default void catches(PlanAcross.Catches caught, int tick, int limit) {
         }
 
         boolean touch(Leg leg, Climb climb, PlanCells cells);
@@ -203,7 +203,7 @@ final class PlanReach {
     static final int NEVER = -1;
     static final int ALL = -1;
     private static final int MOST_SURGES = 3;
-    private static final double SWUM = 0.5;
+    private static final double SWUM = 2.6;
     private static final double MOST_FALL = 4.0;
     private static final double HEIGHT_SPAN = 60.0;
     private static final boolean LETS_GO_LATER = !"false".equals(System.getProperty("pkc.plan.letsGoLater"));
@@ -381,7 +381,7 @@ final class PlanReach {
     }
 
     PlanCells standing(PlanCells cells, int surface) {
-        PlanCells out = within(cells, map.support[surface]);
+        PlanCells out = PlanRim.standing(this, map, cells, surface);
         if (out == null || out.drift == null) {
             return out;
         }
@@ -739,13 +739,6 @@ final class PlanReach {
         return crosses(leg) && !ladder.wet() && free(leg, i) && low < ladder.high + 1 && high >= ladder.low;
     }
 
-    void catches(Leg leg, int ladder, PlanCells inside, double y, double vy, int limit) {
-        climbed.clear();
-        hung.clear();
-        touchWall(leg, ladder, inside, 0, y, limit);
-        hang(leg, ladder, inside, 0, y, vy, limit);
-    }
-
     private boolean across(int face, int tick, double y) {
         PlanLadder from = map.ladders[face];
         for (int i = 0; i < map.ladders.length && CROSSES; i++) {
@@ -759,7 +752,10 @@ final class PlanReach {
     }
 
     double deepest(Leg leg) {
-        return leg.climb != null && leg.climb.across ? map.lowestBeside(leg.climb.ladder) : map.lowest - DEPTH;
+        if (leg.climb != null && leg.climb.across) {
+            return map.lowestBeside(leg.climb.ladder);
+        }
+        return (leg.climb == null && leg.from < 0 ? map.bottom : map.lowest) - DEPTH;
     }
 
     private PlanCells grab(Leg leg, PlanCells cells, int t, double y, double vy, int limit) {
@@ -908,7 +904,10 @@ final class PlanReach {
     }
 
     private PlanCells hovered(PlanCells cells, double low, double high) {
-        long[] free = high - low > SAME ? map.free(low, high) : null;
+        return hovered(cells, high - low > SAME ? map.free(low, high) : null, low);
+    }
+
+    PlanCells hovered(PlanCells cells, long[] free, double low) {
         PlanCells open = free == null ? cells : within(cells, free);
         if (open == null) {
             return null;
@@ -1049,9 +1048,10 @@ final class PlanReach {
         for (int n = 0; n < kick.ticks && cells != null; n++) {
             double v = settled(vy) + (kick.presses >> n & 1) * PlanPool.LIFT;
             PlanCells before = within(cells, pool.outer);
+            vy = PlanPool.sinking(pool.sinks(y, v) ? v : 0.0);
+            v = pool.sunk(y, v);
             cells = drifted(before, y, y + v);
             y += v;
-            vy = PlanPool.sinking(v);
             if (n == kick.ticks - 1) {
                 cells = within(cells, map.strips[kick.wall]);
                 cells = pool.blocksKick(y, v) ? without(cells, pool.core) : cells;
@@ -1196,6 +1196,10 @@ final class PlanReach {
         return map.pools.length > 0 ? rounded(height, map) : Math.round(rounded(height, map) / (float) COARSE) * COARSE;
     }
 
+    static int grain(PlanMap map) {
+        return map.pools.length > 0 ? 1 : COARSE;
+    }
+
     static int coarse(double height, double lowest) {
         return (int) Math.round((height - lowest) * HEIGHTS);
     }
@@ -1253,8 +1257,8 @@ final class PlanReach {
         return map.surfaces[surface].bouncy ? slowed(out, 0.0) : out;
     }
 
-    static double bounce(double vy) {
-        return vy < -BOUNCE ? (-vy - GRAVITY) * VERTICAL_DRAG : 0.0;
+    double bounce(int surface, double y, double vy) {
+        return map.surfaces[surface].bouncy && vy < -BOUNCE ? map.ground.rules().slimeSpeed(vy, (map.surfaces[surface].height - y) / vy) : 0.0;
     }
 
     private void bump(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed, int limit) {
@@ -1304,7 +1308,7 @@ final class PlanReach {
         for (int s : leaving ? map.landings(y, nextY, true) : landings(y, nextY)) {
             PlanCells out = landings.wants(s, t + 1) ? landing(cells, s, y, distance, speed) : null;
             if (out != null) {
-                landings.land(leaving && !map.surfaces[s].bouncy ? new Leg(leg.from, leg.leave, WindowContact.Exit.STEP) : leg, s, t + 1, out, map.surfaces[s].bouncy ? bounce(vy) : 0.0);
+                landings.land(leaving && !map.surfaces[s].bouncy ? new Leg(leg.from, leg.leave, WindowContact.Exit.STEP) : leg, s, t + 1, out, bounce(s, y, vy));
             }
         }
     }

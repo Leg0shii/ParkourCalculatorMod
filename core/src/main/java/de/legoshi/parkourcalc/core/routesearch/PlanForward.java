@@ -34,7 +34,7 @@ final class PlanForward implements PlanReach.Landings {
     private final PlanBackward wading;
     final PlanClimbs climbs;
     private final PlanClimbs none;
-    private final Map<PlanClimbs.Node, Drops> drops = new HashMap<PlanClimbs.Node, Drops>();
+    private final Map<PlanClimbs.Node, Drops> drops = new ConcurrentHashMap<PlanClimbs.Node, Drops>();
     private final PlanClimbs.Arrivals arrived = new PlanClimbs.Arrivals();
     private final List<Drops> open = new ArrayList<Drops>();
     private final Map<Integer, Map<List<Number>, PlanCells>> bounces = new HashMap<Integer, Map<List<Number>, PlanCells>>();
@@ -176,6 +176,7 @@ final class PlanForward implements PlanReach.Landings {
             }
             leave(on, next);
         }
+        climbs.settle(next - 1);
     }
 
     private static final class Told {
@@ -306,7 +307,7 @@ final class PlanForward implements PlanReach.Landings {
         open(climb, height);
     }
 
-    synchronized double height(PlanReach.Climb climb) {
+    double height(PlanReach.Climb climb) {
         return drops.get(climbs.node(climb)).height;
     }
 
@@ -432,6 +433,7 @@ final class PlanForward implements PlanReach.Landings {
         final List<Drop> all = new ArrayList<Drop>();
         final List<PlanFalls.Fall> falls = new ArrayList<PlanFalls.Fall>();
         private final Map<Long, Link> links = new LinkedHashMap<Long, Link>();
+        private long[][] caught = new long[map.ladders.length][];
         private final PlanReach.Climb climb;
         private final double height;
         private final List<PlanReach> reaches = new ArrayList<PlanReach>();
@@ -470,12 +472,20 @@ final class PlanForward implements PlanReach.Landings {
         }
 
         @Override
-        public synchronized void catches(PlanAcross.Catch caught, int tick, int limit) {
-            Link link = links.computeIfAbsent(caught.key, k -> new Link(caught.climb, caught.height));
-            for (long left = caught.ticks; left != 0L; left &= left - 1L) {
-                int at = tick + Long.numberOfTrailingZeros(left);
-                if (at <= limit) {
-                    PlanTicks.set(link.ticks, at);
+        public synchronized void catches(PlanAcross.Catches found, int tick, int limit) {
+            if (caught[found.ladder] == null) {
+                caught[found.ladder] = new long[PlanAcross.places(map, found.ladder) * PlanTicks.WORDS];
+            }
+            found.addLater(caught[found.ladder], tick, limit);
+        }
+
+        private void link(int ladder, long[] found) {
+            for (int at = 0; at < found.length; at += PlanTicks.WORDS) {
+                long[] ticks = Arrays.copyOfRange(found, at, at + PlanTicks.WORDS);
+                if (PlanTicks.first(ticks) >= 0) {
+                    PlanReach.Climb grip = new PlanReach.Climb(ladder, 0, 0, 0, PlanAcross.height(map, ladder, at / PlanTicks.WORDS), PlanReach.NEVER);
+                    climbs.chained(node, climbs.node(grip), ticks);
+                    open(grip, map.ladders[ladder].inside(PlanReach.height(grip.height, map.lowest)));
                 }
             }
         }
@@ -490,6 +500,12 @@ final class PlanForward implements PlanReach.Landings {
                 climbs.chained(node, climbs.node(link.climb), link.ticks);
                 open(link.climb, link.height);
             }
+            for (int i = 0; i < caught.length; i++) {
+                if (caught[i] != null) {
+                    link(i, caught[i]);
+                }
+            }
+            caught = null;
         }
 
         @Override
