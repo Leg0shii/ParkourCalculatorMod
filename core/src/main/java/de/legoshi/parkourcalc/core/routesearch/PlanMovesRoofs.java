@@ -2,7 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 final class PlanMovesRoofs {
 
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.roofs"));
+    private static final boolean ON = PlanMovesRare.on("roofs");
     private static final int LONGEST = 8;
 
     private PlanMovesRoofs() {
