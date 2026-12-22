@@ -37,6 +37,7 @@ final class ExactDuel implements ExactRun.Decide {
     public int thin(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
         thinned = false;
         if (!chain || tree == null) return UNKNOWN;
+        settled = false;
         tree.probing = true;
         int answer = tree.decide(trail, open, nanos);
         thinned = answer == UNKNOWN && tree.thinned();
