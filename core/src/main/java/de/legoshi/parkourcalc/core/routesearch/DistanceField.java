@@ -50,6 +50,9 @@ public final class DistanceField {
     private final int[] via;
     private final byte[] support;
     private final float maxFinite;
+    private volatile int[][] landingBounds;
+    private volatile int landingFloor = Integer.MIN_VALUE;
+    private final byte[] landingKind;
     private int[] edgeFrom = new int[1024];
     private int[] edgeTo = new int[1024];
     private float[] edgeCost = new float[1024];
@@ -80,6 +83,7 @@ public final class DistanceField {
         dist = new float[cells * STATES];
         via = new int[cells * STATES];
         support = new byte[cells];
+        landingKind = new byte[cells];
         Arrays.fill(dist, Float.POSITIVE_INFINITY);
         Arrays.fill(via, -1);
         maxFinite = 0f;
@@ -97,6 +101,7 @@ public final class DistanceField {
         this.dist = built.dist;
         this.via = built.via;
         this.support = built.support;
+        this.landingKind = built.landingKind;
         this.maxFinite = maxFinite;
         this.edgeFrom = null;
         this.edgeTo = null;
@@ -636,5 +641,145 @@ public final class DistanceField {
         if (v < lo) return lo - v;
         if (v > hi) return v - hi;
         return 0.0;
+    }
+
+    public double landing(double px, double py, double pz, double vx, double vy, double vz, double thrust, int maxTicks,
+                          double tickCost, double steerCost, int extraLayers) {
+        double y = py;
+        double w = vy;
+        double f = 1.0;
+        double drift = 0.0;
+        double reach = 0.0;
+        int layer = (int) Math.floor(y + EPS);
+        double best = Double.POSITIVE_INFINITY;
+        int left = -1;
+        int lowest = landingFloor();
+        for (int n = 1; n <= maxTicks; n++) {
+            y += w;
+            w = (w - 0.08) * 0.98;
+            int now = (int) Math.floor(y + EPS);
+            if (now < layer) {
+                double cx = px + vx * drift;
+                double cz = pz + vz * drift;
+                for (int l = layer; l > now && left != 0; l--) {
+                    if (l - y0 >= sy) continue;
+                    double v = landingLayer(cx, cz, l, reach, steerCost) + n * tickCost;
+                    if (v < best) best = v;
+                    if (left > 0) left--;
+                    else if (left < 0 && best < Double.POSITIVE_INFINITY) left = extraLayers;
+                }
+            }
+            drift += f;
+            f *= 0.91;
+            reach += thrust * drift;
+            layer = now;
+            if (left == 0 || now < lowest) return best;
+        }
+        return best < Double.POSITIVE_INFINITY ? best : Double.NaN;
+    }
+
+    private double landingLayer(double cx, double cz, int wy, double reach, double steerCost) {
+        int y = wy - y0;
+        if (y < 0 || y >= sy) return Double.POSITIVE_INFINITY;
+        double wide = reach + RouteProbe.HALF_WIDTH;
+        int ax = (int) Math.floor(cx - wide) - x0;
+        int bx = (int) Math.floor(cx + wide) - x0;
+        int az = (int) Math.floor(cz - wide) - z0;
+        int bz = (int) Math.floor(cz + wide) - z0;
+        int[] bounds = layerBounds(y);
+        if (ax < bounds[0]) ax = bounds[0];
+        if (az < bounds[2]) az = bounds[2];
+        if (bx > bounds[1]) bx = bounds[1];
+        if (bz > bounds[3]) bz = bounds[3];
+        double best = Double.POSITIVE_INFINITY;
+        for (int z = az; z <= bz; z++) {
+            for (int x = ax; x <= bx; x++) {
+                int c = index(x, y, z);
+                byte known = landingKind[c];
+                if (known == 0) {
+                    known = landingKindNow(x, y, z);
+                    landingKind[c] = known;
+                }
+                if (known == 1) continue;
+                int s = c * STATES + GROUNDED;
+                double grow = known == 3 ? RouteProbe.HALF_WIDTH : 0.0;
+                double lx = x + x0;
+                double hx = lx + 1.0;
+                double lz = z + z0;
+                double hz = lz + 1.0;
+                double ex = cx < lx - grow ? lx - grow : cx > hx + grow ? hx + grow : cx;
+                double ez = cz < lz - grow ? lz - grow : cz > hz + grow ? hz + grow : cz;
+                double d = Math.sqrt((ex - cx) * (ex - cx) + (ez - cz) * (ez - cz));
+                if (d > reach) continue;
+                double qx = ex < lx ? lx : ex > hx ? hx : ex;
+                double qz = ez < lz ? lz : ez > hz ? hz : ez;
+                double v = valueAt(qx, wy, qz, s) + (reach > 1.0e-9 ? steerCost * d / reach : 0.0);
+                if (v < best) best = v;
+            }
+        }
+        return best;
+    }
+
+    private byte landingKindNow(int x, int y, int z) {
+        if (!passable(x, y, z) || !supported(x, y, z)) return 1;
+        if (Float.isInfinite(dist[index(x, y, z) * STATES + GROUNDED])) return 1;
+        Kind k = kindAt(x, y, z);
+        if (k == Kind.STEP || hasTop(x, y - 1, z)) return 3;
+        if (k == Kind.CLIMB || inWater(x, y, z)) return 2;
+        return 1;
+    }
+
+    private int landingFloor() {
+        int known = landingFloor;
+        if (known != Integer.MIN_VALUE) return known;
+        int found = y0 + sy;
+        for (int y = 0; y < sy; y++) {
+            int[] b = layerBounds(y);
+            if (b[0] <= b[1]) {
+                found = y0 + y;
+                break;
+            }
+        }
+        landingFloor = found;
+        return found;
+    }
+
+    private int[] layerBounds(int y) {
+        int[][] all = landingBounds;
+        if (all == null) {
+            all = new int[sy][];
+            landingBounds = all;
+        }
+        int[] b = all[y];
+        if (b != null) return b;
+        b = new int[]{Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE};
+        for (int z = 0; z < sz; z++) {
+            for (int x = 0; x < sx; x++) {
+                if (!passable(x, y, z) || !supported(x, y, z)) continue;
+                if (Float.isInfinite(dist[index(x, y, z) * STATES + GROUNDED])) continue;
+                if (x < b[0]) b[0] = x;
+                if (x > b[1]) b[1] = x;
+                if (z < b[2]) b[2] = z;
+                if (z > b[3]) b[3] = z;
+            }
+        }
+        all[y] = b;
+        return b;
+    }
+
+    private double valueAt(double px, double py, double pz, int s) {
+        float d = dist[s];
+        int next = via[s];
+        if (next < 0) return d;
+        int nc = next / STATES;
+        int nx = nc % sx + x0;
+        int nz = (nc / sx) % sz + z0;
+        int ny = nc / (sx * sz) + y0;
+        double[] area = target(nc);
+        double ddx = area == null ? gap(px, nx, nx + 1) : gap(px, area[0], area[1]);
+        double ddy = gap(py, ny, ny + 1);
+        double ddz = area == null ? gap(pz, nz, nz + 1) : gap(pz, area[2], area[3]);
+        double t = Math.min(1.0, Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz));
+        return dist[next] + (d - dist[next]) * t;
     }
 }

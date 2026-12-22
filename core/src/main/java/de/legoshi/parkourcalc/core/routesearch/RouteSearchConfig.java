@@ -71,6 +71,17 @@ public final class RouteSearchConfig {
     public double costWeight = 1.0;
     public boolean useField = true;
     public double unreachableCost = 100.0;
+    public boolean landingValue = false;
+    public int landingTicks = 40;
+    public double landingThrust = 0.026;
+    public double landingTickCost = 1.0;
+    public double landingSteerCost = 1.0;
+    public int landingExtraLayers = 2;
+    public boolean landingAudit = false;
+    public boolean landingDrop = false;
+    public double landingDeadCost = 10.0;
+    public boolean goalFunnel = false;
+    public int funnelTicks = 30;
 
     public List<Set<Key>> keyCombos() {
         List<Set<Key>> combos = new ArrayList<Set<Key>>();

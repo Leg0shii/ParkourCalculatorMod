@@ -1081,11 +1081,25 @@ public final class RouteSearch {
     private long sortNanos;
     private long groupNanos;
     private long pickNanos;
+    private final java.util.concurrent.atomic.LongAdder landingNanos = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder landingCalls = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder landingDead = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder landingAudited = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder landingWrong = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder funnelRolls = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder funnelTicks = new java.util.concurrent.atomic.LongAdder();
+    private final java.util.concurrent.atomic.LongAdder funnelHits = new java.util.concurrent.atomic.LongAdder();
 
     public String profile() {
-        return String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s",
+        String base = String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s",
                 expandNanos / 1e9, accountNanos / 1e9, mergeNanos / 1e9, sortNanos / 1e9, groupNanos / 1e9, pickNanos / 1e9,
                 elapsedNanos / 1e9);
+        if (!config.landingValue && !config.goalFunnel) return base;
+        String more = String.format(java.util.Locale.ROOT, " landing %.2f cpu s %dk calls %dk dead funnel %d rolls %d ticks %d hits",
+                landingNanos.sum() / 1e9, landingCalls.sum() / 1000, landingDead.sum() / 1000, funnelRolls.sum(),
+                funnelTicks.sum(), funnelHits.sum());
+        if (config.landingAudit) more += " audit " + landingWrong.sum() + " wrong of " + landingAudited.sum();
+        return base + more;
     }
 
     public List<NearMiss> nearMisses() {
@@ -1332,6 +1346,7 @@ public final class RouteSearch {
             out = new Expansion();
             long before = ticks;
             Checkpoint cp = n.checkpoint;
+            funnel(n, cp);
             holds(n, cp);
             ladderApproach(n, cp);
             ladderEntry(n, cp);
@@ -1430,6 +1445,131 @@ public final class RouteSearch {
                 if (old != null && old.step.depth <= prev.depth) continue;
                 recs.add(new Rec(prev, c, sim.saveCheckpoint(), p, estimate(p), false));
             }
+        }
+
+        private final RouteAction funnelSprint = new RouteAction(RouteAction.combo(Key.W, Key.SPRINT), 0f);
+        private final RouteAction funnelWalk = new RouteAction(RouteAction.combo(Key.W), 0f);
+        private double[] funnelWeight = new double[64];
+
+        private void funnel(Node n, Checkpoint cp) {
+            if (!config.goalFunnel || fast == null) return;
+            RouteProbe p = n.probe;
+            if (p.onGround || p.medium != Medium.NONE) return;
+            AABB box = goal.region();
+            double gy = box.min.y;
+            if (Double.isInfinite(gy) || Double.isInfinite(box.min.x) || Double.isInfinite(box.max.x)
+                    || Double.isInfinite(box.min.z) || Double.isInfinite(box.max.z)) return;
+            if (funnelWeight.length < config.funnelTicks + 2) funnelWeight = new double[config.funnelTicks + 2];
+            double y = p.position.y;
+            double w = p.velocity.y;
+            double f = 1.0;
+            double drift = 0.0;
+            double reach = 0.0;
+            boolean above = y >= gy;
+            int m = -1;
+            for (int k = 1; k <= config.funnelTicks; k++) {
+                y += w;
+                w = (w - 0.08) * 0.98;
+                drift += f;
+                f *= 0.91;
+                reach += drift;
+                funnelWeight[k] = drift;
+                if (y >= gy) {
+                    above = true;
+                } else if (above) {
+                    m = k;
+                    break;
+                } else if (w <= 0.0) {
+                    return;
+                }
+            }
+            if (m < 0 || depth + m > config.maxTicks) return;
+            double thrust = p.sprinting ? 0.02548 : 0.0196;
+            int steer = m - 1;
+            funnelWeight[0] = 0.0;
+            double before = funnelWeight[steer];
+            double last = funnelWeight[m] - before;
+            double span = 0.0;
+            for (int k = 1; k <= steer; k++) span += funnelWeight[k];
+            double cx = p.position.x + p.velocity.x * before;
+            double cz = p.position.z + p.velocity.z * before;
+            double ex = p.velocity.x * last;
+            double ez = p.velocity.z * last;
+            double mx = Math.min(0.05, (box.max.x - box.min.x) * 0.25);
+            double mz = Math.min(0.05, (box.max.z - box.min.z) * 0.25);
+            double nx = clamp(cx, box.min.x + mx, box.max.x - mx);
+            double nz = clamp(cz, box.min.z + mz, box.max.z - mz);
+            double near = Math.sqrt((nx - cx) * (nx - cx) + (nz - cz) * (nz - cz));
+            if (near > thrust * span + config.nearMissRadius) return;
+            if (funnelRoll(n, cp, m, cx, cz, nx, nz, thrust, span, 1.0)) return;
+            double lx = clamp(cx + ex, box.min.x + mx, box.max.x - mx) - ex;
+            double lz = clamp(cz + ez, box.min.z + mz, box.max.z - mz) - ez;
+            if (funnelRoll(n, cp, m, cx, cz, lx, lz, thrust, span, 1.0)) return;
+            double midX = (box.min.x + box.max.x) * 0.5 - ex;
+            double midZ = (box.min.z + box.max.z) * 0.5 - ez;
+            if (Math.sqrt((midX - cx) * (midX - cx) + (midZ - cz) * (midZ - cz)) <= thrust * span
+                    && funnelRoll(n, cp, m, cx, cz, midX, midZ, thrust, span, 1.0)) return;
+            if (funnelRoll(n, cp, m, cx, cz, nx, nz, thrust, span, -1.0)) return;
+            funnelRoll(n, cp, m, cx, cz, lx, lz, thrust, span, -1.0);
+        }
+
+        private boolean funnelRoll(Node n, Checkpoint cp, int m, double cx, double cz, double tx, double tz, double thrust,
+                                   double reach, double side) {
+            RouteProbe p = n.probe;
+            RouteAction action = p.sprinting ? funnelSprint : funnelWalk;
+            double dx = tx - cx;
+            double dz = tz - cz;
+            double len = Math.sqrt(dx * dx + dz * dz);
+            double want = len / thrust;
+            double base = len < 1.0e-9 ? p.yaw : StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
+            float[] yaws = new float[m + 2];
+            int turnAt = -1;
+            double first = base;
+            int steer = m - 1;
+            if (want < reach && steer >= 2) {
+                double w1 = 0.0;
+                int k = 0;
+                while (k < steer - 1 && w1 < reach * 0.5) {
+                    k++;
+                    w1 += funnelWeight[steer - k + 1];
+                }
+                double w2 = reach - w1;
+                double l = Math.max(want, Math.abs(w1 - w2));
+                double c1 = l < 1.0e-9 ? 1.0 : clamp((w1 * w1 + l * l - w2 * w2) / (2.0 * w1 * l), -1.0, 1.0);
+                double c2 = l < 1.0e-9 ? -1.0 : clamp((w2 * w2 + l * l - w1 * w1) / (2.0 * w2 * l), -1.0, 1.0);
+                double phi1 = StrictMath.toDegrees(StrictMath.acos(c1));
+                double phi2 = StrictMath.toDegrees(StrictMath.acos(c2));
+                first = base + side * phi1;
+                turnAt = k;
+                yaws[k] = (float) wrapDegrees(-side * (phi1 + phi2));
+            } else if (side < 0.0) {
+                return false;
+            }
+            yaws[0] = (float) wrapDegrees(first - p.yaw);
+            sim.restoreCheckpoint(cp);
+            funnelRolls.increment();
+            double floor = goal.region().min.y - 1.5;
+            int done = 0;
+            boolean hit = false;
+            for (int t = 0; t < m + 2 && depth + t < config.maxTicks; t++) {
+                step(action.keys(), yaws[t], startRow + depth + t);
+                done++;
+                FastPlayer q = fast.player();
+                if (q.onGround) {
+                    RouteProbe at = RouteProbe.read(sim);
+                    if (goal.reached(at)) {
+                        double turnCost = n.turnCost + (Math.abs(yaws[0]) + (turnAt >= 0 ? Math.abs(yaws[turnAt]) : 0.0))
+                                * config.turnCostPerDegree;
+                        out.goal(Proposal.goal(action, yaws[0], Arrays.copyOf(yaws, t + 1), turnCost, at, t + 1, 0));
+                        funnelHits.increment();
+                        hit = true;
+                    }
+                    break;
+                }
+                if (q.posY < floor) break;
+            }
+            funnelTicks.add(done);
+            return hit;
         }
 
         private void single(Node n, Checkpoint cp) {
@@ -1858,7 +1998,12 @@ public final class RouteSearch {
 
         private void keep(RouteAction action, float delta, float[] yaws, double turnCost, RouteProbe p, int hold,
                           int climbAfter, Cell c) {
+            if (config.landingAudit && expanding != null && (p.onGround || p.medium != Medium.NONE)) auditLanding(expanding.probe, p);
             double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
+            if (score == Double.POSITIVE_INFINITY) {
+                out.skip();
+                return;
+            }
             boolean lazy = LAZY_STATES && fast != null && yaws == null && climbAfter == 0 && hold <= lazyHold;
             Proposal kept = new Proposal(action, delta, yaws, turnCost, p, lazy ? null : sim.saveCheckpoint(), hold, climbAfter,
                     false, c, score, spreadKey(p));
@@ -1957,6 +2102,20 @@ public final class RouteSearch {
         DistanceField field = config.field;
         if (field == null || !config.useField) return straight;
         double v = field.distance(p);
+        if (config.landingValue && !p.onGround && p.medium == Medium.NONE && !Double.isNaN(v)) {
+            long l0 = System.nanoTime();
+            double land = field.landing(p.position.x, p.position.y, p.position.z, p.velocity.x, p.velocity.y, p.velocity.z,
+                    config.landingThrust, config.landingTicks, config.landingTickCost, config.landingSteerCost,
+                    config.landingExtraLayers);
+            landingNanos.add(System.nanoTime() - l0);
+            landingCalls.increment();
+            if (Double.isInfinite(land)) {
+                landingDead.increment();
+                if (config.landingDrop) return Double.POSITIVE_INFINITY;
+                land = v + config.landingDeadCost;
+            }
+            if (!Double.isNaN(land)) v = land;
+        }
         if (Double.isNaN(v)) return straight + field.maxFinite();
         if (Double.isInfinite(v)) return straight + field.maxFinite() + config.unreachableCost;
         double score = Math.max(v, straight);
@@ -1970,6 +2129,20 @@ public final class RouteSearch {
             }
         }
         return score;
+    }
+
+    private void auditLanding(RouteProbe from, RouteProbe to) {
+        DistanceField field = config.field;
+        if (field == null || from.onGround || from.medium != Medium.NONE) return;
+        double before = field.distance(from);
+        if (Double.isNaN(before)) return;
+        double land = field.landing(from.position.x, from.position.y, from.position.z, from.velocity.x, from.velocity.y,
+                from.velocity.z, config.landingThrust, config.landingTicks, config.landingTickCost, config.landingSteerCost,
+                config.landingExtraLayers);
+        landingAudited.increment();
+        if (!Double.isInfinite(land)) return;
+        double after = field.distance(to);
+        if (!Double.isNaN(after) && !Double.isInfinite(after)) landingWrong.increment();
     }
 
     double lowerBound(RouteProbe p) {
