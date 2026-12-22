@@ -291,6 +291,10 @@ final class WindowRows {
                 own();
                 obstacle(flown.ladder.cell, false);
             }
+            if (chosen != null && !end && climb >= 0 && beforeLadder(flown, t)) {
+                own();
+                obstacle(flown.ladder.cell, false);
+            }
         }
         int gatheredCount = obstacleCount;
         if (chosen != null && support != null) {
@@ -319,6 +323,14 @@ final class WindowRows {
             obstacleCount = sides.without(obstacles, atFeet, obstacleCount);
         }
         addBox(t, p, support, region, end ? 0.0 : backOn ? EDGE_STEP_INSET : EDGE, stepped);
+    }
+
+    private boolean beforeLadder(WindowContact flown, int t) {
+        if (!flown.grabsBare() || flown.ladder.wet() || (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) != 0) {
+            return false;
+        }
+        int feet = WindowScene.floor(rollout.states[t].posY);
+        return feet >= flown.ladder.plan.low && feet <= flown.ladder.plan.high;
     }
 
     private boolean bounced(WindowPlan plan, int t) {
