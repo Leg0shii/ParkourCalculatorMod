@@ -206,6 +206,9 @@ public final class RouteBound {
                 before = length(ticks).climbs.size();
             }
             PlanWhole.Misses misses = whole.misses(ticks, stopped);
+            if (!misses.open.isEmpty() && whole.lands(ticks, stopped)) {
+                return;
+            }
             boolean settled = misses.finished && !misses.cut && misses.unsettled == 0 && misses.open.isEmpty();
             synchronized (this) {
                 length(ticks).settled = settled && misses.ways > 0 ? before : length(ticks).settled;
