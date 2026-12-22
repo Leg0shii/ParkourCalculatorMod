@@ -174,11 +174,6 @@ final class PlanBackward {
                 }
             }
         }
-        for (PlanHop hop : map.hops) {
-            if (hop.surface == surface && layers.size() >= PlanHop.TICKS) {
-                out = joined(out, hop.backward(reach, layers.get(layers.size() - PlanHop.TICKS)[surface], groundSpeed));
-            }
-        }
         out = joined(out, flight(surface, true).now[0]);
         PlanCells walked = flight(surface, false).now[0];
         out = joined(out, s.perch ? walked : reach.without(walked, map.solid[surface]));
@@ -260,7 +255,7 @@ final class PlanBackward {
             out.landsOn[i] = step[3] > 0.0 ? new int[0] : map.landings(step[0], step[1], leaves && i == 0);
             out.lifts[i] = step[3] > 0.0 || leaves && i == 0 ? new PlanLift[0] : map.liftsBetween(step[0], step[1]);
             double[] feet = step[3] > 0.0 ? map.ceilingsBetween(step[0], step[1]) : new double[0];
-            boolean ducks = i == 0 && leaves && map.ceilingsBetween(step[0] + 2.0 * PlanReach.SAME, step[1]).length > 0;
+            boolean ducks = i == 0 && leaves && motion > 0.0 && map.keepsHeight(height, step[1]);
             out.bumps[i] = new Flight[feet.length + (ducks ? 1 : 0)];
             if (ducks) {
                 out.bumps[i][feet.length] = fall(height);
