@@ -77,7 +77,7 @@ public final class CalmerLength {
         if (turns[2] > MOST_TURN + EDGE || turns[3] >= shortest[3]) {
             return false;
         }
-        return turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= (turns[2] <= CLEARLY_SMALLER * shortest[2] ? NEAR_SUM : SAME_SUM) * shortest[1]
+        return shortest[2] > MOST_TURN + EDGE || turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= (turns[2] <= CLEARLY_SMALLER * shortest[2] ? NEAR_SUM : SAME_SUM) * shortest[1]
                 || turns[1] <= WORTH_A_TICK * shortest[1];
     }
 
