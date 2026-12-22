@@ -45,6 +45,8 @@ public final class PlanCalm {
         public long drafts;
         public Result before;
         final AtomicBoolean swept = new AtomicBoolean();
+        final AtomicBoolean combed = new AtomicBoolean();
+        boolean[][] keeps;
     }
 
     private static final double[] SET_COST = {0, 0, 0, 0.9, 0.9, 1.2, 1.2, 1.2, 0.9};
@@ -129,6 +131,7 @@ public final class PlanCalm {
     private static final double VISIBLE = 0.05;
     static final double PIN = 1.0e3;
     private double patience;
+    private Result given;
     private static final double PATIENCE = 48.0;
     private static final double MOST_PATIENCE = 3.0;
     private String note = "";
@@ -153,6 +156,9 @@ public final class PlanCalm {
         AtomicReference<Result> near = new AtomicReference<Result>();
         List<Result> faces = new ArrayList<Result>();
         AtomicLong calmAt = new AtomicLong();
+        Result given = new Result();
+        given.keys = keys;
+        given.yaws = yaws;
         for (int i = 0; i < crew.length; i++) {
             PlanCalm calm = new PlanCalm(world, worlds, origin, goal, goalRect, config);
             calm.isles = isles;
@@ -160,6 +166,7 @@ public final class PlanCalm {
             calm.near = near;
             calm.calmAt = calmAt;
             calm.faces = faces;
+            calm.given = given;
             crew[i] = calm;
             if (i > 0) {
                 threads[i] = new Thread(() -> calm.run(keys, yaws, seeds, lead), "pkc-route-calm-" + i);
@@ -258,6 +265,7 @@ public final class PlanCalm {
             patience = 1.0 + Math.min(MOST_PATIENCE, seed / PATIENCE);
             Random random = new Random(31L * (config.seed + seed) + 5L);
             boolean faced = FACED && config.nanos >= FACE_NANOS && seed % 4 != 3 && flicks(seed, lead.get());
+            keeping = false;
             hinted = faced || !config.hints.isEmpty() && seed % 4 != 3;
             firm = hinted ? 1 + random.nextInt(2) : firmness(seed);
             quicks = QUICKS[firm];
@@ -267,6 +275,19 @@ public final class PlanCalm {
             Result route = null;
             if (hinted) {
                 Result close = near.get();
+                Result top = lead.get() == null ? given : lead.get();
+                if (COMBED && top.combed.compareAndSet(false, true)) {
+                    keeping = true;
+                    lastPrice = KEEP_PRICE;
+                    Draft now = resume(top);
+                    refine(now, KEEPING, 20, NONE);
+                    double was = now.worth(lastPrice);
+                    now = comb(now, random, KEEPING, 12);
+                    if (now.worth(lastPrice) < was - WORTH_IT) {
+                        land(now, lead);
+                    }
+                    continue;
+                }
                 lastPrice = HARD_PRICE;
                 if (close != null && close.swept.compareAndSet(false, true)) {
                     sweep(close, random, lead);
@@ -274,6 +295,12 @@ public final class PlanCalm {
                 }
                 route = close != null && random.nextDouble() < NEARLY ? close : faced ? face(random) : config.hints.get(seed % config.hints.size());
                 again = false;
+                keeping = top != given && random.nextDouble() < KEEP_SHARE;
+                if (keeping) {
+                    route = top;
+                    quicks = KEEPING;
+                    lastPrice = KEEP_PRICE;
+                }
             }
             if (route == null && hard && seed % 2 != 0 && known == null) {
                 route = new Result();
@@ -312,20 +339,38 @@ public final class PlanCalm {
 
     private final Random shaker = new Random(11L);
     private static final double NEARLY = 0.5;
+    private static final double FRESH = 0.97;
 
     private void nearly(Draft least) {
         double value = value(least);
         for (Result known = near.get(); known == null || value < known.cost - WORTH_IT; known = near.get()) {
             Result next = result(least);
             next.cost = value;
+            next.swept.set(known != null && value > FRESH * known.cost && known.swept.get());
             if (near.compareAndSet(known, next)) {
                 return;
             }
         }
     }
 
+    private Draft resume(Result from) {
+        Draft now = draft(from.keys, from.yaws);
+        if (!hinted || from.keeps == null) {
+            settle(now);
+            return now;
+        }
+        model.held = from.keeps;
+        judge(now);
+        model.freeze(now.path.place);
+        model.firm();
+        model.hold(now.path, from.keeps);
+        judge(now);
+        return now;
+    }
+
     private Result result(Draft from) {
         Result out = new Result();
+        out.keeps = from.path == null ? null : new boolean[][]{from.path.keeps[0].clone(), from.path.keeps[1].clone()};
         out.keys = new int[n];
         out.yaws = new float[n];
         for (int t = 0; t < n; t++) {
@@ -381,6 +426,7 @@ public final class PlanCalm {
         }
     }
 
+    private static final double LOW_PRICE = 1.0e6;
     private static final int FACE_LOOKS = 6;
     private static final int FACE_POOL = 60;
     private static final double FACE_NEAR = 1.0;
@@ -586,10 +632,12 @@ public final class PlanCalm {
     }
 
     private void sweep(Result from, Random random, AtomicReference<Result> lead) {
-        Draft now = draft(from.keys, from.yaws);
-        settle(now);
-        refine(now, STIFFS, 20, NONE);
+        Draft now = resume(from);
+        refine(now, hinted ? HARDEST : STIFFS, 20, NONE);
         double begin = now.worth(lastPrice);
+        if (hinted && COMBED) {
+            now = comb(now, random, quicks, ROUGH_STEPS);
+        }
         int sets = PlanCalmModel.SETS.length;
         int[] order = new int[n * WINDOW * sets];
         for (int i = 0; i < order.length; i++) {
@@ -629,6 +677,76 @@ public final class PlanCalm {
         }
     }
 
+    private static final boolean COMBED = !"false".equals(System.getProperty("pkc.calm.comb"));
+    private boolean keeping;
+    private static final double KEEP_SHARE = 0.25;
+    private static final double KEEP_WARM = 50.0;
+    private static final double KEEP_SPAN = 1.5;
+    private static final double ALMOST = 1.0e-4;
+    private static final double[] FIRMEST = {1.0e9, 1.0e10, 1.0e11, 1.0e12};
+    private static final double[] KEEPING = {1.0e9, 1.0e11};
+    private static final double KEEP_PRICE = 1.0e9;
+    private static final int COMB = 3;
+    private static final int PASSES = 8;
+    private static final double COMB_TURN = 45.0;
+
+    private Draft comb(Draft from, Random random, double[] stiffs, int steps) {
+        Draft now = from;
+        int sets = PlanCalmModel.SETS.length;
+        int size = 1;
+        for (int i = 0; i < COMB; i++) {
+            size *= sets;
+        }
+        int[] order = new int[size];
+        for (int i = 0; i < size; i++) {
+            int j = random.nextInt(i + 1);
+            order[i] = order[j];
+            order[j] = i;
+        }
+        boolean gained = true;
+        for (int pass = 0; pass < PASSES && gained && !spent(); pass++) {
+            gained = false;
+            List<Integer> firsts = new ArrayList<Integer>();
+            for (int t = 0; t < n; t++) {
+                if (Math.abs(wrap(now.yaw[t] - (t == 0 ? origin.yaw : now.yaw[t - 1]))) < COMB_TURN) {
+                    continue;
+                }
+                for (int first = Math.max(0, t - COMB); first <= Math.min(n - COMB, t + 1); first++) {
+                    if (!firsts.contains(first)) {
+                        firsts.add(first);
+                    }
+                }
+            }
+            Collections.shuffle(firsts, random);
+            for (int first : firsts) {
+                for (int i = 0; i < size && !spent(); i++) {
+                    Draft next = now.copy();
+                    int code = order[i];
+                    boolean differs = false;
+                    for (int t = first; t < first + COMB; t++, code /= sets) {
+                        int set = code % sets;
+                        if (set == now.set[t] || set == PlanCalmModel.STILL && model.leans(t)) {
+                            continue;
+                        }
+                        differs = true;
+                        next.yaw[t] += PlanCalmModel.SIDE[now.set[t]] - PlanCalmModel.SIDE[set];
+                        next.set[t] = set;
+                    }
+                    if (!differs) {
+                        continue;
+                    }
+                    drafts++;
+                    double bar = now.worth(lastPrice) - WORTH_IT;
+                    if (refine(next, stiffs, steps, bar - held(next)) && next.worth(lastPrice) < bar) {
+                        now = next;
+                        gained = true;
+                    }
+                }
+            }
+        }
+        return now;
+    }
+
     private void settle(Draft at) {
         judge(at);
         model.freeze(at.path.place);
@@ -656,14 +774,15 @@ public final class PlanCalm {
     }
 
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
-        Draft now = from == null ? first() : draft(from.keys, from.yaws);
-        if (from != null) {
-            settle(now);
+        Draft now = from == null ? first() : resume(from);
+        if (model.held != null) {
+            model.held = null;
+            judge(now);
         }
-        double warmth = from == null ? config.warmth : Math.min(config.warmth, WARM);
+        double warmth = keeping ? KEEP_WARM * Math.pow(10.0, KEEP_SPAN * random.nextDouble()) : from == null ? config.warmth : Math.min(config.warmth, WARM);
         int rounds = quick ? Math.min(QUICK_ROUNDS, config.rounds) : (int) (config.rounds * patience * (from == null ? 1.0 : 2.0 / 3.0));
         Draft kept = now.copy();
-        for (int k = 0; k < STIFFS.length; k += 3) {
+        for (int k = keeping ? 5 : hinted ? 3 : 0; k < STIFFS.length; k += 3) {
             now = kept.copy();
             refine(now, Arrays.copyOfRange(STIFFS, k, STIFFS.length), 20, NONE);
             if (now.path.missed < CLOSE) {
@@ -674,7 +793,7 @@ public final class PlanCalm {
             now = kept;
             judge(now);
         }
-        if (random.nextDouble() < KICK) {
+        if (!keeping && random.nextDouble() < KICK) {
             Draft kicked = now.copy();
             if (unwind(kicked, random)) {
                 refine(kicked, quicks, 20, NONE);
@@ -685,10 +804,11 @@ public final class PlanCalm {
         }
         Draft least = now;
         Draft safe = now.path.missed < CLOSE ? now : null;
+        double low = keeping ? 0.1 * KEEP_PRICE : hinted ? LOW_PRICE : PRICE;
         for (int round = 0; round < rounds && !spent(); round++) {
             double done = (double) round / rounds;
             double heat = warmth * Math.pow(0.02, done);
-            double price = PRICE * Math.pow(lastPrice / PRICE, done);
+            double price = low * Math.pow(lastPrice / low, done);
             if (crosses && random.nextDouble() < PlanCalmCorner.SHARE) {
                 Draft over = across(now, now.worth(price) - heat * Math.log(1.0 - random.nextDouble()), price, random);
                 if (over != null) {
@@ -764,7 +884,7 @@ public final class PlanCalm {
                     next.set[t] = set;
                 }
             }
-            if (round % 50 == 49 && now.path.missed < CLOSE) {
+            if (round % 50 == 49 && now.path.missed < CLOSE && !keeping) {
                 model.freeze(now.path.place);
                 judge(now);
             }
@@ -895,13 +1015,14 @@ public final class PlanCalm {
 
     private boolean land(Draft least, AtomicReference<Result> lead) {
         judge(least);
+        double came = least.path.missed;
         if (least.path.missed < CLOSE) {
             model.freeze(least.path.place);
             model.firm();
             model.hold(least.path);
         }
         for (int turn = 0; turn < LAND_TURNS && !config.cancelled.getAsBoolean(); turn++) {
-            refine(least, hinted ? HARDEST : LAST, 30, NONE);
+            refine(least, keeping || hinted && came < ALMOST ? FIRMEST : hinted ? HARDEST : LAST, 30, NONE);
             if (turn == 0) {
                 mend(least);
                 if (hinted) {
@@ -961,6 +1082,10 @@ public final class PlanCalm {
         return at.total + HARD_PRICE * Math.max(0.0, at.path.missed - KEPT);
     }
 
+    private double hopped(Draft at) {
+        return keeping ? at.total + KEEP_PRICE * Math.max(0.0, at.path.missed - KEPT) : value(at);
+    }
+
     private void hop(Draft least) {
         if (least.path.missed > HOP_FROM || least.path.missed <= KEPT && wild(least) < BAR) {
             return;
@@ -976,8 +1101,8 @@ public final class PlanCalm {
                     }
                     Draft next = least.copy();
                     settle(least, keeps, i, t);
-                    refine(next, HARDEST, 20, NONE);
-                    if (value(next) < (best == null ? HOP_GAIN * value(least) : value(best))) {
+                    refine(next, keeping ? FIRMEST : HARDEST, 20, NONE);
+                    if (hopped(next) < (best == null ? HOP_GAIN * hopped(least) : hopped(best))) {
                         best = next;
                     }
                 }
@@ -1018,7 +1143,7 @@ public final class PlanCalm {
         Result out = landed;
         for (double edge : SHARP) {
             soft = edge;
-            refine(at, hinted ? HARDEST : LAST, SHARP_STEPS, NONE);
+            refine(at, hinted ? FIRMEST : LAST, SHARP_STEPS, NONE);
             Result next = new Result();
             play(at, next);
             if (next.found && next.cost < out.cost) {
@@ -1037,7 +1162,7 @@ public final class PlanCalm {
             if (count == 0) {
                 continue;
             }
-            refine(pinned, hinted ? HARDEST : LAST, SHARP_STEPS, NONE);
+            refine(pinned, hinted ? FIRMEST : LAST, SHARP_STEPS, NONE);
             Result next = new Result();
             play(pinned, next);
             if (next.found && next.cost < out.cost) {
@@ -1092,6 +1217,7 @@ public final class PlanCalm {
             out.keys[t] = routeKeys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, at.set[t]);
             out.yaws[t] = (float) at.yaw[t];
         }
+        out.keeps = at.path == null ? null : new boolean[][]{at.path.keeps[0].clone(), at.path.keeps[1].clone()};
         FastPlayer[] played = play(out.keys, out.yaws);
         out.found = played[n] != null && goal.reached(played[n]) && model.breaks(played) == 0;
         out.cost = out.found ? rate(origin.yaw, out.yaws) : NONE;
@@ -1109,6 +1235,7 @@ public final class PlanCalm {
         result.seconds = (System.nanoTime() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
             result.before = known;
+            result.combed.set(known != null && result.cost > FRESH * known.cost && known.combed.get());
             if (lead.compareAndSet(known, result)) {
                 break;
             }
