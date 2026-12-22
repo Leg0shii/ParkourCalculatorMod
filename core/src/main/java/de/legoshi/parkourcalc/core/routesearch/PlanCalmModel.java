@@ -863,6 +863,54 @@ final class PlanCalmModel {
         count++;
     }
 
+    static final class Rows {
+        int count;
+        int[] kind;
+        int[] tick;
+        int[] axis;
+        double[] sign;
+        double[] limit;
+        double[] give;
+        double[] rest;
+    }
+
+    Rows rows() {
+        Rows out = new Rows();
+        out.count = count;
+        out.kind = kind.clone();
+        out.tick = tick.clone();
+        out.axis = axis.clone();
+        out.sign = sign.clone();
+        out.limit = limit.clone();
+        out.give = give.clone();
+        out.rest = rest.clone();
+        return out;
+    }
+
+    boolean same(Rows other) {
+        if (other.count != count) {
+            return false;
+        }
+        for (int k = 0; k < count; k++) {
+            if (kind[k] != other.kind[k] || tick[k] != other.tick[k] || axis[k] != other.axis[k] || sign[k] != other.sign[k]
+                    || Math.abs(limit[k] - other.limit[k]) > ALIKE) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void rows(Rows from) {
+        count = from.count;
+        kind = from.kind.clone();
+        tick = from.tick.clone();
+        axis = from.axis.clone();
+        sign = from.sign.clone();
+        limit = from.limit.clone();
+        give = from.give.clone();
+        rest = from.rest.clone();
+    }
+
     void firm() {
         for (int k = 0; k < count; k++) {
             if (kind[k] == RAW) {
