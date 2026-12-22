@@ -1,0 +1,312 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.sim.AABB;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+
+final class PlanMap {
+
+    static final int PER_BLOCK = 10;
+    static final int NONE = -1;
+    private static final int SIDE = 6;
+    private static final int BELOW = 4;
+    private static final int ABOVE = 4;
+    private static final int BORDER = 3;
+    private static final double SAME = 1.0e-6;
+    private static final double HAIR = 1.0e-9;
+    private static final double ROUNDING = 1.0e-12;
+    private static final double START_REACH = 0.75;
+    private static final double START_SPILL = 1.0;
+
+    final FastPlayer origin;
+    final PlanSurface[] surfaces;
+    final long[][] support;
+    final long[][] solid;
+    final long[] goalCells;
+    final boolean[] goals;
+    private final double[] ceilings;
+    final double goalX;
+    final double goalZ;
+    final double lowest;
+    final int start;
+    final int rows;
+    final int words;
+    private final int cornerX;
+    private final int cornerZ;
+    private final double[][] blocks;
+    private final double[] bottoms;
+    private final double[] tops;
+    private final Map<Long, long[]> open = new ConcurrentHashMap<Long, long[]>();
+
+    PlanMap(FastWorld world, FastPlayer origin, AABB goal) {
+        this.origin = origin;
+        double x0 = finite(goal.min.x, origin.posX);
+        double x1 = finite(goal.max.x, origin.posX);
+        double y0 = finite(goal.min.y, origin.posY);
+        double y1 = finite(goal.max.y, origin.posY);
+        double z0 = finite(goal.min.z, origin.posZ);
+        double z1 = finite(goal.max.z, origin.posZ);
+        goalX = (x0 + x1) / 2.0;
+        goalZ = (z0 + z1) / 2.0;
+        int[] low = {WindowScene.floor(Math.min(x0, origin.posX)) - SIDE, WindowScene.floor(Math.min(y0, origin.posY)) - BELOW,
+                WindowScene.floor(Math.min(z0, origin.posZ)) - SIDE};
+        int[] high = {WindowScene.floor(Math.max(x1, origin.posX)) + SIDE, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE,
+                WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE};
+        surfaces = PlanSurface.collect(world, low, high).toArray(new PlanSurface[0]);
+        cornerX = low[0] - BORDER;
+        cornerZ = low[2] - BORDER;
+        rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
+        words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
+        blocks = blocks(world, low, high);
+        bottoms = heights(4);
+        tops = heights(5);
+        ceilings = bottoms.clone();
+        for (int i = 0; i < ceilings.length; i++) {
+            ceilings[i] -= WindowScene.BODY;
+        }
+        support = new long[surfaces.length][size()];
+        solid = new long[surfaces.length][size()];
+        goalCells = new long[size()];
+        goals = new boolean[surfaces.length];
+        fill(goalCells, new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z}, true);
+        double deepest = Double.MAX_VALUE;
+        for (int i = 0; i < surfaces.length; i++) {
+            PlanSurface s = surfaces[i];
+            deepest = Math.min(deepest, s.height);
+            for (double[] rect : s.rects) {
+                fill(support[i], rect, true);
+                fill(solid[i], rect, false);
+            }
+            goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
+        }
+        lowest = deepest;
+        start = origin.onGround ? under(origin) : NONE;
+    }
+
+    private static double finite(double v, double other) {
+        return Double.isNaN(v) || Double.isInfinite(v) ? other : v;
+    }
+
+    int size() {
+        return rows * words;
+    }
+
+    boolean hasGoal() {
+        for (boolean g : goals) {
+            if (g) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double[][] blocks(FastWorld world, int[] low, int[] high) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (int x = low[0] - BORDER; x <= high[0] + BORDER; x++) {
+            for (int z = low[2] - BORDER; z <= high[2] + BORDER; z++) {
+                for (int y = low[1] - 2; y <= high[1] + BELOW; y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    for (int q = 0; q < kind.boxCount; q++) {
+                        double[] r = WindowScene.grown(kind.boxes, q * 6, x, z);
+                        out.add(new double[]{r[0], r[1], r[2], r[3], y + kind.boxes[q * 6 + 1], y + kind.boxes[q * 6 + 4]});
+                    }
+                }
+            }
+        }
+        return out.toArray(new double[0][]);
+    }
+
+    private double[] heights(int index) {
+        TreeSet<Double> found = new TreeSet<Double>();
+        for (double[] b : blocks) {
+            found.add(b[index]);
+        }
+        double[] out = new double[found.size()];
+        int n = 0;
+        for (double v : found) {
+            out[n++] = v;
+        }
+        return out;
+    }
+
+    private int under(FastPlayer p) {
+        int found = NONE;
+        double best = START_REACH;
+        for (int i = 0; i < surfaces.length; i++) {
+            if (Math.abs(surfaces[i].height - p.posY) > SAME) {
+                continue;
+            }
+            for (double[] rect : surfaces[i].rects) {
+                double d = WindowScene.distance(rect, p.posX, p.posZ);
+                if (d < best) {
+                    best = d;
+                    found = i;
+                }
+            }
+        }
+        return found;
+    }
+
+    private void fill(long[] cells, double[] rect, boolean outer) {
+        int west = outer ? floorCell(rect[0], cornerX) : ceilCell(rect[0], cornerX);
+        int east = (outer ? ceilCell(rect[1], cornerX) : floorCell(rect[1], cornerX)) - 1;
+        int north = outer ? floorCell(rect[2], cornerZ) : ceilCell(rect[2], cornerZ);
+        int south = (outer ? ceilCell(rect[3], cornerZ) : floorCell(rect[3], cornerZ)) - 1;
+        if (outer) {
+            east = Math.max(west, east);
+            south = Math.max(north, south);
+        }
+        west = Math.max(0, west);
+        east = Math.min(words * 64 - 1, east);
+        for (int z = Math.max(0, north); z <= Math.min(rows - 1, south); z++) {
+            for (int x = west; x <= east; x++) {
+                cells[z * words + (x >> 6)] |= 1L << x;
+            }
+        }
+    }
+
+    private static int floorCell(double v, int corner) {
+        return (int) Math.floor((v - corner) * PER_BLOCK + SAME);
+    }
+
+    private static int ceilCell(double v, int corner) {
+        return (int) Math.ceil((v - corner) * PER_BLOCK - SAME);
+    }
+
+    private static boolean meets(long[] a, long[] b) {
+        for (int i = 0; i < a.length; i++) {
+            if ((a[i] & b[i]) != 0L) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    int[] landings(double from, double to, boolean leaving) {
+        int[] out = new int[surfaces.length];
+        int n = 0;
+        for (int s = 0; s < surfaces.length; s++) {
+            double top = surfaces[s].height;
+            if (top <= from + HAIR && top >= to - HAIR && !(leaving && top >= from - HAIR)) {
+                out[n++] = s;
+            }
+        }
+        return Arrays.copyOf(out, n);
+    }
+
+    double[] ceilingsBetween(double from, double to) {
+        int low = rank(ceilings, from - SAME);
+        return Arrays.copyOfRange(ceilings, low, Math.max(low, rank(ceilings, to - SAME)));
+    }
+
+    private static int rank(double[] sorted, double v) {
+        int low = 0;
+        int high = sorted.length;
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (sorted[middle] < v) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low;
+    }
+
+    long[] free(double from, double to) {
+        final double low = from + SAME;
+        final double high = to - SAME;
+        long key = (long) rank(bottoms, high) << 32 | rank(tops, low + ROUNDING);
+        return open.computeIfAbsent(key, k -> freeBetween(low, high));
+    }
+
+    private long[] freeBetween(double low, double high) {
+        long[] out = new long[size()];
+        for (double[] b : blocks) {
+            if (b[4] < high && b[5] > low) {
+                fill(out, b, false);
+            }
+        }
+        for (int i = 0; i < out.length; i++) {
+            out[i] = ~out[i];
+        }
+        return out;
+    }
+
+    PlanCells origin() {
+        int x = (int) Math.floor((origin.posX - cornerX) * PER_BLOCK);
+        int z = (int) Math.floor((origin.posZ - cornerZ) * PER_BLOCK);
+        PlanCells out = new PlanCells(z, z, x >> 6, x >> 6);
+        out.bits[0] = 1L << x;
+        out.speed = Math.hypot(origin.motionX, origin.motionZ);
+        out.spill = START_SPILL;
+        out.height = origin.posY;
+        return out;
+    }
+
+    double[] nearest(PlanCells cells, long[] mask, double x, double z) {
+        double column = (x - cornerX) * PER_BLOCK - 0.5;
+        double row = (z - cornerZ) * PER_BLOCK - 0.5;
+        int middle = Math.max(cells.low, Math.min(cells.high, (int) Math.round(row)));
+        double best = Double.MAX_VALUE;
+        int bestColumn = NONE;
+        int bestRow = NONE;
+        for (int away = 0; away <= cells.high - cells.low; away++) {
+            boolean open = false;
+            for (int side = away == 0 ? 1 : -1; side <= 1; side += 2) {
+                int r = middle + side * away;
+                if (r < cells.low || r > cells.high || (r - row) * (r - row) >= best) {
+                    continue;
+                }
+                open = true;
+                int c = nearestColumn(cells, mask, r, column);
+                double d = (r - row) * (r - row) + (c - column) * (c - column);
+                if (c >= 0 && d < best) {
+                    best = d;
+                    bestColumn = c;
+                    bestRow = r;
+                }
+            }
+            if (!open && away > 0 && bestRow >= 0) {
+                break;
+            }
+        }
+        return bestRow < 0 ? null : new double[]{cornerX + (bestColumn + 0.5) / PER_BLOCK, cornerZ + (bestRow + 0.5) / PER_BLOCK};
+    }
+
+    private int nearestColumn(PlanCells cells, long[] mask, int z, double column) {
+        int from = Math.max(cells.west * 64, Math.min(cells.east * 64 + 63, (int) Math.round(column)));
+        int left = NONE;
+        int right = NONE;
+        for (int w = from >> 6; w >= cells.west && left < 0; w--) {
+            long v = word(cells, mask, z, w);
+            if (w == from >> 6) {
+                v &= -1L >>> (63 - (from & 63));
+            }
+            left = v == 0L ? NONE : (w << 6) + 63 - Long.numberOfLeadingZeros(v);
+        }
+        for (int w = from >> 6; w <= cells.east && right < 0; w++) {
+            long v = word(cells, mask, z, w);
+            if (w == from >> 6) {
+                v &= -1L << (from & 63);
+            }
+            right = v == 0L ? NONE : (w << 6) + Long.numberOfTrailingZeros(v);
+        }
+        if (left < 0 || right < 0) {
+            return Math.max(left, right);
+        }
+        return Math.abs(left - column) <= Math.abs(right - column) ? left : right;
+    }
+
+    private long word(PlanCells cells, long[] mask, int z, int w) {
+        return cells.bits[cells.row(z) + w] & (mask == null ? -1L : mask[z * words + w]);
+    }
+}

@@ -1,0 +1,137 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Deque;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+final class PlanSurface {
+
+    private static final double SAME = 1.0e-6;
+    private static final double TOUCH = 1.0e-7;
+    private static final int COARSE_PROBES = 5;
+    private static final double FINE_PROBE = 0.08;
+    private static final int LIQUID_OR_WEB = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
+
+    final double height;
+    final float slipperiness;
+    final boolean bouncy;
+    final List<double[]> rects = new ArrayList<double[]>();
+
+    private PlanSurface(double height, float slipperiness, boolean bouncy) {
+        this.height = height;
+        this.slipperiness = slipperiness;
+        this.bouncy = bouncy;
+    }
+
+    static List<PlanSurface> collect(FastWorld world, int[] low, int[] high) {
+        Map<List<Comparable<?>>, List<double[]>> byKind = new TreeMap<List<Comparable<?>>, List<double[]>>(PlanSurface::compare);
+        for (int x = low[0]; x <= high[0]; x++) {
+            for (int z = low[2]; z <= high[2]; z++) {
+                for (int y = low[1]; y <= high[1]; y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(LIQUID_OR_WEB)) {
+                        continue;
+                    }
+                    for (int q = 0; q < kind.boxCount; q++) {
+                        double top = y + kind.boxes[q * 6 + 4];
+                        double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
+                        if (standable(world, rect, top)) {
+                            List<Comparable<?>> key = Arrays.<Comparable<?>>asList(top, kind.slipperiness, kind.has(BlockKind.SLIME));
+                            byKind.computeIfAbsent(key, k -> new ArrayList<double[]>()).add(rect);
+                        }
+                    }
+                }
+            }
+        }
+        List<PlanSurface> out = new ArrayList<PlanSurface>();
+        for (Map.Entry<List<Comparable<?>>, List<double[]>> e : byKind.entrySet()) {
+            split(e.getKey(), e.getValue(), out);
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int compare(List<Comparable<?>> a, List<Comparable<?>> b) {
+        for (int i = 0; i < a.size(); i++) {
+            int c = ((Comparable<Object>) a.get(i)).compareTo(b.get(i));
+            if (c != 0) {
+                return c;
+            }
+        }
+        return 0;
+    }
+
+    private static void split(List<Comparable<?>> key, List<double[]> left, List<PlanSurface> out) {
+        while (!left.isEmpty()) {
+            PlanSurface surface = new PlanSurface((Double) key.get(0), (Float) key.get(1), (Boolean) key.get(2));
+            Deque<double[]> open = new ArrayDeque<double[]>();
+            open.add(left.remove(left.size() - 1));
+            while (!open.isEmpty()) {
+                double[] rect = open.poll();
+                surface.rects.add(rect);
+                for (Iterator<double[]> it = left.iterator(); it.hasNext(); ) {
+                    double[] other = it.next();
+                    if (touches(rect, other)) {
+                        it.remove();
+                        open.add(other);
+                    }
+                }
+            }
+            out.add(surface);
+        }
+    }
+
+    private static boolean touches(double[] a, double[] b) {
+        double body = 2.0 * WindowScene.HALF_WIDTH - SAME;
+        return b[0] + body <= a[1] && b[1] >= a[0] + body && b[2] + body <= a[3] && b[3] >= a[2] + body;
+    }
+
+    private static boolean standable(FastWorld world, double[] rect, double height) {
+        double insetX = (rect[1] - rect[0] - 0.02) / (COARSE_PROBES - 1);
+        double insetZ = (rect[3] - rect[2] - 0.02) / (COARSE_PROBES - 1);
+        for (int i = 0; i < COARSE_PROBES; i++) {
+            for (int j = 0; j < COARSE_PROBES; j++) {
+                if (free(world, rect[0] + 0.01 + insetX * i, height, rect[2] + 0.01 + insetZ * j)) {
+                    return true;
+                }
+            }
+        }
+        for (double x = rect[0] + 1.0e-3; x < rect[1]; x += FINE_PROBE) {
+            for (double z = rect[2] + 1.0e-3; z < rect[3]; z += FINE_PROBE) {
+                if (free(world, x, height, z)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean free(FastWorld world, double x, double y, double z) {
+        double half = WindowScene.HALF_WIDTH;
+        double low = y + SAME;
+        double high = y + WindowScene.BODY - SAME;
+        for (int bx = WindowScene.floor(x - half); bx <= WindowScene.floor(x + half); bx++) {
+            for (int bz = WindowScene.floor(z - half); bz <= WindowScene.floor(z + half); bz++) {
+                for (int by = WindowScene.floor(low) - 1; by <= WindowScene.floor(high); by++) {
+                    BlockKind kind = world.at(bx, by, bz);
+                    for (int q = 0; q < kind.boxCount; q++) {
+                        double[] rect = WindowScene.grown(kind.boxes, q * 6, bx, bz);
+                        if (x > rect[0] + TOUCH && x < rect[1] - TOUCH && z > rect[2] + TOUCH && z < rect[3] - TOUCH
+                                && high > by + kind.boxes[q * 6 + 1] && low < by + kind.boxes[q * 6 + 4]) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+}

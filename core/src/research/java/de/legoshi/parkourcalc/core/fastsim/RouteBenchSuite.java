@@ -603,6 +603,7 @@ public class RouteBenchSuite {
         if (name.equals("repairrows")) return (p, budget) -> repairRows(p, budget, false);
         if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
         if (name.equals("hop")) return (p, budget) -> hop(p, budget);
+        if (name.equals("plan")) return (p, budget) -> plan(p, budget);
         if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("firstland")) return (p, budget) -> firstLand(p, budget);
@@ -628,6 +629,43 @@ public class RouteBenchSuite {
         p.sim.restoreCheckpoint(p.start);
         r.note = de.legoshi.parkourcalc.core.routesearch.FieldBench.run(p.grid, p.sim.getCurrentPosition(), p.goal.region(), 16, 24, p.costs);
         return r;
+    }
+
+    static Result plan(final Problem p, final long budget) {
+        final Result res = new Result();
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        start.speed = 0;
+        start.slowness = 0;
+        start.jumpBoost = 0;
+        FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
+        final long t0 = System.nanoTime();
+        final StringBuilder steps = new StringBuilder();
+        de.legoshi.parkourcalc.core.routesearch.PlanSearch.Config c = new de.legoshi.parkourcalc.core.routesearch.PlanSearch.Config();
+        c.threads = Integer.getInteger("pkc.probe.threads", 2);
+        c.maxWork = Long.getLong("pkc.plan.work", c.maxWork);
+        c.listWork = Long.getLong("pkc.plan.listWork", c.listWork);
+        c.mostPlans = Integer.getInteger("pkc.plan.plans", c.mostPlans);
+        c.firstAttempts = Integer.getInteger("pkc.plan.attempts", c.firstAttempts);
+        c.cancelled = () -> System.nanoTime() - t0 > budget;
+        c.onRoute = (keys, yaws) -> {
+            double at = (System.nanoTime() - t0) / 1e9;
+            if (res.first <= 0.0 || !res.found) res.first = at;
+            res.found = true;
+            res.best = at;
+            steps.append(String.format(Locale.ROOT, " [%d at %.2f s]", keys.length, at));
+        };
+        de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit =
+                new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c).run();
+        res.total = (System.nanoTime() - t0) / 1e9;
+        res.note = steps + " " + hit.note;
+        if (hit.found) {
+            res.rows = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(w0, p.start, p.goal, p.field, new InputRow())
+                    .timeline(p.timeline).rows(hit.keys, hit.yaws);
+            res.found = res.rows != null;
+            res.ticks = hit.ticks;
+            res.valid = res.found && p.replays(res.rows);
+        }
+        return res;
     }
 
     static Result hopfolio(final Problem p, long budget) throws Exception {

@@ -1,0 +1,104 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import org.junit.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class PlanSearchTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+
+    private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+    private final PlanSearch.Config config = new PlanSearch.Config();
+    private final List<Integer> lengths = new ArrayList<Integer>();
+
+    private static FastPlayer start() {
+        FastPlayer p = new FastPlayer();
+        Movement189 movement = new Movement189(new FastWorld(0, 0, 0, 1, 1, 1));
+        movement.setPosition(p, 0.5, 1.0, 0.5);
+        p.motionY = -0.0784000015258789;
+        p.onGround = true;
+        return p;
+    }
+
+    private static ConstraintGoal on(double x, double z, double y) {
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, x - 0.3, x + 1.3, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, z - 0.3, z + 1.3, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, y));
+        return new ConstraintGoal(box, y);
+    }
+
+    private PlanSearch search(ConstraintGoal goal) {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(6, 0, 0, STONE);
+        world.set(9, 1, 1, STONE);
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        return new PlanSearch(world, null, start(), goal, config);
+    }
+
+    private void assertLands(PlanSearch.Result r, double x, double z, double y) {
+        FastPlayer p = start();
+        Movement189 movement = new Movement189(world);
+        for (int i = 0; i < r.ticks; i++) {
+            p.yaw = r.yaws[i];
+            movement.tick(p, r.keys[i]);
+        }
+        assertTrue(p.onGround);
+        assertEquals(y, p.posY, 1.0e-9);
+        assertTrue(Math.abs(p.posX - x - 0.5) <= 0.8 && Math.abs(p.posZ - z - 0.5) <= 0.8);
+    }
+
+    @Test
+    public void landsTwoJumpsAndRepeats() {
+        PlanSearch.Result first = search(on(9, 1, 2.0)).run();
+        assertTrue(first.note, first.found);
+        assertLands(first, 9, 1, 2.0);
+        assertTrue(first.firstPossibleTick <= first.ticks);
+        assertEquals(first.ticks, (int) lengths.get(lengths.size() - 1));
+        PlanSearch.Result second = search(on(9, 1, 2.0)).run();
+        assertArrayEquals(first.keys, second.keys);
+        assertArrayEquals(first.yaws, second.yaws, 0.0F);
+        assertEquals(first.work, second.work);
+    }
+
+    @Test
+    public void findsNothingBelowTheIncumbent() {
+        PlanSearch.Result free = search(on(6, 0, 1.0)).run();
+        assertTrue(free.note, free.found);
+        lengths.clear();
+        PlanSearch bounded = search(on(6, 0, 1.0));
+        bounded.shorterThan(free.ticks);
+        assertFalse(bounded.run().found);
+        assertTrue(lengths.isEmpty());
+    }
+
+    @Test
+    public void severalThreadsReachTheSameLength() {
+        int alone = search(on(9, 1, 2.0)).run().ticks;
+        config.threads = 3;
+        PlanSearch.Result together = search(on(9, 1, 2.0)).run();
+        assertEquals(alone, together.ticks);
+        assertLands(together, 9, 1, 2.0);
+    }
+
+    @Test
+    public void saysWhatItDoesNotCover() {
+        PlanSearch.Result r = search(on(20, 0, 25.0)).run();
+        assertFalse(r.covered);
+        assertTrue(r.note, r.note.startsWith("not covered"));
+    }
+}

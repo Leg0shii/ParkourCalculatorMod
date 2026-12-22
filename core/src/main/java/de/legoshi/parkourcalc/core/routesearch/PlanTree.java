@@ -1,0 +1,139 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+final class PlanTree implements PlanReach.Landings {
+
+    static final class Landing {
+        final PlanReach.Leg leg;
+        final int surface;
+        final int tick;
+        final PlanCells cells;
+        final double bounce;
+
+        Landing(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            this.leg = leg;
+            this.surface = surface;
+            this.tick = tick;
+            this.cells = cells;
+            this.bounce = bounce;
+        }
+    }
+
+    private static final int TICK_SPAN = 1000;
+    private static final double BOUNCE_SCALE = 1000.0;
+    private static final long BOUNCE_SPAN = 1_000_000L;
+
+    final List<PlanDraft> plans = new ArrayList<PlanDraft>();
+    boolean cut;
+    private final PlanMap map;
+    private final PlanCells[][] remaining;
+    private final int target;
+    private final int mostPlans;
+    private final long mostWork;
+    private final BooleanSupplier stopped;
+    private final PlanReach reach;
+    private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
+    private final List<Landing> path = new ArrayList<Landing>();
+    private List<Landing> found;
+
+    PlanTree(PlanMap map, PlanCells[][] remaining, int target, int mostPlans, long mostWork, BooleanSupplier stopped) {
+        this.map = map;
+        this.remaining = remaining;
+        this.target = target;
+        this.mostPlans = mostPlans;
+        this.mostWork = mostWork;
+        this.stopped = stopped;
+        this.reach = new PlanReach(map, this, true);
+    }
+
+    long work() {
+        return reach.work();
+    }
+
+    void grow() {
+        if (map.origin.onGround) {
+            descend(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
+            return;
+        }
+        found = new ArrayList<Landing>();
+        List<Landing> landings = found;
+        reach.start(target);
+        follow(landings);
+    }
+
+    private PlanCells useful(int surface, int tick, PlanCells cells) {
+        PlanCells left = tick > target ? null : remaining[target - tick][surface];
+        return reach.within(cells, left);
+    }
+
+    private void follow(List<Landing> landings) {
+        for (Landing landing : landings) {
+            path.add(landing);
+            descend(landing.surface, landing.tick, landing.cells, landing.bounce);
+            path.remove(path.size() - 1);
+        }
+    }
+
+    private void descend(int surface, int landed, PlanCells cells, double bounce) {
+        if (plans.size() >= mostPlans || reach.work() > mostWork || stopped.getAsBoolean()) {
+            cut = true;
+            return;
+        }
+        long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN;
+        List<PlanCells> known = fruitless.computeIfAbsent(key, k -> new ArrayList<PlanCells>());
+        for (PlanCells dead : known) {
+            if (cells.inside(dead)) {
+                return;
+            }
+        }
+        int before = plans.size();
+        found = new ArrayList<Landing>();
+        List<Landing> landings = found;
+        PlanCells now = cells;
+        for (int t = landed; t <= target && now != null; t++) {
+            if (t == target) {
+                PlanCells end = map.goals[surface] ? reach.within(now, map.goalCells) : null;
+                if (end != null) {
+                    plans.add(new PlanDraft(map, path, target, end));
+                }
+                break;
+            }
+            if (bounce > PlanReach.BOUNCE) {
+                reach.bounce(surface, t, now, bounce, target);
+                break;
+            }
+            reach.leave(surface, t, now, target);
+            now = useful(surface, t + 1, reach.stay(surface, now));
+        }
+        follow(landings);
+        if (!cut && plans.size() == before) {
+            for (Iterator<PlanCells> it = known.iterator(); it.hasNext(); ) {
+                if (it.next().inside(cells)) {
+                    it.remove();
+                }
+            }
+            known.add(cells);
+        }
+    }
+
+    @Override
+    public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+        PlanCells kept = useful(surface, tick, cells);
+        if (kept == null) {
+            return;
+        }
+        for (Landing o : found) {
+            if (o.surface == surface && o.tick == tick && o.bounce == bounce && o.leg.same(leg)) {
+                o.cells.add(kept);
+                return;
+            }
+        }
+        found.add(new Landing(leg, surface, tick, kept, bounce));
+    }
+}

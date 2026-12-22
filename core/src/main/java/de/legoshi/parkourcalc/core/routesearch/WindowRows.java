@@ -24,6 +24,8 @@ final class WindowRows {
     private static final double AIR_DRAG = 0.91;
     private static final double GATE_SPEED = 0.00525;
     private static final double UNREACHABLE = 3.0;
+    private static final double EDGE_STEP = 0.52;
+    private static final double EDGE_STEP_INSET = 0.01;
 
     static final class Gate {
         final int tick;
@@ -52,6 +54,7 @@ final class WindowRows {
 
     final List<Gate> gates = new ArrayList<Gate>();
     double margin;
+    boolean stepsFromEdge;
     final Set<Integer> grabs = new HashSet<Integer>();
     int count;
     final double[] value = new double[CAPACITY];
@@ -176,6 +179,9 @@ final class WindowRows {
         } else if (stepped) {
             support = plan.contact(rollout.stepsTo[t - 1]).rects;
         }
+        if (stepsFromEdge && support != null && !end && !stepped && rollout.standsOn[t] >= 0 && stepsBack(plan, support, t)) {
+            support = null;
+        }
         List<double[]> region = end ? target.rects : bumps ? plan.contact(rollout.bumpsUnder[t]).ceiling == null ? null
                 : plan.contact(rollout.bumpsUnder[t]).ceiling.rects : null;
         FastPlayer p = rollout.states[t];
@@ -191,6 +197,15 @@ final class WindowRows {
             return;
         }
         addBox(t, p, support, region, end ? 0.0 : EDGE, stepped);
+    }
+
+    private boolean stepsBack(WindowPlan plan, List<double[]> support, int t) {
+        FastPlayer p = rollout.states[t];
+        FastPlayer q = rollout.states[t + 1];
+        WindowContact from = plan.contact(rollout.standsOn[t]);
+        WindowContact to = rollout.stepsTo[t] >= 0 ? plan.contact(rollout.stepsTo[t]) : from;
+        return !rollout.realWalls && p.onGround && to.height - from.height <= EDGE_STEP
+                && !inside(support, p.posX, p.posZ, margin + EDGE) && inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET);
     }
 
     private void collectClimb(WindowContact.Ladder ladder, int t, boolean climbs) {

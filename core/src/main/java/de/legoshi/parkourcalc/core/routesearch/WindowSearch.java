@@ -27,7 +27,7 @@ final class WindowSearch {
     private static final double CLIMB_NOISE = 0.2;
     private static final int TRACK_STEPS = 12;
     private static final double TRACK_TURN = 15.0;
-    private static final double[] CIRCLE = circle();
+    static final double[] CIRCLE = circle();
 
     private final FastPlayer[] trace;
     private final int[] keys;
@@ -184,10 +184,13 @@ final class WindowSearch {
     }
 
     private static void disturb(double[] headings, int ticks, double size, int seed) {
-        Random random = new Random(seed * 31L);
+        disturb(headings, 0, ticks, 0.8, size, new Random(seed * 31L));
+    }
+
+    static void disturb(double[] headings, int from, int to, double keep, double size, Random random) {
         double drift = 0.0;
-        for (int j = 0; j < ticks; j++) {
-            drift = 0.8 * drift + random.nextGaussian() * size;
+        for (int j = from; j < to; j++) {
+            drift = keep * drift + random.nextGaussian() * size;
             headings[j] += drift;
         }
     }
