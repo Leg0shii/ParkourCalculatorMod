@@ -822,7 +822,7 @@ final class ProofRuleStep {
         if (!part.free()) return game.lowSneak ? new double[] {part.stop - EITHER, part.stop + EITHER} : new double[] {part.rep, part.rep};
         double low = Math.max(lines[axis].low(part.cell), -next.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 0));
         double high = Math.min(lines[axis].high(part.cell), next.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 0));
-        return high - low < INNER ? new double[] {part.rep, part.rep} : new double[] {low, high};
+        return low > high ? new double[] {part.rep, part.rep} : new double[] {low, high};
     }
 
     private void edge(ProofSet crept, double vy) {
