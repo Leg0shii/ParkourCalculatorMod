@@ -26,6 +26,8 @@ import java.util.function.BooleanSupplier;
 
 public final class PlanSearch {
 
+    private static final String NO_WAY = "no way in the map";
+
     public static final class Config {
         public long maxWork = 60_000_000L;
         public int threads = 1;
@@ -227,7 +229,15 @@ public final class PlanSearch {
         if (origin.speed != 0 || origin.slowness != 0 || origin.jumpBoost != 0) {
             return "movement effect";
         }
-        map = new PlanMap(worldAt(0), origin, goal.region());
+        String dry = plan(false);
+        return dry.equals(NO_WAY) ? plan(true) : dry;
+    }
+
+    private String plan(boolean swims) {
+        map = new PlanMap(worldAt(0), origin, goal.region(), swims);
+        if (swims && !map.kicks()) {
+            return NO_WAY;
+        }
         if (origin.onGround && map.start < 0) {
             return "no ground under the start";
         }
@@ -236,7 +246,7 @@ public final class PlanSearch {
         }
         forward = new PlanForward(map, limit - 1, config.cancelled);
         firstPossibleTick = forward.seekGoal();
-        return firstPossibleTick >= 0 ? "" : config.cancelled.getAsBoolean() ? "stopped" : "goal out of reach";
+        return firstPossibleTick >= 0 ? "" : config.cancelled.getAsBoolean() ? "stopped" : NO_WAY;
     }
 
     private void search() {

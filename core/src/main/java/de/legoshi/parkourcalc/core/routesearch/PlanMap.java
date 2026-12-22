@@ -53,7 +53,7 @@ final class PlanMap implements Cloneable {
     private final double[] tops;
     private final Map<Long, long[]> open = new ConcurrentHashMap<Long, long[]>();
 
-    PlanMap(FastWorld world, FastPlayer origin, AABB goal) {
+    PlanMap(FastWorld world, FastPlayer origin, AABB goal, boolean swims) {
         this.origin = origin;
         double x0 = finite(goal.min.x, origin.posX);
         double x1 = finite(goal.max.x, origin.posX);
@@ -80,7 +80,7 @@ final class PlanMap implements Cloneable {
             ceilings[i] -= WindowScene.BODY;
         }
         List<PlanLadder> holds = PlanLadder.collect(world, low, high);
-        pools = PlanPool.collect(world, low, high).toArray(new PlanPool[0]);
+        pools = swims ? PlanPool.collect(world, low, high).toArray(new PlanPool[0]) : new PlanPool[0];
         for (int i = 0; i < pools.length; i++) {
             List<PlanLadder> wet = PlanLadder.wet(pools[i], i, blocks);
             pools[i].walls = new int[wet.size()];
@@ -155,6 +155,15 @@ final class PlanMap implements Cloneable {
 
     int size() {
         return rows * words;
+    }
+
+    boolean kicks() {
+        for (PlanPool pool : pools) {
+            if (pool.walls.length > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     boolean hasGoal() {
