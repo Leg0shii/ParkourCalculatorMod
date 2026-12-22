@@ -110,6 +110,10 @@ public final class PlanSearch {
             return out;
         }
 
+        boolean refuses(PlanReach.Climb grab) {
+            return map.held != null && !map.ladders[map.held.ladder].wet() && map.held.ladder == grab.ladder || kickedBefore(grab);
+        }
+
         synchronized boolean kickedBefore(PlanReach.Climb grab) {
             if (grab == null || !map.ladders[grab.ladder].wet()) {
                 return false;
@@ -537,7 +541,7 @@ public final class PlanSearch {
     private PlanTree grown(Level level, int round) {
         Root root = level.root;
         int ticks = level.target - root.offset;
-        PlanTree tree = new PlanTree(root.map, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::kickedBefore, config.mostPlans << round,
+        PlanTree tree = new PlanTree(root.map, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::refuses, config.mostPlans << round,
                 config.listWork << 2 * round, () -> level.target >= limit || abandoned());
         tree.grow();
         work.addAndGet(tree.work());
