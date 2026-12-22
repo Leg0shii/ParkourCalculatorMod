@@ -51,6 +51,8 @@ final class RouteOrderLabel {
     List<Bump> bumps = Collections.emptyList();
     List<Turn> turns = Collections.emptyList();
     List<List<Turn>> sides;
+    double[] jumps;
+    double[][] leaps;
     double miss = Double.POSITIVE_INFINITY;
     double[] ahead;
     double left;
@@ -70,6 +72,7 @@ final class RouteOrderLabel {
     RouteOrderLabel like(RouteOrderLabel o) {
         bumps = o.bumps;
         turns = o.turns;
+        jumps = o.jumps;
         return this;
     }
 
@@ -93,6 +96,7 @@ final class RouteOrderLabel {
             RouteOrderLabel to = chain.get(i);
             RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
             next.turns = sides.get(i);
+            next.jumps = leaps[i];
             next.node = to.node;
             next.left = to.left;
             next.miss = to.miss;

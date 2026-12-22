@@ -43,6 +43,8 @@ final class RouteOrderFlight {
     static final double STILL = 0.005;
     private static final double WALKS = 0.021;
     private static final int FIRMER = 4;
+    private static final int FIRMEST = 8;
+    private static final double HEAVIER = 3.0;
     private static final double FIRM = 0.93;
     private static final double WALKED = 0.3;
     private static final double LEANS = 1.0;
@@ -162,6 +164,7 @@ final class RouteOrderFlight {
     private int offset;
     private final boolean[] sneaks;
     private final boolean[] bars;
+    private final double[][] leapt;
     private final Map<List<Object>, Integer> sides = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> turns = new HashMap<List<Object>, Integer>();
     private final Map<Integer, Integer> speeds = new HashMap<Integer, Integer>();
@@ -205,6 +208,7 @@ final class RouteOrderFlight {
         this.walls = new double[RouteOrderDual.SIDES][most + 2][];
         this.sneaks = new boolean[most + 2];
         this.bars = new boolean[most + 2];
+        this.leapt = new double[most + 2][];
         for (int i = 0; i < most + 2; i++) {
             stands.add(null);
         }
@@ -569,6 +573,8 @@ final class RouteOrderFlight {
             }
         }
         always();
+        Arrays.fill(leapt, null);
+        leap();
         startX = known.x[from];
         startZ = known.z[from];
         startMoveX = anchor.before == null ? moving(anchor.moveX) : anchor.moves(known, 0);
@@ -576,6 +582,7 @@ final class RouteOrderFlight {
         glide();
         label.miss = settle(wishX, wishZ, most);
         label.miss = label.miss > most || !firms ? label.miss : firm(label.miss, wishX, wishZ, most);
+        label.leaps = leaps();
         label.sides = label.ends && anchor.before == null && label.miss <= most ? every() : null;
         if (label.miss > most) {
             return false;
@@ -586,6 +593,35 @@ final class RouteOrderFlight {
 
     List<RouteOrderLabel.Turn> lastSides() {
         return sides().get(chain.size() - 1);
+    }
+
+    private double[][] leaps() {
+        double[][] out = new double[chain.size()][];
+        for (int i = 0; i < out.length; i++) {
+            int k = chain.get(i).leaves() - offset;
+            double much = Math.hypot(relax.thrustX[k], relax.thrustZ[k]);
+            out[i] = jumps[k] && much > FIRM ? new double[]{relax.thrustX[k] / much, relax.thrustZ[k] / much} : null;
+        }
+        return out;
+    }
+
+    private void leap() {
+        for (RouteOrderLabel to : chain) {
+            int k = to.leaves() - offset;
+            double[] way = to.jumps;
+            if (jumps[k] && real != null && to.leaves() + 1 < real.length && to.leaves() > 0) {
+                int t = to.leaves();
+                double x = real[t + 1][0] - real[t][0] - (k == 0 ? 0.0 : relax.drag[k - 1]) * (real[t][0] - real[t - 1][0]);
+                double z = real[t + 1][2] - real[t][2] - (k == 0 ? 0.0 : relax.drag[k - 1]) * (real[t][2] - real[t - 1][2]);
+                double much = Math.hypot(x, z);
+                way = much > FIRM * relax.push[k] && much < 1.01 * relax.push[k] ? new double[]{x / much, z / much} : null;
+            }
+            if (jumps[k] && way != null) {
+                relax.leanX[k] = LEANS * way[0];
+                relax.leanZ[k] = LEANS * way[1];
+                leapt[k] = way;
+            }
+        }
     }
 
     private List<List<RouteOrderLabel.Turn>> every() {
@@ -803,6 +839,8 @@ final class RouteOrderFlight {
         return n;
     }
 
+    String lacking = "";
+
     String prices() {
         StringBuilder out = new StringBuilder();
         List<int[]> all = new ArrayList<int[]>();
@@ -842,20 +880,22 @@ final class RouteOrderFlight {
 
     double firm(double miss, double wishX, double wishZ, double most) {
         double now = miss;
-        for (int round = 0; round < FIRMER; round++) {
+        double lean = LEANS;
+        for (int round = 0; round < (relax.patient ? FIRMEST : FIRMER); round++) {
             boolean weak = false;
             for (int k = done; k < n; k++) {
                 double much = jumps[k] && !halted(true, k + 1) && !halted(false, k + 1) ? Math.hypot(relax.thrustX[k], relax.thrustZ[k]) : 1.0;
                 if (much < FIRM && much > WALKED) {
                     weak = true;
-                    relax.leanX[k] = LEANS * relax.thrustX[k] / much;
-                    relax.leanZ[k] = LEANS * relax.thrustZ[k] / much;
+                    relax.leanX[k] = lean * (leapt[k] == null ? relax.thrustX[k] / much : leapt[k][0]);
+                    relax.leanZ[k] = lean * (leapt[k] == null ? relax.thrustZ[k] / much : leapt[k][1]);
                 }
             }
             if (!weak) {
                 return now;
             }
             firmed++;
+            lean *= relax.patient ? HEAVIER : 1.0;
             now = settle(wishX, wishZ, most);
             if (now > most) {
                 soft++;
@@ -863,9 +903,11 @@ final class RouteOrderFlight {
             }
         }
         double lacks = 0.0;
+        lacking = "";
         for (int k = done; k < n; k++) {
             double much = jumps[k] && !halted(true, k + 1) && !halted(false, k + 1) ? Math.hypot(relax.thrustX[k], relax.thrustZ[k]) : 1.0;
             lacks = much < FIRM && much > WALKED ? Math.max(lacks, (FIRM - much) * relax.push[k]) : lacks;
+            lacking += much < FIRM && much > WALKED ? String.format(Locale.ROOT, " jump %d much %.3f lean %.2f %.2f thrust %.3f %.3f", offset + k, much, relax.leanX[k], relax.leanZ[k], relax.thrustX[k], relax.thrustZ[k]) : "";
         }
         soft += lacks > 0.0 ? 1 : 0;
         return now + lacks * lacks;
@@ -966,7 +1008,7 @@ final class RouteOrderFlight {
             }
         }
         if (t < n && relax.push[t] > 0.0 && relax.push[t] <= PlanReach.AIR_PUSH) {
-            relax.push[t] = PlanReach.AIR_PUSH * (p.jumpMovementFactor < WALKS ? WALKING : 1.0);
+            relax.push[t] = PlanReach.AIR_PUSH * (p.jumpMovementFactor < WALKS ? WALKING : 1.0) * (sneaks[t] ? SNEAKING : 1.0);
         }
         startX = p.posX;
         startZ = p.posZ;

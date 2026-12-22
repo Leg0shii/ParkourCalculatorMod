@@ -361,6 +361,7 @@ final class RouteOrder {
             RouteOrderLabel next = null;
             RouteOrderLabel near = null;
             String why = "";
+            String lacking = "";
             int asked = 0;
             int most = 0;
             String other = "";
@@ -398,11 +399,12 @@ final class RouteOrder {
                     next = to;
                 } else if (near == null || to.miss < near.miss) {
                     near = to;
+                    lacking = flight.lacking;
                     why = flight.broken() + " real " + flight.against(real);
                 }
             }
             if (next == null && !loose) {
-                config.note.accept(String.format(Locale.ROOT, "TRACE exact heights: %d alike, longest same until %d by %s, nearest %s", asked, most, other, near == null ? "none" : String.format(Locale.ROOT, "%.4f %s %s", Math.sqrt(near.miss), ticks(near), why)));
+                config.note.accept(String.format(Locale.ROOT, "TRACE exact heights: %d alike, longest same until %d by %s, nearest %s", asked, most, other, near == null ? "none" : String.format(Locale.ROOT, "%.4f %s %s", Math.sqrt(near.miss), ticks(near), why)) + flight.prices() + lacking);
                 loose = true;
                 continue;
             }
@@ -418,7 +420,7 @@ final class RouteOrder {
                 }
                 config.note.accept("TRACE listed " + list + " odd " + leaving.odd);
                 StringBuilder rows = new StringBuilder("TRACE real");
-                for (int t = at.tick; t < real.length && t < at.tick + 40; t++) {
+                for (int t = Math.max(0, at.tick - 60); t < real.length && t < at.tick + 40; t++) {
                     rows.append(String.format(Locale.ROOT, "%n    R %d %.6f %.4f %.6f %s", t, real[t][0], real[t][1], real[t][2], real[t][3] > 0.0 ? "g" : ""));
                 }
                 for (RouteOrderLabel to : leaving.out) {
