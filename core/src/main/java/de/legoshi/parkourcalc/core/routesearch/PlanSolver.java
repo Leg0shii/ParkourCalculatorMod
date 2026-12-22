@@ -64,6 +64,7 @@ final class PlanSolver {
     private final WindowThrift landings = new WindowThrift();
     private final PlanOdds[] looked = new PlanOdds[LOOKS.length];
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds settling = new PlanOdds(0.03, 0.08);
     private final PlanOdds chasing = new PlanOdds(0.2);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
 
@@ -177,7 +178,12 @@ final class PlanSolver {
 
     private void again(PlanCandidate c) {
         if (c.miss < SCREEN) {
-            c.chase = true;
+            c.chase = !settling.worth(c.miss);
+            if (!c.chase) {
+                double before = c.miss;
+                better(c, chased(c));
+                settling.tell(before, c.miss < UNSURE);
+            }
             return;
         }
         better(c, steeredFreely(c));
