@@ -59,6 +59,7 @@ final class WindowRollout {
     final int[] bumpsUnder = new int[MAX_TICKS];
     final int[] climbsTo = new int[MAX_TICKS + 1];
     final boolean[] unpressed = new boolean[MAX_TICKS + 1];
+    final PlanLadder[] past = new PlanLadder[MAX_TICKS];
     final int[] keys = new int[MAX_TICKS];
     final float[] yaws = new float[MAX_TICKS];
     final double[][] gainX = new double[MAX_TICKS + 1][MAX_TICKS];
@@ -335,7 +336,8 @@ final class WindowRollout {
         }
         p.yaw = yaws[t];
         FastWorld world = ground ? groundWorld(plan, sinks ? at + 1 : at, leaves, steps) : airWorld(contact, p, hanging, t - airborne);
-        movement.world(world);
+        past[t] = !ground && contact.climbedTo && !contact.endsAtGrab && t >= contact.release && p.motionY < -SLIDE ? contact.fallsPast(p) : null;
+        movement.world(past[t] == null ? world : scene.still(world));
         double before = p.posY;
         double fromX = p.posX;
         double fromZ = p.posZ;
@@ -350,7 +352,7 @@ final class WindowRollout {
             movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;
-        if (stop != null || unpressed[t]) {
+        if (stop != null || unpressed[t] || past[t] != null || !ground && contact.brushes(t)) {
             track.refuse(t);
         } else {
             track.record(t, states[t], p, keys[t], world, room(plan, contact, world));
@@ -536,6 +538,9 @@ final class WindowRollout {
     }
 
     private FastWorld airWorld(WindowContact contact, FastPlayer p, int hanging, int flown) {
+        if (contact.brushes(t)) {
+            return contact.rungs;
+        }
         if (contact.grabsBare()) {
             if (hanging != 0) {
                 return realWalls && contact.ladder.wet() ? scene.real : contact.ladder.bare;

@@ -104,6 +104,12 @@ final class PlanCandidate {
                 return null;
             }
             c.exit = draft.exits[i];
+            PlanReach.Leg leg = draft.legs[i];
+            if (leg != null && leg.brushed != 0L) {
+                c.brushed = leg.brushed;
+                c.rung = map.ladders[leg.rung].column();
+                c.rungs = scene.rungs(map.ladders[leg.rung]);
+            }
             c.climbedTo = i == 0 && map.held != null;
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
             c.slack = c.climbedTo && !draft.climbs[0].slips() ? draft.climbs[0].slack - 1 : -1;
@@ -143,6 +149,15 @@ final class PlanCandidate {
             out.contacts.add(c);
         }
         return out;
+    }
+
+    boolean brushes() {
+        for (PlanTree.Landing landing : path) {
+            if (landing.leg.brushed != 0L) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static PlanPool heldPool(PlanMap map) {

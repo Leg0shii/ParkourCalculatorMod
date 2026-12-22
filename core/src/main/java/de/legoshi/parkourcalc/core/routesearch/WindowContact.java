@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
 import java.util.ArrayList;
@@ -122,6 +123,9 @@ final class WindowContact implements Cloneable {
     double bumpHeight = Double.NaN;
     double bumpMotion;
     PlanHop hop;
+    long brushed;
+    double[] rung;
+    FastWorld rungs;
 
     WindowContact(double x, double height, double z) {
         this.x = x;
@@ -143,6 +147,20 @@ final class WindowContact implements Cloneable {
 
     boolean bumpsAtTakeoff() {
         return !Double.isNaN(bumpHeight);
+    }
+
+    boolean brushes(int tick) {
+        return tick < Long.SIZE && (brushed >> tick & 1L) != 0L;
+    }
+
+    PlanLadder fallsPast(FastPlayer p) {
+        for (int i = -1; sides != null && i < sides.length; i++) {
+            PlanLadder ladder = i < 0 ? beside : sides[i];
+            if (ladder != null && !ladder.wet() && ladder.covers(p)) {
+                return ladder;
+            }
+        }
+        return null;
     }
 
     boolean slippery() {

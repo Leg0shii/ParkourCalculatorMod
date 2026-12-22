@@ -300,6 +300,11 @@ final class PlanLadder {
         return WindowScene.holds(p) && spans(p.posY) && WindowScene.floor(p.posX) == x && WindowScene.floor(p.posZ) == z;
     }
 
+    boolean covers(FastPlayer p) {
+        int cell = WindowScene.floor(p.posY);
+        return cell >= low && cell <= high && WindowScene.floor(p.posX) == x && WindowScene.floor(p.posZ) == z;
+    }
+
     boolean within(FastPlayer p, double push) {
         double at = normalX != 0 ? p.posX + p.motionX : p.posZ + p.motionZ;
         return (normalX + normalZ) * (at - wall) + 0.9 * push > 0.0 && touches(p.posY + p.motionY);

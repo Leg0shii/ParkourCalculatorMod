@@ -248,7 +248,11 @@ final class WindowRows {
         boolean lost = !end && !stepped && losesJump(t - 1);
         List<double[]> foreign = end || rollout.gripsOn[t] < 0 ? null : plan.contact(rollout.gripsOn[t]).foreign;
         List<double[]> webs = end ? Collections.<double[]>emptyList() : PlanWebs.around(scene.at(offset + t), rollout.states[t], !climbing && staysDry(plan.contact(rollout.heads[t])));
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
+        if (!end && rollout.past[t] != null) {
+            keepOff(rollout.past[t], t);
+        }
+        boolean brushes = !end && plan.contact(rollout.heads[t]).brushes(t);
+        if (rollout.realWalls && !brushes && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
@@ -312,6 +316,7 @@ final class WindowRows {
         if (region == null && rollout.hops[t - 1] != null) {
             region = rollout.hops[t - 1].roof;
         }
+        region = brushes && region == null ? Collections.singletonList(plan.contact(rollout.heads[t]).rung) : region;
         boolean backOn = t == 1 && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
                 && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
         if (backOn) {
@@ -408,6 +413,18 @@ final class WindowRows {
         WindowContact to = rollout.stepsTo[t] >= 0 ? plan.contact(rollout.stepsTo[t]) : from;
         return !rollout.realWalls && p.onGround && to.height - from.height <= EDGE_STEP
                 && !inside(support, p.posX, p.posZ, margin + EDGE) && inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET);
+    }
+
+    private void keepOff(PlanLadder ladder, int t) {
+        FastPlayer p = rollout.states[t];
+        double[] cell = ladder.column();
+        double[] out = {ladder.normalX > 0 ? FAR : cell[1] - p.posX, ladder.normalX < 0 ? FAR : p.posX - cell[0], ladder.normalZ > 0 ? FAR : cell[3] - p.posZ, ladder.normalZ < 0 ? FAR : p.posZ - cell[2]};
+        int side = 0;
+        for (int i = 1; i < out.length; i++) {
+            side = out[i] < out[side] ? i : side;
+        }
+        int way = side % 2 == 0 ? -1 : 1;
+        add(t, side < 2 ? way : 0, side < 2 ? 0 : way, out[side] + HAIR);
     }
 
     private void collectHang(WindowContact.Ladder ladder, int t, boolean end) {

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -41,6 +42,7 @@ final class WindowScene {
     private final Map<List<Object>, WindowContact> contacts = new HashMap<List<Object>, WindowContact>();
     private final Map<List<Object>, FastWorld> roofs = new HashMap<List<Object>, FastWorld>();
     private final Map<List<Object>, WindowContact.Ceiling> ceilings = new HashMap<List<Object>, WindowContact.Ceiling>();
+    private final Map<FastWorld, FastWorld> stills = new IdentityHashMap<FastWorld, FastWorld>();
     private final Map<List<Object>, FastWorld> rungs = new HashMap<List<Object>, FastWorld>();
     private final int minX, minY, minZ, maxX, maxY, maxZ;
 
@@ -376,8 +378,29 @@ final class WindowScene {
 
     synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean[] presses) {
         WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry, presses);
-        out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
+        out.bare = rungs(l);
         return out;
+    }
+
+    synchronized FastWorld still(FastWorld world) {
+        return stills.computeIfAbsent(world, k -> {
+            FastWorld out = k.copy();
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    for (int x = minX; x <= maxX; x++) {
+                        BlockKind kind = k.at(x, y, z);
+                        if (kind.has(BlockKind.LADDER)) {
+                            out.set(x, y, z, new BlockKind(kind.id, kind.meta, kind.flags & ~BlockKind.LADDER, kind.slipperiness, kind.boxes));
+                        }
+                    }
+                }
+            }
+            return out;
+        });
+    }
+
+    synchronized FastWorld rungs(PlanLadder l) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high, l.wet()), k -> bareRungs(l));
     }
 
     synchronized FastWorld drained(PlanPool pool) {
