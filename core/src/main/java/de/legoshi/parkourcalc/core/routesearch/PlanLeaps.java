@@ -67,7 +67,8 @@ final class PlanLeaps {
     }
 
     static final int SHARE = Integer.getInteger("pkc.route.leapShare", 1);
-    static final boolean CATCHES = SHARE > 0 && !"false".equals(System.getProperty("pkc.route.leapCatches"));
+    static final int LADDER_SHARE = Integer.getInteger("pkc.route.leapLadderShare", 4) * SHARE;
+    static final boolean CATCHES = SHARE > 0 && Boolean.getBoolean("pkc.route.leapCatches");
     static final boolean HELD = CATCHES && !"false".equals(System.getProperty("pkc.route.leapHeld"));
     private static final long AFTER_NANOS = Long.getLong("pkc.route.leapAfterMillis", 1000L) * 1_000_000L;
     private static final long AFTER_WORK = Long.getLong("pkc.route.leapAfterWork", 200_000L);

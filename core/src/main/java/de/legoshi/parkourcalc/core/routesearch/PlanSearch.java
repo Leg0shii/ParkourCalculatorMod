@@ -1144,7 +1144,8 @@ public final class PlanSearch {
             return lanes.get(WHOLE).poll();
         }
         PriorityQueue<Task> leap = leaping();
-        boolean leaps = !leap.isEmpty() && PlanLeaps.after(config.threads) + leaptNanos * PlanLeaps.SHARE <= mainNanos && (leap != lanes.get(CLIMB_LEAP) || climbsMay());
+        boolean noLadder = byLadder.isEmpty() && leading.isEmpty() && late.isEmpty() && kin.isEmpty();
+        boolean leaps = !leap.isEmpty() && PlanLeaps.after(config.threads) + leaptNanos * (noLadder ? PlanLeaps.SHARE : PlanLeaps.LADDER_SHARE) <= mainNanos && (leap != lanes.get(CLIMB_LEAP) || climbsMay());
         if (leaps && corners != null && leaptNanos <= corners.spent()) {
             return leap.poll();
         }
