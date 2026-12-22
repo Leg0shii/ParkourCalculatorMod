@@ -8,10 +8,12 @@ final class ExactChainSolver {
     static final int SPEED = 1;
     static final int MOVE = 2;
     static final int WISH = 3;
-    static final int DRIFT = 4;
-    static final int CREEP = 5;
-    static final int END = 6;
-    private static final int KINDS = 6;
+    static final int LAND = 4;
+    static final int HELD = 5;
+    static final int DRIFT = 6;
+    static final int CREEP = 7;
+    static final int END = 8;
+    private static final int KINDS = 8;
     private static final int ROUNDS = 60;
     private static final double SURE = 1.0e-9;
     private static final double CLOSE = 1.0e-8;
@@ -85,7 +87,7 @@ final class ExactChainSolver {
         carry = new double[2 * most];
         stop = new double[2 * most];
         keep = new double[2 * most];
-        crept = new boolean[most];
+        crept = new boolean[2 * most];
         for (int k = 0; k < KINDS; k++) {
             value[k] = new double[2 * most + 2];
             first[k] = new double[2 * most + 2];
@@ -135,7 +137,7 @@ final class ExactChainSolver {
         ends = 0;
         Arrays.fill(drifts, 0, 2 * length, false);
         Arrays.fill(creeps, 0, 2 * length, false);
-        Arrays.fill(crept, 0, length, false);
+        Arrays.fill(crept, 0, 2 * length, false);
         for (int i = 0; i < 2 * length; i++) {
             carry[i] = 1.0;
             keep[i] = 1.0;
@@ -225,8 +227,12 @@ final class ExactChainSolver {
             value[MOVE][i + 1] = wz;
             value[WISH][i] = x + wx;
             value[WISH][i + 1] = z + wz;
-            double goX = crept[t] ? value[CREEP][i] : wx;
-            double goZ = crept[t] ? value[CREEP][i + 1] : wz;
+            double goX = crept[i] ? value[CREEP][i] : wx;
+            double goZ = crept[i + 1] ? value[CREEP][i + 1] : wz;
+            value[LAND][i] = x + goX;
+            value[LAND][i + 1] = z + goZ;
+            value[HELD][i] = wx - goX;
+            value[HELD][i + 1] = wz - goZ;
             boolean freeX = Double.isNaN(stop[i]);
             boolean freeZ = Double.isNaN(stop[i + 1]);
             x = freeX ? x + goX : stop[i];
@@ -580,9 +586,9 @@ final class ExactChainSolver {
             boolean freeZ = Double.isNaN(stop[i + 1]);
             double kx = freeX ? keep[i] : 0.0;
             double kz = freeZ ? keep[i + 1] : 0.0;
-            double axx = freeX ? xx : 0.0;
+            double axx = freeX ? xx + bend[LAND][i] : 0.0;
             double axz = freeX && freeZ ? xz : 0.0;
-            double azz = freeZ ? zz : 0.0;
+            double azz = freeZ ? zz + bend[LAND][i + 1] : 0.0;
             double bxx = freeX ? xa * kx : 0.0;
             double bxz = freeX ? xb * kz : 0.0;
             double bzx = freeZ ? za * kx : 0.0;
@@ -602,14 +608,16 @@ final class ExactChainSolver {
             double wxx;
             double wxz;
             double wzz;
-            if (crept[t]) {
+            if (crept[i] || crept[i + 1]) {
                 double gxx = 0.0;
                 double gxz = 0.0;
                 double gzz = 0.0;
-                boolean gx = freeX && creeps[i];
-                boolean gz = freeZ && creeps[i + 1];
-                double hx = axx + bend[CREEP][i];
-                double hz = azz + bend[CREEP][i + 1];
+                boolean gx = freeX && crept[i] && creeps[i];
+                boolean gz = freeZ && crept[i + 1] && creeps[i + 1];
+                double rx = crept[i] ? bend[HELD][i] : 0.0;
+                double rz = crept[i + 1] ? bend[HELD][i + 1] : 0.0;
+                double hx = axx + bend[CREEP][i] + rx;
+                double hz = azz + bend[CREEP][i + 1] + rz;
                 if (gx && gz) {
                     double det = hx * hz - axz * axz;
                     gxx = hz / det;
@@ -620,34 +628,42 @@ final class ExactChainSolver {
                 } else if (gz) {
                     gzz = 1.0 / hz;
                 }
+                double goX = crept[i] ? 0.0 : 1.0;
+                double goZ = crept[i + 1] ? 0.0 : 1.0;
+                double exx = bxx + axx * goX;
+                double exz = bxz + axz * goZ;
+                double ezx = bzx + axz * goX;
+                double ezz = bzz + azz * goZ;
+                double vxx = exx - rx;
+                double vzz = ezz - rz;
                 double lxx = gxx * axx + gxz * axz;
                 double lxz = gxx * axz + gxz * azz;
-                double lzx = gxz * axx + gzz * axz;
                 double lzz = gxz * axz + gzz * azz;
-                double nxx = gxx * bxx + gxz * bzx;
-                double nxz = gxx * bxz + gxz * bzz;
-                double nzx = gxz * bxx + gzz * bzx;
-                double nzz = gxz * bxz + gzz * bzz;
+                double lzx = gxz * axx + gzz * axz;
+                double nxx = gxx * vxx + gxz * ezx;
+                double nxz = gxx * exz + gxz * vzz;
+                double nzx = gxz * vxx + gzz * ezx;
+                double nzz = gxz * exz + gzz * vzz;
                 pxx = axx - axx * lxx - axz * lzx + qx;
                 pxz = axz - axx * lxz - axz * lzz;
                 pzz = azz - axz * lxz - azz * lzz + qz;
-                mxx = bxx - axx * nxx - axz * nzx + qx;
-                mxz = bxz - axx * nxz - axz * nzz;
-                mzx = bzx - axz * nxx - azz * nzx;
-                mzz = bzz - axz * nxz - azz * nzz + qz;
-                wxx = cxx - bxx * nxx - bzx * nzx + qx;
-                wxz = cxz - bxx * nxz - bzx * nzz;
-                wzz = czz - bxz * nxz - bzz * nzz + qz;
+                mxx = exx - axx * nxx - axz * nzx + qx;
+                mxz = exz - axx * nxz - axz * nzz;
+                mzx = ezx - axz * nxx - azz * nzx;
+                mzz = ezz - axz * nxz - azz * nzz + qz;
+                wxx = cxx + goX * (axx + 2.0 * bxx) + rx - vxx * nxx - ezx * nzx + qx;
+                wxz = cxz + goX * axz * goZ + goX * bxz + bzx * goZ - vxx * nxz - ezx * nzz;
+                wzz = czz + goZ * (azz + 2.0 * bzz) + rz - exz * nxz - vzz * nzz + qz;
                 f[k + 26] = gxx;
                 f[k + 27] = gxz;
                 f[k + 28] = gzz;
                 f[k + 29] = axx;
                 f[k + 30] = axz;
                 f[k + 31] = azz;
-                f[k + 32] = bxx;
-                f[k + 33] = bxz;
-                f[k + 34] = bzx;
-                f[k + 35] = bzz;
+                f[k + 32] = vxx;
+                f[k + 33] = exz;
+                f[k + 34] = ezx;
+                f[k + 35] = vzz;
             } else {
                 pxx = axx + qx;
                 pxz = axz;
@@ -772,8 +788,8 @@ final class ExactChainSolver {
             int v = VECTOR * t;
             boolean freeX = Double.isNaN(stop[i]);
             boolean freeZ = Double.isNaN(stop[i + 1]);
-            double ax = freeX ? px : 0.0;
-            double az = freeZ ? pz : 0.0;
+            double ax = freeX ? px + pull[LAND][i] : 0.0;
+            double az = freeZ ? pz + pull[LAND][i + 1] : 0.0;
             double bx = freeX ? keep[i] * vx : 0.0;
             double bz = freeZ ? keep[i + 1] * vz : 0.0;
             double qx = pull[WISH][i];
@@ -782,17 +798,17 @@ final class ExactChainSolver {
             double mz;
             double wx;
             double wz;
-            if (crept[t]) {
-                double hx = ax + pull[CREEP][i];
-                double hz = az + pull[CREEP][i + 1];
+            if (crept[i] || crept[i + 1]) {
+                double hx = ax + pull[CREEP][i] - pull[HELD][i];
+                double hz = az + pull[CREEP][i + 1] - pull[HELD][i + 1];
                 double gx = f[k + 26] * hx + f[k + 27] * hz;
                 double gz = f[k + 27] * hx + f[k + 28] * hz;
                 vec[v + 6] = gx;
                 vec[v + 7] = gz;
                 mx = ax - f[k + 29] * gx - f[k + 30] * gz + qx;
                 mz = az - f[k + 30] * gx - f[k + 31] * gz + qz;
-                wx = bx - f[k + 32] * gx - f[k + 34] * gz + qx;
-                wz = bz - f[k + 33] * gx - f[k + 35] * gz + qz;
+                wx = bx + (crept[i] ? pull[HELD][i] : ax) - f[k + 32] * gx - f[k + 34] * gz + qx;
+                wz = bz + (crept[i + 1] ? pull[HELD][i + 1] : az) - f[k + 33] * gx - f[k + 35] * gz + qz;
             } else {
                 mx = ax + qx;
                 mz = az + qz;
@@ -850,14 +866,18 @@ final class ExactChainSolver {
             out[WISH][i + 1] = z + wz;
             double goX = wx;
             double goZ = wz;
-            if (crept[t]) {
+            if (crept[i] || crept[i + 1]) {
                 double hx = f[k + 29] * x + f[k + 30] * z + f[k + 32] * wx + f[k + 33] * wz;
                 double hz = f[k + 30] * x + f[k + 31] * z + f[k + 34] * wx + f[k + 35] * wz;
-                goX = -(f[k + 26] * hx + f[k + 27] * hz) - vec[v + 6];
-                goZ = -(f[k + 27] * hx + f[k + 28] * hz) - vec[v + 7];
+                if (crept[i]) goX = -(f[k + 26] * hx + f[k + 27] * hz) - vec[v + 6];
+                if (crept[i + 1]) goZ = -(f[k + 27] * hx + f[k + 28] * hz) - vec[v + 7];
                 out[CREEP][i] = goX;
                 out[CREEP][i + 1] = goZ;
             }
+            out[LAND][i] = x + goX;
+            out[LAND][i + 1] = z + goZ;
+            out[HELD][i] = wx - goX;
+            out[HELD][i + 1] = wz - goZ;
             boolean freeX = Double.isNaN(stop[i]);
             boolean freeZ = Double.isNaN(stop[i + 1]);
             x = freeX ? x + goX : 0.0;
@@ -914,18 +934,28 @@ final class ExactChainSolver {
             if (!freeX) {
                 flat += px * stop[i];
             } else {
+                px += pull[LAND][i];
                 nx += px;
                 fx += keep[i] * vx;
-                if (crept[t]) flat += least(px, i, CREEP, creeps);
-                else fx += px;
+                if (crept[i]) {
+                    fx += pull[HELD][i];
+                    flat += least(px - pull[HELD][i], i, CREEP, creeps);
+                } else {
+                    fx += px;
+                }
             }
             if (!freeZ) {
                 flat += pz * stop[i + 1];
             } else {
+                pz += pull[LAND][i + 1];
                 nz += pz;
                 fz += keep[i + 1] * vz;
-                if (crept[t]) flat += least(pz, i + 1, CREEP, creeps);
-                else fz += pz;
+                if (crept[i + 1]) {
+                    fz += pull[HELD][i + 1];
+                    flat += least(pz - pull[HELD][i + 1], i + 1, CREEP, creeps);
+                } else {
+                    fz += pz;
+                }
             }
             flat -= push[t] * Math.sqrt(fx * fx + fz * fz);
             flat += least(fx, i, DRIFT, drifts) + least(fz, i + 1, DRIFT, drifts);
