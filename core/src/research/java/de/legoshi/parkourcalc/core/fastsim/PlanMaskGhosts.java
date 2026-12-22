@@ -49,7 +49,7 @@ public final class PlanMaskGhosts {
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.through = true;
-            ProofSearch.Result r = search.run(c.first(rules, pass.box, pass.paired));
+            ProofSearch.Result r = search.run(c.first(rules, pass.box, pass.paired, pass.shape));
             System.out.println("PASS " + (pass.box ? "b" : pass.paired ? "p" : "") + pass.sets + " first " + r.goalTick + " stopped " + r.stopped + " nodes " + r.nodes + " seconds " + r.seconds);
             if (r.stopped) break;
             trail = new ProofTrail(r.layers);
