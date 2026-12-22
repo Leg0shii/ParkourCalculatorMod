@@ -32,9 +32,6 @@ final class PlanWholeReach {
     private final double[] far = new double[2];
     private double[] from = new double[2 * CORNERS];
     private double[] to = new double[2 * CORNERS];
-    private final double[][] middle;
-    private final double[][][] onto;
-    private final int[][] since;
     private int size;
     boolean onwards;
     private final int[] passed = new int[2];
@@ -57,9 +54,6 @@ final class PlanWholeReach {
         behind = new double[2][ticks + 1][128];
         left = new int[2][ticks + 1];
         above = new double[2][ticks + 1];
-        middle = new double[2][ticks + 1];
-        onto = new double[2][ticks + 1][128];
-        since = new int[2][ticks + 1];
         below = new double[2][ticks + 1];
     }
 
@@ -478,25 +472,19 @@ final class PlanWholeReach {
             System.arraycopy(from, 0, ahead[axis][t], 0, 2 * size);
             sizes[axis][t] = size;
         }
-        System.arraycopy(free, 0, middle[axis], 0, n + 1);
         if (onwards) {
-            Arrays.fill(since[axis], 0, n + 1, 0);
             return true;
         }
-        boolean everywhere = true;
-        since[axis][n] = 0;
+        range(axis, n, free[n]);
         for (int t = n; t > 1; t--) {
             int j = t - 1;
-            since[axis][j] = 0;
             boolean slowed = above[axis][t] > 0.0 || below[axis][t] > 0.0;
-            boolean shuts = high[axis][t] + slack - free[t] <= FAR || free[t] - low[axis][t] + slack <= FAR;
-            everywhere = everywhere && !shuts || carry[j] == 0.0 || keep[j] == 0.0 || slowed && !everywhere && size > FEW / 2;
-            if (everywhere) {
-                anywhere();
+            if (carry[j] == 0.0 || keep[j] == 0.0 || slowed && size > FEW / 2) {
+                size = sizes[axis][j];
+                System.arraycopy(ahead[axis][j], 0, from, 0, 2 * size);
+                range(axis, j, free[j]);
                 continue;
             }
-            clip(1.0, 0.0, high[axis][t] + slack - free[t]);
-            clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
             if (slowed) {
                 double step = free[t] - free[j];
                 hurry(axis, t, -PlanWholeChain.SLIDE - step, PlanWholeChain.SLIDE - step);
@@ -509,42 +497,15 @@ final class PlanWholeReach {
                 from[2 * i] -= v;
                 from[2 * i + 1] = v / carry[j];
             }
-            clip(0.0, 1.0, 2.0);
-            clip(0.0, -1.0, 2.0);
-            keep(axis, j);
+            double[] shape = ahead[axis][j];
+            int corners = sizes[axis][j];
+            meet(shape, corners);
+            if (size == 0) {
+                return false;
+            }
+            range(axis, j, free[j]);
         }
         return true;
-    }
-
-    private void keep(int axis, int t) {
-        if (onto[axis][t].length < 2 * size) {
-            onto[axis][t] = new double[4 * size];
-        }
-        System.arraycopy(from, 0, onto[axis][t], 0, 2 * size);
-        since[axis][t] = size;
-    }
-
-    void at(int t, double[] span) {
-        for (int axis = 0; axis < 2; axis++) {
-            if (since[axis][t] > 0) {
-                boolean fewer = sizes[axis][t] < 3 || since[axis][t] > 2 && area(ahead[axis][t], sizes[axis][t]) < area(onto[axis][t], since[axis][t]);
-                double[] inner = (fewer ? ahead : onto)[axis][t];
-                size = (fewer ? sizes : since)[axis][t];
-                System.arraycopy(inner, 0, from, 0, 2 * size);
-                meet((fewer ? onto : ahead)[axis][t], (fewer ? since : sizes)[axis][t]);
-                since[axis][t] = 0;
-                double free = middle[axis][t];
-                double before = least[axis][t];
-                double after = most[axis][t];
-                range(axis, t, free);
-                if (size == 0) {
-                    least[axis][t] = before;
-                    most[axis][t] = after;
-                }
-            }
-            span[2 * axis] = least[axis][t];
-            span[2 * axis + 1] = most[axis][t];
-        }
     }
 
     private void thrust(PlanWholeChain chain, int axis, int j, double slack) {
@@ -792,15 +753,6 @@ final class PlanWholeReach {
                 at = Math.min(at, size - 1);
             }
         }
-    }
-
-    private static double area(double[] shape, int corners) {
-        double out = 0.0;
-        for (int i = 0; i < corners; i++) {
-            int k = i + 1 == corners ? 0 : i + 1;
-            out += (shape[2 * i] - shape[0]) * (shape[2 * k + 1] - shape[1]) - (shape[2 * k] - shape[0]) * (shape[2 * i + 1] - shape[1]);
-        }
-        return out;
     }
 
     private int furthest(int near, double x, double v) {
