@@ -47,13 +47,6 @@ final class ExactRivalDecide implements ExactRun.Decide {
         return tree.refused() && !rival.unsure && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
     }
 
-    static int[] DEBUG;
-
-    private static boolean dbg(ProofNode next, double[] q, ExactRivalPlace place, ProofRules rules) {
-        System.out.println("DEBUG next " + new ExactRivalPlace(next, next.y, next.y, rules.tile(next), false) + " empty " + (next.set == null || next.set.empty()) + " meets " + place.meets(rules.tile(next)) + " has " + next.set.contains(q[0], q[1], q[2], q[3], 1.0e-3));
-        return true;
-    }
-
     private void tell(String format, Object... values) {
         if (say != null) say.accept(String.format(Locale.ROOT, format, values));
     }
@@ -129,11 +122,6 @@ final class ExactRivalDecide implements ExactRun.Decide {
                 best[0] = bare;
                 made[0] = step;
             });
-            if ((best[0] == null || score[0] > OFF) && DEBUG == null) {
-                DEBUG = new int[] {t};
-                System.out.println("DEBUG at " + java.util.Arrays.toString(p) + " to " + java.util.Arrays.toString(q) + " box " + now.set.support(1, 0, 0) + " " + -now.set.support(-1, 0, 0) + " " + now.set.support(0, 1, 0) + " " + -now.set.support(0, -1, 0) + " speed " + now.set.supportSpeed(1, 0) + " " + -now.set.supportSpeed(-1, 0) + " " + now.set.supportSpeed(0, 1) + " " + -now.set.supportSpeed(0, -1) + " y " + now.y + " vy " + now.vy + " tile " + new ExactRivalPlace(now, now.y, now.y, rules.tile(now), false));
-                rules.step(from, next -> dbg(next, q, place, rules));
-            }
             if (best[0] == null || score[0] > OFF) {
                 tell("RIVAL way lost at tick %d of %d, places %d, off %.6f, wanted %s", t, at.length, seen[0], score[0], place);
                 return null;
