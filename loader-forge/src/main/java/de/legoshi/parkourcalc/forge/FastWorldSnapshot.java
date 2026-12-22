@@ -37,11 +37,16 @@ final class FastWorldSnapshot {
         List<AxisAlignedBB> boxes = new ArrayList<AxisAlignedBB>();
         Map<IBlockState, BlockKind> seen = new IdentityHashMap<IBlockState, BlockKind>();
         for (int y = minY; y <= maxY; y++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                for (int x = minX; x <= maxX; x++) {
-                    BlockKind kind = kind(world, x, y, z, boxes, seen);
-                    if (kind != null) out.set(x, y, z, kind);
+            BlockOverridePlacer.PLACING.lock();
+            try {
+                for (int z = minZ; z <= maxZ; z++) {
+                    for (int x = minX; x <= maxX; x++) {
+                        BlockKind kind = kind(world, x, y, z, boxes, seen);
+                        if (kind != null) out.set(x, y, z, kind);
+                    }
                 }
+            } finally {
+                BlockOverridePlacer.PLACING.unlock();
             }
         }
         Runnable restore = patches == null || patches.isEmpty() ? null : BlockOverridePlacer.place(world, patches);
