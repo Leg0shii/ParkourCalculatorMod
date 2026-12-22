@@ -644,6 +644,7 @@ public final class WaveRoute {
     private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
     private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 1500L) * 1_000_000L;
     private static final long FLICK_NANOS = Long.getLong("pkc.route.planFlickMs", 8000L) * 1_000_000L;
+    private static final long FLICK_LONGER_NANOS = Long.getLong("pkc.route.flickLongerMs", 12000L) * 1_000_000L;
     private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
     private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 1);
     private static final long SEEDS_APART = 1000L;
@@ -793,6 +794,7 @@ public final class WaveRoute {
             CalmerLength.Config config = new CalmerLength.Config();
             config.threads = crew;
             config.steadyNanos = BESIDE_STEADY_NANOS;
+            config.nanos = flicks(origin(), plan == null ? yaws : plan.yaws) ? FLICK_LONGER_NANOS : config.nanos;
             config.cancelled = () -> cancelled || dropped;
             longer = new CalmerLength(world, worlds, origin(), goal, WaveRoute.this::planCalmAlone, config);
             worker = new Thread(() -> seek(routes, known, crew), "route-longer");
