@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -77,6 +79,7 @@ final class ExactLearn {
     private static final int CHECK_SOLVES = 60;
     private static final int REPLAY_SOLVES = 12;
     private static final int MOST_STUCK = 2;
+    private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.learn.spreads"));
     private static final boolean WEAK_FIRST = Boolean.parseBoolean(System.getProperty("pkc.learn.weakFirst", "false"));
     private static final int MOST_LANDINGS = 6;
     private static final double SIDE = 3.0;
@@ -448,6 +451,7 @@ final class ExactLearn {
         final int[] mixtures = new int[7];
         Edge parent;
         volatile boolean closed;
+        final AtomicInteger busy = new AtomicInteger();
         int stuck;
 
         Edge(Spot to, Bunch all) {
@@ -729,7 +733,7 @@ final class ExactLearn {
     private long vain;
     Order order;
     private long parted;
-    private static final boolean TOGETHER = "true".equals(System.getProperty("pkc.learn.together"));
+    private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.learn.together"));
     private boolean together;
     private static final boolean KNOWN = !"false".equals(System.getProperty("pkc.learn.known"));
     private static final boolean ACTIVE = "true".equals(System.getProperty("pkc.learn.active"));
@@ -1232,6 +1236,30 @@ final class ExactLearn {
         }
     }
 
+    private Iterable<Edge> apart(final Edge[] all) {
+        if (!SPREADS) return Arrays.asList(all);
+        return () -> new Iterator<Edge>() {
+            private final List<Edge> late = new ArrayList<Edge>();
+            private int at;
+            private int back;
+
+            @Override
+            public boolean hasNext() {
+                return at < all.length || back < late.size();
+            }
+
+            @Override
+            public Edge next() {
+                while (at < all.length) {
+                    Edge e = all[at++];
+                    if (e.busy.get() == 0) return e;
+                    late.add(e);
+                }
+                return late.get(back++);
+            }
+        };
+    }
+
     private Edge[] ordered(Spot s, Map<Edge, Double> costs) {
         Edge[] out = s.edges;
         if (order == null) return out;
@@ -1344,7 +1372,7 @@ final class ExactLearn {
         while (true) {
             boolean again = false;
             Map<Edge, Double> costs = new IdentityHashMap<Edge, Double>();
-            for (Edge e : ordered(s, costs)) {
+            for (Edge e : apart(ordered(s, costs))) {
                 if (e.closed || e.within(done)) continue;
                 double had = spare;
                 double cost = spare == FAR ? 0.0 : costs.get(e);
@@ -1353,7 +1381,9 @@ final class ExactLearn {
                     continue;
                 }
                 spare -= cost;
+                e.busy.incrementAndGet();
                 int end = step(e, t, reasons);
+                e.busy.decrementAndGet();
                 spare = had;
                 if (end == JUMP && jump == t) {
                     again = true;
