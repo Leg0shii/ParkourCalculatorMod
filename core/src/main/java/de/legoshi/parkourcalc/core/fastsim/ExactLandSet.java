@@ -180,7 +180,7 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet cutNext(int axis, double low, double high) {
         ExactLandStep next = step.copy();
-        ExactLandStep.cut(next.next, axis, low, high);
+        if (!moved) ExactLandStep.cut(next.next, axis, low, high);
         return with(own.cutNext(axis, low, high), next);
     }
 

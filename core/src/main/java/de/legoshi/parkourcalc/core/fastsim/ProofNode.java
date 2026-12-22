@@ -21,9 +21,13 @@ final class ProofNode {
     ProofSet set;
     double low;
     double high;
+    double slow;
+    double fast;
     final ProofTiles.Tile tile;
     double byV;
     double keepV;
+    double[] past;
+    int backs = 15;
 
     ProofNode(int tick, double y, double vy, boolean ground, int cellX, int cellZ, ProofSet set) {
         this(tick, y, vy, ground, cellX, cellZ, 0, set, null);
@@ -59,6 +63,8 @@ final class ProofNode {
         this.low = y;
         this.high = y;
         this.vy = vy;
+        this.slow = vy;
+        this.fast = vy;
         this.ground = ground;
         this.cellX = cellX;
         this.cellZ = cellZ;

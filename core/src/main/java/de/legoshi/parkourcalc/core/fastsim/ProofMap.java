@@ -48,6 +48,7 @@ final class ProofMap {
         double[] near = NOTHING;
         boolean goal;
         boolean pool;
+        boolean web;
         double[] sink;
         int toGoal = NEVER;
         int fromStart = NEVER;
@@ -71,7 +72,7 @@ final class ProofMap {
         }
 
         boolean touch() {
-            return ladder || pool;
+            return ladder || pool || web;
         }
     }
 
@@ -147,6 +148,8 @@ final class ProofMap {
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
+    private static final double SOAKED = 0.03;
+    private static final int SLICES = Integer.getInteger("pkc.back.slices", 8);
     private static final double LOW = 1.65F;
     private static final Bump[] FREE = new Bump[0];
     private static final Hit[] CLEAR = new Hit[0];
@@ -229,6 +232,11 @@ final class ProofMap {
                     ice |= read(worlds, x, y, z);
                 }
             }
+        }
+        if (start.inWeb) {
+            int x = floor(start.posX);
+            int z = floor(start.posZ);
+            media.add(new Head(x - WET, x + 1 + WET, z - WET, z + 1 + WET, floor(start.posY), false));
         }
         if (!within(worlds, start)) {
             pads = open(worlds, pads);
@@ -1117,6 +1125,50 @@ final class ProofMap {
         return webs.length > 0;
     }
 
+    Pad[] webPads(int horizon) {
+        List<Pad> out = new ArrayList<Pad>();
+        for (int i = 0; i < webs.length; i++) {
+            Head m = webs[i];
+            for (int k = 0; k < SLICES; k++) {
+                double low = m.y - BODY + (1.0 + BODY) * k / SLICES;
+                double high = m.y - BODY + (1.0 + BODY) * (k + 1) / SLICES;
+                Pad p = new Pad(m.x0, m.x1, m.z0, m.z1, low, high, false, false);
+                p.web = true;
+                p.fromStart = webWays[i][0];
+                p.toGoal = Math.max(webWays[i][1], Math.max(rising(goal.y - goal.tolerance - high), sinking(low - goal.y - goal.tolerance)));
+                if (p.fromStart + p.toGoal <= horizon) out.add(p);
+            }
+        }
+        return out.toArray(new Pad[0]);
+    }
+
+    long freed(Pad web, Pad to) {
+        double top = web.high + SOAKED;
+        double step = to.touch() ? 0.0 : STEP;
+        if (to.low > top + step + EDGE) return 0;
+        int first = Math.max(1, sinking(web.low - to.high));
+        double gap = gap(web, to.x0, to.x1, to.z0, to.z1) - EDGE - overrun;
+        while (first < LONGEST && walked[first] < gap) first++;
+        int last = first;
+        while (last < LONGEST && top + DROP[Math.max(0, last - 1)] >= to.low - step - EDGE) last++;
+        if (last == first && top + DROP[Math.max(0, first - 2)] < to.low - step - EDGE) return 0;
+        return later(first) & upTo(last);
+    }
+
+    void caught(Pad web, ProofNode node, boolean trips, long[] out) {
+        Window window = window(node.low, node.high, node.slow, node.fast, node.ground);
+        out[0] = lands(window.arc, window.under, 0, window.low, window.high, web);
+        out[1] = 0;
+        if (node.ground) {
+            out[0] |= lands(DROP, 0, node.low, node.high, web);
+            out[1] |= leaps(node.low, node.high, web, trips);
+        }
+        for (Hit hit : window.hits) {
+            long own = lands(DROP, hit.tick, hit.level.y, hit.level.y, web);
+            out[node.ground ? 1 : 0] |= own == 0 || !hit.level.sticky ? own : later(Long.numberOfTrailingZeros(own));
+        }
+    }
+
     private boolean webbed(Window window, double low, double high, double vy, int ticks, double x0, double x1, double z0, double z1) {
         for (int i = 0; i < webs.length; i++) {
             Head m = webs[i];
@@ -1227,9 +1279,9 @@ final class ProofMap {
     }
 
     void ways(int index, ProofNode node, boolean trips, long[] out) {
-        Window window = window(node.low, node.high, node.vy, node.vy, node.ground);
+        Window window = window(node.low, node.high, node.slow, node.fast, node.ground);
         Pad to = useful[index];
-        out[0] = lands(window.arc, 0, node.low, node.high, to);
+        out[0] = lands(window.arc, window.under, 0, window.low, window.high, to);
         out[1] = 0;
         if (node.ground) {
             out[0] |= lands(DROP, 0, node.low, node.high, to);

@@ -188,8 +188,10 @@ final class ExactRivalDecide implements ExactRun.Decide {
             }
             if (best[0] == null || score[0] > OFF) {
                 tell("RIVAL way lost at tick %d of %d, places %d, off %.6f, wanted %s", t, at.length, seen[0], score[0], place);
+                if (made[0] != null && q != null && Boolean.getBoolean("pkc.rival.show")) tell("LOST at %.5f %.5f v %.5f %.5f to %.5f %.5f v %.5f %.5f from tile %s push %.5f free %s %s stop %s keep %.4f next %s after %s place %s", p[0], p[1], p[2], p[3], q[0], q[1], q[2], q[3], rules.tile(now), made[0].push, made[0].free(0), made[0].free(1), java.util.Arrays.toString(made[0].stop), made[0].keep[0], java.util.Arrays.toString(made[0].next), java.util.Arrays.toString(made[0].after), java.util.Arrays.toString(made[0].place));
                 return null;
             }
+            if (Boolean.getBoolean("pkc.rival.show")) tell("STEP %d seen %d off %.7f g %s y %.4f vy %.4f flags %d at %.5f %.5f v %.5f %.5f push %.5f free %s %s keep %.4f %.4f next %s after %s place %s", t, seen[0], score[0], now.ground, now.y, now.vy, now.gait, p[0], p[1], p[2], p[3], made[0].push, made[0].free(0), made[0].free(1), made[0].keep[0], made[0].keep[1], java.util.Arrays.toString(made[0].next), java.util.Arrays.toString(made[0].after), java.util.Arrays.toString(made[0].place));
             if (way.modes != null) way.modes[t] = used[0];
             way.steps.add(made[0]);
             now = best[0];

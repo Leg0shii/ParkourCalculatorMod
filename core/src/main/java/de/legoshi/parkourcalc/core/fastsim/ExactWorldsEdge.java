@@ -11,6 +11,7 @@ final class ExactWorldsEdge {
 
     private static final long LARGEST = 48_000_000L;
     private static final double BODY = 1.5;
+    private static final double THINNEST = 0.725;
     private static final double CLOSE = 1.0e-5;
     private static final double RIM = 1.0;
     private static final double RIM_BELOW = 2.0;
@@ -143,7 +144,7 @@ final class ExactWorldsEdge {
         if (many == 0) return 0.0;
         double best = FAR;
         for (int steps = 0; many > 0; steps++) {
-            double way = Math.max(0.0, (steps - 2) * cell * Math.sqrt(0.5));
+            double way = Math.max(0.0, (steps - 2) * cell * Math.min(Math.sqrt(0.5), THINNEST / (THINNEST + cell)));
             if (way > far || way >= best) return best;
             while (many > 0) {
                 int own = now[--many];
