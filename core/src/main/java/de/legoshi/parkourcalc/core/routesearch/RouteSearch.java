@@ -1064,29 +1064,24 @@ public final class RouteSearch {
             }
         }
         starts[groups] = run;
-        Integer[] order = new Integer[groups];
-        for (int k = 0; k < groups; k++) order[k] = k;
-        Arrays.sort(order, new Comparator<Integer>() {
-            @Override
-            public int compare(Integer a, Integer b) {
-                int x = headOf[a];
-                int y = headOf[b];
-                int c = Double.compare(score[x], score[y]);
-                if (c != 0) return c;
-                return Long.compare(seq[x], seq[y]);
-            }
-        });
+        int[] byHead = Arrays.copyOf(headOf, groups);
+        sortByScore(byHead, 0, groups, score, seq);
+        int[] groupAt = new int[total];
+        for (int k = 0; k < groups; k++) groupAt[headOf[k]] = k;
+        int[] order = new int[groups];
+        for (int k = 0; k < groups; k++) order[k] = groupAt[byHead[k]];
         int near = 0;
         while (near < groups && score[headOf[order[near]]] <= score[best] + config.groupMargin) near++;
         groupNanos += System.nanoTime() - g0;
         int[] picked = new int[Math.max(0, config.beamWidth - chosen.size())];
         int count = pickRounds(score, seq, members, starts, order, 0, near, picked, 0);
         count = pickRounds(score, seq, members, starts, order, near, groups, picked, count);
+        sortByScore(picked, 0, count, score, seq);
         for (int k = 0; k < count; k++) chosen.add(nodeOf(rows, refs[picked[k]], picked[k]));
     }
 
     private int pickRounds(final double[] score, final long[] seq, final int[] members, final int[] starts,
-                           final Integer[] order, final int from, final int to, final int[] picked, final int have) {
+                           final int[] order, final int from, final int to, final int[] picked, final int have) {
         int need = picked.length - have;
         if (need <= 0 || from >= to) return have;
         final int cap = config.beamWidth;
@@ -1148,6 +1143,48 @@ public final class RouteSearch {
             left--;
         }
         return filled;
+    }
+
+    private static boolean ahead(double[] score, long[] seq, int x, int y) {
+        int c = Double.compare(score[x], score[y]);
+        return c < 0 || (c == 0 && seq[x] < seq[y]);
+    }
+
+    private static void sortByScore(int[] a, int from, int to, double[] score, long[] seq) {
+        int lo = from;
+        int hi = to;
+        while (hi - lo > 16) {
+            int pivot = a[(lo + hi) >>> 1];
+            int i = lo;
+            int j = hi - 1;
+            while (i <= j) {
+                while (ahead(score, seq, a[i], pivot)) i++;
+                while (ahead(score, seq, pivot, a[j])) j--;
+                if (i <= j) {
+                    int t = a[i];
+                    a[i] = a[j];
+                    a[j] = t;
+                    i++;
+                    j--;
+                }
+            }
+            if (j + 1 - lo < hi - i) {
+                sortByScore(a, lo, j + 1, score, seq);
+                lo = i;
+            } else {
+                sortByScore(a, i, hi, score, seq);
+                hi = j + 1;
+            }
+        }
+        for (int k = lo + 1; k < hi; k++) {
+            int v = a[k];
+            int m = k - 1;
+            while (m >= lo && ahead(score, seq, v, a[m])) {
+                a[m + 1] = a[m];
+                m--;
+            }
+            a[m + 1] = v;
+        }
     }
 
     private static final int PICK_PARTS = 64;
