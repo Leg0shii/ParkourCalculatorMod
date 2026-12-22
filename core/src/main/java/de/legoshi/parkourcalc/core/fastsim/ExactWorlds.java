@@ -28,7 +28,27 @@ final class ExactWorlds {
     }
 
     FastWorld at(int tick) {
+        return at(timeline, world, tick);
+    }
+
+    static FastWorld at(FastWorld[] timeline, FastWorld world, int tick) {
         return timeline == null || timeline.length == 0 ? world : timeline[Math.min(tick, timeline.length - 1)];
+    }
+
+    static List<FastWorld> distinct(FastWorld[] timeline, FastWorld world, FastWorld[][] others, int ticks) {
+        List<FastWorld> out = new ArrayList<FastWorld>();
+        Set<FastWorld> seen = Collections.newSetFromMap(new IdentityHashMap<FastWorld, Boolean>());
+        gather(timeline, world, ticks, seen, out);
+        for (int i = 0; others != null && i < others.length; i++) gather(others[i], world, ticks, seen, out);
+        return out;
+    }
+
+    private static void gather(FastWorld[] timeline, FastWorld world, int ticks, Set<FastWorld> seen, List<FastWorld> out) {
+        if (timeline == null || timeline.length == 0) {
+            if (seen.add(world)) out.add(world);
+            return;
+        }
+        for (int t = 0; t < timeline.length && t <= ticks; t++) if (seen.add(timeline[t])) out.add(timeline[t]);
     }
 
     List<FastWorld> from(int tick) {

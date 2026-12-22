@@ -10,6 +10,8 @@ final class ExactWaterArena {
     private static final BlockKind SOUL = BlockKind.of("minecraft:soul_sand", 0, 0.6F, new double[] {0, 0, 0, 1, 0.875, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[] {0, 0, 0, 0.125, 1, 1});
 
+    private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+
     private ExactWaterArena() {
     }
 
@@ -19,7 +21,13 @@ final class ExactWaterArena {
         return BlockKind.of(lava ? "minecraft:lava" : "minecraft:water", meta, 0.6F, new double[0]);
     }
 
-    static FastWorld build(Random random, int offsetX, int offsetZ, boolean flows) {
+    static boolean builds(String kind) {
+        return kind.equals("pools") || kind.equals("streams") || kind.equals("soaked");
+    }
+
+    static FastWorld build(Random random, int offsetX, int offsetZ, String kind) {
+        boolean flows = !kind.equals("pools");
+        boolean webs = kind.equals("soaked");
         int size = 14;
         int floor = 60;
         FastWorld world = new FastWorld(offsetX - 2, floor - 4, offsetZ - 2, offsetX + size + 2, floor + 12, offsetZ + size + 2);
@@ -36,6 +44,7 @@ final class ExactWaterArena {
                     else if (pick == 8) world.set(offsetX + x, y, offsetZ + z, SLAB);
                     else if (pick == 9) world.set(offsetX + x, y, offsetZ + z, SOUL);
                     else if (pick == 10) world.set(offsetX + x, y, offsetZ + z, LADDER);
+                    else if (pick < 13 && webs) world.set(offsetX + x, y, offsetZ + z, WEB);
                 }
             }
         }

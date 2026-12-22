@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -21,6 +22,8 @@ final class ProofTrail {
         final double high;
         final double[] bound;
         private final ProofSet set;
+        int from;
+        int until = Integer.MAX_VALUE;
         private volatile ProofSet whole;
         private volatile ProofSet boxed;
 
@@ -67,6 +70,8 @@ final class ProofTrail {
     }
 
     private final List<Map<Speed, List<Mark>>> ticks = new ArrayList<Map<Speed, List<Mark>>>();
+    boolean loose;
+    private int horizon;
     final List<Integer> kept = new ArrayList<Integer>();
 
     static void revive(List<List<ProofSearch.Entry>> layers) {
@@ -89,6 +94,49 @@ final class ProofTrail {
         mark(layers);
     }
 
+    private ProofTrail(int horizon) {
+        this.horizon = horizon;
+    }
+
+    static ProofTrail once(List<List<ProofSearch.Entry>> layers, int horizon) {
+        ArrayDeque<ProofSearch.Entry> open = new ArrayDeque<ProofSearch.Entry>();
+        for (List<ProofSearch.Entry> layer : layers) {
+            for (ProofSearch.Entry e : layer) {
+                e.alive = false;
+                e.toGoal = e.hit ? 1 : 0;
+                if (e.hit) open.add(e);
+            }
+        }
+        while (!open.isEmpty()) {
+            ProofSearch.Entry e = open.poll();
+            e.alive = e.node.tick + e.toGoal <= horizon;
+            for (int side = 0; side < 2; side++) {
+                List<ProofSearch.Entry> from = side == 0 ? e.sources : e.late;
+                if (from == null) continue;
+                for (ProofSearch.Entry s : from) {
+                    if (s == null || s.toGoal > 0) continue;
+                    s.toGoal = e.toGoal + 1;
+                    open.add(s);
+                }
+            }
+        }
+        ProofTrail out = new ProofTrail(horizon);
+        out.mark(layers);
+        Map<Speed, List<Mark>> all = new HashMap<Speed, List<Mark>>();
+        for (Map<Speed, List<Mark>> marks : out.ticks) {
+            for (Map.Entry<Speed, List<Mark>> m : marks.entrySet()) {
+                List<Mark> list = all.get(m.getKey());
+                if (list == null) all.put(m.getKey(), list = new ArrayList<Mark>());
+                list.addAll(m.getValue());
+            }
+        }
+        for (int t = 0; t <= horizon; t++) {
+            if (t < out.ticks.size()) out.ticks.set(t, all);
+            else out.ticks.add(all);
+        }
+        return out;
+    }
+
     private void mark(List<List<ProofSearch.Entry>> layers) {
         for (List<ProofSearch.Entry> layer : layers) {
             Map<Speed, List<Mark>> marks = new HashMap<Speed, List<Mark>>();
@@ -102,7 +150,12 @@ final class ProofTrail {
                     list = new ArrayList<Mark>();
                     marks.put(key, list);
                 }
-                list.add(new Mark(e.low, e.high, bounds(e.node.set), e.node.set));
+                Mark mark = new Mark(e.low, e.high, bounds(e.node.set), e.node.set);
+                if (horizon > 0) {
+                    mark.from = e.node.tick;
+                    mark.until = horizon - e.toGoal;
+                }
+                list.add(mark);
             }
             kept.add(n);
             ticks.add(marks);
@@ -122,7 +175,7 @@ final class ProofTrail {
         if (tick >= ticks.size()) return false;
         List<Mark> list = ticks.get(tick).get(new Speed(vy, ground));
         if (list == null) return false;
-        for (Mark m : list) if (m.low <= high + LOOSE && m.high >= low - LOOSE) return true;
+        for (Mark m : list) if (m.until >= tick && (loose || m.from <= tick) && m.low <= high + LOOSE && m.high >= low - LOOSE) return true;
         return false;
     }
 
@@ -157,7 +210,7 @@ final class ProofTrail {
         if (list == null) return out;
         double[] own = null;
         for (Mark m : list) {
-            if (m.low > high + LOOSE || m.high < low - LOOSE) continue;
+            if (m.until < tick || !loose && m.from > tick || m.low > high + LOOSE || m.high < low - LOOSE) continue;
             if (own == null) own = bounds(set);
             if (!touch(own, m.bound)) continue;
             out.add(m);

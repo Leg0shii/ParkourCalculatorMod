@@ -3,9 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
@@ -16,6 +14,7 @@ final class ExactCase {
 
     final FastWorld world;
     final FastWorld[] timeline;
+    final ExactWorldsModes modes;
     final FastPlayer start;
     final ProofSearch.Goal goal;
     final int horizon;
@@ -33,17 +32,22 @@ final class ExactCase {
     final double seconds;
 
     ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped) {
-        this(allTimes, world, start, goal, horizon, mapped, null);
+        this(allTimes, world, start, goal, horizon, mapped, null, null);
     }
 
-    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, BooleanSupplier stop) {
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes) {
+        this(allTimes, world, start, goal, horizon, mapped, modes, null);
+    }
+
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop) {
+        this.modes = modes;
         long begin = System.nanoTime();
         this.world = world;
         this.start = start.copy();
         this.goal = goal;
         this.horizon = horizon;
         timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
-        worlds = distinct(allTimes, world, horizon + 1);
+        worlds = ExactWorlds.distinct(allTimes, world, modes == null ? null : modes.others(), horizon + 1);
         FastWorld any = worlds.get(0);
         effects = ExactBlocksEffects.of(start);
         double deepest = Math.min(start.posY, goal.y) - depth(Math.max(0.0, start.posY - goal.y), start.motionY, horizon, effects.climb);
@@ -233,19 +237,13 @@ final class ExactCase {
         return Math.max(0.0, Math.max(low - at, at - high));
     }
 
-    private static List<FastWorld> distinct(FastWorld[] timeline, FastWorld world, int ticks) {
-        List<FastWorld> out = new ArrayList<FastWorld>();
-        if (timeline == null) {
-            out.add(world);
-            return out;
-        }
-        Set<FastWorld> seen = Collections.newSetFromMap(new IdentityHashMap<FastWorld, Boolean>());
-        for (int i = 0; i <= ticks && i < timeline.length; i++) if (seen.add(timeline[i])) out.add(timeline[i]);
-        return out;
+    String unseen() {
+        String sides = new ExactWorlds(timeline, world, horizon).unseen(region);
+        return sides.isEmpty() && leavesWorld ? "far" : sides;
     }
 
     ProofRules rules() {
-        return new ProofRules(timeline, world, region, start);
+        return new ProofRules(timeline, world, region, start, modes);
     }
 
     ProofNode first(ProofRules rules, boolean box, boolean paired, ExactSetShape shape) {

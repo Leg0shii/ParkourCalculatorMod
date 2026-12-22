@@ -1020,6 +1020,13 @@ final class ProofMap {
         return Arrays.copyOf(out, n);
     }
 
+    double[] slimeTops() {
+        double[] out = new double[useful.length];
+        int n = 0;
+        for (Pad p : useful) if (p.slime) out[n++] = p.low;
+        return Arrays.copyOf(out, n);
+    }
+
     int[] ladderRows() {
         int[] out = new int[useful.length];
         int n = 0;
