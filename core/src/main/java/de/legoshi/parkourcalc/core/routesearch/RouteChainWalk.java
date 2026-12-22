@@ -25,12 +25,13 @@ final class RouteChainWalk {
     private static final int SPARE = 6;
     private static final int LEAST_HOP = 5;
     private static final int LONGEST = 90;
+    private static final int AHEAD = 24;
     private static final double SECOND = 1.0e9;
     private static final double MOST = 6.0;
-    private static final double MOST_WITH_REST = 3.5;
+    private static final double MOST_WITH_REST = 4.5;
     private static final double QUIET = 0.4;
     private static final int OWN_ORDERS = 50;
-    private static final double QUIET_SHARE = 0.5;
+    private static final double QUIET_SHARE = 0.35;
 
     private final IntFunction<FastWorld> worlds;
     private final IntFunction<FastWorld[]> later;
@@ -145,6 +146,7 @@ final class RouteChainWalk {
         if (c.maxTicks <= 0 || stopped.getAsBoolean()) {
             return null;
         }
+        c.mapTicks = Math.min(c.maxTicks + AHEAD, WindowRollout.MAX_TICKS);
         if (rest != null) {
             c.given.add(rest);
         }

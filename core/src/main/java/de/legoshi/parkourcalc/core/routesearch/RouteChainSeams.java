@@ -306,7 +306,12 @@ public final class RouteChainSeams {
         PlanMap known = map();
         RouteChainWalk walk = new RouteChainWalk(this::worldAt, this::later, goal, t -> top(route, t), (a, b) -> Math.abs(a.posY - b.posY) < SAME_HEIGHT && known.surfaceUnder(a) == known.surfaceUnder(b),
                 Math.max(1, (int) (config.walkShare * config.threads)), config.cancelled, (at, keys, yaws, onto) -> joins(route, at, keys, yaws, onto), route.states, route.keys, route.yaws);
-        PlanSearch.Given found = walk.run();
+        PlanSearch.Given found = null;
+        try {
+            found = walk.run();
+        } catch (IllegalStateException e) {
+            note("walk again stopped by " + e.getMessage());
+        }
         work.addAndGet(walk.work());
         note("walk again over " + route.ticks() + ":" + walk.note());
         if (found != null) {
