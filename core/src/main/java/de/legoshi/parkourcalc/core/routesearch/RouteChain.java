@@ -184,9 +184,15 @@ public final class RouteChain {
         boolean joined;
         boolean grabs;
         boolean swims;
+        final Map<PlanSearch, RouteChainGrab> plates = new HashMap<PlanSearch, RouteChainGrab>();
         boolean second;
+        boolean lone;
         boolean kicked;
-        long kicking;
+        boolean wider;
+        boolean dry;
+        RouteChainKick kick;
+        long kickNanos;
+        long kickWork;
         double floor;
         boolean climbed;
 
@@ -206,12 +212,12 @@ public final class RouteChain {
         }
 
         double rank() {
-            double ticks = landed < Integer.MAX_VALUE ? landed + config.again : config.greed * least + BLAME * failures(from.node, to) + hard(least, hops) + (swims ? behind(from, to) + (joint && second ? RouteChainSwim.SECOND : 0.0) : 0.0);
+            double ticks = landed < Integer.MAX_VALUE ? landed + config.again : config.greed * least + BLAME * failures(from.node, to) + hard(least, hops) + (swims ? behind(from, to) + (joint && second || lone ? RouteChainSwim.SECOND : 0.0) : 0.0);
             return from.tick + ticks + config.greed * to.left + from.crowd + (landed < Integer.MAX_VALUE ? config.done : 1.0) * config.again * Math.max((double) work / config.windowWork, nanos / 1.0e9 / config.slice) / patience();
         }
 
         double effort() {
-            return RouteChain.this.effort(from, to, landed < Integer.MAX_VALUE ? landed : least, spent()) + (swims ? behind(from, to) + (joint && second ? RouteChainSwim.SECOND : 0.0) : 0.0);
+            return RouteChain.this.effort(from, to, landed < Integer.MAX_VALUE ? landed : least, spent()) + (swims ? behind(from, to) + (joint && second || lone ? RouteChainSwim.SECOND : 0.0) : 0.0);
         }
 
         int patience() {
@@ -235,6 +241,7 @@ public final class RouteChain {
 
         void close() {
             turns.clear();
+            plates.clear();
             mapped = null;
             opened = false;
             fresh = false;
@@ -249,28 +256,17 @@ public final class RouteChain {
                 PlanLadder ladder = map.map.ladders[to.ladder];
                 RouteChainGrab grab = new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick), ladder.x, (int) Math.floor(to.height), ladder.z, floor);
                 for (RouteChainGrab one : new RouteChainGrab[]{grab, from.player.onGround ? grab.lower() : null}) {
-                    if (one != null) {
-                        turns.add(one.search(from.player, least, () -> over() || nanos + System.nanoTime() - sliced > GRAB_NANOS, (player, keys, yaws) -> grabbed(this, player, keys, yaws)));
-                    }
+                    grab(one);
                 }
                 return;
             }
             if (swims) {
                 RouteGoal there = to.left == 0.0 ? goal : new Landing(map.whole(to));
-                if (!kicked) {
-                    kicked = true;
-                    kicking = kicks(false);
-                    work += kicking;
-                    if (kicking > 0L) {
-                        opened = false;
-                        return;
-                    }
-                }
                 mapped = map.swimmable(from.player, from.node, to, there.region(), RouteChain.this::over);
                 int first = mapped.seekGoal();
-                done = first < 0;
-                least = done ? least : first;
-                if (!done) {
+                dry = first < 0;
+                least = dry ? least : first;
+                if (!dry) {
                     turns.add(RouteChainSwim.search(worldAt(from.tick), later(from.tick), from.player, there, mapped, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws)));
                 }
                 return;
@@ -290,6 +286,14 @@ public final class RouteChain {
             }
             for (int spare : config.spares) {
                 turns.add(search(MOST_TICKS, spare));
+            }
+        }
+
+        private void grab(RouteChainGrab grab) {
+            if (grab != null) {
+                PlanSearch search = grab.search(from.player, least, () -> over() || nanos + System.nanoTime() - sliced > GRAB_NANOS, (player, keys, yaws) -> grabbed(this, player, keys, yaws));
+                plates.put(search, grab);
+                turns.add(search);
             }
         }
 
@@ -320,8 +324,26 @@ public final class RouteChain {
             return new PlanSearch(worldAt(from.tick), later(from.tick), from.player, aim, c);
         }
 
-        private long kicks(boolean again) {
-            return RouteChainSwim.kicks(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : new Landing(map.whole(to)), again, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws));
+        private boolean kicks() {
+            if (!kicked || !wider && kick == null && landed == Integer.MAX_VALUE && kickWork > 0L && work - kickWork > RouteChainSwim.AGAIN) {
+                wider = kicked;
+                kicked = true;
+                kick = RouteChainSwim.kick(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : new Landing(map.whole(to)), wider);
+            }
+            return kick != null && (dry || kickNanos <= RouteChainSwim.KICK_SHARE * (nanos - kickNanos));
+        }
+
+        private void kicks(long t0) {
+            long before = kick.work();
+            boolean on = RouteChainSwim.slice(kick, wider, RouteChain.this::over, (player, keys, yaws) -> harvested(this, player, keys, yaws));
+            work += Math.max(1L, kick.work() - before);
+            kickWork += Math.max(1L, kick.work() - before);
+            kickNanos += System.nanoTime() - t0;
+            nanos += System.nanoTime() - t0;
+            if (!on) {
+                kick = null;
+            }
+            done = opened && turns.isEmpty() && kick == null;
         }
 
         void slice() {
@@ -335,14 +357,15 @@ public final class RouteChain {
                 nanos += System.nanoTime() - t0;
                 return;
             }
+            if (swims && kicks()) {
+                kicks(t0);
+                return;
+            }
             if (!opened) {
                 opened = true;
                 open();
             }
-            if (swims && opened && kicking > 0L && landed == Integer.MAX_VALUE && work - kicking > RouteChainSwim.AGAIN) {
-                kicking = 0L;
-                work += kicks(true);
-            } else if (!done && opened) {
+            if (!done && !turns.isEmpty()) {
                 PlanSearch search = turns.get(next++ % turns.size());
                 long before = search.work();
                 search.slice(grabs ? work == 0L ? GRAB_FIRST : GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
@@ -357,9 +380,13 @@ public final class RouteChain {
                     }
                 } else if (search.idle()) {
                     turns.remove(search);
+                    RouteChainGrab grab = plates.remove(search);
+                    grab(grab == null ? null : grab.narrower());
                 }
                 done = turns.isEmpty() || grabs && nanos + System.nanoTime() - t0 > GRAB_NANOS;
             }
+            done |= swims && turns.isEmpty();
+            done &= kick == null;
             nanos += System.nanoTime() - t0;
         }
     }
@@ -950,6 +977,11 @@ public final class RouteChain {
         Leg leg = new Leg(from, best.node, best.tick, best.hops);
         leg.swims = best.swims;
         leg.second = best.swims && later(from, best.node);
+        if (JOINT && best.swims && from.before != null) {
+            leg.joined = true;
+            leg.lone = true;
+            joint(leg);
+        }
         return leg;
     }
 
@@ -1111,7 +1143,7 @@ public final class RouteChain {
             if (first != null) {
                 first.landed(head, stop);
             }
-            note(String.format(Locale.ROOT, "%s at %d lands on %s at %d after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, leg.nanos / 1.0e9, leg.work / 1.0e6));
+            note(String.format(Locale.ROOT, "%s at %d lands on %s at %d (%.2f %.2f, %.2f %.2f) after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, p.posX, p.posZ, p.motionX, p.motionZ, leg.nanos / 1.0e9, leg.work / 1.0e6));
             if (leg.to.left == 0.0 && reach.reached(p)) {
                 if (stop.tick < limit) {
                     limit = stop.tick;
