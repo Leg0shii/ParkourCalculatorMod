@@ -93,12 +93,13 @@ final class PlanMap implements Cloneable {
         this.ground = world;
         this.origin = origin;
         effects = new PlanEffects(origin);
-        double x0 = finite(goal.min.x, origin.posX);
-        double x1 = finite(goal.max.x, origin.posX);
-        double y0 = finite(goal.min.y, origin.posY);
-        double y1 = finite(goal.max.y, origin.posY);
-        double z0 = finite(goal.min.z, origin.posZ);
-        double z1 = finite(goal.max.z, origin.posZ);
+        AABB area = PlanArea.closed(goal, origin);
+        double x0 = area.min.x;
+        double x1 = area.max.x;
+        double y0 = area.min.y;
+        double y1 = area.max.y;
+        double z0 = area.min.z;
+        double z1 = area.max.z;
         goalX = (x0 + x1) / 2.0;
         goalZ = (z0 + z1) / 2.0;
         low = new int[]{WindowScene.floor(Math.min(x0, origin.posX)) - SIDE - wider, WindowScene.floor(Math.min(y0, origin.posY)) - BELOW - wider,
@@ -310,10 +311,6 @@ final class PlanMap implements Cloneable {
             }
         }
         return NONE;
-    }
-
-    private static double finite(double v, double other) {
-        return Double.isNaN(v) || Double.isInfinite(v) ? other : v;
     }
 
     int size() {

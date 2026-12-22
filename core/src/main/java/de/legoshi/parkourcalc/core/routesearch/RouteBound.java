@@ -42,8 +42,9 @@ public final class RouteBound {
     private int known;
 
     static String unseen(FastWorld world, FastWorld[] timeline, FastPlayer origin, AABB goal, int ticks, BooleanSupplier stopped) {
-        int[] low = {edge(origin.posX, goal.min.x, -1), edge(origin.posY, goal.min.y, -1), edge(origin.posZ, goal.min.z, -1)};
-        int[] high = {edge(origin.posX, goal.max.x, 1), edge(origin.posY, goal.max.y, 1), edge(origin.posZ, goal.max.z, 1)};
+        AABB area = PlanArea.closed(goal, origin);
+        int[] low = {edge(origin.posX, area.min.x, -1), edge(origin.posY, area.min.y, -1), edge(origin.posZ, area.min.z, -1)};
+        int[] high = {edge(origin.posX, area.max.x, 1), edge(origin.posY, area.max.y, 1), edge(origin.posZ, area.max.z, 1)};
         StringBuilder out = new StringBuilder();
         if (leastByWater(world, low, high, origin, goal) - SPARE < ticks) {
             PlanMap wet = new PlanMap(world, origin, goal, true);
@@ -63,8 +64,9 @@ public final class RouteBound {
     }
 
     static int leastByWater(FastWorld world, FastPlayer origin, AABB goal) {
-        int[] low = {edge(origin.posX, goal.min.x, -1), edge(origin.posY, goal.min.y, -1), edge(origin.posZ, goal.min.z, -1)};
-        int[] high = {edge(origin.posX, goal.max.x, 1), edge(origin.posY, goal.max.y, 1), edge(origin.posZ, goal.max.z, 1)};
+        AABB area = PlanArea.closed(goal, origin);
+        int[] low = {edge(origin.posX, area.min.x, -1), edge(origin.posY, area.min.y, -1), edge(origin.posZ, area.min.z, -1)};
+        int[] high = {edge(origin.posX, area.max.x, 1), edge(origin.posY, area.max.y, 1), edge(origin.posZ, area.max.z, 1)};
         return leastByWater(world, low, high, origin, goal);
     }
 

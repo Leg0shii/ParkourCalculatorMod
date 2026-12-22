@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -417,6 +418,20 @@ public class PlanSearchTest {
         PlanSearch.Result r = new PlanSearch(world, null, from, on(6, 0, 1.0), config).run();
         assertTrue(r.note, r.found);
         assertLands(r, 6, 0, 1.0);
+    }
+
+    @Test
+    public void reachesAGoalWithOnlyOneWall() {
+        floor();
+        world.set(6, 0, 0, STONE);
+        world.set(10, 0, 0, STONE);
+        world.set(14, 0, 0, STONE);
+        for (Constraint.Op op : new Constraint.Op[]{Constraint.Op.GE, Constraint.Op.GT}) {
+            ConstraintGoal past = new ConstraintGoal(Collections.singletonList(Constraint.scalar(Constraint.Field.X, op, 13.7)));
+            PlanSearch.Result r = new PlanSearch(world, null, from, past, config).run();
+            assertTrue(r.note, r.found);
+            assertLands(r, 14, 0, 1.0);
+        }
     }
 
     @Test
