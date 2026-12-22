@@ -66,6 +66,7 @@ final class ExactLearn {
     private static final double HEIGHT = 1.0e-9;
     private static final double SAME = 1.0e-9;
     private static final double TOUCH = 1.0e-3;
+    private static final double LINE = 1.0e-6;
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
     private static final double INSIDE = SEEKS ? -1.0e-5 : 1.0e-7;
@@ -918,6 +919,10 @@ final class ExactLearn {
         return s;
     }
 
+    private static boolean touches(ExactLandStep step, double[] box) {
+        return step.free(0) && box[1] - box[0] < LINE || step.free(1) && box[3] - box[2] < LINE;
+    }
+
     private static double[] box(ProofSet s) {
         return new double[] {-s.support(-1, 0, 0), s.support(1, 0, 0), -s.support(0, -1, 0), s.support(0, 1, 0),
                 -s.supportSpeed(-1, 0), s.supportSpeed(1, 0), -s.supportSpeed(0, -1), s.supportSpeed(0, 1)};
@@ -947,6 +952,7 @@ final class ExactLearn {
                             if (SEEKS) return;
                         }
                     }
+                    if (SEEKS && touches(step, box(plain))) return;
                     if (problem.goal.possible(bare, next.y, next.y)) {
                         Move m = new Move(n, box, tile, bare, step, goal, speed);
                         m.mode = mode;
@@ -2373,7 +2379,7 @@ final class ExactLearn {
             if (t + 1 == length) way.nodes.add(m.to);
         }
         way.free();
-        for (int t = 0; t < length; t++) way.strength(t, least[t], push(t), angle[t]);
+        for (int t = 0; t < length; t++) way.strength(t, least[t], push(t), StrictMath.atan2(solver.thrust[2 * (t - off) + 1], solver.thrust[2 * (t - off)]));
         for (int t = 0; t < length; t++) for (int axis = 0; axis < 2; axis++) way.rests[axis][t] = rested(2 * t + axis);
         for (int t = 0; t < length; t++) for (int axis = 0; axis < 2; axis++) if (slides[2 * t + axis] == RIGHT || slides[2 * t + axis] == LEFT) way.slides[axis][t] = slides[2 * t + axis];
         return way;
