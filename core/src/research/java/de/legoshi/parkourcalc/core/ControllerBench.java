@@ -240,6 +240,7 @@ public final class ControllerBench {
         double largest = 0.0;
         int hard = 0;
         int turning = 0;
+        StringBuilder each = new StringBuilder();
         float[] yaws = new float[count];
         double at = 0.0;
         Double facing = null;
@@ -257,13 +258,14 @@ public final class ControllerBench {
             }
             if (i < from) continue;
             at += turn;
+            each.append(String.format(Locale.ROOT, " %.1f", turn));
             yaws[i - from] = (float) at;
             sum += Math.abs(turn);
             largest = Math.max(largest, Math.abs(turn));
             if (Math.abs(turn) > 20.0) hard++;
             if (Math.abs(turn) > 0.02) turning++;
         }
-        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d, watch %.1f", largest, sum, hard, turning, count, TurnSmooth.watch(0f, yaws));
+        return String.format(Locale.ROOT, "largest %.1f sum %.0f over 20: %d, turning %d of %d, watch %.1f", largest, sum, hard, turning, count, TurnSmooth.watch(0f, yaws)) + " | each" + each;
     }
 
     private static void stacks() {
