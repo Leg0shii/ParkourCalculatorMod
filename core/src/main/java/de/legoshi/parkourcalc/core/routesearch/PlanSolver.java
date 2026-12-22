@@ -66,7 +66,6 @@ final class PlanSolver {
     private static final double RIM = 0.005;
     private static final int STEER_AHEAD = 4;
     private static final double MOST_ASIDE = 0.85;
-    private static final double MOST_HELD = 0.995;
     private static final int FAST_WIDTH = 16;
     private static final int FAST_TURNS = 6;
     private static final int FOLLOW_WIDTH = 12;
@@ -625,7 +624,7 @@ final class PlanSolver {
             double dx = at[0] - p.posX - coast * p.motionX;
             double dz = at[1] - p.posZ - coast * p.motionZ;
             if (holds) {
-                double part = beside(alongZ ? dz : dx, ahead, alongZ ? p.posZ : p.posX, alongZ ? p.motionZ : p.motionX, side, holdsUntil(c, t, c.held.release) - t, p.jumpMovementFactor);
+                double part = beside(alongZ ? dz : dx, ahead, alongZ ? p.posZ : p.posX, alongZ ? p.motionZ : p.motionX, side, holdsUntil(c, t, c.held.release) - t);
                 double press = Math.sqrt(1.0 - part * part);
                 dx = alongZ ? face.normalX * press : part;
                 dz = alongZ ? part : face.normalZ * press;
@@ -639,14 +638,13 @@ final class PlanSolver {
         return out;
     }
 
-    private static double beside(double way, int ahead, double place, double motion, double[] side, int holds, double air) {
+    private static double beside(double way, int ahead, double place, double motion, double[] side, int holds) {
         double gain = (ahead - PlanReach.DRAG * coast(PlanReach.DRAG, ahead)) / (1.0 - PlanReach.DRAG);
         double glide = coast(PlanReach.DRAG, holds);
         double low = (side[0] + RIM - place) / glide - motion;
         double high = (side[1] - RIM - place) / glide - motion;
-        double most = MOST_ASIDE * PlanReach.AIR_PUSH;
-        double push = Math.max(low, Math.min(high, Math.max(-most, Math.min(most, way / gain)))) / air;
-        return Math.max(-MOST_HELD, Math.min(MOST_HELD, push));
+        double push = Math.max(low, Math.min(high, way / gain)) / PlanReach.AIR_PUSH;
+        return Math.max(-MOST_ASIDE, Math.min(MOST_ASIDE, push));
     }
 
     private static double coast(double drag, int ticks) {
