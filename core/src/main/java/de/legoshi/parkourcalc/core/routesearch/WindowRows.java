@@ -434,6 +434,7 @@ final class WindowRows {
 
     private void keepAbove() {
         own();
+        own();
         int kept = 0;
         for (int i = 0; i < obstacleCount; i++) {
             if (!atFeet[i]) {
