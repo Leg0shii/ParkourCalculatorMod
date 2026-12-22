@@ -189,7 +189,7 @@ public final class RouteSearchController {
     private boolean improveSqueeze = !"false".equals(System.getProperty("pkc.route.improveSqueeze"));
     private boolean waveLate = !"false".equals(System.getProperty("pkc.route.waveLate"));
     private boolean shortenLate = !"false".equals(System.getProperty("pkc.route.shortenLate"));
-    private boolean waveStream = Boolean.getBoolean("pkc.route.waveStream");
+    private boolean waveStream = !"false".equals(System.getProperty("pkc.route.waveStream"));
     private boolean waveAgain = !"false".equals(System.getProperty("pkc.route.waveAgain"));
     private boolean unloopLean = !"false".equals(System.getProperty("pkc.route.unloopLean"));
     private boolean calmYield = !"false".equals(System.getProperty("pkc.route.calmYield"));
