@@ -136,7 +136,7 @@ final class PlanWholeTails {
         chain.limit(FREE, alongX, true, BESIDE + along[1]);
         WindowRows rows = piece.rows;
         for (int k = 0; k < rows.count; k++) {
-            if (rows.lead[k] == 0.0) {
+            if (rows.lead[k] == 0.0 && !rows.drifts[k]) {
                 FastPlayer p = piece.rollout.states[rows.tick[k]];
                 boolean x = rows.normalX[k] != 0.0;
                 double normal = x ? rows.normalX[k] : rows.normalZ[k];

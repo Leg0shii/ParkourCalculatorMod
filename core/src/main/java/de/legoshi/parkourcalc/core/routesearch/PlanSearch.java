@@ -2032,7 +2032,7 @@ public final class PlanSearch {
 
     private boolean comesLate(Root root, PlanReach.Climb grab) {
         return grab != null && !map.ladders[grab.ladder].wet() && (root.map.held == null || root.map.held.ladder != grab.ladder)
-                && earlier.holds(map.ladders[grab.ladder], root.offset + grab.touch, PlanReach.height(grab.height, map.lowest));
+                && earlier.holds(map.ladders[grab.ladder], root.offset + grab.touch, PlanReach.height(grab.height, map));
     }
 
     private boolean late(Root root, PlanReach.Climb grab) {
