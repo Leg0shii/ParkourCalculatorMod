@@ -449,6 +449,12 @@ final class PlanForward implements PlanReach.Landings {
             reaches.clear();
         }
 
+        @Override
+        public synchronized void catches(PlanReach.Climb climb, int ticks) {
+            Link link = links.computeIfAbsent(PlanClimbs.key(climb), k -> new Link(climb, map.ladders[climb.ladder].inside(PlanReach.height(climb.height, map.lowest))));
+            PlanTicks.set(link.ticks, ticks);
+        }
+
         void tell() {
             told = true;
             extraWork += work;
