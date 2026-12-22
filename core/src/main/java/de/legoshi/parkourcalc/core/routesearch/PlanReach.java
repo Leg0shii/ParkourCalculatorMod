@@ -295,6 +295,16 @@ final class PlanReach {
             for (int a = from, b = start; n <= high - low; a += fromStep, b += step) {
                 scratch[n++] = cells.bits[a] & (mask[b] ^ flip);
             }
+        } else if (width <= 3) {
+            long[] bits = cells.bits;
+            long[] out = scratch;
+            for (int z = low, a = from, b = start; z <= high; z++, a += fromStep, b += step, n += width) {
+                out[n] = bits[a] & (mask[b] ^ flip);
+                out[n + 1] = bits[a + 1] & (mask[b + 1] ^ flip);
+                if (width == 3) {
+                    out[n + 2] = bits[a + 2] & (mask[b + 2] ^ flip);
+                }
+            }
         } else {
             for (int z = low, a = from, b = start; z <= high; z++, a += fromStep, b += step) {
                 for (int w = 0; w < width; w++) {
