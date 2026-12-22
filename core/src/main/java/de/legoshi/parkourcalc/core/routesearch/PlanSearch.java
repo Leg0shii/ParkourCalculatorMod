@@ -133,6 +133,7 @@ public final class PlanSearch {
     private final AtomicInteger roots = new AtomicInteger();
     private final Result result = new Result();
     private volatile int limit;
+    private volatile long crewUntil;
     private volatile int firstPossibleTick = -1;
     private PlanMap map;
     private Root first;
@@ -151,6 +152,11 @@ public final class PlanSearch {
         this.goal = goal;
         this.config = config;
         this.limit = Math.min(config.maxTicks, WindowRollout.MAX_TICKS) + 1;
+        this.crewUntil = config.crewWork;
+    }
+
+    public void keepCrew() {
+        crewUntil = config.crewWork == Long.MAX_VALUE ? Long.MAX_VALUE : Math.max(crewUntil, work.get() + config.crewWork);
     }
 
     public synchronized void shorterThan(int ticks) {
@@ -261,7 +267,7 @@ public final class PlanSearch {
 
     private synchronized Task take(boolean lead) {
         while (true) {
-            if (!lead && work.get() >= config.crewWork) {
+            if (!lead && work.get() >= crewUntil) {
                 return null;
             }
             if (failure != null || stopped()) {
