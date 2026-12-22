@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -21,10 +22,12 @@ final class WindowRows {
     private static final double FAR = 1.0e9;
     private static final double EDGE = 1.0e-8;
     private static final double HAIR = 1.0e-9;
+    private static final double CLEAR = 1.0e-3;
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
     private static final double GATE_SPEED = 0.00525;
     private static final double UNREACHABLE = 3.0;
+    static final double AHEAD = 6.5;
     private static final double EDGE_STEP = 0.52;
     private static final double EDGE_STEP_INSET = 0.01;
 
@@ -64,7 +67,9 @@ final class WindowRows {
     final int[] tick = new int[CAPACITY];
     final double[] normalX = new double[CAPACITY];
     final double[] normalZ = new double[CAPACITY];
-    private final boolean[] ofMotion = new boolean[CAPACITY];
+    private final double[] lead = new double[CAPACITY];
+    double[] ahead;
+    double reached;
 
     private final WindowScene scene;
     private final WindowRollout rollout;
@@ -104,13 +109,13 @@ final class WindowRows {
 
     double gainX(int row, int thrust) {
         int t = tick[row];
-        double gain = rollout.gainX[t][thrust] - (ofMotion[row] ? rollout.gainX[t - 1][thrust] : 0.0);
+        double gain = rollout.gainX[t][thrust] - lead[row] * rollout.gainX[t - 1][thrust];
         return normalX[row] * gain;
     }
 
     double gainZ(int row, int thrust) {
         int t = tick[row];
-        double gain = rollout.gainZ[t][thrust] - (ofMotion[row] ? rollout.gainZ[t - 1][thrust] : 0.0);
+        double gain = rollout.gainZ[t][thrust] - lead[row] * rollout.gainZ[t - 1][thrust];
         return normalZ[row] * gain;
     }
 
@@ -132,9 +137,21 @@ final class WindowRows {
             addMotion(end, false, -1, target.motion[2]);
             addMotion(end, false, 1, -target.motion[3]);
         }
+        if (ahead != null) {
+            getAhead(rollout.length);
+        }
         for (int t = 1; t <= Math.min(until, rollout.length); t++) {
             collectTick(plan, t);
         }
+    }
+
+    private void getAhead(int t) {
+        FastPlayer p = rollout.states[t];
+        FastPlayer before = rollout.states[t - 1];
+        double part = AHEAD * PlanPool.DRAG;
+        reached = ahead[0] * (p.posX + part * (p.posX - before.posX)) + ahead[1] * (p.posZ + part * (p.posZ - before.posZ));
+        add(t, -ahead[0], -ahead[1], (ahead[2] - reached) / (1.0 + part));
+        lead[count - 1] = part / (1.0 + part);
     }
 
     private void addMotion(int t, boolean alongX, int normal, double bound) {
@@ -143,14 +160,14 @@ final class WindowRows {
         double drag = a.onGround ? GROUND_DRAG : AIR_DRAG;
         double moved = alongX ? b.posX - a.posX : b.posZ - a.posZ;
         add(t, alongX ? normal : 0, alongX ? 0 : normal, bound / drag + normal * moved - margin);
-        ofMotion[count - 1] = true;
+        lead[count - 1] = 1.0;
     }
 
     private void add(int t, double nx, double nz, double violation) {
         if (count >= CAPACITY) {
             return;
         }
-        ofMotion[count] = false;
+        lead[count] = 0.0;
         tick[count] = t;
         normalX[count] = nx;
         normalZ[count] = nz;
@@ -170,9 +187,12 @@ final class WindowRows {
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
-        if (climbing && flown.grabsBare()) {
-            collectHang(flown.ladder, t, end);
-            if (end) {
+        if (climbing && (flown.grabsBare() || flown.climbedTo && flown.endsAtGrab)) {
+            boolean floats = !end && flown.climbedTo && flown.ladder.wet() && t > flown.release + 1;
+            if (!floats) {
+                collectHang(flown.ladder, t, end);
+            }
+            if (end || flown.climbedTo && !floats) {
                 return;
             }
             climbing = false;
@@ -199,10 +219,16 @@ final class WindowRows {
         }
         List<double[]> region = end ? target.rects : bumps ? plan.contact(rollout.bumpsUnder[t]).ceiling == null ? null
                 : plan.contact(rollout.bumpsUnder[t]).ceiling.rects : null;
+        if (!end && flown != null && flown.climbedTo && flown.endsAtGrab && t >= flown.ladder.since) {
+            region = Collections.singletonList(flown.ladder.cell);
+        }
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
         if ((!rollout.realWalls || stepped) && !climbing) {
             gatherObstacles(p, t, end);
+            if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
+                obstacle(flown.ladder.cell, false);
+            }
         }
         double regionInset = margin + (end ? 0.0 : EDGE);
         nearX = p.posX;
@@ -225,22 +251,40 @@ final class WindowRows {
 
     private void collectHang(WindowContact.Ladder ladder, int t, boolean end) {
         FastPlayer p = rollout.states[t];
-        if (!end && (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) == 0) {
+        if (!end && (t < ladder.since || !ladder.wet() && (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) == 0)) {
             return;
         }
-        double[] cell = ladder.cell;
+        double[] cell = end ? ladder.touch() : ladder.cell;
+        if (end && ladder.normalX != 0 && ladder.wet()) {
+            FastPlayer before = rollout.states[t - 1];
+            add(t - 1, 0, -1, cell[2] - before.posZ + HAIR);
+            add(t - 1, 0, 1, before.posZ - cell[3] + HAIR);
+        } else if (!end || ladder.normalZ == 0) {
+            add(t, 0, -1, cell[2] - p.posZ);
+            add(t, 0, 1, p.posZ - cell[3]);
+        }
         if (!end || ladder.normalX == 0) {
             add(t, -1, 0, cell[0] - p.posX);
             add(t, 1, 0, p.posX - cell[1]);
         }
-        if (!end || ladder.normalZ == 0) {
-            add(t, 0, -1, cell[2] - p.posZ);
-            add(t, 0, 1, p.posZ - cell[3]);
-        }
         if (end) {
             double left = ladder.normalX != 0 ? ladder.normalX * (ladder.wall - p.posX) : ladder.normalZ * (ladder.wall - p.posZ);
             add(t, -ladder.normalX, -ladder.normalZ, left + HAIR);
+            if (ladder.dry != null) {
+                stayDry(ladder, t);
+            }
         }
+    }
+
+    private void stayDry(WindowContact.Ladder ladder, int t) {
+        FastPlayer p = rollout.states[t];
+        FastPlayer before = rollout.states[t - 1];
+        boolean alongX = ladder.normalX == 0;
+        double next = alongX ? p.posX + PlanPool.DRAG * (p.posX - before.posX) : p.posZ + PlanPool.DRAG * (p.posZ - before.posZ);
+        double low = next - (alongX ? ladder.dry[0] : ladder.dry[2]);
+        double high = (alongX ? ladder.dry[1] : ladder.dry[3]) - next;
+        int side = low < high ? 1 : -1;
+        add(t, alongX ? side : 0, alongX ? 0 : side, Math.min(low, high) + HAIR);
     }
 
     private void collectClimb(WindowContact.Ladder ladder, int t, boolean climbs) {
@@ -446,17 +490,22 @@ final class WindowRows {
                 }
             }
         }
-        if (box[0] - p.posX > -RELEVANT) {
-            add(t, -1, 0, box[0] - p.posX);
+        boolean stuckX = p.collidedHorizontally && p.motionX == 0.0 && (box[0] > p.posX || box[1] < p.posX);
+        boolean stuckZ = p.collidedHorizontally && p.motionZ == 0.0 && (box[2] > p.posZ || box[3] < p.posZ);
+        boolean aside = stuckX != stuckZ && t < rollout.length;
+        double clearX = aside && stuckZ ? CLEAR : 0.0;
+        double clearZ = aside && stuckX ? CLEAR : 0.0;
+        if (box[0] - p.posX > -RELEVANT && !(aside && stuckX)) {
+            add(t, -1, 0, box[0] - p.posX + clearX);
         }
-        if (p.posX - box[1] > -RELEVANT) {
-            add(t, 1, 0, p.posX - box[1]);
+        if (p.posX - box[1] > -RELEVANT && !(aside && stuckX)) {
+            add(t, 1, 0, p.posX - box[1] + clearX);
         }
-        if (box[2] - p.posZ > -RELEVANT) {
-            add(t, 0, -1, box[2] - p.posZ);
+        if (box[2] - p.posZ > -RELEVANT && !(aside && stuckZ)) {
+            add(t, 0, -1, box[2] - p.posZ + clearZ);
         }
-        if (p.posZ - box[3] > -RELEVANT) {
-            add(t, 0, 1, p.posZ - box[3]);
+        if (p.posZ - box[3] > -RELEVANT && !(aside && stuckZ)) {
+            add(t, 0, 1, p.posZ - box[3] + clearZ);
         }
     }
 

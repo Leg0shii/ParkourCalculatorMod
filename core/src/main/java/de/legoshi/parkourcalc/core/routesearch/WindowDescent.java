@@ -95,7 +95,7 @@ final class WindowDescent {
         return false;
     }
 
-    private boolean descend(WindowPlan plan, double[] headings, int rounds) {
+    boolean descend(WindowPlan plan, double[] headings, int rounds) {
         impossible = false;
         worst = Double.MAX_VALUE;
         if (!measure(plan, headings)) {
