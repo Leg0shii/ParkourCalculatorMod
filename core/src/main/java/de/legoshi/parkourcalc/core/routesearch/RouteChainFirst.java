@@ -172,6 +172,7 @@ final class RouteChainFirst {
                 own.open = OPEN;
                 own.crowded = config.crowded;
                 own.firstOnly = true;
+                own.guessed = true;
                 own.cancelled = main::finished;
                 own.onRoute = (keys, yaws) -> found(at, keys, yaws);
                 RouteChain chain = new RouteChain(main.worldAt(head.since), main.later(head.since), head.root, goal, own);
