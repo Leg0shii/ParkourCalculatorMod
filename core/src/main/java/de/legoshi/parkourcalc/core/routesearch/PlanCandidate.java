@@ -89,6 +89,10 @@ final class PlanCandidate {
             if (c.climbedTo && map.ladders[map.held.ladder].wet() || c.climbedTo && grabs && map.ladders[draft.grab.ladder].wet()) {
                 c.jumps = jumps(draft, map);
             }
+            if (c.climbedTo && map.ladders[map.held.ladder].wet()) {
+                c.kicked = map.ladders[map.held.ladder];
+                c.kicks = presses(draft.climbs[0].kicks, c.release);
+            }
             out.contacts.add(c);
         }
         return out;
