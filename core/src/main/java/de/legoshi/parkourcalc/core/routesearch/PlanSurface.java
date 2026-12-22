@@ -23,12 +23,26 @@ final class PlanSurface {
     final double height;
     final float slipperiness;
     final boolean bouncy;
+    final boolean perch;
+    final int floor;
     final List<double[]> rects = new ArrayList<double[]>();
 
     private PlanSurface(double height, float slipperiness, boolean bouncy) {
+        this(height, slipperiness, bouncy, false, PlanMap.NONE);
+    }
+
+    private PlanSurface(double height, float slipperiness, boolean bouncy, boolean perch, int floor) {
         this.height = height;
         this.slipperiness = slipperiness;
         this.bouncy = bouncy;
+        this.perch = perch;
+        this.floor = floor;
+    }
+
+    static PlanSurface perch(double height, int floor, List<double[]> rects) {
+        PlanSurface out = new PlanSurface(height, 0.6F, false, true, floor);
+        out.rects.addAll(rects);
+        return out;
     }
 
     static List<PlanSurface> collect(FastWorld world, int[] low, int[] high) {

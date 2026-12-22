@@ -58,11 +58,19 @@ final class PlanCandidate {
             double[] at = draft.anchors[i];
             boolean grabs = draft.surfaces[i] < 0;
             double height = grabs ? draft.trail[draft.ticks][2] : map.surfaces[draft.surfaces[i]].height;
-            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : scene.contactAt(at[0], height, at[1]);
+            PlanSurface stood = grabs ? null : map.surfaces[draft.surfaces[i]];
+            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : stood.perch ? PlanLift.contact(scene, stood, at) : scene.contactAt(at[0], height, at[1]);
             if (c.kind == null && !grabs) {
                 return null;
             }
             c.ground = draft.ground[i];
+            c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1]);
+            if (draft.floors[i] == PlanVault.LEG) {
+                PlanVault.apply(out.contact(i - 1), height);
+            }
+            if (c.lower != null && c.lower.kind == null) {
+                return null;
+            }
             c.exit = draft.exits[i];
             c.climbedTo = i == 0 && map.held != null;
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
