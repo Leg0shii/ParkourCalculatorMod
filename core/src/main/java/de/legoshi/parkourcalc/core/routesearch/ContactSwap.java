@@ -64,6 +64,9 @@ public final class ContactSwap {
     private Route best;
     private long gainedAt;
     private volatile boolean resting;
+    private final List<Thread> crew = new ArrayList<Thread>();
+    private int most = 1;
+    private boolean over;
     private int busy;
     private Throwable failure;
 
@@ -96,15 +99,11 @@ public final class ContactSwap {
         best = play(keys, yaws);
         if (best != null) {
             lines.add(new Line(best));
-            List<Thread> crew = new ArrayList<Thread>();
-            for (int i = 1; i < config.threads; i++) {
-                Thread t = new Thread(this::work, "pkc-route-swap-" + i);
-                t.setDaemon(true);
-                t.start();
-                crew.add(t);
+            threads(config.threads);
+            work(0);
+            for (Thread t = helper(); t != null; t = helper()) {
+                join(t);
             }
-            work();
-            join(crew);
         }
         if (failure != null) {
             throw new IllegalStateException("contact swap failed", failure);
@@ -182,8 +181,25 @@ public final class ContactSwap {
         return work.get() - (config.stay == null ? 0L : gainedAt) >= config.maxWork;
     }
 
-    private void work() {
-        for (Hunt h = take(); h != null; h = take()) {
+    public synchronized void threads(int wanted) {
+        most = Math.max(1, wanted);
+        while (!over && crew.size() < most - 1) {
+            int index = crew.size() + 1;
+            Thread t = new Thread(() -> work(index), "pkc-route-swap-" + index);
+            t.setDaemon(true);
+            crew.add(t);
+            t.start();
+        }
+        notifyAll();
+    }
+
+    private synchronized Thread helper() {
+        over = true;
+        return crew.isEmpty() ? null : crew.remove(crew.size() - 1);
+    }
+
+    private void work(int index) {
+        for (Hunt h = take(index); h != null; h = take(index)) {
             PlanSearch.Result hit = null;
             Throwable problem = null;
             try {
@@ -195,8 +211,20 @@ public final class ContactSwap {
         }
     }
 
-    private synchronized Hunt take() {
+    private synchronized Hunt take(int index) {
         while (failure == null && !config.cancelled.getAsBoolean()) {
+            if (index >= most) {
+                if (over) {
+                    return null;
+                }
+                try {
+                    wait(100L);
+                    continue;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+            }
             if (config.routes != null) {
                 config.routes.accept(this);
             }
@@ -281,15 +309,13 @@ public final class ContactSwap {
         return play(keys, yaws);
     }
 
-    private static void join(List<Thread> crew) {
+    private static void join(Thread t) {
         boolean interrupted = false;
-        for (Thread t : crew) {
-            while (t.isAlive()) {
-                try {
-                    t.join();
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                }
+        while (t.isAlive()) {
+            try {
+                t.join();
+            } catch (InterruptedException e) {
+                interrupted = true;
             }
         }
         if (interrupted) {
@@ -349,8 +375,10 @@ public final class ContactSwap {
         private void add(Map<List<Object>, Hunt> next, int from, int to, boolean climbs, boolean loose) {
             FastPlayer a = route.states[from];
             FastPlayer b = route.states[to];
-            List<Object> name = Arrays.<Object>asList(loose, from, a.posX, a.posY, a.posZ, a.motionX, a.motionZ, a.yaw,
-                    b.posX, b.posY, b.posZ, b.motionX, b.motionZ, b.yaw);
+            List<Object> name = new ArrayList<Object>(Arrays.<Object>asList(loose, from, a.posX, a.posY, a.posZ, a.motionX, a.motionZ, a.yaw));
+            if (to < route.ticks()) {
+                name.addAll(Arrays.<Object>asList(b.posX, b.posY, b.posZ, b.motionX, b.motionZ, b.yaw));
+            }
             Hunt known = hunts.get(name);
             for (Line line : known == null ? lines : new ArrayList<Line>()) {
                 Hunt other = line.hunts.get(name);
@@ -502,7 +530,7 @@ public final class ContactSwap {
             c.waterWork = 0L;
             c.maxTicks = to - from - 1;
             c.cancelled = config.cancelled;
-            c.mapped = below == null ? null : below.search.mapped();
+            c.mapped = below == null || below.search == null ? null : below.search.mapped();
             c.leastTicks = below == null ? least : below.lowest + (int) Math.round(config.dive * (to - from - below.lowest));
             RouteGoal aim = goal;
             if (loose) {

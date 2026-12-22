@@ -57,6 +57,8 @@ final class WindowRollout {
     final double[] thrustX = new double[MAX_TICKS];
     final double[] thrustZ = new double[MAX_TICKS];
     int length;
+    int[] givenKeys;
+    float[] givenYaws;
     int stopAt = MAX_TICKS;
     boolean realWalls;
     WindowSides.Side stop;
@@ -196,6 +198,9 @@ final class WindowRollout {
                 keys[t] |= contact.ladder.key;
             }
         }
+        if (contact.catchesDry() && t >= contact.ladder.since && contact.ladder.sneaksAt(t - contact.ladder.since)) {
+            keys[t] |= contact.ladder.key;
+        }
         if (contact.climbedTo && t < contact.jumps.length && contact.jumps[t]) {
             keys[t] |= FastMovement.JUMP;
         }
@@ -208,6 +213,10 @@ final class WindowRollout {
         pushed[t] = GRIPS && climbsTo[t] >= 0 && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
         double toward = pushed[t] ? press(contact, p, heading) : heading;
         yaws[t] = (float) (toward + turn(keys[t]));
+        if (givenKeys != null) {
+            keys[t] = givenKeys[t];
+            yaws[t] = givenYaws[t];
+        }
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
         double before = p.posY;

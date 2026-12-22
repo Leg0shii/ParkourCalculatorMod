@@ -2924,9 +2924,9 @@ public final class RouteSearchController {
         final java.util.concurrent.atomic.AtomicInteger windowOn = new java.util.concurrent.atomic.AtomicInteger(-1);
         Thread windowOwn = crew.thread(RouteCrew.Rank.SECOND, "pkc-route-window-lane", () -> runWindows(template, doneOn, windowOn, capEnd));
         final java.util.concurrent.atomic.AtomicBoolean swapOver = new java.util.concurrent.atomic.AtomicBoolean(!swapLane);
-        Thread swapOwn = crew.thread(RouteCrew.Rank.SECOND, "pkc-route-swap-lane", () -> {
+        Thread swapOwn = crew.thread(RouteCrew.Rank.LEAD, "pkc-route-swap-lane", () -> {
             try {
-                if (swapLane) runSwaps(template, Math.max(1, total / SWAP_SHARE));
+                if (swapLane) runSwaps(template, swapShare(total));
             } catch (Throwable ignored) {
             } finally {
                 swapOver.set(true);
@@ -2998,6 +2998,7 @@ public final class RouteSearchController {
                     break;
                 }
                 WaveRoute swaps = swapping;
+                if (swaps != null) swaps.swapThreads(swapShare(total));
                 boolean swapped = swapOver.get() || swaps != null && swaps.swapResting(rows);
                 if (gainsAreOver(swapped)) {
                     stage("quiet", System.nanoTime(), rows.size(), rows.size());
@@ -3043,7 +3044,16 @@ public final class RouteSearchController {
         }
     }
 
+    private static final long SWAP_WAIT_NANOS = Long.getLong("pkc.route.swapWaitMs", 2000L) * 1_000_000L;
     private static final int SWAP_SHARE = Integer.getInteger("pkc.route.swapShare", 4);
+
+    private int swapShare(int total) {
+        if (tailLanes.get() == 0) return Math.max(1, total * 3 / 4);
+        String source = laneSource;
+        boolean planLeads = source != null && (source.startsWith("plan") || source.startsWith("loose"));
+        boolean fresh = System.nanoTime() - firstFoundNanos < SWAP_WAIT_NANOS;
+        return Math.max(1, planLeads || fresh ? total / SWAP_SHARE : total / 2);
+    }
 
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
