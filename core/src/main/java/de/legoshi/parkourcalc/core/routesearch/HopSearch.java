@@ -85,7 +85,10 @@ public final class HopSearch {
         public boolean sneakDrift = true;
         public boolean catchRepair = true;
         public double catchReach = 0.6;
-        public long catchReplays = 1500L;
+        public long catchReplays = 4000L;
+        public boolean catchHold = true;
+        public double catchNear = 0.15;
+        public int catchHoldTicks = 8;
         public int catchCalls = 60;
         public int catchPerCell = 3;
         public int trace;
@@ -253,6 +256,8 @@ public final class HopSearch {
     private double goalMiss = Double.POSITIVE_INFINITY;
     private int goalTick = -1;
     private boolean deepFall;
+    private final FastPlayer holdScratch = new FastPlayer();
+    private final Movement189 holdMovement;
     private double catchBest = Double.POSITIVE_INFINITY;
     private int[] catchKeys = new int[0];
     private float[] catchYaws = new float[0];
@@ -267,6 +272,7 @@ public final class HopSearch {
         this.field = field;
         this.config = config;
         this.movement = new Movement189(world);
+        this.holdMovement = new Movement189(world);
         this.region = goal.region();
         this.goalY = region.min.y;
         this.goalBox = finite(region.min.x) && finite(region.max.x) && finite(region.min.z) && finite(region.max.z) && finite(region.min.y);
@@ -1174,7 +1180,27 @@ public final class HopSearch {
         }
     }
 
-    private void catchRepair(Node n, final Target t) {
+    private boolean holds(FastPlayer q, int tick, int cellX, int cellY, int cellZ) {
+        if (!config.catchHold) return true;
+        FastWorld w = worldAt(tick);
+        if (!w.at(cellX, cellY, cellZ).has(BlockKind.LADDER)) return true;
+        if (w.at(cellX, cellY - 1, cellZ).has(BlockKind.LADDER) || q.motionY >= -0.05) return true;
+        for (int d = 0; d < 8; d++) {
+            holdScratch.copyFrom(q);
+            boolean stays = true;
+            for (int i = 0; i < config.catchHoldTicks && stays; i++) {
+                holdScratch.yaw = d * 45.0f;
+                holdMovement.world(w);
+                holdMovement.tick(holdScratch, FastMovement.W | FastMovement.SNEAK);
+                result.sims++;
+                stays = floor(holdScratch.posX) == cellX && floor(holdScratch.posZ) == cellZ && floor(holdScratch.posY) == cellY;
+            }
+            if (stays) return true;
+        }
+        return false;
+    }
+
+    private void catchRepair(final Node n, final Target t) {
         if (!config.catchRepair || catchBest > config.catchReach || result.catchCalls >= config.catchCalls || catchKeys.length == 0) return;
         final int cellX = floor(t.cx);
         final int cellY = floor(t.y + 1.0e-9);
@@ -1191,6 +1217,14 @@ public final class HopSearch {
         c.x1 = t.cx + t.halfX;
         c.z0 = t.cz - t.halfZ;
         c.z1 = t.cz + t.halfZ;
+        if (config.catchNear > 0.0) {
+            double nx = Math.max(c.x0, Math.min(c.x1, n.state.posX));
+            double nz = Math.max(c.z0, Math.min(c.z1, n.state.posZ));
+            c.x0 = Math.max(c.x0, nx - config.catchNear);
+            c.x1 = Math.min(c.x1, nx + config.catchNear);
+            c.z0 = Math.max(c.z0, nz - config.catchNear);
+            c.z1 = Math.min(c.z1, nz + config.catchNear);
+        }
         c.height = t.y + 0.05;
         c.budgetNanos = 5_000_000_000L;
         c.maxReplays = config.catchReplays;
@@ -1208,8 +1242,9 @@ public final class HopSearch {
         LandRepair.Result fixed = LandRepair.repair(worldAt(n.ticks), shifted, n.state, catchKeys, catchYaws, new WaveSearch.Goal() {
             @Override
             public boolean reached(FastPlayer q) {
+                if (HopSearch.this.reached(q)) return true;
                 return floor(q.posX) == cellX && floor(q.posZ) == cellZ && q.posY >= t.y - 1.0e-9 && q.posY < t.y + 1.0
-                        && (HopSearch.this.special(q) || HopSearch.this.reached(q));
+                        && HopSearch.this.special(q) && holds(q, n.ticks, cellX, cellY, cellZ);
             }
         }, c);
         result.sims += fixed.ticksRun;
