@@ -15,8 +15,10 @@ public final class RouteJointProbe {
     public static void rows(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, List<int[]> keys, List<float[]> yaws, List<Boolean> arrives, BiConsumer<int[], float[]> save) {
         long began = System.nanoTime();
         long end = began + Long.getLong("pkc.joint.seconds", 40L) * 1000000000L;
+        check = Boolean.getBoolean("pkc.joint.check") ? keys.get(keys.size() - 1) : null;
+        checkYaws = check == null ? null : yaws.get(yaws.size() - 1);
         RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, () -> System.nanoTime() > end);
-        for (int i = 0; i < keys.size(); i++) {
+        for (int i = 0; i < keys.size() - (Boolean.getBoolean("pkc.joint.check") ? 1 : 0); i++) {
             rows.add(keys.get(i), yaws.get(i), arrives.get(i));
         }
         while (rows.slice((k, y) -> {
@@ -27,7 +29,60 @@ public final class RouteJointProbe {
             continue;
         }
         System.out.println(rows.note());
+        RouteJointPool.Row asked = check == null ? null : rows.pool.row(check, checkYaws, true);
+        if (asked != null) {
+            System.out.println("CHECK " + asked.ticks() + " " + asked + rows.pool.forbids(asked));
+        }
     }
+
+    public static void truth(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, List<int[]> keys, List<float[]> yaws, List<Boolean> arrives) {
+        RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, () -> false);
+        RouteJointPool pool = rows.pool;
+        java.util.List<RouteJointPool.Row> all = new java.util.ArrayList<RouteJointPool.Row>();
+        for (int i = 0; i < keys.size(); i++) {
+            RouteJointPool.Row row = pool.row(keys.get(i), yaws.get(i), arrives.get(i));
+            if (row != null && arrives.get(i)) {
+                all.add(row);
+            }
+        }
+        double[] hopeless = {0.02, 0.02, 0.02, 0.02};
+        int[] same = {0, 2, 3, 6};
+        java.util.Set<String> shown = new java.util.HashSet<String>();
+        for (int v = 0; v < hopeless.length; v++) {
+            RouteJointPool.hopeless = hopeless[v];
+            RouteJointPool.doubtDepth = same[v];
+            pool.exact = true;
+            long t0 = System.nanoTime();
+            int asked = 0;
+            StringBuilder missed = new StringBuilder();
+            int wrong = 0;
+            for (int r = 0; r < all.size(); r += 3) {
+                RouteJointPool.Row row = all.get(r);
+                for (int width = 1; width <= 3; width++) {
+                    for (int a = 1; a + width <= row.counts.length; a += 2) {
+                        asked++;
+                        if (!pool.holds(row, a, a + width - 1)) {
+                            wrong++;
+                            String key = String.format(Locale.ROOT, "%d %.1e", row.legs[a].id, pool.lastCost);
+                            if (shown.add(key) && shown.size() < 12) {
+                                System.out.println("WRONG r" + r + " a" + a + " w" + width + " cost " + pool.lastCost + " legs " + row.legs[a - 1].id + ":" + row.legs[a - 1].steps.length + " " + row.counts[a - 1] + " " + row.legs[a].id + ":" + row.legs[a].steps.length + " " + row.counts[a] + " " + row.legs[a + 1].id + ":" + row.legs[a + 1].steps.length + pool.lastPlan.where(12) + pool.lastPlan.inside(3));
+                                int first = pool.lastPlan.first;
+                                for (int t = first; t < Math.min(pool.lastPlan.n + 1, first + 7); t++) {
+                                    RouteJointScript.Step s = pool.lastPlan.steps[t];
+                                    System.out.println(String.format(Locale.ROOT, "    t%d y %.3f>%.3f g %b j %b l %b c %b n %b stop %b %b r %.4f at %.4f %.4f", t, s.from, s.to, s.grounded, s.jump, s.ladder, s.climbs, s.sneaks, s.stopX, s.stopZ, s.radius, pool.lastPlan.x[t], pool.lastPlan.z[t]));
+                                }
+                            }
+                            missed.append(String.format(Locale.ROOT, " r%d a%d w%d %.1e", r, a, width, pool.lastCost));
+                        }
+                    }
+                }
+            }
+            System.out.println("TRUTH hopeless " + hopeless[v] + " same " + same[v] + " asked " + asked + " wrong " + wrong + " ms " + (System.nanoTime() - t0) / 1000000 + missed);
+        }
+    }
+
+    public static int[] check;
+    public static float[] checkYaws;
 
     public static void pool(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, List<int[]> keys, List<float[]> yaws, BiConsumer<int[], float[]> save) {
         long began = System.nanoTime();
@@ -78,9 +133,8 @@ public final class RouteJointProbe {
                 System.out.println("ATLEAST " + ticks + " round " + round + " cuts " + pool.cutCount + " windows " + pool.windows + " ms " + (System.nanoTime() - began) / 1000000 + " master ms " + thinking / 1000000);
                 last = ticks;
             }
-            RouteJointPlan plan = pool.whole(row);
+            RouteJointPlan plan = pool.solve(row);
             if (plan.cost >= RouteJointPool.CLEAN) {
-                pool.learn(row, plan);
                 continue;
             }
             long fixes = pool.fixes;

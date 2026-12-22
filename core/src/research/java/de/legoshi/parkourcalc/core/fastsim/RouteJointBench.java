@@ -35,7 +35,7 @@ public final class RouteJointBench {
             for (int t = 0; t < keys.length; t++) {
                 int gap = lines.get(t).indexOf(' ');
                 String pressed = lines.get(t).substring(0, gap);
-                keys[t] = Character.isDigit(pressed.charAt(0)) ? Integer.parseInt(pressed) : SwapBench.keys(pressed);
+                keys[t] = !pressed.isEmpty() && Character.isDigit(pressed.charAt(0)) ? Integer.parseInt(pressed) : SwapBench.keys(pressed);
                 yaws[t] = Float.parseFloat(lines.get(t).substring(gap + 1));
             }
             allKeys.add(keys);
@@ -43,6 +43,10 @@ public final class RouteJointBench {
             allYaws.add(yaws);
         }
         java.util.function.BiConsumer<int[], float[]> save = (k, y) -> SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/out") + "." + p.label + "." + k.length), k, y);
+        if (args[0].equals("truth")) {
+            RouteJointProbe.truth(world, p.timeline, start, p.goal, allKeys, allYaws, arrives);
+            return;
+        }
         if (args[0].equals("rows")) {
             RouteJointProbe.rows(world, p.timeline, start, p.goal, allKeys, allYaws, arrives, save);
             return;

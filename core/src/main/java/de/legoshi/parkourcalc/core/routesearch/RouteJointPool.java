@@ -13,16 +13,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 final class RouteJointPool {
 
     private static final double STRANGE = Double.parseDouble(System.getProperty("pkc.route.jointStrange", "3"));
     private static final int MOST_LOOKS = 200000;
-    private static final boolean HOPS = !"false".equals(System.getProperty("pkc.route.jointHops"));
-    private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.route.jointCatches"));
+    private static final boolean HOPS = Boolean.getBoolean("pkc.route.jointHops");
+    private static final boolean CATCHES = Boolean.getBoolean("pkc.route.jointCatches");
     static final double CLEAN = 1.0e-10;
     static final double ENOUGH = 1.0e-13;
-    private static final double HOPELESS = 0.02;
+    static double hopeless = 0.02;
     static final int SPREADS = 25;
     static final int LEANS = 3;
     private static final int FIXES = 12;
@@ -67,6 +68,7 @@ final class RouteJointPool {
         final double[][] thrust;
         final int like;
         boolean varied;
+        final List<RouteJointPlan.Choice> lessons = new ArrayList<RouteJointPlan.Choice>();
         int place;
         int[] least = new int[4];
         double rest;
@@ -252,6 +254,20 @@ final class RouteJointPool {
         exact = false;
         stale = true;
         return row;
+    }
+
+    String forbids(Row row) {
+        StringBuilder out = new StringBuilder();
+        for (List<Cut> list : cuts.values()) {
+            for (Cut cut : list) {
+                for (int i = 0; i < row.legs.length; i++) {
+                    if (cut.forbids(row.legs, row.counts, i)) {
+                        out.append(" legs ").append(Arrays.toString(cut.legs)).append(" least ").append(Arrays.toString(cut.least)).append(" most ").append(Arrays.toString(cut.most)).append(" at ").append(i).append(';');
+                    }
+                }
+            }
+        }
+        return out.length() == 0 ? " free" : out.toString();
     }
 
     private Leg leg(Node from, Node to, RouteJointScript s, int a, int b) {
@@ -663,30 +679,63 @@ final class RouteJointPool {
     }
 
     RouteJointPlan whole(Row row) {
-        RouteJointPlan best = null;
-        exact = false;
-        for (int lean = 0; lean < LEANS; lean++) {
-            RouteJointPlan p = plan(row, lean);
-            boolean clean = p.settle(ENOUGH) < CLEAN;
-            if (clean) {
-                exact = true;
-                p.jumpsFull(ENOUGH);
+        return whole(row, false);
+    }
+
+    RouteJointPlan whole(Row row, boolean patient) {
+        solves++;
+        List<RouteJointPlan.Choice> told = lessons(row);
+        RouteJointPlan p = null;
+        for (int kind = 0; kind < 2; kind++) {
+            exact = kind == 1;
+            if (kind == 1 && p.jumpsFull(ENOUGH) < CLEAN) {
+                break;
             }
-            solves++;
-            if (best == null || (clean || !exact) && p.cost < best.cost) {
-                best = p;
-            }
-            if (p.cost < CLEAN) {
-                holds(row);
+            p = best(row, FREE, told, patient);
+            if (p.cost >= CLEAN) {
                 return p;
             }
         }
-        return best;
+        holds(row);
+        return p;
+    }
+
+    private List<RouteJointPlan.Choice> lessons(Row row) {
+        List<RouteJointPlan.Choice> out = new ArrayList<RouteJointPlan.Choice>();
+        int t = 0;
+        for (int k = 0; k < row.legs.length; k++) {
+            for (RouteJointPlan.Choice c : row.legs[k].lessons) {
+                if (t + c.tick > 0) {
+                    out.add(new RouteJointPlan.Choice(t + c.tick, c.kind, c.rect));
+                }
+            }
+            t += row.legs[k].steps.length + (k < row.counts.length ? row.counts[k] - 1 : 0);
+        }
+        return out;
+    }
+
+    private void lesson(Row row, List<RouteJointPlan.Choice> found) {
+        for (RouteJointPlan.Choice c : found) {
+            int t = 0;
+            int k = 0;
+            while (k < row.counts.length && c.tick > t + row.legs[k].steps.length) {
+                t += row.legs[k].steps.length + row.counts[k] - 1;
+                k++;
+            }
+            List<RouteJointPlan.Choice> list = row.legs[k].lessons;
+            boolean had = false;
+            for (RouteJointPlan.Choice old : list) {
+                had |= old.is(c.tick - t, c.kind, c.rect);
+            }
+            if (!had && list.size() < MOST_LESSONS) {
+                list.add(new RouteJointPlan.Choice(c.tick - t, c.kind, c.rect));
+            }
+        }
     }
 
     RouteJointLand land(Row row, RouteJointPlan plan, RouteGoal to) {
         RouteJointLand land = land(row, plan, to, 0);
-        for (int lean = 1; lean < LEANS && !land.landed && !land.land(to) && !over.getAsBoolean(); lean++) {
+        for (int lean = 1; lean < LEANS && land != null && !land.landed && !land.land(to) && !over.getAsBoolean(); lean++) {
             RouteJointPlan other = plan(row, lean);
             if (other.settle(ENOUGH) < CLEAN && other.jumpsFull(ENOUGH) < CLEAN) {
                 land = land(row, other, to, lean);
@@ -711,6 +760,7 @@ final class RouteJointPool {
                     continue;
                 }
                 RouteJointPlan p = plan(row, lean);
+                p.from(now, null);
                 p.forced.putAll(forced);
                 p.forced.put(land.broke, land.brokeAt + side * land.brokeWide);
                 p.settle(ENOUGH);
@@ -794,33 +844,93 @@ final class RouteJointPool {
         return false;
     }
 
-    private boolean open(Row row, int a, int b) {
+    private boolean open(Row row, int a, int b, boolean patient) {
         if (known(row, a, b + 1, -1) || !exact && known(row, a, b + 1, -2)) {
             return true;
         }
         windows++;
-        if (holds(row, a, b)) {
+        if (holds(row, a, b, patient)) {
             knows(row, a, b + 1);
             return true;
         }
         return false;
     }
 
-    private boolean holds(Row row, int a, int b) {
+    double lastCost;
+    RouteJointPlan lastPlan;
+
+    boolean holds(Row row, int a, int b) {
+        return holds(row, a, b, true);
+    }
+
+    private boolean holds(Row row, int a, int b, boolean patient) {
         int from = Math.max(0, a - 1);
         Row part = row.part(from, Math.min(row.legs.length - 1, b + 2));
+        RouteJointPlan best = best(part, p -> p.window(a - from, b - from), lessons(part), patient);
+        lastCost = best.cost;
+        lastPlan = best;
+        return best.cost < CLEAN;
+    }
+
+    private RouteJointPlan best(Row part, Consumer<RouteJointPlan> shape, List<RouteJointPlan.Choice> told, boolean patient) {
+        RouteJointPlan best = null;
         for (int lean = 0; lean < LEANS; lean++) {
             RouteJointPlan p = plan(part, lean);
-            p.window(a - from, b - from);
-            if (p.settle(ENOUGH) < CLEAN && (!exact || p.jumpsFull(ENOUGH) < CLEAN)) {
-                return true;
+            shape.accept(p);
+            if (clean(p)) {
+                return p;
             }
-            if (p.cost > HOPELESS) {
-                return false;
+            best = best == null || p.cost < best.cost ? p : best;
+            if (p.cost > hopeless) {
+                break;
             }
         }
-        return false;
+        if (!told.isEmpty() && best.cost < hopeless) {
+            RouteJointPlan p = plan(part, 0);
+            shape.accept(p);
+            p.banned.addAll(told);
+            if (clean(p)) {
+                return p;
+            }
+            best = p.cost < best.cost ? p : best;
+        }
+        for (int depth = 0; patient && depth < doubtDepth && best.cost < hopeless && !over.getAsBoolean(); depth++) {
+            RouteJointPlan next = null;
+            for (RouteJointPlan.Choice c : best.doubts(doubtWide)) {
+                RouteJointPlan p = plan(part, 0);
+                shape.accept(p);
+                p.from(best, c);
+                doubted++;
+                if (clean(p)) {
+                    lesson(part, p.banned);
+                    return p;
+                }
+                next = next == null || p.cost < next.cost ? p : next;
+            }
+            if (next == null || next.cost > 2.0 * best.cost) {
+                break;
+            }
+            best = next;
+        }
+        return best;
     }
+
+    private boolean clean(RouteJointPlan p) {
+        if (p.settle(ENOUGH) >= CLEAN || exact && p.jumpsFull(ENOUGH) >= CLEAN) {
+            p.cost = Math.max(p.cost, 2.0 * CLEAN);
+            return false;
+        }
+        p.cost = Math.min(p.cost, 0.5 * CLEAN);
+        return true;
+    }
+
+    private static final int MOST_LESSONS = 6;
+    private static final int SURE = Integer.getInteger("pkc.route.jointSure", 3);
+    private static final Consumer<RouteJointPlan> FREE = p -> {
+    };
+    static int doubtDepth = Integer.getInteger("pkc.route.jointDoubts", 6);
+    static int doubtWide = 3;
+    long doubted;
 
     private static Row with(Row row, int k, int count) {
         int[] counts = row.counts.clone();
@@ -828,32 +938,37 @@ final class RouteJointPool {
         return new Row(row.legs, counts);
     }
 
-    void learn(Row row, RouteJointPlan failed) {
+    boolean learn(Row row, RouteJointPlan failed) {
         int stays = row.counts.length;
         int[] spot = failed.trouble(1.0e-5);
         for (int width = 0; width <= stays; width++) {
             for (int a = Math.max(width == 0 ? 1 : 0, spot[0] - width + 1); a <= Math.min(stays - Math.max(1, width), spot[1]); a++) {
                 int b = a + width - 1;
                 if (over.getAsBoolean()) {
-                    return;
+                    return true;
                 }
                 if (width > 0 && a == 1 && row.legs[0].steps.length == 0 && row.counts[0] < 2) {
                     continue;
                 }
-                if (!open(row, a, b)) {
+                if (!open(row, a, b, true)) {
                     int[] low = row.counts.clone();
                     int[] high = row.counts.clone();
                     int[] ones = row.counts.clone();
                     Arrays.fill(ones, a, b + 1, 1);
-                    if (!open(new Row(row.legs, ones), a, b)) {
+                    if (!open(new Row(row.legs, ones), a, b, false)) {
                         low = ones;
                     }
                     for (int k = a; k <= b; k++) {
-                        while (low[k] > 1 && !open(with(new Row(row.legs, low), k, low[k] - 1), a, b)) {
+                        while (low[k] > 1 && !open(with(new Row(row.legs, low), k, low[k] - 1), a, b, false)) {
                             low[k]--;
                         }
-                        while (high[k] < row.legs[k].to.highest && !open(with(new Row(row.legs, high), k, high[k] + 1), a, b)) {
+                        while (width <= SURE && high[k] < row.legs[k].to.highest && !open(with(new Row(row.legs, high), k, high[k] + 1), a, b, false)) {
                             high[k]++;
+                        }
+                    }
+                    while (!Arrays.equals(high, row.counts) && open(new Row(row.legs, high), a, b, true)) {
+                        for (int k = a; k <= b; k++) {
+                            high[k] = (high[k] + row.counts[k]) / 2;
                         }
                     }
                     int[] legs = new int[width + 1];
@@ -861,11 +976,22 @@ final class RouteJointPool {
                         legs[i] = row.legs[a + i].id;
                     }
                     cut(new Cut(legs, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1)));
-                    return;
+                    return true;
                 }
             }
         }
-        close(row);
+        return false;
+    }
+
+    RouteJointPlan solve(Row row) {
+        RouteJointPlan plan = whole(row, false);
+        if (plan.cost >= CLEAN && !learn(row, plan)) {
+            plan = whole(row, true);
+            if (plan.cost >= CLEAN) {
+                close(row);
+            }
+        }
+        return plan;
     }
 
     void close(Row row) {

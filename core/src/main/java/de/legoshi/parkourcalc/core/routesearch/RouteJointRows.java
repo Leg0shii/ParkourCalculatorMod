@@ -28,7 +28,7 @@ public final class RouteJointRows {
     }
 
     private final RouteGoal goal;
-    private final RouteJointPool pool;
+    final RouteJointPool pool;
     private final BooleanSupplier stopped;
     private final StringBuilder note = new StringBuilder();
     private final List<Given> waiting = new ArrayList<Given>();
@@ -141,9 +141,8 @@ public final class RouteJointRows {
             done = below == Integer.MAX_VALUE || !pool.vary();
             return null;
         }
-        RouteJointPlan plan = pool.whole(row);
+        RouteJointPlan plan = pool.solve(row);
         if (plan.cost >= RouteJointPool.CLEAN) {
-            pool.learn(row, plan);
             return null;
         }
         landings++;
