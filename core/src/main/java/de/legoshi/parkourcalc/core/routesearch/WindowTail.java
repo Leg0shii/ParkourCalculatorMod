@@ -13,9 +13,9 @@ final class WindowTail {
 
     private static final double[] SHIFTS = {0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3};
     private static final double[] PUSHES = {0.002, 0.005, 0.01, 0.02, 0.05, 0.1};
-    private static final double SAFE = 0.6;
+    private static final double SAFE = Double.parseDouble(System.getProperty("pkc.route.tailSafe", "0.6"));
     private static final double FAR = 1.0e6;
-    private static final int REPAIRS = 8;
+    private static final int REPAIRS = Integer.getInteger("pkc.route.tailRepairs", 8);
     private static final long REPAIR_REPLAYS = 400L;
     private static final long REPAIR_NANOS = 2_000_000_000L;
 
@@ -30,6 +30,10 @@ final class WindowTail {
     private final BooleanSupplier cancelled;
     private final Movement189 movement;
     private int repairs;
+    int asked;
+    int fits;
+    int mended;
+    int refused;
     long ticks;
     int[] landedKeys;
     float[] landedYaws;
@@ -103,14 +107,21 @@ final class WindowTail {
         return false;
     }
 
+    String note() {
+        return asked == 0 ? "" : ", tail asked " + asked + " fits " + fits + " mended " + mended + " refused " + refused;
+    }
+
     boolean finish(FastPlayer from, int tick) {
         if (from.onGround != start.onGround || !from.onGround && !WindowScene.holds(from)) {
             return false;
         }
+        asked++;
         if (lands(from, tick)) {
+            fits++;
             return true;
         }
         if (repairs++ >= REPAIRS || cancelled.getAsBoolean()) {
+            refused++;
             return false;
         }
         LandRepair.Config config = new LandRepair.Config();
@@ -128,6 +139,7 @@ final class WindowTail {
         if (!result.landed) {
             return false;
         }
+        mended++;
         landedKeys = result.keys;
         landedYaws = result.yaws;
         return true;
