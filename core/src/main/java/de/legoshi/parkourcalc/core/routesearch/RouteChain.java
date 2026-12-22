@@ -328,7 +328,7 @@ public final class RouteChain {
 
         private boolean kicks() {
             boolean waited = tier == 0 || kickWork > 0L && landed == Integer.MAX_VALUE && (work - kickWork > RouteChainSwim.AFTER[Math.min(tier, RouteChainSwim.WIDE)] || tier == RouteChainSwim.FULL && opened && turns.isEmpty());
-            if (kick == null && tier <= RouteChainSwim.WIDE && waited) {
+            if (kick == null && tier <= (config.guessed ? 0 : RouteChainSwim.WIDE) && waited) {
                 kick = RouteChainSwim.kick(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : new Landing(map.whole(to)), tier);
                 tier++;
             }
@@ -336,7 +336,7 @@ public final class RouteChain {
         }
 
         private boolean kicksOn() {
-            return kick != null || kickWork > 0L && landed == Integer.MAX_VALUE && tier <= RouteChainSwim.FULL;
+            return kick != null || kickWork > 0L && landed == Integer.MAX_VALUE && tier <= RouteChainSwim.FULL && !config.guessed;
         }
 
         private void kicks(long t0) {
@@ -906,10 +906,19 @@ public final class RouteChain {
         return null;
     }
 
+    private boolean firstSwims(Stop from) {
+        for (Leg leg : legs) {
+            if (leg.from == from && leg.swims && !leg.second && !leg.done && !leg.hopeless() && leg.landed == Integer.MAX_VALUE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Leg longSwim() {
         Leg best = null;
         for (Leg leg : legs) {
-            boolean open = leg.swims && (leg.joint || leg.from.before == null && !config.guessed) && !leg.busy && !leg.done && !leg.hopeless() && !past(leg.to) && leg.work < SWIM_MOST;
+            boolean open = leg.swims && !(leg.second && firstSwims(leg.from)) && (leg.joint || leg.from.before == null && !config.guessed) && !leg.busy && !leg.done && !leg.hopeless() && !past(leg.to) && leg.work < SWIM_MOST;
             if (open && leg.landed == Integer.MAX_VALUE && (best == null || leg.rank() < best.rank())) {
                 best = leg;
             }
