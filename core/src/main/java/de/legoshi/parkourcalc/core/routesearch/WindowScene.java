@@ -171,10 +171,6 @@ final class WindowScene {
     }
 
     private WindowContact contact(double x, double height, double z, int tick) {
-        return contact(x, height, z, tick, null);
-    }
-
-    private WindowContact contact(double x, double height, double z, int tick, PlanSurface surface) {
         WindowContact c = new WindowContact(x, height, z);
         FastWorld world = at(tick);
         double best = FAR;
@@ -183,9 +179,6 @@ final class WindowScene {
             for (int bx = floor(x) - SUPPORT_REACH; bx <= floor(x) + SUPPORT_REACH; bx++) {
                 for (int bz = floor(z) - SUPPORT_REACH; bz <= floor(z) + SUPPORT_REACH; bz++) {
                     BlockKind kind = world.at(bx, by, bz);
-                    if (surface != null && (kind.slipperiness != surface.slipperiness || kind.has(BlockKind.SLIME) != surface.bouncy)) {
-                        continue;
-                    }
                     for (int q = 0; q < kind.boxCount; q++) {
                         if (Math.abs(by + kind.boxes[q * 6 + 4] - height) > SAME_HEIGHT) {
                             continue;
@@ -217,9 +210,9 @@ final class WindowScene {
                 c.slippery() ? slipperyAir(c.kind.slipperiness, floor(c.height + 1.0e-9) - 1) : empty};
     }
 
-    synchronized WindowContact contactAt(double x, double z, PlanSurface surface) {
-        List<Object> key = Arrays.<Object>asList(floor(x), surface.height, floor(z), surface.slipperiness, surface.bouncy);
-        return contacts.computeIfAbsent(key, k -> contact(x, surface.height, z, 0, surface)).copy();
+    synchronized WindowContact contactAt(double x, double height, double z) {
+        List<Object> key = Arrays.<Object>asList(floor(x), height, floor(z));
+        return contacts.computeIfAbsent(key, k -> contact(x, height, z, 0)).copy();
     }
 
     synchronized WindowContact.Ceiling ceilingAt(double feet, double x, double z) {

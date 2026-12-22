@@ -84,6 +84,11 @@ public final class RouteSearchController {
     private static final long BASIN_NANOS = Long.getLong("pkc.route.basinMs", 5000L) * 1_000_000L;
     private static final int BASIN_EXTRAS = Integer.getInteger("pkc.route.basinExtras", 2);
     private static final long LATE_NANOS = Long.getLong("pkc.route.lateMs", 3000L) * 1_000_000L;
+    private static final int RIVALS = Integer.getInteger("pkc.route.rivals", 6);
+    private static final int RIVAL_POOL = 24;
+    private static final double RIVAL_APART = 0.05;
+    private static final double SAME_TURN = 0.5;
+    private static final long RIVAL_NANOS = Long.getLong("pkc.route.rivalMs", 2500L) * 1_000_000L;
     private static final long CALM_QUIET_NANOS = Long.getLong("pkc.route.calmQuietMs", 400L) * 1_000_000L;
     private static final long QUICK_CALM_NANOS = Long.getLong("pkc.route.quickCalmMs", 6000L) * 1_000_000L;
     private static final long RETRY_HOP_SIMS = Long.getLong("pkc.route.retryHopSims", 300_000L);
@@ -96,6 +101,7 @@ public final class RouteSearchController {
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 0);
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
+    private static final long PLAN_WATER_WORK = Long.getLong("pkc.route.planWaterWork", 90_000_000L);
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
     private static final String PLAN_TASK = "plan";
     private static final long RETRY_FRONT_SIMS = Long.getLong("pkc.route.retryFrontSims", 8_000_000L);
@@ -301,12 +307,14 @@ public final class RouteSearchController {
     private volatile RouteCompressor compressor;
     private volatile WaveRoute wave;
     private volatile WaveRoute calming;
+    private volatile WaveRoute calmingRival;
     private volatile List<InputRow> waveRows;
     private volatile String calmNote = "";
     private volatile String choiceNote = "";
     private volatile int stops;
     private volatile boolean offeredQuick;
     private volatile List<InputRow> offeredRows;
+    private final List<Rival> rivals = new ArrayList<Rival>();
     private boolean runLogPending;
     private volatile List<InputRow> wavePlain;
     private volatile long waveStarted;
@@ -1556,6 +1564,7 @@ public final class RouteSearchController {
         PlanSearch.Config c = new PlanSearch.Config();
         c.maxWork = PLAN_WORK;
         c.crewWork = PLAN_CREW_WORK;
+        c.waterWork = PLAN_WATER_WORK;
         c.threads = PLAN_THREADS > 0 ? PLAN_THREADS : workerCount() >= 16 ? 4 : workerCount() >= 8 ? 2 : 1;
         c.cancelled = () -> {
             int best = offeredTicks;
@@ -2265,6 +2274,8 @@ public final class RouteSearchController {
         if (w != null) w.cancel();
         WaveRoute c = calming;
         if (c != null) c.cancel();
+        WaveRoute cr = calmingRival;
+        if (cr != null) cr.cancel();
         closeLander();
         stopProbe();
         stopStaged();
@@ -2357,6 +2368,7 @@ public final class RouteSearchController {
 
     private boolean submit(List<InputRow> rows, String source) {
         if (rows == null || rows.isEmpty()) return false;
+        offerRival(rows, source);
         synchronized (laneLock) {
             if (!"splice".equals(source) && !"improve".equals(source) && (windowPlain || !"window".equals(source)) && (plainBest == null || rows.size() < plainBest.size())) {
                 plainBest = rows;
@@ -2899,6 +2911,11 @@ public final class RouteSearchController {
                 }
                 WaveRoute w = waveOn(template);
                 windowOn.set(ver);
+                w.swapStale = () -> {
+                    synchronized (laneLock) {
+                        return laneStop || windowOn.get() != laneVersion;
+                    }
+                };
                 windowing = w;
                 if (laneStop || portfolioStopped) break;
                 long tw = System.nanoTime();
@@ -3058,6 +3075,9 @@ public final class RouteSearchController {
         choiceNote = "";
         offeredQuick = false;
         offeredRows = null;
+        synchronized (laneLock) {
+            rivals.clear();
+        }
         final InputRow template = inputData.get(Math.max(0, index - 1));
         final RouteSearch.Patches patches = searchPatches;
         final ConstraintGoal g = goal;
@@ -3147,6 +3167,161 @@ public final class RouteSearchController {
             lastGuideNote = w.guideNote;
             portfolioNanos += System.nanoTime() - waveStarted;
         }
+    }
+
+    static final class Calmed {
+        final List<List<InputRow>> choices;
+        final double watch;
+        final double sum;
+        final double largest;
+        final String note;
+
+        Calmed(List<List<InputRow>> choices, double[] turns, String note) {
+            this.choices = choices;
+            this.watch = turns[0];
+            this.sum = turns[1];
+            this.largest = turns[2];
+            this.note = note;
+        }
+
+        boolean calmerThan(Calmed other) {
+            if (other == null) return true;
+            return watch <= other.watch && sum <= other.sum + SAME_TURN && largest <= other.largest + SAME_TURN
+                    && (watch < other.watch || sum < other.sum - SAME_TURN || largest < other.largest - SAME_TURN);
+        }
+
+        @Override
+        public String toString() {
+            return String.format(Locale.ROOT, "%.2f %.0f/%.0f", watch, largest, sum);
+        }
+    }
+
+    private static final class Rival {
+        final List<InputRow> rows;
+        final String source;
+        Calmed quick;
+        Calmed full;
+
+        Rival(List<InputRow> rows, String source) {
+            this.rows = rows;
+            this.source = source;
+        }
+    }
+
+    void offerRival(List<InputRow> rows, String source) {
+        if (RIVALS <= 0 || rows == null || rows.isEmpty()) return;
+        synchronized (laneLock) {
+            for (Rival r : rivals) if (r.rows == rows || r.rows.size() < rows.size()) return;
+            if (rivals.size() >= RIVAL_POOL && rivals.get(0).rows.size() == rows.size()) return;
+            for (java.util.Iterator<Rival> it = rivals.iterator(); it.hasNext(); ) if (it.next().rows.size() > rows.size()) it.remove();
+            rivals.add(new Rival(rows, source));
+        }
+    }
+
+    int rivalCount() {
+        synchronized (laneLock) {
+            return rivals.size();
+        }
+    }
+
+    private void calmTheSmoothest(InputRow template) {
+        List<InputRow> live = offeredRows;
+        if (portfolioStopped || !offeredQuick || live == null) return;
+        long began = System.nanoTime();
+        List<Rival> field = rivalsOf(template, live);
+        if (field.isEmpty()) {
+            recalm(template);
+            return;
+        }
+        String was = SimTrace.enter("calm");
+        StringBuilder note = new StringBuilder();
+        try {
+            Rival rival = field.get(0);
+            if (field.size() > 1) {
+                long end = began + RIVAL_NANOS;
+                for (Rival r : field) {
+                    long left = end - System.nanoTime();
+                    if (left <= 0L || portfolioStopped) break;
+                    r.quick = calmed(template, r.rows, workerCount(), left, false);
+                    note.append(r.source).append(' ').append(r.quick).append(", ");
+                    if (r.quick != null && (rival.quick == null || r.quick.watch < rival.quick.watch
+                            || r.quick.watch == rival.quick.watch && r.quick.sum < rival.quick.sum)) rival = r;
+                }
+            }
+            final Rival own = new Rival(live, offerSource);
+            final Rival other = rival;
+            final int half = Math.max(1, workerCount() / 2);
+            Thread beside = new Thread(() -> {
+                SimTrace.enter("calm");
+                try {
+                    other.full = calmed(template, other.rows, half, 0L, true);
+                } finally {
+                    SimTrace.enter(null);
+                }
+            }, "pkc-route-calm-rival");
+            beside.setDaemon(true);
+            beside.start();
+            own.full = calmed(template, live, Math.max(1, workerCount() - half), 0L, false);
+            beside.join();
+            note.append("| full: live ").append(own.full).append(", ").append(other.source).append(' ').append(other.full);
+            if (portfolioStopped) return;
+            Calmed best = own.full;
+            for (Calmed c : new Calmed[]{other.full, other.quick}) if (c != null && c.calmerThan(best)) best = c;
+            if (best != null && best != own.full && verify(best.choices.get(0)) != null) best = own.full;
+            if (best == null) return;
+            Rival winner = best == own.full ? own : other;
+            synchronized (offerLock) {
+                pending = new Candidate(best.choices, winner.rows, !(rawFirst && pending != null));
+                pending.source = winner.source;
+            }
+            calmNote = "calm " + best.note;
+            offerSource = winner.source;
+            offeredRows = winner.rows;
+            offeredQuick = false;
+            note.append(winner == own ? ", live stays" : ", takes the other");
+        } catch (Throwable t) {
+            note.append(" threw ").append(t);
+        } finally {
+            SimTrace.enter(was);
+            stage("rivals [" + note + "]", began, live.size(), size(offeredRows));
+        }
+    }
+
+    private List<Rival> rivalsOf(InputRow template, List<InputRow> live) {
+        List<Rival> pool;
+        synchronized (laneLock) {
+            pool = new ArrayList<Rival>(rivals);
+        }
+        List<Rival> field = new ArrayList<Rival>();
+        WaveRoute w = waveOn(template);
+        List<double[]> paths = new ArrayList<double[]>();
+        paths.add(w.path(live));
+        for (Rival r : pool) {
+            if (field.size() == RIVALS) break;
+            if (r.rows.size() != live.size()) continue;
+            double[] path = w.path(r.rows);
+            boolean fresh = true;
+            for (double[] p : paths) if (WaveRoute.gap(p, path) < RIVAL_APART) fresh = false;
+            if (!fresh) continue;
+            paths.add(path);
+            field.add(r);
+        }
+        return field;
+    }
+
+    private Calmed calmed(InputRow template, List<InputRow> rows, int threads, long quickNanos, boolean beside) {
+        WaveRoute w = waveOn(template).threads(threads);
+        if (quickNanos > 0L) w.quickNanos = quickNanos;
+        if (beside) calmingRival = w;
+        else calming = w;
+        try {
+            if (!portfolioStopped) w.calm(rows, quickNanos > 0L);
+        } finally {
+            if (beside) calmingRival = null;
+            else calming = null;
+        }
+        List<List<InputRow>> choices = w.calmChoices;
+        return portfolioStopped || choices.isEmpty() ? null : new Calmed(choices, w.turns(choices.get(0)), w.calmNote);
     }
 
     static final class Candidate {
@@ -3594,7 +3769,7 @@ public final class RouteSearchController {
             }
             stopStaged();
             closeLander();
-            recalm(template);
+            calmTheSmoothest(template);
         } catch (Throwable t) {
             if (offeredTicks > 0) {
                 calmNote += " | improvement stopped: " + t;
