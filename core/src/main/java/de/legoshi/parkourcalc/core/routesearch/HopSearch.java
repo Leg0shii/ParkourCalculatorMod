@@ -73,6 +73,7 @@ public final class HopSearch {
         public int[] entryEarly = {1, 3};
         public int leadHeadings = 8;
         public boolean cacheTargets = true;
+        public int cacheCells = 3000;
         public boolean patches = true;
         public boolean freeAim = true;
         public boolean goalWatch = true;
@@ -482,6 +483,7 @@ public final class HopSearch {
         long key = (((long) px & 0x1FFFFFL) << 42) | (((long) py & 0x1FFFFFL) << 21) | ((long) pz & 0x1FFFFFL);
         List<Spot>[] slots = cache.get(key);
         if (slots == null) {
+            if (cache.size() >= config.cacheCells) cache.clear();
             @SuppressWarnings("unchecked")
             List<Spot>[] made = new List[8];
             slots = made;

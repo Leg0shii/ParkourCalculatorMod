@@ -790,7 +790,9 @@ public class RouteBenchSuite {
             long each = (long) (Double.parseDouble(System.getProperty("pkc.hop.landMs", "400")) * 1e6);
             for (int i = 0; i < hr.nearMiss.size() && !res.found; i++) {
                 long l0 = System.nanoTime();
-                List<InputRow> rows = w.repairPlan(hr.nearKeys.get(i), hr.nearYaws.get(i), each);
+                long capReplays = Long.getLong("pkc.hop.benchLandReplays", 12000L);
+                List<InputRow> rows = capReplays > 0L ? w.repairPlan(hr.nearKeys.get(i), hr.nearYaws.get(i), 5_000_000_000L, capReplays)
+                        : w.repairPlan(hr.nearKeys.get(i), hr.nearYaws.get(i), each);
                 res.note += String.format(Locale.ROOT, " | lander %d: near %.3f len %d %s %.1f ms", i, hr.nearMiss.get(i), hr.nearKeys.get(i).length,
                         w.repairNote, (System.nanoTime() - l0) / 1e6);
                 if (rows != null) {
