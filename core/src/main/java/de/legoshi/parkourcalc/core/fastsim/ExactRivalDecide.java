@@ -35,6 +35,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
 
     @Override
     public int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
+        thinned = false;
         long begin = System.nanoTime();
         ExactRival rival = new ExactRival(problem);
         ExactRivalField field = rival.graph(open);
@@ -53,7 +54,6 @@ final class ExactRivalDecide implements ExactRun.Decide {
         faults += tree.faults;
         tell("%s", tree.state());
         if (!found.isEmpty()) return FOUND;
-        thinned = false;
         if (!rival.unsure && tree.thin != null) {
             int gone = 0;
             for (int n = 0; n < tree.thin.nodes; n++) {
