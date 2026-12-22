@@ -423,6 +423,10 @@ public final class PlanSearch {
         return work.get() + (forward == null || forward == config.mapped ? 0L : forward.work()) + (wet == null ? 0L : wet.ways.forward.work());
     }
 
+    int grabs() {
+        return grabs.get();
+    }
+
     long sims() {
         return sims.get();
     }

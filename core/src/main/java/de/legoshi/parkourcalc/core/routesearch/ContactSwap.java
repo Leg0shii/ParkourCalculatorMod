@@ -34,6 +34,7 @@ public final class ContactSwap {
         public double diveRank = Double.parseDouble(System.getProperty("pkc.route.swapDiveRank", "2"));
         public double lastRank = Double.parseDouble(System.getProperty("pkc.route.swapLastRank", "0.3"));
         public long lastAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapLastAfter", "6")));
+        public long mostHeld = Long.getLong("pkc.route.swapHeld", Runtime.getRuntime().maxMemory() / 4L / HELD_BYTES);
         public int diveSpan = Integer.getInteger("pkc.route.swapDiveSpan", 8);
         public int leadsFrom = Integer.getInteger("pkc.route.swapLeads", 73);
         public BooleanSupplier stay;
@@ -48,6 +49,7 @@ public final class ContactSwap {
     }
 
     private static final int SHORTEST = 4;
+    private static final long HELD_BYTES = 1800L;
     private static final int FIRST_JOINT = 2;
     private static final int LEAD_HOPS = 3;
     private static final int LEAD_LEVELS = 3;
@@ -241,7 +243,7 @@ public final class ContactSwap {
                     }
                 }
                 for (Hunt h : line.dives) {
-                    if (!h.busy && !h.done && !h.below.done && h.below.searched() && (h.share < 1.0 || quiet) && (next == null || h.rank() < next.rank())) {
+                    if (!h.busy && !h.done && (!h.below.done || h.below.shed) && h.below.searched() && (h.share < 1.0 || quiet) && (next == null || h.rank() < next.rank())) {
                         next = h;
                     }
                 }
@@ -276,6 +278,7 @@ public final class ContactSwap {
     private synchronized void finished(Hunt h, PlanSearch.Result hit, Throwable problem) {
         busy--;
         h.busy = false;
+        shed();
         if (problem != null) {
             failure = problem;
         } else if (hit != null && hit.found && lines.contains(h.line) && h.loose) {
@@ -299,6 +302,29 @@ public final class ContactSwap {
             }
         }
         notifyAll();
+    }
+
+    private void shed() {
+        List<Hunt> holding = new ArrayList<Hunt>();
+        long held = 0L;
+        for (Line line : lines) {
+            for (List<Hunt> hunts : Arrays.asList(new ArrayList<Hunt>(line.hunts.values()), line.dives, line.leads)) {
+                for (Hunt h : hunts) {
+                    h.heldNow = h.held();
+                    held += h.heldNow;
+                    holding.add(h);
+                }
+            }
+        }
+        holding.sort((a, b) -> Long.compare(b.heldNow, a.heldNow));
+        for (int i = 0; i < holding.size() && held > config.mostHeld && !holding.get(i).busy; i++) {
+            Hunt h = holding.get(i);
+            held -= h.heldNow;
+            note(String.format(Locale.ROOT, "%n given up for its %d catches: %s", h.heldNow, h));
+            h.done = true;
+            h.shed = true;
+            h.search = null;
+        }
     }
 
     private Route joined(Hunt h, PlanSearch.Result hit) {
@@ -484,6 +510,8 @@ public final class ContactSwap {
         long used;
         boolean busy;
         boolean done;
+        boolean shed;
+        long heldNow;
 
         Hunt(Line line, List<Object> name, int from, int to, boolean climbs) {
             this.line = line;
@@ -495,6 +523,11 @@ public final class ContactSwap {
 
         boolean searched() {
             return lowest > 0 && to - from - lowest >= config.diveSpan;
+        }
+
+        long held() {
+            PlanSearch s = search;
+            return s == null ? 0L : s.grabs();
         }
 
         double rank() {
@@ -545,7 +578,8 @@ public final class ContactSwap {
             c.waterWork = 0L;
             c.maxTicks = to - from - 1;
             c.cancelled = config.cancelled;
-            c.mapped = below == null || below.search == null ? null : below.search.ways();
+            PlanSearch under = below == null ? null : below.search;
+            c.mapped = under == null ? null : under.ways();
             c.leastTicks = below == null ? least : Math.min(to - from - 1, below.lowest + (int) Math.round(share * (to - from - below.lowest)));
             RouteGoal aim = goal;
             if (loose) {
