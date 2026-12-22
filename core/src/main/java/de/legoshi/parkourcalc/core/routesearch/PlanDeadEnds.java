@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -25,6 +26,17 @@ final class PlanDeadEnds {
         return false;
     }
 
+    static List<Object> whole(Collection<PlanTree.Landing> path) {
+        List<Object> out = new ArrayList<Object>(opening(path, Integer.MAX_VALUE - 1));
+        for (PlanTree.Landing landing : path) {
+            PlanReach.Climb climb = landing.leg.climb;
+            if (climb != null) {
+                out.addAll(Arrays.<Object>asList(climb.enter, climb.sneaks, climb.touch));
+            }
+        }
+        return out;
+    }
+
     int size() {
         int n = 0;
         for (Set<List<Object>> known : openings.values()) {
@@ -34,7 +46,7 @@ final class PlanDeadEnds {
     }
 
     private static List<Object> opening(Collection<PlanTree.Landing> path, int tick) {
-        Object[] out = new Object[5 * path.size()];
+        Object[] out = new Object[6 * path.size()];
         int n = 0;
         for (PlanTree.Landing landing : path) {
             if (landing.leg.leave > tick) {
@@ -43,6 +55,7 @@ final class PlanDeadEnds {
             out[n++] = landing.leg.leave;
             out[n++] = landing.leg.exit;
             out[n++] = landing.leg.roof;
+            out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.ladder;
             if (landing.tick > tick + 1) {
                 break;
             }

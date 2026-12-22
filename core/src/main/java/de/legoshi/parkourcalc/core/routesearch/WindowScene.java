@@ -38,6 +38,7 @@ final class WindowScene {
     private final Map<List<Object>, FastWorld[]> planes = new HashMap<List<Object>, FastWorld[]>();
     private final Map<List<Object>, WindowContact> contacts = new HashMap<List<Object>, WindowContact>();
     private final Map<List<Object>, WindowContact.Ceiling> ceilings = new HashMap<List<Object>, WindowContact.Ceiling>();
+    private final Map<List<Object>, FastWorld> rungs = new HashMap<List<Object>, FastWorld>();
     private final int minX, minY, minZ, maxX, maxY, maxZ;
 
     WindowScene(Timeline timeline, FastPlayer[] trace) {
@@ -294,16 +295,72 @@ final class WindowScene {
             }
             wall = nx != 0 ? held.posX : held.posZ;
         }
-        double[] cell = {x, x + 1, z, z + 1};
-        FastWorld approach = widened(world, x, y, z, nx, nz, Rungs.NONE);
-        FastWorld threshold = widened(world, x, y, z, nx, nz, Rungs.OWN);
-        FastWorld rising = widened(world, x, y, z, nx, nz, Rungs.WIDE);
-        WindowContact.Ladder out = new WindowContact.Ladder(nx, nz, wall, cell, approach, threshold, rising,
-                onto(contact, rising), states[from].onGround ? entry - from - 1 : entry - from, sneaks(states, keys, entry, to));
-        double[] lane = nx != 0 ? new double[]{-FAR, FAR, z, z + 1} : new double[]{x, x + 1, -FAR, FAR};
-        out.freeEntry = new WindowContact.Ladder(nx, nz, wall, lane, threshold, threshold, threshold,
-                onto(contact, threshold), 0, new boolean[0]);
+        return ladder(contact, new Rung(world, x, y, z, nx, nz, wall), states[from].onGround ? entry - from - 1 : entry - from,
+                sneaks(states, keys, entry, to), new HashMap<List<Object>, FastWorld>());
+    }
+
+    static final class Rung {
+        final FastWorld world;
+        final int x;
+        final int y;
+        final int z;
+        final int normalX;
+        final int normalZ;
+        final double wall;
+
+        Rung(FastWorld world, int x, int y, int z, int normalX, int normalZ, double wall) {
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.normalX = normalX;
+            this.normalZ = normalZ;
+            this.wall = wall;
+        }
+    }
+
+    synchronized WindowContact.Ladder bareLadder(PlanLadder l, int entry, boolean sneaks) {
+        WindowContact.Ladder out = new WindowContact.Ladder(l.normalX, l.normalZ, l.wall, l.column(), null, null, null, null, entry,
+                new boolean[]{sneaks});
+        out.bare = rungs.computeIfAbsent(Arrays.<Object>asList(l.x, l.z, l.low, l.high), k -> bareRungs(l));
         return out;
+    }
+
+    private FastWorld bareRungs(PlanLadder l) {
+        FastWorld out = empty.copy();
+        for (int y = l.low; y <= l.high; y++) {
+            BlockKind own = real.at(l.x, y, l.z);
+            BlockKind bare = new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
+            for (int x = l.x - LADDER_SPREAD; x <= l.x + LADDER_SPREAD; x++) {
+                for (int z = l.z - LADDER_SPREAD; z <= l.z + LADDER_SPREAD; z++) {
+                    out.set(x, y, z, bare);
+                }
+            }
+        }
+        return out;
+    }
+
+    private WindowContact.Ladder ladder(WindowContact contact, Rung r, int entry, boolean[] sneaks, Map<List<Object>, FastWorld> known) {
+        double[] cell = {r.x, r.x + 1, r.z, r.z + 1};
+        FastWorld approach = widened(r, Rungs.NONE, known);
+        FastWorld threshold = widened(r, Rungs.OWN, known);
+        FastWorld rising = widened(r, Rungs.WIDE, known);
+        WindowContact.Ladder out = new WindowContact.Ladder(r.normalX, r.normalZ, r.wall, cell, approach, threshold, rising,
+                onto(contact, r, Rungs.WIDE, rising, known), entry, sneaks);
+        double[] lane = r.normalX != 0 ? new double[]{-FAR, FAR, r.z, r.z + 1} : new double[]{r.x, r.x + 1, -FAR, FAR};
+        out.freeEntry = new WindowContact.Ladder(r.normalX, r.normalZ, r.wall, lane, threshold, threshold, threshold,
+                onto(contact, r, Rungs.OWN, threshold, known), 0, new boolean[0]);
+        return out;
+    }
+
+    private FastWorld onto(WindowContact contact, Rung r, Rungs rungs, FastWorld ladder, Map<List<Object>, FastWorld> known) {
+        return known.computeIfAbsent(Arrays.<Object>asList(r.x, r.y, r.z, r.normalX, r.normalZ, rungs, contact.kind, contact.height),
+                k -> onto(contact, ladder));
+    }
+
+    private FastWorld widened(Rung r, Rungs rungs, Map<List<Object>, FastWorld> known) {
+        return known.computeIfAbsent(Arrays.<Object>asList(r.x, r.y, r.z, r.normalX, r.normalZ, rungs),
+                k -> widened(r.world, r.x, r.y, r.z, r.normalX, r.normalZ, rungs));
     }
 
     private FastWorld onto(WindowContact contact, FastWorld ladder) {
@@ -339,7 +396,7 @@ final class WindowScene {
         BlockKind own = world.at(x, y, z);
         BlockKind bare = new BlockKind(own.id, own.meta, own.flags, own.slipperiness, new double[0]);
         BlockKind smooth = new BlockKind(own.id, own.meta, own.flags & ~BlockKind.LADDER, own.slipperiness, own.boxes);
-        boolean flat = nx != 0 ? own.boxes[3] - own.boxes[0] < 0.5 : own.boxes[5] - own.boxes[2] < 0.5;
+        boolean flat = own.boxCount > 0 && (nx != 0 ? own.boxes[3] - own.boxes[0] < 0.5 : own.boxes[5] - own.boxes[2] < 0.5);
         int sideX = nx != 0 ? 0 : 1;
         int sideZ = nx != 0 ? 1 : 0;
         for (int by = low - 1; by <= high + 1; by++) {

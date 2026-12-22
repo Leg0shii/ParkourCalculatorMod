@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -57,6 +58,7 @@ final class WindowRows {
     boolean stepsFromEdge;
     int until = Integer.MAX_VALUE;
     final Set<Integer> grabs = new HashSet<Integer>();
+    int offset;
     int count;
     final double[] value = new double[CAPACITY];
     final int[] tick = new int[CAPACITY];
@@ -70,6 +72,7 @@ final class WindowRows {
     private final double[] obstacles = new double[4 * OBSTACLES];
     private final boolean[] atFeet = new boolean[OBSTACLES];
     private int obstacleCount;
+    private final Nearby[] nearby = new Nearby[WindowRollout.MAX_TICKS + 1];
     private final double[] xs = new double[2 * OBSTACLES + CANDIDATES + 8];
     private final double[] zs = new double[2 * OBSTACLES + CANDIDATES + 8];
     private double nearX;
@@ -166,7 +169,18 @@ final class WindowRows {
         int climb = end ? WindowRollout.NONE : rollout.climbsTo[t];
         int climbBefore = rollout.climbsTo[t - 1];
         boolean climbing = climb >= 0 || climbBefore >= 0;
-        if (climbing) {
+        WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
+        if (climbing && flown.grabsBare()) {
+            collectHang(flown.ladder, t, end);
+            if (end) {
+                return;
+            }
+            climbing = false;
+        } else if (climbing && flown.climbedTo) {
+            if (!end && !stands) {
+                return;
+            }
+        } else if (climbing) {
             collectClimb(plan.contact(climb >= 0 ? climb : climbBefore).ladder, t, climb >= 0 || end);
             if (!end && !stands) {
                 return;
@@ -209,6 +223,26 @@ final class WindowRows {
                 && !inside(support, p.posX, p.posZ, margin + EDGE) && inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET);
     }
 
+    private void collectHang(WindowContact.Ladder ladder, int t, boolean end) {
+        FastPlayer p = rollout.states[t];
+        if (!end && (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) == 0) {
+            return;
+        }
+        double[] cell = ladder.cell;
+        if (!end || ladder.normalX == 0) {
+            add(t, -1, 0, cell[0] - p.posX);
+            add(t, 1, 0, p.posX - cell[1]);
+        }
+        if (!end || ladder.normalZ == 0) {
+            add(t, 0, -1, cell[2] - p.posZ);
+            add(t, 0, 1, p.posZ - cell[3]);
+        }
+        if (end) {
+            double left = ladder.normalX != 0 ? ladder.normalX * (ladder.wall - p.posX) : ladder.normalZ * (ladder.wall - p.posZ);
+            add(t, -ladder.normalX, -ladder.normalZ, left + HAIR);
+        }
+    }
+
     private void collectClimb(WindowContact.Ladder ladder, int t, boolean climbs) {
         FastPlayer p = rollout.states[t];
         boolean entersNext = t < rollout.length && (rollout.states[t + 1].medium & Movement189.MEDIUM_LADDER) != 0;
@@ -239,10 +273,26 @@ final class WindowRows {
         }
         high += WindowScene.BODY - 1.0e-6;
         low += 1.0e-7;
-        FastWorld world = scene.at(Math.min(t, rollout.length - 1));
+        FastWorld world = scene.at(offset + Math.min(t, rollout.length - 1));
+        int west = WindowScene.floor(p.posX - REACH);
+        int east = WindowScene.floor(p.posX + REACH);
+        int north = WindowScene.floor(p.posZ - REACH);
+        int south = WindowScene.floor(p.posZ + REACH);
+        Nearby known = nearby[t];
+        if (known == null) {
+            known = new Nearby();
+            nearby[t] = known;
+        }
+        if (known.world == world && known.low == low && known.high == high && known.feet == p.posY && known.west == west && known.east == east
+                && known.north == north && known.south == south) {
+            obstacleCount = known.count;
+            System.arraycopy(known.rects, 0, obstacles, 0, 4 * known.count);
+            System.arraycopy(known.atFeet, 0, atFeet, 0, known.count);
+            return;
+        }
         for (int y = WindowScene.floor(low) - 1; y <= WindowScene.floor(high); y++) {
-            for (int x = WindowScene.floor(p.posX - REACH); x <= WindowScene.floor(p.posX + REACH); x++) {
-                for (int z = WindowScene.floor(p.posZ - REACH); z <= WindowScene.floor(p.posZ + REACH); z++) {
+            for (int x = west; x <= east; x++) {
+                for (int z = north; z <= south; z++) {
                     BlockKind kind = world.at(x, y, z);
                     for (int q = 0; q < kind.boxCount; q++) {
                         double bottom = y + kind.boxes[q * 6 + 1];
@@ -255,6 +305,31 @@ final class WindowRows {
                 }
             }
         }
+        known.world = world;
+        known.low = low;
+        known.high = high;
+        known.feet = p.posY;
+        known.west = west;
+        known.east = east;
+        known.north = north;
+        known.south = south;
+        known.count = obstacleCount;
+        known.rects = Arrays.copyOf(obstacles, 4 * obstacleCount);
+        known.atFeet = Arrays.copyOf(atFeet, obstacleCount);
+    }
+
+    private static final class Nearby {
+        FastWorld world;
+        double low;
+        double high;
+        double feet;
+        int west;
+        int east;
+        int north;
+        int south;
+        int count;
+        double[] rects;
+        boolean[] atFeet;
     }
 
     private void obstacle(double[] rect, boolean now) {

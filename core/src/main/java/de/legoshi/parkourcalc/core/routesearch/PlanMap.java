@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class PlanMap {
+final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
     static final int NONE = -1;
@@ -26,8 +26,12 @@ final class PlanMap {
     private static final double START_REACH = 0.75;
     private static final double START_SPILL = 1.0;
 
-    final FastPlayer origin;
+    FastPlayer origin;
+    PlanReach.Climb held;
     final PlanSurface[] surfaces;
+    final PlanLadder[] ladders;
+    final long[][] columns;
+    final long[][] strips;
     final long[][] support;
     final long[][] solid;
     final long[] goalCells;
@@ -36,7 +40,7 @@ final class PlanMap {
     final double goalX;
     final double goalZ;
     final double lowest;
-    final int start;
+    int start;
     final int rows;
     final int words;
     private final int cornerX;
@@ -72,6 +76,13 @@ final class PlanMap {
         for (int i = 0; i < ceilings.length; i++) {
             ceilings[i] -= WindowScene.BODY;
         }
+        ladders = PlanLadder.collect(world, low, high).toArray(new PlanLadder[0]);
+        columns = new long[ladders.length][size()];
+        strips = new long[ladders.length][size()];
+        for (int i = 0; i < ladders.length; i++) {
+            fill(columns[i], ladders[i].column(), true);
+            fill(strips[i], ladders[i].strip(), true);
+        }
         support = new long[surfaces.length][size()];
         solid = new long[surfaces.length][size()];
         goalCells = new long[size()];
@@ -89,6 +100,33 @@ final class PlanMap {
         }
         lowest = deepest;
         start = origin.onGround ? under(origin) : NONE;
+        int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
+        held = ladder < 0 ? null : grip(origin, ladder);
+    }
+
+    PlanMap holding(FastPlayer player, int ladder) {
+        try {
+            PlanMap out = (PlanMap) clone();
+            out.origin = player;
+            out.held = grip(player, ladder);
+            out.start = NONE;
+            return out;
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private PlanReach.Climb grip(FastPlayer player, int ladder) {
+        return new PlanReach.Climb(ladder, 0, false, 0, PlanReach.rounded(player.posY, lowest), PlanReach.NEVER);
+    }
+
+    int ladderUnder(FastPlayer player) {
+        for (int i = 0; i < ladders.length; i++) {
+            if (ladders[i].holds(player)) {
+                return i;
+            }
+        }
+        return NONE;
     }
 
     private static double finite(double v, double other) {
@@ -202,6 +240,15 @@ final class PlanMap {
         return Arrays.copyOf(out, n);
     }
 
+    boolean topBetween(double above, double upTo) {
+        for (PlanSurface s : surfaces) {
+            if (s.height > above && s.height <= upTo) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     double[] ceilingsBetween(double from, double to) {
         int low = rank(ceilings, from - SAME);
         return Arrays.copyOfRange(ceilings, low, Math.max(low, rank(ceilings, to - SAME)));
@@ -249,6 +296,15 @@ final class PlanMap {
         out.speed = Math.hypot(origin.motionX, origin.motionZ);
         out.spill = START_SPILL;
         out.height = origin.posY;
+        return out;
+    }
+
+    PlanCells strip(int ladder, double height) {
+        PlanCells out = new PlanCells(0, rows - 1, 0, words - 1);
+        System.arraycopy(strips[ladder], 0, out.bits, 0, size());
+        out.speed = PlanReach.SLIDE;
+        out.spill = START_SPILL;
+        out.height = height;
         return out;
     }
 
