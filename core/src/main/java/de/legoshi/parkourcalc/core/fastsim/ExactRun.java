@@ -33,6 +33,8 @@ final class ExactRun {
         }
     }
 
+    private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "0").split(",");
+    static final boolean ROUNDED = joined();
     interface Decide {
         int UNKNOWN = 0;
         int REFUSED = 1;
@@ -40,9 +42,6 @@ final class ExactRun {
 
         int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception;
     }
-
-    private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "0").split(",");
-    static final boolean ROUNDED = joined();
 
     final ExactCase problem;
     final List<ExactLookAhead> ahead = new ArrayList<ExactLookAhead>();
@@ -57,8 +56,10 @@ final class ExactRun {
     BooleanSupplier stopped;
     ProofSearch.Result last;
     ProofTrail trail;
+    private static final double WORTH_AGAIN = 0.7;
+    private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 3000);
-    private static final String SHAPES = "16x12x3,16x12x3,16x12x3,16x12x3,32x12x12";
+    private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
     private static final String SPLIT = System.getProperty("pkc.proof.split");
@@ -68,8 +69,8 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.01,0.005,0.004,0.004"),
-                System.getProperty("pkc.proof.coarse", "4,4,4,2,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
+        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.005,0.004,0.004"),
+                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
     }
 
     private static List<Pass> passes(String set, String near, String coarse, String tile, String form) {
@@ -110,6 +111,8 @@ final class ExactRun {
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
         int turns = passes.size() + (refine == null ? 0 : rounds);
+        int before = Integer.MAX_VALUE;
+        int again = AGAIN;
         for (int i = 0; i < turns; i++) {
             Pass pass = passes.get(Math.min(i, passes.size() - 1));
             if (pass.paired && trail != null && trail.size() > PAIRED_MOST && decide == null) break;
@@ -123,7 +126,7 @@ final class ExactRun {
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.frame = problem.region;
-            search.once = problem.worlds.size() == 1 ? pass.once : 0.0;
+            search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
             search.through = i + 1 < turns || cell != null || decide != null;
             search.speeds = number(SPEEDS, i);
@@ -157,7 +160,7 @@ final class ExactRun {
                 continue;
             }
             if (BACK) {
-                ExactBack back = new ExactBack(rules, problem.goal);
+                ExactBack back = new ExactBack(rules, problem.goal, threads);
                 long begin = System.nanoTime();
                 boolean any = pulled(back, r.layers, search.unsupported || search.leftRegion);
                 double seconds = (System.nanoTime() - begin) / 1e9;
@@ -186,6 +189,13 @@ final class ExactRun {
                 break;
             }
             r.layers.clear();
+            boolean shrunk = trail.size() < WORTH_AGAIN * before && i > 0;
+            before = trail.size();
+            if (again > 0 && shrunk && i < passes.size()) {
+                again--;
+                i--;
+                continue;
+            }
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
         }
         return report;

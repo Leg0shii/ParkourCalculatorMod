@@ -75,6 +75,8 @@ final class ProofHeights {
         double half = ProofRuleLines.HALF;
         for (double[] b : boxes) {
             if (t.x0 + half < b[0] - SAME || t.x1 - half > b[3] + SAME || t.z0 + half < b[2] - SAME || t.z1 - half > b[5] + SAME) continue;
+            if (t.x1 - t.x0 < SAME && (Math.abs(t.x0 + half - b[0]) < SAME || Math.abs(t.x1 - half - b[3]) < SAME)) continue;
+            if (t.z1 - t.z0 < SAME && (Math.abs(t.z0 + half - b[2]) < SAME || Math.abs(t.z1 - half - b[5]) < SAME)) continue;
             if (b[4] > y && b[4] < y + 2.0 * INSIDE || b[1] < y + HEIGHT && b[1] > y + HEIGHT - 2.0 * INSIDE) return true;
         }
         return false;

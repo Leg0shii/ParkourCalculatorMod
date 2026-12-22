@@ -162,8 +162,8 @@ public final class ExactAttack {
         };
         ExactReport report = run.run((long) (each * 1e9));
         nodes.addAndGet(report.nodes);
-        if (count) count(report.stopped ? "stopped by time" : !report.certain() ? "unsupported" : report.open != null ? "open at " + (report.open.ticks() == last ? "the same length" : "fewer ticks") : "refused");
-        if (!report.certain()) return null;
+        if (count) count(report.stopped ? "stopped by time" : report.unsupported ? "unsupported" : report.open != null ? "open at " + (report.open.ticks() == last ? "the same length" : "fewer ticks") : "refused");
+        if (report.unsupported || report.stopped && lost[0] < 0) return null;
         String where = "tick " + lost[0] + " of " + last + " pass " + lost[1] + " of " + run.passes.size() + why[0];
         if (report.refused >= 0) return "REFUSED" + why[0] + ": " + (lost[0] < 0 ? "path never lost" : where);
         return lost[0] >= 0 ? "PATH LOST" + why[0] + ": " + where : null;

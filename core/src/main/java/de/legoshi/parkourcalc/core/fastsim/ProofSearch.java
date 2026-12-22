@@ -176,6 +176,7 @@ final class ProofSearch {
     BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
     double speeds;
+    private volatile Boolean slime;
     ProofLiquids liquids;
     boolean unsupported;
     boolean leftRegion;
@@ -256,6 +257,28 @@ final class ProofSearch {
             under = Math.max(under, b[i] - a[i]);
         }
         return Math.min(over, under);
+    }
+
+    private Key key(ProofNode node, double low, ExactHeights shape) {
+        return shape == null ? new Key(node, low, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))) : new Key(node, shape, wide, speeds);
+    }
+
+    private static boolean covers(Entry e, ProofSet set, double low, double high, ExactHeights shape) {
+        if (e.low > low || e.high < high) return false;
+        return (shape == null ? e.shape == null : e.shape != null && e.shape.holds(shape)) && e.node.set.holds(set);
+    }
+
+    private static boolean held(Made made, Key key, ProofSet set, double low, double high, ExactHeights shape, Entry parent) {
+        int shard = key.shard();
+        List<Entry> list = made.shards.get(shard).get(key);
+        if (list == null) return false;
+        for (Entry e : list) {
+            if (!covers(e, set, low, high, shape)) continue;
+            made.joinsOf[shard]++;
+            if (e.sources != null && e.sources.get(e.sources.size() - 1) != parent) e.sources.add(parent);
+            return true;
+        }
+        return false;
     }
 
     private void add(Made made, Key key, Entry entry) {
@@ -459,6 +482,16 @@ final class ProofSearch {
         take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
     }
 
+    private static boolean slime(ProofRules rules, int horizon) {
+        FastWorld last = null;
+        for (int t = 0; t <= horizon; t++) {
+            FastWorld world = rules.worldAt(t);
+            if (world != last && (world.near(world.minX(), world.minY(), world.minZ(), world.maxX(), world.maxY(), world.maxZ()) & BlockKind.SLIME) != 0) return true;
+            last = world;
+        }
+        return false;
+    }
+
     private Consumer<ProofNode> sink(final ExactHeights.Piece piece, final ProofHeights heights, final Map<Move, Held> moved, final Made made) {
         return new Consumer<ProofNode>() {
             @Override
@@ -467,7 +500,7 @@ final class ProofSearch {
                 ProofNode node = eased(given);
                 if (node.set == null || node.set.empty()) return;
                 boolean level = heights.fixed(node.y);
-                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, level, given.byV, given.keepV);
+                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, level, given.byV, given.keepV, slime);
                 Move move = new Move(piece, node, level, given.byV, given.keepV);
                 Held held = moved.get(move);
                 if (held == null) moved.put(move, new Held(node, shape, given.keepV));
@@ -517,6 +550,8 @@ final class ProofSearch {
             parent.hit = true;
             parent.alive = true;
         }
+        Key key = key(node, from, shape);
+        if (held(made, key, node.set, from, to, shape, parent)) return;
         double slow = shape == null ? node.vy : shape.slowest();
         double fast = shape == null ? node.vy : shape.fastest();
         if (trail != null) {
@@ -530,15 +565,19 @@ final class ProofSearch {
         if (prune) {
             int left = horizon - node.tick;
             ProofNode cut = null;
-            if (map == null || map.alive(node.set, from, to, slow, fast, node.ground, left)) {
-                double[] lines = lines(node, from, to, shape, left);
+            boolean wet = false;
+            boolean ahead = map == null || map.alive(node.set, from, to, slow, fast, node.ground, left);
+            if (ahead) {
+                wet = liquids != null && !(left > EARLY && node.set instanceof ProofBox) && liquids.possible(node, from, to, slow, fast, left);
+                double[] lines = wet ? null : lines(node, from, to, shape, left);
                 cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
             }
-            if (cut != null && slow == fast && dead(cut, from, to, left)) {
+            if (!wet && cut != null && slow == fast && dead(cut, from, to, left)) {
                 cut = null;
                 made.ahead++;
             }
-            if (cut != node && !(liquids != null && liquids.possible(node, from, to, slow, fast, left))) node = cut;
+            if (cut != node && !(liquids != null && (ahead ? liquids.possible(node, from, to, slow, fast, left)
+                    : liquids.beside(node.set, from, to, slow, fast, left)))) node = cut;
             if (node == null) {
                 made.pruned++;
                 return;
@@ -549,7 +588,7 @@ final class ProofSearch {
             entry.sources = new ArrayList<Entry>(2);
             entry.sources.add(parent);
         }
-        add(made, shape == null ? new Key(node, from, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))) : new Key(node, shape, wide, speeds), entry);
+        add(made, key, entry);
     }
 
     private Made spread(final List<Entry> now, final List<ProofRules> workers, ExactCrew crew) {
@@ -592,11 +631,7 @@ final class ProofSearch {
         List<Entry> out = new ArrayList<Entry>(layer.size());
         for (Entry e : layer) {
             e.node.set = e.node.set.loosened(once);
-            if (e.shape != null) {
-                out.add(e);
-                continue;
-            }
-            Key key = new Key(e.node, e.low, wide, e.node.ground && (wide == ProofReach.WIDEST || tiles.level(e.node.y)));
+            Key key = key(e.node, e.low, e.shape);
             List<Entry> list = seen.get(key);
             if (list == null) {
                 list = new ArrayList<Entry>(2);
@@ -604,7 +639,7 @@ final class ProofSearch {
             }
             Entry holder = null;
             for (Entry s : list) {
-                if (s.low > e.low || s.high < e.high || !s.node.set.holds(e.node.set)) continue;
+                if (!covers(s, e.node.set, e.low, e.high, e.shape)) continue;
                 holder = s;
                 break;
             }
@@ -656,6 +691,7 @@ final class ProofSearch {
         List<ProofRules> workers = new ArrayList<ProofRules>();
         for (int i = 0; i < threads; i++) {
             ProofRules own = rules.get();
+            if (speeds > 0.0 && slime == null) slime = slime(own, horizon);
             own.liquids = liquids;
             own.horizon = horizon;
             if (tiles == null) tiles = own.tiles;

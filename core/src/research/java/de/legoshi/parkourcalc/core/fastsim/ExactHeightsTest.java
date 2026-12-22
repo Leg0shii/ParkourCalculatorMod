@@ -108,6 +108,11 @@ public final class ExactHeightsTest {
                 if (shown++ < 6) {
                     System.out.println("FAULT " + kind + " tick " + tick + " before y " + before.posY + " vy " + before.motionY + " g " + before.onGround + " after y " + p.posY + " vy " + p.motionY
                             + " g " + p.onGround + " x " + p.posX + " z " + p.posZ + " point " + point + "\n  shape " + shape);
+                    ProofHeights heights = new ProofHeights(world, n.set, shape.low(), shape.high(), Math.abs(shape.slowest()) > Math.abs(shape.fastest()) ? shape.slowest() : shape.fastest());
+                    for (ExactHeights.Piece piece : shape.pieces(heights, n.ground, ExactHeights.pulls(rules.water, world, n.set, rules.tile(n)))) {
+                        System.out.println("  piece " + piece.y + " " + piece.v + " thin " + ExactHeights.thin(piece) + " grazes " + heights.grazes(rules.tile(n), piece.y) + " slime " + heights.slime()
+                                + " " + piece.shape + " " + Arrays.toString(piece.shape.speeds()));
+                    }
                     for (Spot s : next) System.out.println("  out " + s.shape + " g " + s.node.ground + " holds " + s.shape.holds(p.posY, p.motionY, 1.0e-9)
                             + " speeds " + Arrays.toString(s.shape.speeds()) + " of " + Arrays.toString(shape.speeds()));
                 }
@@ -139,7 +144,7 @@ public final class ExactHeightsTest {
                 @Override
                 public void accept(ProofNode o) {
                     if (o.set == null || o.set.empty()) return;
-                    ExactHeights after = ExactHeights.after(piece, o.y, o.vy, heights.fixed(o.y), o.byV, o.keepV);
+                    ExactHeights after = ExactHeights.after(piece, o.y, o.vy, heights.fixed(o.y), o.byV, o.keepV, true);
                     if (after == null) lost[0] = true;
                     else out.add(new Spot(o, after));
                 }

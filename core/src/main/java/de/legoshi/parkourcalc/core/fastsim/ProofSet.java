@@ -452,6 +452,11 @@ class ProofSet {
         return cut(axis, shape.zero, low, high);
     }
 
+    ProofSet cutPlaces(double lowX, double highX, double lowZ, double highZ) {
+        ProofSet part = cutPlace(X, lowX, highX);
+        return part == null ? null : part.cutPlace(Z, lowZ, highZ);
+    }
+
     ProofSet cutNext(int axis, double low, double high) {
         return cut(axis, shape.one, low, high);
     }
