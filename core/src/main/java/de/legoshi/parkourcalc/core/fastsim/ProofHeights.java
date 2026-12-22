@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.TreeSet;
 
@@ -19,6 +20,7 @@ final class ProofHeights {
     private final List<double[]> boxes = new ArrayList<double[]>();
     private boolean medium;
     private boolean ladder;
+    private boolean liquid;
     private boolean web;
     private final double leap;
 
@@ -40,6 +42,7 @@ final class ProofHeights {
                     BlockKind kind = world.at(x, y, z);
                     if (kind.has(MEDIUM)) medium = true;
                     if (kind.has(BlockKind.LADDER)) ladder = true;
+                    if (kind.has(BlockKind.WATER | BlockKind.LAVA)) liquid = true;
                     if (kind.has(BlockKind.WEB)) web = true;
                     for (int i = 0; i < kind.boxCount; i++) {
                         boxes.add(ProofRuleLines.box(kind, i, x, y, z));
@@ -63,6 +66,8 @@ final class ProofHeights {
         double half = ProofRuleLines.HALF;
         for (double[] b : boxes) {
             if (t.x0 + half < b[0] - SAME || t.x1 - half > b[3] + SAME || t.z0 + half < b[2] - SAME || t.z1 - half > b[5] + SAME) continue;
+            if (t.x1 - t.x0 < SAME && (Math.abs(t.x0 + half - b[0]) < SAME || Math.abs(t.x1 - half - b[3]) < SAME)) continue;
+            if (t.z1 - t.z0 < SAME && (Math.abs(t.z0 + half - b[2]) < SAME || Math.abs(t.z1 - half - b[5]) < SAME)) continue;
             if (b[4] > y && b[4] < y + 2.0 * INSIDE || b[1] < y + HEIGHT && b[1] > y + HEIGHT - 2.0 * INSIDE) return true;
         }
         return false;
@@ -81,16 +86,24 @@ final class ProofHeights {
         for (double y = Math.ceil(low + offset - SAME); y <= high + offset + SAME; y++) out.add(y - offset);
     }
 
+    private static double[] joined(double[] a, double[] b) {
+        double[] all = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, all, a.length, b.length);
+        return all;
+    }
+
     List<double[]> parts(double low, double high, double vy) {
         double speed = Math.abs(vy) < 0.005D ? 0.0D : vy;
         TreeSet<Double> found = new TreeSet<Double>();
         double[] moves = ladder && speed < -0.15D ? new double[] {0.0, speed, STEP, leap, -0.15D} : new double[] {0.0, speed, STEP, leap};
+        if (liquid) moves = joined(moves, ExactWater.moves(vy));
         if (web) moves = ExactBlocks.withWeb(moves);
         for (double move : moves) {
             add(found, tops, move, low, high);
             add(found, bottoms, move + HEIGHT, low, high);
             whole(found, move, low, high);
             whole(found, move - BELOW, low, high);
+            if (liquid) whole(found, move + HEIGHT, low, high);
             if (!medium) continue;
             for (double inset : FEET) {
                 whole(found, move + inset, low, high);

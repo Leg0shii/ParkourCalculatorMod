@@ -173,6 +173,7 @@ public final class ProofMain {
         boolean arrives = path != null && path.size() - 1 <= horizon && end.onGround && goalHolds(p.goal.region(), end);
         if (path != null) say("PATH ticks %d reaches the goal in time %s", path.size() - 1, arrives);
         if (path != null) least(c, path, path.size() - 1);
+        if (path != null && Boolean.getBoolean("pkc.proof.show")) for (int i = 0; i < path.size(); i++) System.out.println("WALK " + i + " " + path.get(i).describe());
         if (Boolean.getBoolean("pkc.proof.boundOnly")) return;
         if (Boolean.getBoolean("pkc.proof.tube")) {
             follow(c, null, nanos);
