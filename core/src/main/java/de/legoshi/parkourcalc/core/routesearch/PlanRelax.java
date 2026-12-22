@@ -20,6 +20,8 @@ final class PlanRelax {
     private static final double[] LEANS = {0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 1.0e-4, 1.0e-4};
     private static final double PART = 0.01;
     private static final int PASSES = 16;
+    private static final int SURE_PASS = 2;
+    private static final double REFUSED = 0.09;
     private static final double[] FINE = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
     private static final double[] SHORT = {0.1, 0.01};
     private static final double END_FIRST = 1.0e-3;
@@ -296,7 +298,8 @@ final class PlanRelax {
             double loose = Math.max(GAP, PART * upper);
             boolean settled = upper - lower <= 10.0 * loose && Math.abs(cost - upper) <= loose || pass >= stages.length && cost >= 0.99 * best;
             best = Math.min(best, cost);
-            if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE) {
+            if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE
+                    || pass >= SURE_PASS && lower > REFUSED) {
                 break;
             }
         }
