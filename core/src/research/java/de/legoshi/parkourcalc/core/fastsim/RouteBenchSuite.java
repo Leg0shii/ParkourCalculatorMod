@@ -619,6 +619,7 @@ public class RouteBenchSuite {
         if (name.equals("diffrows")) return (p, budget) -> diffRows(p, budget);
         if (name.equals("retimerows")) return (p, budget) -> retimeRows(p, budget);
         if (name.equals("improverows")) return (p, budget) -> improveRows(p, budget);
+        if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
         if (name.equals("graftrows")) return (p, budget) -> graftRows(p, budget);

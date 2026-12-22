@@ -660,6 +660,48 @@ public final class WaveRoute {
         }
     }
 
+    public double[] turns(List<InputRow> rows) {
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        float from = origin().yaw;
+        double largest = 0.0;
+        float before = from;
+        for (float yaw : yaws) {
+            largest = Math.max(largest, Math.abs(Math.IEEEremainder(yaw - before, 360.0)));
+            before = yaw;
+        }
+        return new double[]{TurnSmooth.watch(from, yaws), WaveYaw.travel(from, yaws), largest};
+    }
+
+    public double[] path(List<InputRow> rows) {
+        Movement189 movement = new Movement189(world);
+        FastSimulator sim = new FastSimulator(movement);
+        sim.restoreCheckpoint(start);
+        double[] path = new double[3 * rows.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            sim.applyInput(rows.get(i));
+            movement.world(worldAt(i));
+            sim.tick();
+            FastPlayer p = sim.player();
+            path[3 * i] = p.posX;
+            path[3 * i + 1] = p.posY;
+            path[3 * i + 2] = p.posZ;
+        }
+        return path;
+    }
+
+    public static double gap(double[] a, double[] b) {
+        double widest = 0.0;
+        for (int i = 0; i + 2 < Math.min(a.length, b.length); i += 3) {
+            double dx = a[i] - b[i];
+            double dy = a[i + 1] - b[i + 1];
+            double dz = a[i + 2] - b[i + 2];
+            widest = Math.max(widest, dx * dx + dy * dy + dz * dz);
+        }
+        return Math.sqrt(widest);
+    }
+
     public List<InputRow> calm(List<InputRow> rows, boolean quick) {
         calmChoices = new ArrayList<List<InputRow>>();
         if (cancelled || rows == null || rows.isEmpty()) {
@@ -1032,6 +1074,41 @@ public final class WaveRoute {
         windowNote = result.note;
         windowSims = result.sims;
         windowWork = result.work;
+        List<InputRow> cut = best.isEmpty() ? null : best.get(best.size() - 1);
+        List<InputRow> swapped = contactSwap ? swapContacts(cut == null ? rows : cut, onBest) : null;
+        return swapped == null ? cut : swapped;
+    }
+
+    public volatile boolean contactSwap = !"false".equals(System.getProperty("pkc.route.contactSwap"));
+    public volatile long swapWorkCap = Long.getLong("pkc.route.swapWork", 20_000_000L);
+    public volatile int swapThreads = Integer.getInteger("pkc.route.swapThreads", 1);
+    public volatile BooleanSupplier swapStale = () -> false;
+
+    public List<InputRow> swapContacts(List<InputRow> rows, Consumer<List<InputRow>> onBest) {
+        if (cancelled || rows == null || rows.isEmpty() || !goal.needsGround()) {
+            return null;
+        }
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        List<List<InputRow>> best = new ArrayList<List<InputRow>>();
+        ContactSwap.Config config = new ContactSwap.Config();
+        config.maxWork = swapWorkCap;
+        config.threads = swapThreads;
+        config.cancelled = () -> cancelled || swapStale.getAsBoolean();
+        config.onRoute = (k, y) -> {
+            List<InputRow> built = rows(k, y);
+            if (built != null) {
+                best.add(built);
+                if (onBest != null) {
+                    onBest.accept(built);
+                }
+            }
+        };
+        ContactSwap.Result result = new ContactSwap(world, worlds, origin(), goal, config).improve(keys, yaws);
+        windowNote += String.format(Locale.ROOT, " | contact swap %d to %d, %.1fM work", rows.size(), result.keys.length, result.work / 1.0e6);
+        windowSims += result.sims;
+        windowWork += result.work;
         return best.isEmpty() ? null : best.get(best.size() - 1);
     }
 

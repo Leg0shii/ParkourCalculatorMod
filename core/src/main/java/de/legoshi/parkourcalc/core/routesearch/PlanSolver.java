@@ -64,6 +64,7 @@ final class PlanSolver {
     }
 
     private void prepare(PlanCandidate c) {
+        rows.anyMotion = c.grab != null;
         descent.hurried = false;
         descent.repeats = c::repeats;
         descent.climbing = c.held != null;

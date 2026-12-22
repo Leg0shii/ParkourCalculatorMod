@@ -55,7 +55,7 @@ final class PlanDeadEnds {
     }
 
     private static List<Object> opening(Collection<PlanTree.Landing> path, int tick) {
-        Object[] out = new Object[6 * path.size()];
+        Object[] out = new Object[7 * path.size()];
         int n = 0;
         for (PlanTree.Landing landing : path) {
             if (landing.leg.leave > tick) {
@@ -69,6 +69,7 @@ final class PlanDeadEnds {
                 break;
             }
             out[n++] = landing.surface;
+            out[n++] = landing.leg.floor;
             out[n++] = landing.tick;
         }
         return Arrays.asList(Arrays.copyOf(out, n));

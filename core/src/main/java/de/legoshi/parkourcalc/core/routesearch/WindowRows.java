@@ -59,6 +59,7 @@ final class WindowRows {
     final List<Gate> gates = new ArrayList<Gate>();
     double margin;
     boolean stepsFromEdge;
+    boolean anyMotion;
     int until = Integer.MAX_VALUE;
     final Set<Integer> grabs = new HashSet<Integer>();
     int offset;
@@ -80,6 +81,7 @@ final class WindowRows {
     private final Nearby[] nearby = new Nearby[WindowRollout.MAX_TICKS + 1];
     private final double[] xs = new double[2 * OBSTACLES + CANDIDATES + 8];
     private final double[] zs = new double[2 * OBSTACLES + CANDIDATES + 8];
+    private double sunk;
     private double nearX;
     private double nearZ;
 
@@ -126,11 +128,11 @@ final class WindowRows {
     void collect(WindowPlan plan) {
         count = 0;
         for (Gate g : gates) {
-            if (g.tick >= 1 && g.tick < rollout.length) {
+            if (g.tick >= 1 && g.tick < Math.min(rollout.length, until)) {
                 addMotion(g.tick, g.alongX, -g.sign, GATE_SPEED);
             }
         }
-        if (target.motion != null) {
+        if (target.motion != null && !anyMotion && until >= rollout.length) {
             int end = rollout.length;
             addMotion(end, true, -1, target.motion[0]);
             addMotion(end, true, 1, -target.motion[1]);
@@ -224,6 +226,7 @@ final class WindowRows {
         }
         FastPlayer p = rollout.states[t];
         obstacleCount = 0;
+        sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
         if ((!rollout.realWalls || stepped) && !climbing) {
             gatherObstacles(p, t, end);
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
@@ -316,7 +319,7 @@ final class WindowRows {
             high = Math.max(high, rollout.states[t + 1].posY);
         }
         high += WindowScene.BODY - 1.0e-6;
-        low += 1.0e-7;
+        low = Math.min(low, sunk) + 1.0e-7;
         FastWorld world = scene.at(offset + Math.min(t, rollout.length - 1));
         int west = WindowScene.floor(p.posX - REACH);
         int east = WindowScene.floor(p.posX + REACH);
