@@ -25,7 +25,7 @@ final class WindowRollout {
     private static final double AIR_DRAG = 0.91;
     private static final double CLIMB_MOTION = 0.1;
     private static final boolean GRIPS = !"false".equals(System.getProperty("pkc.route.grips"));
-    private static final double LEAST_PRESS = 0.01;
+    private static final double LEAST_PRESS = 1.0e-4;
     private static final double TURN_HAIR = 1.0e-9;
     private static final double FAR_TURNED = 1.0e5;
     private static final double SLIDE = 0.15F - 1.0e-9;
