@@ -417,6 +417,7 @@ final class ExactRivalField {
             reach();
             if (squeeze() < 1.0e-3) break;
         }
+        reach();
     }
 
     private void reach() {
@@ -538,6 +539,14 @@ final class ExactRivalField {
             }
         }
         return true;
+    }
+
+    ExactRivalField along(boolean[] kept) {
+        boolean[] own = edgeOpen.clone();
+        for (int e = 0; e < edges; e++) own[e] &= kept[e];
+        ExactRivalField out = new ExactRivalField(box.clone(), tick, end, from, to, rows.clone(), push, clamp, soft, nodeOpen, own, new boolean[nodes]);
+        System.arraycopy(origin, 0, out.origin, 0, nodes);
+        return out;
     }
 
     ExactRivalField only(boolean[] shut, double[] tighter) {

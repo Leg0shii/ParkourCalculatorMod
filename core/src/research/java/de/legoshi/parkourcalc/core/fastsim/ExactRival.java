@@ -93,14 +93,14 @@ final class ExactRival {
         double wide = 0;
         for (ExactRun.Pass pass : passes) {
             ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, threads,
-                    Math.max(1, pass.sets), pass.near, true, deadline - System.nanoTime(), null);
+                    pass.sets, pass.near, true, deadline - System.nanoTime(), null);
             search.map = problem.map;
             search.liquids = problem.liquids;
             search.trail = trail;
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.through = true;
-            ProofSearch.Result r = search.run(problem.first(rules, pass.sets == 0));
+            ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired));
             unsupported |= search.unsupported | search.leftRegion;
             System.out.println(String.format(Locale.ROOT, "PASS sets %d goal %d stopped %s nodes %d seconds %.2f", pass.sets, r.goalTick, r.stopped, r.nodes, r.seconds));
             if (r.stopped) return null;
