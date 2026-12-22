@@ -47,7 +47,16 @@ public final class ExactLongMain {
             say("HOPS round %d pads %d measured %d risky %d dropped %d strange %d closed %d turns %d walked %.1f s then pads %d in %.1f s places %d", round, pads, hops.measured.get(), hops.unknown.get(), hops.dropped.get(), hops.strange.get(), hops.closed, hops.turns, walked,
                     known.map.useful().length, (System.nanoTime() - from) / 1e9 - walked, run.places.size());
         }
-        ExactBackField field = new ExactBackField(known);
+        int patience = Integer.getInteger("pkc.long.check", 0);
+        ExactLongCheck check = null;
+        if (patience > 0) {
+            ExactLong.Settings plain = new ExactLong.Settings();
+            plain.root = 0.0;
+            long end = System.nanoTime() + Long.getLong("pkc.long.checkSeconds", 60) * 1_000_000_000L;
+            check = new ExactLongCheck(new ExactLong(p.timeline, p.world, start, goal, horizon, plain), known, run.settings.threads, end, patience);
+        }
+        ExactBackField field = new ExactBackField(known, check);
+        if (check != null) say("CHECK %s", check.told());
         ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ));
         say("FIELD limit %d pads %d options %d map %.1f s field %.1f s liquids %s start %s", limit, field.pads.length, field.options, map, field.seconds, known.liquids != null,
                 field.dead(first, limit) ? "refused" : "open");

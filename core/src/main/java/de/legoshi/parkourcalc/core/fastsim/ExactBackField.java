@@ -10,7 +10,7 @@ final class ExactBackField implements ExactLookAhead {
     private static final double HALF_ROOT = StrictMath.sqrt(0.5);
     private static final double[] DX = {1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT, 0, HALF_ROOT};
     private static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
-    private static final double[] LEADS = {0, 1, 1.5, 2, 3, 4, 5, 6, 8, 11};
+    static final double[] LEADS = {0, 1, 1.5, 2, 3, 4, 5, 6, 8, 11};
     private static final int COUNT = LEADS.length;
     private static final double AIR = 0.02601;
     private static final double AIR_KEEP = 0.9101;
@@ -49,6 +49,12 @@ final class ExactBackField implements ExactLookAhead {
     private final double[][][] grips;
     private final Pull[][] pulls = new Pull[KINDS][];
 
+    interface Check {
+        void settle(ExactBackField field, int left, List<Integer> fresh);
+    }
+
+    private final Check check;
+
     private static final class Pull {
         final int[] at = new int[COUNT];
         final double[] share = new double[COUNT];
@@ -70,6 +76,11 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     ExactBackField(ExactCase problem) {
+        this(problem, null);
+    }
+
+    ExactBackField(ExactCase problem, Check check) {
+        this.check = check;
         long begin = System.nanoTime();
         map = problem.map;
         worlds = problem.worlds;
@@ -236,7 +247,9 @@ final class ExactBackField implements ExactLookAhead {
         double[] nothing = new double[SIDES * COUNT];
         Arrays.fill(nothing, NONE);
         double[] made = new double[SIDES * COUNT];
+        List<Integer> fresh = new ArrayList<Integer>();
         for (int k = 0; k <= horizon; k++) {
+            fresh.clear();
             for (int i = 0; i < pads.length; i++) {
                 if (pads[i].goal) {
                     needs[i][k] = nothing;
@@ -265,7 +278,9 @@ final class ExactBackField implements ExactLookAhead {
                         }
                     }
                 }
+                if (needs[i][k - 1] == null && needs[i][k] != null) fresh.add(i);
             }
+            if (check != null && !fresh.isEmpty()) check.settle(this, k, fresh);
         }
     }
 

@@ -639,15 +639,23 @@ final class ExactLong {
     }
 
     void standing(double x0, double x1, double z0, double z1, double low, double high, java.util.function.BiConsumer<Place, double[]> out) {
-        stand(x0, x1, z0, z1, new Key(Double.doubleToLongBits(low + 0.0), 0, HOLD, true, 0, 0, 0, 0), low, low, out);
+        standing(x0, x1, z0, z1, low, high, HOLD, out);
+    }
+
+    void climbing(double x0, double x1, double z0, double z1, double low, double high, java.util.function.BiConsumer<Place, double[]> out) {
+        standing(x0, x1, z0, z1, low, high, CLIMB, out);
+    }
+
+    private void standing(double x0, double x1, double z0, double z1, double low, double high, double vy, java.util.function.BiConsumer<Place, double[]> out) {
+        stand(x0, x1, z0, z1, new Key(Double.doubleToLongBits(low + 0.0), 0, vy, true, 0, 0, 0, 0), vy, low, low, out);
         if (high <= low + SLACK) return;
         double flight = flight(LEAP);
         for (long k = (long) Math.floor((low + flight + EDGE) / settings.broad); k <= (long) Math.floor((high + flight - EDGE) / settings.broad); k++) {
-            stand(x0, x1, z0, z1, new Key(k, 2, HOLD, true, 0, 0, 0, 0), k * settings.broad - flight - EDGE, (k + 1) * settings.broad - flight + EDGE, out);
+            stand(x0, x1, z0, z1, new Key(k, 2, vy, true, 0, 0, 0, 0), vy, k * settings.broad - flight - EDGE, (k + 1) * settings.broad - flight + EDGE, out);
         }
     }
 
-    private void stand(double x0, double x1, double z0, double z1, Key like, double low, double high, java.util.function.BiConsumer<Place, double[]> out) {
+    private void stand(double x0, double x1, double z0, double z1, Key like, double vy, double low, double high, java.util.function.BiConsumer<Place, double[]> out) {
         double g = settings.grid;
         for (int a = (int) Math.floor(x0 / g); a <= (int) Math.floor(x1 / g); a++) {
             for (int c = (int) Math.floor(z0 / g); c <= (int) Math.floor(z1 / g); c++) {
@@ -660,8 +668,8 @@ final class ExactLong {
                 for (ProofTiles.Tile t : partition.touching(nx0, nx1, nz0, nz1)) {
                     ProofTiles.Tile tile = new ProofTiles.Tile(t.id, Math.max(t.x0, a * g), Math.min(t.x1, a * g + g), Math.max(t.z0, c * g), Math.min(t.z1, c * g + g));
                     if (tile.x0 >= tile.x1 || tile.z0 >= tile.z1) continue;
-                    Key key = new Key(like.y, like.scale, HOLD, true, own.id, partition.id, t.id, (a & 0x7FFF) << 16 | c & 0x7FFF);
-                    out.accept(place(key, tile, HOLD, low, high), new double[] {Math.max(tile.x0, nx0), Math.min(tile.x1, nx1), Math.max(tile.z0, nz0), Math.min(tile.z1, nz1)});
+                    Key key = new Key(like.y, like.scale, vy, true, own.id, partition.id, t.id, (a & 0x7FFF) << 16 | c & 0x7FFF);
+                    out.accept(place(key, tile, vy, low, high), new double[] {Math.max(tile.x0, nx0), Math.min(tile.x1, nx1), Math.max(tile.z0, nz0), Math.min(tile.z1, nz1)});
                 }
             }
         }
