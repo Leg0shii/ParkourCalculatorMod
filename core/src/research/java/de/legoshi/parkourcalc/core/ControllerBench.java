@@ -76,8 +76,15 @@ public final class ControllerBench {
             if (line.trim().isEmpty()) continue;
             String[] f = line.trim().split("\\s+");
             if (!only.isEmpty() && !only.equals(f[0])) continue;
+            boolean same = Boolean.getBoolean("pkc.ctl.same");
+            Rig rig = null;
             for (int i = 0; i < presses; i++) {
-                Rig rig = new Rig(tas, base, overrides, f, threads);
+                if (rig == null || !same) {
+                    rig = new Rig(tas, base, overrides, f, threads);
+                } else {
+                    rig.undo();
+                }
+                if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 String how = i == 0 ? "cold" : "warm";
                 if (i == 0 && warmup) {
                     how = "after warm-up";
@@ -134,6 +141,7 @@ public final class ControllerBench {
                     firstTicks = live;
                     firstAt = at;
                     first = meter.snapshot(t0);
+                    System.out.println("  first turns: " + turns(rig.inputs.getRows(), c.insertedAt(), live));
                 }
                 trail.append(String.format(Locale.ROOT, "%s%.1fs %d (%s)", last == 0 ? "" : " > ", at, live, c.liveSource()));
                 last = live;
@@ -408,6 +416,8 @@ public final class ControllerBench {
         final RouteSearchController controller;
         final WorldAccess access;
         final String parity;
+        final List<InputRow> before = new ArrayList<InputRow>();
+        final String[] goal;
 
         Rig(SaveFile tas, FastWorld base, List<FastParityRun.OverrideRow> overrides, String[] f, int threads) {
             int end = Integer.parseInt(f[1]) - 1 + Integer.parseInt(f[2]);
@@ -434,9 +444,30 @@ public final class ControllerBench {
             }
             String cfg = System.getProperty("pkc.suite.cfg", "");
             if (!cfg.isEmpty()) controller.setTuning(c -> tune(c, cfg));
+            for (InputRow row : inputs.getRows()) before.add(row.copy());
+            goal = f;
+            end();
+        }
+
+        private void end() {
             controller.addEnd();
-            state.setFootprint(controller.endIndex(), Double.parseDouble(f[3]), Double.parseDouble(f[4]),
-                    Double.parseDouble(f[5]), Double.parseDouble(f[6]), Double.parseDouble(f[7]));
+            state.setFootprint(controller.endIndex(), Double.parseDouble(goal[3]), Double.parseDouble(goal[4]),
+                    Double.parseDouble(goal[5]), Double.parseDouble(goal[6]), Double.parseDouble(goal[7]));
+        }
+
+        void undo() {
+            state.clearConstraintsInRange(0, inputs.size());
+            inputs.getRows().clear();
+            for (InputRow row : before) inputs.getRows().add(row.copy());
+            end();
+        }
+
+        void wait(double seconds) throws InterruptedException {
+            long until = System.nanoTime() + (long) (seconds * 1e9);
+            do {
+                controller.poll();
+                Thread.sleep(16L);
+            } while (System.nanoTime() < until);
         }
 
         Checkpoint checkpoint(int row) {

@@ -1,0 +1,236 @@
+package de.legoshi.parkourcalc.core;
+
+import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.Cell;
+import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
+import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearchConfig;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockOverride;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputData;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+import org.junit.Test;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+public class RouteSearchSafetyTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+
+    @Test
+    public void aWorkerThatDiesBeforeTheFirstRouteEndsTheRun() throws Exception {
+        Rig rig = new Rig(20);
+        rig.controller.setTuning(c -> {
+            if (Thread.currentThread().getName().equals("pkc-route-search")) throw new OutOfMemoryError("injected");
+        });
+        rig.controller.search();
+        rig.poll(10.0);
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertTrue(rig.controller.failure(), rig.controller.failure().contains("injected"));
+    }
+
+    @Test
+    public void movingTheStartStopsTheSearch() throws Exception {
+        Rig rig = new Rig(3);
+        rig.controller.search();
+        rig.poll(0.2);
+        assertTrue(rig.controller.isRunning());
+        rig.raw.setStartPosition(new Vec3dCore(-0.8, 2.0, -0.8));
+        rig.stopsBecauseOfTheChange();
+    }
+
+    @Test
+    public void changingTheEndConstraintsStopsTheSearch() throws Exception {
+        Rig rig = new Rig(3);
+        rig.controller.search();
+        rig.poll(0.2);
+        assertTrue(rig.controller.isRunning());
+        rig.state.setFootprint(rig.controller.endIndex(), 8.0, 9.0, -1.0, 1.0, 1.0);
+        rig.stopsBecauseOfTheChange();
+    }
+
+    @Test
+    public void changingABlockOverrideStopsTheSearch() throws Exception {
+        Rig rig = new Rig(3);
+        rig.controller.search();
+        rig.poll(0.2);
+        assertTrue(rig.controller.isRunning());
+        rig.inputs.getBlockOverrides().add(new BlockOverride(1, BlockOverride.NO_END, 6, 1, 0, "minecraft:stone", "minecraft:air"));
+        rig.stopsBecauseOfTheChange();
+    }
+
+    @Test
+    public void lanesNeverTouchTheSimulatorOfTheGame() throws Exception {
+        Rig rig = new Rig(20);
+        rig.controller.search();
+        rig.poll(2.0);
+        assertTrue(rig.controller.isRunning());
+        rig.controller.cancel();
+        rig.poll(10.0);
+        assertFalse(rig.controller.isRunning());
+        assertEquals(Collections.emptySet(), rig.foreign);
+    }
+
+    @Test
+    public void aGoalFarOutsideTheWorldIsRefusedAtOnce() {
+        Rig rig = new Rig(3);
+        rig.state.setFootprint(rig.controller.endIndex(), 1.0e6, 1.0e6 + 1.0, 0.0, 1.0, 1.0);
+        rig.controller.search();
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals("The goal is too far away for one search", rig.controller.failure());
+    }
+
+    @Test
+    public void theSnapshotReachesPastAWallThatIsOpenOnOneSide() {
+        Vec3dCore from = new Vec3dCore(0.5, 1.0, 0.5);
+        double inf = Double.POSITIVE_INFINITY;
+        AABB east = new AABB(new Vec3dCore(30.0, -inf, -inf), new Vec3dCore(inf, inf, inf));
+        assertArrayEquals(new int[]{-24, -23, -24, 54, 17, 24}, FastRoute.box(from, east));
+        AABB west = new AABB(new Vec3dCore(-inf, -inf, -inf), new Vec3dCore(-30.0, inf, inf));
+        assertArrayEquals(new int[]{-54, -23, -24, 24, 17, 24}, FastRoute.box(from, west));
+        assertNotNull(FastRoute.box(from, new AABB(new Vec3dCore(300.0, 1.0, 300.0), new Vec3dCore(301.0, 1.0, 301.0))));
+        assertNull(FastRoute.box(from, new AABB(new Vec3dCore(0.0, 1.0e6, 0.0), new Vec3dCore(1.0, 1.0e6, 1.0))));
+    }
+
+    @Test
+    public void aThrowingSimulatorLeavesNoSearchThreadsBehind() throws Exception {
+        World world = new World().add(Cell.SOLID, -10, -1, -10, 40, 0, 10);
+        MediumWorldFakeSimulator sim = new MediumWorldFakeSimulator(world);
+        sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
+        sim.setStartVelocity(Vec3dCore.ZERO);
+        sim.setStartYaw(0.0F);
+        sim.resetToStart();
+        ConstraintGoal goal = new ConstraintGoal(Arrays.asList(Constraint.range(Constraint.Field.X, 30.0, 31.0, true, true),
+                Constraint.range(Constraint.Field.Z, 0.0, 1.0, true, true)), 0.0);
+        RouteSearch search = new RouteSearch(sim, sim.saveCheckpoint(), 0, new InputRow(), goal, new RouteSearchConfig(),
+                RouteSearch.Patches.NONE);
+        int before = searchWorkers();
+        search.setWorkers(Arrays.asList(throwing(world), throwing(world), throwing(world)));
+        boolean thrown = false;
+        try {
+            search.run(5_000_000_000L);
+        } catch (RuntimeException e) {
+            thrown = true;
+        }
+        assertTrue(thrown);
+        assertEquals(RouteSearch.Status.CANCELLED, search.status());
+        for (int i = 0; i < 100 && searchWorkers() > before; i++) Thread.sleep(20L);
+        assertTrue(searchWorkers() <= before);
+    }
+
+    private static int searchWorkers() {
+        int n = 0;
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("pkc-route-worker")) n++;
+        return n;
+    }
+
+    private static Simulator throwing(World world) {
+        final Simulator inner = new MediumWorldFakeSimulator(world);
+        final int[] ticks = {0};
+        return proxy(inner, m -> {
+            if (m.getName().equals("tick") && ++ticks[0] > 500) throw new IllegalStateException("boom");
+        });
+    }
+
+    private interface Watch {
+        void called(Method m);
+    }
+
+    private static Simulator proxy(final Simulator inner, final Watch watch) {
+        return (Simulator) Proxy.newProxyInstance(RouteSearchSafetyTest.class.getClassLoader(), new Class<?>[]{Simulator.class},
+                new InvocationHandler() {
+                    @Override
+                    public Object invoke(Object self, Method m, Object[] args) throws Throwable {
+                        watch.called(m);
+                        try {
+                            return m.invoke(inner, args);
+                        } catch (InvocationTargetException e) {
+                            throw e.getCause();
+                        }
+                    }
+                });
+    }
+
+    private static final class Rig {
+        final FastSimulator raw;
+        final InputData inputs = new InputData();
+        final AngleSolverState state = new AngleSolverState();
+        final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+        final RouteSearchController controller;
+
+        Rig(int lead) {
+            FastWorld world = new FastWorld(-8, 0, -12, 24, 24, 12);
+            fill(world, -2, 1, -2, 1, 1, 2);
+            fill(world, 3, 1, 0, 4, 2, 1);
+            fill(world, 14, 0, -1, 14, 0, 0);
+            raw = new FastSimulator(new Movement189(world.copy()));
+            for (int i = 0; i < lead; i++) inputs.getRows().add(new InputRow());
+            raw.setStartPosition(new Vec3dCore(0.5, 2.0, 0.5));
+            raw.setStartVelocity(Vec3dCore.ZERO);
+            raw.setStartYaw(0.0F);
+            raw.resetToStart();
+            final Checkpoint[] path = new Checkpoint[lead + 1];
+            path[0] = raw.saveCheckpoint();
+            for (int i = 0; i < lead; i++) {
+                raw.applyInput(inputs.get(i));
+                raw.tick();
+                path[i + 1] = raw.saveCheckpoint();
+            }
+            final Thread game = Thread.currentThread();
+            Simulator sim = proxy(raw, m -> {
+                if (Thread.currentThread() != game) foreign.add(m.getName() + " on " + Thread.currentThread().getName());
+            });
+            controller = new RouteSearchController(inputs, state, sim, new ArrayWorldAccess(world, raw),
+                    r -> r >= 0 && r < path.length ? path[r] : null, () -> { }, r -> { });
+            controller.setFastThreads(3);
+            controller.setQuiet(true);
+            controller.addEnd();
+            state.setFootprint(controller.endIndex(), 14.2, 15.3, -1.3, 1.3, 1.0);
+        }
+
+        void poll(double seconds) throws InterruptedException {
+            long until = System.nanoTime() + (long) (seconds * 1.0e9);
+            while (controller.isRunning() && System.nanoTime() < until) {
+                controller.poll();
+                Thread.sleep(5L);
+            }
+        }
+
+        void stopsBecauseOfTheChange() throws InterruptedException {
+            poll(10.0);
+            assertEquals(RouteSearchController.Phase.FAILED, controller.phase());
+            assertEquals("Stopped: the TAS changed", controller.failure());
+        }
+
+        private static void fill(FastWorld w, int x0, int y0, int z0, int x1, int y1, int z1) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
+                    for (int x = x0; x <= x1; x++) w.set(x, y, z, STONE);
+                }
+            }
+        }
+    }
+}

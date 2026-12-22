@@ -51,6 +51,10 @@ final class PlanKeysChain {
             leanCos[j] = Math.cos(tilt * (j - 1));
         }
         Arrays.fill(cost, 0.0);
+        boolean sprints = model.sprintsAtStart;
+        for (int t = 0; t < first; t++) {
+            sprints = model.sprintsAfter(t, sets[t], sprints);
+        }
         boolean moved = false;
         double last = 0.0;
         for (int t = first; t < until; t++) {
@@ -60,9 +64,9 @@ final class PlanKeysChain {
                 for (int k = 0; k < STATES; k++) {
                     back[k] = k;
                 }
+                sprints = false;
                 continue;
             }
-            boolean sprints = t == 0 ? model.sprintsAtStart : (PlanCalmModel.SETS[sets[t - 1]] & PlanCalmModel.W) != 0;
             double push = yaw[t] + PlanCalmModel.SIDE[now];
             if (t == first || !moved) {
                 open(t, first, before, begin, push, lean, soft, back);
@@ -72,6 +76,7 @@ final class PlanKeysChain {
             moved = true;
             last = push;
             taste(t, push, now, sprints, worth, taste);
+            sprints = model.sprintsAfter(t, now, sprints);
             double[] old = cost;
             cost = nextCost;
             nextCost = old;
@@ -161,7 +166,7 @@ final class PlanKeysChain {
         double sin = Math.sin(rad);
         double cos = Math.cos(rad);
         double full = size(t, now, sprints);
-        double kick = boost(t, now);
+        double kick = boost(t, now, sprints);
         double wantX = -sin * full - sine(sin, cos, now) * kick;
         double wantZ = cos * full + cosine(sin, cos, now) * kick;
         double unit = worth / (wantX * wantX + wantZ * wantZ);
@@ -169,7 +174,7 @@ final class PlanKeysChain {
         for (int set = 0; set < SETS; set++) {
             double none = leans && set == PlanCalmModel.STILL ? PlanCalm.NONE : 0.0;
             double size = size(t, set, sprints);
-            double boost = boost(t, set);
+            double boost = boost(t, set, sprints);
             for (int j = 0; j < LEANS; j++) {
                 double s = sin * leanCos[j] + cos * leanSin[j];
                 double c = cos * leanCos[j] - sin * leanSin[j];
@@ -192,12 +197,12 @@ final class PlanKeysChain {
         return cos * PlanCalmModel.SIDE_COS[set] + sin * PlanCalmModel.SIDE_SIN[set];
     }
 
-    private double boost(int t, int set) {
-        return model.jumps[t] && model.sprintsAfter(t, set) ? PlanCalmModel.BOOST : 0.0;
+    private double boost(int t, int set, boolean sprints) {
+        return model.jumps[t] && model.sprintsAfter(t, set, sprints) ? PlanCalmModel.BOOST : 0.0;
     }
 
     private double size(int t, int set, boolean sprints) {
-        boolean fast = !model.wet[t] && (model.ground[t] ? model.sprintsAfter(t, set) : sprints);
+        boolean fast = !model.wet[t] && (model.ground[t] ? model.sprintsAfter(t, set, sprints) : sprints);
         return model.pace[t] * (fast ? PlanCalmModel.FAST : 1.0) * PlanCalmModel.length(set, model.sneaks[t]);
     }
 }

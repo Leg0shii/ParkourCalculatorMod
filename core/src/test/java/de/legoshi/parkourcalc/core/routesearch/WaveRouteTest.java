@@ -93,6 +93,50 @@ public class WaveRouteTest {
     }
 
     @Test
+    public void insertedRowsTurnRelativelyTheShortWayAndStillLandOnATightGoal() throws Exception {
+        FastWorld world = step();
+        WaveRoute found = route(world, start(world, 0f), onStep());
+        assertNotNull(found.run(WaveRoute.NO_BOUND, 2, BUDGET));
+        int[] keys = Arrays.copyOf(found.last().keys, found.last().ticks);
+        for (float startYaw : new float[]{0f, -43.013306f, 176.5f, -179.9f, 359.99f, -537.25f, 1043.7f}) {
+            Checkpoint start = start(world, startYaw);
+            for (int turns = -2; turns <= 2; turns++) {
+                float[] yaws = Arrays.copyOf(found.last().yaws, keys.length);
+                for (int i = 0; i < yaws.length; i++) {
+                    yaws[i] += 360f * (i % 2 == 0 ? turns : -turns);
+                }
+                double landed = landedX(world, start, keys, yaws);
+                ConstraintGoal tight = onStepFrom(landed - 1.0e-4);
+                List<InputRow> rows = route(world, start, tight).rows(keys, yaws);
+                assertNotNull("start " + startYaw + " turns " + turns, rows);
+                assertEquals(keys.length, rows.size());
+                assertTrue(reaches(world, start, tight, rows));
+                assertTurnsStayRelative(rows);
+            }
+        }
+    }
+
+    @Test
+    public void rowsWithLockedFacingsBecomeRelativeRowsThatLand() throws Exception {
+        FastWorld world = step();
+        WaveRoute found = route(world, start(world, 0f), onStep());
+        assertNotNull(found.run(WaveRoute.NO_BOUND, 2, BUDGET));
+        Checkpoint start = start(world, 183f);
+        int[] keys = Arrays.copyOf(found.last().keys, found.last().ticks);
+        float[] yaws = Arrays.copyOf(found.last().yaws, keys.length);
+        List<InputRow> locked = locked(keys, yaws);
+        assertTrue(reaches(world, start, onStep(), locked));
+        WaveRoute route = route(world, start, onStep());
+        int[] playedKeys = new int[keys.length];
+        float[] playedYaws = new float[keys.length];
+        route.played(locked, playedKeys, playedYaws);
+        List<InputRow> relative = route.rows(playedKeys, playedYaws);
+        assertNotNull(relative);
+        assertTrue(reaches(world, start, onStep(), relative));
+        assertTurnsStayRelative(relative);
+    }
+
+    @Test
     public void theSpliceSearchCutsTheWaitOutOfASlowRoute() throws Exception {
         FastWorld world = step();
         Checkpoint start = start(world, 0f);
@@ -329,6 +373,30 @@ public class WaveRouteTest {
         return rows;
     }
 
+    private static void assertTurnsStayRelative(List<InputRow> rows) {
+        for (InputRow row : rows) {
+            assertFalse(row.isYawLocked());
+            assertTrue("turn " + row.getYaw(), row.getYaw() == null || Math.abs(row.getYaw()) <= 180.02f);
+        }
+    }
+
+    private static List<InputRow> locked(int[] keys, float[] yaws) {
+        List<InputRow> rows = new ArrayList<InputRow>();
+        for (int i = 0; i < keys.length; i++) {
+            InputRow row = new InputRow();
+            row.setKeyActive(InputRow.Key.W, (keys[i] & FastMovement.W) != 0);
+            row.setKeyActive(InputRow.Key.S, (keys[i] & FastMovement.S) != 0);
+            row.setKeyActive(InputRow.Key.A, (keys[i] & FastMovement.A) != 0);
+            row.setKeyActive(InputRow.Key.D, (keys[i] & FastMovement.D) != 0);
+            row.setKeyActive(InputRow.Key.JUMP, (keys[i] & FastMovement.JUMP) != 0);
+            row.setKeyActive(InputRow.Key.SPRINT, (keys[i] & FastMovement.SPRINT) != 0);
+            row.setYaw(yaws[i]);
+            row.setYawLocked(true);
+            rows.add(row);
+        }
+        return rows;
+    }
+
     static int takeoff(List<InputRow> rows) {
         int takeoff = 0;
         while (!rows.get(takeoff).isKeyActive(InputRow.Key.JUMP)) {
@@ -359,6 +427,23 @@ public class WaveRouteTest {
         for (int i = takeoff + 1; i <= takeoff + HELD_TICKS; i++) {
             assertFalse(calm.get(i).isKeyActive(InputRow.Key.JUMP));
         }
+    }
+
+    private static double landedX(FastWorld world, Checkpoint start, int[] keys, float[] yaws) {
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        sim.restoreCheckpoint(start);
+        for (InputRow row : locked(keys, yaws)) {
+            sim.applyInput(row);
+            sim.tick();
+        }
+        return sim.player().posX;
+    }
+
+    private static ConstraintGoal onStepFrom(double x) {
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.range(Constraint.Field.X, x, 5, false, false));
+        rows.add(Constraint.range(Constraint.Field.Z, 0, 1, false, false));
+        return new ConstraintGoal(rows, 2.0);
     }
 
     static WaveRoute route(FastWorld world, Checkpoint start, ConstraintGoal goal) {

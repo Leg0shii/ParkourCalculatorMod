@@ -11,6 +11,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Predicate;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -22,6 +23,12 @@ public class PlanCalmTest {
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
     private static final BlockKind LEDGE = BlockKind.of("minecraft:stained_glass_pane", 0, 0.6F, new double[]{0.75, 0, 0, 1, 1, 1});
+    private static final BlockKind SOUL_SAND = BlockKind.of("minecraft:soul_sand", 0, 0.6F, new double[]{0, 0, 0, 1, 0.875, 1});
+    private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+    private static final BlockKind LAVA = BlockKind.of("minecraft:lava", 0, 0.6F, new double[0]);
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
+    private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final double[] RECT = {8.7, 10.3, 0.7, 2.3};
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
@@ -121,6 +128,99 @@ public class PlanCalmTest {
                 WaveRoute.reach(new ConstraintGoal(box, 1.0)), rect, config);
         assertTrue(calm.note, calm.found);
         assertTrue(calm.cost < 0.5 * PlanCalm.rate(from.yaw, Arrays.copyOf(yaws, n)));
+    }
+
+    private void floor(int from, int to, BlockKind kind) {
+        for (int x = from; x <= to; x++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(x, 0, z, kind);
+            }
+        }
+    }
+
+    private FastPlayer assertCalmsRun(double until, int keys, Predicate<FastPlayer> jumps) {
+        int[] pressed = new int[120];
+        float[] yaws = new float[120];
+        FastPlayer p = from.copy();
+        Movement189 movement = new Movement189(world);
+        FastPlayer[] seen = new FastPlayer[121];
+        int n = 0;
+        while ((p.posX < until || !p.onGround) && n < pressed.length) {
+            pressed[n] = keys | (jumps.test(p) && p.onGround ? FastMovement.JUMP : 0);
+            yaws[n] = -90.0F + (n % 2 == 0 ? 12.0F : -12.0F);
+            p.yaw = yaws[n];
+            movement.tick(p, pressed[n]);
+            seen[++n] = p.copy();
+        }
+        assertTrue("x " + p.posX, p.posX >= until && p.onGround);
+        double[] rect = {until, p.posX + 0.3, -0.2, 1.2};
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, rect[0], rect[1], true, true));
+        box.add(Constraint.range(Constraint.Field.Z, rect[2], rect[3], true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, p.posY));
+        config.runs = 6;
+        config.nanos = 20_000_000_000L;
+        PlanCalm.Result calm = PlanCalm.solve(world, null, from, Arrays.copyOf(pressed, n), Arrays.copyOf(yaws, n),
+                WaveRoute.reach(new ConstraintGoal(box, p.posY)), rect, config);
+        assertTrue(calm.note, calm.found);
+        assertTrue(calm.note, calm.cost < 0.5 * PlanCalm.rate(from.yaw, Arrays.copyOf(yaws, n)));
+        FastPlayer q = from.copy();
+        for (int i = 0; i < n; i++) {
+            q.yaw = calm.yaws[i];
+            movement.tick(q, calm.keys[i]);
+            assertEquals(seen[i + 1].medium, q.medium);
+            assertEquals(seen[i + 1].posY, q.posY, 1.0e-9);
+        }
+        return q;
+    }
+
+    @Test
+    public void calmsAcrossSoulSand() {
+        floor(0, 9, STONE);
+        floor(3, 5, SOUL_SAND);
+        assertCalmsRun(8.0, RUN, p -> false);
+    }
+
+    @Test
+    public void calmsAcrossSlime() {
+        floor(0, 9, STONE);
+        floor(3, 5, SLIME);
+        assertCalmsRun(8.0, RUN, p -> false);
+    }
+
+    @Test
+    public void calmsThroughAWeb() {
+        floor(0, 9, STONE);
+        for (int z = -1; z <= 1; z++) {
+            world.set(4, 1, z, WEB);
+        }
+        assertCalmsRun(7.0, RUN, p -> false);
+    }
+
+    @Test
+    public void calmsThroughLava() {
+        floor(0, 9, STONE);
+        for (int z = -1; z <= 1; z++) {
+            world.set(4, 1, z, LAVA);
+        }
+        assertCalmsRun(7.0, RUN, p -> false);
+    }
+
+    @Test
+    public void calmsAJumpSwallowedByASlab() {
+        floor(0, 9, STONE);
+        for (int z = -1; z <= 1; z++) {
+            world.set(3, 1, z, SLAB);
+            world.set(4, 1, z, SLAB);
+        }
+        assertCalmsRun(7.0, RUN, p -> p.posX > 2.4 && p.posX < 2.7);
+    }
+
+    @Test
+    public void calmsAWalkWithoutTheSprintKey() {
+        floor(0, 9, STONE);
+        FastPlayer end = assertCalmsRun(6.0, FastMovement.W, p -> p.posX > 1.5 && p.posX < 1.8);
+        assertFalse(end.sprinting);
     }
 
     @Test
