@@ -44,7 +44,7 @@ final class PlanCatches {
             return true;
         }
         Known at = known.computeIfAbsent(PlanClimbs.key(climb), k -> new Known());
-        if (left > at.never && left < at.ever && at.tryLock()) {
+        if (left > at.never && left < at.ever && !stopped.getAsBoolean() && at.tryLock()) {
             try {
                 settle(at, climb, left);
             } finally {
