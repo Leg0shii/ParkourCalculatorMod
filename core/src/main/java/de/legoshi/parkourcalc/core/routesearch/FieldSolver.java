@@ -36,6 +36,7 @@ final class FieldSolver {
     private static final int FOOTING = 16;
     private static final int LEDGE = 32;
     private static final int RAISED = 64;
+    private static final int DRAIN = 256;
     private static final int STRAIGHT = 1 << 1 | 1 << 3 | 1 << 4 | 1 << 6;
 
     private final int sx;
@@ -55,6 +56,16 @@ final class FieldSolver {
     private final int[] offset;
     private final int[] wanted;
     private final int pad;
+    private final float[] walkTo = new float[8];
+    private final float[] swimTo = new float[8];
+    private float[] driftTo;
+    private boolean steep;
+    private int drift;
+    private int leap;
+    private float fall;
+    private float swim;
+    private float climb;
+    private float jump;
     private boolean settles;
     private long[] heap = new long[1 << 14];
     private int size;
@@ -115,82 +126,115 @@ final class FieldSolver {
                 System.arraycopy(edges, (y * sz + z) * sx, reach, (y + 1) * pl + (z + 1) * px + 1, sx);
             }
         }
-        byte[] marks = new byte[pl * (sy + 1)];
-        for (int p = 0; p < marks.length; p++) {
-            byte own = k[p];
-            int m = own == WATER || k[p + pl] == WATER || k[p + 2 * pl] == WATER ? WET : 0;
-            if (own != OPEN && own != WATER && own != STEP && (own != CLIMB || k[p + pl] != CLIMB)) m |= TOP | reach[p];
-            marks[p] = (byte) m;
-        }
+        byte[] marks = marks(k, reach, pl);
         byte[] pass = new byte[k.length];
         byte[] air = new byte[k.length];
         for (int y = 0; y < sy; y++) {
             for (int z = 0; z < sz; z++) {
-                int c = (y * sz + z) * sx;
-                int p = (y + 1) * pl + (z + 1) * px + 1;
-                for (int end = c + sx; c < end; c++, p++) {
-                    byte feet = k[p];
-                    byte head = k[p + pl];
-                    int b = p - pl;
-                    boolean wet = ((marks[p] | marks[p + 1] | marks[p - 1] | marks[p + px] | marks[p - px]) & WET) != 0;
-                    int below = (marks[b] & TOP) != 0 ? marks[b] : 0;
-                    int east = (marks[b + 1] & EDGE_WEST) != 0 && k[p + 1] != SOLID && (!headroom || k[p + pl + 1] != SOLID) ? marks[b + 1] : 0;
-                    int west = (marks[b - 1] & EDGE_EAST) != 0 && k[p - 1] != SOLID && (!headroom || k[p + pl - 1] != SOLID) ? marks[b - 1] : 0;
-                    int south = (marks[b + px] & EDGE_NORTH) != 0 && k[p + px] != SOLID && (!headroom || k[p + pl + px] != SOLID) ? marks[b + px] : 0;
-                    int north = (marks[b - px] & EDGE_SOUTH) != 0 && k[p - px] != SOLID && (!headroom || k[p + pl - px] != SOLID) ? marks[b - px] : 0;
-                    boolean footing = feet == STEP || (below | east | west | south | north) != 0;
-                    boolean flat = feet == STEP || low(below) || low(east) || low(west) || low(south) || low(north);
-                    boolean held = wet || feet == CLIMB || footing;
-                    support[c] = held ? (byte) 1 : (byte) 2;
-                    if (feet == SOLID || head == SOLID || head == STEP || feet == STEP && k[p + 2 * pl] == SOLID) continue;
-                    pass[p] = 1;
-                    int i = PASSABLE;
-                    if (!held) {
-                        air[p] = 1;
-                    } else {
-                        byte under = k[b];
-                        i |= HELD;
-                        if (wet) i |= SWIM;
-                        if (feet == CLIMB) i |= LADDER;
-                        if (footing) {
-                            i |= FOOTING;
-                            if (!flat && !wet && feet != CLIMB) i |= RAISED;
-                            if (feet != STEP && (under == OPEN || under == WATER || under == STEP)) i |= LEDGE;
-                        }
-                    }
-                    info[c] = (byte) i;
-                }
+                standRow(k, marks, pass, air, headroom, (y * sz + z) * sx, (y + 1) * pl + (z + 1) * px + 1, px, pl);
             }
         }
         for (int y = 0; y < sy; y++) {
             for (int z = 0; z < sz; z++) {
-                int c = (y * sz + z) * sx;
-                int p = (y + 1) * pl + (z + 1) * px + 1;
-                for (int end = c + sx; c < end; c++, p++) {
-                    if (pass[p] == 0) continue;
-                    int n = p - px;
-                    int s = p + px;
-                    int north = pass[n];
-                    int south = pass[s];
-                    int west = pass[p - 1];
-                    int east = pass[p + 1];
-                    steps[c] = (byte) (north & west & pass[n - 1] | north << 1 | (north & east & pass[n + 1]) << 2
-                            | west << 3 | east << 4
-                            | (south & west & pass[s - 1]) << 5 | south << 6 | (south & east & pass[s + 1]) << 7);
-                }
+                stepRow(pass, (y * sz + z) * sx, (y + 1) * pl + (z + 1) * px + 1, px);
             }
         }
         for (int y = 0; y < sy; y++) {
             for (int z = 0; z < sz; z++) {
-                int c = (y * sz + z) * sx;
-                int p = (y + 1) * pl + (z + 1) * px + 1;
-                for (int end = c + sx; c < end; c++, p++) {
-                    int n = p - px;
-                    int s = p + px;
-                    airborne[c] = (byte) (air[n - 1] | air[n] << 1 | air[n + 1] << 2 | air[p - 1] << 3 | air[p + 1] << 4
-                            | air[s - 1] << 5 | air[s] << 6 | air[s + 1] << 7);
+                airRow(air, (y * sz + z) * sx, (y + 1) * pl + (z + 1) * px + 1, px);
+            }
+        }
+    }
+
+    private static byte[] marks(byte[] k, byte[] reach, int pl) {
+        byte[] marks = new byte[reach.length];
+        for (int p = 0; p < marks.length; p++) {
+            byte own = k[p];
+            int m = own == WATER || k[p + pl] == WATER || k[p + 2 * pl] == WATER ? WET : 0;
+            if (own != OPEN && own != WATER && own != STEP && (own != CLIMB || k[p + pl] != CLIMB)) {
+                m |= TOP | reach[p];
+            }
+            marks[p] = (byte) m;
+        }
+        return marks;
+    }
+
+    private void standRow(byte[] k, byte[] marks, byte[] pass, byte[] air, boolean headroom, int row, int at, int px, int pl) {
+        int p = at;
+        for (int c = row, end = row + sx; c < end; c++, p++) {
+            byte feet = k[p];
+            byte head = k[p + pl];
+            int b = p - pl;
+            boolean wet = ((marks[p] | marks[p + 1] | marks[p - 1] | marks[p + px] | marks[p - px]) & WET) != 0;
+            int below = (marks[b] & TOP) != 0 ? marks[b] : 0;
+            int east = edge(k, marks, headroom, p + 1, pl, EDGE_WEST);
+            int west = edge(k, marks, headroom, p - 1, pl, EDGE_EAST);
+            int south = edge(k, marks, headroom, p + px, pl, EDGE_NORTH);
+            int north = edge(k, marks, headroom, p - px, pl, EDGE_SOUTH);
+            boolean footing = feet == STEP || (below | east | west | south | north) != 0;
+            boolean held = wet || feet == CLIMB || footing;
+            support[c] = held ? (byte) 1 : (byte) 2;
+            if (feet == SOLID || head == SOLID || head == STEP || feet == STEP && k[p + 2 * pl] == SOLID) {
+                continue;
+            }
+            pass[p] = 1;
+            if (!held) {
+                air[p] = 1;
+                info[c] = (byte) PASSABLE;
+                continue;
+            }
+            int i = PASSABLE | HELD;
+            if (wet) {
+                i |= SWIM;
+            }
+            if (feet == CLIMB) {
+                i |= LADDER;
+            }
+            if (footing) {
+                byte under = k[b];
+                boolean flat = feet == STEP || low(below) || low(east) || low(west) || low(south) || low(north);
+                i |= FOOTING;
+                if (!flat && !wet && feet != CLIMB) {
+                    i |= RAISED;
+                }
+                if (feet != STEP && (under == OPEN || under == WATER || under == STEP)) {
+                    i |= LEDGE;
                 }
             }
+            info[c] = (byte) i;
+        }
+    }
+
+    private static int edge(byte[] k, byte[] marks, boolean headroom, int beside, int pl, int side) {
+        int mark = marks[beside - pl];
+        return (mark & side) != 0 && k[beside] != SOLID && (!headroom || k[beside + pl] != SOLID) ? mark : 0;
+    }
+
+    private void stepRow(byte[] pass, int row, int at, int px) {
+        int p = at;
+        for (int c = row, end = row + sx; c < end; c++, p++) {
+            if (pass[p] == 0) {
+                continue;
+            }
+            int n = p - px;
+            int s = p + px;
+            int north = pass[n];
+            int south = pass[s];
+            int west = pass[p - 1];
+            int east = pass[p + 1];
+            steps[c] = (byte) (north & west & pass[n - 1] | north << 1 | (north & east & pass[n + 1]) << 2
+                    | west << 3 | east << 4
+                    | (south & west & pass[s - 1]) << 5 | south << 6 | (south & east & pass[s + 1]) << 7);
+        }
+    }
+
+    private void airRow(byte[] air, int row, int at, int px) {
+        int p = at;
+        for (int c = row, end = row + sx; c < end; c++, p++) {
+            int n = p - px;
+            int s = p + px;
+            airborne[c] = (byte) (air[n - 1] | air[n] << 1 | air[n + 1] << 2 | air[p - 1] << 3 | air[p + 1] << 4
+                    | air[s - 1] << 5 | air[s] << 6 | air[s + 1] << 7);
         }
     }
 
@@ -199,23 +243,40 @@ final class FieldSolver {
     }
 
     float solve(AABB goal, DistanceField.Costs costs, boolean steep) {
+        seed(goal);
+        price(costs, steep);
+        float max = 0f;
+        while (size > 0) {
+            max = drain(max);
+        }
+        return max;
+    }
+
+    private void seed(AABB goal) {
         int cells = info.length;
         for (int c = 0; c < cells; c++) {
-            if ((info[c] & PASSABLE) == 0 || !inGoal(c, goal)) continue;
-            for (int b = 0; b < STATES; b++) {
-                dist[c * STATES + b] = 0f;
-                push(0f, c * STATES + b);
+            if ((info[c] & PASSABLE) != 0 && inGoal(c, goal)) {
+                seedCell(c);
             }
         }
-        int drift = Math.max(0, costs.drift);
-        int leap = steep ? WALKED_OFF : DistanceField.JUMPED;
-        float fall = (float) costs.fall;
-        float swim = (float) costs.swim;
-        float climb = (float) costs.climb;
-        float jump = (float) costs.jump;
-        float[] walkTo = new float[8];
-        float[] swimTo = new float[8];
-        float[] driftTo = new float[8 * (drift + 1)];
+    }
+
+    private void seedCell(int c) {
+        for (int b = 0; b < STATES; b++) {
+            dist[c * STATES + b] = 0f;
+            push(0f, c * STATES + b);
+        }
+    }
+
+    private void price(DistanceField.Costs costs, boolean steeply) {
+        steep = steeply;
+        drift = Math.max(0, costs.drift);
+        leap = steep ? WALKED_OFF : DistanceField.JUMPED;
+        fall = (float) costs.fall;
+        swim = (float) costs.swim;
+        climb = (float) costs.climb;
+        jump = (float) costs.jump;
+        driftTo = new float[8 * (drift + 1)];
         for (int i = 0; i < 8; i++) {
             double len = i == 1 || i == 3 || i == 4 || i == 6 ? 1.0 : Math.sqrt(2.0);
             walkTo[i] = (float) (costs.walk * len);
@@ -223,8 +284,10 @@ final class FieldSolver {
             for (int k = 1; k <= drift; k++) driftTo[k * 8 + i] = (float) Math.max(costs.walk * len, k * costs.fall);
         }
         settles = drift * costs.fall <= costs.walk;
-        float max = 0f;
-        while (size > 0) {
+    }
+
+    private float drain(float max) {
+        for (int left = DRAIN; left > 0 && size > 0; left--) {
             long top = pop();
             int s = (int) top;
             float d = dist[s];
@@ -234,71 +297,115 @@ final class FieldSolver {
             int b = s - c * STATES;
             boolean held = (info[c] & HELD) != 0;
             if (held != (b == GROUNDED)) continue;
-            boolean raised = (info[c] & RAISED) != 0;
             if (c >= layer) {
-                int under = info[c - layer];
-                if ((under & HELD) != 0 && (!raised || (under & RAISED) != 0 || solidity[c - layer] == STEP)) {
-                    int budget = (under & (SWIM | LADDER)) != 0 ? DistanceField.CLIMBED_OUT : leap;
-                    if (held || b == budget) {
-                        relax(s, d + ((under & SWIM) != 0 ? swim : (under & LADDER) != 0 ? climb : jump), (c - layer) * STATES + GROUNDED);
-                    }
-                }
+                rise(s, d, c, b, held);
             }
-            int open = steps[c] & 0xff;
-            int fresh = wanted[c + pad];
-            int near = held ? (steep ? fresh : 0) | fresh >>> 8 | fresh >>> 16 | fresh >>> 24 : b < WALKED_OFF ? fresh >>> (b + 1) * 8 : 0;
-            for (int m = open & (~airborne[c] | near); m != 0; m &= m - 1) {
-                int i = Integer.numberOfTrailingZeros(m);
-                int from = c + offset[i];
-                int kind = info[from];
-                if ((kind & HELD) == 0) {
-                    if (raised) continue;
-                    spread(s, d + walkTo[i], from, fresh, i, held ? steep ? 0 : 1 : b + 1, held ? WALKED_OFF : b + 1);
-                } else if (held || b == ((kind & LEDGE) != 0 ? WALKED_OFF - 1 : WALKED_OFF)) {
-                    relax(s, d + ((kind & SWIM) != 0 ? swimTo[i] : walkTo[i]), from * STATES + GROUNDED);
-                }
-            }
-            int above = c + layer;
-            if (above >= cells) continue;
-            int lo = held ? 0 : b;
-            int hi = held ? WALKED_OFF : b;
-            fresh = wanted[above + pad];
-            int reach = drift > 0 && !steep ? open & among(fresh, lo, hi) : 0;
-            for (int m = reach & 0x0f; m != 0; m &= m - 1) {
-                int i = Integer.numberOfTrailingZeros(m);
-                spread(s, d + driftTo[8 + i], above + offset[i], fresh, i, lo, hi);
-            }
-            int over = info[above];
-            if ((over & HELD) != 0) {
-                if ((over & FOOTING) == 0 && (held || b == WALKED_OFF)) {
-                    relax(s, d + ((over & SWIM) != 0 ? swim : fall), above * STATES + GROUNDED);
-                }
-            } else if ((over & PASSABLE) != 0) {
-                int first = held ? 0 : steep ? b : b - 1;
-                int last = held || b == WALKED_OFF ? WALKED_OFF : steep ? b : b - 1;
-                for (int a = Math.max(0, first); a <= last; a++) relax(s, d + fall, above * STATES + a);
-            }
-            for (int m = reach & 0xf0; m != 0; m &= m - 1) {
-                int i = Integer.numberOfTrailingZeros(m);
-                spread(s, d + driftTo[8 + i], above + offset[i], fresh, i, lo, hi);
-            }
-            for (int k = 2; k <= drift; k++) {
-                open &= steps[above];
-                above += layer;
-                if (open == 0) break;
-                if (steep && k < drift) continue;
-                lo = held ? 0 : steep ? b : b - k + 1;
-                hi = held || b == WALKED_OFF ? WALKED_OFF : lo;
-                if (hi < 0) break;
-                if (lo < 0) lo = 0;
-                fresh = wanted[above + pad];
-                for (int m = open & among(fresh, lo, hi); m != 0; m &= m - 1) {
-                    int i = Integer.numberOfTrailingZeros(m);
-                    spread(s, d + driftTo[k * 8 + i], above + offset[i], fresh, i, lo, hi);
-                }
+            aside(s, d, c, b, held);
+            if (c + layer < info.length) {
+                sink(s, d, c, b, held);
             }
         }
         return max;
+    }
+
+    private void rise(int s, float d, int c, int b, boolean held) {
+        int under = info[c - layer];
+        if ((under & HELD) == 0) {
+            return;
+        }
+        if ((info[c] & RAISED) != 0 && (under & RAISED) == 0 && solidity[c - layer] != STEP) {
+            return;
+        }
+        int budget = (under & (SWIM | LADDER)) != 0 ? DistanceField.CLIMBED_OUT : leap;
+        if (held || b == budget) {
+            relax(s, d + ((under & SWIM) != 0 ? swim : (under & LADDER) != 0 ? climb : jump), (c - layer) * STATES + GROUNDED);
+        }
+    }
+
+    private void aside(int s, float d, int c, int b, boolean held) {
+        boolean raised = (info[c] & RAISED) != 0;
+        int fresh = wanted[c + pad];
+        int near = held ? (steep ? fresh : 0) | fresh >>> 8 | fresh >>> 16 | fresh >>> 24 : b < WALKED_OFF ? fresh >>> (b + 1) * 8 : 0;
+        for (int m = steps[c] & 0xff & (~airborne[c] | near); m != 0; m &= m - 1) {
+            int i = Integer.numberOfTrailingZeros(m);
+            int from = c + offset[i];
+            int kind = info[from];
+            if ((kind & HELD) == 0) {
+                if (raised) {
+                    continue;
+                }
+                spread(s, d + walkTo[i], from, fresh, i, held ? steep ? 0 : 1 : b + 1, held ? WALKED_OFF : b + 1);
+            } else if (held || b == ((kind & LEDGE) != 0 ? WALKED_OFF - 1 : WALKED_OFF)) {
+                relax(s, d + ((kind & SWIM) != 0 ? swimTo[i] : walkTo[i]), from * STATES + GROUNDED);
+            }
+        }
+    }
+
+    private void sink(int s, float d, int c, int b, boolean held) {
+        int open = steps[c] & 0xff;
+        int above = c + layer;
+        int lo = held ? 0 : b;
+        int hi = held ? WALKED_OFF : b;
+        int fresh = wanted[above + pad];
+        int reach = drift > 0 && !steep ? open & among(fresh, lo, hi) : 0;
+        if ((reach & 0x0f) != 0) {
+            glide(s, d, above, fresh, reach & 0x0f, 8, lo, hi);
+        }
+        plunge(s, d, above, b, held);
+        if ((reach & 0xf0) != 0) {
+            glide(s, d, above, fresh, reach & 0xf0, 8, lo, hi);
+        }
+        if (drift >= 2) {
+            deepen(s, d, above, open, b, held);
+        }
+    }
+
+    private void plunge(int s, float d, int above, int b, boolean held) {
+        int over = info[above];
+        if ((over & HELD) != 0) {
+            if ((over & FOOTING) == 0 && (held || b == WALKED_OFF)) {
+                relax(s, d + ((over & SWIM) != 0 ? swim : fall), above * STATES + GROUNDED);
+            }
+        } else if ((over & PASSABLE) != 0) {
+            int first = held ? 0 : steep ? b : b - 1;
+            int last = held || b == WALKED_OFF ? WALKED_OFF : steep ? b : b - 1;
+            for (int a = Math.max(0, first); a <= last; a++) {
+                relax(s, d + fall, above * STATES + a);
+            }
+        }
+    }
+
+    private void deepen(int s, float d, int above, int open, int b, boolean held) {
+        for (int k = 2; k <= drift; k++) {
+            open &= steps[above];
+            above += layer;
+            if (open == 0) {
+                break;
+            }
+            if (steep && k < drift) {
+                continue;
+            }
+            int lo = held ? 0 : steep ? b : b - k + 1;
+            int hi = held || b == WALKED_OFF ? WALKED_OFF : lo;
+            if (hi < 0) {
+                break;
+            }
+            if (lo < 0) {
+                lo = 0;
+            }
+            int fresh = wanted[above + pad];
+            int m = open & among(fresh, lo, hi);
+            if (m != 0) {
+                glide(s, d, above, fresh, m, k * 8, lo, hi);
+            }
+        }
+    }
+
+    private void glide(int s, float d, int above, int fresh, int sides, int row, int lo, int hi) {
+        for (int m = sides; m != 0; m &= m - 1) {
+            int i = Integer.numberOfTrailingZeros(m);
+            spread(s, d + driftTo[row + i], above + offset[i], fresh, i, lo, hi);
+        }
     }
 
     private static int among(int fresh, int lo, int hi) {

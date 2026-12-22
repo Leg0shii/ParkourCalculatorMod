@@ -1,0 +1,66 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.concurrent.atomic.AtomicIntegerArray;
+
+final class PlanStarts {
+    private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.startShares"));
+    private static final double[] MISSES = {0.001, 0.003, 0.01, 0.04};
+    private static final int[] STARTS = {1, 2, 3, 8};
+    private static final double[][] USUAL = {
+            {0.86, 0.86, 0.84, 0.84, 0.25},
+            {0.28, 0.24, 0.3, 0.12, 0.002},
+            {0.02, 0.045, 0.006, 0.003, 0.0005},
+            {0.005, 0.013, 0.005, 0.004, 0.004},
+            {0.0005, 0.001, 0.0005, 0.0002, 0.0002}};
+    private static final int KINDS = 8;
+    private static final boolean CAUGHT = !"false".equals(System.getProperty("pkc.plan.caughtShares"));
+    private static final double SURE = 100.0;
+    private static final double WORTH = Double.parseDouble(System.getProperty("pkc.plan.startWorth", "0.01"));
+    private static final int SELDOM = Integer.getInteger("pkc.plan.startSeldom", 32);
+    private static final int AGAIN = Integer.getInteger("pkc.plan.startAgain", 8);
+
+    private final int size = KINDS * USUAL.length * USUAL[0].length;
+    private final AtomicIntegerArray tried = new AtomicIntegerArray(size);
+    private final AtomicIntegerArray landed = new AtomicIntegerArray(size);
+    private final AtomicIntegerArray asked = new AtomicIntegerArray(size);
+
+    boolean pays(PlanCandidate c, int start) {
+        if (!ON || start == 0) {
+            return true;
+        }
+        int at = at(c, start);
+        double usual = USUAL[missClass(c)][startClass(start)];
+        double share = (landed.get(at) + SURE * usual) / (tried.get(at) + SURE);
+        return share >= WORTH || asked.getAndIncrement(at) % (start == 1 ? AGAIN : SELDOM) == 0;
+    }
+
+    void tell(PlanCandidate c, int start, boolean ok) {
+        int at = at(c, start);
+        tried.incrementAndGet(at);
+        if (ok) {
+            landed.incrementAndGet(at);
+        }
+    }
+
+    private static int missClass(PlanCandidate c) {
+        int out = 0;
+        while (out < MISSES.length && c.miss > MISSES[out]) {
+            out++;
+        }
+        return out;
+    }
+
+    private static int startClass(int start) {
+        int out = 0;
+        while (out < STARTS.length && start >= STARTS[out]) {
+            out++;
+        }
+        return out;
+    }
+
+    private static int at(PlanCandidate c, int start) {
+        boolean caught = CAUGHT && start > 0 && c.touches.get() > 0;
+        int kind = (c.held != null ? 2 : 0) + (c.grab != null ? 1 : 0) + (caught ? 4 : 0);
+        return (kind * USUAL.length + missClass(c)) * USUAL[0].length + startClass(start);
+    }
+}

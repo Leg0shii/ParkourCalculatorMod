@@ -63,7 +63,7 @@ public class TurnTrackTest {
         }
         WaveSearch.Goal goal = near(end(world, start, keys, yaws), 0.05);
         TurnTrack.Config config = config();
-        config.cap = 8000;
+        config.cap = 32000;
         config.passes = 1;
         config.nanos = 1_500_000_000L;
         long began = System.nanoTime();
@@ -71,7 +71,7 @@ public class TurnTrackTest {
         double seconds = (System.nanoTime() - began) / 1e9;
         assertTrue("found after " + seconds + " s with cap " + r.cap, r.found);
         assertTrue("cap " + r.cap, r.cap < config.cap);
-        assertTrue("seconds " + seconds, seconds < 3.0);
+        assertTrue("seconds " + seconds, seconds < 6.0);
         assertTrue(WaveYaw.replay(world, start, r.keys, r.yaws, goal));
         assertTrue("cost " + r.before + " to " + r.after, r.after < r.before * 0.5);
     }

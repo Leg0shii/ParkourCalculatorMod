@@ -12,7 +12,6 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -187,6 +186,7 @@ public final class HopSearch {
 
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final int CONTACT_MEDIUM = Movement189.MEDIUM_LADDER | Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA;
+    private static final int CLIMB_OR_SWIM = BlockKind.LADDER | BlockKind.WATER;
     private static final double EDGE = 1.0e-6;
     private static final double AIR_PUSH = 0.026 * 0.98;
     private static final double DRAG = 0.91;
@@ -387,19 +387,17 @@ public final class HopSearch {
     }
 
     private boolean contact(FastPlayer p) {
-        if (p.onGround || (p.medium & CONTACT_MEDIUM) != 0 || p.inWater) return true;
-        BlockKind k = movement.world().at(floor(p.posX), floor(p.posY), floor(p.posZ));
-        return k.has(BlockKind.LADDER) || k.has(BlockKind.WATER);
+        return p.onGround | special(p);
     }
 
     private boolean special(FastPlayer p) {
-        if ((p.medium & CONTACT_MEDIUM) != 0 || p.inWater) return true;
-        BlockKind k = movement.world().at(floor(p.posX), floor(p.posY), floor(p.posZ));
-        return k.has(BlockKind.LADDER) || k.has(BlockKind.WATER);
+        int kind = movement.world().at(floor(p.posX), floor(p.posY), floor(p.posZ)).flags & CLIMB_OR_SWIM;
+        return p.inWater | (p.medium & CONTACT_MEDIUM | kind) != 0;
     }
 
     private static int floor(double v) {
-        return (int) Math.floor(v);
+        int whole = (int) v;
+        return whole + (int) (Double.doubleToRawLongBits(v - whole + 0.0) >> 63);
     }
 
     private boolean reached(FastPlayer p) {
@@ -508,53 +506,74 @@ public final class HopSearch {
             for (int x = px - r; x <= px + r; x++) {
                 for (int z = pz - r; z <= pz + r; z++) {
                     BlockKind k = w.at(x, y, z);
-                    boolean medium = k.has(BlockKind.LADDER) || k.has(BlockKind.WATER);
-                    if (k.boxCount == 0 && !medium) continue;
-                    double top;
-                    double[] patch = null;
-                    if (medium) {
-                        top = y;
-                        if (config.freeAim && k.boxCount > 0) {
-                            patch = patch(w, x, y, z, y + 0.05, false);
-                            if (patch == NO_PATCH) patch = null;
-                        }
-                    } else {
-                        top = 0.0;
-                        for (int i = 0; i < k.boxCount; i++) top = Math.max(top, k.boxes[i * 6 + 4]);
-                        top += y;
-                        if (!headroom(w, x, y, z, top)) {
-                            if (!config.patches) continue;
-                            patch = patch(w, x, y, z, top, true);
-                            if (patch == NO_PATCH) continue;
-                        }
+                    if ((k.boxCount | k.flags & CLIMB_OR_SWIM) != 0) {
+                        addSpot(out, w, k, x, y, z);
                     }
-                    double v = medium ? cellValue(x, y, z, x + 0.5, y + 0.2, z + 0.5, false)
-                            : cellValue(x, y, z, patch != null ? patch[0] : x + 0.5, top, patch != null ? patch[1] : z + 0.5, true);
-                    if (medium && (Double.isNaN(v) || Double.isInfinite(v))) {
-                        for (int up = 1; up <= 8; up++) {
-                            BlockKind above = w.at(x, y + up, z);
-                            if (!above.has(BlockKind.LADDER) && !above.has(BlockKind.WATER)) break;
-                            double av = cellValue(x, y + up, z, x + 0.5, y + up + 0.2, z + 0.5, false);
-                            if (!Double.isNaN(av) && !Double.isInfinite(av)) {
-                                v = av + up;
-                                break;
-                            }
-                        }
-                    }
-                    if (Double.isNaN(v) || Double.isInfinite(v)) continue;
-                    Spot spot = new Spot();
-                    spot.x = x;
-                    spot.y = y;
-                    spot.z = z;
-                    spot.top = top;
-                    spot.value = v;
-                    spot.medium = medium;
-                    spot.patch = patch;
-                    out.add(spot);
                 }
             }
         }
         return out;
+    }
+
+    private void addSpot(List<Spot> out, FastWorld w, BlockKind k, int x, int y, int z) {
+        boolean medium = (k.flags & CLIMB_OR_SWIM) != 0;
+        double top;
+        double[] patch = null;
+        double v;
+        if (medium) {
+            top = y;
+            if (config.freeAim && k.boxCount > 0) {
+                patch = patch(w, x, y, z, y + 0.05, false);
+                if (patch == NO_PATCH) patch = null;
+            }
+            v = cellValue(x, y, z, x + 0.5, y + 0.2, z + 0.5, false);
+            if (!finite(v)) {
+                v = valueAbove(w, x, y, z);
+            }
+        } else {
+            top = 0.0;
+            for (int i = 0; i < k.boxCount; i++) top = Math.max(top, k.boxes[i * 6 + 4]);
+            top += y;
+            double px = x + 0.5;
+            double pz = z + 0.5;
+            if (!headroom(w, x, y, z, top)) {
+                if (!config.patches) {
+                    return;
+                }
+                patch = patch(w, x, y, z, top, true);
+                if (patch == NO_PATCH) {
+                    return;
+                }
+                px = patch[0];
+                pz = patch[1];
+            }
+            v = cellValue(x, y, z, px, top, pz, true);
+        }
+        if (!finite(v)) {
+            return;
+        }
+        Spot spot = new Spot();
+        spot.x = x;
+        spot.y = y;
+        spot.z = z;
+        spot.top = top;
+        spot.value = v;
+        spot.medium = medium;
+        spot.patch = patch;
+        out.add(spot);
+    }
+
+    private double valueAbove(FastWorld w, int x, int y, int z) {
+        for (int up = 1; up <= 8; up++) {
+            if ((w.at(x, y + up, z).flags & CLIMB_OR_SWIM) == 0) {
+                break;
+            }
+            double v = cellValue(x, y + up, z, x + 0.5, y + up + 0.2, z + 0.5, false);
+            if (finite(v)) {
+                return v + up;
+            }
+        }
+        return Double.NaN;
     }
 
     private void pick(List<Target> out, List<Spot> spots, Node n, double riseLimit, double slack) {
@@ -618,13 +637,7 @@ public final class HopSearch {
             deepFall = true;
             pick(out, spots(w, px, pz, py - config.fallDepth, py - 11, r), n, riseLimit, slack);
         }
-        Collections.sort(out, new Comparator<Target>() {
-            @Override
-            public int compare(Target a, Target b) {
-                return Double.compare(a.value, b.value);
-            }
-        });
-        while (out.size() > config.maxTargets) out.remove(out.size() - 1);
+        out = nearest(out);
         if (finite(region.min.x) && finite(region.max.x) && finite(region.min.z) && finite(region.max.z)) {
             double gx = (region.min.x + region.max.x) * 0.5;
             double gz = (region.min.z + region.max.z) * 0.5;
@@ -642,6 +655,25 @@ public final class HopSearch {
                 t.value = -1.0;
                 t.goal = true;
                 out.add(0, t);
+            }
+        }
+        return out;
+    }
+
+    private List<Target> nearest(List<Target> all) {
+        List<Target> out = new ArrayList<Target>(config.maxTargets + 2);
+        for (int i = 0; i < all.size(); i++) {
+            Target t = all.get(i);
+            int at = out.size();
+            while (at > 0 && Double.compare(out.get(at - 1).value, t.value) > 0) {
+                at--;
+            }
+            if (at >= config.maxTargets) {
+                continue;
+            }
+            out.add(at, t);
+            if (out.size() > config.maxTargets) {
+                out.remove(out.size() - 1);
             }
         }
         return out;
@@ -780,7 +812,7 @@ public final class HopSearch {
     }
 
     private static boolean finite(double v) {
-        return !Double.isNaN(v) && !Double.isInfinite(v);
+        return v - v == 0.0;
     }
 
     private static boolean headroom(FastWorld w, int x, int y, int z, double top) {
@@ -811,125 +843,45 @@ public final class HopSearch {
         return v;
     }
 
-    private void simulate(FastPlayer p, int startTick, float yaw, int groundKeys, int runTicks, boolean jump, int airKeys,
-                          int airHold, int minTicks, int cap, double floorY) {
-        simulate(p, startTick, yaw, yaw, groundKeys, runTicks, jump, airKeys, airHold, minTicks, cap, floorY);
+    private void simulate(Node n, float yaw, int groundKeys, int runTicks, boolean jump, int airKeys, int airHold, int minTicks,
+                          int cap, double floorY) {
+        simulate(n.state, n.ticks, yaw, yaw, groundKeys, runTicks, jump, airKeys, airHold, minTicks, cap, floorY);
     }
 
-    private void simulate(FastPlayer p, int startTick, float runYaw, float yaw, int groundKeys, int runTicks, boolean jump, int airKeys,
+    private void simulate(FastPlayer source, int startTick, float runYaw, float yaw, int groundKeys, int runTicks, boolean jump, int airKeys,
                           int airHold, int minTicks, int cap, double floorY) {
         long t0 = System.nanoTime();
-        boolean jumped = false;
+        FastPlayer p = scratch;
+        if (source != null) {
+            p.copyFrom(source);
+        }
         boolean left = !p.onGround && !special(p);
-        int jumpAt = -1;
-        int air = 0;
-        int n = prefixLength;
-        int counted = prefixLength;
-        int leg = 0;
-        boolean legs = legSplit >= 0;
+        int from = prefixLength;
         jumpN = -1;
         if (!jump && left) {
-            jumpN = n;
-            jumpX = p.posX;
-            jumpY = p.posY;
-            jumpZ = p.posZ;
-            jumpVX = p.motionX;
-            jumpVY = p.motionY;
-            jumpVZ = p.motionZ;
+            markJump(p, from);
         }
-        startTick += prefixLength;
         prefixLength = 0;
         lastGoal = false;
         lastEdge = -1;
-        boolean crossed = false;
-        boolean watch = config.goalWatch && goalBox;
         goalMiss = Double.POSITIVE_INFINITY;
         goalTick = -1;
         result.macros++;
-        for (int i = 0; i < cap; i++) {
-            int k;
-            float facing = yaw;
-            if (jump && !jumped && i >= runTicks && p.onGround) {
-                k = groundKeys | FastMovement.JUMP;
-                jumped = true;
-                jumpAt = i;
-            } else if (p.onGround || special(p)) {
-                k = groundKeys;
-                if (!jumped) facing = runYaw;
-            } else {
-                k = air < airHold ? airKeys : 0;
-                air++;
-                if (!jumped && jump) facing = runYaw;
-                else if (legs) {
-                    facing = leg < legLead ? legYaw0 : leg < legSplit ? legYaw1 : legYaw2;
-                    leg++;
-                }
-            }
-            if (n == measureAt) {
-                crossed = true;
-                crossX = p.posX;
-                crossZ = p.posZ;
-                crossTick = n + 1;
-            }
-            p.yaw = facing;
-            double beforeX = p.posX;
-            double beforeZ = p.posZ;
-            double beforeY = p.posY;
-            movement.world(worldAt(startTick + i));
-            movement.tick(p, k);
-            keyBuffer[n] = k;
-            yawBuffer[n] = facing;
-            n++;
-            if (watch && beforeY >= goalY - 1.0e-9 && p.posY <= goalY + 1.0e-9 && (p.onGround || p.posY < beforeY)) {
-                double gx = gap(beforeX, region.min.x, region.max.x);
-                double gz = gap(beforeZ, region.min.z, region.max.z);
-                double m = Math.sqrt(gx * gx + gz * gz);
-                if (m < goalMiss) {
-                    goalMiss = m;
-                    goalTick = n;
-                }
-            }
-            if (jumped && jumpAt == i) {
-                jumpN = n;
-                jumpX = p.posX;
-                jumpY = p.posY;
-                jumpZ = p.posZ;
-                jumpVX = p.motionX;
-                jumpVY = p.motionY;
-                jumpVZ = p.motionZ;
-            }
-            if (reached(p)) {
-                lastGoal = true;
-                break;
-            }
-            if (!crossed && p.posY <= watchY + 1.0e-9 && (jumped || left) && (p.motionY < 0.0 || p.onGround)) {
-                crossed = true;
-                crossX = beforeX;
-                crossZ = beforeZ;
-                crossTick = n;
-            }
-            if (!p.onGround && !left) {
-                left = true;
-                if (lastEdge < 0) lastEdge = i;
-            }
-            if (p.posY < floorY) break;
-            if (stopInAir && i + 1 >= minTicks) break;
-            boolean touching = contact(p);
-            if (touching) {
-                if (jump) {
-                    if ((jumped && i > jumpAt) || (!jumped && left)) break;
-                } else if (minTicks > 0) {
-                    if (i + 1 >= minTicks) break;
-                } else if (left || i + 1 >= config.walkCap) {
-                    break;
-                }
-            }
+        if (legSplit < 0) {
+            legSplit = 0;
+            legLead = 0;
+            legYaw2 = yaw;
         }
-        result.sims += n - counted;
-        if (!crossed) {
+        int touchLeft = jump || minTicks <= 0 ? 0 : minTicks - 1;
+        int touch = left ? touchLeft : jump ? Integer.MAX_VALUE : minTicks > 0 ? minTicks - 1 : config.walkCap - 1;
+        int last = stopInAir ? Math.min(cap, Math.max(1, minTicks)) : cap;
+        crossTick = -1;
+        int n = fly(p, startTick, from, runYaw, yaw, groundKeys, jump ? runTicks : Integer.MAX_VALUE, airKeys, airHold, left, touch,
+                touchLeft, last, floorY);
+        result.sims += n - from;
+        if (crossTick < 0) {
             crossX = p.posX;
             crossZ = p.posZ;
-            crossTick = -1;
         }
         watchY = Double.NaN;
         legSplit = -1;
@@ -939,8 +891,114 @@ public final class HopSearch {
         result.nanosShoot += System.nanoTime() - t0;
     }
 
-    private boolean backUp(FastPlayer p, int startTick, float yaw, int ticks) {
+    private void markJump(FastPlayer p, int n) {
+        jumpN = n;
+        jumpX = p.posX;
+        jumpY = p.posY;
+        jumpZ = p.posZ;
+        jumpVX = p.motionX;
+        jumpVY = p.motionY;
+        jumpVZ = p.motionZ;
+    }
+
+    private void markCross(double x, double z, int n) {
+        crossX = x;
+        crossZ = z;
+        crossTick = n;
+    }
+
+    private int fly(FastPlayer p, int startTick, int from, float runYaw, float yaw, int groundKeys, int jumpFrom, int airKeys,
+                    int airHold, boolean left, int touch, int touchLeft, int cap, double floorY) {
+        double line = config.goalWatch && goalBox ? goalY : Double.NaN;
+        boolean steered = jumpFrom == Integer.MAX_VALUE;
+        float groundYaw = runYaw;
+        int jumpAt = -1;
+        int air = 0;
+        int leg = 0;
+        int n = from;
+        for (int i = 0; i < cap; i++) {
+            int k;
+            float facing;
+            if (p.onGround || special(p)) {
+                k = groundKeys;
+                if (i >= jumpFrom && p.onGround) {
+                    k |= FastMovement.JUMP;
+                    jumpFrom = Integer.MAX_VALUE;
+                    jumpAt = i;
+                    touch = i + 1;
+                    groundYaw = yaw;
+                    steered = true;
+                }
+                facing = groundYaw;
+            } else {
+                k = air++ < airHold ? airKeys : 0;
+                facing = groundYaw;
+                if (steered) {
+                    facing = legYaw(leg++);
+                }
+            }
+            if (n == measureAt) {
+                markCross(p.posX, p.posZ, n + 1);
+            }
+            p.yaw = facing;
+            double beforeX = p.posX;
+            double beforeZ = p.posZ;
+            double beforeY = p.posY;
+            movement.world(worldAt(startTick + n));
+            movement.tick(p, k);
+            keyBuffer[n] = k;
+            yawBuffer[n] = facing;
+            n++;
+            if (p.posY <= line + 1.0e-9 && beforeY >= line - 1.0e-9) {
+                watchGoal(p, beforeX, beforeY, beforeZ, n);
+            }
+            if (i == jumpAt) {
+                markJump(p, n);
+            }
+            if (reached(p)) {
+                lastGoal = true;
+                break;
+            }
+            if (p.posY <= watchY + 1.0e-9 && crossTick < 0 && (jumpAt >= 0 || left) && (p.motionY < 0.0 || p.onGround)) {
+                markCross(beforeX, beforeZ, n);
+            }
+            if (!left && !p.onGround) {
+                left = true;
+                lastEdge = i;
+                if (jumpAt < 0) {
+                    touch = touchLeft;
+                }
+            }
+            if (p.posY < floorY) break;
+            if (i >= touch && contact(p)) {
+                break;
+            }
+        }
+        return n;
+    }
+
+    private float legYaw(int leg) {
+        return leg < legLead ? legYaw0 : leg < legSplit ? legYaw1 : legYaw2;
+    }
+
+    private void watchGoal(FastPlayer p, double beforeX, double beforeY, double beforeZ, int n) {
+        if (!p.onGround && p.posY >= beforeY) {
+            return;
+        }
+        double gx = gap(beforeX, region.min.x, region.max.x);
+        double gz = gap(beforeZ, region.min.z, region.max.z);
+        double m = Math.sqrt(gx * gx + gz * gz);
+        if (m < goalMiss) {
+            goalMiss = m;
+            goalTick = n;
+        }
+    }
+
+    private boolean backUp(Node n, float yaw, int ticks) {
         long t0 = System.nanoTime();
+        FastPlayer p = scratch;
+        p.copyFrom(n.state);
+        int startTick = n.ticks;
         prefixLength = 0;
         boolean ok = true;
         for (int i = 0; i < ticks; i++) {
@@ -961,14 +1019,13 @@ public final class HopSearch {
     }
 
     private void runUps(Node n, Target t, float aim, double dist, double floorY) {
-        FastPlayer s = n.state;
-        FastPlayer p = scratch;
         float[] headings = runHeadings(aim);
         for (float runYaw : headings) {
             for (int back : config.backs) {
-                p.copyFrom(s);
-                if (!backUp(p, n.ticks, runYaw + 180.0f, back)) break;
-                simulate(p, n.ticks, runYaw, RUN, 0, false, RUN, 99, 0, config.hopCap, floorY);
+                if (!backUp(n, runYaw + 180.0f, back)) {
+                    break;
+                }
+                simulate(null, n.ticks, runYaw, runYaw, RUN, 0, false, RUN, 99, 0, config.hopCap, floorY);
                 int edge = lastEdge;
                 if (edge < 2) continue;
                 for (int run = edge; run >= edge - 1; run--) {
@@ -1152,7 +1209,6 @@ public final class HopSearch {
         boolean grounded = s.onGround && s.motionY <= 0.1;
         boolean inMedium = !s.onGround && special(s);
         double floorY = s.posY - (deepFall ? config.fallDepth : 12.0);
-        FastPlayer p = scratch;
         for (Target t : list) {
             if (bestTicks <= n.ticks + 1) return;
             if (capped()) return;
@@ -1165,83 +1221,8 @@ public final class HopSearch {
                 if (!t.free) mediumMoves(n, aim, floorY);
                 continue;
             }
-            catchBest = Double.POSITIVE_INFINITY;
-            p.copyFrom(s);
-            simulate(p, n.ticks, aim, RUN, 0, false, RUN, 99, 0, config.hopCap, floorY);
-            int edge = lastEdge;
-            int walked = lastLength;
-            push(n, p);
-            if (t.goal && grounded && Math.abs(s.posY - t.y) < 1.0e-3 && dist < 3.0) {
-                p.copyFrom(s);
-                simulate(p, n.ticks, aim, FastMovement.W, 0, false, FastMovement.W, 99, 20, 20, floorY);
-                push(n, p);
-                p.copyFrom(s);
-                simulate(p, n.ticks, aim, FastMovement.W | FastMovement.SNEAK, 0, false, FastMovement.W | FastMovement.SNEAK, 99, 30, 30, floorY);
-                push(n, p);
-            }
-            if (!grounded) {
-                if (config.airAim) {
-                    jumpN = 0;
-                    jumpX = s.posX;
-                    jumpY = s.posY;
-                    jumpZ = s.posZ;
-                    jumpVX = s.motionX;
-                    jumpVY = s.motionY;
-                    jumpVZ = s.motionZ;
-                    targetHit = false;
-                    boolean hit = family(n, t, 0, 0, aim, aim, false, floorY);
-                    if (bestTicks <= n.ticks + 1) return;
-                    if (!hit && t.medium && config.entries && t.x == t.cx && t.z == t.cz) {
-                        jumpN = 0;
-                        jumpX = s.posX;
-                        jumpY = s.posY;
-                        jumpZ = s.posZ;
-                        jumpVX = s.motionX;
-                        jumpVY = s.motionY;
-                        jumpVZ = s.motionZ;
-                        entries(n, t, 0, 0, aim, aim, false, floorY);
-                    }
-                    if (!hit && t.free && !targetHit) catchRepair(n, t);
-                    if (bestTicks <= n.ticks + 1) return;
-                }
-                for (int hold : config.releases) {
-                    p.copyFrom(s);
-                    simulate(p, n.ticks, aim, RUN, 0, false, RUN, hold, 0, config.hopCap, floorY);
-                    push(n, p);
-                }
-                continue;
-            }
-            float[] headings = runHeadings(aim);
-            targetHit = false;
-            for (int hi = 0; hi < headings.length; hi++) {
-                float runYaw = headings[hi];
-                if (hi > 0) {
-                    p.copyFrom(s);
-                    simulate(p, n.ticks, runYaw, RUN, 0, false, RUN, 99, 0, config.hopCap, floorY);
-                    edge = lastEdge;
-                    walked = lastLength;
-                    push(n, p);
-                }
-                int limit = edge >= 0 ? edge : walked;
-                boolean edgeDone = false;
-                for (int ri = 0; ri <= config.runs.length; ri++) {
-                    int run;
-                    if (ri < config.runs.length) {
-                        run = config.runs[ri];
-                        if (run > limit) continue;
-                        if (run == limit) edgeDone = true;
-                    } else {
-                        if (edgeDone || edge < 0) continue;
-                        run = edge;
-                    }
-                    if (hi > 0 && run < 2) continue;
-                    shoot(n, t, run, runYaw, aim, dist, floorY);
-                    if (bestTicks <= n.ticks + 1) return;
-                }
-            }
-            if (!targetHit && config.backs.length > 0) {
-                runUps(n, t, aim, dist, floorY);
-                if (bestTicks <= n.ticks + 1) return;
+            if (toward(n, t, aim, dist, grounded, floorY)) {
+                return;
             }
         }
         if (inMedium) {
@@ -1256,6 +1237,87 @@ public final class HopSearch {
         if (config.fallback) {
             fallback(n, floorY, grounded, inMedium);
         }
+    }
+
+    private boolean toward(Node n, Target t, float aim, double dist, boolean grounded, double floorY) {
+        FastPlayer s = n.state;
+        FastPlayer p = scratch;
+        catchBest = Double.POSITIVE_INFINITY;
+        simulate(n, aim, RUN, 0, false, RUN, 99, 0, config.hopCap, floorY);
+        int edge = lastEdge;
+        int walked = lastLength;
+        push(n, p);
+        if (t.goal && grounded && Math.abs(s.posY - t.y) < 1.0e-3 && dist < 3.0) {
+            simulate(n, aim, FastMovement.W, 0, false, FastMovement.W, 99, 20, 20, floorY);
+            push(n, p);
+            simulate(n, aim, FastMovement.W | FastMovement.SNEAK, 0, false, FastMovement.W | FastMovement.SNEAK, 99, 30, 30, floorY);
+            push(n, p);
+        }
+        return grounded ? runToward(n, t, aim, dist, edge, walked, floorY) : flyToward(n, t, aim, floorY);
+    }
+
+    private boolean flyToward(Node n, Target t, float aim, double floorY) {
+        FastPlayer s = n.state;
+        if (config.airAim) {
+            markJump(s, 0);
+            targetHit = false;
+            boolean hit = family(n, t, 0, 0, aim, aim, false, floorY);
+            if (bestTicks <= n.ticks + 1) {
+                return true;
+            }
+            if (!hit && t.medium && config.entries && t.x == t.cx && t.z == t.cz) {
+                markJump(s, 0);
+                entries(n, t, 0, 0, aim, aim, false, floorY);
+            }
+            if (!hit && t.free && !targetHit) catchRepair(n, t);
+            if (bestTicks <= n.ticks + 1) {
+                return true;
+            }
+        }
+        for (int hold : config.releases) {
+            simulate(n, aim, RUN, 0, false, RUN, hold, 0, config.hopCap, floorY);
+            push(n, scratch);
+        }
+        return false;
+    }
+
+    private boolean runToward(Node n, Target t, float aim, double dist, int edge, int walked, double floorY) {
+        float[] headings = runHeadings(aim);
+        targetHit = false;
+        for (int hi = 0; hi < headings.length; hi++) {
+            float runYaw = headings[hi];
+            if (hi > 0) {
+                simulate(n, runYaw, RUN, 0, false, RUN, 99, 0, config.hopCap, floorY);
+                edge = lastEdge;
+                walked = lastLength;
+                push(n, scratch);
+            }
+            int limit = edge >= 0 ? edge : walked;
+            boolean edgeDone = false;
+            for (int ri = 0; ri <= config.runs.length; ri++) {
+                int run;
+                if (ri < config.runs.length) {
+                    run = config.runs[ri];
+                    if (run > limit) continue;
+                    if (run == limit) edgeDone = true;
+                } else {
+                    if (edgeDone || edge < 0) continue;
+                    run = edge;
+                }
+                if (hi > 0 && run < 2) continue;
+                shoot(n, t, run, runYaw, aim, dist, floorY);
+                if (bestTicks <= n.ticks + 1) {
+                    return true;
+                }
+            }
+        }
+        if (!targetHit && config.backs.length > 0) {
+            runUps(n, t, aim, dist, floorY);
+            if (bestTicks <= n.ticks + 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean holds(FastPlayer q, int tick, int cellX, int cellY, int cellZ) {
@@ -1380,8 +1442,7 @@ public final class HopSearch {
             int keys = d < 0 ? 0 : RUN;
             for (int hold = 0; hold < 3; hold++) {
                 if (d < 0 && hold > 0) break;
-                p.copyFrom(s);
-                simulate(p, n.ticks, yaw, keys, 0, false, keys, hold == 0 ? 99 : hold == 1 ? 4 : 10, 0, cap, floorY);
+                simulate(n, yaw, keys, 0, false, keys, hold == 0 ? 99 : hold == 1 ? 4 : 10, 0, cap, floorY);
                 pushRescue(n, p);
                 if (bestTicks <= n.ticks + 1) break;
             }
@@ -1435,10 +1496,11 @@ public final class HopSearch {
         double previousMiss = 0.0;
         boolean havePrevious = false;
         for (int shot = 0; shot < shots; shot++) {
-            p.copyFrom(s);
-            if (back > 0 && !backUp(p, n.ticks, runAim + 180.0f, back)) return;
+            if (back > 0 && !backUp(n, runAim + 180.0f, back)) {
+                return;
+            }
             watchY = t.y;
-            simulate(p, n.ticks, side ? runAim : yaw, yaw, RUN, run, true, RUN, 99, 0, config.hopCap + run, floorY);
+            simulate(back > 0 ? null : s, n.ticks, side ? runAim : yaw, yaw, RUN, run, true, RUN, 99, 0, config.hopCap + run, floorY);
             if (lastGoal) {
                 push(n, p);
                 return;
@@ -1507,9 +1569,10 @@ public final class HopSearch {
         if (!inside && along > dist - (t.goal ? Math.max(t.halfX, t.halfZ) : 0.2)) {
             int[] holds = t.goal ? new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11} : config.releases;
             for (int hold : holds) {
-                p.copyFrom(s);
-                if (back > 0 && !backUp(p, n.ticks, runAim + 180.0f, back)) return;
-                simulate(p, n.ticks, side ? runAim : yaw, yaw, RUN, run, true, RUN, hold, 0, config.hopCap + run, floorY);
+                if (back > 0 && !backUp(n, runAim + 180.0f, back)) {
+                    return;
+                }
+                simulate(back > 0 ? null : s, n.ticks, side ? runAim : yaw, yaw, RUN, run, true, RUN, hold, 0, config.hopCap + run, floorY);
                 push(n, p);
                 if (lastGoal) return;
             }
@@ -1552,6 +1615,14 @@ public final class HopSearch {
         double total = 0.0;
         for (int i = 0; i < k; i++) {
             pushes[i] = AIR_PUSH * (1.0 - Math.pow(DRAG, k - i)) / (1.0 - DRAG);
+            total += pushes[i];
+        }
+        return total;
+    }
+
+    private double pushed(int from, int to) {
+        double total = 0.0;
+        for (int i = from; i < to; i++) {
             total += pushes[i];
         }
         return total;
@@ -1623,8 +1694,7 @@ public final class HopSearch {
         }
         if (familyHitCount > 0 || !config.leadLegs || k < 6) return familyHitCount > 0;
         int lead = Math.max(2, k / 3);
-        double rest = 0.0;
-        for (int i = lead; i < k; i++) rest += pushes[i];
+        double rest = pushed(lead, k);
         int m = lead + 1;
         double part = 0.0;
         while (m < k - 1 && part + pushes[m - 1] < rest * 0.5) {
@@ -1705,12 +1775,9 @@ public final class HopSearch {
         FastPlayer s = n.state;
         FastPlayer p = scratch;
         boolean side = jump && (runAim != jumpYaw || back > 0);
-        double l0 = 0.0;
-        for (int i = 0; i < lead; i++) l0 += pushes[i];
-        double l1 = 0.0;
-        for (int i = lead; i < m; i++) l1 += pushes[i];
-        double l2 = 0.0;
-        for (int i = m; i < k; i++) l2 += pushes[i];
+        double l0 = pushed(0, lead);
+        double l1 = pushed(lead, m);
+        double l2 = pushed(m, k);
         double rad = Math.toRadians(yaw0);
         double ox = fx - Math.sin(rad) * l0;
         double oz = fz + Math.cos(rad) * l0;
@@ -1722,8 +1789,9 @@ public final class HopSearch {
             if (!solveArm(gx - ox, gz - oz, l1, l2, sign)) break;
             float y1 = yawToward(arm[0], arm[1]);
             float y2 = yawToward(arm[2], arm[3]);
-            p.copyFrom(s);
-            if (back > 0 && !backUp(p, n.ticks, runAim + 180.0f, back)) return -1;
+            if (back > 0 && !backUp(n, runAim + 180.0f, back)) {
+                return -1;
+            }
             if (via) {
                 legLead = m;
                 legYaw0 = y1;
@@ -1741,10 +1809,10 @@ public final class HopSearch {
             measureAt = at;
             long before = result.sims;
             if (jump) {
-                simulate(p, n.ticks, side ? runAim : jumpYaw, jumpYaw, RUN, run, true, RUN, 99, 0, config.hopCap + run, floorY);
+                simulate(back > 0 ? null : s, n.ticks, side ? runAim : jumpYaw, jumpYaw, RUN, run, true, RUN, 99, 0, config.hopCap + run, floorY);
             } else {
                 float first = lead > 0 || via ? yaw0 : y1;
-                simulate(p, n.ticks, first, first, RUN, 0, false, RUN, 99, 0, config.hopCap, floorY);
+                simulate(back > 0 ? null : s, n.ticks, first, first, RUN, 0, false, RUN, 99, 0, config.hopCap, floorY);
             }
             result.aimedSims += result.sims - before;
             rolled = true;
@@ -1798,8 +1866,7 @@ public final class HopSearch {
         int[] holds = {2, 5, 10, 20};
         for (int k : keys) {
             for (int hold : holds) {
-                p.copyFrom(s);
-                simulate(p, n.ticks, aim, k, 0, false, k & ~FastMovement.JUMP, 99, hold, hold + config.hopCap, floorY);
+                simulate(n, aim, k, 0, false, k & ~FastMovement.JUMP, 99, hold, hold + config.hopCap, floorY);
                 push(n, p);
                 if (bestTicks <= n.ticks + 1) return;
             }
@@ -1847,8 +1914,7 @@ public final class HopSearch {
             for (float slide : config.climbSlides) {
                 float yaw = wallYaw + slide;
                 for (int hold : slide == 0f ? holds : config.slideHolds) {
-                    p.copyFrom(s);
-                    simulate(p, n.ticks, yaw, FastMovement.W, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
+                    simulate(n, yaw, FastMovement.W, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
                     if (result.expanded <= config.trace && result.expanded >= config.traceFrom) {
                         result.trace.append(String.format(Locale.ROOT, "%n      climb src %d yaw %.0f hold %d len %d -> %.3f %.3f %.3f v %.2f %.2f %.2f g%s m%d col %s",
                                 source, yaw, hold, lastLength, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, p.onGround ? "1" : "0", p.medium,
@@ -1863,8 +1929,7 @@ public final class HopSearch {
                     && s.posY - Math.floor(s.posY) < 0.16
                     && !worldAt(n.ticks).at(floor(s.posX), floor(s.posY) - 1, floor(s.posZ)).has(BlockKind.LADDER)) {
                 for (int hold : config.slideHolds) {
-                    p.copyFrom(s);
-                    simulate(p, n.ticks, wallYaw, FastMovement.W | FastMovement.SNEAK, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
+                    simulate(n, wallYaw, FastMovement.W | FastMovement.SNEAK, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
                     if (p.posY > s.posY + 0.05) result.sneakCatches++;
                     push(n, p);
                     if (bestTicks <= n.ticks + 1) return;
@@ -1877,8 +1942,7 @@ public final class HopSearch {
             for (int d = 0; d < 8; d++) {
                 float yaw = d * 45.0f;
                 for (int hold : config.slideHolds) {
-                    p.copyFrom(s);
-                    simulate(p, n.ticks, yaw, FastMovement.W | FastMovement.SNEAK, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
+                    simulate(n, yaw, FastMovement.W | FastMovement.SNEAK, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
                     if (p.posY > s.posY + 0.05) result.sneakCatches++;
                     if (result.expanded <= config.trace && result.expanded >= config.traceFrom) {
                         result.trace.append(String.format(Locale.ROOT, "%n      drift yaw %.0f hold %d len %d -> %.3f %.3f %.3f v %.2f %.2f %.2f g%s m%d col %s goal %s",
@@ -1900,8 +1964,7 @@ public final class HopSearch {
         if (flying && s.onGround) {
             stopInAir = false;
             for (int d = 0; d < 8; d++) {
-                p.copyFrom(s);
-                simulate(p, n.ticks, base + d * 45.0f, RUN, 0, false, RUN, 99, 0, config.hopCap + 20, floorY);
+                simulate(n, base + d * 45.0f, RUN, 0, false, RUN, 99, 0, config.hopCap + 20, floorY);
                 push(n, p);
                 if (bestTicks <= n.ticks + 1) return;
             }
@@ -1914,8 +1977,7 @@ public final class HopSearch {
             float yaw = base + d * 45.0f;
             for (int k : keys) {
                 for (int hold : holds) {
-                    p.copyFrom(s);
-                    simulate(p, n.ticks, yaw, k, 0, false, k & ~FastMovement.JUMP, 99, hold, hold + config.hopCap, floorY);
+                    simulate(n, yaw, k, 0, false, k & ~FastMovement.JUMP, 99, hold, hold + config.hopCap, floorY);
                     push(n, p);
                     if (bestTicks <= n.ticks + 1) {
                         stopInAir = false;
@@ -1926,18 +1988,15 @@ public final class HopSearch {
         }
         if (flying && stopInAir) {
             for (int hold : holds) {
-                p.copyFrom(s);
-                simulate(p, n.ticks, s.yaw, 0, 0, false, 0, 0, hold, hold + config.hopCap, floorY);
+                simulate(n, s.yaw, 0, 0, false, 0, 0, hold, hold + config.hopCap, floorY);
                 push(n, p);
             }
         }
         stopInAir = false;
         if (grounded) {
-            p.copyFrom(s);
-            simulate(p, n.ticks, s.yaw, 0, 0, false, 0, 0, 2, 2 + config.hopCap, floorY);
+            simulate(n, s.yaw, 0, 0, false, 0, 0, 2, 2 + config.hopCap, floorY);
             push(n, p);
-            p.copyFrom(s);
-            simulate(p, n.ticks, s.yaw, FastMovement.SNEAK, 0, false, 0, 0, 3, 3 + config.hopCap, floorY);
+            simulate(n, s.yaw, FastMovement.SNEAK, 0, false, 0, 0, 3, 3 + config.hopCap, floorY);
             push(n, p);
         }
     }

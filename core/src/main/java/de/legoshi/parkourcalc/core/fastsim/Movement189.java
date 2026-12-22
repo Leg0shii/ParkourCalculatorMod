@@ -228,6 +228,14 @@ public class Movement189 implements FastMovement {
         return positive ? 1.0F : -1.0F;
     }
 
+    public static double jumpMotion(int jumpBoost) {
+        return jumpBoost > 0 ? (double) 0.42F + (double) ((float) jumpBoost * 0.1F) : (double) 0.42F;
+    }
+
+    public static double sprintSpeed(int speed, int slowness) {
+        return SPEED_CACHE[1][Math.max(0, Math.min(speed, 15))][Math.max(0, Math.min(slowness, 15))];
+    }
+
     private void jump(FastPlayer p) {
         p.motionY = MovementRules.JUMP_SPEED;
         if (lift != 1.0F) {

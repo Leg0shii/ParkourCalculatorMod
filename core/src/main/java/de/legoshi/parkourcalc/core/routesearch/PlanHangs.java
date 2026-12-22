@@ -22,13 +22,16 @@ final class PlanHangs {
         }
     }
 
-    static final int MOST_TICKS = 12;
+    static final int MOST_TICKS = 24;
+    private static final int MIXED_TICKS = 12;
+    private static final int MOST_SLIDES = 2;
     private static final double SAME = 1.0e3;
     private static final int MOST_WAYS = 2;
 
     final double height;
     final double motion;
     private final List<List<Way>> ways = new ArrayList<List<Way>>();
+    private final List<List<Way>> apart = new ArrayList<List<Way>>();
 
     PlanHangs(double height, double motion) {
         this.height = height;
@@ -47,6 +50,17 @@ final class PlanHangs {
         return ways.get(ticks);
     }
 
+    synchronized List<Way> apart(int ticks, double lowest) {
+        while (apart.size() <= ticks) {
+            Map<Integer, Way> out = new LinkedHashMap<Integer, Way>();
+            for (Way way : ways(apart.size())) {
+                out.putIfAbsent(PlanReach.coarse(way.height, lowest), way);
+            }
+            apart.add(new ArrayList<Way>(out.values()));
+        }
+        return apart.get(ticks);
+    }
+
     double lowest(int ticks) {
         double low = height;
         for (Way way : ways(ticks)) {
@@ -57,8 +71,12 @@ final class PlanHangs {
 
     private static List<Way> next(List<Way> before, int tick) {
         Map<List<Long>, List<Way>> out = new LinkedHashMap<List<Long>, List<Way>>();
+        boolean mixed = tick < MIXED_TICKS;
         for (Way way : before) {
-            for (int sneaks = 0; sneaks < (way.motion < 0.0 ? 2 : 1); sneaks++) {
+            if (!mixed && tick - Integer.bitCount(way.presses) > MOST_SLIDES) {
+                continue;
+            }
+            for (int sneaks = mixed ? 0 : 1; sneaks < (way.motion < 0.0 ? 2 : 1); sneaks++) {
                 double move = move(way.motion, sneaks > 0);
                 Way made = new Way(way.presses | sneaks << tick, way.height + move, PlanReach.falling(move));
                 out.computeIfAbsent(Arrays.asList(Math.round(made.height * SAME), Math.round(made.motion * SAME)), k -> new ArrayList<Way>()).add(made);
