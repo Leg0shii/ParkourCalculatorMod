@@ -69,6 +69,8 @@ final class ExactLearn {
     private static final double SAME = 1.0e-9;
     private static final double TOUCH = 1.0e-3;
     private static final double LINE = 1.0e-6;
+    private static final double ROOM = Double.parseDouble(System.getProperty("pkc.learn.room", "0"));
+    private static final int THIN = Integer.getInteger("pkc.learn.thin", 15);
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
     private static final double INSIDE = 1.0e-7;
@@ -114,7 +116,7 @@ final class ExactLearn {
             this.speed = speed;
             place = new double[] {Math.max(tile.x0 - pad, step.place[0]), Math.min(tile.x1 + pad, step.place[1]), Math.max(tile.z0 - pad, step.place[2]), Math.min(tile.z1 + pad, step.place[3])};
             after = step.after.clone();
-            if (SEEKS) for (int i = 0; i < 4; i++) after[i] += i % 2 == 0 ? LINE : -LINE;
+            if (SEEKS && (THIN & 2) != 0) for (int i = 0; i < 4; i++) after[i] += i % 2 == 0 ? LINE : -LINE;
             if (goal != null) for (int axis = 0; axis < 2; axis++) ExactLandStep.cut(after, axis, goal[2 * axis], goal[2 * axis + 1]);
         }
 
@@ -966,16 +968,16 @@ final class ExactLearn {
                             if (seeks) return;
                         }
                     }
-                    if (seeks && touches(step, box(plain))) return;
+                    if (seeks && (THIN & 1) != 0 && touches(step, box(plain))) return;
                     if (problem.goal.possible(bare, next.y, next.y)) {
-                        Move m = new Move(n, box, tile, bare, step, goal, speed, seeks ? INNER : INSIDE);
+                        Move m = new Move(n, box, tile, bare, step, goal, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                         m.mode = mode;
                         kinds.computeIfAbsent("goal " + m.kind(), k -> new ArrayList<Move>()).add(m);
                     }
                     if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
                     Spot to = spot(bare);
                     if (to == null) return;
-                    Move m = new Move(n, box, tile, bare, step, null, speed, seeks ? INNER : INSIDE);
+                    Move m = new Move(n, box, tile, bare, step, null, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                     m.mode = mode;
                     String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + walked(next.gait) + " " + m.kind();
                     targets.put(key, to);
@@ -1121,6 +1123,11 @@ final class ExactLearn {
         }
     }
 
+    private void roomy(int where, int t, int axis, double low, double high) {
+        double room = seeks && high - low > 4.0 * ROOM ? ROOM : 0.0;
+        solver.between(where, t, axis, low + room, high - room);
+    }
+
     private void fill(int tick, Bunch b) {
         int t = tick - off;
         ExactLandStep step = b.step;
@@ -1134,14 +1141,14 @@ final class ExactLearn {
             int high = low + 1;
             solver.stop[i] = step.stop[axis];
             solver.keep[i] = step.keep[axis];
-            double aside = seeks && (tick == 0 || tick > base && !part[tick - 1].step.free(axis)) ? ASIDE : 0.0;
+            double aside = seeks && (THIN & 8) != 0 && (tick == 0 || tick > base && !part[tick - 1].step.free(axis)) ? ASIDE : 0.0;
             solver.between(ExactChainSolver.PLACE, t, axis, b.place[low] - aside, b.place[high] + aside);
             if (loose) {
                 solver.crept[i] = true;
                 solver.carry[i] = 0.0;
                 solver.between(ExactChainSolver.MOVE, t, axis, b.speed[low], b.speed[high]);
                 solver.creep(t, axis, b.after[low] - b.box[high] - 1.0e-6, b.after[high] - b.box[low] + 1.0e-6);
-                solver.between(ExactChainSolver.LAND, t, axis, b.after[low], b.after[high]);
+                roomy(ExactChainSolver.LAND, t, axis, b.after[low], b.after[high]);
                 continue;
             }
             double least = b.box[4 + low];
@@ -1168,7 +1175,7 @@ final class ExactLearn {
                 if (sign == LEFT) solver.between(ExactChainSolver.HELD, t, axis, -FAR, 0.0);
             }
             solver.between(where, t, axis, b.next[low], b.next[high]);
-            if (free) solver.between(where, t, axis, b.after[low], b.after[high]);
+            if (free) roomy(where, t, axis, b.after[low], b.after[high]);
             double down = 0.0;
             double up = 0.0;
             int rest = moving[split] == FITS ? RESTS : rests[split];
@@ -1177,7 +1184,7 @@ final class ExactLearn {
             if (rest == RESTS) {
                 solver.carry[i] = 0.0;
                 solver.between(ExactChainSolver.SPEED, t, axis, -SLOW, SLOW);
-            } else if (rest == OPEN && !seeks && moving[split] == OPEN && b.slow(axis)) {
+            } else if (rest == OPEN && !(seeks && (THIN & 4) != 0) && moving[split] == OPEN && b.slow(axis)) {
                 down = -Math.max(0.0, Math.min(SLOW, most));
                 up = -Math.min(0.0, Math.max(-SLOW, least));
                 if (HULL && !(step.clamp < FAR) && up - down > 1.0e-12) {
