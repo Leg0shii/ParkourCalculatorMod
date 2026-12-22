@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -76,6 +77,7 @@ final class ExactLearn {
     private static final int CHECK_SOLVES = 60;
     private static final int REPLAY_SOLVES = 12;
     private static final int MOST_STUCK = 2;
+    private static final boolean WEAK_FIRST = Boolean.parseBoolean(System.getProperty("pkc.learn.weakFirst", "false"));
     private static final int MOST_LANDINGS = 6;
     private static final double SIDE = 3.0;
     private static final int MOST_TESTS = 60;
@@ -116,6 +118,31 @@ final class ExactLearn {
 
         String kind() {
             return step.push + " " + step.stop[0] + " " + step.stop[1] + " " + step.keep[0] + " " + step.keep[1] + " " + step.clamp + " " + step.slow + " " + step.crept + " " + (speed != null);
+        }
+
+        boolean contains(Move o) {
+            return inside(o.place, place) && inside(o.after, after) && inside(o.step.next, step.next) && inside(o.step.past, step.past) && inside(o.box, box) && (o.step.backs & ~step.backs) == 0
+                    && (speed == null ? o.speed == null : o.speed != null && inside(o.speed, speed));
+        }
+
+        boolean maybe(Move o) {
+            for (int axis = 0; axis < 2; axis++) if (!touch(place, o.place, axis)) return false;
+            for (int axis = 0; axis < 4; axis++) if (!touch(box, o.box, axis)) return false;
+            if (loose() || o.loose()) return true;
+            for (int axis = 0; axis < 2; axis++) if (!touch(arrival(axis), o.arrival(axis), 0)) return false;
+            return true;
+        }
+
+        private double[] arrival(int axis) {
+            double[] out = {step.next[2 * axis], step.next[2 * axis + 1]};
+            if (step.free(axis)) ExactLandStep.cut(out, 0, after[2 * axis], after[2 * axis + 1]);
+            else ExactLandStep.cut(out, 0, step.stop[axis] - TOUCH, step.stop[axis] + TOUCH);
+            return out;
+        }
+
+        private static boolean inside(double[] a, double[] b) {
+            for (int i = 0; i < a.length; i += 2) if (a[i] < b[i] - SAME || a[i + 1] > b[i + 1] + SAME) return false;
+            return true;
         }
 
         boolean beside(Move o) {
@@ -258,7 +285,7 @@ final class ExactLearn {
         final List<ProofNode> tiles = new ArrayList<ProofNode>();
         volatile Edge[] edges;
         int visits;
-        double[][] rows;
+        volatile double[][] rows;
         double[] box;
         boolean slowed;
 
@@ -296,7 +323,7 @@ final class ExactLearn {
         }
 
         private void reach() {
-            rows = new double[SIDES * LEADS.length][];
+            double[][] made = new double[SIDES * LEADS.length][];
             for (int i = 0; i < SIDES; i++) {
                 double x = StrictMath.cos(2.0 * StrictMath.PI * i / SIDES);
                 double z = StrictMath.sin(2.0 * StrictMath.PI * i / SIDES);
@@ -306,16 +333,17 @@ final class ExactLearn {
                     for (ProofNode n : tiles) far = Math.max(far, lead < FAR ? n.set.support(x, z, lead) : n.set.supportSpeed(x, z));
                     double by = lead < FAR ? 1.0 : 0.0;
                     double fast = lead < FAR ? lead : 1.0;
-                    rows[i * LEADS.length + k] = new double[] {by * x, by * z, fast * x, fast * z, -far - SAME};
+                    made[i * LEADS.length + k] = new double[] {by * x, by * z, fast * x, fast * z, -far - SAME};
                 }
             }
+            rows = made;
         }
     }
 
     static final class Later {
-        final List<double[][]> claims = new ArrayList<double[][]>();
-        final Map<Edge, Later> options = new IdentityHashMap<Edge, Later>();
-        boolean shut;
+        final List<double[][]> claims = new CopyOnWriteArrayList<double[][]>();
+        final Map<Edge, Later> options = new ConcurrentHashMap<Edge, Later>();
+        volatile boolean shut;
 
         Later at(Edge[] way) {
             Later now = this;
@@ -323,7 +351,7 @@ final class ExactLearn {
             return now;
         }
 
-        boolean add(Edge e, double[][] rows) {
+        synchronized boolean add(Edge e, double[][] rows) {
             if (shut) return true;
             if (rows.length == 0) {
                 shut = true;
@@ -698,6 +726,7 @@ final class ExactLearn {
     ExactLearn older;
     private long heirs;
     private long lent;
+    private long vain;
     Order order;
     private long parted;
     private static final boolean TOGETHER = "true".equals(System.getProperty("pkc.learn.together"));
@@ -846,6 +875,12 @@ final class ExactLearn {
     }
 
     private Spot slowed(Spot s) {
+        synchronized (spots) {
+            return copied(s);
+        }
+    }
+
+    private Spot copied(Spot s) {
         if (s.slowed) return s;
         Spot out = spots.get(s.key() + SLOWED);
         if (out != null) return out;
@@ -950,7 +985,7 @@ final class ExactLearn {
 
     private Edge[] before(Spot s) {
         for (ExactLearn l = older; l != null; l = l.older) {
-            if (l.width != width || !l.sound()) continue;
+            if (l.width != width || l.unsure || l.failed > 0 && l.judge == null) continue;
             Spot had = l.spots.get(s.key());
             if (had != null && had.edges != null) return had.edges;
         }
@@ -976,32 +1011,21 @@ final class ExactLearn {
         boolean many = false;
         String kind = m.kind();
         for (Edge e : before) {
-            if ((e.to == null) != (to == null) || to != null && !e.to.where().equals(to.where())) continue;
+            if (e.all == only || !arrives(e.to, to)) continue;
+            boolean same = e.all.moves[0].kind().equals(kind) && (to == null || e.to.gait == to.gait);
             for (Move o : e.all.moves) {
-                boolean same = o.kind().equals(kind);
-                if (same && covers(o, m)) return e.all;
-                if (e.all == only || apart(m.place, o.place, m.step, false)) continue;
-                if (same && (apart(m.after, o.after, m.step, true) || apart(m.step.next, o.step.next, m.step, false))) continue;
-                many |= only != null;
+                if (same && o.contains(m)) return e.all;
+                if (!o.maybe(m)) continue;
+                many |= !same || only != null && only != e.all;
                 only = e.all;
             }
         }
-        return only == null || many || m.speed != null ? NEW : only;
+        return only == null || many || m.loose() ? NEW : only;
     }
 
-    private static boolean covers(Move o, Move m) {
-        return o.mode == m.mode && inside(m.box, o.box) && inside(m.place, o.place) && inside(m.after, o.after) && inside(m.step.next, o.step.next) && inside(m.step.past, o.step.past)
-                && (m.step.backs & ~o.step.backs) == 0 && (m.speed == null || inside(m.speed, o.speed));
-    }
-
-    private static boolean inside(double[] a, double[] b) {
-        for (int i = 0; i < a.length; i += 2) if (a[i] < b[i] - SAME || a[i + 1] > b[i + 1] + SAME) return false;
-        return true;
-    }
-
-    private static boolean apart(double[] a, double[] b, ExactLandStep step, boolean free) {
-        for (int axis = 0; axis < 2; axis++) if ((!free || step.free(axis)) && !Move.touch(a, b, axis)) return true;
-        return false;
+    private static boolean arrives(Spot a, Spot b) {
+        if (a == null || b == null) return a == b;
+        return a.y == b.y && a.vy == b.vy && a.ground == b.ground;
     }
 
     private static List<List<Move>> together(List<Move> all) {
@@ -1391,6 +1415,12 @@ final class ExactLearn {
     }
 
     private boolean refine(int t) {
+        synchronized (spots) {
+            return split(t);
+        }
+    }
+
+    private boolean split(int t) {
         jump = t;
         for (int k = t; k >= 0; k--) {
             Edge e = path[k];
@@ -1447,7 +1477,9 @@ final class ExactLearn {
         if (e.to != null) {
             budget = MOST_TESTS;
             pickedAt = t;
+            long had = tests;
             boolean dead = ask && (MIXED ? mixed(e, t, own, true) : covered(e, t, own));
+            if (!dead) vain += tests - had;
             picks.clear();
             if (dead) {
                 covered++;
@@ -1675,7 +1707,9 @@ final class ExactLearn {
         if (best == null) return false;
         groups++;
         Edge[] option = way.toArray(new Edge[0]);
-        for (double[] row : best) into.add(new Pick(row, option, groups));
+        double[][] rows = best.clone();
+        if (WEAK_FIRST) Arrays.sort(rows, (a, b) -> Double.compare(at(a, s), at(b, s)));
+        for (double[] row : rows) into.add(new Pick(row, option, groups));
         return true;
     }
 
@@ -2391,7 +2425,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain);
     }
 }

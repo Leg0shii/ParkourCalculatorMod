@@ -11,11 +11,13 @@ final class ExactDuel implements ExactRun.Decide {
     static final String CHAIN = "chain";
     private static final double SHORT_SHARE = Double.parseDouble(System.getProperty("pkc.proof.shortWalk", "0.35"));
     private static final int SHORT_MOST = 6000;
+    private static final double PACE = Double.parseDouble(System.getProperty("pkc.proof.pace", "1"));
 
     final ExactLandDecide walk;
     final ExactRivalDecide tree;
     private final boolean chain;
     private boolean thinned;
+    private double pace;
     private volatile boolean settled;
 
     ExactDuel(ExactCase problem, BooleanSupplier stop, long nanos, String mode) {
@@ -28,6 +30,11 @@ final class ExactDuel implements ExactRun.Decide {
 
     List<ExactLand.Move> found() {
         return walk != null && (tree == null || !walk.found.isEmpty()) ? walk.found : tree.found;
+    }
+
+    @Override
+    public void pace(double seconds) {
+        pace = Math.max(1.0, seconds);
     }
 
     @Override
@@ -44,7 +51,7 @@ final class ExactDuel implements ExactRun.Decide {
         int answer = tree.decide(trail, open, walk == null ? nanos : (long) ((1.0 - SHORT_SHARE) * nanos));
         thinned = answer == UNKNOWN && tree.thinned();
         if (answer != UNKNOWN || walk == null || places(open) > SHORT_MOST) return answer;
-        return walk.decide(trail, open, (long) (SHORT_SHARE * nanos));
+        return walk.decide(trail, open, (long) Math.min(SHORT_SHARE * nanos, PACE * 1.0e9 * pace));
     }
 
     @Override
