@@ -83,6 +83,8 @@ public final class PlanCalm {
     private static final int QUICK_ROUNDS = 100;
     private static final double MIX = 0.3;
     private static final double FLIP = 0.1;
+    private static final double STEADY = Double.parseDouble(System.getProperty("pkc.route.calmSteady", "0.2"));
+    private static final int LONGEST = 18;
     private static final double RUN = 0.15;
     private static final double AT_EDGE = 0.3;
     private static final double AT_TURN = 0.4;
@@ -108,6 +110,7 @@ public final class PlanCalm {
     private PlanCalmModel model;
     private PlanKeysNewton newton;
     private PlanKeysChain chain;
+    private PlanKeysRelax relax;
     private int n;
     private Result best = new Result();
     private int landings;
@@ -234,6 +237,7 @@ public final class PlanCalm {
         newton = new PlanKeysNewton(model, origin.yaw);
         newton.after = config.after;
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
+        relax = new PlanKeysRelax(model, newton);
         double[][] place = new double[2][n + 1];
         for (int t = 0; t <= n; t++) {
             place[0][t] = trace[t].posX;
@@ -471,12 +475,14 @@ public final class PlanCalm {
         double[] yaw = new double[n];
         int[] set = new int[n];
         PlanCalmModel.Path path;
+        boolean[][] gates;
         double total;
 
         Draft copy() {
             Draft out = new Draft();
             out.yaw = yaw.clone();
             out.set = set.clone();
+            out.gates = gates;
             return out;
         }
 
@@ -549,7 +555,11 @@ public final class PlanCalm {
         if (at.path == null) {
             at.path = model.new Path();
         }
-        model.run(at.yaw, at.set, at.path);
+        if (at.gates == null) {
+            model.run(at.yaw, at.set, at.path);
+        } else {
+            relax.run(at.yaw, at.set, at.path, at.gates);
+        }
         at.total = turns(at.yaw) + held(at) + WATCH * watch(at.yaw);
     }
 
@@ -562,7 +572,8 @@ public final class PlanCalm {
     }
 
     private boolean refine(Draft at, double[] stiffs, int steps, double bar) {
-        if (config.cancelled.getAsBoolean() || !newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)) {
+        if (config.cancelled.getAsBoolean() || !(at.gates == null ? newton.refine(at.yaw, at.set, stiffs, steps, bar, soft, still)
+                : relax.refine(at.yaw, at.set, stiffs, steps, bar, soft, still, at.gates))) {
             return false;
         }
         judge(at);
@@ -742,6 +753,10 @@ public final class PlanCalm {
                 }
                 mixed = true;
             }
+            if (!mixed && random.nextDouble() < STEADY) {
+                steady(next, random);
+                mixed = true;
+            }
             if (!mixed && random.nextDouble() < FLIP) {
                 flip(next, random);
                 mixed = true;
@@ -800,6 +815,7 @@ public final class PlanCalm {
                 model.freeze(now.path.place);
                 judge(now);
             }
+            next.gates = !quick && random.nextDouble() < PlanKeysRelax.SHARE ? now.path.keeps : null;
             double bar = now.worth(price) - heat * Math.log(1.0 - random.nextDouble());
             if (refine(next, quicks, ROUGH_STEPS, bar - held(next)) && next.worth(price) < bar) {
                 now = next;
@@ -864,6 +880,23 @@ public final class PlanCalm {
 
     private static final double SPAN = 1.0;
 
+    private void steady(Draft next, Random random) {
+        int size = 2 + (int) (random.nextDouble() * random.nextDouble() * LONGEST);
+        int first = random.nextInt(3) == 0 ? random.nextInt(n) : Math.max(0, turnAt(next, random) - random.nextInt(size));
+        int until = Math.min(n, first + size);
+        int set = random.nextInt(4) - 1;
+        double before = first == 0 ? origin.yaw : next.yaw[first - 1];
+        double after = until < n ? next.yaw[until] : before;
+        int split = random.nextInt(3) > 0 ? until : first + random.nextInt(until - first + 1);
+        for (int t = first; t < until; t++) {
+            if (next.set[t] == PlanCalmModel.STILL) {
+                continue;
+            }
+            next.set[t] = set < 0 ? next.set[t] : set;
+            next.yaw[t] = t < split ? before : after;
+        }
+    }
+
     private void straighten(Draft next, Random random) {
         int size = 2 + (int) (random.nextDouble() * random.nextDouble() * n * SPAN);
         int at = turnAt(next, random);
@@ -927,6 +960,7 @@ public final class PlanCalm {
 
     private boolean land(Draft least, AtomicReference<Result> lead) {
         judge(least);
+        least.gates = null;
         if (least.path.missed < CLOSE) {
             model.freeze(least.path.place);
             model.firm();
