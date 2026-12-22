@@ -534,7 +534,7 @@ final class ExactLearn {
         if (System.nanoTime() > deadline) return OVER;
         tell();
         if (s.edges == null) expand(s);
-        if (rules.unsupported || rules.leftRegion) {
+        if (rules.unsupported || rules.leftRegion || problem.modes != null) {
             unsure = true;
             return OVER;
         }
