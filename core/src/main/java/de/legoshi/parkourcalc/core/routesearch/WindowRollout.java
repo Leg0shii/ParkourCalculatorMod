@@ -15,6 +15,8 @@ final class WindowRollout {
     static final int NONE = -1;
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
+    static final byte SIDEWAYS = 1;
+    static final byte RELEASED = 2;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double INERTIA = 0.005;
     private static final double GROUND_DRAG = 0.546;
@@ -53,9 +55,12 @@ final class WindowRollout {
     int length;
     int stopAt = MAX_TICKS;
     boolean realWalls;
+    WindowSides.Side stop;
     boolean ignoreInertia;
     boolean capped;
     long ticks;
+    int slides;
+    final byte[] eased = new byte[MAX_TICKS + 1];
 
     private FastPlayer origin;
     private final WindowScene scene;
@@ -176,18 +181,26 @@ final class WindowRollout {
             airborne = t + 1;
         } else if (hanging > 0 || hanging == 0 && t - airborne >= contact.ladder.entry) {
             hanging = WindowScene.holds(p) && !contact.grabsBare() ? -1 : hanging + 1;
-            if (hanging > 0 && contact.ladder.sneaksAt(hanging - 1)) {
+            if (hanging > slides && contact.ladder.sneaksAt(hanging - 1)) {
                 keys[t] |= contact.ladder.key;
             }
         }
         if (contact.climbedTo && t < contact.jumps.length && contact.jumps[t]) {
             keys[t] |= FastMovement.JUMP;
         }
-        yaws[t] = (float) (heading + ((keys[t] & FastMovement.A) != 0 ? 45.0 : 0.0));
+        if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
+            keys[t] = eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
+        }
+        yaws[t] = (float) (heading + turn(keys[t]));
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
         double before = p.posY;
+        double fromX = p.posX;
+        double fromZ = p.posZ;
         movement.tick(p, keys[t]);
+        if (stop != null) {
+            stop.hit(scene.real, p, fromX, fromZ);
+        }
         ticks++;
         if (!p.onGround && p.collidedVertically && p.posY > before) {
             bumpsUnder[t] = leaves ? at + 1 : at;
@@ -236,6 +249,10 @@ final class WindowRollout {
         return true;
     }
 
+    static double turn(int keys) {
+        return (keys & FastMovement.A) == 0 ? 0.0 : (keys & FastMovement.W) == 0 ? 90.0 : 45.0;
+    }
+
     private void bump(WindowContact contact, FastPlayer p) {
         if (!realWalls || Math.abs(p.posY - contact.bumpHeight) > SAME_HEIGHT) {
             movement.setPosition(p, p.posX, contact.bumpHeight, p.posZ);
@@ -262,7 +279,7 @@ final class WindowRollout {
 
     private FastWorld airWorld(WindowContact contact, FastPlayer p, int hanging, int flown) {
         if (contact.grabsBare()) {
-            return hanging == 0 ? scene.empty : contact.ladder.bare;
+            return hanging != 0 ? contact.ladder.bare : realWalls ? scene.real : scene.empty;
         }
         if (contact.climbedTo && contact.endsAtGrab) {
             return scene.real;
@@ -275,7 +292,7 @@ final class WindowRollout {
         }
         WindowContact support = support(contact);
         if (p.motionY <= 0.0 && p.posY >= support.height - 1.0e-9) {
-            return realWalls || contact.climbedTo ? support.planeInReal : support.plane;
+            return contact.climbedTo ? support.planeOverReal : realWalls ? support.planeInReal : support.plane;
         }
         if (contact.ceiling != null && contact.lower == null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
             return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
@@ -293,7 +310,7 @@ final class WindowRollout {
             double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
             double dx = b.posX - a.posX;
             double dz = b.posZ - a.posZ;
-            boolean walls = realWalls || climbsTo[i] >= 0;
+            boolean walls = hitsWalls(i);
             boolean hitX = walls && b.collidedHorizontally && b.motionX == 0.0;
             boolean hitZ = walls && b.collidedHorizontally && b.motionZ == 0.0;
             boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
@@ -309,6 +326,10 @@ final class WindowRollout {
             dragX = !hitX && Math.abs(dx) > 1.0e-4 ? b.motionX / dx : drag;
             dragZ = !hitZ && Math.abs(dz) > 1.0e-4 ? b.motionZ / dz : drag;
         }
+    }
+
+    private boolean hitsWalls(int tick) {
+        return realWalls || stop != null || climbsTo[tick] >= 0;
     }
 
     void linearise(List<WindowRows.Gate> gates) {
@@ -328,7 +349,7 @@ final class WindowRollout {
                 double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
                 double dx = b.posX - a.posX;
                 double dz = b.posZ - a.posZ;
-                boolean walls = realWalls || climbsTo[i] >= 0;
+                boolean walls = hitsWalls(i);
                 boolean hitX = walls && b.collidedHorizontally && b.motionX == 0.0;
                 boolean hitZ = walls && b.collidedHorizontally && b.motionZ == 0.0;
                 boolean slides = (b.medium & Movement189.MEDIUM_LADDER) != 0;
@@ -371,7 +392,7 @@ final class WindowRollout {
         double keepZ = Math.abs(a.motionZ) < INERTIA ? 0.0 : 1.0;
         double dx = b.posX - a.posX;
         double dz = b.posZ - a.posZ;
-        boolean walls = realWalls || climbsTo[i] >= 0;
+        boolean walls = hitsWalls(i);
         boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
         boolean stopsX = walls && b.collidedHorizontally && b.motionX == 0.0 || slides && Math.abs(dx) >= SLIDE;
         boolean stopsZ = walls && b.collidedHorizontally && b.motionZ == 0.0 || slides && Math.abs(dz) >= SLIDE;
@@ -395,7 +416,7 @@ final class WindowRollout {
         FastPlayer b = states[i + 1];
         double moved = alongX ? b.posX - a.posX : b.posZ - a.posZ;
         double motion = alongX ? b.motionX : b.motionZ;
-        boolean hit = (realWalls || climbsTo[i] >= 0) && b.collidedHorizontally && motion == 0.0;
+        boolean hit = hitsWalls(i) && b.collidedHorizontally && motion == 0.0;
         return !hit && Math.abs(moved) > 1.0e-4 ? motion / moved : a.onGround ? GROUND_DRAG : AIR_DRAG;
     }
 

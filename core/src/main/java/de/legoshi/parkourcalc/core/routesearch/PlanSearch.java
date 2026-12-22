@@ -34,7 +34,6 @@ public final class PlanSearch {
         public int threads = 1;
         public long crewWork = Long.MAX_VALUE;
         public int maxTicks = 72;
-        int leastTicks = 1;
         boolean eager;
         boolean slices;
         End end;
@@ -109,6 +108,10 @@ public final class PlanSearch {
             int[] out = new int[n];
             Arrays.fill(out, Integer.MAX_VALUE);
             return out;
+        }
+
+        boolean refuses(PlanReach.Climb grab) {
+            return map.held != null && !map.ladders[map.held.ladder].wet() && map.held.ladder == grab.ladder || kickedBefore(grab);
         }
 
         synchronized boolean kickedBefore(PlanReach.Climb grab) {
@@ -335,7 +338,7 @@ public final class PlanSearch {
         high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
         first = new Root(origin, new int[0], new float[0], map);
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high});
-        plan(Math.max(1, firstTarget()), BY_LADDER);
+        plan(Math.max(1, firstPossibleTick), BY_LADDER);
         searching = true;
         crewAndLead();
     }
@@ -367,12 +370,8 @@ public final class PlanSearch {
         }
     }
 
-    private int firstTarget() {
-        return Math.max(config.leastTicks, firstPossibleTick);
-    }
-
     private void plan(int target, int lane) {
-        if (target < limit && target <= firstTarget() + config.extraTicks) {
+        if (target < limit && target <= firstPossibleTick + config.extraTicks) {
             Level level = new Level(first, target, 0, lane);
             synchronized (levels) {
                 levels.add(level);
@@ -525,7 +524,7 @@ public final class PlanSearch {
     }
 
     private void open(Root root, int from, int extra) {
-        int last = firstTarget() + config.extraTicks;
+        int last = firstPossibleTick + config.extraTicks;
         if (root.opening == null) {
             root.opening = new PlanOpening(root.map, last - root.offset);
             work.addAndGet(root.opening.work());
@@ -542,7 +541,7 @@ public final class PlanSearch {
     private PlanTree grown(Level level, int round) {
         Root root = level.root;
         int ticks = level.target - root.offset;
-        PlanTree tree = new PlanTree(root.map, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::kickedBefore, config.mostPlans << round,
+        PlanTree tree = new PlanTree(root.map, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, root.deadEnds, root.grabs, root::refuses, config.mostPlans << round,
                 config.listWork << 2 * round, () -> level.target >= limit || abandoned());
         tree.grow();
         work.addAndGet(tree.work());
@@ -585,7 +584,7 @@ public final class PlanSearch {
                     level.root.deadEnds.add(draft.path, tick);
                 }
                 if (config.eager && passes && candidate.miss < EAGER) {
-                    tackle(solver, replay, level, candidate);
+                    tackle(solver, replay, level, candidate, round);
                 }
                 synchronized (level) {
                     if (passes) {
@@ -648,8 +647,9 @@ public final class PlanSearch {
         return c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab);
     }
 
-    private void tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate) {
-        if (open(level, candidate)) {
+    private boolean tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate, int round) {
+        boolean tries = open(level, candidate) && !candidate.hopeless(round);
+        if (tries) {
             replay.toward(candidate);
             solver.attempt(candidate, candidate.nextStart());
             if (replay.touch != null) {
@@ -673,16 +673,14 @@ public final class PlanSearch {
                 }
             }
         }
+        return tries;
     }
 
     private Task attempt(final Level level, final int round, final PlanCandidate candidate) {
         return new Task(Stage.SOLVE, level, round) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                boolean tries = open(level, candidate) && !candidate.hopeless(round);
-                if (tries) {
-                    tackle(solver, replay, level, candidate);
-                }
+                boolean tries = tackle(solver, replay, level, candidate, round);
                 synchronized (level) {
                     level.attempts -= tries ? 0 : 1;
                     if (--level.left == 0) {
