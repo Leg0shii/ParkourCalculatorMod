@@ -309,7 +309,7 @@ public final class RouteSearch {
         return found == null ? -1 : chainLength(found);
     }
 
-    public Status step(long budgetNanos) {
+    public synchronized Status step(long budgetNanos) {
         if (status != Status.RUNNING) return status;
         long begin = System.nanoTime();
         long end = begin + budgetNanos;
@@ -336,6 +336,9 @@ public final class RouteSearch {
                 refining = false;
                 advance();
             }
+        } catch (RuntimeException | Error failed) {
+            status = Status.CANCELLED;
+            throw failed;
         } finally {
             sim.setBlockPatches(Collections.<BlockPatch>emptyList());
             sim.onPassEnd();
