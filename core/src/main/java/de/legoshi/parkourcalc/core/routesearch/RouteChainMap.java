@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -138,16 +139,23 @@ final class RouteChainMap {
     private PlanMap wet;
     String times = "";
     private double shallow;
+    private static final boolean TIMED = !"false".equals(System.getProperty("pkc.route.chainTimed"));
     private final FastWorld world;
     private final Map<List<Integer>, PlanForward.Fallen> around = new ConcurrentHashMap<List<Integer>, PlanForward.Fallen>();
     private final Map<Long, Swum> kicked = new ConcurrentHashMap<Long, Swum>();
 
     RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
+        this(world, null, origin, places, threads, stopped);
+    }
+
+    RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
         this.world = world;
         this.goal = places.get(places.size() - 1);
         long t0 = System.nanoTime();
         this.crew = new ForkJoinPool(Math.max(1, threads));
-        this.map = crew.submit(() -> new PlanMap(world, origin, around(origin, places), false)).join();
+        AABB area = around(origin, places);
+        PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
+        this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, PlanStop.NEVER).atAnyTick()).join();
         this.fallen = new PlanForward.Fallen(map, LONGEST);
         this.wet = SWIMS ? swimming() : null;
         this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
@@ -818,13 +826,45 @@ final class RouteChainMap {
     List<Reached> guessed(Node from, int ticks, int spare) {
         double[] there = distances(from, true);
         List<Reached> out = new ArrayList<Reached>();
+        Set<Node> known = new HashSet<Node>();
         for (Node node : nodes) {
             if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
-                Hop hop = from.hops.get(node);
-                out.add(new Reached(node, (int) there[node.id], parts(from, node, there), hop != null && hop.swims));
+                if (!wet(from, node, there)) {
+                    out.add(new Reached(node, (int) there[node.id], parts(from, node, there), false));
+                    known.add(node);
+                }
             }
         }
+        out.addAll(swims(from, known, ticks, from.left + spare));
         return out;
+    }
+
+    private boolean wet(Node from, Node to, double[] there) {
+        for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
+            Hop last = null;
+            for (Hop hop : at.back.values()) {
+                if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
+                    last = hop;
+                    break;
+                }
+            }
+            if (last == null || last.swims) {
+                return last != null;
+            }
+            at = last.from;
+        }
+        return false;
+    }
+
+    private Collection<Reached> swims(Node from, Set<Node> known, double ticks, double most) {
+        Map<Integer, Reached> out = new HashMap<Integer, Reached>();
+        for (Map.Entry<Node, Integer> swim : swimsTo(from).entrySet()) {
+            Node to = swim.getKey();
+            if (to.stands() && to.left < Double.POSITIVE_INFINITY && !known.contains(to) && swim.getValue() <= ticks && swim.getValue() + to.left <= most) {
+                out.merge(to.surface, new Reached(to, swim.getValue(), 1.0, true), (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
+            }
+        }
+        return out.values();
     }
 
     List<Reached> reached(FastPlayer player, Node from, int[] looks, int spare, BooleanSupplier stopped) {
@@ -877,14 +917,7 @@ final class RouteChainMap {
                 }
             }
         }
-        Map<Integer, Reached> swims = new HashMap<Integer, Reached>();
-        for (Map.Entry<Node, Integer> swim : swimsTo(from).entrySet()) {
-            Node to = swim.getKey();
-            if (to.stands() && to.left < Double.POSITIVE_INFINITY && !known.contains(to)) {
-                swims.merge(to.surface, new Reached(to, swim.getValue(), 1.0, true), (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
-            }
-        }
-        out.addAll(swims.values());
+        out.addAll(swims(from, known, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
         return nearer(from, out);
     }
 
@@ -1091,7 +1124,7 @@ final class RouteChainMap {
     }
 
     PlanForward swimmable(FastPlayer player, Node from, Node to, AABB goal, BooleanSupplier stopped) {
-        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, player, goal, true), RouteChainSwim.MOST_TICKS));
+        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, map.timed, player, goal, true, PlanStop.NEVER).atAnyTick(), RouteChainSwim.MOST_TICKS));
         boolean[] stands = new boolean[near.map.surfaces.length];
         boolean[] holds = new boolean[near.map.ladders.length];
         Arrays.fill(stands, true);

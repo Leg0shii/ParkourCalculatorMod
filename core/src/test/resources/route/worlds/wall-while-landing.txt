@@ -1,0 +1,168 @@
+WITNESS wall-while-landing
+WORLD -702 56 121 -689 72 134
+TIME 0
+BLOCK -700 59 123 minecraft:ice 0 0.98 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 59 125 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 59 126 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 59 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 59 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 59 130 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 59 131 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 60 123 minecraft:stone 311304 0.6 0.0 0.0 0.0 1.0 0.125 1.0 0.0 0.0 0.625 1.0 0.875 1.0
+BLOCK -700 60 125 minecraft:stone 702903 0.6 0.0 0.875 0.0 1.0 1.0 1.0
+BLOCK -700 60 126 minecraft:stone 297637 0.6 0.0 0.0 0.0 1.0 0.125 1.0
+BLOCK -700 60 127 minecraft:stone_slab 8 0.6 0.0 0.5 0.0 1.0 1.0 1.0
+BLOCK -700 60 128 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -700 60 129 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK -700 62 127 minecraft:stone 750323 0.6 0.0 0.0 0.25 1.0 0.5625 0.625 0.0 0.0 0.6875 0.0625 0.5 1.0
+BLOCK -700 62 131 minecraft:stone 955866 0.6 0.75 0.0 0.0 1.0 1.0 1.0
+BLOCK -700 63 123 minecraft:stone 748397 0.6 0.0 0.0 0.8125 1.0 0.1875 1.0
+BLOCK -700 63 128 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -700 63 129 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK -699 59 123 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 59 124 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 59 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 59 128 minecraft:ice 0 0.98 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 59 130 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 60 126 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -699 60 127 minecraft:trapdoor 7 0.6 0.0 0.0 0.0 0.1875 1.0 1.0
+BLOCK -699 60 128 minecraft:ladder 4 0.6 0.875 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 60 130 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -699 61 128 minecraft:ladder 2 0.6 0.0 0.0 0.875 1.0 1.0 1.0
+BLOCK -699 62 126 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -699 62 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 62 131 minecraft:stone 268876 0.6 0.5 0.0 0.0 1.0 0.25 1.0 0.6875 0.0 0.0 0.875 0.9375 1.0
+BLOCK -699 63 124 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -699 63 125 minecraft:stone 310238 0.6 0.0 0.0 0.0 1.0 0.75 1.0
+BLOCK -699 63 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 63 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -699 63 130 minecraft:stone_slab 8 0.6 0.0 0.5 0.0 1.0 1.0 1.0
+BLOCK -698 59 123 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 59 124 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 59 125 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 59 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 59 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 59 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 59 131 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 60 123 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK -698 62 123 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 62 125 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 62 130 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -698 63 126 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK -698 63 127 minecraft:stone 886871 0.6 0.0 0.0 0.0 0.9375 1.0 1.0
+BLOCK -698 63 131 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -697 59 124 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 59 127 minecraft:ice 0 0.98 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 59 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 59 130 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 60 123 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 60 126 minecraft:carpet 0 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK -697 60 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 62 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 62 127 minecraft:stone 348120 0.6 0.0 0.0 0.5625 0.6875 0.625 0.9375
+BLOCK -697 62 128 minecraft:oak_stairs 3 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 1.0 1.0 0.5
+BLOCK -697 62 129 minecraft:oak_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK -697 62 130 minecraft:stone 937335 0.6 0.0 0.375 0.0 1.0 0.625 0.75
+BLOCK -697 63 124 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -697 63 125 minecraft:stone_slab 8 0.6 0.0 0.5 0.0 1.0 1.0 1.0
+BLOCK -696 59 123 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 59 125 minecraft:ice 0 0.98 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 59 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 59 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 59 128 minecraft:ice 0 0.98 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 59 131 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 60 123 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 60 126 minecraft:slime 926743 0.8 0.0 0.0 0.0 0.75 0.25 0.0625
+BLOCK -696 60 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 60 129 minecraft:stone 442420 0.6 0.0 0.0 0.5625 1.0 0.125 0.625 0.0 0.0 0.4375 1.0 1.0 0.625
+BLOCK -696 60 131 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK -696 61 131 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK -696 62 123 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 62 128 minecraft:glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK -696 62 131 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK -696 63 126 minecraft:stone 698097 0.6 0.0 0.875 0.125 1.0 1.0 0.75
+BLOCK -696 63 127 minecraft:slime 245568 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -696 63 131 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 123 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 124 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 125 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 130 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 59 131 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 60 123 minecraft:stone 888357 0.6 0.8125 0.0 0.0 0.9375 0.5625 1.0
+BLOCK -695 60 124 minecraft:ladder 4 0.6 0.875 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 60 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 60 127 minecraft:stone 705195 0.6 0.0 0.0 0.0 1.0 0.875 1.0
+BLOCK -695 60 131 minecraft:stone 349774 0.6 0.0 0.0 0.6875 1.0 0.1875 1.0
+BLOCK -695 61 124 minecraft:ladder 4 0.6 0.875 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 62 123 minecraft:oak_stairs 3 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 1.0 1.0 0.5
+BLOCK -695 62 124 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK -695 62 126 minecraft:stone 195199 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 62 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -695 63 124 minecraft:ice 252788 0.98 0.125 0.0 0.125 0.625 0.5625 1.0
+BLOCK -695 63 128 minecraft:stone 844378 0.6 0.0 0.0 0.625 1.0 0.5 1.0
+BLOCK -695 63 130 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -694 59 124 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -694 59 125 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -694 59 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -694 59 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -694 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -694 59 130 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -694 59 131 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -694 60 124 minecraft:slime 629931 0.8 0.0 0.0 0.0 1.0 0.9375 1.0
+BLOCK -694 60 125 minecraft:stone 992953 0.6 0.0 0.3125 0.25 1.0 0.5 0.5
+BLOCK -694 60 128 minecraft:stone 340855 0.6 0.5 0.375 0.4375 1.0 0.875 1.0
+BLOCK -694 60 131 minecraft:slime 314464 0.8 0.0 0.0 0.0 0.25 0.1875 0.875
+BLOCK -694 62 123 minecraft:stone 711346 0.6 0.0 0.375 0.0 1.0 0.5625 1.0
+BLOCK -694 62 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -694 62 128 minecraft:slime 216437 0.8 0.0625 0.5625 0.5 1.0 0.9375 0.75
+BLOCK -694 62 131 minecraft:stone_slab 8 0.6 0.0 0.5 0.0 1.0 1.0 1.0
+BLOCK -693 59 123 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 59 124 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 59 125 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 59 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 59 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 59 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 59 130 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 59 131 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 60 123 minecraft:stone 891807 0.6 0.0 0.5625 0.0 1.0 0.8125 0.5625
+BLOCK -693 62 125 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 62 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 62 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 62 129 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -693 62 131 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -693 63 127 minecraft:stone 225297 0.6 0.75 0.0 0.875 0.8125 0.0625 1.0
+BLOCK -692 59 124 minecraft:ice 0 0.98 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -692 59 125 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -692 59 126 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -692 59 128 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -692 59 129 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -692 59 130 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -692 59 131 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -692 60 124 minecraft:stone_slab 0 0.6 0.0 0.0 0.0 1.0 0.5 1.0
+BLOCK -692 60 127 minecraft:slime 397267 0.8 0.75 0.0 0.875 0.9375 0.125 1.0
+BLOCK -692 62 124 minecraft:stone 278323 0.6 0.0 0.0 0.0 0.125 0.875 1.0 0.0 0.0 0.0 0.375 0.625 0.125
+BLOCK -692 62 129 minecraft:skull 1 0.6 0.25 0.0 0.25 0.75 0.5 0.75
+BLOCK -692 63 127 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK -692 63 130 minecraft:stone 219782 0.6 0.0 0.0 0.375 0.1875 0.8125 0.625
+BLOCK -692 63 131 minecraft:stone 261026 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+START posX=-692.7878751602452 posY=60.12160004615784 posZ=125.94587766574404 minX=-693.0878751721662 minY=60.12160004615784 minZ=125.6458776538231 maxX=-692.4878751483243 maxY=61.92159999847412 maxZ=126.24587767766496 motionX=-0.16477170407252875 motionY=-0.1552320045166016 motionZ=-0.13180824774340588 yaw=146.4094 onGround=false collidedHorizontally=false collidedVertically=false inWater=false inWeb=false sprinting=true sneaking=false lowBox=false jumpTicks=9 jumpMovementFactor=0.025999999 fallDistance=0.0784 prevSneak=false prevMoveForward=1.0 sprintToggleTimer=0 sprintingTicksLeft=598 speed=0 slowness=0 jumpBoost=0 moveForward=1.0 moveStrafe=0.0 medium=0 turnCost=0.0 turnRate=0.0
+KEYS 65 234.43307
+KEYS 73 287.74292
+KEYS 81 332.74045
+KEYS 69 377.7507
+KEYS 69 377.74194
+KEYS 81 332.75027
+KEYS 69 377.73053
+KEYS 65 332.73984
+GOAL -692.3 -690.7 127.7 129.3 60.0
+END

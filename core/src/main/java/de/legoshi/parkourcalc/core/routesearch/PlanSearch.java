@@ -595,7 +595,7 @@ public final class PlanSearch {
         ways = new PlanMapped(map, forward, false, this::abandoned);
         first = new PlanRoot(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
-        corners = PlanCorners.ON && config.ownOrders && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, config.threads > 1) : null;
+        corners = PlanCorners.ON && config.ownOrders && !config.siblings && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, config.threads > 1) : null;
         catches = PlanCatchCorners.ON && corners != null && map.ladders.length > 0 ? new PlanCatchCorners(scene, new WindowRows.Target(target()), origin, new PlanWholeMap(map, forward, this::abandoned), timed != null, config.threads, () -> limit, this::abandoned) : null;
         settledFrom = timed == null ? 0 : timed.settled();
         WindowScene settled = timed == null || corners == null ? scene : new WindowScene(t -> worldAt(settledFrom), new FastPlayer[]{low, high});
@@ -2043,7 +2043,7 @@ public final class PlanSearch {
                     }
                     return;
                 }
-                if (!level.again && !level.leaps() && level.root.nearby.far(draft)) {
+                if (!config.siblings && !level.again && !level.leaps() && level.root.nearby.far(draft)) {
                     hopsUnseen(level, draft);
                     synchronized (level) {
                         level.beyond.add(draft);

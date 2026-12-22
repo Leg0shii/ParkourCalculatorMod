@@ -40,7 +40,7 @@ final class PlanMovesRare {
     }
 
     static boolean uses(PlanMap map, PlanReach.Leg leg) {
-        return leg.climb != null && leg.bumped() || uses(map, leg.climb) || uses(map, leg.grab);
+        return leg.sneaked != 0L || leg.climb != null && leg.bumped() || uses(map, leg.climb) || uses(map, leg.grab);
     }
 
     static boolean uses(PlanMap map, PlanReach.Climb climb) {

@@ -37,7 +37,12 @@ final class ChainBench {
         final double cpu = Double.parseDouble(System.getProperty("pkc.chain.cpu", "0"));
         final double cpuBefore = cpu();
         c.cancelled = () -> cpu > 0.0 ? cpu() - cpuBefore > cpu : System.nanoTime() - t0 > budget;
+        final int[] told = {Integer.MAX_VALUE};
         c.onRoute = (keys, yaws) -> {
+            if (keys.length >= told[0]) {
+                return;
+            }
+            told[0] = keys.length;
             double at = (System.nanoTime() - t0) / 1e9;
             res.first = res.found ? res.first : at;
             res.found = true;
@@ -64,9 +69,9 @@ final class ChainBench {
                 steps.append(String.format(Locale.ROOT, " %d at %.1f s", keys.length, (System.nanoTime() - t0) / 1e9));
             };
             final RouteChainSeams seams = new RouteChainSeams(w0, p.timeline, start, p.goal, sc);
-            final java.util.function.BiConsumer<int[], float[]> told = c.onRoute;
+            final java.util.function.BiConsumer<int[], float[]> before = c.onRoute;
             c.onRoute = (keys, yaws) -> {
-                told.accept(keys, yaws);
+                before.accept(keys, yaws);
                 if (seams.add(keys, yaws)) {
                     shortKeys[0] = keys;
                     shortYaws[0] = yaws;

@@ -132,7 +132,7 @@ final class PlanMap implements Cloneable {
         high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
         int[] near = low.clone();
-        spring = PlanSprings.deepest(world, low, high, Math.min(y0, origin.posY), Math.max(y1, origin.posY));
+        spring = PlanSprings.deepest(world, low, high, Math.min(y0, origin.posY), Math.max(y1, origin.posY + PlanSprings.fallen(origin.motionY)));
         low[1] = springs ? spring : low[1];
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
         List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), world, low, high, times, stop);
@@ -332,9 +332,9 @@ final class PlanMap implements Cloneable {
     private long[][] grips(FastWorld world, int[] low, int[] high) {
         long[][] out = new long[surfaces.length][];
         Map<Integer, Map<Float, long[]>> levels = new HashMap<Integer, Map<Float, long[]>>();
-        for (int s = 0; timed == null && s < surfaces.length; s++) {
+        for (int s = 0; s < surfaces.length; s++) {
             Map<Float, long[]> level = levels.computeIfAbsent(PlanGrip.cell(surfaces[s].height), cell -> level(world, cell, low, high));
-            out[s] = surfaces[s].perch ? null : level.get(surfaces[s].slipperiness);
+            out[s] = surfaces[s].perch || changes(s) ? null : level.get(surfaces[s].slipperiness);
         }
         return out;
     }
@@ -376,6 +376,11 @@ final class PlanMap implements Cloneable {
         PlanMap out = from(origin, held, start);
         out.timed = times;
         return out.since(0);
+    }
+
+    PlanMap begins(int tick) {
+        timed = timed == null ? null : timed.later(tick);
+        return since(0);
     }
 
     PlanMap since(int tick) {
