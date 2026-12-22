@@ -29,7 +29,7 @@ final class ExactRivalPlace implements java.io.Serializable {
 
     static int flags(ProofNode node) {
         int own = node.gait & ProofNode.FLAGS;
-        return node.ground ? own & ~ProofNode.SLOW : own;
+        return node.ground || ProofRuleStep.strolled(node.gait) ? own & ~ProofNode.SLOW : own;
     }
 
     boolean meets(ProofTiles.Tile t) {

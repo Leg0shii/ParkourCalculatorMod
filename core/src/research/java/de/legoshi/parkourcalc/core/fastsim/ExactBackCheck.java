@@ -21,6 +21,8 @@ public final class ExactBackCheck {
         random = new Random(seed);
     }
 
+    private static final double[][] THIN = {{1, 1}, {1, 0.25}, {0.25, 0.06}, {0.06, 0.06}};
+
     public static void main(String[] args) throws Exception {
         long seed = Long.getLong("pkc.back.seed", 1L);
         double seconds = Double.parseDouble(System.getProperty("pkc.back.seconds", "40"));
@@ -85,8 +87,9 @@ public final class ExactBackCheck {
         ExactCase problem = new ExactCase(timeline, world, path.get(0), goal, last, true);
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
+        double[] thin = THIN[random.nextInt(THIN.length)];
         run.passes = Arrays.asList(new ExactRun.Pass(true, false, 1, 0.02, 4, 2), new ExactRun.Pass(false, false, 1, 0.02, 1, 2),
-                new ExactRun.Pass(false, false, 1 + 3 * random.nextInt(2), 0.01, 1, 1), new ExactRun.Pass(false, random.nextBoolean(), 1, 0.02, 1, 2));
+                new ExactRun.Pass(false, false, 1 + 3 * random.nextInt(2), 0.01, thin[0], 1), new ExactRun.Pass(false, random.nextBoolean(), 1, 0.02, thin[1], 2));
         List<String> lines = new ArrayList<String>();
         run.say = lines::add;
         String[] lost = {null};

@@ -237,9 +237,9 @@ final class ExactRival {
             rules.step(new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, n.gait, set, n.tile), sink(from, next, n.y, n.y, n.y, null));
             return;
         }
-        ProofHeights heights = new ProofHeights(rules.worldAt(n.tick), n.set, e.low, e.high, n.vy);
+        ProofHeights heights = new ProofHeights(rules.worldAt(n.tick), n.set, e.low, e.high, n.vy, n.vy, n.ground, rules.effects);
         ProofTiles.Tile tile = rules.tile(n);
-        for (double[] part : heights.parts(e.low, e.high, n.vy)) {
+        for (double[] part : heights.parts(e.low, e.high, n.vy, heights.liquid() ? ExactHeights.pulls(n.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL, rules.water, rules.worldAt(n.tick), n.set, tile) : null)) {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
             rules.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.gait, set, n.tile), sink(from, next, part[0], part[1], part[2], heights));
         }
@@ -252,11 +252,11 @@ final class ExactRival {
                 if (node.set == null || node.set.empty()) return;
                 double a = node.y;
                 double b = node.y;
-                if (heights != null && !heights.fixed(node.y)) {
+                if (heights != null && !heights.fixed(node.y, node.byV)) {
                     a = low + (node.y - at) - ROUNDING;
                     b = high + (node.y - at) + ROUNDING;
                 }
-                boolean fixed = heights == null || heights.fixed(node.y);
+                boolean fixed = heights == null || heights.fixed(node.y, node.byV);
                 double[] lift = {low, high, fixed ? node.y : node.y - at, fixed ? 1 : 0};
                 if (problem.goal.possible(node, a, b)) finish(from, node, lift);
                 double[] own = null;
