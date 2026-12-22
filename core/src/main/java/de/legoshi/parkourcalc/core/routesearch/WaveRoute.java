@@ -241,7 +241,15 @@ public final class WaveRoute {
             yaws = result.yaws;
             bound = result.ticks;
             tube = trace(origin, keys, yaws);
+            Consumer<List<InputRow>> gain = guidedGain;
+            if (gain != null) {
+                List<InputRow> got = rows(keys, yaws);
+                if (got != null) {
+                    gain.accept(got);
+                }
+            }
         }
+        guidedExhausted = guide >= guides.length;
         if (keys == null) {
             return cut;
         }
@@ -263,6 +271,8 @@ public final class WaveRoute {
         return rows(keys, yaws);
     }
 
+    public volatile Consumer<List<InputRow>> guidedGain;
+    public volatile boolean guidedExhausted;
     public volatile String repairNote = "";
     public volatile String loopNote = "";
 
