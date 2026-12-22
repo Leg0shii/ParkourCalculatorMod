@@ -1,0 +1,591 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+
+final class RouteJointLand {
+
+    private static final double FULL = 0.995;
+    private static final int ROUNDS = 160;
+    private static final double REST = 0.7;
+    private static final int REFINES = 14;
+    private static final double BREAK = 1.0e-10;
+    private static final double FINE = 1.0e-11;
+    private static final double[] RIM_TRIES = {0.0, 0.002, -0.002, 0.01, -0.01, 0.05, -0.05};
+    private static final double[] INNER_TRIES = {1.0, -1.0, 0.0, 0.5, -0.5};
+    private static final int AHEAD_PASSES = 3;
+    private static final double CLEAN = 1.0e-13;
+    private static final double WIDEST = 0.6;
+    private static final boolean TRACE = Boolean.getBoolean("pkc.joint.trace");
+
+    private final RouteJointPlan plan;
+    private final RouteJointChain c;
+    private final int n;
+    final float[] yaws;
+    final int[] keys;
+    private final double[] bestX;
+    private final double[] bestZ;
+    private final boolean[] idle;
+    private final boolean[] strolls;
+    private final double[] heading;
+    private final double[] was;
+    private final double[] oldX;
+    private final double[] oldZ;
+    private final double[] oldMoveX;
+    private final double[] oldMoveZ;
+    private final double[] nowMoveX;
+    private final double[] nowMoveZ;
+    private final double[] dirX;
+    private final double[] dirZ;
+    private final boolean[] ownCutX;
+    private final boolean[] ownCutZ;
+    private final double[] feed;
+    double miss;
+    boolean landed;
+    int broke = -1;
+    double brokeAt;
+    double brokeWide;
+    int rounds;
+    String said = "";
+
+    RouteJointLand(RouteJointPlan plan) {
+        this.plan = plan;
+        c = plan.chain;
+        n = plan.n;
+        yaws = new float[n];
+        keys = new int[n];
+        idle = new boolean[n];
+        strolls = new boolean[n];
+        bestX = new double[n];
+        bestZ = new double[n];
+        heading = new double[n];
+        was = new double[n];
+        oldX = new double[n + 1];
+        oldZ = new double[n + 1];
+        oldMoveX = new double[n];
+        oldMoveZ = new double[n];
+        nowMoveX = new double[n];
+        nowMoveZ = new double[n];
+        dirX = new double[n];
+        dirZ = new double[n];
+        ownCutX = new boolean[n];
+        ownCutZ = new boolean[n];
+        feed = new double[5 * n];
+        int side = 1;
+        for (int t = 0; t < n; t++) {
+            double ux = c.thrustX[t];
+            double uz = c.thrustZ[t];
+            double length = Math.sqrt(ux * ux + uz * uz);
+            double at = length > 1.0e-9 ? Math.atan2(-ux, uz) : t > 0 ? heading[t - 1] : 0.0;
+            double full = plan.steps[t].radius;
+            if (length < FULL * full) {
+                at += side * Math.acos(Math.max(0.0, length / full));
+                side = -side;
+            }
+            heading[t] = at;
+        }
+    }
+
+    RouteJointPlan plan() {
+        return plan;
+    }
+
+    private void write(int t) {
+        RouteJointScript.Step s = plan.steps[t];
+        double degrees = Math.toDegrees(heading[t]);
+        if (s.jump) {
+            keys[t] = FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP;
+        } else {
+            keys[t] = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
+            degrees += 45.0;
+        }
+        if (s.sneaks) {
+            keys[t] = FastMovement.W | FastMovement.A | FastMovement.SNEAK;
+        }
+        if (strolls[t]) {
+            keys[t] = FastMovement.W;
+            degrees = Math.toDegrees(heading[t]);
+        }
+        if (idle[t]) {
+            keys[t] = 0;
+        }
+        if (s.lifts) {
+            keys[t] |= FastMovement.JUMP;
+        }
+        double last = t == 0 ? plan.script.start.yaw : yaws[t - 1];
+        yaws[t] = (float) (last + Math.IEEEremainder(degrees - last, 360.0));
+    }
+
+    private static double cut(double v) {
+        return Math.abs(v) < MovementRules.SPEED_CUT_1_8 ? 0.0 : v;
+    }
+
+    private double follow() {
+        return follow(-1.0);
+    }
+
+    private double follow(double size) {
+        c.placeX[0] = c.startX;
+        c.placeZ[0] = c.startZ;
+        double x = c.startX;
+        double z = c.startZ;
+        double vx = c.moveX;
+        double vz = c.moveZ;
+        double sum = 0.0;
+        double mx = c.moveX;
+        double mz = c.moveZ;
+        for (int t = 0; t < n; t++) {
+            RouteJointScript.Step s = plan.steps[t];
+            nowMoveX[t] = mx;
+            nowMoveZ[t] = mz;
+            vx += s.driftX;
+            vz += s.driftZ;
+            if (size >= 0.0) {
+                int f = 5 * t;
+                double v = -size * feed[f] - feed[f + 1] * (x - oldX[t]) - feed[f + 2] * (mx - oldMoveX[t])
+                        - feed[f + 3] * (z - oldZ[t]) - feed[f + 4] * (mz - oldMoveZ[t]);
+                heading[t] = was[t] + Math.max(-WIDEST, Math.min(WIDEST, v));
+            }
+            write(t);
+            ownCutX[t] = Math.abs(vx) < MovementRules.SPEED_CUT_1_8;
+            ownCutZ[t] = Math.abs(vz) < MovementRules.SPEED_CUT_1_8;
+            if (ownCutX[t]) {
+                vx = 0.0;
+            }
+            if (ownCutZ[t]) {
+                vz = 0.0;
+            }
+            float yaw = yaws[t];
+            if (s.jump && s.radius > 0.2) {
+                float f = yaw * 0.017453292F;
+                vx -= (double) (sin(f) * MovementRules.SPRINT_JUMP_PUSH);
+                vz += (double) (cos(f) * MovementRules.SPRINT_JUMP_PUSH);
+            }
+            float forward = idle[t] ? 0.0F : MovementRules.INPUT_SCALE;
+            float strafe = s.jump || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
+            if (s.sneaks) {
+                forward *= MovementRules.SNEAK_SCALE;
+                strafe *= MovementRules.SNEAK_SCALE;
+            }
+            float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.radius - MovementRules.SPRINT_JUMP_PUSH : s.radius) / MovementRules.INPUT_SCALE : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : c.radius[t]);
+            float f = (float) Math.sqrt((double) (strafe * strafe + forward * forward));
+            f = push / Math.max(1.0F, f);
+            strafe *= f;
+            forward *= f;
+            float rad = yaw * (float) Math.PI / 180.0F;
+            float f1 = sin(rad);
+            float f2 = cos(rad);
+            vx += (double) (strafe * f2 - forward * f1);
+            vz += (double) (forward * f2 + strafe * f1);
+            c.heldX[t] = s.ladder && Math.abs(vx) > RouteJointChain.CLAMP;
+            c.heldZ[t] = s.ladder && Math.abs(vz) > RouteJointChain.CLAMP;
+            if (s.ladder) {
+                vx = Math.max(-RouteJointChain.CLAMP, Math.min(RouteJointChain.CLAMP, vx));
+                vz = Math.max(-RouteJointChain.CLAMP, Math.min(RouteJointChain.CLAMP, vz));
+            }
+            double arm = idle[t] ? 0.0 : strolls[t] ? s.stroll : c.radius[t];
+            dirX[t] = -arm * Math.cos(heading[t]);
+            dirZ[t] = -arm * Math.sin(heading[t]);
+            x += vx;
+            z += vz;
+            int k = 2 * (t + 1);
+            c.meantX[t + 1] = x;
+            c.meantZ[t + 1] = z;
+            c.goneX[t + 1] = vx;
+            c.goneZ[t + 1] = vz;
+            sum += square(over(x, c.low[k], c.high[k])) + square(over(z, c.low[k + 1], c.high[k + 1]))
+                    + square(over(vx, c.lowMove[k], c.highMove[k])) + square(over(vz, c.lowMove[k + 1], c.highMove[k + 1]));
+            if (s.stopX) {
+                x = s.wallX;
+                vx = 0.0;
+            }
+            if (s.stopZ) {
+                z = s.wallZ;
+                vz = 0.0;
+            }
+            c.placeX[t + 1] = x;
+            c.placeZ[t + 1] = z;
+            mx = vx;
+            mz = vz;
+            vx *= s.carry;
+            vz *= s.carry;
+        }
+        return sum;
+    }
+
+    private static double square(double v) {
+        return v * v;
+    }
+
+    private static double over(double at, double low, double high) {
+        return at < low ? at - low : at > high ? at - high : 0.0;
+    }
+
+    private static float sin(float rad) {
+        return McSineTable.TABLE[(int) (rad * 10430.378F) & 65535];
+    }
+
+    private static float cos(float rad) {
+        return McSineTable.TABLE[(int) (rad * 10430.378F + 16384.0F) & 65535];
+    }
+
+    private double cost() {
+        c.hold = 0.0;
+        return c.follow();
+    }
+
+    private double ahead(int t, double[] state) {
+        c.from = t;
+        c.startX = state[0];
+        c.startZ = state[1];
+        RouteJointScript.Step s = plan.steps[t];
+        c.moveX = t == 0 && s.driftX != 0.0 ? state[2] : cut(state[2] + s.driftX);
+        c.moveZ = t == 0 && s.driftZ != 0.0 ? state[3] : cut(state[3] + s.driftZ);
+        plan.carries();
+        double best = cost();
+        for (int i = 0; i < AHEAD_PASSES && best > CLEAN; i++) {
+            c.newton(1.0e-5, 1.0e-6, 8);
+            plan.cutsAsMoved();
+            plan.carries();
+            best = cost();
+        }
+        return best;
+    }
+
+    boolean walk(RouteGoal goal) {
+        double startX = c.startX;
+        double startZ = c.startZ;
+        double moveX = c.moveX;
+        double moveZ = c.moveZ;
+        double[] state = {startX, startZ, moveX, moveZ};
+        double worst = 0.0;
+        for (int t = 0; t < n; t++) {
+            double before = 0.0;
+            if (t < n - 1 || t == 0) {
+                plan.toRim();
+                before = ahead(t, state);
+                if (t % 8 == 0) {
+                    c.newton(1.0e-4, 1.0e-6, 6);
+                    before = cost();
+                }
+                worst = Math.max(worst, before);
+            }
+            double ux = c.thrustX[t];
+            double uz = c.thrustZ[t];
+            double length = Math.sqrt(ux * ux + uz * uz);
+            double full = plan.steps[t].radius;
+            double at = length > 1.0e-9 ? Math.atan2(-ux, uz) : t > 0 ? heading[t - 1] : 0.0;
+            boolean rim = length > FULL * full;
+            if (t == n - 1) {
+                heading[t] = at;
+                go(t, state);
+                continue;
+            }
+            double wide = Math.acos(Math.max(0.0, Math.min(1.0, length / full)));
+            double[] keptX = c.thrustX.clone();
+            double[] keptZ = c.thrustZ.clone();
+            double[] first = null;
+            double best = Double.MAX_VALUE;
+            double chosen = at;
+            boolean rests = false;
+            boolean walks = false;
+            boolean mayStroll = plan.steps[t].stroll > 0.0 && !plan.steps[t].jump && !plan.steps[t].sneaks && length < 0.9 * full;
+            double slow = mayStroll ? Math.acos(Math.max(0.0, Math.min(1.0, length / plan.steps[t].stroll))) : 0.0;
+            boolean mayRest = !plan.steps[t].jump && !plan.steps[t].stopX && !plan.steps[t].stopZ && !plan.steps[t].sneaks && length < REST * full;
+            double after = c.radius[t + 1];
+            double afterRest = !plan.steps[t + 1].grounded && !plan.steps[t + 1].sneaks ? Math.min(after, MovementRules.AIR_PUSH) : after;
+            double[] tries = rim ? RIM_TRIES : INNER_TRIES;
+            for (int i = 0; i < tries.length + 1 + INNER_TRIES.length; i++) {
+                boolean rest = i == tries.length;
+                boolean stroll = i > tries.length;
+                if (rest && !mayRest || stroll && !mayStroll || best < FINE || rim && i > 0 && best < Math.max(FINE, 4.0 * before)) {
+                    continue;
+                }
+                System.arraycopy(keptX, 0, c.thrustX, 0, n);
+                System.arraycopy(keptZ, 0, c.thrustZ, 0, n);
+                double[] next = state.clone();
+                idle[t] = rest;
+                strolls[t] = stroll;
+                c.radius[t + 1] = rest || stroll ? afterRest : after;
+                heading[t] = rest ? at : stroll ? at + INNER_TRIES[i - tries.length - 1] * slow : at + tries[i] * (rim ? 1.0 : wide);
+                double cost = go(t, next);
+                cost += ahead(t + 1, next);
+                if (cost < best) {
+                    best = cost;
+                    chosen = heading[t];
+                    first = next;
+                    rests = rest;
+                    walks = stroll;
+                    System.arraycopy(c.thrustX, 0, bestX, 0, n);
+                    System.arraycopy(c.thrustZ, 0, bestZ, 0, n);
+                }
+            }
+            double step = rim ? 0.02 : Math.max(0.02, 0.5 * wide);
+            for (int i = 0; i < REFINES && best > FINE && !rests && best > 2.0 * before; i++) {
+                double middle = chosen;
+                boolean gained = false;
+                for (int side = -1; side <= 1; side += 2) {
+                    System.arraycopy(bestX, 0, c.thrustX, 0, n);
+                    System.arraycopy(bestZ, 0, c.thrustZ, 0, n);
+                    double[] next = state.clone();
+                    idle[t] = false;
+                    strolls[t] = walks;
+                    c.radius[t + 1] = walks ? afterRest : after;
+                    heading[t] = middle + side * step;
+                    double cost = go(t, next);
+                    cost += ahead(t + 1, next);
+                    if (cost < best) {
+                        best = cost;
+                        chosen = heading[t];
+                        first = next;
+                        gained = true;
+                        System.arraycopy(c.thrustX, 0, bestX, 0, n);
+                        System.arraycopy(c.thrustZ, 0, bestZ, 0, n);
+                        break;
+                    }
+                }
+                step *= gained ? 1.3 : 0.4;
+            }
+            System.arraycopy(bestX, 0, c.thrustX, 0, n);
+            System.arraycopy(bestZ, 0, c.thrustZ, 0, n);
+            idle[t] = rests;
+            strolls[t] = walks;
+            c.radius[t + 1] = rests || walks ? afterRest : after;
+            heading[t] = chosen;
+            state = first;
+            if (broke < 0 && best > BREAK && best > 4.0 * before && !c.full[t]) {
+                broke = t;
+                brokeAt = at;
+                brokeWide = rim ? 0.0 : wide;
+            }
+            if (TRACE && best > Math.max(1.0e-11, 1.5 * before)) {
+                RouteJointScript.Step s = plan.steps[t];
+                System.out.println(String.format(java.util.Locale.ROOT, "  walk %d %.2e > %.2e push %.4f of %.4f rest %b ladder %b climbs %b jump %b stop %b %b at %.5f %.5f move %.5f %.5f next x %.5f %.5f z %.5f %.5f", t, Math.sqrt(before), Math.sqrt(best), length, full, rests, s.ladder, s.climbs, s.jump, s.stopX, s.stopZ, state[0], state[1], state[2], state[3], c.low[2 * t + 2], c.high[2 * t + 2], c.low[2 * t + 3], c.high[2 * t + 3]) + plan.where(4));
+            }
+        }
+        c.from = 0;
+        c.startX = startX;
+        c.startZ = startZ;
+        c.moveX = moveX;
+        c.moveZ = moveZ;
+        plan.carries();
+        double end = follow();
+        miss = Math.sqrt(end);
+        said = "walked";
+        return replays(goal);
+    }
+
+    private double go(int t, double[] state) {
+        RouteJointScript.Step s = plan.steps[t];
+        write(t);
+        double vx = cut(state[2] + s.driftX);
+        double vz = cut(state[3] + s.driftZ);
+        float yaw = yaws[t];
+        if (s.jump && s.radius > 0.2) {
+            float f = yaw * 0.017453292F;
+            vx -= (double) (sin(f) * MovementRules.SPRINT_JUMP_PUSH);
+            vz += (double) (cos(f) * MovementRules.SPRINT_JUMP_PUSH);
+        }
+        float forward = idle[t] ? 0.0F : MovementRules.INPUT_SCALE;
+        float strafe = s.jump || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
+        if (s.sneaks) {
+            forward *= MovementRules.SNEAK_SCALE;
+            strafe *= MovementRules.SNEAK_SCALE;
+        }
+        float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.radius - MovementRules.SPRINT_JUMP_PUSH : s.radius) / MovementRules.INPUT_SCALE : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : c.radius[t]);
+        float f = (float) Math.sqrt((double) (strafe * strafe + forward * forward));
+        f = push / Math.max(1.0F, f);
+        strafe *= f;
+        forward *= f;
+        float rad = yaw * (float) Math.PI / 180.0F;
+        float f1 = sin(rad);
+        float f2 = cos(rad);
+        vx += (double) (strafe * f2 - forward * f1);
+        vz += (double) (forward * f2 + strafe * f1);
+        if (s.ladder) {
+            vx = Math.max(-RouteJointChain.CLAMP, Math.min(RouteJointChain.CLAMP, vx));
+            vz = Math.max(-RouteJointChain.CLAMP, Math.min(RouteJointChain.CLAMP, vz));
+        }
+        int k = 2 * (t + 1);
+        double off = square(over(state[0] + vx, c.low[k], c.high[k])) + square(over(state[1] + vz, c.low[k + 1], c.high[k + 1]))
+                + square(over(vx, c.lowMove[k], c.highMove[k])) + square(over(vz, c.lowMove[k + 1], c.highMove[k + 1]));
+        state[0] = s.stopX ? s.wallX : state[0] + vx;
+        state[1] = s.stopZ ? s.wallZ : state[1] + vz;
+        state[2] = s.stopX ? 0.0 : vx * s.carry;
+        state[3] = s.stopZ ? 0.0 : vz * s.carry;
+        return off;
+    }
+
+    private void turn(double hold) {
+        double p00 = 0.0;
+        double p01 = 0.0;
+        double p02 = 0.0;
+        double p03 = 0.0;
+        double p11 = 0.0;
+        double p12 = 0.0;
+        double p13 = 0.0;
+        double p22 = 0.0;
+        double p23 = 0.0;
+        double p33 = 0.0;
+        double q0 = 0.0;
+        double q1 = 0.0;
+        double q2 = 0.0;
+        double q3 = 0.0;
+        for (int j = n - 1; j >= 0; j--) {
+            RouteJointScript.Step s = plan.steps[j];
+            if (s.stopX) {
+                p00 = p01 = p02 = p03 = p11 = p12 = p13 = 0.0;
+                q0 = q1 = 0.0;
+            }
+            if (s.stopZ) {
+                p02 = p03 = p12 = p13 = p22 = p23 = p33 = 0.0;
+                q2 = q3 = 0.0;
+            }
+            int k = 2 * (j + 1);
+            double a = over(c.meantX[j + 1], c.low[k], c.high[k]);
+            double b = over(c.meantZ[j + 1], c.low[k + 1], c.high[k + 1]);
+            double d = over(c.goneX[j + 1], c.lowMove[k], c.highMove[k]);
+            double e = over(c.goneZ[j + 1], c.lowMove[k + 1], c.highMove[k + 1]);
+            if (a != 0.0) {
+                p00 += 1.0;
+                q0 += a;
+            }
+            if (b != 0.0) {
+                p22 += 1.0;
+                q2 += b;
+            }
+            if (d != 0.0) {
+                p11 += 1.0;
+                q1 += d;
+            }
+            if (e != 0.0) {
+                p33 += 1.0;
+                q3 += e;
+            }
+            double bx = c.heldX[j] ? 0.0 : dirX[j];
+            double bz = c.heldZ[j] ? 0.0 : dirZ[j];
+            double cx = c.heldX[j] || ownCutX[j] ? 0.0 : j == 0 ? 1.0 : plan.steps[j - 1].carry;
+            double cz = c.heldZ[j] || ownCutZ[j] ? 0.0 : j == 0 ? 1.0 : plan.steps[j - 1].carry;
+            double s0 = bx * (p00 + p01) + bz * (p02 + p03);
+            double s1 = bx * (p01 + p11) + bz * (p12 + p13);
+            double s2 = bx * (p02 + p12) + bz * (p22 + p23);
+            double s3 = bx * (p03 + p13) + bz * (p23 + p33);
+            double h = hold + bx * (s0 + s1) + bz * (s2 + s3);
+            double g = bx * (q0 + q1) + bz * (q2 + q3);
+            double y0 = s0;
+            double y1 = cx * (s0 + s1);
+            double y2 = s2;
+            double y3 = cz * (s2 + s3);
+            int f = 5 * j;
+            double inverse = 1.0 / h;
+            feed[f] = g * inverse;
+            feed[f + 1] = y0 * inverse;
+            feed[f + 2] = y1 * inverse;
+            feed[f + 3] = y2 * inverse;
+            feed[f + 4] = y3 * inverse;
+            double n01 = cx * (p00 + p01);
+            double n11 = cx * cx * (p00 + 2.0 * p01 + p11);
+            double n03 = cz * (p02 + p03);
+            double n12 = cx * (p02 + p12);
+            double n13 = cx * cz * (p02 + p03 + p12 + p13);
+            double n23 = cz * (p22 + p23);
+            double n33 = cz * cz * (p22 + 2.0 * p23 + p33);
+            double m1 = cx * (q0 + q1);
+            double m3 = cz * (q2 + q3);
+            p00 -= y0 * y0 * inverse;
+            p01 = n01 - y0 * y1 * inverse;
+            p02 -= y0 * y2 * inverse;
+            p03 = n03 - y0 * y3 * inverse;
+            p11 = n11 - y1 * y1 * inverse;
+            p12 = n12 - y1 * y2 * inverse;
+            p13 = n13 - y1 * y3 * inverse;
+            p22 -= y2 * y2 * inverse;
+            p23 = n23 - y2 * y3 * inverse;
+            p33 = n33 - y3 * y3 * inverse;
+            q0 -= y0 * feed[f];
+            q1 = m1 - y1 * feed[f];
+            q2 -= y2 * feed[f];
+            q3 = m3 - y3 * feed[f];
+        }
+    }
+
+    boolean land(RouteGoal goal) {
+        double hold = 1.0e-4;
+        double now = follow();
+        double kept = plan.margin;
+        for (rounds = 0; rounds < ROUNDS; rounds++) {
+            if (now < 1.0e-9 && replays(goal)) {
+                miss = Math.sqrt(now);
+                plan.margin = kept;
+                return true;
+            }
+            if (TRACE && (rounds < 20 || rounds % 20 == 0)) {
+                System.out.println(String.format(java.util.Locale.ROOT, "  round %d miss %.7f hold %.1e%s", rounds, Math.sqrt(now), hold, plan.where(6)));
+            }
+            turn(hold);
+            System.arraycopy(heading, 0, was, 0, n);
+            System.arraycopy(c.placeX, 0, oldX, 0, n + 1);
+            System.arraycopy(c.placeZ, 0, oldZ, 0, n + 1);
+            System.arraycopy(nowMoveX, 0, oldMoveX, 0, n);
+            System.arraycopy(nowMoveZ, 0, oldMoveZ, 0, n);
+            double size = 1.0;
+            boolean better = false;
+            for (int line = 0; line < 8; line++) {
+                double next = follow(size);
+                if (next < now) {
+                    now = next;
+                    better = true;
+                    break;
+                }
+                size *= 0.35;
+            }
+            if (!better) {
+                System.arraycopy(was, 0, heading, 0, n);
+                now = follow();
+                hold *= 10.0;
+                if (hold > 1.0) {
+                    hold = 1.0e-7;
+                }
+            } else {
+                hold = Math.max(1.0e-9, hold * 0.4);
+            }
+        }
+        miss = Math.sqrt(now);
+        plan.margin = kept;
+        return false;
+    }
+
+    boolean replays(RouteGoal goal) {
+        Movement189 movement = Movement189.on(plan.script.world);
+        FastPlayer p = plan.script.start.copy();
+        for (int t = 0; t < n; t++) {
+            RouteJointScript.Step s = plan.steps[t];
+            if (Math.abs(p.posY - s.from) > 1.0e-6) {
+                said = "tick " + t + " height " + p.posY + " wants " + s.from + " at " + p.posX + " " + p.posZ + " plan " + c.placeX[t] + " " + c.placeZ[t];
+                return false;
+            }
+            p.yaw = yaws[t];
+            movement.world(plan.script.at(t));
+            movement.tick(p, keys[t]);
+            if (Math.abs(p.posX - c.placeX[t + 1]) > 1.0e-5 || Math.abs(p.posZ - c.placeZ[t + 1]) > 1.0e-5) {
+                said = "tick " + t + " stay " + plan.stayAt[t] + " place " + p.posX + " " + p.posY + " " + p.posZ + " plan " + c.placeX[t + 1] + " " + s.to + " " + c.placeZ[t + 1];
+                return false;
+            }
+        }
+        said = "end";
+        landed = WaveRoute.reach(goal).reached(p) && ends(p);
+        return landed;
+    }
+
+    private boolean ends(FastPlayer p) {
+        double[] g = plan.goal;
+        return g.length <= 4 || within(p.posX, g[0], g[1]) && within(p.posZ, g[2], g[3]) && within(p.motionX, g[4], g[5]) && within(p.motionZ, g[6], g[7]);
+    }
+
+    private static boolean within(double v, double low, double high) {
+        return v >= low - 1.0e-6 && v <= high + 1.0e-6;
+    }
+}

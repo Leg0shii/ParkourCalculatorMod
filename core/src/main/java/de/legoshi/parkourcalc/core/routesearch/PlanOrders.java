@@ -37,10 +37,14 @@ final class PlanOrders {
     }
 
     static List<int[]> contacts(PlanMap map, FastWorld world, IntFunction<FastWorld> worlds, FastPlayer start, int[] keys, float[] yaws) {
+        return contacts(map, world, worlds, start, map.start, keys, yaws);
+    }
+
+    static List<int[]> contacts(PlanMap map, FastWorld world, IntFunction<FastWorld> worlds, FastPlayer start, int under, int[] keys, float[] yaws) {
         Movement189 movement = Movement189.on(world);
         FastPlayer p = start.copy();
         List<int[]> out = new ArrayList<int[]>();
-        int last = map.start;
+        int last = under;
         int climbed = PlanMap.NONE;
         for (int t = 0; t < keys.length; t++) {
             boolean grounded = p.onGround;

@@ -6,8 +6,10 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
 
@@ -15,20 +17,29 @@ final class RouteChainWalk {
 
     interface Places {
         boolean same(FastPlayer a, FastPlayer b);
+
+        default double left(FastPlayer p) {
+            return 0.0;
+        }
     }
 
     interface Joins {
         boolean back(FastPlayer at, int[] keys, float[] yaws, int onto);
     }
 
+    private static final boolean BACK = !"false".equals(System.getProperty("pkc.route.chainWalkBack"));
+    private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.chainWalkChains"));
+    private static final boolean JOINS_MORE = !"false".equals(System.getProperty("pkc.route.chainJoins"));
     private static final int LOOK = 2;
     private static final int SPARE = 6;
     private static final int LEAST_HOP = 5;
     private static final int LONGEST = 90;
+    private static final int FAR = 75;
     private static final int AHEAD = 24;
     private static final double SECOND = 1.0e9;
     private static final double MOST = 6.0;
     private static final double MOST_WITH_REST = 4.5;
+    private static final double MOST_FURTHER = 1.5;
     private static final double QUIET = 0.4;
     private static final int OWN_ORDERS = 50;
     private static final double QUIET_SHARE = 0.35;
@@ -47,10 +58,12 @@ final class RouteChainWalk {
     private final int[] keys;
     private final float[] yaws;
     private final List<Integer> marks = new ArrayList<Integer>();
+    private final Map<Integer, Integer> hopsBefore = new HashMap<Integer, Integer>();
     private int[] walkedKeys = new int[0];
     private float[] walkedYaws = new float[0];
     private PlanSearch.Given rest;
     private long work;
+    private final List<Step> steps = new ArrayList<Step>();
     private int gained;
     private int reached;
     private int stuck;
@@ -75,6 +88,7 @@ final class RouteChainWalk {
             FastPlayer p = states[t];
             if (p.onGround && !states[t - 1].onGround && p.motionY < PlanReach.BOUNCE && !p.inWater && (p.medium & ~Movement189.MEDIUM_LADDER) == 0) {
                 if (!marks.isEmpty() && places.same(states[marks.get(marks.size() - 1)], p)) {
+                    hopsBefore.put(t, marks.get(marks.size() - 1));
                     marks.remove(marks.size() - 1);
                 }
                 marks.add(t);
@@ -99,13 +113,15 @@ final class RouteChainWalk {
         reached = i;
         while (i < marks.size()) {
             int j = Math.min(i + LOOK, marks.size()) - 1;
-            while (j + 1 < marks.size() && marks.get(j + 1) - walkedKeys.length <= wide) {
+            while (j + 1 < marks.size() && span(passed, j + 1) <= wide) {
                 j++;
             }
-            while (j > i && marks.get(j) - walkedKeys.length > LONGEST) {
+            while (j > i && span(passed, j) > LONGEST) {
                 j--;
             }
-            PlanSearch.Given way = j == i && rest != null ? null : search(at, passed, j);
+            j = rest == null ? j : Math.max(j, reached);
+            PlanSearch.Given way = rest != null && (CHAINS ? j == reached : j == i) ? null : search(at, passed, j);
+            boolean nearby = way != null || j == reached;
             if (way == null && rest != null) {
                 way = rest;
                 j = reached;
@@ -114,11 +130,36 @@ final class RouteChainWalk {
                 way = search(at, passed, j);
             }
             if (way == null) {
+                int target = i;
+                for (int back = steps.size() - 1; BACK && way == null && back >= 0 && marks.get(target) - (CHAINS ? steps.get(back).passed : steps.get(back).ticks) <= LONGEST; back--) {
+                    Step step = steps.get(back);
+                    at = step.at;
+                    passed = step.passed;
+                    i = step.next;
+                    walkedKeys = Arrays.copyOf(walkedKeys, step.ticks);
+                    walkedYaws = Arrays.copyOf(walkedYaws, step.ticks);
+                    note.append(" back");
+                    j = target;
+                    way = i == target ? null : search(at, passed, j);
+                    steps.subList(back, steps.size()).clear();
+                }
+                i = way == null ? target : i;
+            }
+            if (way == null) {
                 note.append(" stuck");
                 stuck = marks.get(i) + 1;
                 return null;
             }
+            int far = CHAINS && nearby ? furthest(way.keys.length, j) : j;
+            if (far > j) {
+                rest = way;
+                reached = j;
+                PlanSearch.Given further = search(at, passed, far, false, MOST_FURTHER);
+                j = further == null ? j : far;
+                way = further == null ? way : further;
+            }
             int begins = walkedKeys.length;
+            steps.add(new Step(at, passed, i, begins));
             FastPlayer p = at.copy();
             Movement189 movement = Movement189.on(worlds.apply(begins));
             int used = 0;
@@ -146,12 +187,24 @@ final class RouteChainWalk {
                 reached = i;
             }
             note.append(' ').append(walkedKeys.length).append('/').append(passed);
-            if (walkedKeys.length < passed - gained && passed < keys.length && joins.back(at, walkedKeys, walkedYaws, passed)) {
+            if (walkedKeys.length < passed - (JOINS_MORE ? 0 : gained) && passed < keys.length && joins.back(at, walkedKeys, walkedYaws, passed)) {
                 gained = passed - walkedKeys.length;
                 note.append(" joins");
             }
         }
         return new PlanSearch.Given(walkedKeys, walkedYaws);
+    }
+
+    private int furthest(int ticks, int j) {
+        int far = j;
+        while (far + 1 < marks.size() && ticks + marks.get(far + 1) - marks.get(j) <= FAR) {
+            far++;
+        }
+        return far;
+    }
+
+    private int span(int passed, int j) {
+        return CHAINS ? rest == null || j <= reached ? marks.get(j) - passed : rest.keys.length + marks.get(j) - marks.get(reached) : marks.get(j) - walkedKeys.length;
     }
 
     private static boolean exact(FastPlayer a, FastPlayer b) {
@@ -163,12 +216,12 @@ final class RouteChainWalk {
     }
 
     private PlanSearch.Given search(FastPlayer at, int passed, int j) {
-        boolean open = marks.get(j) - walkedKeys.length <= OWN_ORDERS;
-        PlanSearch.Given way = search(at, passed, j, open);
-        return way == null && open ? search(at, passed, j, false) : way;
+        boolean open = span(passed, j) <= OWN_ORDERS;
+        PlanSearch.Given way = search(at, passed, j, open, rest == null ? MOST : MOST_WITH_REST);
+        return way == null && open ? search(at, passed, j, false, rest == null ? MOST : MOST_WITH_REST) : way;
     }
 
-    private PlanSearch.Given search(FastPlayer at, int passed, int j, boolean open) {
+    private PlanSearch.Given search(FastPlayer at, int passed, int j, boolean open, double longest) {
         int to = marks.get(j);
         int begins = walkedKeys.length;
         PlanSearch.Config c = new PlanSearch.Config();
@@ -180,14 +233,17 @@ final class RouteChainWalk {
         }
         c.mapTicks = Math.min(c.maxTicks + AHEAD, WindowRollout.MAX_TICKS);
         if (rest != null) {
-            c.given.add(rest);
+            c.given.add(CHAINS && j > reached ? rest.then(part(marks.get(reached), to, states[marks.get(reached)])) : rest);
         }
-        c.given.add(part(passed, to, states[passed]));
+        for (Integer from = passed; from != null; from = CHAINS && passed < to ? hopsBefore.get(from) : null) {
+            c.given.add(part(from, to, states[from]));
+        }
+        c.expected = CHAINS ? span(passed, j) : 0;
         c.ownOrders = open;
         c.whole = c.ownOrders;
         c.waterBeside = c.ownOrders;
         long began = System.nanoTime();
-        double most = patience * (rest == null ? MOST : MOST_WITH_REST);
+        double most = patience * longest;
         double[] last = {Double.NaN};
         c.cancelled = () -> {
             double since = (System.nanoTime() - began) / SECOND;
@@ -198,6 +254,20 @@ final class RouteChainWalk {
         work += hit.work;
         note.append(String.format(Locale.ROOT, " (%d to %d%s%s in %.1f s of %.1f)", hit.keys == null ? 0 : hit.keys.length, to - begins, open ? "" : " led", rest == null ? "" : " rest " + rest.keys.length, last[0], (System.nanoTime() - began) / SECOND));
         return hit.keys == null ? null : new PlanSearch.Given(hit.keys, hit.yaws);
+    }
+
+    private static final class Step {
+        final FastPlayer at;
+        final int passed;
+        final int next;
+        final int ticks;
+
+        Step(FastPlayer at, int passed, int next, int ticks) {
+            this.at = at;
+            this.passed = passed;
+            this.next = next;
+            this.ticks = ticks;
+        }
     }
 
     int stuck() {
