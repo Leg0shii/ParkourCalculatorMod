@@ -57,6 +57,8 @@ public final class RouteChain {
         public double room = 0.1;
         public double closer = 0.3;
         public boolean firstOnly;
+        public int open = 16;
+        public BooleanSupplier crowded = () -> false;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -169,6 +171,13 @@ public final class RouteChain {
             return Math.max(work, (long) (WORK_PER_NANO * nanos));
         }
 
+        void close() {
+            turns.clear();
+            mapped = null;
+            opened = false;
+            fresh = false;
+        }
+
         boolean hopeless() {
             return from.tick + least + to.bare >= Math.min(limit, outside) || late(from);
         }
@@ -265,6 +274,7 @@ public final class RouteChain {
     private final StringBuilder note = new StringBuilder();
     private final List<Leg> legs = new ArrayList<Leg>();
     private final List<Stop> stops = new ArrayList<Stop>();
+    private int closed;
     private double furthest = Double.POSITIVE_INFINITY;
     private long moved;
     private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
@@ -376,6 +386,7 @@ public final class RouteChain {
             note(leg, "left");
         }
         result.work += map.work();
+        note(closed + " closed");
         note(seams.note());
         result.note = note.toString();
         return result;
@@ -805,7 +816,31 @@ public final class RouteChain {
             note(leg, "done");
             legs.remove(leg);
         }
+        tidy();
         notifyAll();
+    }
+
+    private void tidy() {
+        List<Leg> open = new ArrayList<Leg>();
+        for (Leg leg : legs) {
+            if (leg.opened && !leg.busy) {
+                if (leg.hopeless()) {
+                    leg.close();
+                } else {
+                    open.add(leg);
+                }
+            }
+        }
+        int most = (config.crowded.getAsBoolean() ? 0 : config.open) + 2 * config.threads;
+        while (open.size() > most) {
+            Leg worst = open.get(0);
+            for (Leg leg : open) {
+                worst = leg.rank() > worst.rank() ? leg : worst;
+            }
+            worst.close();
+            closed++;
+            open.remove(worst);
+        }
     }
 
     private void further(Leg failed) {
