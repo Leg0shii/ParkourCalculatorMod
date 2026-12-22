@@ -23,7 +23,7 @@ final class ExactLong {
     private static final double INNER = 1.0e-8;
     private static final double ROUNDING = 1.0e-12;
     private static final double HEIGHT = 1.8F;
-    private static final double TIE = 2.01e-9;
+    private static final double TIE = 3.0e-12;
     private static final double EDGE = 2.0e-9;
     private static final double DRAG = 0.9800000190734863D;
     private static final double FALL = Math.log(DRAG);
@@ -41,8 +41,8 @@ final class ExactLong {
 
     static final class Settings {
         double grid = Double.parseDouble(System.getProperty("pkc.long.grid", "2"));
-        double wide = Double.parseDouble(System.getProperty("pkc.long.wide", "0.05880000107"));
-        double broad = Double.parseDouble(System.getProperty("pkc.long.broad", "0.23520000428"));
+        double wide = Double.parseDouble(System.getProperty("pkc.long.wide", String.valueOf(CLIMB / 2.0)));
+        double broad = Double.parseDouble(System.getProperty("pkc.long.broad", String.valueOf(CLIMB * 2.0)));
         double slop = Double.parseDouble(System.getProperty("pkc.long.slop", "1e-3"));
         double slip = Double.parseDouble(System.getProperty("pkc.long.slip", "1e-4"));
         boolean rough = Boolean.getBoolean("pkc.long.rough");
@@ -105,6 +105,7 @@ final class ExactLong {
         boolean freshIcy;
         boolean late;
         volatile Object window;
+        Place came;
         int witness = -1;
         int after;
         int soil;
@@ -183,6 +184,7 @@ final class ExactLong {
     private final Map<Double, Double> flights = new ConcurrentHashMap<Double, Double>();
     Watch watch;
     Place first;
+    volatile Place finish;
     int limit = NEVER;
     ExactLongNeed left;
     ExactCase known;
@@ -324,6 +326,7 @@ final class ExactLong {
             e.seen = true;
             if (e.target == null) {
                 w.hit = true;
+                if (finish == null) finish = from;
                 continue;
             }
             if (left != null && limit < NEVER && now + 1 + least(e.target, limit - now - 1, icy) > limit) {
@@ -331,7 +334,7 @@ final class ExactLong {
                 continue;
             }
             w.reached++;
-            take(w, e, set, icy);
+            take(w, e, set, icy, from);
         }
     }
 
@@ -345,7 +348,7 @@ final class ExactLong {
         return p.least;
     }
 
-    private void take(Worker w, ExactLongTape.Edge e, double[] set, boolean icy) {
+    private void take(Worker w, ExactLongTape.Edge e, double[] set, boolean icy, Place from) {
         Place place = e.target;
         if (place.set != null && (place.icy || !icy) && (place.gait & ~e.gait) == 0 && ExactLongBox.within(set, place.set)) {
             w.dominated++;
@@ -356,6 +359,7 @@ final class ExactLong {
                 place.fresh = set.clone();
                 place.freshGait = e.gait;
                 place.freshIcy = icy;
+                if (place.set == null) place.came = from;
                 w.touched.add(place);
                 return;
             }
@@ -437,7 +441,8 @@ final class ExactLong {
                     y0 = low + (node.y - at) - ROUNDING;
                     y1 = high + (node.y - at) + ROUNDING;
                 }
-                child(w, book, b, node, y0, y1, last[time], keep);
+                boolean moved = y0 != y1;
+                child(w, book, b, node, y0, y1, moved && low == from.low ? EDGE + ROUNDING : 0.0, moved && high == from.high ? EDGE + ROUNDING : 0.0, last[time], keep);
             }
         });
         if (rules.leftRegion && at < bottom && from.vy <= 0.0) return;
@@ -445,7 +450,7 @@ final class ExactLong {
         else if (rules.unsupported) w.wetNow = true;
     }
 
-    private void child(Worker w, ExactLongTape.Book book, Block b, ProofNode node, double y0, double y1, int until, boolean keep) {
+    private void child(Worker w, ExactLongTape.Book book, Block b, ProofNode node, double y0, double y1, double under, double over, int until, boolean keep) {
         if (y1 < lowest - 1.0) return;
         ProofSet set = node.set instanceof ExactLongTape.Pen ? node.set : book.creep(node.set);
         if (set == null) return;
@@ -474,8 +479,8 @@ final class ExactLong {
         int scale = hangs ? 2 : climbs ? 1 : settings.rough ? 2 : w.scale;
         double wide = scale == 2 ? settings.broad : settings.wide;
         double flight = flight(node.ground ? LEAP : node.vy);
-        long first = (long) Math.floor((y0 + flight + TIE) / wide);
-        long most = Math.max(first, (long) Math.floor((y1 + flight - TIE) / wide));
+        long first = (long) Math.floor((y0 + under + flight + TIE) / wide);
+        long most = Math.max(first, (long) Math.floor((y1 - over + flight - TIE) / wide));
         for (long k = first; k <= most; k++) {
             Key like = new Key(k, scale, node.vy, node.ground, 0, 0, 0, 0);
             spread(book, null, like, node, k * wide - flight - EDGE, (k + 1) * wide - flight + EDGE, set, x0, x1, z0, z1, until);
@@ -575,7 +580,7 @@ final class ExactLong {
         stand(x0, x1, z0, z1, new Key(Double.doubleToLongBits(low + 0.0), 0, HOLD, true, 0, 0, 0, 0), low, low, out);
         if (high <= low + SLACK) return;
         double flight = flight(LEAP);
-        for (long k = (long) Math.floor((low + flight + TIE) / settings.broad); k <= (long) Math.floor((high + flight - TIE) / settings.broad); k++) {
+        for (long k = (long) Math.floor((low + flight + EDGE) / settings.broad); k <= (long) Math.floor((high + flight - EDGE) / settings.broad); k++) {
             stand(x0, x1, z0, z1, new Key(k, 2, HOLD, true, 0, 0, 0, 0), k * settings.broad - flight - EDGE, (k + 1) * settings.broad - flight + EDGE, out);
         }
     }
@@ -628,6 +633,7 @@ final class ExactLong {
     }
 
     void clear() {
+        finish = null;
         for (Place p : places.values()) {
             p.set = null;
             p.fresh = null;

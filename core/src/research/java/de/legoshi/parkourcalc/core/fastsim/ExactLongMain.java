@@ -72,6 +72,15 @@ public final class ExactLongMain {
         int reached = run.goalTick < 0 ? 0 : run.backward();
         say("RESULT %s horizon %d first goal %d stopped %s at %d places %d blocks %d wet %d first %d left at %d back %d", p.label, horizon, run.goalTick,
                 run.stopped, run.tick, run.places.size(), run.blocks(), run.wet, run.firstWet, run.firstLeft, reached);
+        if (run.finish != null) {
+            java.util.ArrayDeque<ExactLong.Place> chain = new java.util.ArrayDeque<ExactLong.Place>();
+            for (ExactLong.Place at = run.finish; at != null && chain.size() < 1000; at = at.came) chain.addFirst(at);
+            for (ExactLong.Place at : chain) {
+                double[] s = at.set;
+                say("STEP %d y %.4f..%.4f vy %.4f %s x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", at.since, at.low, at.high, at.vy, at.key.ground ? "g" : run.climbs(at) ? "l" : "-", -s[4], s[0], -s[6], s[2],
+                        -s[20], s[16], -s[22], s[18]);
+            }
+        }
         census(run);
         follow.print();
     }
