@@ -3751,7 +3751,7 @@ public final class RouteSearchController {
                 FastWorld[] timeline = f.timeline(p, e, MAX_TICKS);
                 RouteMemory.Request request = new RouteMemory.Request(timeline != null ? timeline[0] : f.world, timeline,
                         planStart(f, template), g);
-                if (aheadSignature == signature) ahead.prepare(request);
+                ahead.prepare(request, () -> aheadSignature == signature);
             } catch (RuntimeException failed) {
                 aheadNote = "ahead failed: " + failed;
             }
