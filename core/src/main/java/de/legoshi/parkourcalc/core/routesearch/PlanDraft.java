@@ -86,7 +86,7 @@ final class PlanDraft {
     }
 
     private double[][] joined(PlanMap map, double[][] line) {
-        if (!JOINED || line[ticks].length < 3) {
+        if (!JOINED || grab != null || line[ticks].length < 3) {
             return line;
         }
         PlanCells[] layers = null;
