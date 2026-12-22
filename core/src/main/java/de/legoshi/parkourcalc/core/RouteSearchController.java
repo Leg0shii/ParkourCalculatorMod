@@ -118,7 +118,7 @@ public final class RouteSearchController {
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
     private static final boolean OFFERS = !"false".equals(System.getProperty("pkc.route.offers"));
-    private static final long FEWER_NANOS = Long.getLong("pkc.route.fewerMs", 200L) * 1_000_000L;
+    private static final long FEWER_NANOS = Long.getLong("pkc.route.fewerMs", 0L) * 1_000_000L;
     private static final String PLAN_TASK = "plan";
     private static final String LOOSE_TASK = "loose";
     private static final String CHAIN_TASK = "chain";
