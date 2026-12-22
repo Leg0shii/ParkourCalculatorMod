@@ -39,15 +39,11 @@ final class SeamsBench {
         c.longest = Integer.getInteger("pkc.seams.longest", c.longest);
         c.apart = Integer.getInteger("pkc.seams.apart", c.apart);
         c.quickTicks = Integer.getInteger("pkc.seams.quick", c.quickTicks);
-        c.leastSlack = Integer.getInteger("pkc.seams.slack", c.leastSlack);
         c.floor = Double.parseDouble(System.getProperty("pkc.seams.floor", "" + c.floor));
         c.sized = Double.parseDouble(System.getProperty("pkc.seams.sized", "" + c.sized));
         c.trust = Double.parseDouble(System.getProperty("pkc.seams.trust", "" + c.trust));
         c.alike = Double.parseDouble(System.getProperty("pkc.seams.alike", "" + c.alike));
         c.shared = Double.parseDouble(System.getProperty("pkc.seams.shared", "" + c.shared));
-        if (System.getProperty("pkc.seams.descents") != null) {
-            c.descents = java.util.Arrays.stream(System.getProperty("pkc.seams.descents").split(",")).filter(t -> !t.isEmpty()).mapToDouble(Double::parseDouble).toArray();
-        }
         c.cancelled = () -> System.nanoTime() - t0 > budget;
         c.onRoute = (k, y) -> steps.append(String.format(Locale.ROOT, " %d at %.1f s", k.length, (System.nanoTime() - t0) / 1e9));
         RouteChainSeams seams = new RouteChainSeams(w0, p.timeline, start, p.goal, c);

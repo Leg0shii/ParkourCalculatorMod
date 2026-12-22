@@ -34,8 +34,6 @@ public final class RouteChainSeams {
         public double trust = 0.5;
         public double alike = 3.0;
         public double shared = 0.1;
-        public double[] descents = {};
-        public int leastSlack = 5;
         public int others = 4;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
@@ -442,20 +440,6 @@ public final class RouteChainSeams {
         return Math.max(run, fall);
     }
 
-    private final class Turn {
-        final PlanSearch search;
-        final WindowTail tail;
-        final Into into;
-        final String name;
-
-        Turn(PlanSearch search, WindowTail tail, Into into, String name) {
-            this.into = into;
-            this.name = name;
-            this.search = search;
-            this.tail = tail;
-        }
-    }
-
     private final class Hunt {
         int from;
         int to;
@@ -468,13 +452,12 @@ public final class RouteChainSeams {
         long used;
         long nanos;
         long sunk;
-        int next;
         PlanForward mapped;
         Into into;
-        String name = "";
         PlanSearch.Given guide;
         boolean grafted;
-        List<Turn> turns = new ArrayList<Turn>();
+        PlanSearch search;
+        WindowTail tail;
 
         Hunt(int from, int to) {
             this.from = from;
@@ -504,8 +487,8 @@ public final class RouteChainSeams {
         }
 
         void shorterThan(int ticks) {
-            for (Turn turn : turns) {
-                turn.search.shorterThan(ticks);
+            if (search != null) {
+                search.shorterThan(ticks);
             }
         }
 
@@ -513,7 +496,6 @@ public final class RouteChainSeams {
             long t0 = System.nanoTime();
             if (guide != null && !grafted) {
                 grafted = true;
-                name = "graft";
                 PlanSearch.Result hit = new PlanSearch.Result();
                 hit.found = true;
                 hit.keys = guide.keys;
@@ -522,29 +504,29 @@ public final class RouteChainSeams {
             }
             if (!opened) {
                 Route route;
+                int first;
+                int last;
                 synchronized (RouteChainSeams.this) {
                     opened = true;
                     route = best;
+                    first = from;
+                    last = to;
                     if (lost) {
                         done = true;
                         return null;
                     }
                 }
-                open(route);
+                open(route, first, last);
             }
             PlanSearch.Result hit = null;
-            if (!turns.isEmpty()) {
-                Turn turn = turns.get(next++ % turns.size());
-                long before = turn.search.work() + mapped.work() + (turn.tail == null ? 0L : turn.tail.ticks);
-                hit = turn.search.slice(Math.max(config.firstWork, used / turns.size()));
-                spend(turn.search.work() + mapped.work() + (turn.tail == null ? 0L : turn.tail.ticks) - before);
-                into = turn.into;
-                name = turn.name;
-                if (!hit.found && turn.search.idle()) {
-                    turns.remove(turn);
-                }
+            if (search != null) {
+                long before = counted();
+                hit = search.slice(Math.max(config.firstWork, used));
+                spend(counted() - before);
+                done = !hit.found && search.idle();
+            } else {
+                done = true;
             }
-            done = turns.isEmpty();
             long took = System.nanoTime() - t0;
             nanos += took;
             (sunk == 0L ? opens : searches).addAndGet(took);
@@ -555,15 +537,19 @@ public final class RouteChainSeams {
             return hit;
         }
 
+        private long counted() {
+            return search.work() + mapped.work() + (tail == null ? 0L : tail.ticks);
+        }
+
         private void spend(long cost) {
             used += Math.max(1L, cost);
             work.addAndGet(cost);
         }
 
-        private void open(Route route) {
+        private void open(Route route, int from, int to) {
             int ticks = to - from;
             boolean whole = to == route.ticks();
-            WindowTail first = whole ? null : tail(route);
+            WindowTail first = whole ? null : tail(route, to);
             WindowRows.Target target = whole ? null : first.target(to - 1);
             if (!whole && target == null) {
                 return;
@@ -576,7 +562,7 @@ public final class RouteChainSeams {
                 aim = new Joint(new AABB(new Vec3dCore(Math.min(rect[0], last.posX), height, Math.min(rect[2], last.posZ)),
                         new Vec3dCore(Math.max(rect[1], last.posX), height, Math.max(rect[3], last.posZ))));
             }
-            PlanSearch.Config plain = plain(ticks);
+            PlanSearch.Config plain = config(ticks);
             FastPlayer start = route.states[from];
             mapped = PlanSearch.mapped(worldAt(from), later(from), start, aim, plain);
             if (mapped == null) {
@@ -587,11 +573,6 @@ public final class RouteChainSeams {
             if (possible >= ticks) {
                 return;
             }
-            double slack = ticks - possible;
-            for (int i = slack < config.leastSlack ? config.descents.length : 0; i < config.descents.length; i++) {
-                PlanSearch.Config c = wide(ticks, (int) Math.round(possible + config.descents[i] * slack));
-                turns.add(turn(route, c, aim, target, i == 0 ? first : null));
-            }
             if (guide != null) {
                 plain.given.add(guide);
                 plain.ownOrders = false;
@@ -600,23 +581,19 @@ public final class RouteChainSeams {
                     return;
                 }
             }
-            turns.add(turn(route, plain, aim, target, turns.isEmpty() ? first : null));
+            into = whole ? null : new Into(first, target, from, route.ticks());
+            tail = first;
+            plain.mapped = mapped;
+            plain.end = into;
+            search = new PlanSearch(worldAt(from), later(from), start, aim, plain);
         }
 
-        private Turn turn(Route route, PlanSearch.Config c, RouteGoal aim, WindowRows.Target target, WindowTail known) {
-            WindowTail own = target == null ? null : known == null ? tail(route) : known;
-            c.mapped = mapped;
-            Into into = target == null ? null : new Into(own, target, from, route.ticks());
-            c.end = into;
-            return new Turn(new PlanSearch(worldAt(from), later(from), route.states[from], aim, c), own, into, guide != null ? "guided" : c.coarse ? "to " + c.leastTicks : "all");
-        }
-
-        private WindowTail tail(Route route) {
+        private WindowTail tail(Route route, int to) {
             return new WindowTail(world, worlds, route.states[to], Arrays.copyOfRange(route.keys, to, route.ticks()),
                     Arrays.copyOfRange(route.yaws, to, route.ticks()), reach, goalRect(), goal.region().min.y, config.cancelled);
         }
 
-        private PlanSearch.Config plain(int ticks) {
+        private PlanSearch.Config config(int ticks) {
             PlanSearch.Config c = new PlanSearch.Config();
             c.threads = 1;
             c.eager = true;
@@ -626,24 +603,9 @@ public final class RouteChainSeams {
             return c;
         }
 
-        private PlanSearch.Config wide(int ticks, int target) {
-            PlanSearch.Config c = plain(ticks);
-            c.leastTicks = Math.min(target, ticks - 1);
-            c.listWork = 100_000L;
-            c.eagerMiss = 0.15;
-            c.byOrder = false;
-            c.dive = 0.1;
-            c.ways = true;
-            c.spread = 1.0;
-            c.mostRepeats = 0;
-            c.coarse = true;
-            c.mostAlike = 6;
-            return c;
-        }
-
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%d-%d %s (%.0f of %d) %.1fM %.1f s%s", from, to, name, possible, to - from, used / MILLION, nanos / 1.0e9, moved ? " moved" : "");
+            return String.format(Locale.ROOT, "%d-%d%s (%.0f of %d) %.1fM %.1f s%s", from, to, guide == null ? "" : search == null ? " graft" : " guided", possible, to - from, used / MILLION, nanos / 1.0e9, moved ? " moved" : "");
         }
     }
 
