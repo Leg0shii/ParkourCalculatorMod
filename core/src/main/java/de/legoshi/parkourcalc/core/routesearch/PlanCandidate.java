@@ -12,7 +12,8 @@ final class PlanCandidate {
 
     final WindowPlan plan;
     final int ticks;
-    final double[][] trail;
+    double[][] trail;
+    final List<double[][]> others;
     final List<PlanTree.Landing> path;
     final PlanReach.Climb grab;
     final PlanReach.Climb held;
@@ -63,6 +64,7 @@ final class PlanCandidate {
         this.plan = plan;
         this.ticks = draft.ticks;
         this.trail = draft.trail;
+        this.others = draft.others;
         this.path = draft.path;
         grab = draft.grab;
         held = map.held == null ? null : draft.climbs[0];

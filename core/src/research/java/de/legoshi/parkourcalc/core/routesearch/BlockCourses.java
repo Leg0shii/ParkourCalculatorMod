@@ -15,7 +15,7 @@ final class BlockCourses {
 
     static final class Course {
         String name;
-        final FastWorld world = new FastWorld(-6, -6, -8, 24, 12, 8);
+        FastWorld world = new FastWorld(-6, -6, -8, 24, 12, 8);
         final FastPlayer start = new FastPlayer();
         ConstraintGoal goal;
         FastWorld[] timeline;
@@ -89,6 +89,18 @@ final class BlockCourses {
             box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, y));
             goal = new ConstraintGoal(box, y);
             target = new double[]{x + 0.5, y, z + 0.5};
+            return this;
+        }
+
+        Course within(Constraint... box) {
+            goal = new ConstraintGoal(Arrays.asList(box), target[1]);
+            return this;
+        }
+
+        Course flying(double speed, double rise) {
+            start.onGround = false;
+            start.motionX = speed;
+            start.motionY = rise;
             return this;
         }
 
@@ -218,6 +230,47 @@ final class BlockCourses {
         return out;
     }
 
+    static Course changing(int seed) {
+        Random random = new Random(seed * 13L + 5L);
+        Course out = random.nextInt(3) == 0 ? wild(seed) : mixed(seed, 2, 4);
+        out.name = "changing-" + seed;
+        FastWorld[] timeline = new FastWorld[81];
+        for (int t = 0; t < timeline.length; t++) {
+            timeline[t] = out.at(t);
+        }
+        BlockKind open = box("trapdoor", 4, 0, 0, 0.8125, 1, 1, 1);
+        BlockKind shut = box("trapdoor", 0, 0, 0, 0, 1, 0.1875, 1);
+        for (int x = 3; x <= 30; x++) {
+            for (int z = -6; z <= 6; z++) {
+                for (int y = -8; y <= 8; y++) {
+                    BlockKind there = out.world.at(x, y, z);
+                    if (there == AIR || there.has(BlockKind.AIR) || there.has(BlockKind.WATER) || random.nextInt(3) != 0) {
+                        continue;
+                    }
+                    int tick = 8 + random.nextInt(40);
+                    boolean hinged = there.id.endsWith("trapdoor");
+                    boolean first = random.nextBoolean();
+                    BlockKind other = hinged ? there.meta == 0 ? open : shut : AIR;
+                    FastWorld last = null;
+                    FastWorld changed = null;
+                    for (int t = 0; t < timeline.length; t++) {
+                        if (t < tick == first) {
+                            if (timeline[t] != last) {
+                                last = timeline[t];
+                                changed = last.copy();
+                                changed.set(x, y, z, other);
+                            }
+                            timeline[t] = changed;
+                        }
+                    }
+                }
+            }
+        }
+        out.timeline = timeline;
+        out.world = timeline[0];
+        return out;
+    }
+
     static Course odd(int seed) {
         Random random = new Random(seed * 17L + 3L);
         BlockKind[] kinds = {STONE, kind("packed_ice", 0, 0.98F, 0, 0, 0, 1, 1, 1), box("soul_sand", 0, 0, 0, 0, 1, 0.875, 1),
@@ -325,6 +378,14 @@ final class BlockCourses {
         out.add(new Course("water-start").row(-1, 3, 0, STONE).put(-1, 1, 0, STONE).row(0, 2, 1, WATER).put(3, 1, 0, STONE).put(6, 1, 0, STONE).from(0.5, 1.2).floats(false).to(6, 2.0));
         out.add(plain("water-middle").row(3, 7, -1, STONE).row(4, 6, 0, WATER).put(7, 0, 0, STONE).put(10, 0, 0, STONE).to(10, 1.0));
         out.add(plain("lava-middle").row(3, 7, -1, STONE).row(4, 6, 0, lava).put(7, 0, 0, STONE).put(10, 0, 0, STONE).to(10, 1.0));
+        Constraint past = Constraint.scalar(Constraint.Field.X, Constraint.Op.GE, 10.0);
+        out.add(middle("goal-past-x", STONE, 6, 0, 10).within(past));
+        out.add(middle("goal-past-x-height", STONE, 6, 0, 10).within(past, Constraint.scalar(Constraint.Field.Y, Constraint.Op.GE, 0.5)));
+        out.add(middle("goal-tight", STONE, 6, 0, 10).within(Constraint.range(Constraint.Field.X, 11.1, 11.25, true, true), Constraint.range(Constraint.Field.Z, 0.9, 1.0, true, true)));
+        out.add(middle("goal-near-edge", STONE, 6, 0, 10).within(Constraint.range(Constraint.Field.X, 9.7, 9.75, true, true)));
+        out.add(middle("start-flying", STONE, 6, 0, 10).from(1.5, 1.6).flying(0.2, 0.1));
+        out.add(middle("start-falling", STONE, 6, 0, 10).from(0.5, 2.6).flying(0.0, -0.3));
+        out.add(middle("start-running", STONE, 6, 0, 10).from(1.9, 1.0).flying(0.15, -0.0784000015258789));
         out.add(middle("timed-appears", AIR, 6, 0, 10).timed(6, 0, AIR, STONE, 10));
         out.add(middle("timed-late", AIR, 6, 0, 10).timed(6, 0, AIR, STONE, 24));
         out.add(middle("timed-goes", STONE, 6, 0, 10).timed(6, 0, STONE, AIR, 22));

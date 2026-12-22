@@ -31,9 +31,11 @@ public final class PlanWhole {
         public int mostTouches = 3;
         public double possible = 1.0e-3;
         public boolean lands = true;
+        public boolean walls = Boolean.getBoolean("pkc.whole.walls");
         public boolean stopsAtFirst = true;
         public boolean onlyWithLadder = true;
         public int mostPieces = 400000;
+        PlanForward mapped;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute = (keys, yaws) -> { };
     }
@@ -50,6 +52,8 @@ public final class PlanWhole {
     public static final class Misses {
         public final List<Double> open = new ArrayList<Double>();
         public final List<String> plans = new ArrayList<String>();
+        public int unsettled;
+        public int ways;
         public boolean cut;
         public boolean finished;
     }
@@ -84,6 +88,7 @@ public final class PlanWhole {
     private boolean prepared;
     private String uncovered;
     private int first;
+    private int unsettled;
     private volatile int limit = Integer.MAX_VALUE;
     private PlanMap map;
     private PlanWholeTrunks trunks;
@@ -105,14 +110,14 @@ public final class PlanWhole {
     }
 
     private String prepare() {
-        map = new PlanMap(worldAt(0), origin, goal.region(), false);
+        map = config.mapped == null ? new PlanMap(worldAt(0), origin, goal.region(), false) : config.mapped.map;
         if (origin.onGround && map.start < 0 || !map.hasGoal()) {
             return "not covered";
         }
         if (config.onlyWithLadder && map.ladders.length == 0) {
             return "no ladder";
         }
-        PlanForward forward = new PlanForward(map, config.maxTicks, stopped);
+        PlanForward forward = config.mapped == null ? new PlanForward(map, config.maxTicks, stopped) : config.mapped;
         first = forward.seekGoal();
         if (first < 0) {
             return "no way in the map";
@@ -121,6 +126,7 @@ public final class PlanWhole {
         list = new PlanWholeList(whole, config.mostPlans, config.listWork, config.laterWork, stopped);
         scene = new WindowScene(this::worldAt, bounds());
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
+        solver.stops = config.walls;
         trunks = new PlanWholeTrunks(solver, config.possible, stopped);
         whole.trunks = trunks;
         whole.whole = draft -> {
@@ -161,30 +167,41 @@ public final class PlanWhole {
     }
 
     public Misses misses(int ticks, BooleanSupplier until) {
+        return misses(ticks, false, until);
+    }
+
+    Misses landing(int ticks, BooleanSupplier until) {
+        return misses(ticks, true, until);
+    }
+
+    private Misses misses(int ticks, boolean lands, BooleanSupplier until) {
         config.cancelled = until;
-        config.lands = false;
+        config.lands = lands;
+        config.walls = !lands;
         if (!prepared) {
             uncovered = prepare();
             prepared = true;
         }
         Misses out = new Misses();
+        unsettled = 0;
         if (uncovered != null) {
             out.finished = first < 0 && uncovered.equals("no way in the map");
             return out;
         }
         for (int touches = 1; touches <= config.mostTouches && ticks >= first; touches++) {
-            target(ticks, touches);
+            out.ways += target(ticks, touches);
             for (Way way : lastOpen) {
                 out.open.add(way.miss);
                 out.plans.add(way.text());
             }
         }
         out.cut = list.cut;
+        out.unsettled = unsettled;
         out.finished = !config.cancelled.getAsBoolean();
         return out;
     }
 
-    private void target(int ticks, int touches) {
+    private int target(int ticks, int touches) {
         long began = System.nanoTime();
         listed = 0L;
         solved = 0L;
@@ -227,7 +244,8 @@ public final class PlanWhole {
         }
         result.notes.add(String.format(Locale.ROOT, "%d ticks: %d touches | %d ways without a ladder, %d open; %d touches listed; %d ways over a ladder, %d open%s; %d landed | %.2f s: list %.2f, relax %.2f (%d, %.0f us), land %.2f",
                 ticks, touches, without, withoutOpen, list.pieces, tried[0] - without, open.size() - withoutOpen, list.cut ? ", list cut" : "", landed, 1.0e-9 * (System.nanoTime() - began),
-                1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)) + String.format(Locale.ROOT, " | shut %d of %d nodes %d passes %d rounds %d", solver.shut, solver.reaches, solver.allNodes, solver.passes, solver.chain.rounds));
+                1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)) + String.format(Locale.ROOT, " | unsettled %d stops %d shut %d of %d nodes %d passes %d rounds %d", unsettled, solver.stopped, solver.shut, solver.reaches, solver.allNodes, solver.passes, solver.chain.rounds));
+        return tried[0];
     }
 
     private void join(List<PlanCandidate> before, PlanWholePlace from, int ticks, int touches, List<Way> open, int[] tried) {
@@ -309,6 +327,7 @@ public final class PlanWhole {
         relaxes++;
         double miss = solver.begin(way) ? solver.relax(config.possible) : Double.MAX_VALUE;
         solved += System.nanoTime() - began;
+        unsettled += miss >= config.possible && !solver.proven ? 1 : 0;
         if (Boolean.getBoolean("pkc.whole.each")) {
             System.out.println("EACH " + way.size() + " " + solver.ticks() + " nodes " + solver.nodes + " us " + (System.nanoTime() - began) / 1000L + " miss " + miss + " " + way.get(way.size() - 1).plan.text());
         }
@@ -344,13 +363,13 @@ public final class PlanWhole {
     private FastPlayer[] bounds() {
         FastPlayer low = origin.copy();
         FastPlayer high = origin.copy();
-        AABB r = goal.region();
-        low.posX = Math.min(low.posX, finite(r.min.x, low.posX));
-        low.posY = Math.min(low.posY, finite(r.min.y, low.posY));
-        low.posZ = Math.min(low.posZ, finite(r.min.z, low.posZ));
-        high.posX = Math.max(high.posX, finite(r.max.x, high.posX));
-        high.posY = Math.max(high.posY, finite(r.max.y, high.posY));
-        high.posZ = Math.max(high.posZ, finite(r.max.z, high.posZ));
+        AABB r = PlanArea.closed(goal.region(), origin);
+        low.posX = Math.min(low.posX, r.min.x);
+        low.posY = Math.min(low.posY, r.min.y);
+        low.posZ = Math.min(low.posZ, r.min.z);
+        high.posX = Math.max(high.posX, r.max.x);
+        high.posY = Math.max(high.posY, r.max.y);
+        high.posZ = Math.max(high.posZ, r.max.z);
         return new FastPlayer[]{low, high};
     }
 
