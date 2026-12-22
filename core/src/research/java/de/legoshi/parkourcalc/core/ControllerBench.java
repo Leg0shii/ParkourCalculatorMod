@@ -212,7 +212,7 @@ public final class ControllerBench {
         double total = (System.nanoTime() - t0) / 1e9;
         Snapshot end = meter.snapshot(t0);
         meter.close();
-        boolean valid = last > 0 && rig.lands(c.insertedAt(), last);
+        boolean valid = last > 0 && rig.lands(c.insertedAt(), last) && rig.sameAfterSaving(c.insertedAt(), last);
         System.out.println(String.format(Locale.ROOT, "CTL %s %s threads %d | first %s | final %s | total %.1f s%s, real %.1f s | %s%s", name, how, threads,
                 last == 0 ? "none" : String.format(Locale.ROOT, "%.2f s %d ticks", firstAt, firstTicks),
                 last == 0 ? "none" : String.format(Locale.ROOT, "%d ticks at %.1f s", last, finalAt), total, stopped ? " (stopped)" : "",
@@ -583,6 +583,16 @@ public final class ControllerBench {
                 model.tick();
             }
             return out.toString();
+        }
+
+        boolean sameAfterSaving(int at, int ticks) {
+            double x = model.player().posX;
+            double z = model.player().posZ;
+            Vec3dCore none = new Vec3dCore(0.0, 0.0, 0.0);
+            SaveFile file = SaveIO.parseSafe(SaveIO.undoSnapshotJson(inputs, none, none, 0.0F, 0.0F, null, state));
+            if (file == null || file.rows == null || file.rows.size() != inputs.getRows().size()) return false;
+            SaveIO.applyRowsTo(file, inputs);
+            return lands(at, ticks) && model.player().posX == x && model.player().posZ == z;
         }
 
         boolean lands(int at, int ticks) {
