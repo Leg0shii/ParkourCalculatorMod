@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.fastsim.WaveYaw;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -20,6 +21,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 public final class ContactSwap {
+
+    private static final boolean DROPS_IDLE = !"false".equals(System.getProperty("pkc.route.swapDropsIdle"));
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -808,7 +811,7 @@ public final class ContactSwap {
 
         void describe() {
             if (search != null) {
-                note(String.format(Locale.ROOT, "%n [%s %s]", this, search.note()));
+                note(String.format(Locale.ROOT, "%n [%s %s]", this, search.note() + (tail == null ? "" : tail.note())));
             }
         }
 
@@ -891,7 +894,11 @@ public final class ContactSwap {
         }
     }
 
-    private Route play(int[] keys, float[] yaws) {
+    private Route play(int[] pressed, float[] yaws) {
+        int[] keys = pressed.clone();
+        if (DROPS_IDLE && config.fromBefore == Integer.MAX_VALUE) {
+            WaveYaw.dropIdleJumps(world, worlds, origin, keys, yaws);
+        }
         Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         List<FastPlayer> states = new ArrayList<FastPlayer>();
