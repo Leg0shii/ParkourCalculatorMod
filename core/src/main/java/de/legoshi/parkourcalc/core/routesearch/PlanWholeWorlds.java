@@ -8,9 +8,11 @@ import java.util.Map;
 
 final class PlanWholeWorlds {
 
+    static final boolean APART = !"false".equals(System.getProperty("pkc.whole.apart"));
     private static final int SPREAD = 3;
     private static final int BODY = 3;
 
+    boolean flights;
     private final WindowScene scene;
     private final Map<PlanLadder, Map<PlanLadder, FastWorld>> walls = new IdentityHashMap<PlanLadder, Map<PlanLadder, FastWorld>>();
     private final Map<PlanLadder, FastWorld> rungs = new IdentityHashMap<PlanLadder, FastWorld>();
@@ -49,6 +51,18 @@ final class PlanWholeWorlds {
             rungs.put(l, known);
         }
         return known;
+    }
+
+    boolean flies(WindowContact contact) {
+        return flights && contact.climbedTo && contact.grip != null && contact.endsAtGrab && !contact.ladder.wet();
+    }
+
+    FastWorld flight(WindowContact contact, int tick) {
+        return tick <= contact.release ? at(contact, tick) : tick >= contact.ladder.since ? scene.rungs(contact.ladder.plan) : scene.empty;
+    }
+
+    boolean waits(WindowContact contact, int tick) {
+        return APART && contact.climbedTo && contact.grip != null && tick < contact.release;
     }
 
     private FastWorld wall(PlanLadder l, PlanLadder beside) {

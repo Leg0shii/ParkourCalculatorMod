@@ -10,6 +10,7 @@ import static org.junit.Assert.assertTrue;
 public class PlanWholeChainTest {
 
     private static final double[] HOLDS = {3.0, 0.3, 0.03, 0.003, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7, 1.0e-7, 1.0e-7};
+    private static final double[] SOLVER_HOLDS = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.003, 0.001, 1.0e-4, 1.0e-5, 1.0e-5, 1.0e-5};
     private static final int PATHS = 400;
 
     @Test
@@ -31,6 +32,33 @@ public class PlanWholeChainTest {
             }
             assertTrue("path " + k + " misses " + chain.miss(), chain.miss() < 1.0e-4);
         }
+    }
+
+    @Test
+    public void closesTheMissOfLimitsAPathKeeps() {
+        Random random = new Random(13L);
+        int open = 0;
+        int closed = 0;
+        for (int k = 0; k < PATHS; k++) {
+            PlanWholePath path = new PlanWholePath(random, 5 + random.nextInt(36), false);
+            path.windows(0.5, k % 3 == 0 ? 0.0 : 0.001, 0.0);
+            PlanWholeChain chain = path.chain;
+            chain.afresh();
+            for (double hold : SOLVER_HOLDS) {
+                chain.hold = hold;
+                chain.relax();
+            }
+            double before = chain.miss();
+            if (before < 1.0e-9) {
+                continue;
+            }
+            open++;
+            double after = chain.close(1.0e-11);
+            assertEquals("path " + k, chain.miss(), after, 1.0e-15);
+            assertTrue("path " + k + " from " + before + " to " + after, after <= before);
+            closed += after < 1.0e-9 ? 1 : 0;
+        }
+        assertTrue(closed + " closed of " + open, open > PATHS / 10 && closed > 0.95 * open);
     }
 
     @Test

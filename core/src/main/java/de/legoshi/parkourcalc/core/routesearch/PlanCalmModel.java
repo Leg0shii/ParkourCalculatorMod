@@ -129,6 +129,7 @@ final class PlanCalmModel {
     private final double[][] hops;
 
     int count;
+    double[] motion;
     int[] kind = new int[64];
     int[] tick = new int[64];
     int[] axis = new int[64];
@@ -642,6 +643,10 @@ final class PlanCalmModel {
         }
         for (int i = 0; i < 2; i++) {
             within(i, n, goal[2 * i], goal[2 * i + 1]);
+            if (motion != null && drag[n - 1] > 0.0 && hit[i][n - 1] == 0) {
+                row(MOVE, n - 1, i, -1, (motion[2 * i] - kick[i][n - 1]) / drag[n - 1]);
+                row(MOVE, n - 1, i, 1, (kick[i][n - 1] - motion[2 * i + 1]) / drag[n - 1]);
+            }
             for (int t = 1; t <= n; t++) {
                 if (hit[i][t - 1] != 0) {
                     continue;
@@ -941,7 +946,7 @@ final class PlanCalmModel {
             if (at == null) {
                 continue;
             }
-            if (kind[k] == MOVE && held != null) {
+            if (kind[k] == MOVE && held != null && end(k) < n) {
                 limit[k] += Math.abs(motion(at, axis[k])) >= inertia != held[axis[k]][end(k)] ? step : 0.0;
             }
             if (kind[k] != PLACE) {

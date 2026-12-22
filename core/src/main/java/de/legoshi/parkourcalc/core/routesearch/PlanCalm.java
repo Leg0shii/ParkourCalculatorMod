@@ -33,6 +33,10 @@ public final class PlanCalm {
         public boolean flickOnly;
         List<Result> hints = Collections.emptyList();
         List<Result> shorts;
+        double[] motion;
+        double after = Double.NaN;
+        int[] draftKeys;
+        float[] draftYaws;
     }
 
     public static final class Result {
@@ -229,11 +233,13 @@ public final class PlanCalm {
             return;
         }
         model = new PlanCalmModel(world, worlds, trace, keys, yaws, goalRect);
+        model.motion = config.motion;
         if (!model.gap.isEmpty()) {
             note = "not covered: " + model.gap + ", ";
             return;
         }
         newton = new PlanKeysNewton(model, origin.yaw);
+        newton.after = config.after;
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
         double[][] place = new double[2][n + 1];
         for (int t = 0; t <= n; t++) {
@@ -246,6 +252,10 @@ public final class PlanCalm {
         double off = model.learn(trace, check.path);
         judge(check);
         note = String.format(Locale.ROOT, "%d rows, model off %.6f miss %.6f, ", model.count, off, check.path.missed);
+        if (config.draftKeys != null) {
+            join(lead);
+            return;
+        }
         for (int seed = seeds.getAndIncrement(); seed < config.runs && !spent(); seed = seeds.getAndIncrement()) {
             isle = isles.get();
             if (isle.stale.get() >= STALE && isles.compareAndSet(isle, isle.next())) {
@@ -570,7 +580,7 @@ public final class PlanCalm {
             turned[t] = d;
             before = yaw[t];
         }
-        return out + crowd(turned, n);
+        return out + crowd(turned, n) + (Double.isNaN(config.after) ? 0.0 : softCost(wrap(config.after - before)));
     }
 
     private double watch(double[] yaw) {
@@ -771,6 +781,28 @@ public final class PlanCalm {
         }
         model.rows(rows);
         return null;
+    }
+
+    private void join(AtomicReference<Result> lead) {
+        isle = isles.get();
+        quicks = QUICKS[0];
+        lastPrice = LAST_PRICE;
+        Draft now = draft(config.draftKeys, config.draftYaws);
+        settle(now);
+        Draft kept = now.copy();
+        for (int k = STIFFS.length; k >= 0; k -= 3) {
+            now = kept.copy();
+            if (k < STIFFS.length) {
+                refine(now, Arrays.copyOfRange(STIFFS, k, STIFFS.length), 20, NONE);
+            }
+            if (now.path == null) {
+                judge(now);
+            }
+            tried++;
+            if (now.path.missed < CLOSE && land(now, lead) || spent()) {
+                return;
+            }
+        }
     }
 
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
@@ -1220,7 +1252,7 @@ public final class PlanCalm {
         out.keeps = at.path == null ? null : new boolean[][]{at.path.keeps[0].clone(), at.path.keeps[1].clone()};
         FastPlayer[] played = play(out.keys, out.yaws);
         out.found = played[n] != null && goal.reached(played[n]) && model.breaks(played) == 0;
-        out.cost = out.found ? rate(origin.yaw, out.yaws) : NONE;
+        out.cost = out.found ? rate(origin.yaw, out.yaws) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
         return played;
     }
 
@@ -1240,6 +1272,10 @@ public final class PlanCalm {
                 break;
             }
         }
+    }
+
+    private static double wholeTurn(double d) {
+        return Math.abs(d) + steep(Math.abs(d));
     }
 
     public static double rate(float from, float[] yaws) {
