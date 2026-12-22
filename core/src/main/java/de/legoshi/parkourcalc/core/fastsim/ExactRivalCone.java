@@ -304,13 +304,13 @@ final class ExactRivalCone {
             raw[place] += 1;
             double low = field.rows[r + ExactRivalField.NEXT_LOW];
             double high = field.rows[r + ExactRivalField.NEXT_HIGH];
-            if (low > Double.NEGATIVE_INFINITY) {
+            if (!field.loose(e, a) && low > Double.NEGATIVE_INFINITY) {
                 p.below[a] = p.count;
                 double[] c = raw.clone();
                 c[0] -= low - THIN;
                 p.row(c);
             }
-            if (high < Double.POSITIVE_INFINITY) {
+            if (!field.loose(e, a) && high < Double.POSITIVE_INFINITY) {
                 p.above[a] = p.count;
                 double[] c = new double[size];
                 for (int i = 0; i < size; i++) c[i] = -raw[i];
