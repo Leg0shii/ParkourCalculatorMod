@@ -116,6 +116,7 @@ final class WindowContact implements Cloneable {
     FastWorld flooded;
     double bumpHeight = Double.NaN;
     double bumpMotion;
+    PlanHop hop;
 
     WindowContact(double x, double height, double z) {
         this.x = x;

@@ -14,6 +14,19 @@ final class PlanAlive implements PlanReach.Landings {
 
     private static final double BOUNCE_SCALE = 1000.0;
 
+    enum Aim {
+        ALL, TO_GOAL, TO_LADDER;
+
+        boolean goals() {
+            return this != TO_LADDER;
+        }
+
+        boolean ladders() {
+            return this != TO_GOAL;
+        }
+    }
+
+    final Aim aim;
     private final PlanMap map;
     final PlanCells[][] remaining;
     private final int target;
@@ -32,7 +45,8 @@ final class PlanAlive implements PlanReach.Landings {
     private int tick;
     private PlanWants wants;
 
-    PlanAlive(PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, BooleanSupplier stopped) {
+    PlanAlive(Aim aim, PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, BooleanSupplier stopped) {
+        this.aim = aim;
         this.map = map;
         this.remaining = remaining;
         this.target = target;
@@ -52,9 +66,9 @@ final class PlanAlive implements PlanReach.Landings {
 
     synchronized PlanCells[][] mask() {
         if (mask == null) {
-            wants = new PlanWants(map, remaining, target, climbs);
+            wants = new PlanWants(map, remaining, remaining, target, aim.ladders() ? climbs : null);
             mask = made();
-            wants = new PlanWants(map, remaining, mask, target, climbs);
+            wants = new PlanWants(map, remaining, mask, target, aim.ladders() ? climbs : null);
         }
         return mask;
     }
@@ -96,7 +110,7 @@ final class PlanAlive implements PlanReach.Landings {
             }
         }
         for (int s = 0; s < map.surfaces.length; s++) {
-            if (map.goals[s] && reach.within(reached[target][s], map.goalCells) != null) {
+            if (aim.goals() && map.goals[s] && reach.within(reached[target][s], map.goalCells) != null) {
                 keep(place(s, target));
             }
         }
@@ -167,7 +181,12 @@ final class PlanAlive implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return climbs.arrives(climb, remaining, target);
+        return aim.ladders() && climbs.arrives(climb, remaining, target);
+    }
+
+    @Override
+    public boolean bindsTouchToLeave() {
+        return true;
     }
 
     @Override

@@ -17,6 +17,7 @@ final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
     static final int NONE = -1;
+    private static final double PERCH_REACH = 0.05;
     private static final int SIDE = 6;
     private static final int BELOW = 4;
     private static final int ABOVE = 4;
@@ -46,12 +47,13 @@ final class PlanMap implements Cloneable {
     final double goalX;
     final double goalZ;
     final double lowest;
+    final PlanHop[] hops;
     int start;
     final int rows;
     final int words;
     private final int cornerX;
     private final int cornerZ;
-    private final double[][] blocks;
+    final double[][] blocks;
     private final boolean slows;
     private final double[] bottoms;
     private final double[] tops;
@@ -138,6 +140,7 @@ final class PlanMap implements Cloneable {
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
         }
         lowest = deepest;
+        hops = PlanHop.collect(this);
         int ground = origin.onGround ? under(stands, origin) : NONE;
         start = origin.onGround && ground < 0 ? surfaces.length - 1 : ground;
         int ladder = !origin.onGround && WindowScene.holds(origin) ? ladderUnder(origin) : NONE;
@@ -166,7 +169,15 @@ final class PlanMap implements Cloneable {
     }
 
     int surfaceUnder(FastPlayer player) {
-        return under(Arrays.asList(surfaces), player);
+        int out = under(Arrays.asList(surfaces), player);
+        for (int i = 0; i < surfaces.length && out < 0; i++) {
+            if (surfaces[i].perch && Math.abs(surfaces[i].height - player.posY) < PERCH_REACH) {
+                for (double[] rect : surfaces[i].rects) {
+                    out = WindowScene.distance(rect, player.posX, player.posZ) < START_REACH ? i : out;
+                }
+            }
+        }
+        return out;
     }
 
     int ladderUnder(FastPlayer player) {
@@ -184,6 +195,12 @@ final class PlanMap implements Cloneable {
 
     int size() {
         return rows * words;
+    }
+
+    long[] area(double[] rect) {
+        long[] out = new long[size()];
+        fill(out, rect, true);
+        return out;
     }
 
     boolean kicks() {

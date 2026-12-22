@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -32,6 +33,7 @@ final class PlanTree implements PlanReach.Landings {
         }
     }
 
+    private static final int[] WAITS = {0, 1, 2, 3, 4, 6, 8, 11, 14, 18, 23};
     private static final int TICK_SPAN = 1000;
     private static final double BOUNCE_SCALE = 1000.0;
     private static final long BOUNCE_SPAN = 1_000_000L;
@@ -44,6 +46,9 @@ final class PlanTree implements PlanReach.Landings {
     BitSet[] leaves;
     PlanAlive alive;
     int mostRepeats = Integer.MAX_VALUE;
+    boolean coarse;
+    int mostAlike = Integer.MAX_VALUE;
+    private final Map<List<Integer>, Integer> alike = new HashMap<List<Integer>, Integer>();
     private final PlanMap map;
     private final PlanCells[][] remaining;
     private final PlanCells[][] direct;
@@ -58,9 +63,11 @@ final class PlanTree implements PlanReach.Landings {
     private final PlanReach reach;
     private final Map<Long, long[]> arrivals = new HashMap<Long, long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
+    private final Map<List<Long>, List<PlanCells>> touching = new HashMap<List<Long>, List<PlanCells>>();
     private final List<Landing> path = new ArrayList<Landing>();
     private List<Landing> found;
     private int refused;
+    private int touched;
     private PlanWants wants;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
@@ -139,14 +146,21 @@ final class PlanTree implements PlanReach.Landings {
                 return;
             }
         }
+        List<PlanCells> sameWay = map.ladders.length > 0 ? touching.computeIfAbsent(way(key), k -> new ArrayList<PlanCells>()) : known;
+        for (PlanCells dead : sameWay) {
+            if (cells.inside(dead)) {
+                return;
+            }
+        }
         int before = plans.size();
         int refusedBefore = refused;
+        int touchedBefore = touched;
         found = new ArrayList<Landing>();
         List<Landing> landings = found;
         PlanCells now = cells;
         for (int t = landed; t <= target && now != null; t++) {
             if (t == target) {
-                PlanCells end = map.goals[surface] && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
+                PlanCells end = map.goals[surface] && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
                 if (end != null && deadEnds.covers(path, landed, target)) {
                     refused++;
                 } else if (end != null) {
@@ -164,19 +178,37 @@ final class PlanTree implements PlanReach.Landings {
                 break;
             }
             if ((alive == null || alive.leaves(surface, t)) && (leaves == null || path.size() < leaves.length && leaves[path.size()].get(t))) {
-                reach.leave(surface, t, now, target);
+                if (coarse && Arrays.binarySearch(WAITS, t - landed) < 0) {
+                    cut = true;
+                } else {
+                    reach.leave(surface, t, now, target);
+                }
             }
             now = useful(surface, t + 1, reach.stay(surface, now));
         }
         follow(landings);
         if (!cut && plans.size() == before && refused == refusedBefore) {
-            for (Iterator<PlanCells> it = known.iterator(); it.hasNext(); ) {
+            List<PlanCells> closed = touched == touchedBefore ? known : sameWay;
+            for (Iterator<PlanCells> it = closed.iterator(); it.hasNext(); ) {
                 if (it.next().inside(cells)) {
                     it.remove();
                 }
             }
-            known.add(cells);
+            closed.add(cells);
         }
+    }
+
+    private List<Long> way(long key) {
+        List<Long> way = new ArrayList<Long>();
+        way.add(key);
+        int last = PlanMap.NONE;
+        for (Landing landing : path) {
+            if (landing.surface != last) {
+                way.add((long) landing.surface);
+            }
+            last = landing.surface;
+        }
+        return way;
     }
 
     @Override
@@ -191,7 +223,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
+        return (alive == null || alive.aim.ladders()) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
                 && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb);
     }
 
@@ -215,8 +247,15 @@ final class PlanTree implements PlanReach.Landings {
         if (!expects(climb)) {
             return false;
         }
+        touched++;
         int before = path.isEmpty() ? 0 : path.get(path.size() - 1).tick;
         path.add(new Landing(leg.into(climb), PlanMap.NONE, climb.touch, cells, 0.0));
+        if (mostAlike != Integer.MAX_VALUE && alike.merge(PlanSpread.alike(path), 1, Integer::sum) > mostAlike) {
+            refused++;
+            cut = true;
+            path.remove(path.size() - 1);
+            return false;
+        }
         if (deadEnds.covers(path, before, climb.touch)) {
             refused++;
         } else if (grabbed.add(PlanDeadEnds.whole(path))) {

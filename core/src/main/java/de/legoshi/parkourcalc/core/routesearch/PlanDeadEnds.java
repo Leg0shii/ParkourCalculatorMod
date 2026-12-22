@@ -5,21 +5,22 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class PlanDeadEnds {
+class PlanDeadEnds {
 
-    private final Map<Integer, Set<List<Object>>> openings = new ConcurrentHashMap<Integer, Set<List<Object>>>();
+    private static final int WITNESSES = Integer.getInteger("pkc.route.witnesses", 8);
+
+    private final Map<Integer, Map<List<Object>, Integer>> openings = new ConcurrentHashMap<Integer, Map<List<Object>, Integer>>();
 
     void add(Collection<PlanTree.Landing> path, int tick) {
-        openings.computeIfAbsent(tick, k -> ConcurrentHashMap.<List<Object>>newKeySet()).add(opening(path, tick));
+        openings.computeIfAbsent(tick, k -> new ConcurrentHashMap<List<Object>, Integer>()).merge(opening(path, tick), 1, Integer::sum);
     }
 
     boolean covers(Collection<PlanTree.Landing> path, int from, int to) {
-        for (Map.Entry<Integer, Set<List<Object>>> e : openings.entrySet()) {
+        for (Map.Entry<Integer, Map<List<Object>, Integer>> e : openings.entrySet()) {
             int tick = e.getKey();
-            if (tick >= from && tick < to && e.getValue().contains(opening(path, tick))) {
+            if (tick >= from && tick < to && e.getValue().getOrDefault(opening(path, tick), 0) >= WITNESSES) {
                 return true;
             }
         }
@@ -48,7 +49,7 @@ final class PlanDeadEnds {
 
     int size() {
         int n = 0;
-        for (Set<List<Object>> known : openings.values()) {
+        for (Map<List<Object>, Integer> known : openings.values()) {
             n += known.size();
         }
         return n;
