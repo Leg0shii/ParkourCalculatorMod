@@ -33,6 +33,7 @@ final class WindowRows {
     static final double REST_SPEED = 0.0049;
     private static final boolean LOST_JUMPS = !"false".equals(System.getProperty("pkc.plan.lostJumps"));
     private static final double LEAP = 0.42F;
+    private static final double STEP = 0.6;
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
     private static final double EDGE_STEP = 0.52;
@@ -435,6 +436,7 @@ final class WindowRows {
         high += WindowScene.BODY - 1.0e-6;
         low = Math.min(low, sunk) + 1.0e-7;
         FastWorld world = scene.at(offset + Math.min(t, rollout.length - 1));
+        double lifted = walksOver(world, t) ? STEP : 0.0;
         int west = WindowScene.floor(p.posX - REACH);
         int east = WindowScene.floor(p.posX + REACH);
         int north = WindowScene.floor(p.posZ - REACH);
@@ -444,7 +446,7 @@ final class WindowRows {
             known = new Nearby();
             nearby[t] = known;
         }
-        if (known.world == world && known.low == low && known.high == high && known.feet == p.posY && known.west == west && known.east == east
+        if (known.world == world && known.low == low && known.high == high && known.feet == p.posY && known.lifted == lifted && known.west == west && known.east == east
                 && known.north == north && known.south == south) {
             obstacleCount = known.count;
             obstacles = known.rects;
@@ -457,7 +459,7 @@ final class WindowRows {
             double bottom = around.bottom[k];
             double top = around.top[k];
             if (bottom < high && top > low) {
-                boolean now = bottom < p.posY + WindowScene.BODY - 1.0e-6 && top > p.posY + 1.0e-7;
+                boolean now = bottom < p.posY + WindowScene.BODY - 1.0e-6 && top > p.posY + lifted + 1.0e-7;
                 int same = around.same[k];
                 if (around.seen[same] == seen) {
                     atFeet[around.slot[same]] |= now;
@@ -473,6 +475,7 @@ final class WindowRows {
         known.low = low;
         known.high = high;
         known.feet = p.posY;
+        known.lifted = lifted;
         known.west = west;
         known.east = east;
         known.north = north;
@@ -482,6 +485,30 @@ final class WindowRows {
         known.atFeet = Arrays.copyOf(atFeet, obstacleCount);
         obstacles = known.rects;
         atFeet = known.atFeet;
+    }
+
+    private boolean walksOver(FastWorld world, int t) {
+        if (t == 0) {
+            return false;
+        }
+        FastPlayer from = rollout.states[t - 1];
+        FastPlayer to = rollout.states[t];
+        if (!from.onGround || !to.onGround || from.posY != to.posY || rollout.stepsTo[t - 1] >= 0 || (rollout.keys[t - 1] & FastMovement.JUMP) != 0) {
+            return false;
+        }
+        double head = from.posY + WindowScene.BODY;
+        Around above = around(world, WindowScene.floor(from.posX - REACH), WindowScene.floor(from.posX + REACH), WindowScene.floor(from.posZ - REACH),
+                WindowScene.floor(from.posZ + REACH), WindowScene.floor(head) - 1, WindowScene.floor(head + STEP));
+        for (int k = 0; k < above.count; k++) {
+            if (above.bottom[k] < head + STEP - 1.0e-6 && above.top[k] > head + 1.0e-6 && (holds(above.rects, 4 * k, from) || holds(above.rects, 4 * k, to))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean holds(double[] rects, int at, FastPlayer p) {
+        return p.posX > rects[at] && p.posX < rects[at + 1] && p.posZ > rects[at + 2] && p.posZ < rects[at + 3];
     }
 
     private Around around(FastWorld world, int west, int east, int north, int south, int from, int to) {
@@ -570,6 +597,7 @@ final class WindowRows {
         double low;
         double high;
         double feet;
+        double lifted;
         int west;
         int east;
         int north;

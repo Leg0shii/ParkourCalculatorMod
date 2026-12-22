@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-final class PlanDeadEnds {
+class PlanDeadEnds {
 
     private static final int WITNESSES = Integer.getInteger("pkc.route.witnesses", 8);
 
