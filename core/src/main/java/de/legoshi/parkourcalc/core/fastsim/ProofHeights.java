@@ -12,6 +12,7 @@ final class ProofHeights {
     private static final double HEIGHT = 1.8F;
     private static final double STEP = 0.6F;
     private static final double BELOW = 0.20000000298023224D;
+    private static final double BESIDE = ProofRuleLines.HALF + 0.05;
     private static final double[] FEET = {0.001D, 0.4000000059604645D, 0.4000000059604645D + 0.001D};
     private static final int MEDIUM = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB | BlockKind.SOUL_SAND;
 
@@ -21,6 +22,9 @@ final class ProofHeights {
     private boolean medium;
     private boolean ladder;
     private boolean liquid;
+    private boolean water;
+    private boolean lava;
+    private boolean walled;
     private boolean slime;
     private boolean web;
     private final double leap;
@@ -44,6 +48,8 @@ final class ProofHeights {
                     if (kind.has(MEDIUM)) medium = true;
                     if (kind.has(BlockKind.LADDER)) ladder = true;
                     if (kind.has(BlockKind.WATER | BlockKind.LAVA)) liquid = true;
+                    if (kind.has(BlockKind.WATER)) water = true;
+                    if (kind.has(BlockKind.LAVA)) lava = true;
                     if (kind.has(BlockKind.SLIME)) slime = true;
                     if (kind.has(BlockKind.WEB)) web = true;
                     for (int i = 0; i < kind.boxCount; i++) {
@@ -54,6 +60,7 @@ final class ProofHeights {
                 }
             }
         }
+        walled = beside(set, low - Math.abs(vy) - 0.1, high + Math.abs(vy) + 0.1);
     }
 
     private static int floor(double v) {
@@ -128,6 +135,28 @@ final class ProofHeights {
 
     boolean ladder() {
         return ladder;
+    }
+
+    boolean water() {
+        return water;
+    }
+
+    boolean lava() {
+        return lava;
+    }
+
+    boolean walled() {
+        return walled;
+    }
+
+    private boolean beside(ProofSet set, double least, double most) {
+        double[] low = {-Math.max(set.support(-1, 0, 0), set.support(-1, 0, 1)), -Math.max(set.support(0, -1, 0), set.support(0, -1, 1))};
+        double[] high = {Math.max(set.support(1, 0, 0), set.support(1, 0, 1)), Math.max(set.support(0, 1, 0), set.support(0, 1, 1))};
+        for (double[] b : boxes) {
+            if (b[4] <= least || b[1] >= most + HEIGHT) continue;
+            if (b[0] < high[0] + BESIDE && b[3] > low[0] - BESIDE && b[2] < high[1] + BESIDE && b[5] > low[1] - BESIDE) return true;
+        }
+        return false;
     }
 
     boolean web() {

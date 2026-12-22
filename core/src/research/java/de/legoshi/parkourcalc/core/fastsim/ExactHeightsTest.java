@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +10,7 @@ import java.util.function.Consumer;
 
 public final class ExactHeightsTest {
 
+    private static final double TIGHT = 1.0e-11;
     private static final double TOLERANCE = 1.0e-7;
 
     private final Random random;
@@ -85,12 +87,16 @@ public final class ExactHeightsTest {
             count("steps");
             if (!shape.exact()) count("wide steps");
             Spot found = null;
+            boolean tight = false;
             boolean level = false;
             for (Spot s : next) {
                 if (s.node.ground != p.onGround || !s.shape.holds(p.posY, p.motionY, 1.0e-9) || !listed(s.shape, p.motionY)) continue;
                 level = true;
                 if (!s.node.carries(p) || !rules.inTile(s.node, p) || !s.node.set.contains(p.posX, p.posZ, p.motionX, p.motionZ, TOLERANCE)) continue;
-                if (found == null || random.nextBoolean()) found = s;
+                boolean own = s.shape.holds(p.posY, p.motionY, TIGHT);
+                if (tight && !own) continue;
+                if (found == null || own && !tight || random.nextBoolean()) found = s;
+                tight |= own;
             }
             if (found == null) {
                 boolean point = false;
@@ -102,9 +108,20 @@ public final class ExactHeightsTest {
                 if (shown++ < 6) {
                     System.out.println("FAULT " + kind + " tick " + tick + " before y " + before.posY + " vy " + before.motionY + " g " + before.onGround + " after y " + p.posY + " vy " + p.motionY
                             + " g " + p.onGround + " x " + p.posX + " z " + p.posZ + " point " + point + "\n  shape " + shape);
-                    for (Spot s : next) System.out.println("  out " + s.shape + " g " + s.node.ground);
+                    ProofHeights heights = new ProofHeights(world, n.set, shape.low(), shape.high(), Math.abs(shape.slowest()) > Math.abs(shape.fastest()) ? shape.slowest() : shape.fastest());
+                    for (ExactHeights.Piece piece : shape.pieces(heights, n.ground, ExactHeights.pulls(rules.water, world, n.set, rules.tile(n)))) {
+                        System.out.println("  piece " + piece.y + " " + piece.v + " thin " + ExactHeights.thin(piece) + " grazes " + heights.grazes(rules.tile(n), piece.y) + " slime " + heights.slime()
+                                + " " + piece.shape + " " + Arrays.toString(piece.shape.speeds()));
+                    }
+                    for (Spot s : next) System.out.println("  out " + s.shape + " g " + s.node.ground + " holds " + s.shape.holds(p.posY, p.motionY, 1.0e-9)
+                            + " speeds " + Arrays.toString(s.shape.speeds()) + " of " + Arrays.toString(shape.speeds()));
                 }
                 return;
+            }
+            if (!tight) {
+                count("loose steps");
+                System.out.println("LOOSE " + kind + " tick " + tick + " before y " + before.posY + " vy " + before.motionY + " after y " + p.posY + " vy " + p.motionY + " g " + p.onGround
+                        + " held before " + shape.holds(before.posY, before.motionY, TIGHT) + "\n  shape " + shape + "\n  out " + found.shape + " speeds " + Arrays.toString(found.shape.speeds()));
             }
             at = found;
         }
@@ -127,7 +144,7 @@ public final class ExactHeightsTest {
                 @Override
                 public void accept(ProofNode o) {
                     if (o.set == null || o.set.empty()) return;
-                    ExactHeights after = ExactHeights.after(piece, o.y, o.vy, heights.fixed(o.y), o.byV, o.keepV);
+                    ExactHeights after = ExactHeights.after(piece, o.y, o.vy, heights.fixed(o.y), o.byV, o.keepV, true);
                     if (after == null) lost[0] = true;
                     else out.add(new Spot(o, after));
                 }
