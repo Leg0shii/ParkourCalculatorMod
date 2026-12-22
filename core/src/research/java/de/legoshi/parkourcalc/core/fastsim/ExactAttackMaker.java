@@ -32,6 +32,7 @@ final class ExactAttackMaker {
     }
 
     private FastWorld world(String kind, int x, int z) {
+        if (ExactWaterArena.builds(kind)) return ExactWaterArena.build(random, x, z, kind);
         if (kind.equals("water")) return ProofWalks.waterArena(random, x, z);
         if (kind.equals("ladders")) return ProofWalks.ladderArena(random, x, z);
         if (kind.equals("bounce")) return ProofWalks.bounceArena(random, x, z);

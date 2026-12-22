@@ -1,11 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Set;
 
 final class ExactCase {
 
@@ -13,6 +9,7 @@ final class ExactCase {
 
     final FastWorld world;
     final FastWorld[] timeline;
+    final ExactWorldsModes modes;
     final FastPlayer start;
     final ProofSearch.Goal goal;
     final int horizon;
@@ -28,17 +25,22 @@ final class ExactCase {
     final double seconds;
 
     ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped) {
+        this(allTimes, world, start, goal, horizon, mapped, null);
+    }
+
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes) {
+        this.modes = modes;
         long begin = System.nanoTime();
         this.world = world;
         this.start = start.copy();
         this.goal = goal;
         this.horizon = horizon;
         timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
-        worlds = distinct(allTimes, world, horizon + 1);
+        worlds = ExactWorlds.distinct(allTimes, world, modes == null ? null : modes.others(), horizon + 1);
         FastWorld any = worlds.get(0);
         ExactBlocksEffects effects = ExactBlocksEffects.of(start);
         double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - Math.max(0.6, -0.5 * start.motionY) * horizon - 2.0);
-        double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + effects.climb * horizon + 3.0);
+        double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + effects.climb * horizon + rise(start.motionY) + 3.0);
         double speed = Math.hypot(start.motionX, start.motionZ);
         double gapX = gap(start.posX, goal.minX, goal.maxX);
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
@@ -54,10 +56,10 @@ final class ExactCase {
         mapSeconds = (System.nanoTime() - before) / 1e9;
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map, effects);
         heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
-        ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0);
+        ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
         double bottom = liquids != null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(heights[1]) + 3.0);
+        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && ExactWater.ON ? map != null ? Math.max(heights[1], map.top()) : high : heights[1]) + 3.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
 
@@ -86,25 +88,23 @@ final class ExactCase {
         return Math.max(0.0, Math.max(low - at, at - high));
     }
 
-    private static List<FastWorld> distinct(FastWorld[] timeline, FastWorld world, int ticks) {
-        List<FastWorld> out = new ArrayList<FastWorld>();
-        if (timeline == null) {
-            out.add(world);
-            return out;
-        }
-        Set<FastWorld> seen = Collections.newSetFromMap(new IdentityHashMap<FastWorld, Boolean>());
-        for (int i = 0; i <= ticks && i < timeline.length; i++) if (seen.add(timeline[i])) out.add(timeline[i]);
-        return out;
+    String unseen() {
+        return new ExactWorlds(timeline, world, horizon).unseen(region);
     }
 
     ProofRules rules() {
-        return new ProofRules(timeline, world, region, start);
+        return new ProofRules(timeline, world, region, start, modes);
     }
 
-    ProofNode first(ProofRules rules, boolean box, boolean paired) {
+    private static double rise(double vy) {
+        double up = 0.0;
+        for (double v = vy; v > 0.0; v = (v - 0.08D) * 0.98D) up += v;
+        return up;
+    }
+
+    ProofNode first(ProofRules rules, boolean box, boolean paired, ExactSetShape shape) {
         ProofSet at = box ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
-                : ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ);
-        if (paired) at = at.paired();
+                : ProofSet.point(shape, start.posX, start.posZ, start.motionX, start.motionZ, paired);
         return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), at, null);
     }
 }
