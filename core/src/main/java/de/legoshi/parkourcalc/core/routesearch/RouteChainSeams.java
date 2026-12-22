@@ -75,7 +75,6 @@ public final class RouteChainSeams {
     private static final boolean JOINS_MORE = !"false".equals(System.getProperty("pkc.route.chainJoins"));
     private static final boolean BEAM = !"false".equals(System.getProperty("pkc.route.chainBeam"));
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.beam.share", "0.85"));
-    private static final double TIRED = Double.parseDouble(System.getProperty("pkc.beam.tired", "30"));
     private static final int[] WALK_REACH = {0, 45, 60, 0};
     private static final double[] WALK_PATIENCE = {1.0, 1.0, 1.5, 2.5};
     private static final double RUN = 0.36;
@@ -159,6 +158,7 @@ public final class RouteChainSeams {
     private RouteChainBeam beam;
     private Route spine;
     private Route offered;
+    private final Set<List<Object>> searchedBefore = new HashSet<List<Object>>();
     private final AtomicLong beamed = new AtomicLong();
     private final AtomicLong sliced = new AtomicLong();
     private int barren;
@@ -426,7 +426,7 @@ public final class RouteChainSeams {
             if (!WALKS || best == null || best.ticks() < config.leastWalk || config.cancelled.getAsBoolean()) {
                 return null;
             }
-            if (beam == null || spine != best && (beam.finished() || beam.secondsSinceGain() > TIRED)) {
+            if (beam == null || spine != best && beam.finished()) {
                 if (beam != null) {
                     note(beam.note());
                 }
@@ -448,7 +448,7 @@ public final class RouteChainSeams {
     private RouteChainBeam beamOver(Route route) {
         PlanMap known = map();
         return new RouteChainBeam(this::worldAt, this::later, goal, t -> top(route, t), (a, b) -> Math.abs(a.posY - b.posY) < SAME_HEIGHT && known.surfaceUnder(a) == known.surfaceUnder(b),
-                config.cancelled, (at, keys, yaws, onto) -> joining(route, at, keys, yaws, onto, route.ticks()), this::tell, route.states, route.keys, route.yaws);
+                config.cancelled, (at, keys, yaws, onto) -> joining(route, at, keys, yaws, onto, route.ticks()), this::tell, searchedBefore, route.states, route.keys, route.yaws);
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {
