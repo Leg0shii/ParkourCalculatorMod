@@ -87,8 +87,10 @@ public final class RouteChain {
     private static final boolean GRAB_EARLY = !"false".equals(System.getProperty("pkc.route.grabEarly"));
     private static final double DEPTH = Double.parseDouble(System.getProperty("pkc.route.frontDepth", "2.0"));
     private static final boolean RECORD = !"false".equals(System.getProperty("pkc.route.record"));
+    private static final double GRAB_LOOSE = Double.parseDouble(System.getProperty("pkc.route.grabLoose", "20.0"));
     private static final double HIGH_GRAB = Double.parseDouble(System.getProperty("pkc.route.highGrab", "2.0"));
     private static final long GRAB_AFTER = 200_000L;
+    private static final long GRAB_WORK = Long.getLong("pkc.route.grabWork", 250_000L);
     private static final long GRAB_NANOS = 1_500_000_000L;
     private static final double GRIP = 0.3;
     private static final int MOST_GRABS = 4;
@@ -280,7 +282,7 @@ public final class RouteChain {
             if (!done) {
                 PlanSearch search = turns.get(next++ % turns.size());
                 long before = search.work();
-                search.slice(config.sliceWork);
+                search.slice(grabs ? GRAB_WORK : config.sliceWork);
                 work += Math.max(1L, search.work() - before);
                 if (fresh) {
                     fresh = false;
@@ -974,7 +976,7 @@ public final class RouteChain {
     }
 
     private void rung(Map<List<Object>, Rung> rungs, Stop from, RouteChainMap.Hop hop, int before, double floor) {
-        if (!hop.to.stands() && hop.to.ladder != from.node.ladder && hop.to.left < from.node.left) {
+        if (!hop.to.stands() && hop.to.ladder != from.node.ladder && hop.to.left < from.node.left + GRAB_LOOSE) {
             Rung rung = new Rung(hop.to, before + hop.ticks, floor);
             rungs.merge(cell(hop.to), rung, (a, b) -> a.ticks <= b.ticks ? a : b);
         }
