@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 public final class PlanSearch {
 
@@ -348,7 +349,7 @@ public final class PlanSearch {
     private static final boolean OFF_LADDER = !"false".equals(System.getProperty("pkc.route.offLadder"));
     private static final double OFF_LADDER_MISS = Double.parseDouble(System.getProperty("pkc.route.offLadderMiss", "0.5"));
     private static final double NEAR_MISS = Double.parseDouble(System.getProperty("pkc.plan.nearMiss", "0.01"));
-    private static final int NEAR_STARTS = 4;
+    private static final int NEAR_STARTS = Integer.getInteger("pkc.plan.nearStarts", 2);
     private static final int SPREAD_RANK = 4;
     private static final double PLACES = 50.0;
     private static final double LEAST_SPREAD = Double.parseDouble(System.getProperty("pkc.plan.leastSpread", "0.02"));
@@ -478,6 +479,9 @@ public final class PlanSearch {
     private PlanForward forward;
     private WindowScene scene;
     private static final int REFUSED_RANK = Integer.getInteger("pkc.route.cornerRank", 12);
+    private static final boolean LISTS_STEMS = !"false".equals(System.getProperty("pkc.route.stemList"));
+    private static final int STEMMED_RANK = Integer.getInteger("pkc.route.stemRank", 30);
+    private static final boolean STEMS_BY_LADDERS = "true".equals(System.getProperty("pkc.route.stemLadders"));
     private PlanCorners corners;
     private PlanCatchCorners catches;
     private PlanCorners offLadder;
@@ -761,21 +765,20 @@ public final class PlanSearch {
 
     private void prove() {
         String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), limit, config.cancelled);
-        result.bound.unseen(unseen);
+        result.bound.unseen(unseen.isEmpty() ? RouteBound.DETOURS : unseen);
         if (unseen.isEmpty()) {
             PlanForward wide = RouteBound.detours(worldAt(0), origin, goal.region(), limit - 1, map, config.cancelled);
             if (wide != null) {
-                result.bound.unseen(RouteBound.DETOURS);
                 around(wide);
                 if (stopped() || !result.bound.wasTried(limit)) {
                     return;
                 }
                 result.bound.again(second(), limit, this::stopped);
-                result.bound.unseen("");
             }
-            if (!onRims()) {
+            if (stopped() || !onRims()) {
                 return;
             }
+            result.bound.unseen("");
         }
         int ticks = limit;
         if (ticks <= forward.limit() && unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
@@ -1376,7 +1379,7 @@ public final class PlanSearch {
                 }
                 if (round == 0 && root == wading) {
                     wade(level.target + 1);
-                } else if (round == 0 && root == first && !level.all && !tree.plans.isEmpty()) {
+                } else if (round == 0 && root == first && !level.all && (tree.stemmed > 0 || !tree.plans.isEmpty())) {
                     goalFrom(level.target);
                 }
                 listed = tree.work();
@@ -1386,6 +1389,7 @@ public final class PlanSearch {
                     return;
                 }
                 share(level, round, tree);
+                stemmed(level, tree);
                 if (round == 0 && !level.all && root.guide == null) {
                     everything(level, tree.late);
                 }
@@ -1531,6 +1535,7 @@ public final class PlanSearch {
         tree.kept = root.offset == 0 ? kept : null;
         tree.catches = root.ways.catches;
         tree.leaves = level.leaves;
+        tree.stems = stems(level);
         tree.coarse = config.coarse && round == 0;
         tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.mostRepeats = config.mostRepeats == Integer.MAX_VALUE ? config.mostRepeats : config.mostRepeats + round;
@@ -1586,6 +1591,25 @@ public final class PlanSearch {
         for (Level at : columns.values()) {
             further(at, round);
         }
+    }
+
+    private Predicate<List<PlanTree.Landing>> stems(Level level) {
+        Root root = level.root;
+        boolean ground = root.offset == 0 && root.map.held == null && !root.ways.beside && root.kick == null && (STEMS_BY_LADDERS || root.map.ladders.length == 0);
+        return LISTS_STEMS && REFUSED_RANK > 0 && corners != null && ground && !level.late && !level.all ? corners::refusesLastStem : null;
+    }
+
+    private void stemmed(Level level, PlanTree tree) {
+        if (tree.stemmed == 0) {
+            return;
+        }
+        Level late = new Level(level.root, level.target, level.extra + STEMMED_RANK, level.lane, level.aim);
+        late.late = true;
+        late.leaves = level.leaves;
+        for (PlanDraft draft : tree.plans) {
+            late.shared.add(PlanDeadEnds.whole(draft.path));
+        }
+        add(listing(late, 0));
     }
 
     private boolean nearCatch(PlanReach.Climb grab) {
