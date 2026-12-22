@@ -37,6 +37,7 @@ public final class PlanSearch {
     private static final int PULL_GROWTH = Integer.getInteger("pkc.route.pullGrowth", 1);
     private static final double FAR_PULL = 1.0;
     private static final double LEAST_PULL = 1.0e-9;
+    private static final int FIRST_WAYS = 40;
     private static final int NEAR_TICKS = Integer.getInteger("pkc.route.nearTicks", 0);
     private static final String NO_WAY = "no way in the map";
 
@@ -83,6 +84,7 @@ public final class PlanSearch {
         public final List<Given> given = new ArrayList<Given>();
         public BooleanSupplier cancelled = () -> false;
         public boolean siblings;
+        public int sameWays = Integer.getInteger("pkc.route.sameWays", 5);
         Given near;
         int nearCatch;
         int nearFrom;
@@ -151,6 +153,7 @@ public final class PlanSearch {
         volatile int lag;
         volatile boolean waited;
         final AtomicLong listed = new AtomicLong();
+        final AtomicInteger landed = new AtomicInteger();
         PlanKicks.Kick kick;
         double turn;
         int pools;
@@ -838,7 +841,8 @@ public final class PlanSearch {
     private void caught(Given given) {
         int skips = config.nearCatch;
         for (int[] contact : PlanOrders.contacts(map, world, this::worldAt, origin, given.keys, given.yaws)) {
-            if (contact[0] < 0 && skips-- == 0) {
+            boolean held = map.held != null && contact[1] == 1;
+            if (contact[0] < 0 && !held && skips-- == 0) {
                 catchLadder = PlanOrders.ladderOf(contact[0]);
                 catchTick = contact[1];
                 return;
@@ -1591,6 +1595,11 @@ public final class PlanSearch {
         return ok;
     }
 
+    private boolean landedOften(Level level, PlanCandidate candidate) {
+        int most = level.root.by == null ? FIRST_WAYS * config.sameWays : config.sameWays;
+        return config.siblings && candidate.grab == null && level.root.landed.get() >= most;
+    }
+
     private static boolean slips(Level level, PlanCandidate candidate) {
         Level at = level;
         for (PlanCandidate c = candidate; c != null; c = at.root.by, at = at.root.under) {
@@ -1607,10 +1616,13 @@ public final class PlanSearch {
     }
 
     private boolean tackle(PlanSolver solver, Replay replay, Level level, PlanCandidate candidate, int round) {
-        boolean tries = open(level, candidate) && !candidate.hopeless(round);
+        boolean tries = open(level, candidate) && !candidate.hopeless(round) && !landedOften(level, candidate);
         if (tries) {
             replay.toward(candidate);
             boolean ok = attempt(solver, candidate);
+            if (ok && candidate.grab == null) {
+                level.root.landed.incrementAndGet();
+            }
             tally(level, candidate.draft, ok ? PlanTally.LANDED : PlanTally.TRIED, candidate.nearest());
             if (candidate.grab == null) {
                 result.bound.missed(level.target, slips(level, candidate), candidate.nearest());
