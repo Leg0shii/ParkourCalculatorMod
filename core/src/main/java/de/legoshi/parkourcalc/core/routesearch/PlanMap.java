@@ -110,12 +110,12 @@ final class PlanMap implements Cloneable {
         high = new int[]{WindowScene.floor(Math.max(x1, origin.posX)) + SIDE + wider, WindowScene.floor(Math.max(y1, origin.posY)) + ABOVE + wider,
                 WindowScene.floor(Math.max(z1, origin.posZ)) + SIDE + wider};
         Map<double[], BitSet> times = new IdentityHashMap<double[], BitSet>();
-        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), low, high, origin, times, stop);
+        List<PlanSurface> stands = PlanSurface.collect(timed == null ? Collections.singletonList(world) : timed.versions(), low, high, times, stop);
         cornerX = low[0] - BORDER;
         cornerZ = low[2] - BORDER;
         rows = (high[2] + BORDER + 1 - cornerZ) * PER_BLOCK;
         words = ((high[0] + BORDER + 1 - cornerX) * PER_BLOCK + 63) / 64;
-        blocks = blocks(world, low, high, origin);
+        blocks = blocks(world, low, high);
         slows = slows(world, low, high);
         stop.check();
         stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posZ}, new double[]{goalX, goalZ}, effects.jump));
@@ -373,7 +373,7 @@ final class PlanMap implements Cloneable {
         return false;
     }
 
-    private static double[][] blocks(FastWorld world, int[] low, int[] high, FastPlayer start) {
+    private static double[][] blocks(FastWorld world, int[] low, int[] high) {
         List<double[]> out = new ArrayList<double[]>();
         for (int x = low[0] - BORDER; x <= high[0] + BORDER; x++) {
             for (int z = low[2] - BORDER; z <= high[2] + BORDER; z++) {
@@ -381,10 +381,7 @@ final class PlanMap implements Cloneable {
                     BlockKind kind = world.at(x, y, z);
                     for (int q = 0; q < kind.boxCount; q++) {
                         double[] r = WindowScene.grown(kind.boxes, q * 6, x, z);
-                        double[] block = {r[0], r[1], r[2], r[3], y + kind.boxes[q * 6 + 1], y + kind.boxes[q * 6 + 4]};
-                        if (!PlanInside.holds(start, r, 0, block[4], block[5])) {
-                            out.add(block);
-                        }
+                        out.add(new double[]{r[0], r[1], r[2], r[3], y + kind.boxes[q * 6 + 1], y + kind.boxes[q * 6 + 4]});
                     }
                 }
             }

@@ -604,13 +604,10 @@ final class WindowRows {
         }
         Around around = around(world, west, east, north, south, WindowScene.floor(low) - 1, WindowScene.floor(high));
         seen++;
-        boolean started = false;
         for (int k = 0; k < around.count; k++) {
             double bottom = around.bottom[k];
             double top = around.top[k];
-            if (bottom < high && top > low && PlanInside.stays(rollout.states, t, around.rects, 4 * k, bottom, top)) {
-                started = true;
-            } else if (bottom < high && top > low) {
+            if (bottom < high && top > low) {
                 boolean now = bottom < p.posY + WindowScene.BODY - 1.0e-6 && top > p.posY + lifted + 1.0e-7;
                 int same = around.same[k];
                 if (around.seen[same] == seen) {
@@ -623,7 +620,7 @@ final class WindowRows {
                 }
             }
         }
-        known.world = started ? null : world;
+        known.world = world;
         known.low = low;
         known.high = high;
         known.feet = p.posY;
