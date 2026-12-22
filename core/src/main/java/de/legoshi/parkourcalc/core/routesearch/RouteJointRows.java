@@ -170,7 +170,7 @@ public final class RouteJointRows {
             if (below != Integer.MAX_VALUE && shortest != null && wishing(shortest)) {
                 return null;
             }
-            done = below == Integer.MAX_VALUE || !pool.outdated() && !pool.vary(below, true) && !pool.thin(true) && !(fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
+            done = below == Integer.MAX_VALUE || !pool.outdated() && !pool.vary(below, true) && !pool.thin(true) && !pool.deeper() && !(fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
             return null;
         }
         RouteJointPlan plan = pool.solve(row);
@@ -223,7 +223,7 @@ public final class RouteJointRows {
     }
 
     public String note() {
-        return String.format(Locale.ROOT, "whole route: %d routes (%d refused), %d flights, %d of %d own climbs, %d of %d own landings, %d landings in %.1f s, %d cuts, %d asked again, %d windows, %.1f s, found%s",
-                routes, refused, pool.legs(), pool.catchKept, pool.catchTried, pool.freshKept, pool.freshTried, landings, landNanos / 1.0e9, pool.cutCount, pool.askedAgain, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
+        return String.format(Locale.ROOT, "whole route: %d routes (%d refused), %d flights, %d of %d own climbs, %d of %d own landings, %d landings in %.1f s, %d cuts, %d asked again, deep %d shaken %d, %d windows, %.1f s, found%s",
+                routes, refused, pool.legs(), pool.catchKept, pool.catchTried, pool.freshKept, pool.freshTried, landings, landNanos / 1.0e9, pool.cutCount, pool.askedAgain, pool.level, pool.shaken, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
     }
 }

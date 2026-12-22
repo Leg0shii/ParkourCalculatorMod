@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.TreeMap;
 
 final class RouteJointPlan {
@@ -182,6 +183,22 @@ final class RouteJointPlan {
             t++;
         }
         return t;
+    }
+
+    void shake(Random random, double wide) {
+        double[] a = new double[4];
+        double[] b = new double[4];
+        for (int k = 0; k < 4; k++) {
+            a[k] = wide * random.nextGaussian();
+            b[k] = wide * random.nextGaussian();
+        }
+        for (int t = 1; t <= n; t++) {
+            for (int k = 0; k < 4; k++) {
+                double part = Math.sin((k + 1) * Math.PI * t / (n + 1));
+                x[t] += part * a[k];
+                z[t] += part * b[k];
+            }
+        }
     }
 
     void window(int a, int b) {

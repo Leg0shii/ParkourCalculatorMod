@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
@@ -215,6 +216,8 @@ final class RouteJointPool {
     private double price;
     private int asked;
     int askedAgain;
+    int shaken;
+    int level;
     boolean looking;
     private int visit;
     private int looks;
@@ -399,7 +402,18 @@ final class RouteJointPool {
         return leg;
     }
 
+    boolean deeper() {
+        if (!thin || level >= DEEPEST) {
+            return false;
+        }
+        level++;
+        thinCuts.clear();
+        stale = true;
+        return true;
+    }
+
     boolean thin(boolean to) {
+        level = to ? level : 0;
         if (thin == to || to && THIN_MARGIN <= 0.0) {
             return false;
         }
@@ -1227,6 +1241,16 @@ final class RouteJointPool {
         if (!patient || best.cost >= hopeless) {
             return best;
         }
+        for (int k = 0; thin && k < SHAKES * level && !over.getAsBoolean(); k++) {
+            RouteJointPlan p = plan(part, k % LEANS);
+            p.shake(new Random(31L * k + level), SHAKE_WIDE * (1 + k % 3));
+            shape.accept(p);
+            if (clean(p)) {
+                shaken++;
+                return p;
+            }
+            best = p.cost < best.cost ? p : best;
+        }
         List<RouteJointPlan> waiting = new ArrayList<RouteJointPlan>();
         Set<String> asked = new HashSet<String>();
         waiting.add(best);
@@ -1260,7 +1284,7 @@ final class RouteJointPool {
 
     private int doubts(double cost) {
         if (thin) {
-            return THIN_DOUBTS;
+            return THIN_DOUBTS * (1 + 2 * level);
         }
         return cost > FAR ? Math.min(FAR_DOUBTS, doubtMost) : cost > MIDDLE ? Math.min(MIDDLE_DOUBTS, doubtMost) : doubtMost;
     }
@@ -1284,6 +1308,9 @@ final class RouteJointPool {
         return true;
     }
 
+    private static final int DEEPEST = Integer.getInteger("pkc.route.jointDeepest", 3);
+    private static final int SHAKES = Integer.getInteger("pkc.route.jointShakes", 6);
+    private static final double SHAKE_WIDE = 0.15;
     private static final int MOST_LESSONS = 6;
     private static final int CAREFUL = Integer.getInteger("pkc.route.jointCareful", 1);
     private static final int PATIENT_CLIMBS = 8;

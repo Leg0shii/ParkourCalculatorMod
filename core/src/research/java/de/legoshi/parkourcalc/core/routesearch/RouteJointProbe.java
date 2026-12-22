@@ -78,12 +78,13 @@ public final class RouteJointProbe {
         RouteJointPool.Row next = pool.next(9999);
         out.append(" next ").append(next == null ? "none" : next.ticks() + " " + next);
         pool.over = () -> false;
-        for (int kind = 0; kind < 2; kind++) {
-            pool.exact = kind == 1;
+        for (int kind = 0; kind < 4; kind++) {
+            pool.thin(kind > 1);
+            pool.exact = kind % 2 == 1;
             for (int a = 0; a <= row.counts.length; a++) {
                 for (int b = a - 1; b < row.counts.length; b++) {
                     if (b + 1 < row.legs.length && !pool.holds(row, a, b)) {
-                        out.append(kind == 1 ? " exact" : " wide").append(" window ").append(a).append("..").append(b).append(String.format(Locale.ROOT, " refused %.2e", pool.lastCost));
+                        out.append(kind > 1 ? "\n thin" : "\n").append(kind % 2 == 1 ? " exact" : " wide").append(" window ").append(a).append("..").append(b).append(String.format(Locale.ROOT, " refused %.2e", pool.lastCost));
                         if (detail) {
                             RouteJointScript own = new RouteJointScript(pool.world, pool.worlds, pool.start, keys, yaws);
                             out.append('\n').append(pool.lastPlan.where(8)).append('\n').append(pool.lastPlan.inside(30)).append("\nreal path");
