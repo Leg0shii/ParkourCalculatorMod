@@ -116,6 +116,14 @@ final class ExactRivalTree {
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
     private static final int SORTS = 8;
     private static final int PATIENCE = Integer.getInteger("pkc.rival.patience", 60);
+    private static final double ALIVE = Double.parseDouble(System.getProperty("pkc.rival.alive", "0.5"));
+    private final java.util.Set<Long> alive = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicInteger spared = new java.util.concurrent.atomic.AtomicInteger();
+    private static final int WARM_FROM = Integer.getInteger("pkc.rival.warmFrom", 4);
+    private static final double HALVES = Double.parseDouble(System.getProperty("pkc.rival.halves", "0.6"));
+    private static final double TREE = Double.parseDouble(System.getProperty("pkc.rival.halfTree", "10"));
+    boolean halving = true;
+    private long until;
     private static final double PAYS = Double.parseDouble(System.getProperty("pkc.rival.pays", "0.004"));
     private int[] front;
     private static final double FRONTS = Double.parseDouble(System.getProperty("pkc.rival.fronts", "0.4"));
@@ -218,11 +226,10 @@ final class ExactRivalTree {
         if (!done && (probing || PROBE > 0)) f = probe(f, threads);
         if (!done && (probing || PROBE > 0) && CASES) f = cases(f, threads);
         if (!done) done = FRONTS > 0 && f.openEdges() > 0 && f.openEdges() < 0.95 * asked && fronts(f, threads);
+        if (!done && !found && halving && HALVES > 0 && f.openEdges() > 0) f = halves(f, threads);
         thin = f;
-        if (done) {
-            root.closed = true;
-            return;
-        }
+        if (done || f.openEdges() == 0) root.closed = true;
+        if (root.closed || found) return;
         if (probing) {
             root.closed = f.openEdges() == 0;
             return;
@@ -267,8 +274,95 @@ final class ExactRivalTree {
         for (Thread t : crew) t.join();
     }
 
+    private ExactRivalField halves(ExactRivalField f, int threads) throws InterruptedException {
+        long end = begin + (long) ((probing ? 1.0 : HALVES) * (deadline - begin));
+        boolean pure = holds(f);
+        ArrayDeque<ExactRivalField> stack = new ArrayDeque<ExactRivalField>();
+        List<ExactRivalField> small = new ArrayList<ExactRivalField>();
+        stack.add(f);
+        int many = 0;
+        int dead = 0;
+        until = end;
+        while (!stack.isEmpty() && System.nanoTime() < end && !over()) {
+            ExactRivalField own = stack.pollLast();
+            List<ExactRivalField> parts = split(own);
+            if (parts == null) {
+                if (probing || !settled(own, end, threads)) small.add(own);
+                if (found) return f;
+                continue;
+            }
+            for (ExactRivalField part : parts) {
+                many++;
+                if (part.openEdges() > 0) part = probe(part, threads);
+                if (part.openEdges() > 0) part = cases(part, threads);
+                if (part.openEdges() == 0) dead++;
+                else stack.add(part);
+            }
+            if (many % 20 < 2) tell("HALVES asked %d dead %d waiting %d small %d at %.1f s, last %d ways %s", many, dead, stack.size(), small.size(), seconds(), own.openEdges(), asked());
+        }
+        until = 0;
+        small.addAll(stack);
+        boolean[] kept = new boolean[f.edges];
+        for (ExactRivalField own : small) for (int e = 0; e < f.edges; e++) kept[e] |= own.edgeOpen[e];
+        ExactRivalField out = f.along(kept);
+        tell("HALVES asked %d dead %d left %d open %d of %d at %.1f s %s", many, dead, small.size(), out.openEdges(), f.openEdges(), seconds(), asked());
+        if (pure && !holds(out)) {
+            faults++;
+            tell("FAULT HALVES closed the true route");
+        }
+        return out;
+    }
+
+    private boolean settled(ExactRivalField f, long end, int threads) throws InterruptedException {
+        ExactRivalTree tree = new ExactRivalTree(places, Math.min(TREE, (end - System.nanoTime()) / 1.0e9));
+        tree.halving = false;
+        tree.lander = lander;
+        tree.stop = this::over;
+        tree.truth = truth;
+        tree.run(f, threads);
+        failed += tree.failed;
+        faults += tree.faults;
+        found |= tree.found;
+        if (tree.chain != null) chain = tree.chain;
+        return tree.refused();
+    }
+
+    private List<ExactRivalField> split(ExactRivalField f) {
+        for (int level = ExactRivalJoin.LEVELS - 1; level >= 0; level--) {
+            double least = Double.POSITIVE_INFINITY;
+            int best = -1;
+            java.util.Set<Integer> half = null;
+            for (int t = f.tick[0] + 1; t <= f.tick[f.nodes - 1]; t++) {
+                java.util.TreeMap<Integer, Integer> size = new java.util.TreeMap<Integer, Integer>();
+                int all = 0;
+                for (int e = 0; e < f.edges; e++) {
+                    if (!f.edgeOpen[e] || f.tick[f.from[e]] != t) continue;
+                    size.merge((int) join.kind(f, f.from[e], level), 1, Integer::sum);
+                    all++;
+                }
+                if (size.size() < 2) continue;
+                java.util.Set<Integer> now = new java.util.HashSet<Integer>();
+                int sum = 0;
+                for (java.util.Map.Entry<Integer, Integer> k : size.entrySet()) {
+                    now.add(k.getKey());
+                    sum += k.getValue();
+                    double score = Math.max(sum, all - sum) / (double) all + 0.05 * size.size();
+                    if (now.size() == size.size() || score >= least) continue;
+                    least = score;
+                    best = t;
+                    half = new java.util.HashSet<Integer>(now);
+                }
+            }
+            if (best < 0) continue;
+            List<ExactRivalField> out = new ArrayList<ExactRivalField>();
+            for (int side = 0; side < 2; side++) out.add(f.with(Collections.singletonList(ExactRivalCut.edges(best, only(f, best, level, half, side == 0), ""))));
+            return out;
+        }
+        return null;
+    }
+
     private ExactRivalField probe(ExactRivalField f, int threads) throws InterruptedException {
-        long end = begin + (long) ((probing ? 1.0 : PROBE) * 0.5 * (deadline - begin));
+        long end = until > 0 ? until : begin + (long) ((probing ? 1.0 : PROBE) * 0.5 * (deadline - begin));
         boolean pure = holds(f);
         int same = 0;
         for (int level = ExactRivalJoin.LEVELS - 1; level > 0; level -= 2) {
@@ -281,15 +375,16 @@ final class ExactRivalTree {
                 int tries = 0;
                 int gone = 0;
                 int vain = 0;
+                alive.clear();
                 for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
                 boolean[] seen = new boolean[last + 1];
-                while (f.openEdges() > 0 && vain < PATIENCE) {
+                while (f.openEdges() > 0 && vain < (until > 0 ? PATIENCE / 4 : PATIENCE)) {
                     int t = narrow(f, level, seen);
                     if (t < 0) break;
                     seen[t] = true;
                     java.util.TreeSet<Integer> kinds = kinds(f, level, t);
                     if (System.nanoTime() > end || halt || stop.getAsBoolean()) {
-                        tell("PROBE level %d round %d stopped at tick %d tries %d gone %d open %d of %d at %.1f s %s", level, round, t, tries, gone, f.openEdges(), before, seconds(), asked());
+                        if (until == 0) tell("PROBE level %d round %d stopped at tick %d tries %d gone %d open %d of %d at %.1f s %s", level, round, t, tries, gone, f.openEdges(), before, seconds(), asked());
                         return f;
                     }
                     int wide = ExactRivalJoin.LEVELS - 1;
@@ -299,6 +394,7 @@ final class ExactRivalTree {
                     final int at = t;
                     final int own = level;
                     final boolean[] dead = new boolean[all.edges];
+                    final ExactRivalCone.Memo memo = kinds.size() < WARM_FROM ? null : started(all);
                     final java.util.concurrent.ConcurrentLinkedQueue<Integer> left = new java.util.concurrent.ConcurrentLinkedQueue<Integer>(kinds);
                     final java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
                     Thread[] crew = new Thread[Math.min(threads, kinds.size())];
@@ -313,9 +409,13 @@ final class ExactRivalTree {
                                     for (int e = 0; e < all.edges; e++) some |= rest[e] && all.edgeOpen[e] && !dead[e];
                                 }
                                 if (!some) continue;
+                                if (alive.contains(spot(at, k))) {
+                                    spared.incrementAndGet();
+                                    continue;
+                                }
                                 asked.incrementAndGet();
                                 ExactRivalField child = all.with(Collections.singletonList(ExactRivalCut.edges(at, only(all, at, own, one, true), "")));
-                                if (!dies(child)) continue;
+                                if (!dies(child, own, memo)) continue;
                                 boolean[] more = rest.clone();
                                 if (child.openEdges() > 0) whole.spare(child, more);
                                 synchronized (dead) {
@@ -344,7 +444,7 @@ final class ExactRivalTree {
                         tell("FAULT PROBE level %d tick %d closed the true route", level, t);
                     }
                 }
-                tell("PROBE level %d round %d tries %d gone %d open %d of %d places %d at %.1f s %s", level, round, tries, gone, f.openEdges(), before, f.openNodes(), seconds(), asked());
+                if (until == 0) tell("PROBE level %d round %d tries %d gone %d open %d of %d places %d at %.1f s %s", level, round, tries, gone, f.openEdges(), before, f.openNodes(), seconds(), asked());
                 same = gone == 0 ? many : 0;
                 if (f.openEdges() == 0) return f;
                 if (f.openEdges() > 0.9 * before) break;
@@ -358,7 +458,7 @@ final class ExactRivalTree {
     }
 
     private ExactRivalField cases(ExactRivalField f, int threads) throws InterruptedException {
-        long end = begin + (long) ((probing ? 0.8 : PROBE) * (deadline - begin));
+        long end = until > 0 ? until : begin + (long) ((probing ? 0.8 : PROBE) * (deadline - begin));
         boolean pure = holds(f);
         if (joined(f).openEdges() > BROAD) return f;
         for (int round = 0; round < 4 && f.openEdges() > 0; round++) {
@@ -408,7 +508,7 @@ final class ExactRivalTree {
             for (Thread c : crew) c.join();
             int before = f.openEdges();
             for (Trim trim : done) f = trim.on(f);
-            tell("CASES round %d asked %d changed %d open %d of %d places %d at %.1f s %s", round, many, done.size(), f.openEdges(), before, f.openNodes(), seconds(), asked());
+            if (until == 0) tell("CASES round %d asked %d changed %d open %d of %d places %d at %.1f s %s", round, many, done.size(), f.openEdges(), before, f.openNodes(), seconds(), asked());
             if (pure && !holds(f)) {
                 faults++;
                 pure = false;
@@ -522,11 +622,42 @@ final class ExactRivalTree {
         return shut;
     }
 
+    private static long spot(int tick, int kind) {
+        return ((long) tick << 32) + kind;
+    }
+
+    private void lives(ExactRivalField j, ExactRivalCone cone, int level) {
+        java.util.Map<Long, Double> mass = new java.util.HashMap<Long, Double>();
+        double[] flow = cone.flow();
+        double all = 0;
+        for (int e = 0; e < j.edges; e++) {
+            if (!j.edgeOpen[e]) continue;
+            if (j.from[e] == 0) all += flow[5 * e];
+            mass.merge(spot(j.tick[j.from[e]], (int) join.kind(j, j.from[e], level)), flow[5 * e], Double::sum);
+        }
+        for (java.util.Map.Entry<Long, Double> m : mass.entrySet()) if (m.getValue() > ALIVE * all) alive.add(m.getKey());
+    }
+
     private boolean dies(ExactRivalField j) {
+        return dies(j, -1, null);
+    }
+
+    private ExactRivalCone.Memo started(ExactRivalField f) {
+        ExactRivalCone cone = new ExactRivalCone(f, null);
+        ExactRivalCone.Memo memo = null;
+        for (int i = 0; i < 30 && memo == null && cone.round() && !over(); i++) if (cone.gap() < warm && cone.miss < 1.0e-4) memo = cone.memo();
+        synchronized (this) {
+            questionRounds += cone.rounds;
+        }
+        return memo;
+    }
+
+    private boolean dies(ExactRivalField j, int level, ExactRivalCone.Memo memo) {
         if (j.openEdges() == 0) return true;
         long since = System.nanoTime();
-        ExactRivalCone cone = new ExactRivalCone(j, null);
+        ExactRivalCone cone = new ExactRivalCone(j, memo);
         boolean out = dies(j, cone);
+        if (!out && level >= 0 && ALIVE < 1) lives(j, cone, level);
         synchronized (this) {
             questions++;
             questionRounds += cone.rounds;
@@ -544,14 +675,14 @@ final class ExactRivalTree {
                 for (int k = 0; k < SHARPER && j.last > -0.5 * cone.cost && cone.round(); k++) cone.check();
                 return j.last < REFUSED || cone.check() < REFUSED;
             }
-            if (!moved || cone.cost < 50 * enough || cone.gap() < 1.0e-5) return false;
+            if (!moved || cone.miss < 1.0e-4 && (cone.cost < 50 * enough || cone.gap() < 1.0e-5)) return false;
         }
         return false;
     }
 
     private String asked() {
         double n = Math.max(1, questions);
-        return String.format(Locale.ROOT, "questions %d rounds %.1f edges %.0f ms %.1f", questions, questionRounds / n, questionEdges / n, questionNanos / n / 1.0e6);
+        return String.format(Locale.ROOT, "questions %d spared %d rounds %.1f edges %.0f ms %.1f", questions, spared.get(), questionRounds / n, questionEdges / n, questionNanos / n / 1.0e6);
     }
 
     private boolean over() {
