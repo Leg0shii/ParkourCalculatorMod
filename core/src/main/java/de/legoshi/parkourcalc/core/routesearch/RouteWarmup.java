@@ -18,7 +18,7 @@ public final class RouteWarmup {
     private static final long IMPROVE_NANOS = 2_500_000_000L;
     private static final boolean PLANS = !"false".equals(System.getProperty("pkc.route.warmPlans"));
     private static final long PLAN_WORK = 1_000_000L;
-    private static final long PLAN_CALM_NANOS = 200_000_000L;
+    private static final long PLAN_CALM_NANOS = 120_000_000L;
     private static final int PLAN_PRIORITY = 3;
     private static final int NARROW_BEAM = 100;
     private static final boolean LOG = Boolean.getBoolean("pkc.route.warmupLog");
