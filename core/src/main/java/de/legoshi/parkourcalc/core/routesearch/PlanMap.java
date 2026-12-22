@@ -597,6 +597,14 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
+    PlanCells only(double x, double z) {
+        int column = (int) Math.round((x - cornerX) * PER_BLOCK - 0.5);
+        int row = (int) Math.round((z - cornerZ) * PER_BLOCK - 0.5);
+        PlanCells out = new PlanCells(row, row, column >> 6, column >> 6);
+        out.bits[0] = 1L << (column & 63);
+        return out;
+    }
+
     double[] nearest(PlanCells cells, long[] mask, double x, double z) {
         double column = (x - cornerX) * PER_BLOCK - 0.5;
         double row = (z - cornerZ) * PER_BLOCK - 0.5;

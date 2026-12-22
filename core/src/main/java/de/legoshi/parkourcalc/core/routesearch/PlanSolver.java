@@ -101,7 +101,7 @@ final class PlanSolver {
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5, 0.8, 2.0);
-    private final PlanOdds firm = new PlanOdds(0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds firm = new PlanOdds(0.05, SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds pressed = new PlanOdds(0.001, 0.01, 0.05);
     private final PlanOdds seconds = new PlanOdds(0.3, HOPELESS, 1.0);
     private final PlanPress press;
@@ -188,9 +188,12 @@ final class PlanSolver {
                 walled.tell(c.miss, false);
                 alongWalls(c);
             }
-            if (FIRMLY && c.start != null && c.miss >= SCREEN && firm.worth(c.miss)) {
+            if (FIRMLY && c.start != null && c.miss > (c.grab == null ? UNSURE : SCREEN) && firm.worth(c.miss)) {
                 double before = c.miss;
                 better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.trail));
+                for (int i = 0; c.grab == null && i < c.others.size() && c.miss > UNSURE; i++) {
+                    better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.others.get(i)));
+                }
                 firm.tell(before, saved(before, c.miss));
             }
             return c.miss < SCREEN;
