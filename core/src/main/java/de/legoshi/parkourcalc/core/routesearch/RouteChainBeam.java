@@ -55,6 +55,8 @@ final class RouteChainBeam {
     private static final double[] PATIENCE = {1.0, 1.0, 1.5, 2.5};
     private static final double HOPE = Double.parseDouble(System.getProperty("pkc.beam.hope", "0.2"));
     private static final int DEEPEST = Integer.getInteger("pkc.beam.deepest", 12);
+    private static final boolean MEETS = !"false".equals(System.getProperty("pkc.beam.meets"));
+    private static final int MOST_LATE = MEETS ? 1 : Integer.MIN_VALUE;
     private static final double BEHIND = 4.0;
     private static final double ALIKE_PLACE = 0.2;
     private static final double ALIKE_SPEED = 0.03;
@@ -186,7 +188,29 @@ final class RouteChainBeam {
         return next;
     }
 
+    synchronized boolean meet(FastPlayer p, int[] walkedKeys, float[] walkedYaws) {
+        if (!p.onGround || p.motionY >= PlanReach.BOUNCE) {
+            return false;
+        }
+        for (int i = marks.size() - 2; i >= 0; i--) {
+            int mark = marks.get(i);
+            if (walkedKeys.length - mark + saved[mark] <= MOST_LATE && places.same(p, states[mark])) {
+                Arrival met = new Arrival(p.copy(), mark, i + 1, walkedKeys, walkedYaws, null, p, i + 1, 0, 0, 0);
+                met.met = true;
+                return keep(met);
+            }
+        }
+        return false;
+    }
+
     private void extend(Arrival a) {
+        if (a.met && a.turn == 0 && a.look == 0 && ahead(a)) {
+            PlanSearch.Given joined = joins.back(a.at.copy(), a.keys, a.yaws, a.passed);
+            say(String.format(Locale.ROOT, "%d/%d met lead %d%s", a.keys.length, a.passed, a.lead, joined == null ? "" : " joins " + joined.keys.length));
+            if (joined != null) {
+                arrived(joined);
+            }
+        }
         int i = a.next;
         int j = a.aim(a.turn);
         PlanSearch.Given rest = a.rest;
@@ -603,6 +627,7 @@ final class RouteChainBeam {
         final double behind;
         final double slack;
         boolean cut;
+        boolean met;
 
         Arrival(FastPlayer at, int passed, int next, int[] keys, float[] yaws, PlanSearch.Given rest, FastPlayer end, int reached, int root, int turn, int look) {
             this.at = at;

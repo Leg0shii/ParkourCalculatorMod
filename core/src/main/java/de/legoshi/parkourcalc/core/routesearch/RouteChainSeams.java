@@ -439,6 +439,9 @@ public final class RouteChainSeams {
                 spine = best;
                 offered = best;
                 beam = beamOver(best);
+                for (Stand stand : stands) {
+                    beam.meet(stand.player, stand.keys, stand.yaws);
+                }
             } else if (offered != best) {
                 offered = best;
                 other = best;
@@ -1350,6 +1353,9 @@ public final class RouteChainSeams {
             Stand stand = new Stand(player, keys, yaws);
             stand.left = left;
             stand(stand);
+            if (beam != null) {
+                beam.meet(player, keys, yaws);
+            }
         }
     }
 
