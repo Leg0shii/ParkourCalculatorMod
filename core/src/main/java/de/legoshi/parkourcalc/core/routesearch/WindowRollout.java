@@ -528,7 +528,8 @@ final class WindowRollout {
         if (ignoreInertia) {
             return 1.0;
         }
-        for (WindowRows.Gate g : gates) {
+        for (int i = 0; i < gates.size(); i++) {
+            WindowRows.Gate g = gates.get(i);
             if (g.tick == tick && g.alongX == alongX) {
                 return g.sign == 0 ? 0.0 : 1.0;
             }
