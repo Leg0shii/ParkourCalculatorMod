@@ -872,7 +872,7 @@ public final class RouteSearchController {
         if (worker != null && worker.isAlive()) return;
         if ((!portfolioStopped || userStopped) && tasSignature() == rowsSignature) publishTrim();
         if (changed) backJob = null;
-        if (backJob != null) return;
+        if (backJob != null || !changed && rowsBack != null && feed.waiting()) return;
         compressor = null;
         shortener = null;
         if (liveTicks > 0) {
@@ -2894,7 +2894,7 @@ public final class RouteSearchController {
         }
         if (fast != null && !changed) publishRoute();
         if (changed) backJob = null;
-        if (backJob != null) return;
+        if (backJob != null || !changed && rowsBack != null && feed.waiting()) return;
         if (liveTicks > 0) {
             search = null;
             compressor = null;
@@ -3890,7 +3890,10 @@ public final class RouteSearchController {
         RowsBack.Fit fit = backFit;
         List<InputRow> rows = fit != null && verify(fit.rows) == null ? fit.rows : null;
         if (rows == null) backFit = null;
-        if (losesReturn(c)) return null;
+        if (losesReturn(c)) {
+            feed.verified(c, null);
+            return null;
+        }
         if (rows == null) rows = firstPassing(c, this::verify);
         if (rows == null) calmNote += " | route verify failed";
         feed.verified(c, rows);

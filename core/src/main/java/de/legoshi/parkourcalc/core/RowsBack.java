@@ -134,7 +134,7 @@ final class RowsBack {
     }
 
     void restore(List<InputRow> rows, int first) {
-        for (int i = 0; i < Math.min(changed, old.size()); i++) {
+        for (int i = 0; i < Math.min(Math.max(1, changed), old.size()); i++) {
             InputRow row = rows.get(first + i);
             row.setYaw(old.get(i).getYaw());
             for (InputRow.Key k : STEPS) row.setKeyActive(k, old.get(i).isKeyActive(k));
