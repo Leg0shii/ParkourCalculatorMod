@@ -9,6 +9,7 @@ final class PlanHop {
     static final int LEG = -4;
     private static final boolean ON = !"false".equals(System.getProperty("pkc.route.cornerHops"));
     private static final double REACH = 0.7;
+    private static final double AROUND = REACH + 0.5;
     private static final double SAME = 1.0e-6;
     private static final int MOST = 200;
 
@@ -64,7 +65,7 @@ final class PlanHop {
             PlanSurface from = map.surfaces[s];
             for (double[] block : from.perch || from.bouncy ? new double[0][] : map.blocks) {
                 double up = block[5] - from.height;
-                if (up <= map.effects.jump || up > PlanReach.STEP || block[4] > from.height + SAME) {
+                if (up <= map.effects.jump || up > PlanReach.STEP || block[4] > from.height + SAME || !beside(from.rects, block)) {
                     continue;
                 }
                 for (int k = 0; k < 4 && out.size() < MOST; k++) {
@@ -76,6 +77,15 @@ final class PlanHop {
             }
         }
         return out.toArray(new PlanHop[0]);
+    }
+
+    private static boolean beside(List<double[]> rects, double[] block) {
+        for (double[] r : rects) {
+            if (r[0] < block[1] + AROUND && r[1] > block[0] - AROUND && r[2] < block[3] + AROUND && r[3] > block[2] - AROUND) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean open(PlanMap map) {

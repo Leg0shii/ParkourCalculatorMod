@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PlanCandidate {
 
     final WindowPlan plan;
+    volatile boolean harvested;
     final int ticks;
     double[][] trail;
     final List<double[][]> others;
