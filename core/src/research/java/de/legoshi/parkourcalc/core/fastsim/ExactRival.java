@@ -355,6 +355,129 @@ final class ExactRival {
         }
     }
 
+    static ExactRivalField joined(ExactRivalField f, List<String> names) {
+        java.util.Map<String, Integer> seen = new java.util.LinkedHashMap<String, Integer>();
+        int[] to = new int[f.nodes];
+        List<Integer> first = new ArrayList<Integer>();
+        List<double[]> hull = new ArrayList<double[]>();
+        for (int n = 0; n < f.nodes; n++) {
+            to[n] = -1;
+            if (!f.nodeOpen[n]) continue;
+            String name = names.get(n);
+            String key = f.tick[n] + (f.end[n] ? " end" + n : name.substring(0, name.indexOf('|')));
+            Integer at = seen.get(key);
+            double[] own = Arrays.copyOfRange(f.box, 8 * n, 8 * n + 8);
+            if (at == null) {
+                at = first.size();
+                seen.put(key, at);
+                first.add(n);
+                hull.add(own);
+            } else {
+                double[] h = hull.get(at);
+                for (int i = 0; i < 8; i += 2) {
+                    h[i] = Math.min(h[i], own[i]);
+                    h[i + 1] = Math.max(h[i + 1], own[i + 1]);
+                }
+            }
+            to[n] = at;
+        }
+        Integer[] order = new Integer[first.size()];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        final int[] tick = new int[order.length];
+        for (int i = 0; i < order.length; i++) tick[i] = f.tick[first.get(i)];
+        Arrays.sort(order, new java.util.Comparator<Integer>() {
+            @Override
+            public int compare(Integer a, Integer b) {
+                return tick[a] != tick[b] ? Integer.compare(tick[a], tick[b]) : Integer.compare(a, b);
+            }
+        });
+        int[] place = new int[order.length];
+        for (int i = 0; i < order.length; i++) place[order[i]] = i;
+        java.util.TreeMap<Integer, java.util.Map<String, List<double[]>>> all = new java.util.TreeMap<Integer, java.util.Map<String, List<double[]>>>();
+        int many = 0;
+        for (int e = 0; e < f.edges; e++) {
+            if (!f.edgeOpen[e]) continue;
+            double[] own = Arrays.copyOf(Arrays.copyOfRange(f.rows, 2 * e * ExactRivalField.ROW, 2 * (e + 1) * ExactRivalField.ROW), 2 * ExactRivalField.ROW + 5);
+            int m = 2 * ExactRivalField.ROW;
+            own[m] = place[to[f.from[e]]];
+            own[m + 1] = place[to[f.to[e]]];
+            own[m + 2] = f.push[e];
+            own[m + 3] = f.clamp[e];
+            own[m + 4] = f.soft[e] ? 1 : 0;
+            StringBuilder key = new StringBuilder();
+            for (int i = 1; i < 5; i++) key.append(own[m + i]).append(' ');
+            for (int a = 0; a < 2; a++) for (int k = 0; k < 4; k++) if (!f.soft[e] || k != 1) key.append(own[a * ExactRivalField.ROW + k]).append(' ');
+            java.util.Map<String, List<double[]>> map = all.get((int) own[m]);
+            if (map == null) all.put((int) own[m], map = new java.util.LinkedHashMap<String, List<double[]>>());
+            List<double[]> list = map.get(key.toString());
+            if (list == null) map.put(key.toString(), list = new ArrayList<double[]>());
+            boolean more = true;
+            while (more) {
+                more = false;
+                for (int i = 0; i < list.size() && !more; i++) {
+                    if (!overlap(list.get(i), own)) continue;
+                    double[] o = list.remove(i);
+                    many--;
+                    for (int a = 0; a < 2; a++) {
+                        for (int k = ExactRivalField.PLACE_LOW; k < ExactRivalField.CREEP; k += 2) {
+                            int at = a * ExactRivalField.ROW + k;
+                            own[at] = Math.min(own[at], o[at]);
+                            own[at + 1] = Math.max(own[at + 1], o[at + 1]);
+                        }
+                        own[a * ExactRivalField.ROW + ExactRivalField.CREEP] = Math.max(own[a * ExactRivalField.ROW + ExactRivalField.CREEP], o[a * ExactRivalField.ROW + ExactRivalField.CREEP]);
+                    }
+                    more = true;
+                }
+            }
+            list.add(own);
+            many++;
+        }
+        int[] from = new int[many];
+        int[] next = new int[many];
+        double[] rows = new double[many * 2 * ExactRivalField.ROW];
+        double[] push = new double[many];
+        double[] clamp = new double[many];
+        boolean[] soft = new boolean[many];
+        int at = 0;
+        for (java.util.Map<String, List<double[]>> map : all.values()) {
+            for (List<double[]> list : map.values()) {
+                for (double[] own : list) {
+                    int m = 2 * ExactRivalField.ROW;
+                    System.arraycopy(own, 0, rows, at * m, m);
+                    from[at] = (int) own[m];
+                    next[at] = (int) own[m + 1];
+                    push[at] = own[m + 2];
+                    clamp[at] = own[m + 3];
+                    soft[at++] = own[m + 4] > 0;
+                }
+            }
+        }
+        double[] box = new double[8 * order.length];
+        int[] ticks = new int[order.length];
+        boolean[] end = new boolean[order.length];
+        List<String> told = new ArrayList<String>();
+        for (int i = 0; i < order.length; i++) {
+            int o = first.get(order[i]);
+            System.arraycopy(hull.get(order[i]), 0, box, 8 * i, 8);
+            ticks[i] = f.tick[o];
+            end[i] = f.end[o];
+            told.add(names.get(o));
+        }
+        names.clear();
+        names.addAll(told);
+        return new ExactRivalField(box, ticks, end, from, next, rows, push, clamp, soft);
+    }
+
+    private static boolean overlap(double[] a, double[] b) {
+        for (int axis = 0; axis < 2; axis++) {
+            for (int k = ExactRivalField.PLACE_LOW; k < ExactRivalField.CREEP; k += 2) {
+                int i = axis * ExactRivalField.ROW + k;
+                if (Math.max(a[i], b[i]) > Math.min(a[i + 1], b[i + 1]) + 1.0e-9) return false;
+            }
+        }
+        return true;
+    }
+
     static ExactRivalField read(String file, List<String> names, boolean[] unsupported) throws Exception {
         try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.FileInputStream(file))) {
             Stored s = (Stored) in.readObject();

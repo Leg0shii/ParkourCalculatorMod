@@ -201,7 +201,7 @@ final class ExactRivalCone {
         boolean[] creep = new boolean[2];
         for (int a = 0; a < 2; a++) {
             p.pushed[a] = !field.clamped(e, a);
-            creep[a] = p.pushed[a] && field.rows[(2 * e + a) * ExactRivalField.ROW + ExactRivalField.CREEP] > 0;
+            creep[a] = p.pushed[a] && field.slow(e, a) == ExactRivalField.BOTH;
             if (creep[a]) size += 2;
         }
         p.size = size;
@@ -232,22 +232,24 @@ final class ExactRivalCone {
                 bounds(p, size, new int[] {push}, new double[] {1}, -field.clamp[e], field.clamp[e], 0);
             } else if (!creep[a]) {
                 bounds(p, size, new int[] {speed}, new double[] {1}, vLow - THIN, vHigh + THIN, 0);
-                w[speed] = 1;
+                w[speed] = field.slow(e, a) == ExactRivalField.STOPS ? 0 : 1;
             } else {
                 double stop = field.rows[r + ExactRivalField.CREEP];
                 w[speed] = 1;
                 w[extra] = -1;
+                double runLow = ExactRivalField.runLow(vLow, stop);
+                double runHigh = ExactRivalField.runHigh(vHigh, stop);
                 double[] c = new double[size];
                 c[speed] = 1;
                 c[extra] = -1;
-                c[0] = -(vLow - THIN);
-                c[extra + 1] = vLow - THIN;
+                c[0] = -(runLow - THIN);
+                c[extra + 1] = runLow - THIN;
                 p.row(c);
                 c = new double[size];
                 c[speed] = -1;
                 c[extra] = 1;
-                c[0] = vHigh + THIN;
-                c[extra + 1] = -(vHigh + THIN);
+                c[0] = runHigh + THIN;
+                c[extra + 1] = -(runHigh + THIN);
                 p.row(c);
                 bounds(p, size, new int[] {extra}, new double[] {1}, Math.max(vLow, -stop) - THIN, Math.min(vHigh, stop) + THIN, extra + 1);
                 c = new double[size];
@@ -325,7 +327,7 @@ final class ExactRivalCone {
             int extra = 7;
             for (int a = 0; a < 2; a++) {
                 int r = (2 * p.edge + a) * ExactRivalField.ROW;
-                if (p.pushed[a] && field.rows[r + ExactRivalField.CREEP] > 0) {
+                if (p.pushed[a] && field.slow(p.edge, a) == ExactRivalField.BOTH) {
                     p.x[extra + 1] = 0.3 * y;
                     extra += 2;
                 }
@@ -729,6 +731,7 @@ final class ExactRivalCone {
         Arrays.fill(rb, 0.0);
         rb[0] = -1.0;
         cost = 0;
+        double loose = 0;
         for (Part p : parts) {
             ahead(p, p.x, rb, 1.0);
             int c = p.count;
@@ -736,8 +739,9 @@ final class ExactRivalCone {
             p.rz[c] = p.s[c] - p.push * p.x[0];
             p.rz[c + 1] = p.s[c + 1] - (p.pushed[0] ? p.x[5] : 0);
             p.rz[c + 2] = p.s[c + 2] - (p.pushed[1] ? p.x[6] : 0);
+            for (int i = 0; i < c + 3; i++) loose = Math.max(loose, Math.abs(p.rz[i]));
         }
-        miss = 0;
+        miss = loose;
         for (int i = 0; i < rows; i++) {
             if (price[i] > 0) {
                 rb[i] += plus[i] - minus[i];

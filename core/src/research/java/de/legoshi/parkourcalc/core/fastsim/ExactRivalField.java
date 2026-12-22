@@ -15,6 +15,9 @@ final class ExactRivalField {
     static final int NEXT_LOW = 6;
     static final int NEXT_HIGH = 7;
     static final int CREEP = 8;
+    static final int RUNS = 0;
+    static final int STOPS = 1;
+    static final int BOTH = 2;
 
     private static final double SPEED_SCALE = 30.0;
     private static final double DEAD = 1.0e-6;
@@ -43,6 +46,7 @@ final class ExactRivalField {
     private int[] live;
     private int liveCount;
     long passes;
+    String why;
     int[][] became;
     private int[] prior;
     final int[] origin;
@@ -111,8 +115,28 @@ final class ExactRivalField {
     }
 
     private static double speed(double cw, double lv, double low, double high, double stop) {
-        double run = most(cw - lv, low, high);
-        return stop == 0.0 ? run : Math.max(run, most(-lv, Math.max(low, -stop), Math.min(high, stop)));
+        int kind = slow(low, high, stop);
+        if (kind == RUNS) return most(cw - lv, low, high);
+        double still = most(-lv, Math.max(low, -stop), Math.min(high, stop));
+        return kind == STOPS ? still : Math.max(still, most(cw - lv, runLow(low, stop), runHigh(high, stop)));
+    }
+
+    static int slow(double low, double high, double stop) {
+        if (stop == 0.0 || low > stop || high < -stop) return RUNS;
+        return low > -stop && high < stop ? STOPS : BOTH;
+    }
+
+    static double runLow(double low, double stop) {
+        return low > -stop ? stop : low;
+    }
+
+    static double runHigh(double high, double stop) {
+        return high < stop ? -stop : high;
+    }
+
+    int slow(int e, int a) {
+        int b = 2 * (from[e] * DIM + 2 + a);
+        return slow(box[b], box[b + 1], rows[(2 * e + a) * ROW + CREEP]);
     }
 
     boolean clamped(int e, int a) {
@@ -249,8 +273,11 @@ final class ExactRivalField {
                 w = Math.signum(cw) * clamp[e];
             } else {
                 double stop = rows[r + CREEP];
-                boolean still = stop > 0 && most(cw - weight[n + 2 + a], low, high) < most(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop));
-                v = still ? pick(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop)) : pick(cw - weight[n + 2 + a], low, high);
+                int kind = slow(low, high, stop);
+                double runLow = kind == BOTH ? runLow(low, stop) : low;
+                double runHigh = kind == BOTH ? runHigh(high, stop) : high;
+                boolean still = kind == STOPS || kind == BOTH && most(cw - weight[n + 2 + a], runLow, runHigh) < most(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop));
+                v = still ? pick(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop)) : pick(cw - weight[n + 2 + a], runLow, runHigh);
                 w = (still ? 0.0 : v) + (size > 0 ? push[e] * (a == 0 ? cx : cz) / size : 0.0);
             }
             leave[a] = p;
@@ -494,7 +521,7 @@ final class ExactRivalField {
             boolean loose = clamped(e, a);
             double pLow = Math.max(rows[r + PLACE_LOW], box[n]);
             double pHigh = Math.min(rows[r + PLACE_HIGH], box[n + 1]);
-            double more = push[e] + rows[r + CREEP];
+            double more = push[e] + (slow(e, a) == RUNS ? 0.0 : rows[r + CREEP]);
             double wLow = loose ? -clamp[e] : box[n + 4] - more;
             double wHigh = loose ? clamp[e] : box[n + 5] + more;
             double keep = rows[r + KEEP];
@@ -510,7 +537,11 @@ final class ExactRivalField {
             pHigh = Math.min(pHigh, rows[r + NEXT_HIGH] - wLow);
             wLow = Math.max(wLow, rows[r + NEXT_LOW] - pHigh);
             wHigh = Math.min(wHigh, rows[r + NEXT_HIGH] - pLow);
-            if (pLow > pHigh + 1.0e-9 || wLow > wHigh + 1.0e-9) return false;
+            if (pLow > pHigh + 1.0e-9 || wLow > wHigh + 1.0e-9) {
+                why = "edge " + from[e] + ">" + to[e] + " tick " + tick[from[e]] + " axis " + a + " place " + pLow + " " + pHigh + " move " + wLow + " " + wHigh + " from " + box[n] + " " + box[n + 1] + " speed " + box[n + 4] + " " + box[n + 5]
+                        + " to " + box[t] + " " + box[t + 1] + " speed " + box[t + 4] + " " + box[t + 5] + " next " + rows[r + NEXT_LOW] + " " + rows[r + NEXT_HIGH] + " soft " + soft[e] + " free " + free;
+                return false;
+            }
             if (pLow > pHigh) pLow = pHigh = 0.5 * (pLow + pHigh);
             if (wLow > wHigh) wLow = wHigh = 0.5 * (wLow + wHigh);
             rows[r + PLACE_LOW] = pLow;

@@ -39,6 +39,7 @@ final class ExactRivalTree {
     private double closed;
     private int chains;
     private int empty;
+    private int odd;
     private int again;
     private int stuck;
     private double least = Double.POSITIVE_INFINITY;
@@ -108,7 +109,7 @@ final class ExactRivalTree {
         ExactRivalCone.Memo memo = null;
         for (int i = 0; i < 110 && System.nanoTime() < deadline; i++) {
             boolean moved = cone.round();
-            if (memo == null && warm > 0 && cone.gap() < warm && cone.miss < 1.0e-6) memo = cone.memo();
+            if (memo == null && warm > 0 && cone.gap() < warm && cone.miss < 1.0e-4) memo = cone.memo();
             if (cone.bound > 1.0e-6 && (i % 2 == 1 || !moved)) v = cone.check();
             if (told) ExactRival.say("  ROUND %d cost %.6f bound %.6f miss %.2e gap %.2e value %.6f steps %.3f %.3f sigma %.4f at %.1f s", cone.rounds, cone.cost, cone.bound, cone.miss, cone.gap(), v, cone.first, cone.second, cone.centre, seconds());
             if (cone.value < REFUSED) {
@@ -128,12 +129,12 @@ final class ExactRivalTree {
             rounds += cone.rounds;
             if (!shut && cone.cost >= enough) stuck++;
         }
-        if (told || solved % 20 == 0) ExactRival.say("LEAF %d depth %d %s nodes %d edges %d rounds %d cost %.6f bound %.6f value %.6f %s closed %.5f open %d at %.1f s", solved, leaf.depth, leaf.path,
+        if (told || solved % 20 == 0) ExactRival.say("LEAF %d depth %d %s nodes %d edges %d rounds %d cost %.6f bound %.6f value %.6f %s closed %.5f open %d at %.1f s", solved, leaf.depth, leaf.path.length() > 60 ? "" : leaf.path,
                 f.openNodes(), f.openEdges(), cone.rounds, cone.cost, cone.bound, v, shut ? "REFUSED" : "OPEN", closed, open.size(), seconds());
         if (shut) return out;
         double[] flow = cone.flow();
-        if (follow(f, flow, cone.arrivals(), leaf)) return null;
         List<Leaf> split = sort(leaf, flow);
+        if (follow(f, flow, cone.arrivals(), leaf, split == null)) return null;
         if (split == null) split = branch(leaf, flow);
         if (split != null) for (Leaf l : split) l.memo = memo;
         return split != null ? split : fail(leaf, flow);
@@ -320,19 +321,13 @@ final class ExactRivalTree {
         return kept;
     }
 
-    private boolean follow(ExactRivalField f, double[] flow, double[] in, Leaf leaf) {
+    private boolean follow(ExactRivalField f, double[] flow, double[] in, Leaf leaf, boolean pure) {
         boolean[] kept = chain(f, flow, in);
         ExactRivalField one = f.along(kept);
         if (one.openEdges() == 0) {
             synchronized (this) {
                 empty++;
-                if (empty < 4) {
-                    int many = 0;
-                    for (boolean k : kept) if (k) many++;
-                    ExactRival.say("EMPTY kept %d", many);
-                    for (int e = 0; e < f.edges; e++) if (kept[e]) ExactRival.say("  %d>%d y %.5f p %.4f %.4f v %.4f %.4f to %.4f %.4f %.4f %.4f place %.4f..%.4f %.4f..%.4f next %.4f..%.4f %.4f..%.4f", f.from[e], f.to[e], flow[5 * e], flow[5 * e + 1] / flow[5 * e], flow[5 * e + 2] / flow[5 * e], flow[5 * e + 3] / flow[5 * e], flow[5 * e + 4] / flow[5 * e], in[5 * e + 1] / flow[5 * e], in[5 * e + 2] / flow[5 * e], in[5 * e + 3] / flow[5 * e], in[5 * e + 4] / flow[5 * e],
-                            f.rows[18 * e + 4], f.rows[18 * e + 5], f.rows[18 * e + 13], f.rows[18 * e + 14], f.rows[18 * e + 6], f.rows[18 * e + 7], f.rows[18 * e + 15], f.rows[18 * e + 16]);
-                }
+                if (pure && odd++ < 6) ExactRival.say("EMPTY depth %d %s", leaf.depth, one.why);
             }
             return false;
         }
@@ -342,11 +337,12 @@ final class ExactRivalTree {
         }
         synchronized (this) {
             chains++;
-            if (cone.cost < least) {
+            if (cone.miss < 1.0e-6 && cone.cost < least) {
                 least = cone.cost;
                 ExactRival.say("CHAIN cost %.7f bound %.7f gap %.1e depth %d at %.1f s", cone.cost, cone.bound, cone.gap(), leaf.depth, seconds());
             }
-            if (cone.cost > 1.0e-6 || chain != null) return cone.cost <= 1.0e-6;
+            if (cone.miss > 1.0e-6 || cone.cost > 1.0e-6) return false;
+            if (chain != null) return true;
             chain = "OPEN CHAIN depth " + leaf.depth + leaf.path + "\n" + tell(one, cone.flow());
         }
         return true;
@@ -359,8 +355,23 @@ final class ExactRivalTree {
             for (int e = 0; e < f.edges; e++) if (f.edgeOpen[e] && f.tick[f.from[e]] == f.tick[0] + t && (best < 0 || flow[5 * e] > flow[5 * best])) best = e;
             if (best < 0) break;
             double y = flow[5 * best];
-            b.append(String.format(Locale.ROOT, "CHAIN %d share %.3f x %.5f z %.5f vx %.5f vz %.5f%s %s%n", t, y, flow[5 * best + 1] / y, flow[5 * best + 2] / y, flow[5 * best + 3] / y, flow[5 * best + 4] / y,
+            StringBuilder own = new StringBuilder();
+            for (int a = 0; a < 2; a++) for (int i = 0; i < ExactRivalField.ROW; i++) own.append(String.format(Locale.ROOT, " %.4f", f.rows[(2 * best + a) * ExactRivalField.ROW + i]));
+            b.append(String.format(Locale.ROOT, "STEP %d push %.4f clamp %.4f rows%s%n", t, f.push[best], f.clamp[best], own));
+            b.append(String.format(Locale.ROOT, "CHAIN %d share %.3f x %.9f z %.9f vx %.9f vz %.9f%s %s%n", t, y, flow[5 * best + 1] / y, flow[5 * best + 2] / y, flow[5 * best + 3] / y, flow[5 * best + 4] / y,
                     f.soft[best] ? " SNEAK" : "", names.get(f.origin[f.from[best]])));
+        }
+        return b.toString();
+    }
+
+    private String states(String text) {
+        StringBuilder b = new StringBuilder();
+        for (String line : text.split("\n")) {
+            if (!line.startsWith("CHAIN ")) continue;
+            String[] w = line.trim().split("\\s+");
+            int at = 0;
+            while (!w[at].equals("cell")) at++;
+            b.append(w[5]).append(' ').append(w[7]).append(' ').append(w[9]).append(' ').append(w[11]).append(' ').append(w[at - 4].split("\\.\\.")[0]).append(' ').append(w[at - 2]).append(' ').append(w[at - 1].startsWith("g") ? 1 : 0).append('\n');
         }
         return b.toString();
     }
@@ -377,6 +388,10 @@ final class ExactRivalTree {
         boolean[] unsupported = new boolean[1];
         ExactRivalField f = ExactRival.read(args[0], names, unsupported);
         ExactRival.say("GRAPH nodes %d edges %d open nodes %d edges %d unsupported %s", f.nodes, f.edges, f.openNodes(), f.openEdges(), unsupported[0]);
+        if (!"false".equals(System.getProperty("pkc.rival.join"))) {
+            f = ExactRival.joined(f, names);
+            ExactRival.say("JOINED nodes %d edges %d open nodes %d edges %d", f.nodes, f.edges, f.openNodes(), f.openEdges());
+        }
         final ExactRivalTree tree = new ExactRivalTree(names, Double.parseDouble(args[1]));
         tree.open.add(new Leaf(f, 0, ""));
         Thread[] crew = new Thread[Integer.getInteger("pkc.rival.threads", 1)];
@@ -392,6 +407,8 @@ final class ExactRivalTree {
         for (Thread t : crew) t.join();
         ExactRival.say("%s again %d stuck %d chains %d empty %d least %.7f leaves %d refused %d rounds %d closed %.6f open %d unsupported %s seconds %.2f", tree.chain != null ? "OPEN" : tree.halt ? "STOPPED" : "REFUSED", tree.again, tree.stuck, tree.chains, tree.empty, tree.least, tree.solved, tree.refused, tree.rounds, tree.closed,
                 tree.open.size(), unsupported[0], tree.seconds());
-        if (tree.chain != null) System.out.println(tree.chain);
+        if (tree.chain == null) return;
+        System.out.println(tree.chain);
+        java.nio.file.Files.write(java.nio.file.Paths.get(args[0] + ".chain"), tree.states(tree.chain).getBytes("UTF-8"));
     }
 }
