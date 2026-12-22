@@ -21,7 +21,10 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 final class FastWorldSnapshot {
 
@@ -34,10 +37,11 @@ final class FastWorldSnapshot {
         try {
             FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
             List<AxisAlignedBB> boxes = new ArrayList<AxisAlignedBB>();
+            Map<IBlockState, BlockKind> seen = new IdentityHashMap<IBlockState, BlockKind>();
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     for (int x = minX; x <= maxX; x++) {
-                        BlockKind kind = kind(world, x, y, z, boxes);
+                        BlockKind kind = kind(world, x, y, z, boxes, seen);
                         if (kind != null) out.set(x, y, z, kind);
                     }
                 }
@@ -48,12 +52,13 @@ final class FastWorldSnapshot {
         }
     }
 
-    private static BlockKind kind(World world, int x, int y, int z, List<AxisAlignedBB> boxes) {
+    private static BlockKind kind(World world, int x, int y, int z, List<AxisAlignedBB> boxes,
+            Map<IBlockState, BlockKind> seen) {
         BlockPos pos = new BlockPos(x, y, z);
         IBlockState state = world.getBlockState(pos);
         Block block = state.getBlock();
         String id = BlockOverridePlacer.describe(state);
-        if (id == null) return null;
+        if (id == null || id.equals("minecraft:air")) return null;
         String name = id.indexOf('[') < 0 ? id : id.substring(0, id.indexOf('['));
         if (name.equals("minecraft:air")) return null;
         boxes.clear();
@@ -73,8 +78,12 @@ final class FastWorldSnapshot {
             rel[i * 6 + 4] = bb.maxY - y;
             rel[i * 6 + 5] = bb.maxZ - z;
         }
+        BlockKind known = seen.get(state);
+        if (known != null && Arrays.equals(known.boxes, rel)) return known;
         int meta = block instanceof BlockLiquid ? (Integer) state.getValue(BlockLiquid.LEVEL) : block.getMetaFromState(state);
-        return BlockKind.of(name, meta, block.slipperiness, rel);
+        BlockKind built = BlockKind.of(name, meta, block.slipperiness, rel);
+        seen.put(state, built);
+        return built;
     }
 
     private static World simWorld() {

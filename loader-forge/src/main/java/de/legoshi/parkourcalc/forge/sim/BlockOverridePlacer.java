@@ -14,6 +14,7 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,7 @@ public final class BlockOverridePlacer {
 
     private static final Map<String, Object> RESOLVED = new HashMap<String, Object>();
     private static final Map<String, String> DEFAULT_STATES = new HashMap<String, String>();
+    private static final Map<IBlockState, String> DESCRIBED = Collections.synchronizedMap(new IdentityHashMap<IBlockState, String>());
     private static List<String> sortedIds;
 
     private BlockOverridePlacer() {
@@ -144,6 +146,14 @@ public final class BlockOverridePlacer {
     }
 
     public static String describe(IBlockState state) {
+        String known = DESCRIBED.get(state);
+        if (known != null) return known;
+        String built = build(state);
+        if (built != null) DESCRIBED.put(state, built);
+        return built;
+    }
+
+    private static String build(IBlockState state) {
         Map<String, String> props = new LinkedHashMap<String, String>();
         for (Object o : state.getProperties().entrySet()) {
             Map.Entry e = (Map.Entry) o;

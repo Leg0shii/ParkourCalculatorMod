@@ -48,6 +48,8 @@ public final class TurnTrack {
     }
 
     private static final int CHUNK = 256;
+    private static final int SLOWING = Movement189.MEDIUM_WEB | Movement189.MEDIUM_WATER | Movement189.MEDIUM_LAVA
+            | Movement189.MEDIUM_LADDER;
     private static final int STEER = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D
             | FastMovement.JUMP;
     private static final int HELD = FastMovement.W | FastMovement.S | FastMovement.A | FastMovement.D
@@ -68,6 +70,8 @@ public final class TurnTrack {
     private final int[] marks;
     private final int[] plainKeys;
     private final int[] jumpKeys;
+    private final double[] turnSin;
+    private final double[] turnCos;
 
     private TurnTrack(FastWorld world, FastPlayer start, int[] keys, float[] yaws, WaveSearch.Goal goal, Config config) {
         this.world = world;
@@ -83,6 +87,12 @@ public final class TurnTrack {
         this.rvx = new double[n];
         this.rvz = new double[n];
         this.marks = new int[n];
+        this.turnSin = new double[config.turns.length];
+        this.turnCos = new double[config.turns.length];
+        for (int i = 0; i < config.turns.length; i++) {
+            turnSin[i] = Math.sin(Math.toRadians(config.turns[i]));
+            turnCos[i] = Math.cos(Math.toRadians(config.turns[i]));
+        }
         int w = FastMovement.W;
         int a = FastMovement.A;
         int d = FastMovement.D;
@@ -496,8 +506,12 @@ public final class TurnTrack {
         int[] options = jumping ? jumpKeys : plainKeys;
         double limit = config.radius * config.radius;
         boolean last = tick == n - 1;
+        boolean open = !last && (marks[tick] & 2) == 0 && config.turns[0] == 0.0;
         for (int i = from; i < to; i++) {
             FastPlayer parent = layer.states[i];
+            boolean calm = false;
+            double driftX = Math.abs(parent.motionX) < 0.005D ? 0.0D : parent.motionX;
+            double driftZ = Math.abs(parent.motionZ) < 0.005D ? 0.0D : parent.motionZ;
             float spent = layer.cost[i];
             float rate = layer.rate[i];
             int before = tick == 0 ? -1 : layer.keys == null ? -1 : layer.keys[i];
@@ -505,13 +519,34 @@ public final class TurnTrack {
                 int keys = o < 0 ? refKeys[tick] : options[o];
                 boolean steer = (keys & STEER) != 0;
                 int turns = o < 0 || !steer ? 1 : config.turns.length;
+                boolean known = false;
+                double pushX = 0.0;
+                double pushZ = 0.0;
+                double far = 0.0;
                 for (int t = 0; t < turns; t++) {
                     float turn = !steer ? 0.0F : (o < 0 ? (float) wrap(refYaws[tick] - parent.yaw) : (float) config.turns[t]);
                     float yaw = !steer ? parent.yaw : (o < 0 ? refYaws[tick] : parent.yaw + turn);
+                    if (known) {
+                        double fx = parent.posX + driftX + pushX * turnCos[t] - pushZ * turnSin[t] - rx[tick];
+                        double fz = parent.posZ + driftZ + pushX * turnSin[t] + pushZ * turnCos[t] - rz[tick];
+                        if (fx * fx + fz * fz > far) {
+                            continue;
+                        }
+                    }
                     scratch.copyFrom(parent);
                     scratch.yaw = yaw;
                     movement.tick(scratch, keys);
                     out.sims++;
+                    if (o < 0) {
+                        calm = open && (scratch.medium & SLOWING) == 0;
+                    } else if (t == 0 && calm && !scratch.collidedHorizontally
+                            && (!parent.onGround || (keys & FastMovement.SNEAK) == 0)) {
+                        known = true;
+                        pushX = scratch.posX - parent.posX - driftX;
+                        pushZ = scratch.posZ - parent.posZ - driftZ;
+                        double reach = config.radius + 1.0e-6 + 4.0e-4 * (Math.abs(pushX) + Math.abs(pushZ));
+                        far = reach * reach;
+                    }
                     float cost = spent + (float) step(turn, rate, config);
                     if (before >= 0) {
                         cost += (float) (config.keyCost * Integer.bitCount((keys ^ before) & HELD));
