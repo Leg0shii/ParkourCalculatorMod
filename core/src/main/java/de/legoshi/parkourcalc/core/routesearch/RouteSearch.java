@@ -97,7 +97,7 @@ public final class RouteSearch {
 
     private List<Node> layer = new ArrayList<Node>();
     private final Map<Integer, List<Cands>> orphaned = new HashMap<Integer, List<Cands>>();
-    private final java.util.ArrayDeque<Cands> blockPool = new java.util.ArrayDeque<Cands>();
+    private final java.util.ArrayDeque<Chunk> chunkPool = new java.util.ArrayDeque<Chunk>();
     private final List<RouteAction> holds;
     private List<Node> lastCandidates = Collections.emptyList();
     private double[] candidateScores = new double[0];
@@ -655,8 +655,9 @@ public final class RouteSearch {
                     int at = offsets[shard];
                     for (int k = 0; k < winnerCounts[shard]; k++, at++) {
                         long ref = from[k];
-                        long[] d = rows.get((int) (ref >>> 32)).data;
-                        int o = (int) ref << 3;
+                        int i = (int) ref;
+                        long[] d = rows.get((int) (ref >>> 32)).chunks[i >>> CHUNK_BITS].data;
+                        int o = (i & CHUNK_MASK) << 3;
                         scores[at] = Double.longBitsToDouble(d[o + 5]);
                         mediums[at] = (byte) (d[o + 3] & 15L);
                         seqs[at] = d[o + 7];
@@ -766,12 +767,13 @@ public final class RouteSearch {
         int distinct = 0;
         for (int r = 0; r < rows.size(); r++) {
             Cands b = rows.get(r);
-            long[] d = b.data;
+            Chunk[] chunks = b.chunks;
             int[] order = b.order;
             long high = (long) r << 32;
             for (int k = b.starts[shard], end = b.starts[shard + 1]; k < end; k++) {
                 int i = order[k];
-                int o = i << 3;
+                long[] d = chunks[i >>> CHUNK_BITS].data;
+                int o = (i & CHUNK_MASK) << 3;
                 long key = d[o + 3] >>> 16;
                 int hash = (int) (key >>> 16);
                 int tag = hash | 1;
@@ -786,8 +788,9 @@ public final class RouteSearch {
                     }
                     if (t == tag) {
                         long other = slots[at];
-                        long[] od = rows.get((int) (other >>> 32)).data;
-                        int p = (int) other << 3;
+                        int oi = (int) other;
+                        long[] od = rows.get((int) (other >>> 32)).chunks[oi >>> CHUNK_BITS].data;
+                        int p = (oi & CHUNK_MASK) << 3;
                         if (od[p + 3] >>> 16 == key && od[p] == d[o] && od[p + 1] == d[o + 1] && od[p + 2] == d[o + 2]) {
                             double mine = Double.longBitsToDouble(d[o + 4]);
                             double theirs = Double.longBitsToDouble(od[p + 4]);
@@ -823,26 +826,34 @@ public final class RouteSearch {
     }
 
     private void release(List<Cands> rows) {
-        synchronized (blockPool) {
+        synchronized (chunkPool) {
             for (Cands b : rows) {
-                if (b.parents.length > 4 * Math.max(1024, b.size)) continue;
-                b.clear();
-                blockPool.addLast(b);
+                int used = b.size;
+                for (int k = 0; k < b.chunks.length && b.chunks[k] != null; k++) {
+                    Chunk c = b.chunks[k];
+                    int n = Math.min(CHUNK, used - (k << CHUNK_BITS));
+                    Arrays.fill(c.parents, 0, n, null);
+                    Arrays.fill(c.actions, 0, n, null);
+                    c.heavy = null;
+                    chunkPool.addLast(c);
+                    b.chunks[k] = null;
+                }
+                b.size = 0;
             }
         }
         rows.clear();
     }
 
-    private Cands takeBlock() {
-        synchronized (blockPool) {
-            Cands b = blockPool.pollLast();
-            return b != null ? b : new Cands();
+    private Chunk takeChunk() {
+        synchronized (chunkPool) {
+            Chunk c = chunkPool.pollLast();
+            return c != null ? c : new Chunk();
         }
     }
 
     private static Node nodeOf(List<Cands> rows, long ref, int slot) {
-        Cands b = rows.get((int) (ref >>> 32));
-        int i = (int) ref;
+        Chunk b = rows.get((int) (ref >>> 32)).chunks[(int) ref >>> CHUNK_BITS];
+        int i = (int) ref & CHUNK_MASK;
         int o = i << 3;
         long[] d = b.data;
         Proposal h = b.heavy == null ? null : b.heavy[i];
@@ -1647,7 +1658,7 @@ public final class RouteSearch {
                 Integer at = depth + hold;
                 row = pending.get(at);
                 if (row == null) {
-                    row = takeBlock();
+                    row = new Cands();
                     pending.put(at, row);
                 }
                 if (hold < nearRows.length) nearRows[hold] = row;
@@ -2602,22 +2613,38 @@ public final class RouteSearch {
         }
     }
 
-    private static final class Cands {
-        long[] data = new long[8 * 1024];
-        Node[] parents = new Node[1024];
-        RouteAction[] actions = new RouteAction[1024];
-        float[] deltas = new float[1024];
+    private static final int CHUNK_BITS = 10;
+    private static final int CHUNK = 1 << CHUNK_BITS;
+    private static final int CHUNK_MASK = CHUNK - 1;
+
+    private static final class Chunk {
+        final long[] data = new long[CHUNK * 8];
+        final Node[] parents = new Node[CHUNK];
+        final RouteAction[] actions = new RouteAction[CHUNK];
+        final float[] deltas = new float[CHUNK];
         Proposal[] heavy;
-        int[] order = new int[0];
+    }
+
+    private final class Cands {
+        Chunk[] chunks = new Chunk[8];
+        private Chunk last;
+        int[] order;
         final int[] starts = new int[SHARDS + 1];
         int size;
 
         void add(Cell c, double cost, double score, long spread, long seq, Node parent, RouteAction action, float delta,
                  int hold, int medium, Proposal h) {
-            int i = size;
-            if (i == parents.length) grow();
+            int at = size;
+            int i = at & CHUNK_MASK;
+            if (i == 0) {
+                int k = at >>> CHUNK_BITS;
+                if (k == chunks.length) chunks = Arrays.copyOf(chunks, k * 2);
+                last = takeChunk();
+                chunks[k] = last;
+            }
+            Chunk ch = last;
             int o = i << 3;
-            long[] d = data;
+            long[] d = ch.data;
             d[o] = ((long) c.x << 32) | (c.y & 0xFFFFFFFFL);
             d[o + 1] = ((long) c.z << 32) | (c.vx & 0xFFFFFFFFL);
             d[o + 2] = ((long) c.vy << 32) | (c.vz & 0xFFFFFFFFL);
@@ -2626,42 +2653,29 @@ public final class RouteSearch {
             d[o + 5] = Double.doubleToRawLongBits(score);
             d[o + 6] = spread;
             d[o + 7] = seq;
-            parents[i] = parent;
-            actions[i] = action;
-            deltas[i] = delta;
+            ch.parents[i] = parent;
+            ch.actions[i] = action;
+            ch.deltas[i] = delta;
             if (h != null) {
-                if (heavy == null) heavy = new Proposal[parents.length];
-                heavy[i] = h;
+                if (ch.heavy == null) ch.heavy = new Proposal[CHUNK];
+                ch.heavy[i] = h;
             }
-            size = i + 1;
-        }
-
-        private void grow() {
-            int n = parents.length * 2;
-            data = Arrays.copyOf(data, n * 8);
-            parents = Arrays.copyOf(parents, n);
-            actions = Arrays.copyOf(actions, n);
-            deltas = Arrays.copyOf(deltas, n);
-            if (heavy != null) heavy = Arrays.copyOf(heavy, n);
+            size = at + 1;
         }
 
         void byShard() {
             int n = size;
-            if (order.length < n) order = new int[parents.length];
+            int[] into = new int[n];
             int[] at = new int[SHARDS + 1];
-            long[] d = data;
-            for (int i = 0, o = 3; i < n; i++, o += 8) at[((int) (d[o] >>> 32) & (SHARDS - 1)) + 1]++;
+            for (int i = 0; i < n; i++) {
+                at[((int) (chunks[i >>> CHUNK_BITS].data[((i & CHUNK_MASK) << 3) + 3] >>> 32) & (SHARDS - 1)) + 1]++;
+            }
             for (int s = 0; s < SHARDS; s++) at[s + 1] += at[s];
             System.arraycopy(at, 0, starts, 0, SHARDS + 1);
-            int[] into = order;
-            for (int i = 0, o = 3; i < n; i++, o += 8) into[at[(int) (d[o] >>> 32) & (SHARDS - 1)]++] = i;
-        }
-
-        void clear() {
-            Arrays.fill(parents, 0, size, null);
-            Arrays.fill(actions, 0, size, null);
-            heavy = null;
-            size = 0;
+            for (int i = 0; i < n; i++) {
+                into[at[(int) (chunks[i >>> CHUNK_BITS].data[((i & CHUNK_MASK) << 3) + 3] >>> 32) & (SHARDS - 1)]++] = i;
+            }
+            order = into;
         }
     }
 
