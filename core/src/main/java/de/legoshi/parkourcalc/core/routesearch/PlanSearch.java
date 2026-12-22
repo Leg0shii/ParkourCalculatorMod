@@ -932,7 +932,7 @@ public final class PlanSearch {
             Thread.currentThread().interrupt();
         }
         if (failure != null) {
-            throw new IllegalStateException("plan search failed", failure);
+            throw new IllegalStateException("plan search failed: " + failure + (failure.getStackTrace().length == 0 ? "" : " in " + failure.getStackTrace()[0]), failure);
         }
     }
 
