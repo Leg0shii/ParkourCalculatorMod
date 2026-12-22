@@ -123,7 +123,7 @@ final class WindowDescent {
         return !spent.getAsBoolean() && rollout.play(plan, headings);
     }
 
-    private boolean measure(WindowPlan plan, double[] headings) {
+    boolean measure(WindowPlan plan, double[] headings) {
         if (!play(plan, headings)) {
             return false;
         }

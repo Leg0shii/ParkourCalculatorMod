@@ -136,7 +136,10 @@ public final class PathOracleRace {
             chosen.add(Integer.parseInt(name));
         }
         for (int k = from; some == null && k < paths.size(); k += every) {
-            chosen.add(k);
+            int tick = Integer.parseInt(paths.get(k).name.replaceAll(".*@", ""));
+            if (tick >= Integer.getInteger("pkc.race.least", 0) && tick <= Integer.getInteger("pkc.race.most", Integer.MAX_VALUE)) {
+                chosen.add(k);
+            }
         }
         boolean tells = Boolean.getBoolean("pkc.race.tells");
         AtomicInteger next = new AtomicInteger();

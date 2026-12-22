@@ -174,6 +174,22 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void landsOnTheLastBitOfACornerOutOfTheAir() {
+        from.sprinting = true;
+        from.onGround = false;
+        from.jumpMovementFactor = 0.026F;
+        from.prevMoveForward = 1.0F;
+        new Movement189(world).setPosition(from, 1.470910507515, 1.65658248110962, -0.530279679804);
+        from.motionX = -0.15613490034644265;
+        from.motionY = -0.5169479491049732;
+        from.motionZ = 0.20896294088225353;
+        world.set(0, 0, 0, STONE);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(2, r.ticks);
+    }
+
+    @Test
     public void stepsBackOntoItsBlockForARunUp() {
         world.set(0, 5, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
         world.set(1, 5, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1}));
@@ -442,6 +458,33 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void walksALittleSofterIntoTheCornerOfABlock() {
+        world.set(0, 0, 0, BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}));
+        world.set(4, 0, 3, BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1}));
+        world.set(4, 0, 4, STONE);
+        world.set(4, 3, 4, STONE);
+        for (int y = 0; y <= 2; y++) {
+            world.set(0, y, -1, STONE);
+        }
+        world.set(-1, -3, -3, STONE);
+        world.set(4, -2, 4, STONE);
+        new Movement189(world).setPosition(from, 1.0583012686065558, 1.0, 0.33546550625396776);
+        from.motionX = 0.15098134404162034;
+        from.motionZ = -0.004981403457558844;
+        from.sprinting = true;
+        from.sprintingTicksLeft = 500;
+        from.jumpMovementFactor = 0.025999999F;
+        from.moveForward = 0.98F;
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        config.cancelled = () -> lengths.contains(23);
+        config.maxWork = 400_000L;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(4, 4, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(23, r.ticks);
+        assertLands(r, 4, 4, 1.0);
+    }
+
+    @Test
     public void landsAfterAWallStopsTheFall() {
         for (int y = -2; y <= 8; y++) {
             for (int z = -1; z <= 1; z++) {
@@ -475,6 +518,32 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertEquals(2, r.ticks);
         assertLands(r, 1, 1, 1.0);
+    }
+
+    @Test
+    public void goesOnAfterAWallItCannotAvoid() {
+        for (int x = -1; x <= 7; x++) {
+            for (int z = -1; z <= 4; z++) {
+                boolean way = x == 0 && z >= 0 && z <= 3 || z == 3 && x >= 0 && x <= 6;
+                world.set(x, 0, z, STONE);
+                world.set(x, 1, z, way ? AIR : STONE);
+                world.set(x, 2, z, way ? AIR : STONE);
+                world.set(x, 3, z, x == 0 && z == 0 ? AIR : STONE);
+            }
+        }
+        new Movement189(world).setPosition(from, 0.40172, 1.96637, 0.66832);
+        from.motionX = 0.0001;
+        from.motionY = -0.2305;
+        from.motionZ = 0.2113;
+        from.onGround = false;
+        from.sprinting = true;
+        from.moveForward = 0.98F;
+        from.jumpMovementFactor = 0.026F;
+        config.cancelled = () -> !lengths.isEmpty();
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(5, 3, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 5, 3, 1.0);
     }
 
     @Test
