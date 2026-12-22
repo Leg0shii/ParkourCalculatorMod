@@ -164,10 +164,14 @@ public final class RouteSearchController {
     private boolean waveStream = !"false".equals(System.getProperty("pkc.route.waveStream"));
     private boolean unloopLean = !"false".equals(System.getProperty("pkc.route.unloopLean"));
     private boolean calmYield = !"false".equals(System.getProperty("pkc.route.calmYield"));
-    private boolean waveAlone = !"false".equals(System.getProperty("pkc.route.waveAlone"));
+    private boolean waveAlone = Boolean.getBoolean("pkc.route.waveAlone");
     private boolean shortenStream = !"false".equals(System.getProperty("pkc.route.shortenStream"));
-    private boolean shortenSpread = !"false".equals(System.getProperty("pkc.route.shortenSpread"));
+    private boolean shortenSpread = Boolean.getBoolean("pkc.route.shortenSpread");
+    private boolean calmEarly = Boolean.getBoolean("pkc.route.calmEarly");
+    private boolean waveSecond = Boolean.getBoolean("pkc.route.waveSecond");
+    private static final long CALM_EARLY_NANOS = Long.getLong("pkc.route.calmEarlyMs", 3000L) * 1_000_000L;
     private volatile boolean owedCalming;
+    private int plainForeign;
     private volatile boolean waveExhausted;
     private volatile java.util.function.Consumer<de.legoshi.parkourcalc.core.fastsim.WaveSearch.Config> waveSpread;
     private boolean retryFront = !"false".equals(System.getProperty("pkc.route.retryFront"));
@@ -1938,6 +1942,7 @@ public final class RouteSearchController {
                 plainBest = rows;
                 plainVersion++;
                 plainSince = System.nanoTime();
+                if (!(shortenStream && "shorten".equals(source))) plainForeign++;
             }
             if (laneBest != null && rows.size() >= laneBest.size()) return false;
             if (owedCalming) {
@@ -2001,6 +2006,7 @@ public final class RouteSearchController {
         final java.util.concurrent.atomic.AtomicIntegerArray doneOn = new java.util.concurrent.atomic.AtomicIntegerArray(
                 new int[] {-1, -1, -1, compressRuns ? -1 : Integer.MAX_VALUE, ownSplice ? -1 : Integer.MAX_VALUE});
         final java.util.concurrent.atomic.AtomicInteger waveOn = new java.util.concurrent.atomic.AtomicInteger(-1);
+        final java.util.concurrent.atomic.AtomicInteger secondOn = new java.util.concurrent.atomic.AtomicInteger(-1);
         final boolean wavePlain = improving && !membersFirst && !"false".equals(System.getProperty("pkc.route.wavePlain"));
         Thread waveLane = new Thread(() -> {
             try {
@@ -2012,7 +2018,28 @@ public final class RouteSearchController {
                         ver = wavePlain ? plainVersion : laneVersion;
                     }
                     if (ver == doneOn.get(0)) {
-                        Thread.sleep(LANE_POLL_MILLIS);
+                        List<InputRow> second = null;
+                        int bestVer;
+                        synchronized (laneLock) {
+                            bestVer = laneVersion;
+                            if (waveSecond && wavePlain && laneBest != plainBest && laneBest.size() < plainBest.size()
+                                    && secondOn.get() != bestVer) second = laneBest;
+                        }
+                        long room = Math.min(Math.max(WAVE_NANOS, WAVE_WORK_NANOS / waveThreads), capEnd - System.nanoTime());
+                        if (second == null || room <= 0L || !cheapDone(doneOn)) {
+                            Thread.sleep(LANE_POLL_MILLIS);
+                            continue;
+                        }
+                        secondOn.set(bestVer);
+                        doneOn.set(0, -3);
+                        long t2 = System.nanoTime();
+                        SimTrace.enter("improve wave");
+                        waveSpread = null;
+                        List<InputRow> again = waveRoute(template, second, room, waveThreads);
+                        SimTrace.enter(null);
+                        stage("wave second [" + lastGuideNote + "]", t2, second.size(), size(again));
+                        submit(again, "wave");
+                        doneOn.set(0, ver);
                         continue;
                     }
                     if (membersFirst && (doneOn.get(1) != Integer.MAX_VALUE || doneOn.get(2) != ver)) {
@@ -2040,9 +2067,8 @@ public final class RouteSearchController {
                     };
                     List<InputRow> waved = waveRoute(template, rows, nanos, waveThreads, !stream ? null : got -> {
                         synchronized (laneLock) {
-                            boolean own = (wavePlain ? plainVersion : laneVersion) == waveOn.get();
                             submit(got, "wave");
-                            if (own) waveOn.set(wavePlain ? plainVersion : laneVersion);
+                            if ((wavePlain ? plainBest : laneBest) == got) waveOn.set(wavePlain ? plainVersion : laneVersion);
                         }
                     });
                     SimTrace.enter(null);
@@ -2269,6 +2295,11 @@ public final class RouteSearchController {
         int published = 0;
         int plainSeen = 0;
         int calmOwed = -1;
+        int fullOn = -1;
+        int foreignSeen;
+        synchronized (laneLock) {
+            foreignSeen = plainForeign;
+        }
         long publishedAt = System.nanoTime();
         List<InputRow> owedFirst = firstCalmOwed;
         firstCalmOwed = null;
@@ -2291,17 +2322,22 @@ public final class RouteSearchController {
                 List<InputRow> rows;
                 int ver;
                 int plainVer;
+                int foreign;
                 boolean plainLeads;
+                boolean secondDue;
                 synchronized (laneLock) {
                     rows = laneBest;
                     ver = laneVersion;
                     plainVer = plainVersion;
+                    foreign = plainForeign;
                     plainLeads = laneBest == plainBest;
+                    secondDue = laneBest != plainBest && laneBest.size() < plainBest.size();
                 }
                 if (plainVer != plainSeen) {
                     plainSeen = plainVer;
                     WaveRoute pw = wave;
-                    if (wavePlain && pw != null && waveOn.get() < plainVer) pw.cancel();
+                    if (wavePlain && pw != null && waveOn.get() < plainVer && foreign != foreignSeen) pw.cancel();
+                    foreignSeen = foreign;
                     WaveRoute sp = splicing;
                     if (sp != null && improving && (improvingBasin || !improveGained || plainLeads)) {
                         sp.cancel();
@@ -2350,12 +2386,28 @@ public final class RouteSearchController {
                     }
                     continue;
                 }
+                if (calmEarly && fullOn != ver && calmOwed != ver && owedFirst == null && offeredQuick
+                        && System.nanoTime() - publishedAt > CALM_EARLY_NANOS && (carry == null || !carry.isAlive())
+                        && !(hopKept && frontHop != null)) {
+                    fullOn = ver;
+                    offerSource = laneSource;
+                    long tf = System.nanoTime();
+                    owedCalming = calmYield;
+                    try {
+                        offer(template, rows, false, true);
+                    } finally {
+                        owedCalming = false;
+                    }
+                    stage("calm early", tf, rows.size(), offeredQuick ? 0 : rows.size());
+                    continue;
+                }
                 boolean settled = true;
                 for (int i = 0; i < doneOn.length(); i++) {
                     int d = doneOn.get(i);
                     if (d != Integer.MAX_VALUE && d != (i >= 2 || (i == 0 && wavePlain) ? plainVer : ver)) settled = false;
                 }
                 if (carry != null && carry.isAlive()) settled = false;
+                if (waveSecond && wavePlain && secondDue && secondOn.get() != ver && doneOn.get(0) != Integer.MAX_VALUE) settled = false;
                 if (hopKept && frontHop != null) settled = false;
                 if (staged != null && stagedShare > 0 && stagedRows == null) settled = false;
                 if (settled || System.nanoTime() > capEnd) break;
