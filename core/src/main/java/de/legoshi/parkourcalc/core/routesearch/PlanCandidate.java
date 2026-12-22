@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,23 +12,36 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class PlanCandidate {
 
     final WindowPlan plan;
+    volatile boolean harvested;
     final int ticks;
-    final double[][] trail;
+    double[][] trail;
+    final List<double[][]> others;
     final List<PlanTree.Landing> path;
     final PlanReach.Climb grab;
     final PlanReach.Climb held;
     final PlanLadder ladder;
     final int enters;
     final AtomicInteger touches = new AtomicInteger();
-    final Set<PlanSearch.Root> roots = ConcurrentHashMap.newKeySet();
+    final Set<PlanRoot> roots = ConcurrentHashMap.newKeySet();
     final PlanLadder beside;
+    boolean rough;
     double miss = Double.MAX_VALUE;
     double[] start;
     boolean walls;
+    WindowSides.Side side;
+    boolean finer;
+    List<PlanPress.Start> pressed = Collections.emptyList();
+    boolean blocked;
+    Boolean fits;
+    boolean aside;
     Runnable paid = () -> { };
     double[] pull;
     double[] played;
+    double[][] guided;
+    double[] steer;
     PlanDraft draft;
+    List<Object> twin;
+    boolean named;
     private static final int MOST_STARTS = 8;
     private static final double NEAR = 0.03;
     private static final int PATIENCE = 5;
@@ -35,7 +49,8 @@ final class PlanCandidate {
     private static final int CALM_ROUNDS = 2;
     private static final double CLOSE = 3.0e-3;
     private static final double TOUCHING = 1.0e-6;
-    private static final double NO_ROOM = 1.0e-7;
+    static final double NO_ROOM = 1.0e-7;
+    private static final int TIGHT_PATIENCE = Integer.getInteger("pkc.plan.tightPatience", 2);
     private static final int NO_ROOM_PATIENCE = Integer.getInteger("pkc.plan.noRoomPatience", 5);
     private static final int TOUCH_REPAIRS = 3;
     private static final int TOUCH_PATIENCE = 60;
@@ -51,15 +66,20 @@ final class PlanCandidate {
     private int idle;
     private int repairs;
     private int starts;
+    volatile boolean closed;
+    volatile boolean tight;
     private double nearest = Double.MAX_VALUE;
     private boolean close;
     private double[] nearestHeadings;
     private byte[] nearestEased;
+    byte[] eased;
 
     PlanCandidate(WindowPlan plan, PlanDraft draft, PlanMap map) {
         this.plan = plan;
+        this.draft = draft;
         this.ticks = draft.ticks;
         this.trail = draft.trail;
+        this.others = draft.others;
         this.path = draft.path;
         grab = draft.grab;
         held = map.held == null ? null : draft.climbs[0];
@@ -70,20 +90,28 @@ final class PlanCandidate {
     }
 
     static WindowPlan plan(PlanDraft draft, PlanMap map, WindowScene scene) {
+        draft.place(map);
         WindowPlan out = new WindowPlan(map.origin.onGround);
         for (int i = 0; i < draft.surfaces.length; i++) {
             double[] at = draft.anchors[i];
             boolean grabs = draft.surfaces[i] < 0;
             double height = grabs ? draft.trail[draft.ticks][2] : map.surfaces[draft.surfaces[i]].height;
             PlanSurface stood = grabs ? null : map.surfaces[draft.surfaces[i]];
-            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : stood.perch ? PlanLift.contact(scene, stood, at) : scene.contactAt(at[0], height, at[1], draft.bounces[i]);
+            WindowContact c = grabs ? new WindowContact(at[0], height, at[1]) : stood.perch ? PlanLift.contact(scene, stood, at) : scene.contactAt(at[0], height, at[1], draft.bounces[i], stood.slipperiness);
             if (c.kind == null && !grabs) {
                 return null;
             }
+            if (!grabs && !stood.perch) {
+                c.rects = map.standsOn(draft.surfaces[i], c.rects);
+            }
             c.ground = draft.ground[i];
-            c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false);
+            int middle = PlanVault.middle(draft.floors[i]);
+            int under = Math.max(draft.floors[i], middle);
+            c.lower = under < 0 ? null : scene.contactAt(at[0], map.surfaces[under].height, at[1], false, map.surfaces[under].slipperiness);
             if (draft.floors[i] == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
+            } else if (middle >= 0) {
+                PlanVault.apply(out.contact(i - 1), map.surfaces[middle].height);
             } else if (draft.floors[i] == PlanHop.ROOF) {
                 double[] from = draft.anchors[i - 1];
                 PlanHop.under(scene.ceilingAt(draft.roofs[i], from[0], from[1])).apply(out.contact(i - 1));
@@ -93,13 +121,26 @@ final class PlanCandidate {
             if (c.lower != null && c.lower.kind == null) {
                 return null;
             }
+            if (c.lower != null) {
+                c.lower.rects = map.standsOn(under, c.lower.rects);
+            }
             c.exit = draft.exits[i];
+            PlanReach.Leg leg = draft.legs[i];
+            if (leg != null && leg.brushed != 0L) {
+                c.brushed = leg.brushed;
+                c.rung = map.ladders[leg.rung].column();
+                c.rungs = scene.rungs(map.ladders[leg.rung]);
+            }
             c.climbedTo = i == 0 && map.held != null;
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
-            c.slack = c.climbedTo ? draft.climbs[0].slack - 1 : -1;
+            c.slack = c.climbedTo && !draft.climbs[0].slips() ? draft.climbs[0].slack - 1 : -1;
+            c.slipAt = c.climbedTo && draft.climbs[0].slips() ? draft.climbs[0].slack - 1 : -1;
             if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo && draft.floors[i] != PlanHop.ROOF) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
                 c.ceiling = scene.ceilingAt(draft.roofs[i], from[0], from[1]);
+                if (i > 0 && out.contact(i - 1).slippery()) {
+                    out.contact(i - 1).roofed = scene.roofed(c.ceiling, out.contact(i - 1));
+                }
             }
             if (grabs) {
                 int leave = draft.path.get(draft.path.size() - 1).leg.leave;
@@ -118,6 +159,7 @@ final class PlanCandidate {
             }
             if (c.climbedTo && !map.ladders[map.held.ladder].wet()) {
                 c.grip = map.ladders[map.held.ladder];
+                c.sides = map.sides(map.held.ladder);
                 c.beside = draft.climbs[0].beside < 0 ? null : map.ladders[draft.climbs[0].beside];
                 c.turn = c.beside == null ? Integer.MAX_VALUE : draft.climbs[0].turn;
             }
@@ -130,17 +172,27 @@ final class PlanCandidate {
         return out;
     }
 
+    boolean brushes() {
+        for (PlanTree.Landing landing : path) {
+            if (landing.leg.brushed != 0L) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static PlanPool heldPool(PlanMap map) {
         PlanLadder ladder = map.ladders[map.held.ladder];
         return ladder.wet() ? map.pools[ladder.pool] : null;
     }
 
     synchronized boolean hopeless(int round) {
-        if (starts >= MOST_STARTS << round && nearest > NEAR) {
+        if (closed || starts >= MOST_STARTS << round && nearest > NEAR) {
             return true;
         }
         int patience = nearest <= NO_ROOM ? NO_ROOM_PATIENCE : nearest <= TOUCHING ? TOUCH_PATIENCE : nearest < CLOSE ? CLOSE_PATIENCE : miss < POSSIBLE ? POSSIBLE_PATIENCE : PATIENCE;
         patience = held != null && ladder.wet() ? Math.min(patience, KICK_PATIENCE) : patience;
+        patience = tight ? Math.min(patience, TIGHT_PATIENCE) : patience;
         return idle >= patience << Math.max(0, round - CALM_ROUNDS);
     }
 
@@ -168,6 +220,10 @@ final class PlanCandidate {
 
     synchronized int starts() {
         return starts;
+    }
+
+    synchronized boolean roomless() {
+        return closed || tight && idle >= TIGHT_PATIENCE;
     }
 
     synchronized int nextStart() {
