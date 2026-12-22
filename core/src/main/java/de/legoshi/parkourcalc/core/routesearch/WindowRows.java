@@ -21,6 +21,7 @@ final class WindowRows {
     private static final double RELEVANT = 1.0;
     private static final double FAR = 1.0e9;
     private static final double EDGE = 1.0e-8;
+    private static final double PRESSED = 1.0e-3;
     private static final double HAIR = 1.0e-9;
     private static final double CLEAR = 1.0e-3;
     private static final double GROUND_DRAG = 0.546;
@@ -190,6 +191,12 @@ final class WindowRows {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
+        if (climbing && !end && t <= flown.kicks.length && flown.kicks[t - 1] && !rollout.states[t].collidedHorizontally) {
+            FastPlayer p = rollout.states[t];
+            PlanLadder wall = flown.kicked;
+            double left = wall.normalX != 0 ? wall.normalX * (wall.wall - p.posX) : wall.normalZ * (wall.wall - p.posZ);
+            add(t, -wall.normalX, -wall.normalZ, left + PRESSED);
+        }
         if (climbing && (flown.grabsBare() || flown.climbedTo && flown.endsAtGrab)) {
             boolean floats = !end && flown.climbedTo && flown.ladder.wet() && t > flown.release + 1;
             if (!floats) {

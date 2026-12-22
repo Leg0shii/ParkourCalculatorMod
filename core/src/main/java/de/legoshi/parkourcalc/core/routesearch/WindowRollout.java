@@ -15,6 +15,8 @@ final class WindowRollout {
     static final int NONE = -1;
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
+    static final byte SIDEWAYS = 1;
+    static final byte RELEASED = 2;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final double INERTIA = 0.005;
     private static final double GROUND_DRAG = 0.546;
@@ -56,6 +58,7 @@ final class WindowRollout {
     boolean ignoreInertia;
     boolean capped;
     long ticks;
+    final byte[] eased = new byte[MAX_TICKS + 1];
 
     private FastPlayer origin;
     private final WindowScene scene;
@@ -183,7 +186,10 @@ final class WindowRollout {
         if (contact.climbedTo && t < contact.jumps.length && contact.jumps[t]) {
             keys[t] |= FastMovement.JUMP;
         }
-        yaws[t] = (float) (heading + ((keys[t] & FastMovement.A) != 0 ? 45.0 : 0.0));
+        if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
+            keys[t] = eased[t] == SIDEWAYS ? keys[t] & ~FastMovement.W | FastMovement.A : keys[t] & ~(FastMovement.W | FastMovement.A);
+        }
+        yaws[t] = (float) (heading + turn(keys[t]));
         p.yaw = yaws[t];
         movement.world(ground ? groundWorld(plan, at, leaves, steps) : airWorld(contact, p, hanging, t - airborne));
         double before = p.posY;
@@ -236,6 +242,10 @@ final class WindowRollout {
         return true;
     }
 
+    static double turn(int keys) {
+        return (keys & FastMovement.A) == 0 ? 0.0 : (keys & FastMovement.W) == 0 ? 90.0 : 45.0;
+    }
+
     private void bump(WindowContact contact, FastPlayer p) {
         if (!realWalls || Math.abs(p.posY - contact.bumpHeight) > SAME_HEIGHT) {
             movement.setPosition(p, p.posX, contact.bumpHeight, p.posZ);
@@ -275,7 +285,7 @@ final class WindowRollout {
         }
         WindowContact support = support(contact);
         if (p.motionY <= 0.0 && p.posY >= support.height - 1.0e-9) {
-            return realWalls || contact.climbedTo ? support.planeInReal : support.plane;
+            return contact.climbedTo ? support.planeOverReal : realWalls ? support.planeInReal : support.plane;
         }
         if (contact.ceiling != null && contact.lower == null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
             return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
