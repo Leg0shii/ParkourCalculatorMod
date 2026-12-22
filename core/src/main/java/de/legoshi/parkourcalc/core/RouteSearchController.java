@@ -199,7 +199,7 @@ public final class RouteSearchController {
     private boolean retryFront = !"false".equals(System.getProperty("pkc.route.retryFront"));
     private int calmFirstCap = Integer.getInteger("pkc.route.calmFirstCap", 250);
     private volatile List<InputRow> hopLater;
-    private boolean tails = !"false".equals(System.getProperty("pkc.route.tails"));
+    private boolean tails = Boolean.getBoolean("pkc.route.tails");
     private boolean tailCarry = !"false".equals(System.getProperty("pkc.route.tailCarry"));
     private volatile Object tailRun;
     private volatile boolean tailWarm;
