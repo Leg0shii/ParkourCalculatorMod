@@ -58,6 +58,7 @@ final class ExactRivalField {
     final byte[] mode;
     final byte[] fixed;
     final double[] drive;
+    final double[] whole;
     final int[] base;
     private final double[] spot = new double[2];
     private int[] prior;
@@ -78,6 +79,7 @@ final class ExactRivalField {
         byte[] mode;
         byte[] fixed;
         double[] drive;
+        double[] whole;
         int[] base;
 
         static More of(int edges) {
@@ -103,6 +105,7 @@ final class ExactRivalField {
         mode = more.mode;
         fixed = more.fixed;
         drive = more.drive;
+        whole = more.whole == null ? push : more.whole;
         base = more.base;
         this.nodes = tick.length;
         this.edges = from.length;
@@ -240,6 +243,7 @@ final class ExactRivalField {
         out.mode = mode;
         out.fixed = fixed;
         out.drive = drive;
+        out.whole = whole;
         out.base = base;
         return out;
     }
@@ -254,6 +258,7 @@ final class ExactRivalField {
         more.mode = mode.clone();
         more.fixed = fixed.clone();
         more.drive = drive.clone();
+        more.whole = whole.clone();
         double[] newRows = rows.clone();
         more.jump = jump.clone();
         for (ExactRivalCut cut : cuts) cut.on(this, newBox, shut, own, more, newPush, newRows);
@@ -848,19 +853,33 @@ final class ExactRivalField {
     }
 
     ExactRivalField trimmed(boolean[] own, int a, double low, double high, boolean runs) {
+        return within(own, 2 + a, low, high, runs);
+    }
+
+    double[] span(boolean[] own, int d) {
+        double[] out = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (int n = 0; n < nodes; n++) {
+            if (!own[n]) continue;
+            out[0] = Math.min(out[0], box[2 * (n * DIM + d)]);
+            out[1] = Math.max(out[1], box[2 * (n * DIM + d) + 1]);
+        }
+        return out;
+    }
+
+    ExactRivalField within(boolean[] own, int d, double low, double high, boolean runs) {
         double[] newBox = box.clone();
         double[] newRows = rows.clone();
         boolean[] shut = new boolean[nodes];
         for (int n = 0; n < nodes; n++) {
             if (!own[n]) continue;
-            int i = 2 * (n * DIM + 2 + a);
+            int i = 2 * (n * DIM + d);
             newBox[i] = Math.max(newBox[i], low);
             newBox[i + 1] = Math.min(newBox[i + 1], high);
             if (newBox[i] <= newBox[i + 1]) continue;
             shut[n] = true;
             newBox[i] = newBox[i + 1];
         }
-        if (runs) for (int e = 0; e < edges; e++) if (own[from[e]]) newRows[(2 * e + a) * ROW + CREEP] = 0.0;
+        if (runs) for (int e = 0; e < edges; e++) if (own[from[e]]) newRows[(2 * e + d - 2) * ROW + CREEP] = 0.0;
         return made(newBox, newRows, shut, more());
     }
 
@@ -912,6 +931,7 @@ final class ExactRivalField {
         double[] newClamp = new double[m];
         boolean[] newSoft = new boolean[m];
         More more = More.of(m);
+        more.whole = new double[m];
         if (base != null) more.base = new int[m];
         double[] newLift = lift == null ? null : new double[LIFT * m];
         int k = 0;
@@ -928,6 +948,7 @@ final class ExactRivalField {
             System.arraycopy(mode, 2 * e, more.mode, 2 * k, 2);
             System.arraycopy(fixed, 2 * e, more.fixed, 2 * k, 2);
             System.arraycopy(drive, 4 * e, more.drive, 4 * k, 4);
+            more.whole[k] = whole[e];
             if (base != null) more.base[k] = base[e];
             if (lift != null) System.arraycopy(lift, LIFT * e, newLift, LIFT * k, LIFT);
             k++;

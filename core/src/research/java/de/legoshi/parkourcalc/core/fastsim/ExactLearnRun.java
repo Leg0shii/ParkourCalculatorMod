@@ -40,6 +40,12 @@ final class ExactLearnRun implements ExactLearn.Judge {
     }
 
     private static boolean fits(ExactLearn.Edge e, ExactLearn.Move m, double[] s, FastPlayer b) {
+        if (!e.arcs.isEmpty()) {
+            if (m.loose() || !m.step.free(0) || !m.step.free(1)) return false;
+            double x = b.motionX / m.step.keep[0] - (Math.abs(s[2]) < SLOW ? 0.0 : s[2]);
+            double z = b.motionZ / m.step.keep[1] - (Math.abs(s[3]) < SLOW ? 0.0 : s[3]);
+            if (!e.allows(x, z)) return false;
+        }
         for (int axis = 0; axis < 2; axis++) {
             double to = axis == 0 ? b.posX : b.posZ;
             double go = to - s[axis];
