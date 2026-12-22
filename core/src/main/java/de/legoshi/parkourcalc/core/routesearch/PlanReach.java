@@ -1,0 +1,336 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.Arrays;
+
+final class PlanReach {
+
+    static final class Leg {
+        final int from;
+        final int leave;
+        final WindowContact.Exit exit;
+        final double roof;
+
+        Leg(int from, int leave, WindowContact.Exit exit) {
+            this(from, leave, exit, Double.NaN);
+        }
+
+        private Leg(int from, int leave, WindowContact.Exit exit, double roof) {
+            this.from = from;
+            this.leave = leave;
+            this.exit = exit;
+            this.roof = roof;
+        }
+
+        boolean bumped() {
+            return !Double.isNaN(roof);
+        }
+
+        Leg under(double feet) {
+            return new Leg(from, leave, exit, feet);
+        }
+
+        boolean same(Leg o) {
+            return from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0;
+        }
+    }
+
+    interface Landings {
+        void land(Leg leg, int surface, int tick, PlanCells cells, double bounce);
+    }
+
+    static final double BOUNCE = 0.1;
+    static final double DEPTH = 0.1;
+    private static final double GRAVITY = 0.08;
+    private static final double VERTICAL_DRAG = 0.9800000190734863;
+    static final double RESTING = -GRAVITY * VERTICAL_DRAG;
+    static final double JUMP = 0.42F;
+    static final double SPRINT_JUMP = 0.2;
+    static final double AIR_PUSH = 0.026;
+    static final double DRAG = 0.91;
+    private static final double STILL = 0.005;
+    static final double STEP = 0.6;
+    private static final double GAP_STEP = 0.52;
+    private static final double ROUNDING = 0.5;
+    static final double SAME = 1.0e-6;
+    private static final double LID = 2.0e-3;
+    private static final int WORDS_PER_TICK = 2000;
+
+    final PlanMap map;
+    private final Landings landings;
+    private final boolean linked;
+    private final int words;
+    private final long[] scratch;
+    private long touched;
+
+    PlanReach(PlanMap map, Landings landings, boolean linked) {
+        this.map = map;
+        this.landings = landings;
+        this.linked = linked;
+        this.words = map.words;
+        this.scratch = new long[map.size()];
+    }
+
+    long work() {
+        return touched / WORDS_PER_TICK;
+    }
+
+    static double push(double slipperiness) {
+        double f = slipperiness * DRAG;
+        return 0.13 * 0.16277136 / (f * f * f);
+    }
+
+    static double settled(double motion) {
+        return Math.abs(motion) < STILL ? 0.0 : motion;
+    }
+
+    static double falling(double motion) {
+        return (motion - GRAVITY) * VERTICAL_DRAG;
+    }
+
+    PlanCells within(PlanCells cells, long[] mask) {
+        return cells == null ? null : both(cells, mask, 0L);
+    }
+
+    PlanCells without(PlanCells cells, long[] mask) {
+        return cells == null ? null : both(cells, mask, -1L);
+    }
+
+    PlanCells within(PlanCells cells, PlanCells mask) {
+        if (cells == null || mask == null) {
+            return null;
+        }
+        int low = Math.max(cells.low, mask.low);
+        int high = Math.min(cells.high, mask.high);
+        int west = Math.max(cells.west, mask.west);
+        int east = Math.min(cells.east, mask.east);
+        if (low > high || west > east) {
+            return null;
+        }
+        int n = 0;
+        for (int z = low; z <= high; z++) {
+            int a = cells.row(z);
+            int b = mask.row(z);
+            for (int w = west; w <= east; w++) {
+                scratch[n++] = cells.bits[a + w] & mask.bits[b + w];
+            }
+        }
+        return trimmed(cells, low, high, west, east);
+    }
+
+    private PlanCells both(PlanCells cells, long[] mask, long flip) {
+        int n = 0;
+        for (int z = cells.low; z <= cells.high; z++) {
+            int row = z * words;
+            for (int w = cells.west; w <= cells.east; w++) {
+                scratch[n] = cells.bits[n] & (mask[row + w] ^ flip);
+                n++;
+            }
+        }
+        return trimmed(cells, cells.low, cells.high, cells.west, cells.east);
+    }
+
+    private PlanCells trimmed(PlanCells source, int fromRow, int toRow, int fromWord, int toWord) {
+        int width = toWord - fromWord + 1;
+        touched += (toRow - fromRow + 1L) * width;
+        int low = -1;
+        int high = -1;
+        int west = toWord + 1;
+        int east = fromWord - 1;
+        for (int z = fromRow; z <= toRow; z++) {
+            int row = (z - fromRow) * width - fromWord;
+            int first = fromWord;
+            while (first <= toWord && scratch[row + first] == 0L) {
+                first++;
+            }
+            if (first > toWord) {
+                continue;
+            }
+            int last = toWord;
+            while (scratch[row + last] == 0L) {
+                last--;
+            }
+            low = low < 0 ? z : low;
+            high = z;
+            west = Math.min(west, first);
+            east = Math.max(east, last);
+        }
+        if (low < 0) {
+            return null;
+        }
+        PlanCells out = new PlanCells(low, high, west, east);
+        for (int z = low; z <= high; z++) {
+            System.arraycopy(scratch, (z - fromRow) * width + west - fromWord, out.bits, (z - low) * out.width(), out.width());
+        }
+        out.describe(source);
+        return out;
+    }
+
+    PlanCells moved(PlanCells cells, double distance, double speed, double height) {
+        double cover = cells.spill + distance * PlanMap.PER_BLOCK;
+        int radius = (int) Math.floor(cover);
+        int margin = (radius >> 6) + 1;
+        PlanCells out = new PlanCells(Math.max(0, cells.low - radius), Math.min(map.rows - 1, cells.high + radius),
+                Math.max(0, cells.west - margin), Math.min(words - 1, cells.east + margin));
+        out.speed = speed;
+        out.spill = cover - radius;
+        out.height = height;
+        out.before = linked ? cells : null;
+        int[] reach = new int[radius + 1];
+        for (int dz = 0; dz <= radius; dz++) {
+            reach[dz] = (int) Math.floor(Math.sqrt((radius + ROUNDING) * (radius + ROUNDING) - dz * dz));
+        }
+        int width = out.width();
+        long[] now = new long[width];
+        long[] next = new long[width];
+        for (int z = cells.low; z <= cells.high; z++) {
+            Arrays.fill(now, 0L);
+            System.arraycopy(cells.bits, (z - cells.low) * cells.width(), now, cells.west - out.west, cells.width());
+            int spread = 0;
+            for (int dz = radius; dz >= 0; dz--) {
+                for (; spread < reach[dz]; spread++) {
+                    long carry = 0L;
+                    for (int i = 0; i < width; i++) {
+                        long v = now[i];
+                        next[i] = v | v << 1 | v >>> 1 | carry | (i < width - 1 ? now[i + 1] << 63 : 0L);
+                        carry = v >>> 63;
+                    }
+                    long[] swap = now;
+                    now = next;
+                    next = swap;
+                }
+                if (z + dz < map.rows) {
+                    join(out.bits, (z + dz - out.low) * width, now, width);
+                }
+                if (dz > 0 && z - dz >= 0) {
+                    join(out.bits, (z - dz - out.low) * width, now, width);
+                }
+            }
+        }
+        touched += (cells.high - cells.low + 1L) * width * (3L * radius + 3L);
+        return out;
+    }
+
+    private static void join(long[] to, int at, long[] from, int width) {
+        for (int i = 0; i < width; i++) {
+            to[at + i] |= from[i];
+        }
+    }
+
+    void start(int limit) {
+        fly(new Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), map.origin(), 0, map.origin.posY, map.origin.motionY, 0.0, limit);
+    }
+
+    void bounce(int surface, int tick, PlanCells cells, double motion, int limit) {
+        double push = push(map.surfaces[surface].slipperiness);
+        double height = map.surfaces[surface].height;
+        fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, JUMP, push + SPRINT_JUMP, limit);
+        fly(new Leg(surface, tick, WindowContact.Exit.WALK), cells, tick, height, motion, push, limit);
+    }
+
+    void leave(int surface, int tick, PlanCells cells, int limit) {
+        double height = map.surfaces[surface].height;
+        double push = push(map.surfaces[surface].slipperiness);
+        fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, JUMP, push + SPRINT_JUMP, limit);
+        PlanCells edge = without(cells, map.solid[surface]);
+        if (edge != null) {
+            fly(new Leg(surface, tick, WindowContact.Exit.WALK), edge, tick, height, RESTING, push, limit);
+        }
+        PlanCells on = within(cells, map.support[surface]);
+        PlanCells off = without(edge, map.support[surface]);
+        Leg step = new Leg(surface, tick, WindowContact.Exit.STEP);
+        for (int other = 0; other < map.surfaces.length; other++) {
+            double up = map.surfaces[other].height - height;
+            if (other == surface || up < -SAME || up > STEP) {
+                continue;
+            }
+            if (on != null && up > SAME) {
+                step(step, on, other, push, tick);
+            }
+            if (off != null && up <= GAP_STEP) {
+                step(step, off, other, push, tick);
+            }
+        }
+    }
+
+    private void step(Leg leg, PlanCells from, int to, double push, int tick) {
+        double height = map.surfaces[to].height;
+        double distance = from.speed + push;
+        PlanCells out = moved(from, distance, distance * DRAG * map.surfaces[leg.from].slipperiness, height);
+        out = within(within(out, map.support[to]), map.free(height, height + WindowScene.BODY));
+        if (out != null) {
+            landings.land(leg, to, tick + 1, out, 0.0);
+        }
+    }
+
+    PlanCells stay(int surface, PlanCells cells) {
+        double height = map.surfaces[surface].height;
+        double distance = cells.speed + push(map.surfaces[surface].slipperiness);
+        double speed = distance * DRAG * map.surfaces[surface].slipperiness;
+        PlanCells on = within(cells, map.support[surface]);
+        PlanCells off = without(cells, map.support[surface]);
+        PlanCells out = on == null ? null : moved(on, distance, speed, height);
+        PlanCells back = off == null ? null : within(moved(off, distance, speed, height), map.support[surface]);
+        if (out == null) {
+            out = back;
+        } else if (back != null) {
+            out.add(back);
+        }
+        return within(out, map.free(height, height + WindowScene.BODY));
+    }
+
+    private void fly(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
+        PlanCells cells = from;
+        double y = height;
+        double vy = motion;
+        double first = push;
+        for (int t = tick; cells != null && t < limit && y >= map.lowest - DEPTH; t++) {
+            vy = settled(vy);
+            double nextY = y + vy;
+            double distance = cells.speed + (first > 0.0 ? first : AIR_PUSH);
+            double speed = distance * DRAG * (first > 0.0 ? map.surfaces[leg.from].slipperiness : 1.0);
+            if (vy > 0.0) {
+                if (!leg.bumped()) {
+                    bump(leg, cells, t, y, nextY, distance, speed, limit);
+                }
+                cells = within(cells, map.free(y, nextY + WindowScene.BODY));
+            } else {
+                land(leg, cells, t, y, nextY, vy, distance, speed, first > 0.0);
+                cells = within(cells, map.free(nextY, y + WindowScene.BODY));
+            }
+            if (cells == null) {
+                return;
+            }
+            cells = within(moved(cells, distance, speed, nextY), map.free(nextY, nextY + WindowScene.BODY));
+            y = nextY;
+            vy = falling(vy);
+            first = 0.0;
+        }
+    }
+
+    private void bump(Leg leg, PlanCells cells, int t, double y, double nextY, double distance, double speed, int limit) {
+        for (double feet : map.ceilingsBetween(y, nextY)) {
+            PlanCells below = within(cells, map.free(y, feet + WindowScene.BODY));
+            below = without(below, map.free(y, feet + WindowScene.BODY + LID));
+            if (below == null) {
+                continue;
+            }
+            below = within(moved(below, distance, speed, feet), map.free(feet, feet + WindowScene.BODY));
+            fly(leg.under(feet), below, t + 1, feet, RESTING, 0.0, limit);
+        }
+    }
+
+    private void land(Leg leg, PlanCells cells, int t, double y, double nextY, double vy, double distance, double speed, boolean leaving) {
+        for (int s : map.landings(y, nextY, leaving)) {
+            double top = map.surfaces[s].height;
+            PlanCells on = within(within(cells, map.support[s]), map.free(top, y + WindowScene.BODY));
+            if (on == null) {
+                continue;
+            }
+            PlanCells out = within(moved(on, distance, speed, top), map.free(top, top + WindowScene.BODY));
+            if (out != null) {
+                double bounce = map.surfaces[s].bouncy && vy < -BOUNCE ? (-vy - GRAVITY) * VERTICAL_DRAG : 0.0;
+                landings.land(leg, s, t + 1, out, bounce);
+            }
+        }
+    }
+}

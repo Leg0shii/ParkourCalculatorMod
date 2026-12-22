@@ -2,6 +2,28 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 final class WindowMath {
 
+    static final class Rows {
+        final double[][] rows;
+        final double[][] columns;
+        final double[][] gram;
+        final int count;
+        final int size;
+
+        private Rows(double[][] rows, int count, int size) {
+            this.rows = rows;
+            this.count = count;
+            this.size = size;
+            this.columns = new double[size][count];
+            this.gram = new double[count][];
+            for (int k = 0; k < count; k++) {
+                double[] row = rows[k];
+                for (int l = 0; l < size; l++) {
+                    columns[l][k] = row[l];
+                }
+            }
+        }
+    }
+
     private static final int ACTIVE_ROUNDS = 12;
     private static final double ACTIVE_EDGE = 1.0e-13;
     private static final double FLOPS_PER_TICK = 1000.0;
@@ -12,13 +34,21 @@ final class WindowMath {
         return (long) (flops / FLOPS_PER_TICK);
     }
 
-    double[] hingeStep(double[][] rows, double[] values, int rowCount, int size, double damping) {
+    Rows rows(double[][] rows, int count, int size) {
+        flops += (double) count * size;
+        return new Rows(rows, count, size);
+    }
+
+    double[] hingeStep(Rows matrix, double[] values, double damping) {
+        int rowCount = matrix.count;
+        int size = matrix.size;
         boolean[] active = new boolean[rowCount];
         for (int k = 0; k < rowCount; k++) {
             active[k] = values[k] > 0.0;
         }
         int[] index = new int[rowCount];
         double[] step = new double[size];
+        double[] after = new double[rowCount];
         for (int round = 0; round < ACTIVE_ROUNDS; round++) {
             int count = 0;
             for (int k = 0; k < rowCount; k++) {
@@ -29,18 +59,17 @@ final class WindowMath {
             if (count == 0) {
                 step = new double[size];
             } else if (count <= size) {
-                step = dualStep(rows, values, index, count, size, damping);
+                step = dualStep(matrix, values, index, count, damping);
             } else {
-                step = primalStep(rows, values, index, count, size, damping);
+                step = primalStep(matrix.rows, values, index, count, size, damping);
+            }
+            System.arraycopy(values, 0, after, 0, rowCount);
+            for (int l = 0; l < size; l++) {
+                addScaled(after, step[l], matrix.columns[l], rowCount);
             }
             boolean changed = false;
             for (int k = 0; k < rowCount; k++) {
-                double[] row = rows[k];
-                double v = values[k];
-                for (int j = 0; j < size; j++) {
-                    v += row[j] * step[j];
-                }
-                boolean now = v > ACTIVE_EDGE;
+                boolean now = after[k] > ACTIVE_EDGE;
                 changed |= now != active[k];
                 active[k] = now;
             }
@@ -52,29 +81,42 @@ final class WindowMath {
         return step;
     }
 
-    private double[] dualStep(double[][] rows, double[] values, int[] index, int count, int size, double damping) {
+    private static void addScaled(double[] to, double factor, double[] from, int length) {
+        for (int i = 0; i < length; i++) {
+            to[i] += factor * from[i];
+        }
+    }
+
+    private double[] gram(Rows matrix, int row) {
+        double[] out = matrix.gram[row];
+        if (out == null) {
+            out = new double[matrix.count];
+            double[] values = matrix.rows[row];
+            for (int l = 0; l < matrix.size; l++) {
+                if (values[l] != 0.0) {
+                    addScaled(out, values[l], matrix.columns[l], matrix.count);
+                    flops += matrix.count;
+                }
+            }
+            matrix.gram[row] = out;
+        }
+        return out;
+    }
+
+    private double[] dualStep(Rows matrix, double[] values, int[] index, int count, double damping) {
         double[][] gram = new double[count][count];
         double[] right = new double[count];
         for (int i = 0; i < count; i++) {
-            double[] a = rows[index[i]];
+            double[] all = gram(matrix, index[i]);
             right[i] = values[index[i]];
             for (int j = 0; j <= i; j++) {
-                double[] b = rows[index[j]];
-                double sum = 0.0;
-                for (int l = 0; l < size; l++) {
-                    sum += a[l] * b[l];
-                }
-                gram[i][j] = sum;
+                gram[i][j] = all[index[j]];
             }
         }
-        flops += 0.5 * count * count * size;
         double[] y = cholesky(gram, right, damping);
-        double[] step = new double[size];
+        double[] step = new double[matrix.size];
         for (int i = 0; i < count; i++) {
-            double[] a = rows[index[i]];
-            for (int l = 0; l < size; l++) {
-                step[l] -= a[l] * y[i];
-            }
+            addScaled(step, -y[i], matrix.rows[index[i]], matrix.size);
         }
         return step;
     }
@@ -91,10 +133,7 @@ final class WindowMath {
                     continue;
                 }
                 right[j] -= u * v;
-                double[] h = hessian[j];
-                for (int l = 0; l <= j; l++) {
-                    h[l] += u * a[l];
-                }
+                addScaled(hessian[j], u, a, j + 1);
             }
         }
         flops += 0.5 * count * size * size;
@@ -104,33 +143,47 @@ final class WindowMath {
     double[] cholesky(double[][] matrix, double[] right, double damping) {
         int n = right.length;
         flops += (double) n * n * n / 6.0;
-        double[][] lower = new double[n][n];
+        double[][] upper = new double[n][n];
         for (int i = 0; i < n; i++) {
-            double[] row = lower[i];
+            double[] row = matrix[i];
             for (int j = 0; j <= i; j++) {
-                double[] other = lower[j];
-                double sum = matrix[i][j] + (i == j ? damping : 0.0);
-                for (int k = 0; k < j; k++) {
-                    sum -= row[k] * other[k];
-                }
-                row[j] = i == j ? Math.sqrt(Math.max(sum, 1.0e-300)) : sum / other[j];
+                upper[j][i] = row[j];
+            }
+            upper[i][i] += damping;
+        }
+        for (int k = 0; k < n; k++) {
+            double[] pivot = upper[k];
+            double root = Math.sqrt(Math.max(pivot[k], 1.0e-300));
+            pivot[k] = root;
+            for (int j = k + 1; j < n; j++) {
+                pivot[j] /= root;
+            }
+            for (int i = k + 1; i < n; i++) {
+                subtractScaled(upper[i], pivot[i], pivot, i, n);
             }
         }
-        double[] y = new double[n];
+        double[] y = right.clone();
         for (int i = 0; i < n; i++) {
-            double sum = right[i];
-            for (int k = 0; k < i; k++) {
-                sum -= lower[i][k] * y[k];
-            }
-            y[i] = sum / lower[i][i];
+            y[i] /= upper[i][i];
+            subtractScaled(y, y[i], upper[i], i + 1, n);
         }
         for (int i = n - 1; i >= 0; i--) {
+            double[] row = upper[i];
             double sum = y[i];
             for (int k = i + 1; k < n; k++) {
-                sum -= lower[k][i] * y[k];
+                sum -= row[k] * y[k];
             }
-            y[i] = sum / lower[i][i];
+            y[i] = sum / row[i];
         }
         return y;
+    }
+
+    private static void subtractScaled(double[] to, double factor, double[] from, int start, int end) {
+        if (factor == 0.0) {
+            return;
+        }
+        for (int i = start; i < end; i++) {
+            to[i] -= factor * from[i];
+        }
     }
 }

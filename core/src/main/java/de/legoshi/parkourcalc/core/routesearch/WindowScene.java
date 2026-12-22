@@ -7,7 +7,10 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 final class WindowScene {
 
@@ -32,6 +35,9 @@ final class WindowScene {
     final FastWorld real;
     final FastWorld empty;
     private final Timeline timeline;
+    private final Map<List<Object>, FastWorld[]> planes = new HashMap<List<Object>, FastWorld[]>();
+    private final Map<List<Object>, WindowContact> contacts = new HashMap<List<Object>, WindowContact>();
+    private final Map<List<Object>, WindowContact.Ceiling> ceilings = new HashMap<List<Object>, WindowContact.Ceiling>();
     private final int minX, minY, minZ, maxX, maxY, maxZ;
 
     WindowScene(Timeline timeline, FastPlayer[] trace) {
@@ -189,11 +195,28 @@ final class WindowScene {
             }
         }
         if (c.kind != null) {
-            c.plane = plane(c);
-            c.planeInReal = merged(real, c.plane, c.cell);
-            c.open = c.slippery() ? slipperyAir(c.kind.slipperiness, floor(height + 1.0e-9) - 1) : empty;
+            FastWorld[] shared = planes.computeIfAbsent(Arrays.<Object>asList(c.kind, height), k -> planes(c));
+            c.plane = shared[0];
+            c.planeInReal = shared[1];
+            c.open = shared[2];
         }
         return c;
+    }
+
+    private FastWorld[] planes(WindowContact c) {
+        FastWorld plane = plane(c);
+        return new FastWorld[]{plane, merged(real, plane, c.cell),
+                c.slippery() ? slipperyAir(c.kind.slipperiness, floor(c.height + 1.0e-9) - 1) : empty};
+    }
+
+    synchronized WindowContact contactAt(double x, double height, double z) {
+        List<Object> key = Arrays.<Object>asList(floor(x), height, floor(z));
+        return contacts.computeIfAbsent(key, k -> contact(x, height, z, 0)).copy();
+    }
+
+    synchronized WindowContact.Ceiling ceilingAt(double feet, double x, double z) {
+        List<Object> key = Arrays.<Object>asList(floor(x), feet, floor(z));
+        return ceilings.computeIfAbsent(key, k -> ceiling(feet, x, z, 0));
     }
 
     static double[] grown(double[] boxes, int o, int x, int z) {

@@ -828,6 +828,10 @@ public final class WaveRoute {
     }
 
     private WaveSearch.Goal reach() {
+        return reach(goal);
+    }
+
+    static WaveSearch.Goal reach(final RouteGoal goal) {
         AABB r = goal.region();
         final double x0 = r.min.x - EDGE;
         final double x1 = r.max.x + EDGE;
