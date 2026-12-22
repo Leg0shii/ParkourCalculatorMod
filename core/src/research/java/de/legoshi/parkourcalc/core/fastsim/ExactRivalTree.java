@@ -11,6 +11,7 @@ final class ExactRivalTree {
     private static final double RARE = 0.002;
     private static final double SLOW = 0.005;
     private static final int DIG = 60;
+    private static final double NEAR = 1.0e-6;
     private static final double BOOST = 0.2;
     private static final double WALK = 0.02001;
 
@@ -46,6 +47,9 @@ final class ExactRivalTree {
     private int again;
     private int stuck;
     private int unsure;
+    private double[][] truth;
+    private int deepest = -1;
+    private int faults;
     private int dug;
     private double least = Double.POSITIVE_INFINITY;
     private boolean halt;
@@ -99,7 +103,76 @@ final class ExactRivalTree {
         }
     }
 
+    private boolean holds(ExactRivalField f) {
+        if (truth == null) return false;
+        java.util.Set<Integer> now = new java.util.HashSet<Integer>();
+        now.add(0);
+        int last = truth.length - 1;
+        for (int t = 0; t < last && !now.isEmpty(); t++) {
+            java.util.Set<Integer> next = new java.util.HashSet<Integer>();
+            for (int e = 0; e < f.edges; e++) if (f.edgeOpen[e] && now.contains(f.from[e]) && f.end[f.to[e]] == (t + 1 == last) && takes(f, e, truth[t], truth[t + 1])) next.add(f.to[e]);
+            if (next.isEmpty() && t > deepest) deepest = t;
+            now = next;
+        }
+        return !now.isEmpty();
+    }
+
+    private boolean takes(ExactRivalField f, int e, double[] s, double[] o) {
+        int t = f.to[e];
+        if (!f.nodeOpen[t] || !f.nodeOpen[f.from[e]]) return false;
+        for (int d = 0; d < 4; d++) {
+            if (s[d] < f.box[2 * (4 * f.from[e] + d)] - NEAR || s[d] > f.box[2 * (4 * f.from[e] + d) + 1] + NEAR) return false;
+            if (!(f.end[t] && d > 1) && (o[d] < f.box[2 * (4 * t + d)] - NEAR || o[d] > f.box[2 * (4 * t + d) + 1] + NEAR)) return false;
+        }
+        if (!f.end[t]) {
+            String[] w = names.get(f.origin[t]).trim().split("\\s+");
+            int at = java.util.Arrays.asList(w).indexOf("cell");
+            String[] y = w[at - 4].split("\\.\\.");
+            if (o[4] < Double.parseDouble(y[0]) - 1.0e-4 || o[4] > Double.parseDouble(y[y.length - 1]) + 1.0e-4 || Math.abs(o[5] - Double.parseDouble(w[at - 2])) > 1.0e-4 || w[at - 1].startsWith("g") != o[6] > 0) return false;
+        }
+        double[] u = new double[2];
+        boolean free = !f.soft[e];
+        for (int a = 0; a < 2; a++) {
+            int r = (2 * e + a) * ExactRivalField.ROW;
+            if (s[a] < f.rows[r + ExactRivalField.PLACE_LOW] - NEAR || s[a] > f.rows[r + ExactRivalField.PLACE_HIGH] + NEAR) return false;
+            if (f.soft[e]) continue;
+            if (f.rows[r + ExactRivalField.GAIN] == 0) {
+                free = false;
+                if (Math.abs(o[a] - f.rows[r + ExactRivalField.SHIFT] - f.rows[r + ExactRivalField.HOLD] * s[a]) > NEAR) return false;
+                continue;
+            }
+            double raw = o[a] - f.rows[r + ExactRivalField.SHIFT];
+            if (raw < f.rows[r + ExactRivalField.NEXT_LOW] - NEAR || raw > f.rows[r + ExactRivalField.NEXT_HIGH] + NEAR) return false;
+            double v = Math.abs(s[2 + a]) < f.rows[r + ExactRivalField.CREEP] ? 0 : s[2 + a];
+            if (raw - s[a] >= f.clamp[e] - NEAR || raw - s[a] <= -f.clamp[e] + NEAR) {
+                free = false;
+                continue;
+            }
+            u[a] = raw - s[a] - v;
+            if (Math.abs(u[a]) > f.push[e] + NEAR) return false;
+        }
+        if (!free) return true;
+        double size = Math.hypot(u[0], u[1]);
+        if (size > f.push[e] + NEAR) return false;
+        if (!f.ringed(e)) return true;
+        double off = Math.IEEEremainder(Math.atan2(u[1], u[0]) - f.arc[3 * e], 2 * Math.PI);
+        return size > f.arc[3 * e + 2] - NEAR && Math.abs(off) < f.arc[3 * e + 1] + 1.0e-5;
+    }
+
     private List<Leaf> settle(Leaf leaf) {
+        boolean true0 = holds(leaf.field);
+        List<Leaf> out = close(leaf);
+        if (!true0 || out == null) return out;
+        boolean any = false;
+        for (Leaf l : out) any |= holds(l.field);
+        if (!any) {
+            faults++;
+            ExactRival.say("FAULT depth %d %s%s", leaf.depth, leaf.path, out.isEmpty() ? " REFUSED WITH THE TRUE ROUTE INSIDE" : " SPLIT LOST THE TRUE ROUTE to" + out.get(0).path.substring(leaf.path.length()));
+        }
+        return out;
+    }
+
+    private List<Leaf> close(Leaf leaf) {
         List<Leaf> out = new ArrayList<Leaf>();
         if (leaf.field.openEdges() == 0) return out;
         if (leaf.field.openEdges() < 0.6 * leaf.field.edges) {
@@ -139,6 +212,7 @@ final class ExactRivalTree {
             rounds += cone.rounds;
             if (!shut && cone.cost >= enough) stuck++;
         }
+        if (!shut && cone.cost >= enough && stuck < 12) ExactRival.say("STUCK depth %d edges %d rounds %d cost %.7f bound %.7f gap %.2e miss %.2e value %.7f steps %.3f %.3f", leaf.depth, f.openEdges(), cone.rounds, cone.cost, cone.bound, cone.gap(), cone.miss, v, cone.first, cone.second);
         if (told || solved % 20 == 0) ExactRival.say("LEAF %d depth %d %s nodes %d edges %d rounds %d cost %.6f bound %.6f value %.6f %s closed %.5f open %d at %.1f s", solved, leaf.depth, leaf.path.length() > 60 ? "..." + leaf.path.substring(leaf.path.length() - 60) : leaf.path,
                 f.openNodes(), f.openEdges(), cone.rounds, cone.cost, cone.bound, v, shut ? "REFUSED" : "OPEN", closed, open.size(), seconds());
         if (shut) return out;
@@ -517,6 +591,14 @@ final class ExactRivalTree {
             f.jump[e] = w[at - 1].startsWith("g") && Double.parseDouble(next[then - 2]) > 0.2 && f.push[e] > 0.25;
         }
         final ExactRivalTree tree = new ExactRivalTree(names, Double.parseDouble(args[1]));
+        java.nio.file.Path known = java.nio.file.Paths.get(args[0] + ".truth");
+        if (java.nio.file.Files.exists(known)) {
+            List<String> lines = java.nio.file.Files.readAllLines(known);
+            tree.truth = new double[lines.size()][7];
+            for (int i = 0; i < lines.size(); i++) for (int k = 0; k < 7; k++) tree.truth[i][k] = Double.parseDouble(lines.get(i).split(" ")[k]);
+            boolean inside = tree.holds(f);
+            ExactRival.say("TRUTH ticks %d in the graph %s%s", lines.size() - 1, inside, inside ? "" : " lost after tick " + tree.deepest);
+        }
         Leaf root = new Leaf(f, 0, "");
         root.part = 1;
         tree.open.add(root);
@@ -531,7 +613,7 @@ final class ExactRivalTree {
             crew[i].start();
         }
         for (Thread t : crew) t.join();
-        ExactRival.say("%s again %d stuck %d chains %d empty %d unsure %d leaves %d refused %d rounds %d closed %.6f open %d unsupported %s seconds %.2f", tree.chain != null ? "OPEN" : tree.halt ? "STOPPED" : "REFUSED", tree.again, tree.stuck, tree.chains, tree.empty, tree.unsure, tree.solved, tree.refused, tree.rounds, tree.closed,
+        ExactRival.say("%s faults %d again %d stuck %d chains %d empty %d unsure %d leaves %d refused %d rounds %d closed %.6f open %d unsupported %s seconds %.2f", tree.chain != null ? "OPEN" : tree.halt ? "STOPPED" : "REFUSED", tree.faults, tree.again, tree.stuck, tree.chains, tree.empty, tree.unsure, tree.solved, tree.refused, tree.rounds, tree.closed,
                 tree.open.size(), unsupported[0], tree.seconds());
         if (tree.chain == null) return;
         System.out.println(tree.chain);

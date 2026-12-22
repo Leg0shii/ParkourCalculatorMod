@@ -492,6 +492,14 @@ final class ExactRival {
                 return;
             }
             write(file, f, rival);
+            String route = System.getProperty("pkc.rival.route");
+            if (route != null) {
+                StringBuilder b = new StringBuilder();
+                for (FastPlayer p : ProofMain.route(ProofMain.load(), route)) {
+                    b.append(p.posX - rival.originX).append(' ').append(p.posZ - rival.originZ).append(' ').append(p.motionX).append(' ').append(p.motionZ).append(' ').append(p.posY).append(' ').append(p.motionY).append(' ').append(p.onGround ? 1 : 0).append('\n');
+                }
+                java.nio.file.Files.write(java.nio.file.Paths.get(file + ".truth"), b.toString().getBytes("UTF-8"));
+            }
         }
         ExactRivalField f = read(file, names, open);
         say("GRAPH nodes %d edges %d open nodes %d edges %d unsupported %s", f.nodes, f.edges, f.openNodes(), f.openEdges(), open[0]);

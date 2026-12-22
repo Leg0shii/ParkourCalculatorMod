@@ -768,6 +768,13 @@ final class ExactRivalCone {
         bound = -nu[0];
     }
 
+    private boolean broken() {
+        double sum = 0;
+        for (double d : dnu) sum += d;
+        for (Part p : parts) for (int i = 0; i < p.size; i++) sum += p.dx[i];
+        return Double.isNaN(sum) || Double.isInfinite(sum);
+    }
+
     boolean round() {
         for (Part p : parts) {
             Arrays.fill(p.ds, 0.0);
@@ -790,6 +797,10 @@ final class ExactRivalCone {
                 sigma = 0.8;
                 direction(sigma * now / degree, false, 1.0 - sigma);
             }
+        }
+        if (broken()) {
+            rounds++;
+            return false;
         }
         far = steps();
         a = Math.min(1.0, STEP * far[0]);
