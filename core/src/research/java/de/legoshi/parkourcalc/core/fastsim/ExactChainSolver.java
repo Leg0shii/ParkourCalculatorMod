@@ -8,10 +8,12 @@ final class ExactChainSolver {
     static final int SPEED = 1;
     static final int MOVE = 2;
     static final int WISH = 3;
-    static final int DRIFT = 4;
-    static final int CREEP = 5;
-    static final int END = 6;
-    private static final int KINDS = 6;
+    static final int LAND = 4;
+    static final int HELD = 5;
+    static final int DRIFT = 6;
+    static final int CREEP = 7;
+    static final int END = 8;
+    private static final int KINDS = 8;
     private static final int ROUNDS = 60;
     private static final double SURE = 1.0e-9;
     private static final double CLOSE = 1.0e-8;
@@ -43,6 +45,7 @@ final class ExactChainSolver {
     private double[] aim;
 
     private double[] endRow;
+    private int[] endTick;
     private int ends;
 
     final double[][] value = new double[KINDS][];
@@ -63,19 +66,20 @@ final class ExactChainSolver {
 
     double lower;
     double upper;
-    double scale;
     int rounds;
     double[] weights;
     double[] rest;
     private double[] trialWeights;
     private double[] trialRest;
     double[] best;
-    private double[] bestShare;
+    private double[] cutBend;
+    private double[] cutPull;
 
     ExactChainSolver(int most) {
         room(most);
         rows(12 * most + 16);
         endRow = new double[4 * 16];
+        endTick = new int[16];
     }
 
     private void room(int most) {
@@ -83,7 +87,7 @@ final class ExactChainSolver {
         carry = new double[2 * most];
         stop = new double[2 * most];
         keep = new double[2 * most];
-        crept = new boolean[most];
+        crept = new boolean[2 * most];
         for (int k = 0; k < KINDS; k++) {
             value[k] = new double[2 * most + 2];
             first[k] = new double[2 * most + 2];
@@ -105,6 +109,8 @@ final class ExactChainSolver {
         trialWeights = new double[4 * most + 4];
         trialRest = new double[most + 1];
         best = new double[2 * most];
+        cutBend = new double[10 * most + 10];
+        cutPull = new double[4 * most + 4];
     }
 
     private void rows(int most) {
@@ -118,7 +124,6 @@ final class ExactChainSolver {
         slackStep = new double[most];
         shareStep = new double[most];
         aim = new double[most];
-        bestShare = new double[most];
     }
 
     void begin(int length, double x, double z, double vx, double vz) {
@@ -132,7 +137,7 @@ final class ExactChainSolver {
         ends = 0;
         Arrays.fill(drifts, 0, 2 * length, false);
         Arrays.fill(creeps, 0, 2 * length, false);
-        Arrays.fill(crept, 0, length, false);
+        Arrays.fill(crept, 0, 2 * length, false);
         for (int i = 0; i < 2 * length; i++) {
             carry[i] = 1.0;
             keep[i] = 1.0;
@@ -154,9 +159,13 @@ final class ExactChainSolver {
     }
 
     void between(int what, int tick, int axis, double low, double high) {
+        between(what, tick, axis, low, high, 1.0, 1.0);
+    }
+
+    void between(int what, int tick, int axis, double low, double high, double looseLow, double looseHigh) {
         int index = 2 * tick + axis;
-        row(what, index, 1.0, high, 1.0);
-        row(what, index, -1.0, -low, 1.0);
+        row(what, index, 1.0, high, looseHigh);
+        row(what, index, -1.0, -low, looseLow);
     }
 
     void drift(int tick, int axis, double low, double high) {
@@ -178,14 +187,26 @@ final class ExactChainSolver {
     }
 
     void end(double[] weight, int from, double most) {
-        if (4 * ends + 4 > endRow.length) endRow = Arrays.copyOf(endRow, 2 * endRow.length);
+        cut(ticks, weight, from, most);
+    }
+
+    void cut(int tick, double[] weight, int from, double most) {
+        cut(tick, weight, from, most, 1.0);
+    }
+
+    void cut(int tick, double[] weight, int from, double most, double loose) {
+        if (ends == endTick.length) {
+            endRow = Arrays.copyOf(endRow, 2 * endRow.length);
+            endTick = Arrays.copyOf(endTick, 2 * ends);
+        }
+        endTick[ends] = tick;
         System.arraycopy(weight, from, endRow, 4 * ends, 4);
-        row(END, ends++, 1.0, most, 1.0);
+        row(END, ends++, 1.0, most, loose);
     }
 
     private double endValue(int e, double[] place, double[] speed) {
         int i = 4 * e;
-        int t = 2 * ticks;
+        int t = 2 * endTick[e];
         return endRow[i] * place[t] + endRow[i + 1] * place[t + 1] + endRow[i + 2] * speed[t] + endRow[i + 3] * speed[t + 1];
     }
 
@@ -206,8 +227,12 @@ final class ExactChainSolver {
             value[MOVE][i + 1] = wz;
             value[WISH][i] = x + wx;
             value[WISH][i + 1] = z + wz;
-            double goX = crept[t] ? value[CREEP][i] : wx;
-            double goZ = crept[t] ? value[CREEP][i + 1] : wz;
+            double goX = crept[i] ? value[CREEP][i] : wx;
+            double goZ = crept[i + 1] ? value[CREEP][i + 1] : wz;
+            value[LAND][i] = x + goX;
+            value[LAND][i + 1] = z + goZ;
+            value[HELD][i] = wx - goX;
+            value[HELD][i + 1] = wz - goZ;
             boolean freeX = Double.isNaN(stop[i]);
             boolean freeZ = Double.isNaN(stop[i + 1]);
             x = freeX ? x + goX : stop[i];
@@ -228,7 +253,7 @@ final class ExactChainSolver {
 
     private double worst() {
         double most = Double.NEGATIVE_INFINITY;
-        for (int r = 0; r < rows; r++) if (give[r] > 0.0) most = Math.max(most, over(r));
+        for (int r = 0; r < rows; r++) if (give[r] > 0.0) most = Math.max(most, over(r) / give[r]);
         return most;
     }
 
@@ -246,7 +271,7 @@ final class ExactChainSolver {
         double sum = 0.0;
         for (int r = 0; r < rows; r++) {
             slack[r] = give[r] * loose - over(r);
-            if (give[r] > 0.0) sum += 1.0 / slack[r];
+            if (give[r] > 0.0) sum += give[r] / slack[r];
         }
         double centre = 1.0 / sum;
         for (int r = 0; r < rows; r++) share[r] = centre / slack[r];
@@ -284,7 +309,7 @@ final class ExactChainSolver {
             for (int r = 0; r < rows; r++) {
                 if (give[r] == 0.0) continue;
                 double w = share[r] / slack[r];
-                least += w * (sign[r] * step(second, r) - 1.0);
+                least += give[r] * w * (sign[r] * step(second, r) - give[r]);
             }
             double middle = 0.0;
             for (int r = 0; r < rows; r++) {
@@ -452,7 +477,7 @@ final class ExactChainSolver {
     }
 
     private void pullLoose() {
-        for (int r = 0; r < rows; r++) if (give[r] > 0.0 && kind[r] != END) pull[kind[r]][at[r]] -= sign[r] * share[r] / slack[r];
+        for (int r = 0; r < rows; r++) if (give[r] > 0.0 && kind[r] != END) pull[kind[r]][at[r]] -= give[r] * sign[r] * share[r] / slack[r];
     }
 
     private double direction(double least) {
@@ -464,7 +489,7 @@ final class ExactChainSolver {
             if (kind[r] != END) pull[kind[r]][at[r]] += sign[r] * p;
         }
         run(first, thrustFirst, 0);
-        for (int r = 0; r < rows; r++) if (give[r] > 0.0) have += share[r] / slack[r] * sign[r] * step(first, r);
+        for (int r = 0; r < rows; r++) if (give[r] > 0.0) have += give[r] * share[r] / slack[r] * sign[r] * step(first, r);
         double looseStep = (1.0 - have) / least;
         for (int k = 0; k < KINDS; k++) for (int i = 0; i < 2 * ticks + 2; i++) first[k][i] += looseStep * second[k][i];
         for (int i = 0; i < 2 * ticks; i++) thrustFirst[i] += looseStep * thrustSecond[i];
@@ -522,25 +547,38 @@ final class ExactChainSolver {
         double aa = bend[SPEED][last];
         double ab = 0.0;
         double bb = bend[SPEED][last + 1];
+        Arrays.fill(cutBend, 0, 10 * ticks + 10, 0.0);
         for (int r = 0; r < rows; r++) {
             if (kind[r] != END) continue;
             double w = share[r] / slack[r];
             int i = 4 * at[r];
+            int c = 10 * endTick[at[r]];
             double e0 = endRow[i];
             double e1 = endRow[i + 1];
             double e2 = endRow[i + 2];
             double e3 = endRow[i + 3];
-            xx += w * e0 * e0;
-            xz += w * e0 * e1;
-            zz += w * e1 * e1;
-            xa += w * e0 * e2;
-            xb += w * e0 * e3;
-            za += w * e1 * e2;
-            zb += w * e1 * e3;
-            aa += w * e2 * e2;
-            ab += w * e2 * e3;
-            bb += w * e3 * e3;
+            cutBend[c] += w * e0 * e0;
+            cutBend[c + 1] += w * e0 * e1;
+            cutBend[c + 2] += w * e1 * e1;
+            cutBend[c + 3] += w * e0 * e2;
+            cutBend[c + 4] += w * e0 * e3;
+            cutBend[c + 5] += w * e1 * e2;
+            cutBend[c + 6] += w * e1 * e3;
+            cutBend[c + 7] += w * e2 * e2;
+            cutBend[c + 8] += w * e2 * e3;
+            cutBend[c + 9] += w * e3 * e3;
         }
+        int end = 10 * ticks;
+        xx += cutBend[end];
+        xz += cutBend[end + 1];
+        zz += cutBend[end + 2];
+        xa += cutBend[end + 3];
+        xb += cutBend[end + 4];
+        za += cutBend[end + 5];
+        zb += cutBend[end + 6];
+        aa += cutBend[end + 7];
+        ab += cutBend[end + 8];
+        bb += cutBend[end + 9];
         for (int t = ticks - 1; t >= 0; t--) {
             int i = 2 * t;
             int k = FACTOR * t;
@@ -548,9 +586,9 @@ final class ExactChainSolver {
             boolean freeZ = Double.isNaN(stop[i + 1]);
             double kx = freeX ? keep[i] : 0.0;
             double kz = freeZ ? keep[i + 1] : 0.0;
-            double axx = freeX ? xx : 0.0;
+            double axx = freeX ? xx + bend[LAND][i] : 0.0;
             double axz = freeX && freeZ ? xz : 0.0;
-            double azz = freeZ ? zz : 0.0;
+            double azz = freeZ ? zz + bend[LAND][i + 1] : 0.0;
             double bxx = freeX ? xa * kx : 0.0;
             double bxz = freeX ? xb * kz : 0.0;
             double bzx = freeZ ? za * kx : 0.0;
@@ -570,14 +608,16 @@ final class ExactChainSolver {
             double wxx;
             double wxz;
             double wzz;
-            if (crept[t]) {
+            if (crept[i] || crept[i + 1]) {
                 double gxx = 0.0;
                 double gxz = 0.0;
                 double gzz = 0.0;
-                boolean gx = freeX && creeps[i];
-                boolean gz = freeZ && creeps[i + 1];
-                double hx = axx + bend[CREEP][i];
-                double hz = azz + bend[CREEP][i + 1];
+                boolean gx = freeX && crept[i] && creeps[i];
+                boolean gz = freeZ && crept[i + 1] && creeps[i + 1];
+                double rx = crept[i] ? bend[HELD][i] : 0.0;
+                double rz = crept[i + 1] ? bend[HELD][i + 1] : 0.0;
+                double hx = axx + bend[CREEP][i] + rx;
+                double hz = azz + bend[CREEP][i + 1] + rz;
                 if (gx && gz) {
                     double det = hx * hz - axz * axz;
                     gxx = hz / det;
@@ -588,34 +628,42 @@ final class ExactChainSolver {
                 } else if (gz) {
                     gzz = 1.0 / hz;
                 }
+                double goX = crept[i] ? 0.0 : 1.0;
+                double goZ = crept[i + 1] ? 0.0 : 1.0;
+                double exx = bxx + axx * goX;
+                double exz = bxz + axz * goZ;
+                double ezx = bzx + axz * goX;
+                double ezz = bzz + azz * goZ;
+                double vxx = exx - rx;
+                double vzz = ezz - rz;
                 double lxx = gxx * axx + gxz * axz;
                 double lxz = gxx * axz + gxz * azz;
-                double lzx = gxz * axx + gzz * axz;
                 double lzz = gxz * axz + gzz * azz;
-                double nxx = gxx * bxx + gxz * bzx;
-                double nxz = gxx * bxz + gxz * bzz;
-                double nzx = gxz * bxx + gzz * bzx;
-                double nzz = gxz * bxz + gzz * bzz;
+                double lzx = gxz * axx + gzz * axz;
+                double nxx = gxx * vxx + gxz * ezx;
+                double nxz = gxx * exz + gxz * vzz;
+                double nzx = gxz * vxx + gzz * ezx;
+                double nzz = gxz * exz + gzz * vzz;
                 pxx = axx - axx * lxx - axz * lzx + qx;
                 pxz = axz - axx * lxz - axz * lzz;
                 pzz = azz - axz * lxz - azz * lzz + qz;
-                mxx = bxx - axx * nxx - axz * nzx + qx;
-                mxz = bxz - axx * nxz - axz * nzz;
-                mzx = bzx - axz * nxx - azz * nzx;
-                mzz = bzz - axz * nxz - azz * nzz + qz;
-                wxx = cxx - bxx * nxx - bzx * nzx + qx;
-                wxz = cxz - bxx * nxz - bzx * nzz;
-                wzz = czz - bxz * nxz - bzz * nzz + qz;
+                mxx = exx - axx * nxx - axz * nzx + qx;
+                mxz = exz - axx * nxz - axz * nzz;
+                mzx = ezx - axz * nxx - azz * nzx;
+                mzz = ezz - axz * nxz - azz * nzz + qz;
+                wxx = cxx + goX * (axx + 2.0 * bxx) + rx - vxx * nxx - ezx * nzx + qx;
+                wxz = cxz + goX * axz * goZ + goX * bxz + bzx * goZ - vxx * nxz - ezx * nzz;
+                wzz = czz + goZ * (azz + 2.0 * bzz) + rz - exz * nxz - vzz * nzz + qz;
                 f[k + 26] = gxx;
                 f[k + 27] = gxz;
                 f[k + 28] = gzz;
                 f[k + 29] = axx;
                 f[k + 30] = axz;
                 f[k + 31] = azz;
-                f[k + 32] = bxx;
-                f[k + 33] = bxz;
-                f[k + 34] = bzx;
-                f[k + 35] = bzz;
+                f[k + 32] = vxx;
+                f[k + 33] = exz;
+                f[k + 34] = ezx;
+                f[k + 35] = vzz;
             } else {
                 pxx = axx + qx;
                 pxz = axz;
@@ -700,6 +748,19 @@ final class ExactChainSolver {
             aa = dx * (wxx * oxx + wxz * ozx) * dx + bend[SPEED][i];
             ab = dx * (wxx * oxz + wxz * ozz) * dz;
             bb = dz * (wxz * oxz + wzz * ozz) * dz + bend[SPEED][i + 1];
+            if (ends > 0) {
+                int c = 10 * t;
+                xx += cutBend[c];
+                xz += cutBend[c + 1];
+                zz += cutBend[c + 2];
+                xa += cutBend[c + 3];
+                xb += cutBend[c + 4];
+                za += cutBend[c + 5];
+                zb += cutBend[c + 6];
+                aa += cutBend[c + 7];
+                ab += cutBend[c + 8];
+                bb += cutBend[c + 9];
+            }
         }
     }
 
@@ -709,23 +770,26 @@ final class ExactChainSolver {
         double pz = pull[PLACE][last + 1];
         double vx = pull[SPEED][last];
         double vz = pull[SPEED][last + 1];
+        Arrays.fill(cutPull, 0, 4 * ticks + 4, 0.0);
         for (int r = 0; r < rows; r++) {
             if (kind[r] != END) continue;
-            double p = loose == 1 ? -share[r] / slack[r] : aim[r] / slack[r];
+            double p = loose == 1 ? -give[r] * share[r] / slack[r] : aim[r] / slack[r];
             int i = 4 * at[r];
-            px += p * endRow[i];
-            pz += p * endRow[i + 1];
-            vx += p * endRow[i + 2];
-            vz += p * endRow[i + 3];
+            int c = 4 * endTick[at[r]];
+            for (int a = 0; a < 4; a++) cutPull[c + a] += p * endRow[i + a];
         }
+        px += cutPull[4 * ticks];
+        pz += cutPull[4 * ticks + 1];
+        vx += cutPull[4 * ticks + 2];
+        vz += cutPull[4 * ticks + 3];
         for (int t = ticks - 1; t >= 0; t--) {
             int i = 2 * t;
             int k = FACTOR * t;
             int v = VECTOR * t;
             boolean freeX = Double.isNaN(stop[i]);
             boolean freeZ = Double.isNaN(stop[i + 1]);
-            double ax = freeX ? px : 0.0;
-            double az = freeZ ? pz : 0.0;
+            double ax = freeX ? px + pull[LAND][i] : 0.0;
+            double az = freeZ ? pz + pull[LAND][i + 1] : 0.0;
             double bx = freeX ? keep[i] * vx : 0.0;
             double bz = freeZ ? keep[i + 1] * vz : 0.0;
             double qx = pull[WISH][i];
@@ -734,17 +798,17 @@ final class ExactChainSolver {
             double mz;
             double wx;
             double wz;
-            if (crept[t]) {
-                double hx = ax + pull[CREEP][i];
-                double hz = az + pull[CREEP][i + 1];
+            if (crept[i] || crept[i + 1]) {
+                double hx = ax + pull[CREEP][i] - pull[HELD][i];
+                double hz = az + pull[CREEP][i + 1] - pull[HELD][i + 1];
                 double gx = f[k + 26] * hx + f[k + 27] * hz;
                 double gz = f[k + 27] * hx + f[k + 28] * hz;
                 vec[v + 6] = gx;
                 vec[v + 7] = gz;
                 mx = ax - f[k + 29] * gx - f[k + 30] * gz + qx;
                 mz = az - f[k + 30] * gx - f[k + 31] * gz + qz;
-                wx = bx - f[k + 32] * gx - f[k + 34] * gz + qx;
-                wz = bz - f[k + 33] * gx - f[k + 35] * gz + qz;
+                wx = bx + (crept[i] ? pull[HELD][i] : ax) - f[k + 32] * gx - f[k + 34] * gz + qx;
+                wz = bz + (crept[i + 1] ? pull[HELD][i + 1] : az) - f[k + 33] * gx - f[k + 35] * gz + qz;
             } else {
                 mx = ax + qx;
                 mz = az + qz;
@@ -769,10 +833,10 @@ final class ExactChainSolver {
             double tz = f[k + 7] * sx + f[k + 8] * sz;
             vec[v + 4] = tx;
             vec[v + 5] = tz;
-            px = mx - f[k + 21] * tx - f[k + 22] * tz + pull[PLACE][i];
-            pz = mz - f[k + 23] * tx - f[k + 24] * tz + pull[PLACE][i + 1];
-            vx = carry[i] * (f[k + 3] * tx + f[k + 4] * tz - rx) + pull[SPEED][i];
-            vz = carry[i + 1] * (f[k + 4] * tx + f[k + 5] * tz - rz) + pull[SPEED][i + 1];
+            px = mx - f[k + 21] * tx - f[k + 22] * tz + pull[PLACE][i] + cutPull[4 * t];
+            pz = mz - f[k + 23] * tx - f[k + 24] * tz + pull[PLACE][i + 1] + cutPull[4 * t + 1];
+            vx = carry[i] * (f[k + 3] * tx + f[k + 4] * tz - rx) + pull[SPEED][i] + cutPull[4 * t + 2];
+            vz = carry[i + 1] * (f[k + 4] * tx + f[k + 5] * tz - rz) + pull[SPEED][i + 1] + cutPull[4 * t + 3];
         }
         double x = 0.0;
         double z = 0.0;
@@ -802,14 +866,18 @@ final class ExactChainSolver {
             out[WISH][i + 1] = z + wz;
             double goX = wx;
             double goZ = wz;
-            if (crept[t]) {
+            if (crept[i] || crept[i + 1]) {
                 double hx = f[k + 29] * x + f[k + 30] * z + f[k + 32] * wx + f[k + 33] * wz;
                 double hz = f[k + 30] * x + f[k + 31] * z + f[k + 34] * wx + f[k + 35] * wz;
-                goX = -(f[k + 26] * hx + f[k + 27] * hz) - vec[v + 6];
-                goZ = -(f[k + 27] * hx + f[k + 28] * hz) - vec[v + 7];
+                if (crept[i]) goX = -(f[k + 26] * hx + f[k + 27] * hz) - vec[v + 6];
+                if (crept[i + 1]) goZ = -(f[k + 27] * hx + f[k + 28] * hz) - vec[v + 7];
                 out[CREEP][i] = goX;
                 out[CREEP][i + 1] = goZ;
             }
+            out[LAND][i] = x + goX;
+            out[LAND][i + 1] = z + goZ;
+            out[HELD][i] = wx - goX;
+            out[HELD][i + 1] = wz - goZ;
             boolean freeX = Double.isNaN(stop[i]);
             boolean freeZ = Double.isNaN(stop[i + 1]);
             x = freeX ? x + goX : 0.0;
@@ -835,25 +903,24 @@ final class ExactChainSolver {
         double vz = 0.0;
         double[] cost = vec;
         Arrays.fill(cost, 0, ticks + 1, 0.0);
+        Arrays.fill(cutPull, 0, 4 * ticks + 4, 0.0);
         for (int r = 0; r < rows; r++) {
             if (give[r] == 0.0) continue;
             double w = by[r] / sum;
             if (kind[r] == END) {
                 int i = 4 * at[r];
-                px += w * endRow[i];
-                pz += w * endRow[i + 1];
-                vx += w * endRow[i + 2];
-                vz += w * endRow[i + 3];
-                cost[ticks] -= w * limit[r];
+                int c = 4 * endTick[at[r]];
+                for (int a = 0; a < 4; a++) cutPull[c + a] += w * endRow[i + a];
+                cost[endTick[at[r]]] -= w * limit[r];
                 continue;
             }
             pull[kind[r]][at[r]] += sign[r] * w;
             cost[at[r] >> 1] -= w * limit[r];
         }
-        px += pull[PLACE][last];
-        pz += pull[PLACE][last + 1];
-        vx += pull[SPEED][last];
-        vz += pull[SPEED][last + 1];
+        px += pull[PLACE][last] + cutPull[4 * ticks];
+        pz += pull[PLACE][last + 1] + cutPull[4 * ticks + 1];
+        vx += pull[SPEED][last] + cutPull[4 * ticks + 2];
+        vz += pull[SPEED][last + 1] + cutPull[4 * ticks + 3];
         flat = cost[ticks];
         store(ticks, px, pz, vx, vz, flat);
         for (int t = ticks - 1; t >= 0; t--) {
@@ -867,26 +934,36 @@ final class ExactChainSolver {
             if (!freeX) {
                 flat += px * stop[i];
             } else {
+                px += pull[LAND][i];
                 nx += px;
                 fx += keep[i] * vx;
-                if (crept[t]) flat += least(px, i, CREEP, creeps);
-                else fx += px;
+                if (crept[i]) {
+                    fx += pull[HELD][i];
+                    flat += least(px - pull[HELD][i], i, CREEP, creeps);
+                } else {
+                    fx += px;
+                }
             }
             if (!freeZ) {
                 flat += pz * stop[i + 1];
             } else {
+                pz += pull[LAND][i + 1];
                 nz += pz;
                 fz += keep[i + 1] * vz;
-                if (crept[t]) flat += least(pz, i + 1, CREEP, creeps);
-                else fz += pz;
+                if (crept[i + 1]) {
+                    fz += pull[HELD][i + 1];
+                    flat += least(pz - pull[HELD][i + 1], i + 1, CREEP, creeps);
+                } else {
+                    fz += pz;
+                }
             }
             flat -= push[t] * Math.sqrt(fx * fx + fz * fz);
             flat += least(fx, i, DRIFT, drifts) + least(fz, i + 1, DRIFT, drifts);
             flat += cost[t];
-            px = nx + pull[PLACE][i];
-            pz = nz + pull[PLACE][i + 1];
-            vx = carry[i] * fx + pull[SPEED][i];
-            vz = carry[i + 1] * fz + pull[SPEED][i + 1];
+            px = nx + pull[PLACE][i] + cutPull[4 * t];
+            pz = nz + pull[PLACE][i + 1] + cutPull[4 * t + 1];
+            vx = carry[i] * fx + pull[SPEED][i] + cutPull[4 * t + 2];
+            vz = carry[i + 1] * fz + pull[SPEED][i + 1] + cutPull[4 * t + 3];
             store(t, px, pz, vx, vz, flat);
         }
         return flat + px * startX + pz * startZ + vx * startVx + vz * startVz;

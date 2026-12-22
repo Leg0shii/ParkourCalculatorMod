@@ -17,7 +17,9 @@ public final class ExactLearnCheck {
         double[] keep;
         double[] slow;
         boolean[] crept;
+        int[] held;
         double[] end;
+        double[][] cuts;
     }
 
     private static Way way(Random r) {
@@ -29,7 +31,9 @@ public final class ExactLearnCheck {
         w.stop = new double[2 * w.n];
         w.keep = new double[2 * w.n];
         w.slow = new double[2 * w.n];
-        w.crept = new boolean[w.n];
+        w.crept = new boolean[2 * w.n];
+        w.held = new int[2 * w.n];
+        w.cuts = new double[w.n][];
         double x = w.s[0];
         double z = w.s[1];
         double vx = w.s[2];
@@ -40,16 +44,28 @@ public final class ExactLearnCheck {
             w.push[t] = ground ? r.nextBoolean() ? 0.32 : 0.13 : 0.026;
             w.keep[2 * t] = w.keep[2 * t + 1] = ground ? 0.546 : 0.91;
             angle += r.nextGaussian() * 0.4;
-            w.crept[t] = r.nextInt(25) == 0;
+            boolean sneaks = r.nextInt(12) == 0;
+            for (int a = 0; a < 2; a++) w.crept[2 * t + a] = sneaks && r.nextInt(3) > 0;
             double wx = vx + w.push[t] * Math.cos(angle);
             double wz = vz + w.push[t] * Math.sin(angle);
             w.slow[2 * t] = r.nextInt(8) == 0 ? 0.005 : 0.0;
-            double goX = w.crept[t] ? 0.5 * wx : wx;
-            double goZ = w.crept[t] ? 0.5 * wz : wz;
+            double goX = w.crept[2 * t] ? 0.5 * wx : wx;
+            double goZ = w.crept[2 * t + 1] ? 0.5 * wz : wz;
+            if (r.nextInt(3) > 0) {
+                w.held[2 * t] = (int) Math.signum(wx);
+                w.held[2 * t + 1] = (int) Math.signum(wz);
+            }
             w.stop[2 * t] = w.stop[2 * t + 1] = Double.NaN;
             if (r.nextInt(12) == 0) {
                 w.stop[2 * t] = x + 0.5 * wx;
                 goX = 0.5 * wx;
+            }
+            if (r.nextInt(5) == 0) {
+                double a = r.nextGaussian();
+                double b = r.nextGaussian();
+                double c = r.nextGaussian() * 3.0;
+                double d = r.nextGaussian() * 3.0;
+                w.cuts[t] = new double[] {a, b, c, d, a * x + b * z + c * vx + d * vz + r.nextGaussian() * 0.1 + 0.05};
             }
             x += goX;
             z += goZ;
@@ -78,13 +94,18 @@ public final class ExactLearnCheck {
         c.begin(w.n, w.s[0], w.s[1], w.s[2], w.s[3]);
         for (int t = 0; t < w.n; t++) {
             c.push[t] = w.push[t];
-            c.crept[t] = w.crept[t];
+            if (w.cuts[t] != null) c.cut(t, w.cuts[t], 0, w.cuts[t][4]);
             for (int a = 0; a < 2; a++) {
                 c.stop[2 * t + a] = w.stop[2 * t + a];
                 c.keep[2 * t + a] = w.keep[2 * t + a];
                 c.drift(t, a, -w.slow[2 * t + a], w.slow[2 * t + a]);
-                if (w.crept[t]) c.creep(t, a, -0.2, 0.2);
-                if (w.rows[t + 1] != null) c.between(ExactChainSolver.PLACE, t + 1, a, w.rows[t + 1][2 * a], w.rows[t + 1][2 * a + 1]);
+                c.crept[2 * t + a] = w.crept[2 * t + a];
+                if (w.crept[2 * t + a]) {
+                    int held = w.held[2 * t + a];
+                    c.creep(t, a, held > 0 ? 0.0 : -0.2, held < 0 ? 0.0 : 0.2);
+                    if (held != 0 && Double.isNaN(w.stop[2 * t + a])) c.between(ExactChainSolver.HELD, t, a, held > 0 ? 0.0 : Double.NEGATIVE_INFINITY, held < 0 ? 0.0 : Double.POSITIVE_INFINITY);
+                }
+                if (w.rows[t + 1] != null) c.between(t % 2 == 0 && Double.isNaN(w.stop[2 * t + a]) ? ExactChainSolver.LAND : ExactChainSolver.PLACE, t % 2 == 0 && Double.isNaN(w.stop[2 * t + a]) ? t : t + 1, a, w.rows[t + 1][2 * a], w.rows[t + 1][2 * a + 1], t % 3 == 0 ? 20.0 : 1.0, t % 4 == 0 ? 7.0 : 1.0);
             }
         }
         if (w.end != null) c.end(w.end, 0, w.end[4]);
