@@ -16,6 +16,7 @@ final class PlanSolver {
 
     private static final double UNSURE = 0.01;
     static final double SCREEN = 0.15;
+    private static final double AGAIN = 0.25;
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
     private static final double MARGIN = 2.0e-5;
@@ -94,7 +95,7 @@ final class PlanSolver {
         if (!OLD && c.held == null) {
             c.start = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
-            if (c.miss > UNSURE && c.miss < SCREEN) {
+            if (c.miss > UNSURE && c.miss < AGAIN) {
                 chaseAgain(c);
             }
             return c.miss < SCREEN;

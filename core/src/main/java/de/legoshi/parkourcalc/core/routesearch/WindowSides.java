@@ -82,8 +82,9 @@ final class WindowSides {
     void record(double[] obstacles, int count, double[] box, FastPlayer p) {
         for (int edge = 0; edge < BOUND.length; edge++) {
             double bound = box[BOUND[edge]];
-            double off = Math.abs((edge < 2 ? p.posX : p.posZ) - bound);
-            for (int i = 0; i < count && off < TOUCHES; i++) {
+            double at = edge < 2 ? p.posX : p.posZ;
+            double left = edge % 2 == 0 ? bound - at : at - bound;
+            for (int i = 0; i < count && left < TOUCHES; i++) {
                 if (obstacles[i * 4 + edge] == bound) {
                     add(edge, bound);
                     break;
