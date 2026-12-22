@@ -662,18 +662,29 @@ final class PlanReach {
         return wall.behind(low, high);
     }
 
+    private static boolean beside(PlanLadder wall, PlanCells before, PlanCells after, double feet) {
+        PlanDrift at = wall.normalX != 0 ? before.drift : after.drift;
+        if (at == null) {
+            return true;
+        }
+        double[] whole = wall.wholeAt(feet);
+        return wall.normalX != 0 ? at.north < whole[1] && at.south > whole[0] : at.west < whole[1] && at.east > whole[0];
+    }
+
     private PlanCells swum(PlanPool pool, PlanPool.Kick kick, PlanCells from, double height, double motion) {
         PlanCells cells = from;
         double y = height;
         double vy = motion;
         for (int n = 0; n < kick.ticks && cells != null; n++) {
             double v = settled(vy) + (kick.presses >> n & 1) * PlanPool.LIFT;
-            cells = drifted(within(cells, pool.outer), y, y + v);
+            PlanCells before = within(cells, pool.outer);
+            cells = drifted(before, y, y + v);
             y += v;
             vy = PlanPool.sinking(v);
             if (n == kick.ticks - 1) {
                 cells = within(cells, map.strips[kick.wall]);
                 cells = pool.blocksKick(y, v) ? without(cells, pool.inner) : cells;
+                cells = cells != null && beside(map.ladders[kick.wall], before, cells, y) ? cells : null;
             }
         }
         return cells;
@@ -696,7 +707,7 @@ final class PlanReach {
                     int presses = s.presses | jump << n;
                     PlanCells touching = map.ladders[held.ladder].touches(y) ? within(out, map.faces[held.ladder]) : null;
                     touching = pool.blocksKick(y, v) ? without(touching, pool.inner) : touching;
-                    if (touching != null) {
+                    if (touching != null && beside(map.ladders[held.ladder], s.cells, out, y)) {
                         add(next, new Stroke(touching, y, PlanPool.KICK, presses, s.kicks | 1 << n));
                     }
                     add(next, new Stroke(out, y, PlanPool.sinking(v), presses, s.kicks));
