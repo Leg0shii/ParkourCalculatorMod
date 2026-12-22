@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.fabric;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.VelocityPacketCodec;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.fabric.input.FabricInput;
 import de.legoshi.parkourcalc.fabric.sim.BlockOverridePlacer;
@@ -87,6 +89,16 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
         if (world == null) return false;
         BlockPos pos = new BlockPos(x, y, z);
         return !world.getBlockState(pos).getCollisionShape(world, pos).isEmpty();
+    }
+
+    @Override
+    public FastWorld snapshotFastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<BlockPatch> patches) {
+        //? if >=26.1 {
+        if (Boolean.getBoolean("pkc.route.fabric263")) {
+            return FastWorldSnapshot.take(minX, minY, minZ, maxX, maxY, maxZ, patches);
+        }
+        //?}
+        return null;
     }
 
     @Override

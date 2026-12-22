@@ -39,6 +39,8 @@ final class WindowRows {
     private static final double UNREACHABLE = 3.0;
     static final double AHEAD = 6.5;
     private static final double EDGE_STEP = 0.52;
+    private static final boolean STEPS = !"false".equals(System.getProperty("pkc.whole.steps"));
+    private static final boolean LIDS = !"false".equals(System.getProperty("pkc.whole.lids"));
     private static final double EDGE_STEP_INSET = 0.01;
 
     static final class Gate {
@@ -348,7 +350,11 @@ final class WindowRows {
         keepOut(webs);
         int gatheredCount = obstacleCount;
         if (chosen != null && support != null) {
-            support = chosen.stands(t, rollout.states[t], chosen.standing(t, support, obstacles, obstacleCount), margin + EDGE);
+            support = chosen.stands(t, rollout.states[t], chosen.standing(t, support, obstacles, obstacleCount), margin + EDGE, STEPS && mayStep(plan, stepped, t));
+        }
+        if (LIDS && chosen != null && !end && bumps && support == null && region != null && region.size() > 1) {
+            chosen.asked[t] = true;
+            region = chosen.stands(t, rollout.states[t], region, margin + EDGE);
         }
         obstacleCount = chosen != null && chosen.open ? 0 : obstacleCount;
         double regionInset = margin + (end ? 0.0 : EDGE);
@@ -388,6 +394,11 @@ final class WindowRows {
 
     private boolean bounced(WindowPlan plan, int t) {
         return rollout.standsOn[t - 1] >= 0 && !rollout.states[t - 1].onGround && !plan.contact(rollout.standsOn[t - 1]).bounces.isEmpty();
+    }
+
+    private boolean mayStep(WindowPlan plan, boolean stepped, int t) {
+        return stepsFromEdge && !stepped && t > 1 && t + 1 < rollout.length && rollout.standsOn[t] >= 0 && rollout.standsOn[t] == rollout.standsOn[t + 1] && rollout.standsOn[t] == rollout.standsOn[t - 1]
+                && plan.contact(rollout.standsOn[t]).rects.size() > 1;
     }
 
     private boolean stepsBack(WindowPlan plan, List<double[]> support, int t) {
