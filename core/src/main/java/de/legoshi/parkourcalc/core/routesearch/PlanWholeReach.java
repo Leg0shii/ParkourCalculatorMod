@@ -115,6 +115,16 @@ final class PlanWholeReach {
         return corners > 0;
     }
 
+    void ending(PlanWholeChain chain, int axis, int t, double[] out) {
+        double free = axis == 0 ? chain.freeX[t] : chain.freeZ[t];
+        out[2 * t] = Double.MAX_VALUE;
+        out[2 * t + 1] = -Double.MAX_VALUE;
+        for (int i = 0; i < left[axis][t]; i++) {
+            out[2 * t] = Math.min(out[2 * t], free + behind[axis][t][2 * i]);
+            out[2 * t + 1] = Math.max(out[2 * t + 1], free + behind[axis][t][2 * i]);
+        }
+    }
+
     int passed(int axis) {
         return passed[axis];
     }

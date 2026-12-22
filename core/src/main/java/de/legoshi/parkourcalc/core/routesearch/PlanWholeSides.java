@@ -168,10 +168,7 @@ final class PlanWholeSides {
     }
 
     private double[] left(int tick, double[] was, double[] rects, int count) {
-        double[] r = was;
-        for (int i = 0; i < count && r != null; i++) {
-            r = without(r, rects, 4 * i);
-        }
+        double[] r = without(was, rects, count);
         for (Choice c : made) {
             if (r != null && c.tick == tick && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
                     || c.side == NORTH && r[2] >= c.rect[2] - HAIR || c.side == SOUTH && r[3] <= c.rect[3] + HAIR)) {
@@ -181,7 +178,15 @@ final class PlanWholeSides {
         return r;
     }
 
-    private static double[] without(double[] r, double[] rects, int at) {
+    static double[] without(double[] was, double[] rects, int count) {
+        double[] r = was;
+        for (int i = 0; i < count && r != null; i++) {
+            r = cut(r, rects, 4 * i);
+        }
+        return r;
+    }
+
+    private static double[] cut(double[] r, double[] rects, int at) {
         for (int axis = 0; axis < 4; axis += 2) {
             int across = 2 - axis;
             if (rects[at + across] > r[across] + HAIR || rects[at + across + 1] < r[across + 1] - HAIR || rects[at + axis] >= r[axis + 1] || rects[at + axis + 1] <= r[axis]) {
