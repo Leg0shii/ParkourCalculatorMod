@@ -46,6 +46,7 @@ final class WindowRollout {
     final FastPlayer[] states = new FastPlayer[MAX_TICKS + 1];
     final int[] standsOn = new int[MAX_TICKS];
     final int[] gripsOn = new int[MAX_TICKS];
+    final int[] heads = new int[MAX_TICKS];
     final int[] landsLowOn = new int[MAX_TICKS];
     final int[] stepsTo = new int[MAX_TICKS];
     final PlanHop[] hops = new PlanHop[MAX_TICKS];
@@ -186,6 +187,7 @@ final class WindowRollout {
         boolean leaves = ground && left == 1 && at != last;
         boolean steps = leaves && contact.exit == WindowContact.Exit.STEP;
         gripsOn[t] = ground ? at : NONE;
+        heads[t] = at;
         boolean sinks = steps && plan.contact(at + 1).height < contact.height - SAME_HEIGHT;
         standsOn[t] = ground && (!leaves || steps) ? sinks ? at + 1 : at : NONE;
         landsLowOn[t] = NONE;
