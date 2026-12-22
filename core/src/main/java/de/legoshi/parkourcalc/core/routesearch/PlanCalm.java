@@ -26,6 +26,9 @@ public final class PlanCalm {
         public int rounds = 400;
         public long seed;
         public double warmth = 25.0;
+        public float joins = Float.NaN;
+        public double worth;
+        public double steep = Double.POSITIVE_INFINITY;
         public BooleanSupplier cancelled = () -> false;
     }
 
@@ -191,7 +194,8 @@ public final class PlanCalm {
             note = "not covered: " + model.gap + ", ";
             return;
         }
-        newton = new PlanKeysNewton(model, origin.yaw);
+        model.joins = !Float.isNaN(config.joins);
+        newton = new PlanKeysNewton(model, origin.yaw, config.joins);
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
         double[][] place = new double[2][n + 1];
         for (int t = 0; t <= n; t++) {
@@ -209,7 +213,7 @@ public final class PlanCalm {
             if (isle.stale.get() >= STALE && isles.compareAndSet(isle, isle.next())) {
                 isle = isles.get();
             }
-            lastPrice = seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE;
+            lastPrice = Math.max(config.worth * check.total, seed >= COLD && lead.get() == null ? TIGHT_PRICE : LAST_PRICE);
             model.forget();
             model.freeze(place);
             tried++;
@@ -222,7 +226,7 @@ public final class PlanCalm {
             quick = seed < config.threads;
             patience = 1.0 + Math.min(MOST_PATIENCE, seed / PATIENCE);
             Random random = new Random(31L * (config.seed + seed) + 5L);
-            firm = firmness(seed);
+            firm = check.total > config.steep ? 1 : firmness(seed);
             quicks = QUICKS[firm];
             fate.incrementAndGet(firm);
             anneal(random, again ? known : null, lead);
@@ -340,7 +344,7 @@ public final class PlanCalm {
             out += still != null && still[t] ? PIN * d * d : softCost(d);
             before = yaw[t];
         }
-        return out;
+        return model.joins ? out + softCost(wrap(config.joins - before)) : out;
     }
 
     private double watch(double[] yaw) {
@@ -360,7 +364,7 @@ public final class PlanCalm {
     }
 
     private double held(Draft at) {
-        double out = 0.0;
+        double out = model.joins && model.sprintsAfter(n - 1, at.set[n - 1]) != model.sprintsAfter(n - 1, PlanCalmModel.setOf(routeKeys[n - 1])) ? PRICE : 0.0;
         for (int t = 0; t < n; t++) {
             out += SET_COST[at.set[t]] + (t > 0 && at.set[t] != at.set[t - 1] ? SWAP : 0.0);
         }
@@ -776,7 +780,8 @@ public final class PlanCalm {
         }
         FastPlayer[] played = play(out.keys, out.yaws);
         out.found = played[n] != null && goal.reached(played[n]) && model.breaks(played) == 0;
-        out.cost = out.found ? rate(origin.yaw, out.yaws) : NONE;
+        double joint = model.joins ? Math.abs(wrap(config.joins - out.yaws[n - 1])) : 0.0;
+        out.cost = out.found ? rate(origin.yaw, out.yaws) + joint + steep(joint) : NONE;
         return played;
     }
 

@@ -63,6 +63,7 @@ final class PlanCalmModel {
     private static final double LEAP = 0.42F;
     private static final double LIFT = 0.1F;
     private static final double SOLE = 0.20000000298023224;
+    private static final double JOINED = 2.0e-5;
 
     static final int PLACE = 0;
     static final int RAW = 1;
@@ -79,6 +80,7 @@ final class PlanCalmModel {
     final int n;
     String gap = "";
     boolean sprintsAtStart;
+    boolean joins;
     final boolean[] ground;
     final boolean[] jumps;
     final boolean[] sneaks;
@@ -535,6 +537,11 @@ final class PlanCalmModel {
         }
         for (int i = 0; i < 2; i++) {
             within(i, n, goal[2 * i], goal[2 * i + 1]);
+            if (joins && hit[i][n - 1] == 0) {
+                double move = (motion(trace[n], i) - kick[i][n - 1]) / drag[n - 1];
+                row(MOVE, n - 1, i, 1, -move - JOINED);
+                row(MOVE, n - 1, i, -1, move - JOINED);
+            }
             for (int t = 1; t <= n; t++) {
                 if (hit[i][t - 1] != 0) {
                     continue;
@@ -917,6 +924,14 @@ final class PlanCalmModel {
                         bias[i][t] = extra;
                     }
                 }
+            }
+        }
+        for (int k = 0; joins && k < count; k++) {
+            if (kind[k] == MOVE && tick[k] == n - 1) {
+                int i = axis[k];
+                double moved = (motion(played[n], i) - kick[i][n - 1]) / drag[n - 1] - path.move[i][n - 1];
+                double target = (motion(trace[n], i) - kick[i][n - 1]) / drag[n - 1];
+                limit[k] = sign[k] * (Math.abs(moved) < ALIKE ? moved - target : -target) - JOINED;
             }
         }
         return off;

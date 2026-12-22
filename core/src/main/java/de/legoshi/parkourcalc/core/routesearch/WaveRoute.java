@@ -658,6 +658,16 @@ public final class WaveRoute {
         return plan.found ? plan : null;
     }
 
+    private PlanCalm.Result windowCalm(int[] keys, float[] yaws, boolean quick, StringBuilder note) {
+        RouteChainCalm.Config config = new RouteChainCalm.Config();
+        config.threads = Math.max(1, threads);
+        config.nanos = quick ? Math.min(quickNanos, RouteChainCalm.QUICK_NANOS) : RouteChainCalm.FULL_NANOS;
+        config.cancelled = () -> cancelled;
+        PlanCalm.Result plan = new RouteChainCalm(world, worlds, origin(), goal, config).calm(keys, yaws);
+        note.append(" | ").append(plan.note).append(" | ");
+        return plan.found ? plan : null;
+    }
+
     private PlanCalm.Result settled(PlanCalm.Result first, long nanos, int rounds, int seed, StringBuilder note) {
         PlanCalm.Result best = first;
         for (int round = 0; best != null && !cancelled && round < rounds; round++) {
@@ -804,7 +814,10 @@ public final class WaveRoute {
         double swapped = PlanCalm.rate(origin.yaw, nowYaws);
         note.append(String.format(Locale.ROOT, " rate=%.0f", swapped));
         boolean tracks = false;
-        if (PLAN_CALM && !cancelled) {
+        boolean windows = PLAN_CALM && RouteChainCalm.covers(keys.length);
+        if (windows && !cancelled) {
+            plan = windowCalm(idleKeys, yaws, quick, note);
+        } else if (PLAN_CALM && !cancelled) {
             boolean sought = quick || SIBLING_NANOS <= 0L;
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
                 PlanCalm.Result next = plannedCalm(idleKeys, yaws, planNanos, false, from, threads, note);
