@@ -91,6 +91,14 @@ final class PlanQuickGrow {
             for (int i = 0; i < bits.length; i++) {
                 any |= bits[i];
             }
+        } else if (width == 2) {
+            for (int i = 0, rows = bits.length / 2; i < rows; i++) {
+                any |= bits[2 * i + column];
+            }
+        } else if (width == 3) {
+            for (int i = 0, rows = bits.length / 3; i < rows; i++) {
+                any |= bits[3 * i + column];
+            }
         } else {
             for (int i = column; i < bits.length; i += width) {
                 any |= bits[i];
