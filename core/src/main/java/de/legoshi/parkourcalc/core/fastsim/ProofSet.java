@@ -17,9 +17,11 @@ class ProofSet {
     private static final boolean EACH_MEET = Boolean.getBoolean("pkc.proofset.eachMeet");
 
     static final int ANGLES = ExactSetShape.USUAL.angles;
+    static final int HALF = ExactSetShape.USUAL.half;
     static final int COUNT = ExactSetShape.USUAL.count;
     static final int WIDTH = ExactSetShape.USUAL.width;
     static final int SPEED = ExactSetShape.USUAL.speed;
+    static final int ZERO = ExactSetShape.USUAL.zero;
     static final double[] LEADS = ExactSetShape.USUAL.leads;
     static final double[] PX = ExactSetShape.USUAL.px;
     static final double[] PZ = ExactSetShape.USUAL.pz;
@@ -40,6 +42,10 @@ class ProofSet {
 
     static ProofSet point(double x, double z, double vx, double vz) {
         return point(ExactSetShape.USUAL, x, z, vx, vz, ProofPair.ON);
+    }
+
+    static int below(double lead) {
+        return ExactSetShape.USUAL.below(lead);
     }
 
     ProofSet in(ExactSetShape other) {
@@ -470,7 +476,7 @@ class ProofSet {
             if (!set.tighten(1 << up, 1L << column, up, true)) return null;
         } else if (!set.clip(up, column, top, bottom)) return null;
         if (pair == null) return set;
-        double pad = 8 * ROUNDING * scale();
+        double pad = 32 * ROUNDING * scale();
         if (high < bound[over]) set.pair = shape.pairs().cut(set.pair, axis, column, true, high, pad);
         if (-low < bound[under]) set.pair = shape.pairs().cut(set.pair, axis, column, false, -low, pad);
         if (shape.pairs().meetDiagonal(set.pair, set.bound) && !set.tighten((1 << shape.half) - 1, 0, up)) return null;
