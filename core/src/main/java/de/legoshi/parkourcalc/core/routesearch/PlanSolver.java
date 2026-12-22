@@ -135,6 +135,7 @@ final class PlanSolver {
 
     private void prepare(PlanCandidate c) {
         rows.anyMotion = c.grab != null;
+        rollout.keepsTurns = WindowRollout.KEEPS_TURNS && c.grab == null && c.held == null;
         rows.wallsAfterClimb = c.blocked;
         descent.hurried = false;
         Arrays.fill(rollout.eased, (byte) 0);
