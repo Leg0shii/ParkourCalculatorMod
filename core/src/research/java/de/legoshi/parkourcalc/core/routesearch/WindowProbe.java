@@ -26,6 +26,7 @@ public final class WindowProbe {
     private final long slice = Long.getLong("pkc.window.slice", 30_000L);
     private final boolean tally = Boolean.getBoolean("pkc.window.tally");
     private final boolean notes = Boolean.getBoolean("pkc.window.note");
+    private final boolean carry = Boolean.getBoolean("pkc.window.carry");
     private RouteChainMap map;
 
     public WindowProbe(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB region, int[] keys, float[] yaws) {
@@ -111,6 +112,17 @@ public final class WindowProbe {
                     ladder < 0 ? "-" : ladder + ":" + map.map.ladders[ladder].x + "/" + map.map.ladders[ladder].z + "n" + map.map.ladders[ladder].normalX + "/" + map.map.ladders[ladder].normalZ, i < to ? keys[i] : 0, i < to ? yaws[i] : 0f));
         }
         System.out.print(out);
+    }
+
+    private FastPlayer after(int from, int[] rows, float[] turns) {
+        Movement189 movement = new Movement189(world);
+        FastPlayer p = at[from].copy();
+        for (int i = 0; i < rows.length; i++) {
+            p.yaw = turns[i];
+            movement.world(worldAt(from + i));
+            movement.tick(p, rows[i]);
+        }
+        return p;
     }
 
     private RouteChainMap.Node stood(int tick) {
@@ -226,6 +238,10 @@ public final class WindowProbe {
             work += search.work() - before;
             if (hit.found) {
                 found = true;
+                if (carry) {
+                    at[to] = after(from, hit.keys, hit.yaws);
+                    out += String.format(Locale.ROOT, " at (%.3f %.3f %.3f) speed (%.3f %.3f %.3f)", at[to].posX, at[to].posY, at[to].posZ, at[to].motionX, at[to].motionY, at[to].motionZ);
+                }
                 out += String.format(Locale.ROOT, " LANDS %d ticks by spare %s in %.2f s", hit.keys.length, names.get(all.indexOf(search)), (System.nanoTime() - t0) / 1.0e9);
             } else if (search.idle()) {
                 turns.remove(search);
