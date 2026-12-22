@@ -69,7 +69,7 @@ final class WindowScene {
         maxZ = floor(z1) + MARGIN;
         empty = blank();
         real = blank();
-        shuts = WindowShuts.of(timeline, new int[]{minX, minY, minZ}, new int[]{maxX, maxY, maxZ});
+        shuts = WindowShuts.of(timeline, timed == null ? null : timed.loose, new int[]{minX, minY, minZ}, new int[]{maxX, maxY, maxZ});
         FastWorld world = timed == null ? at(0) : timed.loose;
         for (int y = minY; y <= maxY; y++) {
             for (int z = minZ; z <= maxZ; z++) {
