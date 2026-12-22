@@ -24,8 +24,11 @@ public final class RouteLander {
     private static final boolean RETIME = Boolean.getBoolean("pkc.route.landRetime");
     private static final boolean MODEL = !"false".equals(System.getProperty("pkc.route.modelLander"));
     private static final int RAW_EVERY = Integer.getInteger("pkc.route.modelRawEvery", 4);
-    private static final long[] ROUND_REPLAYS = {Long.getLong("pkc.route.landFirstReplays", 1500L), 12000L, Long.MAX_VALUE};
-    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.route.landNear", "0.03"));
+    private static final long REPLAYS_PER_TICK = Long.getLong("pkc.route.landReplays", 45L);
+    private static final int ROUND_GROWTH = 4;
+    private static final int LAST_ROUND = 3;
+    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.route.landNear", "0.1"));
+    private static final double PROGRESS = 0.8;
     private static final double LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.landLateShare", "0.1"));
     private static final long LATE_POLL_MILLIS = 20L;
 
@@ -259,6 +262,18 @@ public final class RouteLander {
         }
 
         private void model() {
+            int[] plan = new int[miss.rows.size()];
+            float[] turns = new float[miss.rows.size()];
+            route.played(miss.rows, plan, turns);
+            modelTicks.addAndGet(plan.length);
+            if (solve(plan, turns, miss.distance)) {
+                return;
+            }
+            modeled = true;
+            again();
+        }
+
+        private boolean solve(int[] plan, float[] turns, double closest) {
             ModelLander model;
             synchronized (models) {
                 model = models.remove(models.size() - 1);
@@ -267,34 +282,32 @@ public final class RouteLander {
             try {
                 modelTries.incrementAndGet();
                 long before = model.ticks();
-                int[] plan = new int[miss.rows.size()];
-                float[] turns = new float[miss.rows.size()];
-                route.played(miss.rows, plan, turns);
                 if (model.land(start, plan, turns)) {
                     rows = route.rows(model.landedKeys(), model.landedYaws());
-                } else if (model.bestKeys() != null && model.missAfter() < miss.distance) {
+                } else if (model.bestKeys() != null && model.missAfter() < closest) {
                     keys = model.bestKeys();
                     yaws = model.bestYaws();
                 }
                 if (!Double.isNaN(model.restError())) {
-                    value = model.restError();
+                    value = Math.min(value, model.restError());
                 }
                 modelNote = model.note();
-                modelTicks.addAndGet(model.ticks() - before + plan.length);
+                modelTicks.addAndGet(model.ticks() - before);
             } finally {
                 synchronized (models) {
                     models.add(model);
                 }
             }
             if (rows != null) {
-                tries.incrementAndGet();
-                trail.add(String.format(Locale.ROOT, "%dt %.4f model landed %d (%s) offered %.2f at %.2fs", miss.ticks, miss.distance,
-                        rows.size(), modelNote, (offered - began) / 1e9, (System.nanoTime() - began) / 1e9));
+                if (!modeled) {
+                    tries.incrementAndGet();
+                }
+                trail.add(String.format(Locale.ROOT, "%dt %.4f model landed %d after %d repair rounds (%s) offered %.2f at %.2fs", miss.ticks, miss.distance,
+                        rows.size(), round, modelNote, (offered - began) / 1e9, (System.nanoTime() - began) / 1e9));
                 landed(rows, miss, " by the model");
-                return;
+                return true;
             }
-            modeled = true;
-            again();
+            return false;
         }
 
         private void again() {
@@ -323,7 +336,13 @@ public final class RouteLander {
                 yaws = new float[miss.rows.size()];
                 route.played(miss.rows, keys, yaws);
             }
-            long cap = start == null || retime ? Long.MAX_VALUE : ROUND_REPLAYS[Math.min(round, ROUND_REPLAYS.length - 1)];
+            long cap = Long.MAX_VALUE;
+            if (start != null && !retime && round < LAST_ROUND) {
+                cap = REPLAYS_PER_TICK * keys.length;
+                for (int i = 0; i < round; i++) {
+                    cap *= ROUND_GROWTH;
+                }
+            }
             LandRepair.Result fixed;
             LandRepair.retime(retime);
             try {
@@ -343,12 +362,20 @@ public final class RouteLander {
                 landed(rows, miss, retime ? " retimed" : "");
                 return;
             }
-            if (fixed.replays >= cap) {
-                round++;
+            boolean more = fixed.replays >= cap;
+            if (start != null && !retime && fixed.missAfter < fixed.missBefore) {
                 keys = fixed.keys;
                 yaws = fixed.yaws;
+                round++;
+                if (solve(fixed.keys, fixed.yaws, fixed.missAfter)) {
+                    return;
+                }
+                round--;
+            }
+            if (more) {
+                round++;
                 value = Math.min(value, fixed.missAfter);
-                late = value > NEAR;
+                late = fixed.missAfter > NEAR || fixed.missAfter > PROGRESS * fixed.missBefore;
                 again();
             } else if (!startedRaw) {
                 keys = null;

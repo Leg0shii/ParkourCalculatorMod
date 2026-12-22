@@ -22,6 +22,8 @@ public final class ModelLander {
     private static final double EDGE = 5.0e-5;
     private static final double LEVEL = 1.0e-6;
     private static final double TRUST = 0.35;
+    private static final double HOLD = 20.0;
+    private static final double LADDER_SPEED = 0.1499;
     private static final double ACTIVE = 1.0e-3;
     private static final double INERTIA = 0.005;
     private static final double AIR_FRICTION = 0.91;
@@ -71,6 +73,10 @@ public final class ModelLander {
     private final double[] turnedX = new double[MAX];
     private final double[] turnedZ = new double[MAX];
     private final double[] friction = new double[MAX];
+    private final boolean[] heldX = new boolean[MAX];
+    private final boolean[] heldZ = new boolean[MAX];
+    private final boolean[] wallX = new boolean[MAX];
+    private final boolean[] wallZ = new boolean[MAX];
     private final double[] shiftX = new double[MAX + 1];
     private final double[] shiftZ = new double[MAX + 1];
     private final double[] pathX = new double[MAX + 1];
@@ -135,25 +141,58 @@ public final class ModelLander {
         }
         missBefore = crossingMiss;
         missAfter = crossingMiss;
-        int first = windowStart();
-        if (crossing - first < SHORTEST_WINDOW) {
-            note = "window " + (crossing - first);
-            return false;
-        }
+        int goalTick = crossing;
+        int open = windowStart(true);
         int[] strafed = keys.clone();
         float[] turned = yaws.clone();
-        strafe(strafed, turned, first);
-        if (roll(first, strafed, turned)) {
-            return landedWith(strafed, turned, "lands with strafe");
+        if (goalTick - open >= SHORTEST_WINDOW) {
+            strafe(strafed, turned, open);
+            if (roll(open, strafed, turned)) {
+                return landedWith(strafed, turned, "lands with strafe");
+            }
+            if (crossing >= 0) {
+                goalTick = crossing;
+                keys = strafed;
+                yaws = turned;
+            } else if (roll(open, keys, yaws) || crossing < 0) {
+                note = "crossing lost";
+                return false;
+            }
+            if (solveWindow(open, goalTick, keys, yaws)) {
+                return true;
+            }
         }
-        if (crossing >= 0) {
-            keys = strafed;
-            yaws = turned;
-        } else if (roll(first, keys, yaws) || crossing < 0) {
-            note = "crossing lost";
+        int whole = windowStart(false);
+        if (restError == Double.POSITIVE_INFINITY || whole >= open || goalTick - whole < SHORTEST_WINDOW) {
+            if (note.isEmpty()) {
+                note = "window " + (goalTick - open);
+            }
             return false;
         }
-        return solveWindow(first, crossing, keys, yaws);
+        String shortNote = note;
+        double shortRest = restError;
+        double shortMiss = missAfter;
+        int[] shortKeys = bestKeys;
+        float[] shortYaws = bestYaws;
+        if (bestYaws != null) {
+            keys = bestKeys;
+            yaws = bestYaws;
+        }
+        patch = null;
+        if (roll(0, keys, yaws)) {
+            return landedWith(keys, yaws, "lands as it is");
+        }
+        if (crossing != goalTick || solveWindow(whole, goalTick, keys, yaws)) {
+            return landed;
+        }
+        note = shortNote + " | " + note;
+        restError = Double.isNaN(shortRest) ? restError : Math.min(shortRest, restError);
+        if (shortYaws != null && shortMiss <= missAfter) {
+            missAfter = shortMiss;
+            bestKeys = shortKeys;
+            bestYaws = shortYaws;
+        }
+        return false;
     }
 
     public boolean landed() {
@@ -229,11 +268,13 @@ public final class ModelLander {
         return false;
     }
 
-    private int windowStart() {
+    private int windowStart(boolean free) {
         int first = 0;
         for (int i = 0; i < crossing; i++) {
-            FastPlayer next = at[i + 1];
-            if (next.collidedHorizontally || next.medium != 0 || next.inWater || next.inWeb || at[i].medium != 0) {
+            FastPlayer a = at[i];
+            FastPlayer b = at[i + 1];
+            boolean web = b.inWeb || ((a.medium | b.medium) & Movement189.MEDIUM_WEB) != 0;
+            if (web || free && (b.collidedHorizontally || a.medium != 0 || b.medium != 0 || b.inWater)) {
                 first = i + 1;
             }
         }
@@ -266,7 +307,7 @@ public final class ModelLander {
         int lost = 0;
         for (int round = 0; round < ROUNDS; round++) {
             linearize(first, to);
-            restError = solve(first, to);
+            restError = solve(first, to, supports);
             float[] trial = yaws;
             boolean kept = false;
             double scale = 1.0;
@@ -459,6 +500,11 @@ public final class ModelLander {
             double left = onX ? b.motionX : b.motionZ;
             double f = Math.abs(moved) > 1.0e-4 ? left / moved : AIR_FRICTION;
             friction[i] = f > 0.3 && f < 1.0 ? f : AIR_FRICTION;
+            boolean ladder = (a.medium & Movement189.MEDIUM_LADDER) != 0;
+            heldX[i] = ladder && Math.abs(movedX) > LADDER_SPEED;
+            heldZ[i] = ladder && Math.abs(movedZ) > LADDER_SPEED;
+            wallX[i] = b.collidedHorizontally && b.motionX == 0.0;
+            wallZ[i] = b.collidedHorizontally && b.motionZ == 0.0;
             pathX[i] = a.posX;
             pathZ[i] = a.posZ;
             turn[i] = 0.0;
@@ -479,10 +525,10 @@ public final class ModelLander {
             double s = Math.sin(turn[i]);
             turnedX[i] = c * thrustX[i] - s * thrustZ[i];
             turnedZ[i] = s * thrustX[i] + c * thrustZ[i];
-            double ux = vx + turnedX[i] - thrustX[i];
-            double uz = vz + turnedZ[i] - thrustZ[i];
-            px += ux;
-            pz += uz;
+            double ux = wallX[i] || heldX[i] ? 0.0 : vx + turnedX[i] - thrustX[i];
+            double uz = wallZ[i] || heldZ[i] ? 0.0 : vz + turnedZ[i] - thrustZ[i];
+            px = wallX[i] ? 0.0 : px + ux;
+            pz = wallZ[i] ? 0.0 : pz + uz;
             shiftX[i + 1] = px;
             shiftZ[i + 1] = pz;
             vx = ux * friction[i];
@@ -490,7 +536,7 @@ public final class ModelLander {
         }
     }
 
-    private double solve(int from, int to) {
+    private double solve(int from, int to, int supports) {
         double last = Double.POSITIVE_INFINITY;
         double lambda = 1.0e-6;
         double best = Double.POSITIVE_INFINITY;
@@ -505,17 +551,23 @@ public final class ModelLander {
                 if (over <= -ACTIVE) {
                     continue;
                 }
-                double push = Math.max(0.0, over);
+                double weight = r < supports ? HOLD : 1.0;
+                double push = weight * Math.max(0.0, over);
                 value += push * push;
                 excess[active] = push;
                 double[] g = slope[active++];
                 Arrays.fill(g, from, to, 0.0);
                 double reach = 1.0;
-                for (int i = t - 1; i >= from; i--) {
+                boolean[] wall = rowOnX[r] ? wallX : wallZ;
+                boolean[] held = rowOnX[r] ? heldX : heldZ;
+                for (int i = t - 1; i >= from && !wall[i]; i--) {
                     if (i < t - 1) {
-                        reach = 1.0 + friction[i] * reach;
+                        reach = held[i + 1] ? 1.0 : 1.0 + friction[i] * reach;
                     }
-                    g[i] = rowSign[r] * reach * (rowOnX[r] ? -turnedZ[i] : turnedX[i]);
+                    if (held[i]) {
+                        continue;
+                    }
+                    g[i] = weight * rowSign[r] * reach * (rowOnX[r] ? -turnedZ[i] : turnedX[i]);
                 }
             }
             if (value < best) {
