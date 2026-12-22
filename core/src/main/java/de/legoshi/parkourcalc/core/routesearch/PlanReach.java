@@ -156,6 +156,10 @@ final class PlanReach {
             return false;
         }
 
+        default boolean had(Leg leg, Climb climb) {
+            return false;
+        }
+
         boolean touch(Leg leg, Climb climb, PlanCells cells);
 
         void land(Leg leg, int surface, int tick, PlanCells cells, double bounce);
@@ -561,7 +565,7 @@ final class PlanReach {
                 cells = within(cells, map.free(y, nextY + WindowScene.BODY));
             } else {
                 land(leg, cells, t, y, nextY, vy, distance, speed, first > 0.0);
-                if (first == 0.0 && !leg.bumped()) {
+                if (first == 0.0) {
                     lift(leg, cells, t, y, nextY, distance, speed);
                 }
                 cells = within(cells, map.free(nextY, y + WindowScene.BODY));
@@ -588,7 +592,7 @@ final class PlanReach {
 
     private PlanCells grab(Leg leg, PlanCells cells, int t, double y, double vy, int limit) {
         PlanCells left = cells;
-        for (int i = 0; i < map.ladders.length && leg.climb == null; i++) {
+        for (int i = 0; i < map.ladders.length && (leg.climb == null || map.ladders[leg.climb.ladder].wet()); i++) {
             if (map.ladders[i].wet() || !map.ladders[i].spans(y)) {
                 continue;
             }
@@ -651,10 +655,14 @@ final class PlanReach {
             PlanCells touching = wanted.get(n - 1).isEmpty() || at != null && at.get(n) && by.get(n) ? null : within(cells, map.strips[ladder]);
             boolean ends = touching != null && at != null;
             for (PlanHangs.Way way : touching == null ? Collections.<PlanHangs.Way>emptyList() : wanted.get(n - 1)) {
+                Climb climb = new Climb(ladder, tick, way.presses, tick + n, rounded(way.height), NEVER);
+                if (linked && landings.had(leg, climb)) {
+                    continue;
+                }
                 PlanCells caught = linked ? within(swung(swings, ladder, way.presses, n).after, map.strips[ladder]) : touching.copy();
                 if (caught != null) {
                     caught.height = way.height;
-                    ends &= !climb(leg, new Climb(ladder, tick, way.presses, tick + n, rounded(way.height), NEVER), caught, tick + n, way.height, limit);
+                    ends &= !climb(leg, climb, caught, tick + n, way.height, limit);
                 }
             }
             if (ends) {

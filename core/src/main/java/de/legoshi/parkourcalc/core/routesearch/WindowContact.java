@@ -132,6 +132,10 @@ final class WindowContact implements Cloneable {
         return ladder != null && ladder.bare != null;
     }
 
+    boolean catchesDry() {
+        return climbedTo && endsAtGrab && !ladder.wet();
+    }
+
     boolean bumpsAtTakeoff() {
         return !Double.isNaN(bumpHeight);
     }

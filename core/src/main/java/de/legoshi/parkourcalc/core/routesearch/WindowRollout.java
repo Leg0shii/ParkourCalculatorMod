@@ -199,6 +199,9 @@ final class WindowRollout {
                 keys[t] |= contact.ladder.key;
             }
         }
+        if (contact.catchesDry() && t >= contact.ladder.since && contact.ladder.sneaksAt(t - contact.ladder.since)) {
+            keys[t] |= contact.ladder.key;
+        }
         if (contact.climbedTo && t < contact.jumps.length && contact.jumps[t]) {
             keys[t] |= FastMovement.JUMP;
         }
@@ -380,7 +383,7 @@ final class WindowRollout {
         if (p.motionY <= 0.0 && p.posY >= support.height - 1.0e-9) {
             return contact.climbedTo ? support.planeOverReal : realWalls ? support.planeInReal : support.plane;
         }
-        if (contact.ceiling != null && contact.lower == null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
+        if (contact.ceiling != null && p.motionY > 0.0 && p.posY <= contact.ceiling.feet + 1.0e-9) {
             return realWalls ? contact.ceiling.real : contact.ceiling.phantom;
         }
         return realWalls || contact.climbedTo ? scene.real : scene.empty;
