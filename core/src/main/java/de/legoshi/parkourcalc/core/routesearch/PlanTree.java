@@ -185,7 +185,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public long[] later(int ladder, int height) {
-        long key = (long) ladder << 32 | height;
+        long key = PlanClimbs.key(ladder, height);
         long[] ticks = arrivals.get(key);
         if (ticks == null) {
             long[] found = climbs.arrivals(ladder, height, alive == null ? remaining : alive.remaining);

@@ -27,8 +27,8 @@ final class PlanLadder {
     final int normalZ;
     final double wall;
     final int pool;
-    private double bottom;
-    private double top;
+    double bottom;
+    double top;
     private double from;
     private double to;
     private double first;
