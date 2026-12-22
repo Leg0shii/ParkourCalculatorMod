@@ -84,7 +84,7 @@ final class ProofSearch {
         final int gait;
 
         Key(ProofNode n, double low, double wide, boolean exact) {
-            y = exact ? Double.doubleToLongBits(n.y + 0.0) : (long) Math.floor(low / wide);
+            y = exact ? Double.doubleToLongBits(n.y + 0.0) : (long) Math.floor((low + fallen(n) + GRAZE) / wide);
             vy = Double.doubleToLongBits(n.vy + 0.0);
             ground = n.ground;
             cellX = n.cellX;
@@ -142,6 +142,10 @@ final class ProofSearch {
     }
 
     private static final double ROUNDING = 1.0e-12;
+    private static final double LEAD = 50.0;
+    private static final double DROP = 3.92;
+    private static final double GRAZE = 1.0e-9;
+    private static final double SPARE = Double.parseDouble(System.getProperty("pkc.proof.spare", "0.25"));
     private static final int SHARDS = 64;
     private static final int SHAPED = 1 << 20;
     private static final int CHUNK = 16;
@@ -294,7 +298,7 @@ final class ProofSearch {
         int alike = 0;
         for (int i = 0; i < list.size(); i++) {
             Entry other = list.get(i);
-            if (entry.shape == null ? Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > wide : !entry.shape.near(other.shape, wide, speeds)) continue;
+            if (entry.shape == null ? Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > most(node) : !entry.shape.near(other.shape, wide, speeds)) continue;
             alike++;
             double growth = setsPerKey == 1 ? 0.0 : growth(probe(entry), probe(other));
             if (growth < bestGrowth) {
@@ -322,6 +326,10 @@ final class ProofSearch {
         if (joined.sources != null) for (Entry s : entry.sources) if (joined.sources.get(joined.sources.size() - 1) != s) joined.sources.add(s);
         list.set(best, joined);
         made.joinsOf[shard]++;
+    }
+
+    private double most(ProofNode node) {
+        return node.ground ? wide : (1.0 + SPARE) * wide + GRAZE;
     }
 
     private boolean dead(ProofNode node, double low, double high, int left) {
@@ -372,10 +380,10 @@ final class ProofSearch {
     private void expand(Entry from, ProofRules own, Made made) {
         ProofNode n = from.node;
         if (from.shape != null) {
-            ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.quickest(), ExactBlocksEffects.leap(own.constants.jumpBoost));
+            ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, from.shape.slowest(), from.shape.fastest(), n.ground, ExactBlocksEffects.leap(own.constants.jumpBoost));
             ProofTiles.Tile tile = own.tile(n);
             own.wanted = null;
-            for (ExactHeights.Piece piece : from.shape.pieces(heights, n.ground, ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile))) {
+            for (ExactHeights.Piece piece : from.shape.pieces(heights, ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile))) {
                 if (ExactHeights.thin(piece) && heights.grazes(tile, piece.y)) continue;
                 made.doubled++;
                 own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, piece, heights, made));
@@ -384,16 +392,16 @@ final class ProofSearch {
         }
         if (from.low == from.high) {
             own.wanted = wanted(n.tick + 1, 0.0, 0.0);
-            own.step(n, sink(from, n.y, n.y, n.y, null, made));
+            own.step(n, sink(from, new double[] {n.y, n.y, n.y}, null, made));
             return;
         }
-        ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy, ExactBlocksEffects.leap(own.constants.jumpBoost));
+        ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy, n.vy, n.ground, ExactBlocksEffects.leap(own.constants.jumpBoost));
         ProofTiles.Tile tile = own.tile(n);
-        for (double[] part : heights.parts(from.low, from.high, n.vy)) {
+        for (double[] part : heights.parts(from.low, from.high, n.vy, heights.liquid() ? ExactHeights.pulls(own.water, own.worldAt(n.tick), n.set, tile) : null)) {
             if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
             made.doubled++;
             own.wanted = wanted(n.tick + 1, part[0] - part[2], part[1] - part[2]);
-            own.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, part[0], part[1], part[2], heights, made));
+            own.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(from, part, heights, made));
         }
     }
 
@@ -403,8 +411,7 @@ final class ProofSearch {
         return gait == n.gait ? n : new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, gait, n.set, n.tile);
     }
 
-    private Consumer<ProofNode> sink(final Entry parent, final double low, final double high, final double at, final ProofHeights heights,
-                                     final Made made) {
+    private Consumer<ProofNode> sink(final Entry parent, final double[] part, final ProofHeights heights, final Made made) {
         return new Consumer<ProofNode>() {
             @Override
             public void accept(ProofNode given) {
@@ -413,13 +420,31 @@ final class ProofSearch {
                 if (node.set == null || node.set.empty()) return;
                 double from = node.y;
                 double to = node.y;
-                if (heights != null && !heights.fixed(node.y)) {
-                    from = low + (node.y - at) - ROUNDING;
-                    to = high + (node.y - at) + ROUNDING;
+                if (heights != null) {
+                    double[] range = ProofHeights.moved(part, node.y, heights.fixed(node.y, given.byV), node.ground, ROUNDING);
+                    from = range[0];
+                    to = range[1];
                 }
-                take(parent, node, from, to, speeds > 0.0 && !node.ground && ExactHeights.wet(given.keepV) ? ExactHeights.span(from, to, node.vy) : null, made);
+                if (speeds > 0.0 && !node.ground && ExactHeights.wet(given.keepV)) take(parent, node, from, to, ExactHeights.span(from, to, node.vy), made);
+                else shared(parent, node, from, to, made);
             }
         };
+    }
+
+    private static double fallen(ProofNode node) {
+        return node.ground ? 0.0 : LEAD * node.vy + DROP * node.tick;
+    }
+
+    private void shared(Entry parent, ProofNode node, double from, double to, Made made) {
+        double fallen = fallen(node);
+        double line = (Math.floor((from + fallen + GRAZE) / wide) + 1.0) * wide - fallen;
+        if (node.ground || to - line <= SPARE * wide) {
+            take(parent, node, from, to, null, made);
+            return;
+        }
+        take(parent, node, from, line, null, made);
+        double middle = (line + to) / 2.0;
+        take(parent, new ProofNode(node.tick, middle, node.vy, node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile), line, to, null, made);
     }
 
     private Consumer<ProofNode> sink(final Entry parent, final ExactHeights.Piece piece, final ProofHeights heights, final Made made) {
@@ -429,7 +454,7 @@ final class ProofSearch {
                 made.made++;
                 ProofNode node = eased(given);
                 if (node.set == null || node.set.empty()) return;
-                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, heights.fixed(node.y), given.byV, given.keepV);
+                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, heights.fixed(node.y, given.byV), node.ground, given.byV, given.keepV);
                 double[] all = shape.speeds();
                 boolean plain = all != null && all.length == 1 && (node.ground || given.keepV == 0.0) && shape.high() - shape.low() <= wide;
                 if (plain && Math.abs(node.vy - all[0]) > 1.0e-12) node = new ProofNode(node.tick, node.y, all[0], node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile);
