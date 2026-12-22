@@ -63,15 +63,15 @@ final class ExactRivalJoin {
     }
 
     ExactRivalField join(ExactRivalField f, int level, int alone, int fine, int[] into) {
-        return join(f, level, alone, alone, fine, into, into != null);
+        return join(f, level, alone, alone, fine, into, true);
     }
 
     ExactRivalField lean(ExactRivalField f, int level) {
         return join(f, level, Integer.MIN_VALUE, Integer.MIN_VALUE, level, null, LEAN);
     }
 
-    ExactRivalField front(ExactRivalField f, int level, int low, int high) {
-        return join(f, level, low, high, 0, null, false);
+    ExactRivalField front(ExactRivalField f, int level, int low, int high, int fine) {
+        return join(f, level, low, high, fine, null, false);
     }
 
     private ExactRivalField join(final ExactRivalField f, int level, int low, int high, int fine, int[] into, boolean slim) {
@@ -127,7 +127,7 @@ final class ExactRivalJoin {
             boolean lifted = level == 0 && f.lift != null;
             int leaves = f.tick[f.from[e]];
             boolean exact = level == 0 || fine == 0 && leaves >= low && leaves <= high;
-            boolean lean = LEAN && !f.soft[e] && f.arc[3 * e + 1] == 0 && (slim || fine == 0 && !exact);
+            boolean lean = LEAN && !f.soft[e] && f.arc[3 * e + 1] == 0 && (slim || fine < level && (leaves < low || leaves > high));
             double[] key = new double[22];
             key[21] = lean ? 0 : f.whole[e];
             key[0] = place[to[f.from[e]]];

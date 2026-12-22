@@ -243,7 +243,8 @@ final class ExactRivalTree {
             own.stop = stop;
             own.truth = truth;
             own.root = new Step(null, null, true);
-            Leaf leaf = new Leaf(join.front(f, coarse, first, own.front[1]), own.root);
+            Leaf leaf = new Leaf(join.front(f, coarse, first, own.front[1], 0), own.root);
+            if (leaf.field.openNodes() > MOST_FRONT / 2) leaf.field = join.front(f, coarse, first, own.front[1], 1);
             if (leaf.field.openNodes() > MOST_FRONT) return false;
             leaf.level = 0;
             own.grow(leaf, threads);
