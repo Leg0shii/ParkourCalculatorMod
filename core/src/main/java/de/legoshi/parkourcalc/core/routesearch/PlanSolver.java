@@ -21,6 +21,8 @@ final class PlanSolver {
     private static final int CHASED_AT_ONCE = 20;
     private static final double SHORT_BEAM = 10.0;
     private static final double BEHIND = 0.14;
+    private static final double TOUCHING = 2.0e-4;
+    private static final double TOO_FAST = 2.0e-3;
     private static final boolean BUMPS = !"false".equals(System.getProperty("pkc.plan.bumps"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.near", "0.03"));
     private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
@@ -91,6 +93,8 @@ final class PlanSolver {
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
+    private final PlanOdds pressed = new PlanOdds(0.001, 0.01, 0.05);
+    private final PlanPress press;
     private final PlanOdds bumped = new PlanOdds(0.02, 0.05, 0.1);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
@@ -110,6 +114,7 @@ final class PlanSolver {
         this.descent = new WindowDescent(rollout, rows, replay, spent);
         this.trail = new WindowTrail(rollout, descent.math, descent.chain);
         this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
+        this.press = new PlanPress(descent);
     }
 
     long sims() {
@@ -506,6 +511,9 @@ final class PlanSolver {
             better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
             better(c, chased(c));
         }
+        if (start == (c.miss < TOO_FAST ? 4 : 1) && intoWalls(c)) {
+            return true;
+        }
         rollout.realWalls = c.walls;
         double[] headings = headings(c, start);
         rollout.realWalls = false;
@@ -534,6 +542,24 @@ final class PlanSolver {
         boolean lands = descent.solveAlongWalls(c.plan, along(c), SOLVE_ROUNDS) && replay.gained();
         bumped.tell(c.miss, lands);
         return lands;
+    }
+
+    private boolean intoWalls(PlanCandidate c) {
+        if (c.walls || c.held != null || c.miss <= TOUCHING || !pressed.worth(c.miss)) {
+            return false;
+        }
+        boolean landed = false;
+        double[] free = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
+        if (free != null) {
+            for (PlanPress.Start start : press.starts(c, free, Math.min(c.miss, SCREEN))) {
+                landed = press.solve(c, start, SOLVE_ROUNDS) && replay.gained();
+                if (landed) {
+                    break;
+                }
+            }
+        }
+        pressed.tell(c.miss, landed);
+        return landed;
     }
 
     private boolean atTheEdge(PlanCandidate c) {
