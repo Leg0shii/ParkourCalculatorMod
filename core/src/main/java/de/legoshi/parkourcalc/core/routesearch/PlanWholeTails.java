@@ -176,7 +176,7 @@ final class PlanWholeTails {
         boolean[] stale = {true, true};
         for (int round = 0; round < FORCINGS && (stale[0] || stale[1]); round++) {
             for (int axis = 0; axis < 2; axis++) {
-                if (stale[axis] && (reach.shut(axis, chain.n) || !reach.run(chain, axis, SLACK))) {
+                if (stale[axis] && (reach.shut(axis, chain.n, PlanWholeSolver.PRESSING) || !reach.run(chain, axis, SLACK))) {
                     return false;
                 }
                 stale[axis] = false;
