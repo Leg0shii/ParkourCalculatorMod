@@ -616,14 +616,14 @@ public final class WaveRoute {
     public volatile int quickCap = QUICK_CAP;
     public volatile long quickNanos = QUICK_NANOS;
     private static final boolean PLAN_CALM = !"false".equals(System.getProperty("pkc.route.planCalm"));
-    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 2000L) * 1_000_000L;
+    private static final long PLAN_CALM_NANOS = Long.getLong("pkc.route.planCalmMs", 1000L) * 1_000_000L;
     private static final int ROUNDS = Integer.getInteger("pkc.route.planCalmRounds", 4);
     private static final int STARTS = Integer.getInteger("pkc.route.planCalmStarts", 2);
     private static final long SEEDS_APART = 1000L;
     private static final double TRACK_WORTH = Double.parseDouble(System.getProperty("pkc.route.trackWorth", "5.0"));
     private static final long TRACK_BESIDE_NANOS = Long.getLong("pkc.route.trackBesideMs", 6000L) * 1_000_000L;
     private static final double SETTLED = 0.97;
-    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 1200L) * 1_000_000L;
+    private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile String guideNote = "";
@@ -1119,6 +1119,13 @@ public final class WaveRoute {
     public boolean swapResting(List<InputRow> rows) {
         ContactSwap swap = swapLane;
         return swap != null && swapSeen == rows && swap.resting();
+    }
+
+    public void swapThreads(int threads) {
+        ContactSwap swap = swapLane;
+        if (swap != null) {
+            swap.threads(threads);
+        }
     }
 
     public String swapNote() {

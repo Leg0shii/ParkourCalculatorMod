@@ -18,6 +18,9 @@ final class RouteFeed {
     private static final long QUICK_AFTER_NANOS = Long.getLong("pkc.route.calmQuietMs", 400L) * 1_000_000L;
     private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 1500L) * 1_000_000L;
 
+    private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
+    private static final long SETTLE_NANOS = Long.getLong("pkc.route.settleMs", 6000L) * 1_000_000L;
+    private static final long LAST_NANOS = Long.getLong("pkc.route.lastCalmMs", 1500L) * 1_000_000L;
     private static final double SAME_RATE = 1.0e-6;
 
     static final int RAW = 0;
@@ -80,6 +83,7 @@ final class RouteFeed {
     private int stops;
     private boolean closing;
     private boolean cut;
+    private boolean overdue;
     private Thread worker;
     private Candidate pending;
 
@@ -214,15 +218,28 @@ final class RouteFeed {
         }
         if (w == null) return;
         boolean interrupted = false;
-        while (true) {
+        long left = closingNanos();
+        while (w.isAlive()) {
             try {
-                w.join();
-                break;
+                if (left > 0L) {
+                    w.join(Math.max(1L, left / 1_000_000L));
+                } else {
+                    synchronized (this) {
+                        overdue = true;
+                        cut();
+                    }
+                    w.join();
+                }
+                left = 0L;
             } catch (InterruptedException e) {
                 interrupted = true;
             }
         }
         if (interrupted) Thread.currentThread().interrupt();
+    }
+
+    private synchronized long closingNanos() {
+        return Math.max(LAST_NANOS, SETTLE_NANOS - (System.nanoTime() - gainedAt));
     }
 
     private void work() {
@@ -239,7 +256,7 @@ final class RouteFeed {
                     if (next == RAW) continue;
                     rows = best;
                     from = source;
-                    w = calmers.apply(alone || stops > 0 ? threads : Math.max(1, threads / 2));
+                    w = calmers.apply(alone || stops > 0 ? threads : Math.max(1, threads / BESIDE));
                     running = w;
                     cut = false;
                 }
@@ -253,7 +270,7 @@ final class RouteFeed {
     }
 
     private int nextLevel() throws InterruptedException {
-        if (stops > 1) return -1;
+        if (stops > 1 || overdue && level >= QUICK) return -1;
         if (level < FIRST) return stops > 0 ? QUICK : FIRST;
         if (level < QUICK) {
             long left = QUICK_AFTER_NANOS - (System.nanoTime() - gainedAt);
@@ -298,7 +315,7 @@ final class RouteFeed {
             if (current) {
                 note = told;
                 taken = offer(choices, rows, from);
-                if (!cut) {
+                if (!cut || overdue) {
                     level = next;
                     gains.get(gains.size() - 1).calm[next] = System.nanoTime();
                 }

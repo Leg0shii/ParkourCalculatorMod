@@ -417,6 +417,10 @@ public final class PlanSearch {
         limit = Math.min(limit, ticks);
     }
 
+    PlanForward forward() {
+        return forward;
+    }
+
     public int firstPossibleTick() {
         return firstPossibleTick;
     }
