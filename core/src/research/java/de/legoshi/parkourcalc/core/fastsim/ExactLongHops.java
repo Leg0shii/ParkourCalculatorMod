@@ -85,7 +85,7 @@ final class ExactLongHops {
                     double[] set = ExactLongBox.around(at[0] - EDGE, at[1] + EDGE, at[2] - EDGE, at[3] + EDGE, 0.0, 0.0, 0.0, 0.0);
                     for (int d = 0; d < ExactLongBox.SIDES; d++) {
                         set[ExactLongBox.SPEED + d] = fastest + EDGE;
-                        set[ExactLongBox.NEXT + d] = set[d] + fastest + EDGE;
+                        for (int i = 1; i < ExactLongBox.LEAD.length; i++) set[ExactLongBox.COLUMN[i] + d] = set[d] + ExactLongBox.LEAD[i] * (fastest + EDGE);
                     }
                     add(layer, place, set, 0);
                 });

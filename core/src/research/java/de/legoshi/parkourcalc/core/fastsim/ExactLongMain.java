@@ -27,6 +27,10 @@ public final class ExactLongMain {
         Follow follow = new Follow(System.getProperty("pkc.proof.route") != null ? ProofMain.route(p, System.getProperty("pkc.proof.route")) : ProofMain.path(p, Math.max(p.target, 1)));
         run.watch = follow;
         int limit = Integer.getInteger("pkc.long.limit", horizon);
+        if (Boolean.getBoolean("pkc.long.blind")) {
+            walk(p, run, follow, horizon, ExactLong.NEVER, deadline);
+            return;
+        }
         long before = System.nanoTime();
         ExactCase known = new ExactCase(p.timeline, p.world, start, goal, limit, true);
         double map = (System.nanoTime() - before) / 1e9;
@@ -65,10 +69,15 @@ public final class ExactLongMain {
         deadline = Math.max(deadline, System.nanoTime() + (long) (Double.parseDouble(System.getProperty("pkc.long.seconds", "60")) * 1e9));
         run.known = known;
         run.field = new ExactLongAhead(known, field);
+        walk(p, run, follow, horizon, limit, deadline);
+    }
+
+    private static void walk(RouteBenchSuite.Problem p, ExactLong run, Follow follow, int horizon, int limit, long deadline) throws Exception {
         run.limit = limit;
         run.run(horizon, deadline);
         boolean dry = !run.stopped && run.goalTick < 0 && run.open == 0;
-        say("BOUND %s limit %d %s at least %d", p.label, run.limit, dry ? "nothing left" : run.goalTick >= 0 ? "goal met" : "not finished", dry ? run.limit + 1 : run.goalTick);
+        if (run.firstWet < ExactLong.NEVER || run.firstLeft < ExactLong.NEVER) say("NO BOUND, a way was not followed from tick %d", Math.min(run.firstWet, run.firstLeft));
+        say("BOUND %s limit %d %s at least %d", p.label, run.limit, dry ? "nothing left" : run.goalTick >= 0 ? "goal met" : "not finished", dry ? run.limit + 1 : run.goalTick >= 0 ? run.goalTick : run.tick + 1);
         int reached = run.goalTick < 0 ? 0 : run.backward();
         say("RESULT %s horizon %d first goal %d stopped %s at %d places %d blocks %d wet %d first %d left at %d back %d", p.label, horizon, run.goalTick,
                 run.stopped, run.tick, run.places.size(), run.blocks(), run.wet, run.firstWet, run.firstLeft, reached);

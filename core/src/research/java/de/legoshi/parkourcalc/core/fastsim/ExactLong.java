@@ -46,7 +46,19 @@ final class ExactLong {
         double slop = Double.parseDouble(System.getProperty("pkc.long.slop", "1e-3"));
         double slip = Double.parseDouble(System.getProperty("pkc.long.slip", "1e-4"));
         boolean rough = Boolean.getBoolean("pkc.long.rough");
+        double root = Double.parseDouble(System.getProperty("pkc.long.root", "0"));
+        double[] split = split(System.getProperty("pkc.long.split", ""));
         int threads = Integer.getInteger("pkc.long.threads", 3);
+    }
+
+    private static double[] split(String text) {
+        if (text.isEmpty()) return new double[0];
+        String[] parts = text.split(",");
+        double[] o = new double[parts.length + 2];
+        o[0] = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < parts.length; i++) o[i + 1] = Double.parseDouble(parts[i]);
+        o[o.length - 1] = Double.POSITIVE_INFINITY;
+        return o;
     }
 
     static final class Key {
@@ -58,8 +70,14 @@ final class ExactLong {
         final int partition;
         final int tile;
         final int cell;
+        final int way;
+        final long root;
 
         Key(long y, int scale, double vy, boolean ground, int block, int partition, int tile, int cell) {
+            this(y, scale, vy, ground, block, partition, tile, cell, 0, 0L);
+        }
+
+        Key(long y, int scale, double vy, boolean ground, int block, int partition, int tile, int cell, int way, long root) {
             this.y = y;
             this.scale = scale;
             this.vy = Double.doubleToLongBits(vy + 0.0);
@@ -68,18 +86,20 @@ final class ExactLong {
             this.partition = partition;
             this.tile = tile;
             this.cell = cell;
+            this.way = way;
+            this.root = root;
         }
 
         @Override
         public boolean equals(Object o) {
             Key k = (Key) o;
-            return y == k.y && scale == k.scale && vy == k.vy && tile == k.tile && cell == k.cell && partition == k.partition && block == k.block && ground == k.ground;
+            return y == k.y && scale == k.scale && vy == k.vy && tile == k.tile && cell == k.cell && partition == k.partition && block == k.block && ground == k.ground && way == k.way && root == k.root;
         }
 
         @Override
         public int hashCode() {
             long h = y * 0x9E3779B97F4A7C15L + vy;
-            h = (h ^ h >>> 31 ^ scale) * 0xBF58476D1CE4E5B9L + tile * 40503L + cell * 1000003L + partition * 7919L + block * 31L;
+            h = (h ^ h >>> 31 ^ scale) * 0xBF58476D1CE4E5B9L + tile * 40503L + cell * 1000003L + partition * 7919L + block * 31L + way * 2097169L + root * 0x9FB21C651E98DF25L;
             h = (h ^ h >>> 27) * 0x94D049BB133111EBL;
             return (int) (h >>> 32) ^ (ground ? 1 : 0);
         }
@@ -285,7 +305,8 @@ final class ExactLong {
             double level = SLOWEST;
             while (level < fastest) level *= FASTER;
             ProofTiles.Tile t = from.tile;
-            double[] cover = ExactLongBox.around(t.x0 - 2 * SLACK, t.x1 + 2 * SLACK, t.z0 - 2 * SLACK, t.z1 + 2 * SLACK, -level, level, -level, level);
+            double[] cover = ExactLongBox.around(t.x0 - 2 * SLACK, t.x1 + 2 * SLACK, t.z0 - 2 * SLACK, t.z1 + 2 * SLACK, Math.max(-level, edge(from, 0, 0) - 2 * SLACK), Math.min(level, edge(from, 0, 1) + 2 * SLACK),
+                Math.max(-level, edge(from, 1, 0) - 2 * SLACK), Math.min(level, edge(from, 1, 1) + 2 * SLACK));
             w.wetNow = w.leftNow = false;
             record(w, w.book, from, gait, cover, now, true);
             tape = new ExactLongTape(w.book, gait, level);
@@ -297,6 +318,13 @@ final class ExactLong {
             w.recording += System.nanoTime() - begin;
         }
         return tape;
+    }
+
+    private double edge(Place p, int axis, int end) {
+        if (p.key.way == 0) return end == 0 ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY;
+        int n = settings.split.length - 1;
+        int bin = axis == 0 ? (p.key.way - 1) % n : (p.key.way - 1) / n;
+        return settings.split[bin + end];
     }
 
     private void expand(Worker w, Place from, int now) {
@@ -383,6 +411,13 @@ final class ExactLong {
         set[2] = Math.min(set[2], t.z1 + SLACK);
         set[4] = Math.min(set[4], SLACK - t.x0);
         set[6] = Math.min(set[6], SLACK - t.z0);
+        if (s.key.way > 0) {
+            int v = ExactLongBox.SPEED;
+            set[v] = Math.min(set[v], edge(s, 0, 1) + SLACK);
+            set[v + 2] = Math.min(set[v + 2], edge(s, 1, 1) + SLACK);
+            set[v + 4] = Math.min(set[v + 4], SLACK - edge(s, 0, 0));
+            set[v + 6] = Math.min(set[v + 6], SLACK - edge(s, 1, 0));
+        }
         s.set = set;
         s.gait = gait;
         s.icy |= s.freshIcy;
@@ -403,11 +438,22 @@ final class ExactLong {
         return !known.liquids.possible(new ExactLongView(s.set), s.low, s.high, s.vy, left);
     }
 
+    private static boolean anchors(double vy, boolean ground) {
+        return ground || vy == CLIMB || vy == SLIDE;
+    }
+
+    private long root(ProofTiles.Tile t) {
+        long a = (long) Math.floor(middle(t.x0, t.x1) / settings.root);
+        long c = (long) Math.floor(middle(t.z0, t.z1) / settings.root);
+        return 1L << 62 | (a & 0xFFFFFFFL) << 28 | c & 0xFFFFFFFL;
+    }
+
     private void record(final Worker w, final ExactLongTape.Book book, final Place from, int gait, double[] cover, int now, final boolean keep) {
         final ProofTiles.Tile tile = from.tile;
         final Block b = block(middle(tile.x0, tile.x1), middle(tile.z0, tile.z1));
         ProofRules rules = w.rules(b);
         ExactLongTape.Pen pen = book.start(cover);
+        book.root = settings.root == 0.0 ? 0L : anchors(from.vy, from.key.ground) ? root(tile) : from.key.root;
         w.ladder = false;
         w.scale = Math.max(1, from.key.scale);
         for (FastWorld one : all) w.ladder |= one.at(floor(middle(tile.x0, tile.x1)), floor(from.low), floor(middle(tile.z0, tile.z1))).has(BlockKind.LADDER);
@@ -538,8 +584,23 @@ final class ExactLong {
             if (set == null) return;
         }
         int cell = (a & 0x7FFF) << 16 | c & 0x7FFF;
-        Key key = new Key(like.y, like.scale, node.vy, node.ground, own.id, partition, t.id, cell);
-        book.edge(place(key, tile, node.vy, low, high), ((ExactLongTape.Pen) set).id, node.gait, until);
+        long root = anchors(node.vy, node.ground) ? 0L : book.root;
+        int bins = settings.split.length - 1;
+        if (bins < 1) {
+            Key key = new Key(like.y, like.scale, node.vy, node.ground, own.id, partition, t.id, cell, 0, root);
+            book.edge(place(key, tile, node.vy, low, high), ((ExactLongTape.Pen) set).id, node.gait, until);
+            return;
+        }
+        for (int i = 0; i < bins; i++) {
+            ProofSet half = set.cutSpeed(0, settings.split[i], settings.split[i + 1]);
+            if (half == null) continue;
+            for (int j = 0; j < bins; j++) {
+                ProofSet part = half.cutSpeed(1, settings.split[j], settings.split[j + 1]);
+                if (part == null) continue;
+                Key key = new Key(like.y, like.scale, node.vy, node.ground, own.id, partition, t.id, cell, 1 + i + j * bins, root);
+                book.edge(place(key, tile, node.vy, low, high), ((ExactLongTape.Pen) part).id, node.gait, until);
+            }
+        }
     }
 
     private double snap(double y) {

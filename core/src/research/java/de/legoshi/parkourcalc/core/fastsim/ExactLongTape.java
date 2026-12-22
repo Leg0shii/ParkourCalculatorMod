@@ -64,6 +64,7 @@ final class ExactLongTape {
         private final double[] scratch = new double[ExactLongBox.SIZE];
         int crept = -1;
         double keep;
+        long root;
 
         Pen start(double[] cover) {
             ops.clear();
