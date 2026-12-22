@@ -6,6 +6,8 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 
 final class ExactCase {
 
@@ -28,6 +30,10 @@ final class ExactCase {
     final double seconds;
 
     ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped) {
+        this(allTimes, world, start, goal, horizon, mapped, null);
+    }
+
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, BooleanSupplier stop) {
         long begin = System.nanoTime();
         this.world = world;
         this.start = start.copy();
@@ -36,28 +42,53 @@ final class ExactCase {
         timeline = allTimes == null ? null : Arrays.copyOf(allTimes, Math.min(allTimes.length, horizon + 1));
         worlds = distinct(allTimes, world, horizon + 1);
         FastWorld any = worlds.get(0);
-        double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - 0.6 * horizon - 2.0);
+        double low = Math.max(any.minY(), Math.min(start.posY, goal.y) - depth(Math.max(0.0, start.posY - goal.y), start.motionY, horizon) - 2.0);
         double high = Math.min(any.maxY(), Math.max(start.posY, goal.y) + 0.6 * horizon + 3.0);
         double speed = Math.hypot(start.motionX, start.motionZ);
         double gapX = gap(start.posX, goal.minX, goal.maxX);
         double gapZ = gap(start.posZ, goal.minZ, goal.maxZ);
+        check(stop);
         length = new ProofReach(worlds, around(0.3 * horizon, low, high), goal.y, GOAL_TOLERANCE, 0).farthest(horizon, speed);
         margin = margin(length, gapX, gapZ);
         double[] wide = around(margin, low, high);
         long before = System.nanoTime();
-        map = mapped ? new ProofMap(worlds, wide, goal, start) : null;
+        map = mapped ? new ProofMap(worlds, wide, goal, start, stop) : null;
         if (map != null) {
             map.limit(horizon, new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0,
                     ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ)));
         }
+        check(stop);
         mapSeconds = (System.nanoTime() - before) / 1e9;
         reach = new ProofReach(worlds, wide, goal.y, GOAL_TOLERANCE, horizon + 2, map);
         heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
+        check(stop);
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0);
         liquids = wet.size() > 0 ? wet : null;
         double bottom = liquids != null ? Math.min(heights[0], low) : heights[0];
         region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(heights[1]) + 3.0);
         seconds = (System.nanoTime() - begin) / 1e9;
+    }
+
+    private static void check(BooleanSupplier stop) {
+        if (stop != null && stop.getAsBoolean()) throw new CancellationException();
+    }
+
+    static double depth(double fall, double speed, int ticks) {
+        double v = Math.min(speed, 0.0);
+        double down = 0.0;
+        double deepest = 0.0;
+        for (int n = 1; n < ticks; n++) {
+            v = (v - 0.08D) * 0.9800000190734863D;
+            down -= v;
+            double up = 0.0;
+            double rise = -v;
+            for (int left = ticks - n; left > 0; left--) {
+                up += Math.max(0.6, rise);
+                rise = (rise - 0.08D) * 0.9800000190734863D;
+            }
+            deepest = Math.max(deepest, Math.min(down - fall, up));
+        }
+        return deepest;
     }
 
     int least() {

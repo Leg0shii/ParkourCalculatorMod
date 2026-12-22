@@ -2,12 +2,18 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 final class ProofMap {
 
@@ -98,6 +104,11 @@ final class ProofMap {
     private final double keep;
     private final double overrun;
     private List<Pad> pads = new ArrayList<Pad>();
+    private static final double LEAP = 6.0;
+    private static final int RISE = rise();
+    private final Map<Long, List<Head>> over = new HashMap<Long, List<Head>>();
+    private final BooleanSupplier stop;
+    private ExactPads grid;
     private Pad[] useful = new Pad[0];
     private static final int MOST_WINDOWS = 20000;
     private final Map<Window, Window> windows = new ConcurrentHashMap<Window, Window>();
@@ -105,6 +116,12 @@ final class ProofMap {
     private final double[] airPushes = new double[LONGEST + 1];
     private final double[] groundLeads = new double[LONGEST + 1];
     private final double[] groundPushes = new double[LONGEST + 1];
+
+    private static int rise() {
+        int n = 1;
+        while (JUMP[n + 1] > JUMP[n]) n++;
+        return n;
+    }
 
     private static double[] arc(double speed) {
         double[] out = new double[LONGEST + 1];
@@ -120,10 +137,16 @@ final class ProofMap {
     }
 
     ProofMap(List<FastWorld> worlds, double[] region, ProofSearch.Goal goal, FastPlayer start) {
+        this(worlds, region, goal, start, null);
+    }
+
+    ProofMap(List<FastWorld> worlds, double[] region, ProofSearch.Goal goal, FastPlayer start, BooleanSupplier stop) {
+        this.stop = stop;
         boolean ice = false;
         double top = region[4];
         for (int x = floor(region[0]); x <= floor(region[3]); x++) {
             for (int z = floor(region[2]); z <= floor(region[5]); z++) {
+                if (stop != null && stop.getAsBoolean()) throw new CancellationException();
                 for (int y = floor(region[1]); y <= floor(region[4]); y++) {
                     ice |= read(worlds, x, y, z);
                 }
@@ -163,8 +186,8 @@ final class ProofMap {
             if (g != null) held.add(g);
         }
         pads.addAll(held);
-        goals.addAll(held);
-        backward(goals);
+        grid = new ExactPads(pads, stop);
+        for (Head h : heads) spread(h);
     }
 
     private void reach(boolean ground, double[] leads, double[] pushes) {
@@ -270,10 +293,11 @@ final class ProofMap {
     }
 
     private void markSteps() {
+        ExactPads near = new ExactPads(pads, stop);
         for (Pad p : pads) {
             if (p.ladder) continue;
             TreeSet<Double> found = new TreeSet<Double>();
-            for (Pad q : pads) {
+            for (Pad q : near.around(p, overrun, p.low - STEP - 3.92, p.low)) {
                 if (q.ladder || q == p || q.low >= p.low - EDGE || q.low < p.low - STEP - 3.92 || gap(p, q.x0, q.x1, q.z0, q.z1) > overrun) continue;
                 found.add(q.low);
             }
@@ -434,7 +458,7 @@ final class ProofMap {
         Bump[] found = from.bumps;
         if (found != null) return found;
         List<Bump> out = new ArrayList<Bump>();
-        for (Head h : heads) {
+        for (Head h : over(from)) {
             if (h.y < from.low - EDGE || h.y > from.high + 1.2523) continue;
             double way = gap(from, h.x0, h.x1, h.z0, h.z1) - overrun - EDGE;
             for (int n = 1; n < LONGEST && JUMP[n] > JUMP[n - 1]; n++) {
@@ -464,24 +488,57 @@ final class ProofMap {
         return LONGEST;
     }
 
-    private void backward(List<Pad> goals) {
-        boolean[] done = new boolean[pads.size()];
-        Pad[] all = pads.toArray(new Pad[0]);
-        int[] apart = new int[all.length];
-        for (int i = 0; i < all.length; i++) {
-            if (!all[i].goal) apart[i] = distance(gap(all[i], goal.minX, goal.maxX, goal.minZ, goal.maxZ) - (all[i].ladder ? 0.0 : overrun));
-        }
-        while (true) {
-            int best = -1;
-            for (int i = 0; i < all.length; i++) if (!done[i] && all[i].toGoal < NEVER && (best < 0 || all[i].toGoal < all[best].toGoal)) best = i;
-            if (best < 0) return;
-            done[best] = true;
-            for (int i = 0; i < all.length; i++) {
-                if (done[i]) continue;
-                int n = ticks(all[i], all[best], all[i].toGoal - all[best].toGoal);
-                if (n < NEVER) all[i].toGoal = Math.min(all[i].toGoal, Math.max(apart[i], all[best].toGoal + n));
+    private void spread(Head h) {
+        for (int x = floor((h.x0 - LEAP) / LEAP); x <= floor((h.x1 + LEAP) / LEAP); x++) {
+            for (int z = floor((h.z0 - LEAP) / LEAP); z <= floor((h.z1 + LEAP) / LEAP); z++) {
+                over.computeIfAbsent(cell(x, z), any -> new ArrayList<Head>()).add(h);
             }
         }
+    }
+
+    private static long cell(int x, int z) {
+        return (long) x << 32 ^ z & 0xFFFFFFFFL;
+    }
+
+    private Collection<Head> over(Pad p) {
+        if (walked[RISE] + overrun + EDGE > LEAP) return heads;
+        Set<Head> out = new LinkedHashSet<Head>();
+        for (int x = floor(p.x0 / LEAP); x <= floor(p.x1 / LEAP); x++) {
+            for (int z = floor(p.z0 / LEAP); z <= floor(p.z1 / LEAP); z++) out.addAll(over.getOrDefault(cell(x, z), Collections.<Head>emptyList()));
+        }
+        return out;
+    }
+
+    private abstract class Hops implements ExactPads.Hop {
+
+        @Override
+        public int least(double gap) {
+            double way = gap - EDGE - overrun;
+            for (int n = 1; n <= LONGEST; n++) if (Math.max(walked[n], hung[n]) >= way) return n;
+            return NEVER;
+        }
+    }
+
+    private void backward(int horizon) {
+        int[] first = new int[pads.size()];
+        int[] apart = new int[first.length];
+        for (int i = 0; i < first.length; i++) {
+            Pad p = pads.get(i);
+            first[i] = p.toGoal;
+            if (!p.goal) apart[i] = distance(gap(p, goal.minX, goal.maxX, goal.minZ, goal.maxZ) - (p.ladder ? 0.0 : overrun));
+        }
+        int[] least = grid.spread(first, apart, horizon, new Hops() {
+            @Override
+            public int ticks(int known, int open, int most) {
+                return ProofMap.this.ticks(pads.get(open), pads.get(known), most + 1);
+            }
+
+            @Override
+            public boolean rises(double knownLow, double knownHigh, double openLow, double openHigh, boolean springs) {
+                return springs || knownLow - STEP <= openHigh + 1.2523;
+            }
+        });
+        for (int i = 0; i < least.length; i++) pads.get(i).toGoal = least[i];
     }
 
     void limit(int horizon, ProofNode start) {
@@ -496,12 +553,9 @@ final class ProofMap {
                 if (!p.goal) p.toGoal = NEVER;
             }
             lift();
-            List<Pad> goals = new ArrayList<Pad>();
-            for (Pad p : pads) {
-                if (p.goal && reachesGoal(p)) goals.add(p);
-                else p.toGoal = NEVER;
-            }
-            backward(goals);
+            for (Pad p : pads) p.toGoal = p.goal && reachesGoal(p) ? 0 : NEVER;
+            grid.bound();
+            backward(horizon);
             forward(horizon, start);
             double top = apex;
             for (Pad p : useful) top = Math.max(top, p.high + 1.2523);
@@ -516,25 +570,30 @@ final class ProofMap {
         double x1 = start.set.support(1, 0, 0);
         double z0 = -start.set.support(0, -1, 0);
         double z1 = start.set.support(0, 1, 0);
-        List<Pad> all = new ArrayList<Pad>();
-        for (Pad p : pads) if (p.toGoal <= horizon) all.add(p);
         Window window = new Window(start.y, start.y, start.vy, start.ground);
         window.open(this, 0);
-        for (Pad p : all) p.fromStart = arrive(start.set, window, p, horizon);
-        Set<Pad> open = new HashSet<Pad>(all);
-        while (true) {
-            Pad best = null;
-            for (Pad p : open) if (p.fromStart < NEVER && (best == null || p.fromStart < best.fromStart)) best = p;
-            if (best == null) break;
-            open.remove(best);
-            best.fromStart = Math.max(best.fromStart, distance(gap(best, x0, x1, z0, z1)));
-            for (Pad p : open) {
-                int n = ticks(best, p, p.fromStart - best.fromStart);
-                if (n < NEVER) p.fromStart = Math.min(p.fromStart, best.fromStart + n);
-            }
+        int[] first = new int[pads.size()];
+        int[] apart = new int[first.length];
+        for (int i = 0; i < first.length; i++) {
+            Pad p = pads.get(i);
+            first[i] = p.toGoal > horizon ? NEVER : arrive(start.set, window, p, horizon);
+            apart[i] = p.toGoal > horizon ? NEVER : distance(gap(p, x0, x1, z0, z1));
+            if (first[i] < NEVER) first[i] = Math.max(first[i], apart[i]);
         }
+        int[] least = grid.spread(first, apart, horizon, new Hops() {
+            @Override
+            public int ticks(int known, int open, int most) {
+                return ProofMap.this.ticks(pads.get(known), pads.get(open), most + 1);
+            }
+
+            @Override
+            public boolean rises(double knownLow, double knownHigh, double openLow, double openHigh, boolean springs) {
+                return springs || openLow - STEP <= knownHigh + 1.2523;
+            }
+        });
+        for (int i = 0; i < least.length; i++) pads.get(i).fromStart = least[i];
         List<Pad> kept = new ArrayList<Pad>();
-        for (Pad p : all) if (p.fromStart + p.toGoal <= horizon) kept.add(p);
+        for (Pad p : pads) if (p.fromStart + p.toGoal <= horizon) kept.add(p);
         kept.sort((a, b) -> Integer.compare(a.toGoal, b.toGoal));
         useful = kept.toArray(new Pad[0]);
         windows.clear();
