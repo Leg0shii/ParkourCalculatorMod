@@ -365,7 +365,7 @@ final class ProofMap {
         return to.slowest > 0.0 && swiftest(from, to) < to.slowest;
     }
 
-    private static boolean springs(Pad p, double vy) {
+    static boolean springs(Pad p, double vy) {
         return p.slowest <= 0.0 || vy / 0.98 + 0.0801 >= p.slowest;
     }
 

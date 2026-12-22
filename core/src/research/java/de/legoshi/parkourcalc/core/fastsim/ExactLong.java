@@ -606,6 +606,11 @@ final class ExactLong {
         return true;
     }
 
+    Place origin() {
+        begin(new ArrayList<Place>());
+        return first;
+    }
+
     private void begin(List<Place> layer) {
         Block b = block(start.posX, start.posZ);
         ProofTiles.Partition partition = b.tiles.of(start.posY, start.motionY, start.onGround);
