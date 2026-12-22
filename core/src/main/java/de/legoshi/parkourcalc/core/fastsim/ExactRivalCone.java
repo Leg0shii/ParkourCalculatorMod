@@ -517,14 +517,71 @@ final class ExactRivalCone {
         h[6 * n + 5] += e * 2 * u1 * u0;
         factor(h, n);
         double[] out = p.b;
-        Arrays.fill(out, 0.0);
-        if (p.to >= 0) System.arraycopy(p.move, 0, out, 0, BAL * n);
-        out[BAL * n] = p.from == 0 ? 1 : -1;
-        for (int i = 1; i < BAL && p.from != 0; i++) {
-            out[(BAL + i) * n + i] = -1;
-            out[(BAL + i) * n] = -p.mid[i];
+        int move = p.to >= 0 ? BAL : 0;
+        for (int i = 0; i < n; i++) {
+            int at = i * 2 * BAL;
+            for (int k = 0; k < BAL; k++) {
+                out[at + k] = move > 0 ? p.move[k * n + i] : 0;
+                out[at + BAL + k] = 0;
+            }
         }
-        for (int k = 0; k < 2 * BAL; k++) lower(h, n, out, k * n);
+        out[BAL] = p.from == 0 ? 1 : -1;
+        for (int i = 1; i < BAL && p.from != 0; i++) {
+            out[2 * BAL * i + BAL + i] = -1;
+            out[BAL + i] = -p.mid[i];
+        }
+        if (move > 0) down(h, n, out, 0);
+        down(h, n, out, BAL);
+    }
+
+    private static void down(double[] l, int n, double[] b, int col) {
+        for (int i = 0; i < n; i++) {
+            int own = i * 2 * BAL + col;
+            double s0 = b[own];
+            double s1 = b[own + 1];
+            double s2 = b[own + 2];
+            double s3 = b[own + 3];
+            double s4 = b[own + 4];
+            for (int k = 0, at = col; k < i; k++, at += 2 * BAL) {
+                double x = l[i * n + k];
+                s0 -= x * b[at];
+                s1 -= x * b[at + 1];
+                s2 -= x * b[at + 2];
+                s3 -= x * b[at + 3];
+                s4 -= x * b[at + 4];
+            }
+            double by = 1 / l[i * n + i];
+            b[own] = s0 * by;
+            b[own + 1] = s1 * by;
+            b[own + 2] = s2 * by;
+            b[own + 3] = s3 * by;
+            b[own + 4] = s4 * by;
+        }
+    }
+
+    private static void join(double[] b, int n, int left, int right, double[] out, int at, int step, int many, boolean half) {
+        for (int i = 0; i < (left == 0 || !half ? BAL : many); i++) {
+            double s0 = 0;
+            double s1 = 0;
+            double s2 = 0;
+            double s3 = 0;
+            double s4 = 0;
+            for (int k = 0, r = 0; k < n; k++, r += 2 * BAL) {
+                double x = b[r + left + i];
+                s0 += x * b[r + right];
+                s1 += x * b[r + right + 1];
+                s2 += x * b[r + right + 2];
+                s3 += x * b[r + right + 3];
+                s4 += x * b[r + right + 4];
+            }
+            int to = at + i * step;
+            int last = half ? i : many - 1;
+            out[to] += s0;
+            if (last > 0) out[to + 1] += s1;
+            if (last > 1) out[to + 2] += s2;
+            if (last > 2) out[to + 3] += s3;
+            if (last > 3) out[to + 4] += s4;
+        }
     }
 
     private static void lower(double[] l, int n, double[] v, int at) {
@@ -553,13 +610,11 @@ final class ExactRivalCone {
             int f = p.from - start[t];
             int nf = p.from == 0 ? 1 : BAL;
             int n = p.size;
-            for (int i = 0; i < nf; i++) for (int j = 0; j <= i; j++) main[t][(f + i) * width[t] + f + j] += dot(p.b, (BAL + i) * n, p.b, (BAL + j) * n, n);
+            join(p.b, n, BAL, BAL, main[t], f * width[t] + f, width[t], nf, true);
             if (p.to < 0) continue;
             int g = p.to - start[t + 1];
-            for (int i = 0; i < BAL; i++) {
-                for (int j = 0; j <= i; j++) main[t + 1][(g + i) * width[t + 1] + g + j] += dot(p.b, i * n, p.b, j * n, n);
-                for (int j = 0; j < nf; j++) side[t][(g + i) * width[t] + f + j] += dot(p.b, i * n, p.b, (BAL + j) * n, n);
-            }
+            join(p.b, n, 0, 0, main[t + 1], g * width[t + 1] + g, width[t + 1], BAL, true);
+            join(p.b, n, 0, BAL, side[t], g * width[t] + f, width[t], nf, false);
         }
         for (int t = 0; t < main.length; t++) {
             int d = width[t];
