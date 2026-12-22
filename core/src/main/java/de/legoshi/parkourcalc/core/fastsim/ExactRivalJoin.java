@@ -15,6 +15,7 @@ final class ExactRivalJoin {
 
     static final int LEVELS = 4;
     static final int ROUGH = LEVELS;
+    static final int CLOCK = ROUGH + 1;
     private static final int PAIR = 2 * ExactRivalField.ROW;
     private static final int LINK = PAIR + ExactRivalField.LIFT;
     private static final int PUSH = LINK + 1;
@@ -43,6 +44,22 @@ final class ExactRivalJoin {
 
     double kind(ExactRivalField f, int n, int level) {
         return kind[level][f.origin[n]];
+    }
+
+    private int[] clock(ExactRivalField f) {
+        int[] next = new int[f.nodes];
+        Arrays.fill(next, Integer.MAX_VALUE);
+        int[] flags = kind[ROUGH];
+        for (int e = f.edges - 1; e >= 0; e--) {
+            if (!f.edgeOpen[e]) continue;
+            int from = f.from[e];
+            int to = f.to[e];
+            boolean same = !f.end[to] && flags[f.origin[from]] == flags[f.origin[to]];
+            next[from] = Math.min(next[from], same ? next[to] : f.tick[to]);
+        }
+        int[] out = new int[f.nodes];
+        for (int n = 0; n < f.nodes; n++) out[n] = flags[f.origin[n]] << 12 | next[n] & 0xFFF;
+        return out;
     }
 
     int width(ExactRivalField f, int level) {
@@ -76,13 +93,14 @@ final class ExactRivalJoin {
 
     private ExactRivalField join(final ExactRivalField f, int level, int low, int high, int fine, int[] into, boolean slim) {
         Map<Long, Integer> seen = new HashMap<Long, Integer>();
+        int[] clock = level == CLOCK ? clock(f) : null;
         int[] to = new int[f.nodes];
         final List<Integer> first = new ArrayList<Integer>();
         List<double[]> hull = new ArrayList<double[]>();
         for (int n = 0; n < f.nodes; n++) {
             to[n] = -1;
             if (!f.nodeOpen[n]) continue;
-            long key = (long) f.tick[n] << 32 | (f.end[n] ? 0xFFFFFFFFL : kind[f.tick[n] >= low && f.tick[n] <= high ? fine : level][f.origin[n]]);
+            long key = (long) f.tick[n] << 32 | (f.end[n] ? 0xFFFFFFFFL : f.tick[n] >= low && f.tick[n] <= high ? kind[fine][f.origin[n]] : clock != null ? clock[n] : kind[level][f.origin[n]]);
             Integer at = seen.get(key);
             if (at == null) {
                 at = first.size();

@@ -215,6 +215,11 @@ final class ExactRivalTree {
         for (int e = 0; e < f.edges; e++) if (f.from[e] > 0 && !mixed[f.from[e]] && f.jump[e] == 0) f.jump[e] = ExactRivalCut.LEAPT;
         root = new Step(null, null, true);
         int asked = f.openEdges();
+        if (asked > 0 && (probing || PROBE > 0) && whole(f)) {
+            root.closed = true;
+            thin = f;
+            return;
+        }
         boolean done = FRONTS > 0 && asked > 0 && fronts(f, threads);
         if (!done && (probing || PROBE > 0)) f = probe(f, threads);
         if (!done && (probing || PROBE > 0) && CASES) f = cases(f, threads);
@@ -229,6 +234,14 @@ final class ExactRivalTree {
             return;
         }
         grow(new Leaf(f, root), threads);
+    }
+
+    private boolean whole(ExactRivalField f) {
+        ExactRivalField all = join.lean(f, ExactRivalJoin.CLOCK);
+        ExactRivalCone cone = new ExactRivalCone(all, null);
+        boolean out = all.openEdges() == 0 || dies(all, cone);
+        tell("WHOLE places %d %s rounds %d cost %.6f bound %.6f value %.6f %s at %.1f s", all.openNodes(), ExactRivalJoin.told(all), cone.rounds, cone.cost, cone.bound, cone.value, out ? "REFUSED" : "OPEN", seconds());
+        return out;
     }
 
     private boolean fronts(ExactRivalField f, int threads) throws InterruptedException {
