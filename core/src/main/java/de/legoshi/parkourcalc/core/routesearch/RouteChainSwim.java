@@ -15,6 +15,9 @@ final class RouteChainSwim {
     static final boolean KICKS = !"false".equals(System.getProperty("pkc.route.chainKicks"));
     static final int KEPT = 400;
     static final long KICK_WORK = 2_500_000L;
+    static final long WIDE_WORK = 4_000_000L;
+    static final int TURNS = 24;
+    static final long AGAIN = 2_000_000L;
     static final double SECOND = 25.0;
     static final double ELSEWHERE = 150.0;
     static final int RUN_UP = 8;
@@ -35,10 +38,11 @@ final class RouteChainSwim {
         return new PlanSearch(world, timeline, from, aim, c);
     }
 
-    static long kicks(FastWorld world, FastWorld[] timeline, FastPlayer from, RouteGoal aim, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
-        RouteChainKick kick = new RouteChainKick(timeline == null ? new FastWorld[]{world} : timeline, from, aim, KEPT);
+    static long kicks(FastWorld world, FastWorld[] timeline, FastPlayer from, RouteGoal aim, boolean again, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
+        FastWorld[] worlds = timeline == null ? new FastWorld[]{world} : timeline;
+        RouteChainKick kick = again ? new RouteChainKick(worlds, from, aim, KEPT + KEPT / 2, 2 * TURNS) : new RouteChainKick(worlds, from, aim, KEPT, TURNS);
         if (KICKS && kick.possible()) {
-            kick.search(MOST_TICKS, () -> stopped.getAsBoolean() || kick.work() > KICK_WORK, landed);
+            kick.search(MOST_TICKS, () -> stopped.getAsBoolean() || kick.work() > (again ? WIDE_WORK : KICK_WORK), landed);
         }
         return kick.work();
     }
