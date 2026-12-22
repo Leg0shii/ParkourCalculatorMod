@@ -46,6 +46,9 @@ final class PlanCandidate {
             }
             c.ground = draft.ground[i];
             c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1]);
+            if (draft.floors[i] == PlanVault.LEG) {
+                PlanVault.apply(out.contact(i - 1), height);
+            }
             if (c.lower != null && c.lower.kind == null) {
                 return null;
             }

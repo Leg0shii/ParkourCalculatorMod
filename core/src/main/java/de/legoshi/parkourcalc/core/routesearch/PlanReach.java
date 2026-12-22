@@ -346,6 +346,10 @@ final class PlanReach {
             if (other == surface || map.surfaces[other].perch || up < -SAME || up > STEP) {
                 continue;
             }
+            PlanCells vaulted = tick + PlanVault.TICKS <= limit && PlanVault.fits(map, surface, other) ? PlanVault.forward(this, surface, other, cells) : null;
+            if (vaulted != null) {
+                landings.land(new Leg(surface, tick, WindowContact.Exit.JUMP).over(PlanVault.LEG), other, tick + PlanVault.TICKS, vaulted, 0.0);
+            }
             if (on != null && up > SAME) {
                 step(step, on, other, push, tick);
             }
