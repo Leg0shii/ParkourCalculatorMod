@@ -146,7 +146,7 @@ final class PlanWholeSolver {
         this.target = target;
         this.origin = origin;
         this.judge = judge;
-        this.movement = new Movement189(scene.empty);
+        this.movement = Movement189.on(scene.empty);
     }
 
     long sims() {

@@ -45,7 +45,7 @@ final class WindowTail {
         this.goalRect = goalRect;
         this.goalHeight = goalHeight;
         this.cancelled = cancelled;
-        this.movement = new Movement189(world);
+        this.movement = Movement189.on(world);
     }
 
     WindowRows.Target target(int tick) {

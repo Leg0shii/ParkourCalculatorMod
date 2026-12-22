@@ -353,7 +353,7 @@ public final class PlanWhole {
     }
 
     private boolean lands(int[] keys, float[] yaws) {
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         WaveSearch.Goal reach = WaveRoute.reach(goal);
         FastPlayer p = origin.copy();
         for (int t = 0; t < keys.length; t++) {

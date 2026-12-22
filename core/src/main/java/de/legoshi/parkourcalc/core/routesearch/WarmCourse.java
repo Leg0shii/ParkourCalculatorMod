@@ -104,7 +104,7 @@ final class WarmCourse {
                 }
                 goal = top(12, 0, 4.0);
         }
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = Movement189.on(world);
         movement.setPosition(start, 0.5 + shift, 1.0, 0.5 - shift / 2.0);
         start.motionY = REST_FALL;
         start.onGround = true;

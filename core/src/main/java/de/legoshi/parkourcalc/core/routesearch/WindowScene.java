@@ -522,7 +522,7 @@ final class WindowScene {
     }
 
     private FastWorld blank() {
-        return new FastWorld(minX, minY, minZ, maxX, maxY, maxZ);
+        return new FastWorld(minX, minY, minZ, maxX, maxY, maxZ).play(at(0).rules());
     }
 
     private FastWorld layer(BlockKind kind, int cell) {
