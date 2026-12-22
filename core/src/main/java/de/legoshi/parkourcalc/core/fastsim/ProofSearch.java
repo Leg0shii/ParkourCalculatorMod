@@ -326,12 +326,19 @@ final class ProofSearch {
         }
     }
 
+    private static ProofNode eased(ProofNode n) {
+        if (n.set == null || n.gait == 0) return n;
+        int gait = n.set instanceof ProofBox ? 0 : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
+        return gait == n.gait ? n : new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, gait, n.set, n.tile);
+    }
+
     private Consumer<ProofNode> sink(final Entry parent, final double low, final double high, final double at, final ProofHeights heights,
                                      final Made made) {
         return new Consumer<ProofNode>() {
             @Override
-            public void accept(ProofNode node) {
+            public void accept(ProofNode given) {
                 made.made++;
+                ProofNode node = eased(given);
                 if (node.set == null || node.set.empty()) return;
                 double from = node.y;
                 double to = node.y;
