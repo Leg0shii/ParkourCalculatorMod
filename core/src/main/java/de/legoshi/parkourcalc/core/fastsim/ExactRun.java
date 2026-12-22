@@ -66,7 +66,7 @@ final class ExactRun {
     private static final String SHAPES = "16x12x3,16x12x3,16x12x3,32x12x12";
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
-    static final boolean FIELD = !"false".equals(System.getProperty("pkc.proof.field"));
+    static final boolean FIELD = Boolean.getBoolean("pkc.proof.field");
     private static final String SPLIT = System.getProperty("pkc.proof.split");
 
     ExactRun(ExactCase problem) {
