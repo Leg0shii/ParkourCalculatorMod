@@ -70,6 +70,7 @@ final class PlanCandidate {
     }
 
     static WindowPlan plan(PlanDraft draft, PlanMap map, WindowScene scene) {
+        draft.place(map);
         WindowPlan out = new WindowPlan(map.origin.onGround);
         for (int i = 0; i < draft.surfaces.length; i++) {
             double[] at = draft.anchors[i];
