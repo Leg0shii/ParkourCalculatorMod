@@ -62,6 +62,9 @@ public final class PlanSearch {
         PlanForward mapped;
         List<PlanKept.Contact> kept;
         PlanKept.Contact keptCatch;
+        List<PlanKept.Contact> shifted;
+        int shiftedWide;
+        boolean shiftedOpen;
         public int extraTicks = 24;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
@@ -668,7 +671,7 @@ public final class PlanSearch {
         high.posX = Math.max(high.posX, r.max.x);
         high.posY = Math.max(high.posY, r.max.y);
         high.posZ = Math.max(high.posZ, r.max.z);
-        kept = config.kept == null ? null : new PlanKept(config.kept, config.keptCatch, map);
+        kept = config.shifted != null ? new PlanShifted(config.shifted, config.shiftedWide, config.shiftedOpen, map) : config.kept == null ? null : new PlanKept(config.kept, config.keptCatch, map);
         ways = new Ways(map, forward, false, this::abandoned);
         first = new Root(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
@@ -1487,7 +1490,7 @@ public final class PlanSearch {
         tree.alive = alive;
         tree.late = alive == null ? late(level) : alive.late;
         tree.guide = root.guide;
-        tree.kept = root.offset == 0 ? kept : null;
+        tree.kept = kept == null ? null : kept.from(root.offset);
         tree.catches = root.ways.catches;
         tree.leaves = level.leaves;
         tree.coarse = config.coarse && round == 0;
