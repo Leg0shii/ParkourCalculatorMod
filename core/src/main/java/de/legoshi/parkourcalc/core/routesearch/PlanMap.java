@@ -21,6 +21,7 @@ final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
     static final int NONE = -1;
+    private static final double LADDERS_BELOW = Integer.getInteger("pkc.route.laddersBelow", 3);
     private static final double PERCH_REACH = 0.05;
     private static final int SIDE = 6;
     private static final int BELOW = 4;
@@ -203,11 +204,12 @@ final class PlanMap implements Cloneable {
             }
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && near(s.rects, goal);
         }
-        lowest = deepest;
+        double floor = deepest;
         for (PlanLadder ladder : ladders) {
             deepest = Math.min(deepest, ladder.low);
         }
         bottom = deepest;
+        lowest = floor - Math.min(LADDERS_BELOW, Math.ceil(floor - bottom));
         grips = grips(world, low, high);
         hops = PlanHop.collect(this, stop);
         int ground = origin.onGround ? under(stands, origin, world) : NONE;
