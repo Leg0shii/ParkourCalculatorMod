@@ -49,6 +49,7 @@ final class ExactLand {
     private final ProofRules rules;
     private final Movement189 model;
     private final double[] radius;
+    private final double[][] places;
     private Choice now;
     int choices;
 
@@ -94,6 +95,12 @@ final class ExactLand {
             ExactLandStep step = way.steps.get(t);
             radius[t] = step.crept ? 0.045 : step.push / 1.00006;
         }
+        places = new double[radius.length][];
+        for (int t = 0; t < radius.length; t++) {
+            ProofTiles.Tile tile = rules.tile(way.nodes.get(t));
+            double[] rows = way.steps.get(t).place;
+            places[t] = new double[] {Math.max(rows[0], tile.x0), Math.min(rows[1], tile.x1), Math.max(rows[2], tile.z0), Math.min(rows[3], tile.z1)};
+        }
     }
 
     double room(FastPlayer p, int from, double giveUpUnder) {
@@ -124,13 +131,13 @@ final class ExactLand {
                     cone.row(g + 1, axis, true, -slides, -step.clamp);
                     if (g > 0 && !cone.stop[axis][g] && cone.slide[axis][g] == 0.0) {
                         box(cone, g, axis, moved(step.next, by), null);
-                        if (step.free(axis)) box(cone, g, axis, moved(step.after, by), g + 1 < n ? moved(way.steps.get(t + 1).place, by) : null);
+                        if (step.free(axis)) box(cone, g, axis, moved(step.after, by), g + 1 < n ? moved(places[t + 1], by) : null);
                     }
                     continue;
                 }
                 box(cone, g + 1, axis, step.next, null);
                 if (!step.free(axis)) continue;
-                if (g + 1 < n) box(cone, g + 1, axis, step.after, way.steps.get(t + 1).place);
+                if (g + 1 < n) box(cone, g + 1, axis, step.after, places[t + 1]);
                 if (step.clamp < ExactLandStep.FAR) {
                     cone.row(g + 1, axis, true, 1.0, step.clamp);
                     cone.row(g + 1, axis, true, -1.0, step.clamp);
@@ -199,10 +206,39 @@ final class ExactLand {
         }
     }
 
+    private void slide(Choice c, FastPlayer p, int from) {
+        boolean better = true;
+        while (better && c.room < 0.0) {
+            better = false;
+            for (int t = from; t < radius.length && c.room < 0.0; t++) {
+                if (way.steps.get(t).clamp >= ExactLandStep.FAR) continue;
+                for (int axis = 0; axis < 2; axis++) {
+                    if (!way.steps.get(t).free(axis)) continue;
+                    int was = way.slides[axis][t];
+                    for (int side = -1; side <= 1; side++) {
+                        if (side == was) continue;
+                        double before = c.room;
+                        way.slides[axis][t] = side;
+                        solve(c, p, from);
+                        if (c.room > before + 1.0e-7) {
+                            was = side;
+                            better = true;
+                        } else {
+                            way.slides[axis][t] = was;
+                            c.room = before;
+                        }
+                    }
+                }
+            }
+        }
+        solve(c, p, from);
+    }
+
     double settled(FastPlayer p, int from) {
         java.util.PriorityQueue<Choice> open = new java.util.PriorityQueue<Choice>((a, b) -> Double.compare(b.room, a.room));
         Choice first = now.copy();
         solve(first, p, from);
+        slide(first, p, from);
         open.add(first);
         Choice best = first;
         for (choices = 0; choices < MOST_CHOICES && !open.isEmpty(); choices++) {
@@ -256,6 +292,18 @@ final class ExactLand {
         }
         if (low > -1.0e8) cone.row(state, axis, false, -1.0, -low);
         if (high < 1.0e8) cone.row(state, axis, false, 1.0, high);
+    }
+
+    String why() {
+        StringBuilder out = new StringBuilder();
+        for (int r = 0; r < last.rows; r++) {
+            if (last.weight[r] < 0.02) continue;
+            int g = last.tick[r];
+            int axis = last.axis[r];
+            out.append(String.format(Locale.ROOT, " [%d %s %s %s %.4f x%.3f]", g, axis == 0 ? "x" : "z", last.onMove[r] ? "move" : "place", last.sign[r] > 0 ? "<" : ">", last.sign[r] * last.limit[r], last.weight[r]));
+        }
+        for (int t = 0; t < radius.length; t++) for (int axis = 0; axis < 2; axis++) if (way.slides[axis][t] != 0) out.append(" slide ").append(t).append(axis == 0 ? "x" : "z").append(way.slides[axis][t]);
+        return out.toString();
     }
 
     double[] plan(int g) {
@@ -433,6 +481,15 @@ final class ExactLand {
         for (Move m : layer) {
             room(m.at, t, -1.0);
             System.out.println("LOST from " + m.at.describe() + " plan " + pushX[0] + " " + pushZ[0] + " size " + Math.hypot(pushX[0], pushZ[0]));
+            ProofNode want = way.nodes.get(Math.min(t + 1, way.ticks() - 1));
+            System.out.println("  wanted y " + want.y + " vy " + want.vy + " ground " + want.ground + " gait " + want.gait + " tile " + rules.tile(want));
+            for (int keys : HELD) for (int k = 0; k < 4; k++) {
+                FastPlayer q = m.at.copy();
+                model.world(rules.worldAt(t));
+                q.yaw = (float) (m.yaw + 90 * k);
+                model.tick(q, keys);
+                System.out.println("  keys " + keys + " turn " + k + " to " + q.describe() + " gait " + ProofNode.gait(q) + " carries " + want.carries(q) + " tile " + rules.inTile(want, q));
+            }
             for (Move q : tries(m, t)) System.out.println(String.format(Locale.ROOT, "  keys %d yaw %.4f moved %.5f %.5f room %.5f", q.keys, q.yaw, q.at.posX - m.at.posX, q.at.posZ - m.at.posZ, room(q.at, t + 1, -1.0)));
             return;
         }
@@ -461,7 +518,7 @@ final class ExactLand {
                 if (!step.free(axis)) continue;
                 double at = axis == 0 ? q.posX : q.posZ;
                 double left = Math.min(Math.min(at - step.next[2 * axis], step.next[2 * axis + 1] - at), Math.min(at - step.after[2 * axis], step.after[2 * axis + 1] - at));
-                if (t + 1 < way.ticks()) left = Math.min(left, Math.min(at - way.steps.get(t + 1).place[2 * axis], way.steps.get(t + 1).place[2 * axis + 1] - at));
+                if (t + 1 < way.ticks()) left = Math.min(left, Math.min(at - places[t + 1][2 * axis], places[t + 1][2 * axis + 1] - at));
                 if (left < 0.005) line.append(String.format(Locale.ROOT, " axis %d left %.6f", axis, left));
             }
             System.out.println(line);
