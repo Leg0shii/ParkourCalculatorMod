@@ -623,7 +623,7 @@ final class ProofRuleStep {
         if (hop != null) next = hop.cut(next);
         if (next == null) return;
         if (node.set.isPaired() && !next.isPaired()) next = next.paired();
-        int gait = (x.free() && z.free() ? 0 : ProofNode.CONTACT) | (slower ? ProofNode.SLOW : 0);
+        int gait = (x.free() && z.free() ? 0 : ProofNode.CONTACT) | (slower && !ground ? ProofNode.SLOW : 0);
         ProofTiles.Partition partition = rules.tiles.of(low, after, ground);
         double[] spanX = span(0, x, next);
         double[] spanZ = span(1, z, next);
