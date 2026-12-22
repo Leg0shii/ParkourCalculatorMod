@@ -98,6 +98,25 @@ public class RouteSearchSafetyTest {
     }
 
     @Test
+    public void recalculateLooksForAWayBackOntoTheRowsAfterTheEnd() throws Exception {
+        Rig rig = new Rig(3);
+        rig.replays = true;
+        rig.state.setFootprint(rig.controller.endIndex(), 2.8, 5.2, -0.2, 2.2, 3.0);
+        rig.controller.search();
+        rig.pollUntil(20.0, () -> rig.inputs.size() > 4);
+        rig.controller.cancel();
+        rig.poll(20.0);
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
+        int landing = rig.inputs.size() - 1;
+        for (int i = 0; i < 4; i++) rig.inputs.getRows().add(new InputRow());
+        rig.controller.recalculate(3, landing - 1);
+        rig.pollUntil(20.0, () -> rig.controller.stageTimeline().contains("back off"));
+        rig.controller.cancel();
+        rig.poll(20.0);
+        assertTrue(rig.controller.stageTimeline() + rig.controller.failure(), rig.controller.stageTimeline().contains("back off"));
+    }
+
+    @Test
     public void lanesNeverTouchTheSimulatorOfTheGame() throws Exception {
         Rig rig = new Rig(20);
         rig.controller.search();
@@ -292,6 +311,7 @@ public class RouteSearchSafetyTest {
         final AngleSolverState state = new AngleSolverState();
         final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
         final RouteSearchController controller;
+        boolean replays;
 
         Rig(int lead) {
             FastWorld world = new FastWorld(-8, 0, -12, 24, 24, 12);
@@ -316,16 +336,29 @@ public class RouteSearchSafetyTest {
                 if (Thread.currentThread() != game) foreign.add(m.getName() + " on " + Thread.currentThread().getName());
             });
             controller = new RouteSearchController(inputs, state, sim, new ArrayWorldAccess(world, raw),
-                    r -> r >= 0 && r < path.length ? path[r] : null, () -> { }, r -> { });
+                    r -> replays ? replayed(r) : r >= 0 && r < path.length ? path[r] : null, () -> { }, r -> { });
             controller.setFastThreads(3);
             controller.setQuiet(true);
             controller.addEnd();
             state.setFootprint(controller.endIndex(), 14.2, 15.3, -1.3, 1.3, 1.0);
         }
 
+        private Checkpoint replayed(int rows) {
+            raw.resetToStart();
+            for (int i = 0; i < rows; i++) {
+                raw.applyInput(inputs.get(i));
+                raw.tick();
+            }
+            return raw.saveCheckpoint();
+        }
+
         void poll(double seconds) throws InterruptedException {
+            pollUntil(seconds, () -> false);
+        }
+
+        void pollUntil(double seconds, java.util.function.BooleanSupplier done) throws InterruptedException {
             long until = System.nanoTime() + (long) (seconds * 1.0e9);
-            while (controller.isRunning() && System.nanoTime() < until) {
+            while (controller.isRunning() && !done.getAsBoolean() && System.nanoTime() < until) {
                 controller.poll();
                 Thread.sleep(5L);
             }
