@@ -106,6 +106,12 @@ public final class PressedBlocks {
         return k != null && name(k).equals("lever");
     }
 
+    public static boolean isHatch(String spec) {
+        int states = spec.indexOf('[');
+        String id = states < 0 ? spec : spec.substring(0, states);
+        return id.endsWith("trapdoor") || id.endsWith("_door") || id.endsWith("fence_gate");
+    }
+
     private static boolean isTrapdoor(BlockKind k) {
         return k != null && k.id.endsWith("trapdoor");
     }
@@ -332,6 +338,10 @@ public final class PressedBlocks {
 
     public FastWorld[] timeline(FastWorld[] before, int click) {
         return timeline(before, click, click + ticks);
+    }
+
+    public FastWorld[] openFor(FastWorld[] before, int left) {
+        return timeline(before, 0, left);
     }
 
     public FastWorld[] live(FastWorld[] before, int click) {
