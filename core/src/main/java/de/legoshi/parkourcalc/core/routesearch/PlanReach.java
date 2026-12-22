@@ -504,6 +504,7 @@ final class PlanReach {
         if (map.surfaces[surface].perch) {
             return;
         }
+        PlanVault.twice(this, landings, new Leg(surface, tick, WindowContact.Exit.JUMP), cells, limit);
         PlanCells on = standing(cells, surface);
         PlanCells off = without(edge, map.support[surface]);
         Leg step = new Leg(surface, tick, WindowContact.Exit.STEP);
@@ -1183,7 +1184,7 @@ final class PlanReach {
         for (int s : map.landings(y, nextY, leaving)) {
             PlanCells out = landings.wants(s, t + 1) ? landing(cells, s, y, distance, speed) : null;
             if (out != null) {
-                landings.land(leg, s, t + 1, out, map.surfaces[s].bouncy ? bounce(vy) : 0.0);
+                landings.land(leaving && !map.surfaces[s].bouncy ? new Leg(leg.from, leg.leave, WindowContact.Exit.STEP) : leg, s, t + 1, out, map.surfaces[s].bouncy ? bounce(vy) : 0.0);
             }
         }
     }
