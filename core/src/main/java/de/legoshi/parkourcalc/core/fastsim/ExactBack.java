@@ -331,7 +331,7 @@ final class ExactBack {
         boolean known = t.gait != ANY && !(e.node.set instanceof ProofBox);
         boolean slow = t.gait != ANY && (t.gait & ProofNode.SLOW) != 0;
         double creep = e.node.ground && (slow || t.ground || !known) ? sneak : 0.0;
-        if (slow && !wet && !t.ground && !e.node.contact()) push = sneak;
+        if (slow && !wet && !t.ground && !e.node.contact()) push = (t.gait >> 7 & 15) == 1 ? sneak / SNEAK : sneak;
         if (!known || (t.gait & ProofNode.CONTACT) == 0) {
             pull.free(sum, own, t.need, keep, push, ladder);
             if (creep > 0.0) pull.crept(sum, own, t.need, keep, creep, ladder);

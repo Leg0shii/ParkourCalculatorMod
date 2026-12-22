@@ -6,7 +6,8 @@ final class ProofNode {
     static final int SLOW = 2;
     static final int BRANCH = 4;
     static final int LOW = 64;
-    static final int BRANCHES = 15 * BRANCH;
+    static final int LEAP = 128;
+    static final int BRANCHES = 15 * BRANCH | 15 * LEAP;
     static final int FLAGS = CONTACT | SLOW;
     static final int SHAPE = FLAGS | LOW;
 
