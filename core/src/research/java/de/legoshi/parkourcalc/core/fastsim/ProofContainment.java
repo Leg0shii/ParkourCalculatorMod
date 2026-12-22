@@ -216,9 +216,13 @@ public final class ProofContainment {
         return Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy) + " " + n.ground + " " + n.cellX + " " + n.cellZ;
     }
 
+    private static ProofSet spot(double x, double z, double vx, double vz) {
+        return Boolean.getBoolean("pkc.contain.box") ? ProofBox.at(x, z, vx, vz) : ProofSet.point(x, z, vx, vz);
+    }
+
     private ProofNode pointNode(ProofRules rules, FastPlayer p, int tick) {
         return new ProofNode(tick, p.posY, p.motionY, p.onGround, rules.cellX(p), rules.cellZ(p),
-                ProofSet.point(p.posX, p.posZ, p.motionX, p.motionZ));
+                spot(p.posX, p.posZ, p.motionX, p.motionZ));
     }
 
     private List<ProofNode> step(ProofRules rules, ProofNode node) {
@@ -235,7 +239,7 @@ public final class ProofContainment {
     }
 
     private static boolean cell(ProofRules rules, ProofNode n, FastPlayer p) {
-        return n.cellX == rules.cellX(p) && n.cellZ == rules.cellZ(p);
+        return rules.inTile(n, p);
     }
 
     private static boolean holds(ProofRules rules, ProofNode n, FastPlayer p) {
@@ -284,7 +288,7 @@ public final class ProofContainment {
         System.out.println("  input " + keyNames(keys) + " yaw " + after.yaw + "f");
         System.out.println("  after  " + state(after) + " cell " + rules.cellX(after) + " " + rules.cellZ(after));
         System.out.println("  events " + one.happened());
-        System.out.println("  node y " + node.y + " vy " + node.vy + " ground " + node.ground + " cell " + node.cellX + " " + node.cellZ + " spans " + Arrays.toString(rules.spanX(node.cellX)) + Arrays.toString(rules.spanZ(node.cellZ)));
+        System.out.println("  node y " + node.y + " vy " + node.vy + " ground " + node.ground + " cell " + node.cellX + " " + node.cellZ);
         for (int x = ProofWalks.floor(before.posX) - 1; x <= ProofWalks.floor(before.posX) + 1; x++) {
             for (int z = ProofWalks.floor(before.posZ) - 1; z <= ProofWalks.floor(before.posZ) + 1; z++) {
                 BlockKind under = world.at(x, ProofWalks.floor(before.posY - 0.2), z);
@@ -418,8 +422,8 @@ public final class ProofContainment {
         other.motionZ += (random.nextDouble() - 0.5) * wide * 4;
         if (!cell(rules, point, other) || !ProofWalks.free(world, other.posX, other.posY, other.posZ)) return;
         ProofSet set = point.set.copy();
-        set.join(ProofSet.point(other.posX, other.posZ, other.motionX, other.motionZ));
-        ProofNode node = new ProofNode(tick, point.y, point.vy, point.ground, point.cellX, point.cellZ, set);
+        set.join(spot(other.posX, other.posZ, other.motionX, other.motionZ));
+        ProofNode node = new ProofNode(tick, point.y, point.vy, point.ground, point.cellX, point.cellZ, set, point.tile);
         List<ProofNode> both = step(rules, node);
         tryInputs(scene, model, world, node, both, base, tick, 12, null);
         tryInputs(scene, model, world, node, both, other, tick, 12, null);
@@ -496,7 +500,7 @@ public final class ProofContainment {
         String k = key(found);
         Place place = layer.get(k);
         if (place == null) {
-            place = new Place(new ProofNode(found.tick, found.y, found.vy, found.ground, found.cellX, found.cellZ, found.set.copy()));
+            place = new Place(new ProofNode(found.tick, found.y, found.vy, found.ground, found.cellX, found.cellZ, found.set.copy(), found.tile));
             layer.put(k, place);
         } else {
             place.node.set.join(found.set);
@@ -1216,7 +1220,7 @@ public final class ProofContainment {
                     if (list != null) {
                         for (int k = 0; k < list.size() && !held; k++) {
                             ProofSearch.Entry e = list.get(k);
-                            held = q.posY >= e.low - 1e-9 && q.posY <= e.high + 1e-9 && e.node.ground == q.onGround && e.node.cellX == cellX && e.node.cellZ == cellZ
+                            held = q.posY >= e.low - 1e-9 && q.posY <= e.high + 1e-9 && e.node.ground == q.onGround && scene.rules().inTile(e.node, q)
                                     && e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, TOLERANCE);
                         }
                     }

@@ -72,6 +72,12 @@ public final class ProofMain {
         return out;
     }
 
+    private static ProofSearch search(RouteBenchSuite.Problem p, FastWorld[] timeline, double[] region, FastPlayer start, ProofReach reach, ProofSearch.Goal goal,
+                                      int horizon, int sets, double near, long deadline, ProofSearch.Watch watch) {
+        return new ProofSearch(() -> new ProofRules(timeline, p.world, region, start), reach, goal, horizon, Integer.getInteger("pkc.proof.threads", 2), sets, near,
+                !"false".equals(System.getProperty("pkc.proof.prune")), deadline - System.nanoTime(), watch);
+    }
+
     public static void main(String[] args) throws Exception {
         final int target = Integer.parseInt(args[0]);
         long loaded = System.nanoTime();
@@ -115,7 +121,9 @@ public final class ProofMain {
             }
         }
         double[] heights = reach.heights(horizon, start.posY, start.motionY, start.onGround);
-        final double[] region = region(start, box, margin, Math.floor(heights[0]) - 2.0, Math.ceil(heights[1]) + 3.0);
+        ProofLiquids liquids = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0);
+        double bottom = liquids.size() > 0 ? Math.min(heights[0], low) : heights[0];
+        final double[] region = region(start, box, margin, Math.floor(bottom) - 2.0, Math.ceil(heights[1]) + 3.0);
         System.out.println(String.format(Locale.ROOT, "CASE %s T %d horizon %d start %.4f %.4f %.4f v %.4f %.4f %.4f %s goal x %.4f..%.4f y %.4f z %.4f..%.4f reference %d",
                 p.label, target, horizon, start.posX, start.posY, start.posZ, start.motionX, start.motionY, start.motionZ,
                 start.onGround ? "g" : "a", box.min.x, box.max.x, box.min.y, box.min.z, box.max.z, p.target));
@@ -151,13 +159,9 @@ public final class ProofMain {
         };
         final RouteBenchSuite.Problem problem = p;
         final FastWorld[] timeline = p.timeline == null ? null : java.util.Arrays.copyOf(p.timeline, Math.min(p.timeline.length, horizon + 1));
-        ProofSearch search = new ProofSearch(() -> new ProofRules(timeline, problem.world, region, start), reach, goal, horizon,
-                Integer.getInteger("pkc.proof.threads", 2), Integer.getInteger("pkc.proof.sets", 1),
-                Double.parseDouble(System.getProperty("pkc.proof.near", "0.02")),
-                !"false".equals(System.getProperty("pkc.proof.prune")),
-                (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9), watch);
+        final long deadline = System.nanoTime() + (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9);
+        ProofSearch search = search(p, timeline, region, start, reach, goal, horizon, 1, 0.02, deadline, watch);
         search.map = map;
-        ProofLiquids liquids = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0);
         if (liquids.size() > 0) {
             search.liquids = liquids;
             System.out.println("LIQUIDS " + liquids.size());
@@ -188,16 +192,56 @@ public final class ProofMain {
         ProofRules rules = new ProofRules(timeline, p.world, region, start);
         ProofSet point = ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ);
         if (layers) System.out.println("LINES x " + java.util.Arrays.toString(rules.linesX.at) + "\nLINES z " + java.util.Arrays.toString(rules.linesZ.at));
-        ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), point);
-        ProofSearch.Result r = search.run(first);
+        String[] passes = System.getProperty("pkc.proof.sets", "0,1,4,16,64").split(",");
+        String[] nears = System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.004,0.001").split(",");
+        String[] wides = System.getProperty("pkc.proof.coarse", "4,1").split(",");
+        String[] sizes = System.getProperty("pkc.proof.tiles", "2,2,2,1,1").split(",");
+        ProofSearch.Result r = null;
+        ProofTrail trail = null;
+        int full = -1;
+        ProofTiles tiles = null;
+        long nodes = 0;
+        long made = 0;
+        double seconds = 0.0;
+        for (int i = 0; i < passes.length; i++) {
+            ProofSearch next = search(p, timeline, region, start, reach, goal, horizon, Math.max(1, Integer.parseInt(passes[i])), Double.parseDouble(nears[Math.min(i, nears.length - 1)]), deadline, watch);
+            next.map = map;
+            next.liquids = search.liquids;
+            next.trail = trail;
+            double size = Double.parseDouble(sizes[Math.min(i, sizes.length - 1)]);
+            if (tiles == null) tiles = rules.tiles;
+            next.tiles = size == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, size);
+            next.wide = ProofReach.WIDEST * Double.parseDouble(wides[Math.min(i, wides.length - 1)]);
+            next.through = i + 1 < passes.length;
+            search = next;
+            r = search.run(new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), passes[i].equals("0") ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ) : point.copy()));
+            nodes += r.nodes;
+            made += r.made;
+            seconds += r.seconds;
+            System.out.println(String.format(Locale.ROOT, "PASS sets %s first %d stopped %s nodes %d made %d joins %d pruned %d seconds %.2f partitions %d layers %s", passes[i], r.goalTick, r.stopped,
+                    r.nodes, r.made, r.joins, r.pruned, r.seconds, tiles.partitions(), r.perLayer));
+            if (!r.stopped) full = r.goalTick;
+            if (r.stopped || r.goalTick < 0 && !search.unsupported && !search.leftRegion || r.goalTick >= target || !next.through) break;
+            trail = new ProofTrail(r.layers);
+            r.layers.clear();
+            System.out.println("KEPT " + trail.kept);
+        }
+        if (Boolean.getBoolean("pkc.proof.follow") && trail != null && r.goalTick >= 0) {
+            ProofTube tube = new ProofTube(any, reach, map, goal, horizon);
+            tube.trail = trail;
+            List<ProofTube.Step> chain = tube.run(start, Long.getLong("pkc.tube.seed", 1L), (long) (Double.parseDouble(System.getProperty("pkc.tube.seconds", "30")) * 1e9));
+            if (chain != null) for (ProofTube.Step s : chain) System.out.println("KEYS " + s.keys + " yaw " + s.at.yaw + " " + s.at.describe());
+        }
+        r.nodes = nodes;
+        r.made = made;
+        r.seconds = seconds;
         if (r.goal != null) {
             List<String> chain = new ArrayList<String>();
             for (ProofSearch.Entry e = r.goal; e != null; e = e.parent) chain.add(0, ProofSearch.describe(e, rules));
             for (String line : chain) System.out.println(line);
         }
-        System.out.println("NODES " + r.perLayer);
         boolean unsupported = search.unsupported || search.leftRegion;
-        String verdict = r.stopped ? "OPEN time out in layer " + r.reachedLayers : r.goalTick >= 0 && r.goalTick < target ? "OPEN goal possible at " + r.goalTick
+        String verdict = r.stopped && full >= 0 && full < target ? "OPEN goal possible at " + full + " in the last full pass" : r.stopped ? "OPEN time out in layer " + r.reachedLayers : r.goalTick >= 0 && r.goalTick < target ? "OPEN goal possible at " + r.goalTick
                 : horizon < target - 1 ? "nothing up to " + horizon : unsupported ? "UNSUPPORTED nothing up to " + (target - 1) : "PROVED";
         System.out.println(String.format(Locale.ROOT, "RESULT %s T %d first %s %s nodes %d made %d joins %d pruned %d parts %d seconds %.2f unsupported %s%s%s",
                 p.label, target, r.goalTick < 0 ? ">" + (r.stopped ? r.reachedLayers : horizon) : String.valueOf(r.goalTick), verdict, r.nodes, r.made, r.joins, r.pruned, r.doubled,

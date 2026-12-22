@@ -18,9 +18,9 @@ final class ProofRuleLines {
     private static final int CENTRE = BlockKind.LADDER | BlockKind.SLIME;
 
     final double[] at;
-    private static final double LOW_FACE = 0;
-    private static final double HIGH_FACE = 1;
-    private static final double WHOLE = 2;
+    static final double LOW_FACE = 0;
+    static final double HIGH_FACE = 1;
+    static final double WHOLE = 2;
     private final double[][] origin;
 
     private ProofRuleLines(TreeMap<Double, double[]> found) {
@@ -34,6 +34,11 @@ final class ProofRuleLines {
         }
         at = Arrays.copyOf(values, n);
         origin = Arrays.copyOf(origins, n);
+    }
+
+    ProofRuleLines(double[] values, double[][] origins, int n) {
+        at = Arrays.copyOf(values, n);
+        origin = origins;
     }
 
     int cells() {
@@ -68,8 +73,10 @@ final class ProofRuleLines {
     }
 
     double inside(int cell, double low, double high) {
-        double a = low(cell);
-        double b = high(cell);
+        return within(low(cell), high(cell), low, high);
+    }
+
+    static double within(double a, double b, double low, double high) {
         double from = Math.max(a, low);
         double to = Math.min(b, high);
         double v = (from + to) / 2;
@@ -130,7 +137,7 @@ final class ProofRuleLines {
         lines.put(n + 1 + HALF - inset, new double[] {n + 1 - inset, HIGH_FACE});
     }
 
-    private static List<BlockKind> kinds(List<FastWorld> worlds, int x, int y, int z) {
+    static List<BlockKind> kinds(List<FastWorld> worlds, int x, int y, int z) {
         BlockKind first = worlds.get(0).at(x, y, z);
         List<BlockKind> out = Collections.singletonList(first);
         for (int i = 1; i < worlds.size(); i++) {
@@ -158,7 +165,7 @@ final class ProofRuleLines {
                 (double) x + b[o + 3], (double) y + b[o + 4], (double) z + b[o + 5]};
     }
 
-    private static boolean hidden(List<FastWorld> worlds, double[] box, int side, boolean lowFace, int x, int y, int z) {
+    static boolean hidden(List<FastWorld> worlds, double[] box, int side, boolean lowFace, int x, int y, int z) {
         double face = lowFace ? box[side] : box[side + 3];
         int cross = 2 - side;
         for (int back = 0; back <= 1; back++) {

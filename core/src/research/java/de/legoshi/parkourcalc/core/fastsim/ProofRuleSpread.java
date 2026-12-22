@@ -91,7 +91,9 @@ final class ProofRuleSpread {
         return shape;
     }
 
-    static ProofSet product(double[] places, double[] moves, double keep) {
+    static ProofSet product(double[] places, double[] moves, double keep, boolean box) {
+        if (box) return ProofBox.hull(places, moves, keep);
+        if (!ProofPair.ON) return ProofSet.hull(places, moves, keep);
         double[] outerPlaces = outer(places);
         double[] outerMoves = outer(moves);
         ProofSet all = null;

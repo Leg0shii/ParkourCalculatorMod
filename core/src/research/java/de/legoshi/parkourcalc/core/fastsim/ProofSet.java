@@ -1,6 +1,6 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-final class ProofSet {
+class ProofSet {
 
     static final int X = 0;
     static final int Z = 1;
@@ -47,7 +47,7 @@ final class ProofSet {
     private final double[] bound;
     private double[] pair;
 
-    private ProofSet(double[] bound) {
+    ProofSet(double[] bound) {
         this.bound = bound;
     }
 
@@ -94,6 +94,31 @@ final class ProofSet {
         ProofSet set = new ProofSet(h);
         if (ProofPair.ON) set.pair = ProofPair.product(h);
         return set;
+    }
+
+    static ProofSet hull(double[] places, double[] moves, double keep) {
+        double[] h = new double[ANGLES * WIDTH];
+        double size = 0;
+        double quick = 0;
+        for (int i = 0; i < places.length; i += 2) size = Math.max(size, Math.abs(places[i]) + Math.abs(places[i + 1]));
+        for (int i = 0; i < moves.length; i += 2) quick = Math.max(quick, keep * (Math.abs(moves[i]) + Math.abs(moves[i + 1])));
+        double pad = 4 * ROUNDING * (1 + size + 12 * quick);
+        double[] speeds = new double[ANGLES];
+        for (int p = 0; p < ANGLES; p++) speeds[p] = keep * furthest(moves, p) + 4 * ROUNDING * quick;
+        for (int p = 0; p < ANGLES; p++) {
+            double place = furthest(places, p) + pad;
+            double back = speeds[(p + HALF) % ANGLES];
+            int row = p * WIDTH;
+            for (int k = 0; k < COUNT; k++) h[row + k] = place + (LEADS[k] >= 0 ? LEADS[k] * speeds[p] : -LEADS[k] * back);
+            h[row + SPEED] = speeds[p];
+        }
+        return new ProofSet(h);
+    }
+
+    private static double furthest(double[] points, int p) {
+        double most = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < points.length; i += 2) most = Math.max(most, PX[p] * points[i] + PZ[p] * points[i + 1]);
+        return most;
     }
 
     ProofSet copy() {

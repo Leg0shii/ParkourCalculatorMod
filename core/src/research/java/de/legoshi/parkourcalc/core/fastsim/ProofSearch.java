@@ -51,6 +51,9 @@ final class ProofSearch {
         final int joins;
         final double low;
         final double high;
+        List<Entry> sources;
+        double[] probe;
+        volatile boolean alive;
 
         Entry(ProofNode node, Entry parent, int joins, double low, double high) {
             this.low = low;
@@ -68,8 +71,8 @@ final class ProofSearch {
         final int cellX;
         final int cellZ;
 
-        Key(ProofNode n, double low) {
-            y = n.ground ? Double.doubleToLongBits(n.y + 0.0) : (long) Math.floor(low / ProofReach.WIDEST);
+        Key(ProofNode n, double low, double wide, boolean exact) {
+            y = exact ? Double.doubleToLongBits(n.y + 0.0) : (long) Math.floor(low / wide);
             vy = Double.doubleToLongBits(n.vy + 0.0);
             ground = n.ground;
             cellX = n.cellX;
@@ -102,6 +105,7 @@ final class ProofSearch {
         double seconds;
         boolean stopped;
         Entry goal;
+        final List<List<Entry>> layers = new ArrayList<List<Entry>>();
         final List<Integer> perLayer = new ArrayList<Integer>();
     }
 
@@ -110,6 +114,7 @@ final class ProofSearch {
     }
 
     private static final double ROUNDING = 1.0e-12;
+    private static final int EARLY = Integer.getInteger("pkc.proof.early", 20);
     static final int ANGLES = 32;
     private static final double[] LEADS = {0.0, 2.0, 6.0};
 
@@ -127,6 +132,10 @@ final class ProofSearch {
     private final double[] dirX = new double[ANGLES];
     private final double[] dirZ = new double[ANGLES];
     ProofMap map;
+    ProofTrail trail;
+    ProofTiles tiles;
+    boolean through;
+    double wide = ProofReach.WIDEST;
     ProofLiquids liquids;
     boolean unsupported;
     boolean leftRegion;
@@ -168,17 +177,33 @@ final class ProofSearch {
         long doubled;
     }
 
-    private static double excess(ProofSet inner, ProofSet outer) {
-        double worst = 0.0;
+    private static final double[] PROBE_X = new double[8];
+    private static final double[] PROBE_Z = new double[8];
+
+    static {
         for (int i = 0; i < 8; i++) {
-            double a = Math.PI * i / 4.0;
-            double dx = StrictMath.cos(a);
-            double dz = StrictMath.sin(a);
-            for (double lead : LEADS) {
-                worst = Math.max(worst, inner.support(dx, dz, lead) - outer.support(dx, dz, lead));
-            }
+            PROBE_X[i] = StrictMath.cos(Math.PI * i / 4.0);
+            PROBE_Z[i] = StrictMath.sin(Math.PI * i / 4.0);
         }
-        return worst;
+    }
+
+    private static double[] probe(Entry entry) {
+        double[] found = entry.probe;
+        if (found != null) return found;
+        found = new double[8 * LEADS.length];
+        for (int i = 0, n = 0; i < 8; i++) for (double lead : LEADS) found[n++] = entry.node.set.support(PROBE_X[i], PROBE_Z[i], lead);
+        entry.probe = found;
+        return found;
+    }
+
+    private static double growth(double[] a, double[] b) {
+        double over = 0.0;
+        double under = 0.0;
+        for (int i = 0; i < a.length; i++) {
+            over = Math.max(over, a[i] - b[i]);
+            under = Math.max(under, b[i] - a[i]);
+        }
+        return Math.min(over, under);
     }
 
     private void add(Made made, Key key, Entry entry) {
@@ -193,9 +218,9 @@ final class ProofSearch {
         int alike = 0;
         for (int i = 0; i < list.size(); i++) {
             Entry other = list.get(i);
-            if (Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > ProofReach.WIDEST) continue;
+            if (Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > wide) continue;
             alike++;
-            double growth = setsPerKey == 1 ? 0.0 : Math.min(excess(node.set, other.node.set), excess(other.node.set, node.set));
+            double growth = setsPerKey == 1 ? 0.0 : growth(probe(entry), probe(other));
             if (growth < bestGrowth) {
                 bestGrowth = growth;
                 best = i;
@@ -209,7 +234,14 @@ final class ProofSearch {
         into.node.set.join(node.set);
         double low = Math.min(entry.low, into.low);
         double high = Math.max(entry.high, into.high);
-        list.set(best, new Entry(into.node, into.parent, into.joins + entry.joins + 1, low, high));
+        Entry joined = new Entry(into.node, into.parent, into.joins + entry.joins + 1, low, high);
+        joined.sources = into.sources;
+        if (into.probe != null && entry.probe != null) {
+            joined.probe = into.probe;
+            for (int i = 0; i < joined.probe.length; i++) joined.probe[i] = Math.max(joined.probe[i], entry.probe[i]);
+        }
+        if (joined.sources != null) for (Entry s : entry.sources) if (joined.sources.get(joined.sources.size() - 1) != s) joined.sources.add(s);
+        list.set(best, joined);
         made.joins++;
     }
 
@@ -230,22 +262,33 @@ final class ProofSearch {
             set = set.cutPlace(axis, low, high);
             if (set == null) return null;
         }
-        return set == node.set ? node : new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, set);
+        return set == node.set ? node : new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, set, node.tile);
+    }
+
+    private ProofRules.Wanted wanted(final int tick, final double below, final double above) {
+        if (trail == null) return null;
+        return new ProofRules.Wanted() {
+            @Override
+            public boolean level(double y, double vy, boolean ground) {
+                return ground && Math.abs(y - goal.y) <= wide + above - below + 1.0 || trail.level(tick, y + Math.min(0.0, below), y + Math.max(0.0, above), vy, ground);
+            }
+        };
     }
 
     private void expand(Entry from, ProofRules own, Made made, Entry[] hit) {
         ProofNode n = from.node;
         if (from.low == from.high) {
+            own.wanted = wanted(n.tick + 1, 0.0, 0.0);
             own.step(n, sink(from, n.y, n.y, n.y, null, made, hit));
             return;
         }
         ProofHeights heights = new ProofHeights(own.worldAt(n.tick), n.set, from.low, from.high, n.vy);
-        double x = own.linesX.inside(n.cellX, -n.set.support(-1, 0, 0), n.set.support(1, 0, 0));
-        double z = own.linesZ.inside(n.cellZ, -n.set.support(0, -1, 0), n.set.support(0, 1, 0));
+        ProofTiles.Tile tile = own.tile(n);
         for (double[] part : heights.parts(from.low, from.high, n.vy)) {
-            if (part[1] - part[0] < 1.0e-8 && heights.grazes(x, z, part[2])) continue;
+            if (part[1] - part[0] < 1.0e-8 && heights.grazes(tile, part[2])) continue;
             made.doubled++;
-            own.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.set), sink(from, part[0], part[1], part[2], heights, made, hit));
+            own.wanted = wanted(n.tick + 1, part[0] - part[2], part[1] - part[2]);
+            own.step(new ProofNode(n.tick, part[2], n.vy, n.ground, n.cellX, n.cellZ, n.set, n.tile), sink(from, part[0], part[1], part[2], heights, made, hit));
         }
     }
 
@@ -262,22 +305,85 @@ final class ProofSearch {
                     from = low + (node.y - at) - ROUNDING;
                     to = high + (node.y - at) + ROUNDING;
                 }
-                if (goal.possible(node, from, to)) hit[0] = new Entry(node, parent, 0, from, to);
-                if (prune && !(liquids != null && liquids.possible(node.set, from, to, node.vy, horizon - node.tick))) {
-                    if (map != null && !map.alive(node.set, from, to, node.vy, node.ground, horizon - node.tick)) {
-                        made.pruned++;
-                        return;
+                if (goal.possible(node, from, to)) {
+                    if (hit[0] == null) hit[0] = new Entry(node, parent, 0, from, to);
+                    parent.alive = true;
+                }
+                if (trail != null && !trail.meets(node.tick, from, to, node.vy, node.ground, node.set)) {
+                    made.pruned++;
+                    return;
+                }
+                if (prune) {
+                    int left = horizon - node.tick;
+                    ProofNode cut = null;
+                    if (map == null || map.alive(node.set, from, to, node.vy, node.ground, left)) {
+                        double[] lines = left > EARLY && node.set instanceof ProofBox ? null : reach.ways(left, from, to, node.vy, node.ground);
+                        cut = lines == null ? node : alive(node, lines) ? trimmed(node, lines) : null;
                     }
-                    double[] lines = reach.ways(horizon - node.tick, from, to, node.vy, node.ground);
-                    node = alive(node, lines) ? trimmed(node, lines) : null;
+                    if (cut != node && !(liquids != null && liquids.possible(node.set, from, to, node.vy, left))) node = cut;
                     if (node == null) {
                         made.pruned++;
                         return;
                     }
                 }
-                add(made, new Key(node, from), new Entry(node, parent, 0, from, to));
+                Entry entry = new Entry(node, parent, 0, from, to);
+                if (through) {
+                    entry.sources = new ArrayList<Entry>(2);
+                    entry.sources.add(parent);
+                }
+                add(made, new Key(node, from, wide, node.ground && (wide == ProofReach.WIDEST || tiles.level(node.y))), entry);
             }
         };
+    }
+
+    private Made spread(final List<Entry> now, List<ProofRules> workers, ExecutorService pool, Entry[][] hits) throws Exception {
+        final AtomicInteger next = new AtomicInteger();
+        List<Future<Made>> futures = new ArrayList<Future<Made>>();
+        for (int w = 0; w < threads; w++) {
+            final ProofRules own = workers.get(w);
+            final Entry[] hit = hits[w];
+            futures.add(pool.submit(() -> {
+                Made made = new Made();
+                for (int i = next.getAndIncrement(); i < now.size(); i = next.getAndIncrement()) {
+                    if (System.nanoTime() > deadline) break;
+                    boolean before = own.unsupported;
+                    own.unsupported = false;
+                    expand(now.get(i), own, made, hit);
+                    if (own.unsupported) now.get(i).alive = true;
+                    own.unsupported |= before;
+                }
+                return made;
+            }));
+        }
+        Made all = null;
+        for (Future<Made> f : futures) {
+            Made part = f.get();
+            if (all == null) {
+                all = part;
+                continue;
+            }
+            all.made += part.made;
+            all.joins += part.joins;
+            all.pruned += part.pruned;
+            all.doubled += part.doubled;
+            for (Map.Entry<Key, List<Entry>> e : part.map.entrySet()) {
+                for (Entry entry : e.getValue()) add(all, e.getKey(), entry);
+            }
+        }
+        return all;
+    }
+
+    private List<ProofRules> workers() {
+        List<ProofRules> workers = new ArrayList<ProofRules>();
+        for (int i = 0; i < threads; i++) {
+            ProofRules own = rules.get();
+            own.liquids = liquids;
+            own.horizon = horizon;
+            if (tiles == null) tiles = own.tiles;
+            own.tiles = tiles;
+            workers.add(own);
+        }
+        return workers;
     }
 
     Result run(ProofNode start) throws Exception {
@@ -290,60 +396,27 @@ final class ProofSearch {
             result.goalTick = 0;
             result.goal = first;
         }
-        List<ProofRules> workers = new ArrayList<ProofRules>();
-        for (int i = 0; i < threads; i++) {
-            ProofRules own = rules.get();
-            own.liquids = liquids;
-            own.horizon = horizon;
-            workers.add(own);
-        }
+        List<ProofRules> workers = workers();
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {
-            for (int tick = 0; tick < horizon && result.goalTick < 0 && !layer.isEmpty(); tick++) {
+            for (int tick = 0; tick < horizon && (through || result.goalTick < 0) && !layer.isEmpty(); tick++) {
                 result.perLayer.add(layer.size());
                 result.nodes += layer.size();
+                if (through) result.layers.add(layer);
                 if (watch != null) watch.layer(tick, layer);
                 final List<Entry> now = layer;
-                final AtomicInteger next = new AtomicInteger();
-                List<Future<Made>> futures = new ArrayList<Future<Made>>();
                 final Entry[][] hits = new Entry[threads][1];
-                for (int w = 0; w < threads; w++) {
-                    final ProofRules own = workers.get(w);
-                    final Entry[] hit = hits[w];
-                    futures.add(pool.submit(() -> {
-                        Made made = new Made();
-                        for (int i = next.getAndIncrement(); i < now.size(); i = next.getAndIncrement()) {
-                            if (System.nanoTime() > deadline) break;
-                            expand(now.get(i), own, made, hit);
-                        }
-                        return made;
-                    }));
-                }
-                Made all = null;
-                for (Future<Made> f : futures) {
-                    Made part = f.get();
-                    if (all == null) {
-                        all = part;
-                        continue;
-                    }
-                    all.made += part.made;
-                    all.joins += part.joins;
-                    all.pruned += part.pruned;
-                    all.doubled += part.doubled;
-                    for (Map.Entry<Key, List<Entry>> e : part.map.entrySet()) {
-                        for (Entry entry : e.getValue()) add(all, e.getKey(), entry);
-                    }
-                }
+                Made all = spread(now, workers, pool, hits);
                 result.made += all.made;
                 result.joins += all.joins;
                 result.pruned += all.pruned;
                 result.doubled += all.doubled;
                 for (Entry[] hit : hits) {
-                    if (hit[0] == null) continue;
+                    if (hit[0] == null || result.goalTick >= 0) continue;
                     result.goalTick = tick + 1;
                     result.goal = hit[0];
                 }
-                if (result.goalTick < 0 && System.nanoTime() > deadline) {
+                if ((through || result.goalTick < 0) && System.nanoTime() > deadline) {
                     result.stopped = true;
                     break;
                 }
@@ -365,8 +438,9 @@ final class ProofSearch {
 
     static String describe(Entry entry, ProofRules rules) {
         ProofNode n = entry.node;
-        double[] sx = rules.spanX(n.cellX);
-        double[] sz = rules.spanZ(n.cellZ);
+        ProofTiles.Tile t = rules.tile(n);
+        double[] sx = {t.x0, t.x1};
+        double[] sz = {t.z0, t.z1};
         ProofSet s = n.set;
         return String.format(Locale.ROOT, "%3d y %.4f..%.4f vy %+.4f %s cell x %.3f..%.3f z %.3f..%.3f | x %.4f..%.4f z %.4f..%.4f vx %+.4f..%+.4f vz %+.4f..%+.4f joins %d",
                 n.tick, entry.low, entry.high, n.vy, n.ground ? "g" : "a", sx[0], sx[1], sz[0], sz[1],

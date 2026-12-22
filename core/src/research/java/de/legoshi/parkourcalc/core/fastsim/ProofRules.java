@@ -8,6 +8,11 @@ final class ProofRules {
     static final int PAD = 3;
     private static final int PAD_Y = 5;
 
+    interface Wanted {
+        boolean level(double y, double vy, boolean ground);
+    }
+
+    Wanted wanted;
     boolean unsupported;
     ProofLiquids liquids;
     int horizon;
@@ -18,6 +23,7 @@ final class ProofRules {
     final FastPlayer constants;
     private final FastWorld[] timeline;
     private final FastWorld world;
+    ProofTiles tiles;
 
     ProofRules(FastWorld[] timeline, FastWorld world, double[] region) {
         this(timeline, world, region, new FastPlayer());
@@ -34,6 +40,7 @@ final class ProofRules {
         ProofRuleLines[] lines = ProofRuleLines.build(worlds, low, high);
         this.linesX = lines[0];
         this.linesZ = lines[1];
+        this.tiles = new ProofTiles(worlds, low, high);
         if (start.inWater || start.inWeb) unsupported = true;
     }
 
@@ -59,6 +66,18 @@ final class ProofRules {
 
     double[] spanZ(int cell) {
         return new double[] {linesZ.low(cell), linesZ.high(cell)};
+    }
+
+    ProofTiles.Tile tile(ProofNode node) {
+        if (node.tile != null) return node.tile;
+        return new ProofTiles.Tile(-1, linesX.low(node.cellX), linesX.high(node.cellX), linesZ.low(node.cellZ), linesZ.high(node.cellZ));
+    }
+
+    boolean inTile(ProofNode node, FastPlayer p) {
+        ProofTiles.Tile t = tile(node);
+        double x = linesX.inside(cellX(p), p.posX, p.posX);
+        double z = linesZ.inside(cellZ(p), p.posZ, p.posZ);
+        return x >= t.x0 - ProofRuleLines.SAME && x <= t.x1 + ProofRuleLines.SAME && z >= t.z0 - ProofRuleLines.SAME && z <= t.z1 + ProofRuleLines.SAME;
     }
 
     FastWorld worldAt(int tick) {

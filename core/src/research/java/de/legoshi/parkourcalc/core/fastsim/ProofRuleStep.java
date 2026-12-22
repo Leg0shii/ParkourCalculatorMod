@@ -14,6 +14,8 @@ final class ProofRuleStep {
     private static final double HEIGHT = 1.8F;
     private static final double STEP = 0.6F;
     private static final double SLACK = 1.0e-7;
+    private static final double INNER = 1.0e-8;
+    private static final double FASTEST = 0.6F * 0.91F * (0.6F * 0.91F) * (0.6F * 0.91F);
     private static final double SINE = 1.00006;
     private static final double SNEAK_INPUT = Math.sqrt(2.0) * 0.3 * 0.98 * 1.000001;
     private static final double BOOST = 0.2F;
@@ -25,13 +27,14 @@ final class ProofRuleStep {
     private final ProofNode node;
     private final Consumer<ProofNode> out;
     private final FastWorld world;
-    private final ProofRuleLines[] lines;
+    private ProofRuleLines[] lines;
     private final List<double[]> boxes = new ArrayList<double[]>();
     private final double[] placeLow = new double[2];
     private final double[] placeHigh = new double[2];
     private final double[] nextLow = new double[2];
     private final double[] nextHigh = new double[2];
     private final double[] from = new double[2];
+    private final int[] cells = new int[2];
     private final List<Held> held = new ArrayList<Held>();
     private final Map<String, ProofRuleSpread> spreads = new HashMap<String, ProofRuleSpread>();
     private double[] reachLow;
@@ -102,16 +105,11 @@ final class ProofRuleStep {
         this.node = node;
         this.out = out;
         this.world = rules.worldAt(node.tick);
-        this.lines = new ProofRuleLines[] {rules.linesX, rules.linesZ};
     }
 
     void run() {
         ProofSet set = node.set;
-        for (int axis = 0; axis < 2; axis++) {
-            placeLow[axis] = -set.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 0);
-            placeHigh[axis] = set.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 0);
-            from[axis] = lines[axis].inside(cell(axis), placeLow[axis], placeHigh[axis]);
-        }
+        range(set);
         double[] region = rules.region;
         double room = ProofRules.PAD - 2;
         if (placeLow[0] < region[0] - room || placeLow[1] < region[2] - room || placeHigh[0] > region[3] + room || placeHigh[1] > region[5] + room
@@ -122,6 +120,89 @@ final class ProofRuleStep {
         }
         feet = node.y;
         head = node.y + HEIGHT;
+        cutLines(set);
+        ProofTiles.Tile tile = rules.tile(node);
+        int[] first = new int[2];
+        int[] last = new int[2];
+        for (int axis = 0; axis < 2; axis++) {
+            ProofRuleLines own = lines[axis];
+            double low = Math.max(placeLow[axis], tile.low(axis));
+            double high = Math.min(placeHigh[axis], tile.high(axis));
+            if (low > high) low = high = Math.max(tile.low(axis), Math.min(tile.high(axis), (low + high) / 2));
+            first[axis] = 0;
+            while (first[axis] < own.cells() - 1 && own.high(first[axis]) <= Math.max(tile.low(axis) + INNER, low - INNER)) first[axis]++;
+            last[axis] = own.cells() - 1;
+            while (last[axis] > first[axis] && own.low(last[axis]) >= Math.min(tile.high(axis) - INNER, high + INNER)) last[axis]--;
+        }
+        for (int x = first[0]; x <= last[0]; x++) {
+            ProofSet strip = first[0] == last[0] ? set : set.cutPlace(0, lines[0].low(x) - SLACK, lines[0].high(x) + SLACK);
+            if (strip == null) continue;
+            for (int z = first[1]; z <= last[1]; z++) {
+                ProofSet piece = first[1] == last[1] ? strip : strip.cutPlace(1, lines[1].low(z) - SLACK, lines[1].high(z) + SLACK);
+                if (piece == null) continue;
+                cells[0] = x;
+                cells[1] = z;
+                start(piece, tile);
+            }
+        }
+    }
+
+    private void range(ProofSet set) {
+        for (int axis = 0; axis < 2; axis++) {
+            placeLow[axis] = -set.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 0);
+            placeHigh[axis] = set.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 0);
+        }
+    }
+
+    private void cutLines(ProofSet set) {
+        double push = AIR;
+        double leap = 0.0;
+        if (node.ground) {
+            push = sprintSpeed() * (0.16277136F / FASTEST) + BOOST;
+            leap = leap();
+        }
+        push = push * SINE + 0.005D + 1.0e-6;
+        double[] from = placeLow.clone();
+        double[] to = placeHigh.clone();
+        for (int axis = 0; axis < 2; axis++) {
+            from[axis] = Math.min(from[axis], low(set, axis)) - push;
+            to[axis] = Math.max(to[axis], high(set, axis)) + push;
+        }
+        double fall = Math.min(node.vy, 0.0D);
+        double least = node.ground ? Math.min(feet - 1.0D, feet + fall) : feet + fall;
+        double most = head + Math.max(leap, Math.max(node.vy, 0.0D));
+        boolean step = node.ground;
+        if (!step && fall < 0.0D) {
+            for (int x = floor(from[0] - HALF); x <= floor(to[0] + HALF) && !step; x++) {
+                for (int z = floor(from[1] - HALF); z <= floor(to[1] + HALF) && !step; z++) {
+                    for (int y = floor(least - SLACK) - 1; y <= floor(feet + SLACK) && !step; y++) {
+                        BlockKind kind = world.at(x, y, z);
+                        for (int q = 0; q < kind.boxCount; q++) {
+                            double top = y + kind.boxes[q * 6 + 4];
+                            if (top >= least - SLACK && top <= feet + SLACK) step = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (step) most = Math.max(most, head + STEP);
+        lines = rules.tiles.near(from, to, feet, least, most, node.ground);
+    }
+
+    private double leap() {
+        double leap = (double) 0.42F;
+        if (rules.constants.jumpBoost > 0) leap += (double) ((float) rules.constants.jumpBoost * 0.1F);
+        return leap;
+    }
+
+    private void start(ProofSet set, ProofTiles.Tile tile) {
+        range(set);
+        for (int axis = 0; axis < 2; axis++) {
+            ProofRuleLines own = lines[axis];
+            double a = Math.max(own.low(cell(axis)), tile.low(axis));
+            double b = Math.min(own.high(cell(axis)), tile.high(axis));
+            from[axis] = ProofRuleLines.within(a, b, placeLow[axis], placeHigh[axis]);
+        }
         if (touchesMedium(from[0], from[1], feet, head)) {
             rules.unsupported = true;
             return;
@@ -139,16 +220,14 @@ final class ProofRuleStep {
         double push = node.ground ? walk : AIR;
         go(slow, push, push * SNEAK_INPUT, vy, ladder);
         if (node.ground) {
-            double leap = (double) 0.42F;
-            if (rules.constants.jumpBoost > 0) leap += (double) ((float) rules.constants.jumpBoost * 0.1F);
             double straight = BOOST + 0.98 * push;
             double side = Math.sqrt(BOOST * BOOST + push * push + 2 * BOOST * push * Math.sqrt(0.5));
-            go(slow, Math.max(push, Math.max(straight, side)), push * SNEAK_INPUT, leap, ladder);
+            go(slow, Math.max(push, Math.max(straight, side)), push * SNEAK_INPUT, leap(), ladder);
         }
     }
 
     private int cell(int axis) {
-        return axis == 0 ? node.cellX : node.cellZ;
+        return cells[axis];
     }
 
     private double sprintSpeed() {
@@ -416,9 +495,29 @@ final class ProofRuleStep {
     }
 
     private void finish(ProofSet set, double[][] spread, Part x, Part z, double low, double after, boolean ground, double keep) {
-        ProofSet next = spread == null ? set.advance(x.stop, z.stop, keep, keep) : ProofRuleSpread.product(spread[0], spread[1], keep);
+        if (rules.wanted != null && !rules.wanted.level(low, after, ground)) return;
+        ProofSet next = spread == null ? set.advance(x.stop, z.stop, keep, keep) : ProofRuleSpread.product(spread[0], spread[1], keep, node.set instanceof ProofBox);
         if (next == null) return;
-        out.accept(new ProofNode(node.tick + 1, low, after, ground, x.cell, z.cell, next));
+        ProofTiles.Partition partition = rules.tiles.of(low, after, ground);
+        double[] spanX = span(0, x, next);
+        double[] spanZ = span(1, z, next);
+        List<ProofTiles.Tile> tiles = partition.touching(spanX[0], spanX[1], spanZ[0], spanZ[1]);
+        for (ProofTiles.Tile t : tiles) {
+            ProofSet part = next;
+            if (tiles.size() > 1) {
+                if (x.free()) part = part.cutPlace(0, t.x0 - SLACK, t.x1 + SLACK);
+                if (part != null && z.free()) part = part.cutPlace(1, t.z0 - SLACK, t.z1 + SLACK);
+                if (part == null) continue;
+            }
+            out.accept(new ProofNode(node.tick + 1, low, after, ground, t.id, partition.id, part, t));
+        }
+    }
+
+    private double[] span(int axis, Part part, ProofSet next) {
+        if (!part.free()) return new double[] {part.rep, part.rep};
+        double low = Math.max(lines[axis].low(part.cell), -next.support(axis == 0 ? -1 : 0, axis == 0 ? 0 : -1, 0));
+        double high = Math.min(lines[axis].high(part.cell), next.support(axis == 0 ? 1 : 0, axis == 0 ? 0 : 1, 0));
+        return high - low < INNER ? new double[] {part.rep, part.rep} : new double[] {low, high};
     }
 
     private void edge(ProofSet crept, double vy) {
@@ -478,8 +577,8 @@ final class ProofRuleStep {
     private void edgeCell(Part x, Part z, double[] box, double low, double high, double after, boolean ground) {
         boolean free = x.free() && z.free();
         if (floating || free && open(x.rep, z.rep)) {
-            if (floating || z.cell == node.cellZ && bridged(0, x.cell, reachLow[0], reachHigh[0])
-                    || x.cell == node.cellX && bridged(1, z.cell, reachLow[1], reachHigh[1])) {
+            if (floating || z.cell == cells[1] && bridged(0, x.cell, reachLow[0], reachHigh[0])
+                    || x.cell == cells[0] && bridged(1, z.cell, reachLow[1], reachHigh[1])) {
                 edgeOut(whole, x, z, box, low, high, after, ground);
             }
             return;

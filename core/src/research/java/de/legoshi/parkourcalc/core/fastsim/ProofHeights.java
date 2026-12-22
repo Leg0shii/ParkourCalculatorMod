@@ -51,10 +51,10 @@ final class ProofHeights {
         return near(tops, y) || near(bottoms, y + HEIGHT);
     }
 
-    boolean grazes(double x, double z, double y) {
+    boolean grazes(ProofTiles.Tile t, double y) {
         double half = ProofRuleLines.HALF;
         for (double[] b : boxes) {
-            if (x + half <= b[0] || x - half >= b[3] || z + half <= b[2] || z - half >= b[5]) continue;
+            if (t.x0 + half < b[0] - SAME || t.x1 - half > b[3] + SAME || t.z0 + half < b[2] - SAME || t.z1 - half > b[5] + SAME) continue;
             if (b[4] > y && b[4] < y + 2.0 * INSIDE || b[1] < y + HEIGHT && b[1] > y + HEIGHT - 2.0 * INSIDE) return true;
         }
         return false;

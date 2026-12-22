@@ -19,6 +19,7 @@ final class ProofTube {
     private final ProofMap map;
     private final ProofSearch.Goal goal;
     private final int horizon;
+    ProofTrail trail;
     private final double[] dirX = new double[ANGLES];
     private final double[] dirZ = new double[ANGLES];
     private final double[] least = new double[ANGLES];
@@ -135,7 +136,7 @@ final class ProofTube {
                     key.add(Math.round(p.motionZ / SPEED));
                     key.add(Math.round(p.posY / 0.01) * 4 + (p.onGround ? 1 : 0) + (p.sprinting ? 2 : 0));
                     key.add(Math.round(p.motionY / 0.01));
-                    if (next.containsKey(key) || !alive(p, horizon - t - 1)) continue;
+                    if (next.containsKey(key) || trail != null && !trail.meets(t + 1, p.posY, p.posY, p.motionY, p.onGround, ProofSet.point(p.posX, p.posZ, p.motionX, p.motionZ)) || !alive(p, horizon - t - 1)) continue;
                     next.put(key, new Step(p, s, keys));
                 }
             }
