@@ -13,6 +13,7 @@ final class ExactBack {
     private static final double SINE = 1.00006;
     private static final double AIR_KEEP = 0.91F;
     private static final double AIR_PUSH = 0.0260000006 * SINE + 1.0e-7;
+    private static final double WALK_AIR_PUSH = 0.0200000006 * SINE + 1.0e-7;
     private static final double SNEAK = Math.sqrt(2.0) * 0.3 * 0.98 * 1.00001;
     private static final double SPRINT = 1.0D + 0.30000001192092896D;
     private static final double LEAP = 0.42F;
@@ -84,12 +85,12 @@ final class ExactBack {
                 if (targets == null && !ends) continue;
                 links++;
                 double[] own = ExactBackPull.read(e.node.set);
-                double[] need = ends && unsupported ? own : back(e, ends, own, targets);
+                ProofSet need = ends && unsupported ? new ProofSet(own) : back(e, ends, own, targets);
                 if (need == null) continue;
                 e.alive = true;
                 left++;
-                e.node.set = new ProofSet(need);
-                Target target = new Target(e.low, e.high, e.node.vy, e.node.ground, e.node.gait, need);
+                e.node.set = need;
+                Target target = new Target(e.low, e.high, e.node.vy, e.node.ground, e.node.gait, ExactBackPull.read(need));
                 if (e.sources == null) continue;
                 ProofSearch.Entry last = null;
                 for (ProofSearch.Entry s : e.sources) {
@@ -113,7 +114,7 @@ final class ExactBack {
         return !kept.isEmpty() && kept.get(0) > 0;
     }
 
-    private double[] back(ProofSearch.Entry e, boolean ends, double[] own, List<Target> targets) {
+    private ProofSet back(ProofSearch.Entry e, boolean ends, double[] own, List<Target> targets) {
         ProofNode node = e.node;
         FastWorld world = rules.worldAt(node.tick);
         int x0 = floor(ExactBackPull.low(own, 0, ExactBackPull.ZERO));
@@ -123,7 +124,7 @@ final class ExactBack {
         int near = world.near(x0 - 2, floor(e.low + Math.min(0.0, node.vy)) - 2, z0 - 2, x1 + 2, floor(e.high + HEIGHT + STEP + Math.max(0.0, node.vy)) + 1, z1 + 2);
         if ((near & BlockKind.SOUL_SAND) != 0) {
             open++;
-            return own;
+            return new ProofSet(own);
         }
         boolean ladder = false;
         List<Double> keeps = new ArrayList<Double>(2);
@@ -142,9 +143,9 @@ final class ExactBack {
         double[] sum = ExactBackPull.nothing();
         boolean any = false;
         for (double ground : keeps) {
-            double stroll = node.ground ? walk(ground) : AIR_PUSH;
+            double stroll = node.ground ? walk(ground) : node.slow() ? WALK_AIR_PUSH : AIR_PUSH;
             double walk = node.ground && !node.contact() ? stroll * SPRINT : stroll;
-            double creep = node.ground ? stroll * SNEAK : 0.0;
+            double creep = stroll * SNEAK;
             double leap = node.ground && !node.contact() ? Math.max(walk, Math.max(0.2000001 + 0.98 * walk, Math.sqrt(0.04000001 + walk * walk + 0.4000001 * walk * Math.sqrt(0.5)))) * SINE : walk;
             double[] factors = (near & BlockKind.SLIME) != 0 && Math.abs(vy) < 0.1D ? new double[] {1.0, 0.4D + Math.abs(vy) * 0.2D} : new double[] {1.0};
             for (double factor : factors) {
@@ -163,10 +164,7 @@ final class ExactBack {
             }
         }
         if (!any) return null;
-        for (int i = 0; i < sum.length; i++) sum[i] = Math.min(sum[i], own[i]);
-        if (ExactBackPull.hollow(sum)) return null;
-        ProofSet close = new ProofSet(sum);
-        return close.tighten((1 << ExactBackPull.HALF) - 1, (1L << ExactBackPull.WIDTH) - 1, 0) ? sum : null;
+        return new ProofSet(own).meet(new ProofSet(sum));
     }
 
     private double walk(double keep) {
@@ -194,7 +192,8 @@ final class ExactBack {
     private void link(double[] sum, double[] own, ProofSearch.Entry e, FastWorld world, Target t, double keep, double push, double sneak, boolean ladder) {
         edges++;
         boolean slow = t.gait == ANY || (t.gait & ProofNode.SLOW) != 0;
-        double creep = slow ? sneak : 0.0;
+        double creep = slow && e.node.ground ? sneak : 0.0;
+        if (slow && t.gait != ANY && !e.node.contact()) push = sneak;
         if (t.gait == ANY || (t.gait & ProofNode.CONTACT) == 0) {
             pull.free(sum, own, t.need, keep, push, ladder);
             if (creep > 0.0) pull.crept(sum, own, t.need, keep, creep);
