@@ -166,6 +166,11 @@ final class PlanBackward {
                 }
             }
         }
+        for (PlanHop hop : map.hops) {
+            if (hop.surface == surface && layers.size() >= PlanHop.TICKS) {
+                out = joined(out, hop.backward(reach, layers.get(layers.size() - PlanHop.TICKS)[surface], groundSpeed));
+            }
+        }
         out = joined(out, flight(surface, true).now[0]);
         PlanCells walked = flight(surface, false).now[0];
         out = joined(out, s.perch ? walked : reach.without(walked, map.solid[surface]));

@@ -470,6 +470,12 @@ final class PlanReach {
         if (map.surfaces[surface].perch) {
             return;
         }
+        for (int i = 0; i < map.hops.length; i++) {
+            PlanCells hopped = map.hops[i].surface != surface || tick + PlanHop.TICKS > limit || !landings.wants(surface, tick + PlanHop.TICKS) ? null : map.hops[i].forward(this, cells);
+            if (hopped != null) {
+                landings.land(new Leg(surface, tick, WindowContact.Exit.JUMP).over(PlanHop.LEG - i), surface, tick + PlanHop.TICKS, hopped, 0.0);
+            }
+        }
         PlanCells on = standing(cells, surface);
         PlanCells off = without(edge, map.support[surface]);
         Leg step = new Leg(surface, tick, WindowContact.Exit.STEP);
