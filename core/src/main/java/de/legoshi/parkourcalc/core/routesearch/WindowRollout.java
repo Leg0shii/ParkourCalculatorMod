@@ -377,7 +377,7 @@ final class WindowRollout {
         }
         boolean lifted = whole != null && whole.flights && heights != null && at == 0 && !ground && keepsHeight(contact, p);
         if (stop != null) {
-            stop.hit(scene.real, p, fromX, fromZ);
+            stop.stops(scene.real, p, fromX, fromZ);
             movement.setPosition(p, p.posX, p.posY, p.posZ);
         }
         ticks++;
