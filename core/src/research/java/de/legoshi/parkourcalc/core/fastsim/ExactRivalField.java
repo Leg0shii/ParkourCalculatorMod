@@ -48,6 +48,9 @@ final class ExactRivalField {
     long passes;
     String why;
     int[][] became;
+    double[] arc;
+    boolean[] jump;
+    private final double[] spot = new double[2];
     private int[] prior;
     final int[] origin;
     private final double[] use;
@@ -139,6 +142,50 @@ final class ExactRivalField {
         return slow(box[b], box[b + 1], rows[(2 * e + a) * ROW + CREEP]);
     }
 
+    double thrust(int e, double cx, double cz) {
+        double size = Math.sqrt(cx * cx + cz * cz);
+        spot[0] = size > 0 ? push[e] * cx / size : 0.0;
+        spot[1] = size > 0 ? push[e] * cz / size : 0.0;
+        if (arc == null || arc[3 * e + 1] <= 0 || size == 0) return push[e] * size;
+        double middle = arc[3 * e];
+        double half = arc[3 * e + 1];
+        double off = Math.IEEEremainder(StrictMath.atan2(cz, cx) - middle, 2 * Math.PI);
+        if (Math.abs(off) <= half) return push[e] * size;
+        double best = Double.NEGATIVE_INFINITY;
+        for (int side = -1; side < 2; side += 2) {
+            double x = StrictMath.cos(middle + side * half);
+            double z = StrictMath.sin(middle + side * half);
+            for (int i = 0; i < 2; i++) {
+                double r = i == 0 ? push[e] : arc[3 * e + 2];
+                double sum = r * (x * cx + z * cz);
+                if (sum <= best) continue;
+                best = sum;
+                spot[0] = r * x;
+                spot[1] = r * z;
+            }
+        }
+        return best;
+    }
+
+    boolean ringed(int e) {
+        return arc != null && arc[3 * e + 1] > 0;
+    }
+
+    private void hand(ExactRivalField out) {
+        System.arraycopy(origin, 0, out.origin, 0, nodes);
+        out.jump = jump;
+        out.arc = arc;
+    }
+
+    ExactRivalField pushed(boolean[] kept, double[] radius, double[] arcs) {
+        boolean[] own = edgeOpen.clone();
+        for (int e = 0; e < edges; e++) own[e] &= kept[e];
+        ExactRivalField out = new ExactRivalField(box.clone(), tick, end, from, to, rows.clone(), radius, clamp, soft, nodeOpen, own, new boolean[nodes]);
+        hand(out);
+        out.arc = arcs;
+        return out;
+    }
+
     boolean clamped(int e, int a) {
         int n = from[e] * DIM + 2 + a;
         return clamp[e] < Math.max(box[2 * n + 1], -box[2 * n]) + push[e] + rows[(2 * e + a) * ROW + CREEP];
@@ -199,7 +246,7 @@ final class ExactRivalField {
         double cx = hold[0];
         double z = axis(e, 1, 0.0, 0.0, hold);
         double cz = hold[0];
-        double best = x + z + push[e] * Math.sqrt(cx * cx + cz * cz);
+        double best = x + z + thrust(e, cx, cz);
         turn[0] = 0.0;
         turn[1] = 0.0;
         turnSpeed[0] = 0.0;
@@ -229,7 +276,7 @@ final class ExactRivalField {
                     double k = i > 4 ? speedHint : 0.0;
                     if (m > 0 && !up || m < 0 && !down) continue;
                     double own = axis(e, a, m, k, hold);
-                    double sum = own + other + push[e] * Math.sqrt(hold[0] * hold[0] + cross * cross);
+                    double sum = own + other + (a == 0 ? thrust(e, hold[0], cross) : thrust(e, cross, hold[0]));
                     if (sum >= best - 1.0e-12) continue;
                     best = sum;
                     better = true;
@@ -256,7 +303,9 @@ final class ExactRivalField {
         double cx = hold[0];
         axis(e, 1, turn[1], turnSpeed[1], hold);
         double cz = hold[0];
-        double size = Math.sqrt(cx * cx + cz * cz);
+        thrust(e, cx, cz);
+        double ux = spot[0];
+        double uz = spot[1];
         int n = from[e] * DIM;
         int t = to[e] * DIM;
         for (int a = 0; a < 2; a++) {
@@ -278,7 +327,7 @@ final class ExactRivalField {
                 double runHigh = kind == BOTH ? runHigh(high, stop) : high;
                 boolean still = kind == STOPS || kind == BOTH && most(cw - weight[n + 2 + a], runLow, runHigh) < most(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop));
                 v = still ? pick(-weight[n + 2 + a], Math.max(low, -stop), Math.min(high, stop)) : pick(cw - weight[n + 2 + a], runLow, runHigh);
-                w = (still ? 0.0 : v) + (size > 0 ? push[e] * (a == 0 ? cx : cz) / size : 0.0);
+                w = (still ? 0.0 : v) + (a == 0 ? ux : uz);
             }
             leave[a] = p;
             leave[2 + a] = v;
@@ -521,9 +570,11 @@ final class ExactRivalField {
             boolean loose = clamped(e, a);
             double pLow = Math.max(rows[r + PLACE_LOW], box[n]);
             double pHigh = Math.min(rows[r + PLACE_HIGH], box[n + 1]);
-            double more = push[e] + (slow(e, a) == RUNS ? 0.0 : rows[r + CREEP]);
-            double wLow = loose ? -clamp[e] : box[n + 4] - more;
-            double wHigh = loose ? clamp[e] : box[n + 5] + more;
+            double drift = slow(e, a) == RUNS ? 0.0 : rows[r + CREEP];
+            double up = thrust(e, a == 0 ? 1 : 0, a) + drift;
+            double down = thrust(e, a == 0 ? -1 : 0, -a) + drift;
+            double wLow = loose ? -clamp[e] : box[n + 4] - down;
+            double wHigh = loose ? clamp[e] : box[n + 5] + up;
             double keep = rows[r + KEEP];
             if (keep > 0) {
                 wLow = Math.max(wLow, box[t + 4] / keep - ROUND);
@@ -560,8 +611,8 @@ final class ExactRivalField {
                 span[s + 3] = rows[r + SHIFT] + most(rows[r + HOLD], pLow, pHigh) + (rows[r + GAIN] > 0 ? wHigh : 0.0);
             }
             s += 8;
-            span[s] = loose ? box[n + 4] : Math.max(box[n + 4], wLow - more);
-            span[s + 1] = loose ? box[n + 5] : Math.min(box[n + 5], wHigh + more);
+            span[s] = loose ? box[n + 4] : Math.max(box[n + 4], wLow - up);
+            span[s + 1] = loose ? box[n + 5] : Math.min(box[n + 5], wHigh + down);
             span[s + 2] = keep * wLow;
             span[s + 3] = keep * wHigh;
             if (span[s] > span[s + 1]) {
@@ -576,13 +627,13 @@ final class ExactRivalField {
         boolean[] own = edgeOpen.clone();
         for (int e = 0; e < edges; e++) own[e] &= kept[e];
         ExactRivalField out = new ExactRivalField(box.clone(), tick, end, from, to, rows.clone(), push, clamp, soft, nodeOpen, own, new boolean[nodes]);
-        System.arraycopy(origin, 0, out.origin, 0, nodes);
+        hand(out);
         return out;
     }
 
     ExactRivalField only(boolean[] shut, double[] tighter) {
         ExactRivalField out = new ExactRivalField(tighter == null ? box.clone() : tighter, tick, end, from, to, rows.clone(), push, clamp, soft, nodeOpen, edgeOpen, shut);
-        System.arraycopy(origin, 0, out.origin, 0, nodes);
+        hand(out);
         return out;
     }
 

@@ -11,12 +11,16 @@ final class ExactRivalTree {
     private static final double[] SCALE = {1.0, 1.0, 100.0, 100.0};
     private static final double RARE = 0.002;
     private static final double MODE = 0.02;
+    private static final double SLOW = 0.005;
+    private static final double BOOST = 0.2;
+    private static final double WALK = 0.02001;
 
     private static final class Leaf {
         final ExactRivalField field;
         final int depth;
         final String path;
         ExactRivalCone.Memo memo;
+        double part = -1;
 
         Leaf(ExactRivalField field, int depth, String path) {
             this.field = field;
@@ -87,7 +91,7 @@ final class ExactRivalTree {
                 if (more == null || System.nanoTime() > deadline) halt = true;
                 else if (more.isEmpty()) {
                     refused++;
-                    closed += Math.pow(0.5, leaf.depth);
+                    closed += leaf.part;
                 } else open.addAll(more);
                 notifyAll();
             }
@@ -133,10 +137,13 @@ final class ExactRivalTree {
                 f.openNodes(), f.openEdges(), cone.rounds, cone.cost, cone.bound, v, shut ? "REFUSED" : "OPEN", closed, open.size(), seconds());
         if (shut) return out;
         double[] flow = cone.flow();
-        List<Leaf> split = sort(leaf, flow);
+        List<Leaf> split = sort(leaf, flow, cone.pushes());
         if (follow(f, flow, cone.arrivals(), leaf, split == null)) return null;
         if (split == null) split = branch(leaf, flow);
-        if (split != null) for (Leaf l : split) l.memo = memo;
+        if (split != null) for (Leaf l : split) {
+            l.memo = memo;
+            l.part = leaf.part / split.size();
+        }
         return split != null ? split : fail(leaf, flow);
     }
 
@@ -147,7 +154,7 @@ final class ExactRivalTree {
         return new double[] {Double.parseDouble(w[at + 2].split("\\.\\.")[0]), Double.parseDouble(w[at + 4].split("\\.\\.")[0]), w[at - 3].hashCode() % 100003 + 7.0 * (w[at - 2].hashCode() % 100003) + 13.0 * w[at - 1].charAt(0)};
     }
 
-    private List<Leaf> sort(Leaf leaf, double[] flow) {
+    private List<Leaf> sort(Leaf leaf, double[] flow, double[] pushes) {
         ExactRivalField f = leaf.field;
         double[][] kinds = new double[f.nodes][];
         double[] key = new double[f.edges];
@@ -191,6 +198,8 @@ final class ExactRivalTree {
                 }
             }
         }
+        List<Leaf> truer = real(leaf, flow, pushes, most, last);
+        if (truer != null) return truer;
         if (bestTick < 0) return null;
         List<Leaf> split = new ArrayList<Leaf>();
         for (int side = 0; side < 2; side++) {
@@ -204,6 +213,109 @@ final class ExactRivalTree {
             split.add(side == 1 && heavy < 0 ? 0 : split.size(), new Leaf(f.along(kept), leaf.depth + 1, leaf.path + String.format(Locale.ROOT, " t%d%s%s", bestTick, new String[] {"x", "z", "y", "e"}[bestAxis], side == 0 ? bestAxis < 2 ? "<" : "!" : bestAxis < 2 ? ">" : "=")
                     + (bestAxis < 2 ? String.format(Locale.ROOT, "%.1f", bestCut % 100) : "")));
         }
+        return split;
+    }
+
+    private static double lack(ExactRivalField f, double[] flow, double[] pushes, int e) {
+        double y = flow[5 * e];
+        if (f.jump == null || !f.jump[e] || y < 1.0e-9 || !f.ringed(e) && f.push[e] < BOOST) return 0;
+        return Math.max(0.0, inner(f.push[e]) - Math.hypot(pushes[4 * e], pushes[4 * e + 1]) / y);
+    }
+
+    private static double run(double push) {
+        return (push - BOOST) / 0.98;
+    }
+
+    private static double inner(double push) {
+        double p = run(push);
+        return 0.998 * Math.sqrt(BOOST * BOOST + p * p + 2 * BOOST * p * Math.sqrt(0.5));
+    }
+
+    private List<Leaf> real(Leaf leaf, double[] flow, double[] pushes, double most, int last) {
+        ExactRivalField f = leaf.field;
+        int first = f.tick[0];
+        double[] ring = new double[last - first + 1];
+        double[][] stop = new double[2][last - first + 1];
+        double[][] aim = new double[last - first + 1][2];
+        for (int e = 0; e < f.edges; e++) {
+            if (!f.edgeOpen[e] || flow[5 * e] < 1.0e-9) continue;
+            int t = f.tick[f.from[e]] - first;
+            double lack = lack(f, flow, pushes, e);
+            ring[t] += 3 * flow[5 * e] * lack;
+            if (lack > 0) for (int a = 0; a < 2; a++) aim[t][a] += pushes[4 * e + a];
+            for (int a = 0; a < 2; a++) stop[a][t] += 12 * pushes[4 * e + 2 + a];
+        }
+        int tick = -1;
+        int kind = 0;
+        for (int t = 0; t < ring.length; t++) {
+            for (int k = 0; k < 3; k++) {
+                double worth = k == 0 ? ring[t] : stop[k - 1][t];
+                if (worth <= most) continue;
+                most = worth;
+                tick = first + t;
+                kind = k;
+            }
+        }
+        if (tick < 0) return null;
+        List<Leaf> split = new ArrayList<Leaf>();
+        if (kind > 0) {
+            double[][] cut = {{Double.NEGATIVE_INFINITY, -SLOW}, {-SLOW, SLOW}, {SLOW, Double.POSITIVE_INFINITY}};
+            for (int side = 0; side < 3; side++) {
+                double[] box = f.box.clone();
+                boolean[] shut = new boolean[f.nodes];
+                boolean any = false;
+                for (int n = 0; n < f.nodes; n++) {
+                    if (f.tick[n] != tick || !f.nodeOpen[n]) continue;
+                    int i = 2 * (n * 4 + 1 + kind);
+                    box[i] = Math.max(box[i], cut[side][0]);
+                    box[i + 1] = Math.min(box[i + 1], cut[side][1]);
+                    if (box[i] > box[i + 1]) {
+                        shut[n] = true;
+                        box[i] = box[i + 1];
+                    } else any = true;
+                }
+                if (any) split.add(new Leaf(f.only(shut, box), leaf.depth + 1, leaf.path + " t" + tick + (kind == 1 ? "vx" : "vz") + "-0+".charAt(side)));
+            }
+            return split;
+        }
+        double angle = Math.atan2(aim[tick - first][1], aim[tick - first][0]);
+        double middle = 0;
+        double half = 0;
+        for (int e = 0; e < f.edges; e++) {
+            if (!f.edgeOpen[e] || f.tick[f.from[e]] != tick || !f.jump[e] || !f.ringed(e)) continue;
+            middle = f.arc[3 * e];
+            half = f.arc[3 * e + 1];
+        }
+        int many = half > 0 ? 2 : 5;
+        double off = half > 0 ? Math.max(-0.6 * half, Math.min(0.6 * half, Math.IEEEremainder(angle - middle, 2 * Math.PI))) : 0;
+        for (int i = 0; i < many; i++) {
+            double[] arcs = f.arc == null ? new double[3 * f.edges] : f.arc.clone();
+            double[] push = f.push.clone();
+            boolean[] kept = new boolean[f.edges];
+            java.util.Arrays.fill(kept, true);
+            boolean walk = i == 4;
+            double own = half > 0 ? 0.5 * (half + (i == 0 ? off : -off)) : 0.25 * Math.PI;
+            double at = half > 0 ? middle + (i == 0 ? -half + own : half - own) : angle + (i + 0.5) * 0.5 * Math.PI;
+            boolean[] mixed = new boolean[f.nodes];
+            boolean[] leapt = new boolean[f.nodes];
+            for (int e = 0; e < f.edges; e++) {
+                if (!f.edgeOpen[e] || f.tick[f.from[e]] != tick) continue;
+                boolean jump = f.jump[e] && f.push[e] > BOOST;
+                if (jump) leapt[f.to[e]] = true;
+                else mixed[f.to[e]] = true;
+                kept[e] = walk || jump;
+                if (!jump) continue;
+                if (walk) push[e] = run(f.push[e]) / 1.3 * 1.0002;
+                else {
+                    arcs[3 * e] = at;
+                    arcs[3 * e + 1] = own + 1.0e-6;
+                    arcs[3 * e + 2] = inner(f.push[e]);
+                }
+            }
+            if (walk) for (int e = 0; e < f.edges; e++) if (f.edgeOpen[e] && leapt[f.from[e]] && !mixed[f.from[e]]) push[e] = Math.min(push[e], WALK);
+            split.add(new Leaf(f.pushed(kept, push, arcs), leaf.depth + 1, leaf.path + " t" + tick + (walk ? "walk" : String.format(Locale.ROOT, "jump%.0f+%.0f", Math.toDegrees(at), Math.toDegrees(own)))));
+        }
+        java.util.Collections.reverse(split);
         return split;
     }
 
@@ -342,6 +454,11 @@ final class ExactRivalTree {
                 ExactRival.say("CHAIN cost %.7f bound %.7f gap %.1e depth %d at %.1f s", cone.cost, cone.bound, cone.gap(), leaf.depth, seconds());
             }
             if (cone.miss > 1.0e-6 || cone.cost > 1.0e-6) return false;
+            double[] way = cone.flow();
+            double[] pushes = cone.pushes();
+            for (int e = 0; e < one.edges; e++) {
+                if (one.edgeOpen[e] && way[5 * e] > 0.01 && (lack(one, way, pushes, e) > 0.006 || Math.max(pushes[4 * e + 2], pushes[4 * e + 3]) > 0.0004)) return false;
+            }
             if (chain != null) return true;
             chain = "OPEN CHAIN depth " + leaf.depth + leaf.path + "\n" + tell(one, cone.flow());
         }
@@ -392,8 +509,19 @@ final class ExactRivalTree {
             f = ExactRival.joined(f, names);
             ExactRival.say("JOINED nodes %d edges %d open nodes %d edges %d", f.nodes, f.edges, f.openNodes(), f.openEdges());
         }
+        f.jump = new boolean[f.edges];
+        for (int e = 0; e < f.edges; e++) {
+            if (f.soft[e] || f.end[f.to[e]]) continue;
+            String[] w = names.get(f.from[e]).trim().split("\\s+");
+            String[] next = names.get(f.to[e]).trim().split("\\s+");
+            int at = java.util.Arrays.asList(w).indexOf("cell");
+            int then = java.util.Arrays.asList(next).indexOf("cell");
+            f.jump[e] = w[at - 1].startsWith("g") && Double.parseDouble(next[then - 2]) > 0.2 && f.push[e] > 0.25;
+        }
         final ExactRivalTree tree = new ExactRivalTree(names, Double.parseDouble(args[1]));
-        tree.open.add(new Leaf(f, 0, ""));
+        Leaf root = new Leaf(f, 0, "");
+        root.part = 1;
+        tree.open.add(root);
         Thread[] crew = new Thread[Integer.getInteger("pkc.rival.threads", 1)];
         for (int i = 0; i < crew.length; i++) {
             crew[i] = new Thread() {

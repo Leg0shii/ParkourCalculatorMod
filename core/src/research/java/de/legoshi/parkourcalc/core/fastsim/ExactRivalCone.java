@@ -20,9 +20,9 @@ final class ExactRivalCone {
         int key;
         int size;
         int count;
-        final int[] first = new int[40];
-        final int[] at = new int[160];
-        final double[] of = new double[160];
+        final int[] first = new int[48];
+        final int[] at = new int[200];
+        final double[] of = new double[200];
         final int[][] place = new int[2][];
         final int[] above = {-1, -1};
         final int[] below = {-1, -1};
@@ -294,6 +294,22 @@ final class ExactRivalCone {
             }
             p.move[(1 + a) * size + place] += field.rows[r + ExactRivalField.HOLD];
             p.move[(1 + a) * size] += field.rows[r + ExactRivalField.SHIFT];
+        }
+        if (field.ringed(e) && p.pushed[0] && p.pushed[1]) {
+            double middle = field.arc[3 * e];
+            double half = field.arc[3 * e + 1];
+            double[] c = new double[size];
+            c[5] = StrictMath.cos(middle);
+            c[6] = StrictMath.sin(middle);
+            c[0] = -field.arc[3 * e + 2] * StrictMath.cos(half) + THIN;
+            p.row(c);
+            for (int side = -1; side < 2; side += 2) {
+                c = new double[size];
+                c[5] = side * StrictMath.sin(middle + side * half);
+                c[6] = -side * StrictMath.cos(middle + side * half);
+                c[0] = THIN;
+                p.row(c);
+            }
         }
         for (int i = 1; i < BAL; i++) for (int k = 1; k < 5; k++) p.move[i * size] += p.mid[k] * p.move[i * size + k];
         p.from = start[layer[n]] + row[n];
@@ -828,6 +844,22 @@ final class ExactRivalCone {
     double[] flow() {
         double[] out = new double[field.edges * 5];
         for (Part p : parts) for (int d = 0; d < 5; d++) out[p.edge * 5 + d] += p.x[d] + p.mid[d] * p.x[0];
+        return out;
+    }
+
+    double[] pushes() {
+        double[] out = new double[field.edges * 4];
+        for (Part p : parts) {
+            int extra = 7;
+            for (int a = 0; a < 2; a++) {
+                if (p.pushed[a]) out[p.edge * 4 + a] += p.x[5 + a];
+                if (!p.pushed[a] || field.slow(p.edge, a) != ExactRivalField.BOTH) continue;
+                double still = p.x[extra];
+                double run = p.x[3 + a] + p.mid[3 + a] * p.x[0] - still;
+                out[p.edge * 4 + 2 + a] += Math.min(Math.abs(still), Math.abs(run));
+                extra += 2;
+            }
+        }
         return out;
     }
 
