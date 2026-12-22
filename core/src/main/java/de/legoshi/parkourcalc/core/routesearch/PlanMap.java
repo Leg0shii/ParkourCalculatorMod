@@ -108,6 +108,8 @@ final class PlanMap implements Cloneable {
             pools[i].inner = new long[size()];
             fill(pools[i].outer, pools[i].rect(), true);
             fill(pools[i].inner, pools[i].rect(), false);
+            pools[i].core = new long[size()];
+            fill(pools[i].core, pools[i].coreRect(), false);
         }
         ladders = holds.toArray(new PlanLadder[0]);
         columns = new long[ladders.length][size()];

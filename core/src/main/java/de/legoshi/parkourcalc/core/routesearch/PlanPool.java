@@ -32,6 +32,7 @@ final class PlanPool {
     final int high;
     long[] outer;
     long[] inner;
+    long[] core;
     int[] walls = new int[0];
     private final Map<Entry, Kick[][]> kicks = new ConcurrentHashMap<Entry, Kick[][]>();
 
@@ -232,6 +233,11 @@ final class PlanPool {
 
     double[] rect() {
         return new double[]{west - REACH, east + 1 + REACH, north - REACH, south + 1 + REACH};
+    }
+
+    double[] coreRect() {
+        double[] r = rect();
+        return new double[]{r[0] + PlanLadder.GLIDE, r[1] - PlanLadder.GLIDE, r[2] + PlanLadder.GLIDE, r[3] - PlanLadder.GLIDE};
     }
 
     double[] dryRect() {

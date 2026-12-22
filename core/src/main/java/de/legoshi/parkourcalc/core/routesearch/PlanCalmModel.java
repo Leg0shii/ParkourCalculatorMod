@@ -255,6 +255,7 @@ final class PlanCalmModel {
         List<double[]> over = new ArrayList<double[]>();
         double out = a.posY + (b.posY - a.posY) * WATER - SINK + CLIMB;
         boolean leans = wet[t] && b.collidedHorizontally;
+        boolean beside = t + 1 < n && !wet[t + 1] && !rung[t + 1] && !b.onGround;
         boolean stands = b.onGround;
         boolean bumps = b.collidedVertically && !b.onGround && b.posY >= a.posY;
         for (int bx = floor(b.posX - NEAR); bx <= floor(b.posX + NEAR); bx++) {
@@ -290,6 +291,9 @@ final class PlanCalmModel {
                     if (block.has(BlockKind.WATER) && by + 1 > a.posY + SOAK && by < a.posY + WindowScene.BODY - SOAK) {
                         pool.add(new double[]{bx - WindowScene.HALF_WIDTH + SKIN, bx + 1 + WindowScene.HALF_WIDTH - SKIN,
                                 bz - WindowScene.HALF_WIDTH + SKIN, bz + 1 + WindowScene.HALF_WIDTH - SKIN});
+                    }
+                    if (beside && by == floor(b.posY) && block.has(BlockKind.LADDER)) {
+                        body.add(new double[]{bx, bx + 1, bz, bz + 1});
                     }
                     if (rungCounts[t] && by == floor(a.posY) && block.has(BlockKind.LADDER)) {
                         ladders.add(new double[]{bx, bx + 1, bz, bz + 1});

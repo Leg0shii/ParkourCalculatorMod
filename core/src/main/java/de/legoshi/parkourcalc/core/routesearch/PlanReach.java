@@ -757,7 +757,7 @@ final class PlanReach {
             vy = PlanPool.sinking(v);
             if (n == kick.ticks - 1) {
                 cells = within(cells, map.strips[kick.wall]);
-                cells = pool.blocksKick(y, v) ? without(cells, pool.inner) : cells;
+                cells = pool.blocksKick(y, v) ? without(cells, pool.core) : cells;
                 cells = cells != null && beside(map.ladders[kick.wall], before, cells, y) ? cells : null;
             }
         }
@@ -780,7 +780,7 @@ final class PlanReach {
                     }
                     int presses = s.presses | jump << n;
                     PlanCells touching = map.ladders[held.ladder].touches(y) ? within(out, map.faces[held.ladder]) : null;
-                    touching = pool.blocksKick(y, v) ? without(touching, pool.inner) : touching;
+                    touching = pool.blocksKick(y, v) ? without(touching, pool.core) : touching;
                     if (touching != null && beside(map.ladders[held.ladder], s.cells, out, y)) {
                         add(next, new Stroke(touching, y, PlanPool.KICK, presses, s.kicks | 1 << n));
                     }
