@@ -605,6 +605,7 @@ public class RouteBenchSuite {
         if (name.equals("hop")) return (p, budget) -> hop(p, budget);
         if (name.equals("plancalm")) return (p, budget) -> PlanCalmBench.run(p, budget);
         if (name.equals("plankeys")) return (p, budget) -> PlanKeysBench.run(p);
+        if (name.equals("flow")) return (p, budget) -> RouteFlowBench.run(p, budget);
         if (name.equals("plan")) return (p, budget) -> plan(p, budget);
         if (name.equals("wholerows")) return (p, budget) -> WholeBench.rows(p);
         if (name.equals("whole")) return (p, budget) -> WholeBench.search(p, budget);
@@ -625,6 +626,9 @@ public class RouteBenchSuite {
         if (name.equals("loose")) return (p, budget) -> loose(p, budget);
         if (name.equals("ahead")) return (p, budget) -> AheadBench.run(p, budget);
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
+        if (name.equals("seams")) return (p, budget) -> SeamsBench.run(p, budget);
+        if (name.equals("chain")) return (p, budget) -> ChainBench.run(p, budget);
+        if (name.equals("probe")) return (p, budget) -> WindowBench.run(p);
         if (name.equals("oracle")) return (p, budget) -> oracle(p);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);
         if (name.equals("rerouterows")) return (p, budget) -> rerouteRows(p, budget);
@@ -714,6 +718,8 @@ public class RouteBenchSuite {
         de.legoshi.parkourcalc.core.routesearch.PlanSearch.Config c = new de.legoshi.parkourcalc.core.routesearch.PlanSearch.Config();
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
         c.maxWork = Long.getLong("pkc.plan.work", c.maxWork);
+        c.leastTicks = Integer.getInteger("pkc.plan.least", c.leastTicks);
+        c.maxTicks = Integer.getInteger("pkc.plan.most", c.maxTicks);
         c.listWork = Long.getLong("pkc.plan.listWork", c.listWork);
         c.mostPlans = Integer.getInteger("pkc.plan.plans", c.mostPlans);
         c.firstAttempts = Integer.getInteger("pkc.plan.attempts", c.firstAttempts);

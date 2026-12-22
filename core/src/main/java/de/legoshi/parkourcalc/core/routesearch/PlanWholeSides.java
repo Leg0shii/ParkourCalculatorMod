@@ -49,6 +49,7 @@ final class PlanWholeSides {
     double deepest;
     int deepestTick;
     private boolean deepestFeet;
+    private boolean deepestStuck;
     final double[] deepestRect = new double[4];
     final double[] ways = new double[4];
     private final double[] now = new double[4];
@@ -78,7 +79,8 @@ final class PlanWholeSides {
         now[NORTH] = p.posZ - rects[at + 2];
         now[SOUTH] = rects[at + 3] - p.posZ;
         double depth = Math.min(Math.min(now[WEST], now[EAST]), Math.min(now[NORTH], now[SOUTH])) + rows.margin;
-        if (TURNS && atFeet && t > 1) {
+        boolean stuck = false;
+        if (TURNS && atFeet && (t > 1 || from == 0) && rows.xFirst()) {
             double before = rows.before(t).posZ;
             double north = before - rects[at + 2];
             double south = rects[at + 3] - before;
@@ -87,12 +89,14 @@ final class PlanWholeSides {
                 depth = turned + rows.margin;
                 now[NORTH] = Math.max(now[NORTH], north);
                 now[SOUTH] = Math.max(now[SOUTH], south);
+                stuck = t == 1;
             }
         }
         if (depth > deepest) {
             deepest = depth;
             deepestTick = from + t;
             deepestFeet = atFeet;
+            deepestStuck = stuck;
             outside = null;
             System.arraycopy(rects, at, deepestRect, 0, 4);
             System.arraycopy(now, 0, ways, 0, 4);
@@ -101,6 +105,10 @@ final class PlanWholeSides {
     }
 
     List<double[]> stands(int t, FastPlayer p, List<double[]> rects, double inset) {
+        return stands(t, p, rects, inset, false);
+    }
+
+    List<double[]> stands(int t, FastPlayer p, List<double[]> rects, double inset, boolean steps) {
         if (rects.size() < 2) {
             return rects;
         }
@@ -113,7 +121,7 @@ final class PlanWholeSides {
         if (!open) {
             return rects;
         }
-        PlanWholeStands.Union union = stands.of(t, rects);
+        PlanWholeStands.Union union = stands.of(t, rects, steps && !steppedBeside(from + t));
         double out = union.outside(p.posX, p.posZ, inset);
         if (out > deepest) {
             deepest = out;
@@ -121,6 +129,15 @@ final class PlanWholeSides {
             outside = union;
         }
         return union.hull;
+    }
+
+    private boolean steppedBeside(int tick) {
+        for (Choice c : made) {
+            if (c.rect == PlanWholeStands.ANYWHERE && Math.abs(c.tick - tick) == 1) {
+                return true;
+            }
+        }
+        return false;
     }
 
     List<double[]> standing(int t, List<double[]> support, double[] rects, int count) {
@@ -219,11 +236,14 @@ final class PlanWholeSides {
         }
         Integer[] order = {WEST, EAST, NORTH, SOUTH};
         Arrays.sort(order, (a, b) -> Double.compare(ways[a], ways[b]));
-        Choice[] out = new Choice[4];
-        for (int i = 0; i < 4; i++) {
-            out[i] = new Choice(tick, rect, order[i]);
-            out[i].feet = deepestFeet;
+        List<Choice> out = new ArrayList<Choice>();
+        for (int side : order) {
+            if (!deepestStuck || side < NORTH || ways[side] <= TURNED) {
+                Choice c = new Choice(tick, rect, side);
+                c.feet = deepestFeet;
+                out.add(c);
+            }
         }
-        return out;
+        return out.toArray(new Choice[0]);
     }
 }

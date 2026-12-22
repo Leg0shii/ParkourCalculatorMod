@@ -6,9 +6,11 @@ import de.legoshi.parkourcalc.core.MediumWorldFakeSimulator.World;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
@@ -22,6 +24,7 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
+import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -95,6 +98,90 @@ public class RouteSearchSafetyTest {
         rig.poll(60.0);
         assertFalse(rig.controller.isRunning());
         assertEquals(Collections.emptySet(), rig.foreign);
+    }
+
+    @Test
+    public void manyPressesLeaveNeitherMemoryNorThreadsBehind() throws Exception {
+        Rig rig = new Rig(20);
+        long first = 0L;
+        long last = 0L;
+        for (int press = 0; press < 8; press++) {
+            rig.controller.search();
+            rig.poll(1.0);
+            assertTrue(rig.controller.isRunning());
+            WeakReference<RouteSearch> search = new WeakReference<RouteSearch>(rig.controller.lastSearch());
+            assertNotNull(rig.controller.lastSearch());
+            rig.controller.cancel();
+            rig.poll(10.0);
+            assertFalse(rig.controller.isRunning());
+            for (int i = 0; i < 200 && routeThreads() > 0; i++) Thread.sleep(20L);
+            assertEquals(0, routeThreads());
+            rig.controller.poll();
+            last = liveBytes();
+            assertNull("press " + press, search.get());
+            if (press == 1) first = last;
+        }
+        assertTrue(first + " to " + last, last - first < 8L << 20);
+    }
+
+    @Test
+    public void aFullHeapStopsTheSearch() throws Exception {
+        Rig rig = new Rig(20);
+        rig.controller.setHeapShare(() -> 0.95);
+        rig.controller.search();
+        rig.poll(10.0);
+        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals("Stopped: the game is almost out of memory", rig.controller.failure());
+        rig.controller.setHeapShare(() -> 0.5);
+        rig.controller.search();
+        rig.poll(1.0);
+        assertTrue(rig.controller.isRunning());
+        rig.controller.cancel();
+        rig.poll(10.0);
+        assertEquals("Stopped", rig.controller.failure());
+    }
+
+    @Test
+    public void aStoppedWaveSearchDoesNotStartItsNextLayer() throws Exception {
+        FastWorld world = new FastWorld(-8, 0, -8, 24, 12, 8);
+        Rig.fill(world, -4, 0, -4, 20, 0, 4);
+        FastPlayer start = new FastPlayer();
+        start.posX = 0.5;
+        start.posY = 1.0;
+        start.posZ = 0.5;
+        start.onGround = true;
+        WaveSearch.Result three = wave(world, start, 3, 12);
+        WaveSearch.Result stopped = wave(world, start, 12, 3);
+        assertEquals("time", stopped.end);
+        assertFalse(stopped.found);
+        assertTrue(three.sims > 0L);
+        assertEquals(three.sims, stopped.sims);
+    }
+
+    private static WaveSearch.Result wave(FastWorld world, FastPlayer start, int ticks, int stopAt) throws Exception {
+        WaveSearch.Config config = new WaveSearch.Config();
+        config.threads = 2;
+        config.maxTicks = ticks;
+        final WaveSearch[] search = new WaveSearch[1];
+        config.listener = (depth, size) -> {
+            if (depth == stopAt) search[0].cancel();
+        };
+        search[0] = new WaveSearch(world, start, p -> false, new double[]{18.0, 19.0, 0.0, 1.0, 1.0}, config);
+        return search[0].run(30_000_000_000L);
+    }
+
+    private static int routeThreads() {
+        int n = 0;
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("pkc-route")) n++;
+        return n;
+    }
+
+    private static long liveBytes() throws InterruptedException {
+        for (int i = 0; i < 3; i++) {
+            System.gc();
+            Thread.sleep(30L);
+        }
+        return Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory();
     }
 
     @Test

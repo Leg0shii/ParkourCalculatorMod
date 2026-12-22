@@ -25,6 +25,8 @@ public class PlanSearchTest {
 
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
+    private static final BlockKind TRAPDOOR = BlockKind.of("minecraft:trapdoor", 0, 0.6F, new double[]{0, 0, 0, 1, 0.1875, 1});
+
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
 
     private static final BlockKind SLIME = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
@@ -134,6 +136,31 @@ public class PlanSearchTest {
         assertEquals(first.leave + 1, kept.leave);
         assertEquals(first.tick + 1, kept.tick);
         assertTrue(later.ticks > free.ticks);
+    }
+
+    @Test
+    public void provesAGoalUnderTheStart() {
+        config.proves = true;
+        PlanSearch.Result r = search(on(0, 0, 1.0)).run();
+        assertTrue(r.note, r.found);
+        assertEquals(1, r.ticks);
+    }
+
+    @Test
+    public void stepsBackOntoItsBlockForARunUp() {
+        world.set(0, 5, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        world.set(1, 5, 0, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1}));
+        world.set(6, -8, 8, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1}));
+        new Movement189(world).setPosition(from, 1.370680009656, 6.0, -0.300067463613);
+        from.motionX = -0.03288913730679145;
+        from.motionY = -0.0784000015258789;
+        from.motionZ = -0.12001266039208135;
+        from.onGround = true;
+        config.proves = true;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(6, 8, -7.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 6, 8, -7.0);
+        assertEquals(r.note, 36, r.ticks);
     }
 
     @Test
@@ -353,6 +380,24 @@ public class PlanSearchTest {
         assertLands(r, -2, 3, 1.0);
     }
 
+    @Test
+    public void runsIntoTheEdgeOfALowCeilingToDropBelowIt() {
+        for (int z = -1; z <= 5; z++) {
+            world.set(0, z <= 0 ? 0 : -1, z, STONE);
+            world.set(0, z <= 1 ? 3 : 2, z, STONE);
+            for (int y = -1; y <= 3; y++) {
+                world.set(-1, y, z, STONE);
+                world.set(1, y, z, STONE);
+            }
+        }
+        new Movement189(world).setPosition(from, 0.4, 1.0, 0.606);
+        from.motionZ = 0.226;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 2, 0.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(7, r.ticks);
+        assertLands(r, 0, 2, 0.0);
+    }
+
     private void assertClimbs() {
         for (int y = 1; y <= 4; y++) {
             world.set(6, y, 0, STONE);
@@ -425,6 +470,42 @@ public class PlanSearchTest {
         }
         assertTrue(p.onGround);
         assertEquals(y + 1.0, p.posY, 1.0e-9);
+    }
+
+    @Test
+    public void jumpsUpThroughATrapdoorThatClosesAroundThePlayer() {
+        assertClimbsOutThroughTheTrapdoor(3);
+    }
+
+    @Test
+    public void jumpsUpThroughATrapdoorItStartsIn() {
+        assertClimbsOutThroughTheTrapdoor(0);
+    }
+
+    private void assertClimbsOutThroughTheTrapdoor(int since) {
+        world.set(0, 0, 0, STONE);
+        for (int y = 1; y <= 4; y++) {
+            world.set(-1, y, 0, STONE);
+            world.set(0, y, -1, STONE);
+            world.set(0, y, 1, STONE);
+            world.set(1, Math.min(y, 2), 0, STONE);
+        }
+        FastWorld closed = world.copy();
+        closed.set(0, 2, 0, TRAPDOOR);
+        FastWorld[] timeline = new FastWorld[config.maxTicks + 2];
+        for (int t = 0; t < timeline.length; t++) {
+            timeline[t] = t < since ? world : closed;
+        }
+        PlanSearch.Result r = new PlanSearch(timeline[0], since == 0 ? null : timeline, from, on(1, 0, 3.0), config).run();
+        assertTrue(r.note, r.found);
+        FastPlayer p = new FastPlayer();
+        p.copyFrom(from);
+        for (int i = 0; i < r.ticks; i++) {
+            p.yaw = r.yaws[i];
+            new Movement189(timeline[i]).tick(p, r.keys[i]);
+        }
+        assertTrue(p.onGround);
+        assertEquals(3.0, p.posY, 1.0e-9);
     }
 
     @Test

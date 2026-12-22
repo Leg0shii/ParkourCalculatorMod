@@ -35,6 +35,7 @@ final class PlanWholeList {
         this.laterWork = laterWork;
         this.stopped = stopped;
         this.start = new PlanWholePlace(whole.map);
+        this.start.trunks = whole.trunks;
     }
 
     void upTo(int ticks) {
@@ -46,7 +47,7 @@ final class PlanWholeList {
         if (known == null) {
             known = Collections.emptyList();
             if (endsAt(from, ticks)) {
-                known = pieces(whole.toGoal(from.map, ticks, mostPlans, work(from)), from);
+                known = pieces(whole.toGoal(from.map, from.trunks, ticks, mostPlans, work(from)), from);
             }
             if (!stopped.getAsBoolean()) {
                 from.ends.put(ticks, known);
@@ -138,7 +139,7 @@ final class PlanWholeList {
             }
             return !open;
         };
-        PlanTree tree = whole.toLadder(from.map, ticks, from.known, refused, mostPlans, work(from));
+        PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, mostPlans, work(from));
         cut |= tree.cut;
         for (PlanDraft draft : tree.grabs) {
             PlanWholePiece piece = new PlanWholePiece(draft, from.map, whole.forward.height(draft.grab));
@@ -156,6 +157,10 @@ final class PlanWholeList {
     }
 
     private PlanWholePlace at(int ladder, double height) {
-        return places.computeIfAbsent(Arrays.<Object>asList(ladder, height), k -> new PlanWholePlace(whole.along(ladder, height)));
+        return places.computeIfAbsent(Arrays.<Object>asList(ladder, height), k -> {
+            PlanWholePlace out = new PlanWholePlace(whole.along(ladder, height));
+            out.trunks = whole.trunks == null || whole.tails == null ? null : whole.trunks.later(whole.tails, out.map.origin);
+            return out;
+        });
     }
 }

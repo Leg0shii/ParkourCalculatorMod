@@ -220,7 +220,7 @@ public final class RouteEarlier {
     }
 
     private Set<List<Integer>> places(int[] k, float[] y, int from) {
-        Movement189 movement = new Movement189(worlds[0]);
+        Movement189 movement = Movement189.on(worlds[0]);
         FastPlayer p = past.copy();
         Set<List<Integer>> out = new LinkedHashSet<List<Integer>>();
         boolean stood = true;
@@ -237,7 +237,7 @@ public final class RouteEarlier {
 
     public WaveRoute changed(Offer offer, InputRow template) {
         int first = olderRows - offer.rowsBack;
-        Movement189 movement = new Movement189(worlds[0]);
+        Movement189 movement = Movement189.on(worlds[0]);
         FastPlayer p = past.copy();
         for (int i = 0; i < first; i++) {
             tick(movement, p, i, keys[i], yaws[i]);
@@ -288,7 +288,7 @@ public final class RouteEarlier {
     }
 
     private FastPlayer[] play() {
-        Movement189 movement = new Movement189(worlds[0]);
+        Movement189 movement = Movement189.on(worlds[0]);
         FastPlayer p = past.copy();
         FastPlayer[] out = new FastPlayer[keys.length + 1];
         out[0] = p.copy();
@@ -399,7 +399,7 @@ public final class RouteEarlier {
     }
 
     private boolean lands(Offer made) {
-        Movement189 movement = new Movement189(worlds[0]);
+        Movement189 movement = Movement189.on(worlds[0]);
         FastPlayer p = past.copy();
         int[] k = keys(made);
         float[] y = yaws(made);
