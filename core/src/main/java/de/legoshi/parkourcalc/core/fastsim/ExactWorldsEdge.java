@@ -11,23 +11,25 @@ final class ExactWorldsEdge {
 
     private static final long LARGEST = 48_000_000L;
     private static final double BODY = 1.5;
-    private static final double THINNEST = 0.725;
     private static final double CLOSE = 1.0e-5;
     private static final double RIM = 1.0;
     private static final double RIM_BELOW = 2.0;
     private static final double RIM_ABOVE = 3.0;
-    private static final byte UNSEEN = 0;
-    private static final byte WALL = 1;
-    private static final byte SEEN = 2;
+    private static final int ROOM = 32;
+    private static final double CORNER = Math.sqrt(0.5);
 
     private final FastWorld any;
     private final double cell;
     private final int[] low = new int[3];
     private final int[] size = new int[3];
-    private final byte[] state;
+    private final boolean[] wall;
     private int[] wanted;
-    private int[] now;
-    private int[] next;
+    private int[] first;
+    private int[] bottom;
+    private int[] top;
+    private int[] column;
+    private int[] now = new int[1 << 12];
+    private int[] next = new int[1 << 12];
     private int many;
     private int after;
 
@@ -38,7 +40,7 @@ final class ExactWorldsEdge {
             low[d] = (int) Math.floor(room[d] / cell) - 1;
             size[d] = (int) Math.floor(room[3 + d] / cell) + 2 - low[d];
         }
-        state = count(size) > LARGEST ? null : new byte[(int) count(size)];
+        wall = count(size) > LARGEST ? null : new boolean[(int) count(size)];
     }
 
     private static long count(int[] size) {
@@ -67,8 +69,9 @@ final class ExactWorldsEdge {
                 Math.max(any.minX(), from[0] - far), Math.max(any.minY(), Math.min(deepest, from[1])), Math.max(any.minZ(), from[2] - far),
                 Math.min(any.maxX() + 1, from[3] + far), Math.min(any.maxY() + 1, Math.max(highest, from[4])), Math.min(any.maxZ() + 1, from[5] + far)};
         ExactWorldsEdge edge = new ExactWorldsEdge(any, cell, room);
-        if (edge.state == null) return 0.0;
+        if (edge.wall == null) return 0.0;
         edge.walls(worlds);
+        edge.runs();
         if (end != null) edge.wanted = new int[] {edge.place(end.posX, 0), edge.place(end.posY, 1), edge.place(end.posZ, 2)};
         return edge.flood(from, far);
     }
@@ -117,18 +120,45 @@ final class ExactWorldsEdge {
         }
         for (int i = first[0]; i <= last[0]; i++) {
             for (int j = first[1]; j <= last[1]; j++) {
-                for (int k = first[2]; k <= last[2]; k++) state[at(i, j, k)] = WALL;
+                for (int k = first[2]; k <= last[2]; k++) wall[at(i, j, k)] = true;
             }
         }
     }
 
-    private boolean rim(int i, int j, int k) {
-        if (wanted != null) return Math.abs(wanted[0] - i) + Math.abs(wanted[1] - j) + Math.abs(wanted[2] - k) <= 1;
+    private void runs() {
+        first = new int[size[0] * size[2] + 1];
+        bottom = new int[1 << 12];
+        top = new int[1 << 12];
+        column = new int[1 << 12];
+        int runs = 0;
+        for (int i = 0; i < size[0]; i++) {
+            for (int k = 0; k < size[2]; k++) {
+                first[i * size[2] + k] = runs;
+                for (int j = 0; j < size[1]; j++) {
+                    if (wall[at(i, j, k)]) continue;
+                    if (runs == bottom.length) {
+                        bottom = Arrays.copyOf(bottom, 2 * runs);
+                        top = Arrays.copyOf(top, 2 * runs);
+                        column = Arrays.copyOf(column, 2 * runs);
+                    }
+                    bottom[runs] = j;
+                    while (j + 1 < size[1] && !wall[at(i, j + 1, k)]) j++;
+                    top[runs] = j;
+                    column[runs++] = i * size[2] + k;
+                }
+            }
+        }
+        first[size[0] * size[2]] = runs;
+    }
+
+    private boolean rim(int run) {
+        int i = column[run] / size[2];
+        int k = column[run] % size[2];
+        if (wanted != null) return Math.abs(wanted[0] - i) + Math.abs(wanted[2] - k) <= 1 && bottom[run] <= wanted[1] + 1 && top[run] >= wanted[1] - 1;
         double x = (low[0] + i) * cell;
-        double y = (low[1] + j) * cell;
         double z = (low[2] + k) * cell;
         return x < any.minX() + RIM || x + cell > any.maxX() + 1 - RIM || z < any.minZ() + RIM || z + cell > any.maxZ() + 1 - RIM
-                || y < ExactWorlds.known(any) + RIM_BELOW || y + cell > any.maxY() + 1 - RIM_ABOVE;
+                || (low[1] + bottom[run]) * cell < ExactWorlds.known(any) + RIM_BELOW || (low[1] + top[run] + 1) * cell > any.maxY() + 1 - RIM_ABOVE;
     }
 
     private double flood(double[] from, double far) {
@@ -138,53 +168,65 @@ final class ExactWorldsEdge {
             a[d] = Math.max(0, place(from[d], d));
             b[d] = Math.min(size[d] - 1, place(from[3 + d], d));
         }
-        now = new int[1 << 16];
-        next = new int[1 << 16];
-        for (int i = a[0]; i <= b[0]; i++) for (int j = a[1]; j <= b[1]; j++) for (int k = a[2]; k <= b[2]; k++) if (state[at(i, j, k)] == UNSEEN) near(i, j, k);
-        if (many == 0) return 0.0;
-        double best = FAR;
-        for (int steps = 0; many > 0; steps++) {
-            double way = Math.max(0.0, (steps - 2) * cell * Math.min(Math.sqrt(0.5), THINNEST / (THINNEST + cell)));
-            if (way > far || way >= best) return best;
-            while (many > 0) {
-                int own = now[--many];
-                if (state[own] != UNSEEN) continue;
-                state[own] = SEEN;
-                int k = own % size[2];
-                int j = own / size[2] % size[1];
-                int i = own / size[2] / size[1];
-                if (rim(i, j, k)) {
-                    best = Math.min(best, Math.max(way, straight(i, k, from)));
-                    continue;
+        boolean[] seen = new boolean[first[size[0] * size[2]]];
+        for (int i = a[0]; i <= b[0]; i++) {
+            for (int k = a[2]; k <= b[2]; k++) {
+                for (int run = first[i * size[2] + k]; run < first[i * size[2] + k + 1]; run++) {
+                    if (bottom[run] <= b[1] && top[run] >= a[1]) later(run, seen);
                 }
-                if (j > 0) near(i, j - 1, k);
-                if (j + 1 < size[1]) near(i, j + 1, k);
-                if (i > 0) later(i - 1, j, k);
-                if (i + 1 < size[0]) later(i + 1, j, k);
-                if (k > 0) later(i, j, k - 1);
-                if (k + 1 < size[2]) later(i, j, k + 1);
             }
+        }
+        if (after == 0) return 0.0;
+        int[] mark = new int[seen.length];
+        double best = FAR;
+        for (int steps = 0; after > 0; steps++) {
             int[] swap = now;
             now = next;
             next = swap;
             many = after;
             after = 0;
+            double way = Math.max(0.0, (steps - 1) * cell * CORNER);
+            if (way > far || way >= best) return best;
+            for (int n = 0; n < many; n++) {
+                int own = now[n];
+                if (rim(own)) best = Math.min(best, Math.max(way, straight(column[own] / size[2], column[own] % size[2], from)));
+                else around(own, seen, mark);
+            }
         }
         return best;
     }
 
-    private void near(int i, int j, int k) {
-        int own = at(i, j, k);
-        if (state[own] != UNSEEN) return;
-        if (many == now.length) now = Arrays.copyOf(now, 2 * many);
-        now[many++] = own;
+    private void around(int own, boolean[] seen, int[] mark) {
+        int i = column[own] / size[2];
+        int k = column[own] % size[2];
+        int[] open = new int[ROOM];
+        int left = 0;
+        open[left++] = own;
+        mark[own] = own + 1;
+        while (left > 0) {
+            int run = open[--left];
+            later(run, seen);
+            int x = column[run] / size[2];
+            int z = column[run] % size[2];
+            for (int side = 0; side < 4; side++) {
+                int nx = x + (side == 0 ? 1 : side == 1 ? -1 : 0);
+                int nz = z + (side == 2 ? 1 : side == 3 ? -1 : 0);
+                if (Math.abs(nx - i) > 1 || Math.abs(nz - k) > 1 || nx < 0 || nz < 0 || nx >= size[0] || nz >= size[2]) continue;
+                for (int other = first[nx * size[2] + nz]; other < first[nx * size[2] + nz + 1]; other++) {
+                    if (mark[other] == own + 1 || bottom[other] > top[run] || top[other] < bottom[run]) continue;
+                    mark[other] = own + 1;
+                    if (left == open.length) open = Arrays.copyOf(open, 2 * left);
+                    open[left++] = other;
+                }
+            }
+        }
     }
 
-    private void later(int i, int j, int k) {
-        int own = at(i, j, k);
-        if (state[own] != UNSEEN) return;
+    private void later(int run, boolean[] seen) {
+        if (seen[run]) return;
+        seen[run] = true;
         if (after == next.length) next = Arrays.copyOf(next, 2 * after);
-        next[after++] = own;
+        next[after++] = run;
     }
 
     private double straight(int i, int k, double[] from) {
