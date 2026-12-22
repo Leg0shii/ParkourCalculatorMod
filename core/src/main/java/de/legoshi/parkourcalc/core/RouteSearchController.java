@@ -312,6 +312,9 @@ public final class RouteSearchController {
     private int searchEnd;
     private int beamStage;
     private long rowsSignature;
+    private boolean resultNoted;
+    private long resultRows;
+    private boolean noFastWorld;
     private String failure;
     private long expanded;
     private long elapsedNanos;
@@ -454,7 +457,21 @@ public final class RouteSearchController {
 
     public Phase phase() {
         if (mode == Mode.ROUTE && phase == Phase.FAILED && spanFirst < 0 && endIndex() < 0) return Phase.IDLE;
-        return phase;
+        return resultIsOld() ? Phase.IDLE : phase;
+    }
+
+    private boolean resultIsOld() {
+        return resultNoted && (phase == Phase.FOUND || phase == Phase.FAILED) && inputData.rowSignatureHash() != resultRows;
+    }
+
+    private void noteResult() {
+        boolean over = phase == Phase.FOUND || phase == Phase.FAILED;
+        if (over && !resultNoted) resultRows = inputData.rowSignatureHash();
+        resultNoted = over;
+    }
+
+    boolean lacksFastWorld() {
+        return noFastWorld;
     }
 
     public Mode mode() {
@@ -772,11 +789,13 @@ public final class RouteSearchController {
         final AABB region = goal.region();
         fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, first, MAX_TICKS));
         if (fast == null) {
+            noFastWorld = true;
             fail("Shorten selection needs the fast simulation, which this game version does not have yet");
             return;
         }
         failure = null;
         phase = Phase.RUNNING;
+        resultNoted = false;
         trimStarted = System.nanoTime();
         searchStartedNanos = trimStarted;
         resetOffers(trimFrom);
@@ -1060,6 +1079,7 @@ public final class RouteSearchController {
         if (spanFirst >= 0) spanCurrent = fresh.size();
         onUserChange.accept(first);
         rowsSignature = tasSignature();
+        resultNoted = false;
     }
 
     private void replaceTrim(List<InputRow> rows) {
@@ -1285,6 +1305,7 @@ public final class RouteSearchController {
         search = null;
         fast = null;
         phase = Phase.RUNNING;
+        resultNoted = false;
         final long fieldStart = System.nanoTime();
         final Vec3dCore from0 = startPos;
         final AABB region = goal.region();
@@ -2925,6 +2946,7 @@ public final class RouteSearchController {
     public void poll() {
         pollRun();
         settleLonger();
+        noteResult();
         lookAhead();
         if (runLogPending && phase != Phase.RUNNING) {
             runLogPending = false;
@@ -5128,6 +5150,7 @@ public final class RouteSearchController {
     private void fail(String reason) {
         failure = heapStopped && reason.equals("Stopped") ? HEAP_FULL : reason;
         phase = Phase.FAILED;
+        resultNoted = false;
     }
 
     private static InputRow blankLike(InputRow template) {

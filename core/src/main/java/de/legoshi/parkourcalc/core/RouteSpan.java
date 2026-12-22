@@ -138,7 +138,8 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     @Override
     public String cannotImprove() {
-        return end() - start() < 2 ? "There are no ticks between Start and End to improve." : null;
+        if (end() - start() < 2) return "There are no ticks between Start and End to improve.";
+        return search.lacksFastWorld() ? "Improve does not work on this Minecraft version yet." : null;
     }
 
     @Override
@@ -224,7 +225,8 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     @Override
     public String message() {
         if (phase() == RouteWindow.Phase.FOUND) {
-            return before == 0 ? String.format(Locale.ROOT, "%d ticks, from tick %d to %d", ticksNow(), start() + 1, end() + 1)
+            return before == 0 ? String.format(Locale.ROOT, "%d ticks, from tick %d to %d", ticksNow(),
+                    search.insertedAt() + 1, search.insertedAt() + ticksNow() + 1)
                     : change() + afterEnd();
         }
         String failure = search.failure();

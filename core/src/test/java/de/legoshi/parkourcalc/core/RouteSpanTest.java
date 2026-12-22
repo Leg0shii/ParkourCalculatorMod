@@ -134,6 +134,30 @@ public class RouteSpanTest {
     }
 
     @Test
+    public void theResultKeepsItsTicksWhenStartAndEndMove() {
+        RouteSearchController search = anEndRowToSearch();
+        span.recalculate();
+        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        String message = span.message();
+        span.setStart(4);
+        span.setEnd(5);
+        search.poll();
+        assertEquals(RouteWindow.Phase.FOUND, span.phase());
+        assertEquals(message, span.message());
+    }
+
+    @Test
+    public void theResultGoesAwayWhenTheRowsChange() {
+        RouteSearchController search = anEndRowToSearch();
+        span.recalculate();
+        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        search.poll();
+        assertEquals(RouteWindow.Phase.FOUND, span.phase());
+        inputs.getRows().add(new InputRow());
+        assertEquals(RouteWindow.Phase.IDLE, span.phase());
+    }
+
+    @Test
     public void anotherTasLoadedDuringASearchKeepsItsOwnStart() {
         RouteSearchController search = anEndRowToSearch();
         span.recalculate();
