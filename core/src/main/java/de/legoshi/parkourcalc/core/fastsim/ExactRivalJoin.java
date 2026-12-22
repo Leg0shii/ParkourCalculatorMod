@@ -13,7 +13,7 @@ import java.util.Set;
 
 final class ExactRivalJoin {
 
-    static final int LEVELS = 3;
+    static final int LEVELS = 4;
     private static final int PAIR = 2 * ExactRivalField.ROW;
 
     private final int[][] kind;
@@ -29,7 +29,7 @@ final class ExactRivalJoin {
                 ExactRivalPlace p = places.get(i);
                 if (p.goal) continue;
                 cell[i] = new double[] {p.tile[0], p.tile[2]};
-                String key = p.key(l);
+                String key = l == 0 ? Integer.toString(i) : p.key(l - 1);
                 Integer id = ids.get(key);
                 if (id == null) ids.put(key, id = ids.size());
                 kind[l][i] = id;
@@ -104,14 +104,15 @@ final class ExactRivalJoin {
         for (int e = 0; e < f.edges; e++) {
             if (!f.edgeOpen[e]) continue;
             boolean high = level == 0 && f.lift != null;
-            double[] key = new double[19];
+            double[] key = new double[21];
             key[0] = place[to[f.from[e]]];
             key[1] = place[to[f.to[e]]];
             key[2] = f.push[e];
             key[3] = f.clamp[e];
             key[4] = f.soft[e] ? 1 : 0;
-            key[5] = f.jump != null && f.jump[e] ? 1 : 0;
-            for (int i = 0; i < 3; i++) key[6 + i] = f.arc == null ? 0 : f.arc[3 * e + i];
+            key[5] = f.jump[e];
+            for (int i = 0; i < 3; i++) key[6 + i] = f.arc[3 * e + i];
+            for (int a = 0; a < 2; a++) key[19 + a] = f.mode[2 * e + a];
             for (int a = 0; a < 2; a++) for (int k = 0; k < 4; k++) key[9 + 4 * a + k] = f.soft[e] && k == ExactRivalField.GAIN ? 0 : f.rows[(2 * e + a) * ExactRivalField.ROW + k];
             if (high) {
                 key[17] = Math.rint(1.0e8 * f.lift[ExactRivalField.LIFT * e + 2]);
@@ -157,8 +158,7 @@ final class ExactRivalJoin {
         double[] push = new double[many];
         double[] clamp = new double[many];
         boolean[] soft = new boolean[many];
-        boolean[] jump = new boolean[many];
-        double[] arc = f.arc == null ? null : new double[3 * many];
+        ExactRivalField.More more = ExactRivalField.More.of(many);
         double[] lift = level > 0 || f.lift == null ? null : new double[ExactRivalField.LIFT * many];
         int at = 0;
         for (Map.Entry<DoubleBuffer, List<double[]>> one : all) {
@@ -170,13 +170,14 @@ final class ExactRivalJoin {
                 push[at] = key[2];
                 clamp[at] = key[3];
                 soft[at] = key[4] > 0;
-                jump[at] = key[5] > 0;
-                if (arc != null) System.arraycopy(key, 6, arc, 3 * at, 3);
+                more.jump[at] = (byte) key[5];
+                System.arraycopy(key, 6, more.arc, 3 * at, 3);
+                for (int a = 0; a < 2; a++) more.mode[2 * at + a] = (byte) key[19 + a];
                 if (lift != null) System.arraycopy(own, PAIR, lift, ExactRivalField.LIFT * at, ExactRivalField.LIFT);
                 at++;
             }
         }
-        return ExactRivalField.of(box, tick, end, from, next, rows, push, clamp, soft, origin, jump, arc, lift);
+        return ExactRivalField.of(box, tick, end, from, next, rows, push, clamp, soft, origin, more, lift);
     }
 
     private static boolean overlap(double[] a, double[] b) {

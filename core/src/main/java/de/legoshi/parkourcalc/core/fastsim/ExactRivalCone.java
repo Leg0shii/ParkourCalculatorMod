@@ -93,6 +93,7 @@ final class ExactRivalCone {
     }
 
     private final ExactRivalField field;
+    private final double rest;
     private final Part[] parts;
     private final int[] row;
     private final int[] layer;
@@ -120,6 +121,7 @@ final class ExactRivalCone {
     double cost;
     double bound;
     double miss;
+    double slack;
     double value = Double.POSITIVE_INFINITY;
     int rounds;
     double first;
@@ -127,7 +129,12 @@ final class ExactRivalCone {
     double centre;
 
     ExactRivalCone(ExactRivalField field, Memo memo) {
+        this(field, memo, 0.0);
+    }
+
+    ExactRivalCone(ExactRivalField field, Memo memo, double rest) {
         this.field = field;
+        this.rest = rest;
         int last = 0;
         for (int n = 0; n < field.nodes; n++) last = Math.max(last, field.tick[n]);
         int first = field.tick[0];
@@ -229,7 +236,7 @@ final class ExactRivalCone {
             w[push] = 1;
             if (!p.pushed[a]) {
                 bounds(p, size, new int[] {speed}, new double[] {1}, vLow - THIN, vHigh + THIN, 0);
-                bounds(p, size, new int[] {push}, new double[] {1}, -field.clamp[e], field.clamp[e], 0);
+                bounds(p, size, new int[] {push}, new double[] {1}, field.held(e, a, 0) - THIN, field.held(e, a, 1) + THIN, 0);
             } else if (!creep[a]) {
                 bounds(p, size, new int[] {speed}, new double[] {1}, vLow - THIN, vHigh + THIN, 0);
                 w[speed] = field.slow(e, a) == ExactRivalField.STOPS ? 0 : 1;
@@ -639,6 +646,7 @@ final class ExactRivalCone {
             wide(p, v, p.q, false);
             Arrays.fill(p.r, 0.0);
             back(p, nu, p.r, -held);
+            if (rest > 0) for (int i = 8; i < p.size; i += 2) p.r[i] -= held * rest;
             double[] k = new double[c + 3];
             for (int i = 0; i < c + 3; i++) k[i] = held * p.rz[i] + p.q[i];
             for (int i = 0; i < c; i++) p.spread(i, held * p.z[i] + p.z[i] / p.s[i] * k[i], p.r);
@@ -750,6 +758,7 @@ final class ExactRivalCone {
         double loose = 0;
         for (Part p : parts) {
             ahead(p, p.x, rb, 1.0);
+            if (rest > 0) for (int i = 8; i < p.size; i += 2) cost += rest * p.x[i];
             int c = p.count;
             for (int i = 0; i < c; i++) p.rz[i] = p.s[i] - p.form(i, p.x);
             p.rz[c] = p.s[c] - p.push * p.x[0];
@@ -758,10 +767,12 @@ final class ExactRivalCone {
             for (int i = 0; i < c + 3; i++) loose = Math.max(loose, Math.abs(p.rz[i]));
         }
         miss = loose;
+        slack = 0;
         for (int i = 0; i < rows; i++) {
             if (price[i] > 0) {
                 rb[i] += plus[i] - minus[i];
                 cost += price[i] * (plus[i] + minus[i]);
+                slack += price[i] * (plus[i] + minus[i]);
             }
             miss = Math.max(miss, Math.abs(rb[i]));
         }
@@ -870,6 +881,27 @@ final class ExactRivalCone {
                 out[p.edge * 4 + 2 + a] += Math.min(Math.abs(still), Math.abs(run));
                 extra += 2;
             }
+        }
+        return out;
+    }
+
+    double[] limits() {
+        double[] out = new double[field.edges * 2];
+        for (Part p : parts) {
+            double y = p.x[0];
+            if (p.pushed[0] && p.pushed[1] || y < 1.0e-9 || field.soft[p.edge]) continue;
+            double[] need = new double[2];
+            for (int a = 0; a < 2; a++) {
+                double v = p.x[3 + a] / y + p.mid[3 + a];
+                double w = p.x[5 + a] / y;
+                double limit = field.clamp[p.edge];
+                if (p.pushed[a]) need[a] = Math.abs(w);
+                else need[a] = w > limit - 1.0e-4 ? Math.max(0, limit - v) : w < 1.0e-4 - limit ? Math.max(0, v + limit) : Math.abs(w - v);
+            }
+            double over = Math.hypot(need[0], need[1]) - field.push[p.edge];
+            if (over <= 0) continue;
+            int a = p.pushed[0] || !p.pushed[1] && need[1] > need[0] ? 1 : 0;
+            out[2 * p.edge + a] += y * over;
         }
         return out;
     }

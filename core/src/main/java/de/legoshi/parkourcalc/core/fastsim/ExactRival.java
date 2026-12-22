@@ -218,7 +218,7 @@ final class ExactRival {
     static ExactRivalField made(double[] box, int[] tick, boolean[] end, int[] from, int[] to, double[] row, double[] push, double[] clamp, boolean[] soft, double[] lift) {
         int[] origin = new int[tick.length];
         for (int n = 0; n < origin.length; n++) origin[n] = n;
-        return ExactRivalField.of(box, tick, end, from, to, row, push, clamp, soft, origin, null, null, lift);
+        return ExactRivalField.of(box, tick, end, from, to, row, push, clamp, soft, origin, ExactRivalField.More.of(from.length), lift);
     }
 
     private void expand(final Spot from, final List<Spot> next) {
@@ -276,12 +276,14 @@ final class ExactRival {
 
     private void link(Spot from, int to, ProofNode node, double[] lift) {
         double[] own = boxes.get(from.id);
+        double[] top = null;
         double[] row = new double[2 * ExactRivalField.ROW];
         ExactLandStep step = ExactLandSet.step(node.set);
         if (step == null || step.unknown) {
             ExactLandStep sneak = ExactLandWay.step(rules, ExactLandWay.wrapped(from.entry.node), ExactLandWay.unwrapped(node));
             unsure |= step != null && sneak.unknown;
             step = sneak.unknown ? null : sneak;
+            if (node.ground && node.y <= from.entry.high + LOOSE) top = top(from.entry.node.tick, node.y, own);
         }
         for (int a = 0; a < 2; a++) {
             int r = a * ExactRivalField.ROW;
@@ -293,6 +295,10 @@ final class ExactRival {
             row[r + ExactRivalField.KEEP] = step == null ? drag(from.entry.node) : free ? step.keep[a] : 0;
             row[r + ExactRivalField.PLACE_LOW] = Math.max(own[2 * a], step == null ? Double.NEGATIVE_INFINITY : step.place[2 * a] - origin);
             row[r + ExactRivalField.PLACE_HIGH] = Math.min(own[2 * a + 1], step == null ? Double.POSITIVE_INFINITY : step.place[2 * a + 1] - origin);
+            if (top != null) {
+                row[r + ExactRivalField.PLACE_LOW] = Math.max(row[r + ExactRivalField.PLACE_LOW], top[2 * a]);
+                row[r + ExactRivalField.PLACE_HIGH] = Math.min(row[r + ExactRivalField.PLACE_HIGH], top[2 * a + 1]);
+            }
             double low = Double.NEGATIVE_INFINITY;
             double high = Double.POSITIVE_INFINITY;
             if (step != null) {
@@ -312,6 +318,28 @@ final class ExactRival {
         moves.add(step == null ? new double[] {crawl(from.entry.node), Double.POSITIVE_INFINITY} : new double[] {step.push, step.clamp});
         softs.add(step == null);
         lifts.add(lift.clone());
+    }
+
+    private double[] top(int tick, double y, double[] own) {
+        FastWorld world = rules.worldAt(tick);
+        double half = ProofRuleLines.HALF;
+        double[] out = null;
+        for (int x = ProofRules.floor(own[0] + originX - half) - 1; x <= ProofRules.floor(own[1] + originX + half) + 1; x++) {
+            for (int z = ProofRules.floor(own[2] + originZ - half) - 1; z <= ProofRules.floor(own[3] + originZ + half) + 1; z++) {
+                for (int by = ProofRules.floor(y) - 2; by <= ProofRules.floor(y); by++) {
+                    BlockKind kind = world.at(x, by, z);
+                    for (int i = 0; i < kind.boxCount; i++) {
+                        double[] b = ProofRuleLines.box(kind, i, x, by, z);
+                        if (Math.abs(b[4] - y) > LOOSE) continue;
+                        double[] near = {Math.max(own[0], b[0] - half - originX), Math.min(own[1], b[3] + half - originX), Math.max(own[2], b[2] - half - originZ), Math.min(own[3], b[5] + half - originZ)};
+                        if (near[0] > near[1] + LOOSE || near[2] > near[3] + LOOSE) continue;
+                        if (out == null) out = near;
+                        else for (int k = 0; k < 4; k++) out[k] = k % 2 == 0 ? Math.min(out[k], near[k]) : Math.max(out[k], near[k]);
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     private double slip(ProofNode n) {
