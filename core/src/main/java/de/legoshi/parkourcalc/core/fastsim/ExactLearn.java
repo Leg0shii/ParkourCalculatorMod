@@ -332,7 +332,8 @@ final class ExactLearn {
     private int base;
     private int off;
     private long most = Long.MAX_VALUE;
-    int share = Integer.getInteger("pkc.learn.share", 60);
+    int share = Integer.getInteger("pkc.learn.share", 0);
+    final long[] splits = new long[4];
     long settled;
     long shut;
     long programs;
@@ -384,7 +385,7 @@ final class ExactLearn {
     }
 
     private Spot spot(ProofNode n) {
-        int gait = flat ? 0 : n.gait;
+        int gait = flat ? 0 : n.gait & ProofNode.FLAGS;
         String key = n.tick + " " + Double.doubleToLongBits(n.y) + " " + Double.doubleToLongBits(n.vy + 0.0) + " " + n.ground + " " + gait;
         Spot s = spots.get(key);
         if (s != null || spots.containsKey(key)) return s;
@@ -392,7 +393,7 @@ final class ExactLearn {
         if (n.tick < layers.size()) {
             for (ProofSearch.Entry e : layers.get(n.tick)) {
                 ProofNode m = e.node;
-                if (!e.alive || m.vy != n.vy || m.ground != n.ground || !flat && (m.gait & ~n.gait) != 0 || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT) continue;
+                if (!e.alive || m.vy != n.vy || m.ground != n.ground || !flat && (m.gait & ProofNode.FLAGS & ~gait) != 0 || n.y < e.low - HEIGHT || n.y > e.high + HEIGHT) continue;
                 ProofTiles.Tile o = rules.tile(m);
                 String at = o.x0 + " " + o.x1 + " " + o.z0 + " " + o.z1;
                 ProofNode same = tiles.get(at);
@@ -440,11 +441,11 @@ final class ExactLearn {
                     Move m = new Move(n, box, tile, bare, step, goal, speed);
                     kinds.computeIfAbsent("goal " + m.kind(), k -> new ArrayList<Move>()).add(m);
                 }
-                if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.ground, plain) == null) return;
+                if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
                 Spot to = spot(bare);
                 if (to == null) return;
                 Move m = new Move(n, box, tile, bare, step, null, speed);
-                String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + (flat ? 0 : next.gait) + " " + m.kind();
+                String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + (flat ? 0 : next.gait & ProofNode.FLAGS) + " " + m.kind();
                 targets.put(key, to);
                 kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
             });
@@ -817,6 +818,7 @@ final class ExactLearn {
         }
         if (place >= 0) {
             Bunch whole = part[place];
+            splits[0]++;
             for (int side = 0; side < 2; side++) {
                 part[place] = whole.half(side);
                 int end = solve(length) ? DEAD : FREE;
@@ -840,6 +842,7 @@ final class ExactLearn {
             turn = i;
         }
         if (turn >= 0) {
+            splits[1]++;
             for (int sign = LEFT; sign <= RIGHT; sign += 2) {
                 signs[turn] = sign;
                 int end = solve(length) ? DEAD : FREE;
@@ -871,6 +874,7 @@ final class ExactLearn {
                 best = i;
             }
             if (best >= 0) {
+                splits[3]++;
                 for (int slide : SLIDES) {
                     slides[best] = slide;
                     int end = solve(length) ? DEAD : FREE;
@@ -890,6 +894,7 @@ final class ExactLearn {
             found = way;
             return FREE;
         }
+        splits[2]++;
         for (int how = RESTS; how <= KEEPS; how++) {
             rests[best] = how;
             int end = solve(length) ? DEAD : FREE;
@@ -954,7 +959,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits));
     }
 }
