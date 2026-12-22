@@ -72,6 +72,11 @@ final class PlanWholeMap {
         return out;
     }
 
+    boolean straight(PlanReach.Climb grab, int ticks) {
+        long[] known = forward.climbs.arrivals(forward.climbs.fresh(null, forward.remainingWithoutLadders(ticks), Integer.MAX_VALUE), grab.ladder, grab.height);
+        return known == null || PlanTicks.has(known, ticks);
+    }
+
     PlanTree toGoal(PlanMap from, PlanWholeTrunks trunks, int ticks, int mostPlans, long mostWork) {
         PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_GOAL, from, forward.remainingWithoutLadders(ticks), ticks, forward.climbs, null, false, stopped);
         PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> true, mostPlans, mostWork, stopped);
