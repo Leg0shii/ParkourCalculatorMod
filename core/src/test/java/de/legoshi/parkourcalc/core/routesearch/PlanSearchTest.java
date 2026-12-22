@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -29,6 +30,8 @@ public class PlanSearchTest {
 
     private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
 
+    private static final BlockKind WEB = BlockKind.of("minecraft:web", 0, 0.6F, new double[0]);
+
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
     private final PlanSearch.Config config = new PlanSearch.Config();
     private final List<Integer> lengths = new ArrayList<Integer>();
@@ -49,6 +52,14 @@ public class PlanSearchTest {
         box.add(Constraint.range(Constraint.Field.Z, z - 0.3, z + 1.3, true, true));
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, y));
         return new ConstraintGoal(box, y);
+    }
+
+    private static ConstraintGoal at(FastPlayer end) {
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, end.posX - 0.01, end.posX + 0.01, true, true));
+        box.add(Constraint.range(Constraint.Field.Z, end.posZ - 0.01, end.posZ + 0.01, true, true));
+        box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, end.posY));
+        return new ConstraintGoal(box, end.posY);
     }
 
     private PlanSearch search(ConstraintGoal goal) {
@@ -229,6 +240,34 @@ public class PlanSearchTest {
         assertLands(r, 5, 0, 1.0);
     }
 
+    @Test
+    public void everyFastFallTheGameLandsIsWithinReach() {
+        world.set(0, 0, 0, STONE);
+        Movement189 movement = new Movement189(world);
+        int landed = 0;
+        for (int i = 5; i < 150; i++) {
+            FastPlayer p = new FastPlayer();
+            movement.setPosition(p, 0.5, 2.249, 1.3 + 0.01 * i);
+            p.motionY = -0.0784000015258789;
+            p.motionZ = -0.25;
+            FastPlayer start = new FastPlayer();
+            start.copyFrom(p);
+            p.yaw = 180.0F;
+            int ticks = 0;
+            while (!p.onGround && p.posY > 0.5) {
+                movement.tick(p, FastMovement.W | FastMovement.SPRINT);
+                ticks++;
+            }
+            if (p.onGround) {
+                landed++;
+                ConstraintGoal goal = at(p);
+                int first = new PlanForward(new PlanMap(world, start, goal.region(), false), ticks + 2, () -> false).seekGoal();
+                assertTrue(i + " lands after " + ticks + ", said " + first, first >= 0 && first <= ticks);
+            }
+        }
+        assertTrue(landed > 50);
+    }
+
     private void assertClimbs() {
         for (int y = 1; y <= 4; y++) {
             world.set(6, y, 0, STONE);
@@ -285,6 +324,32 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertLands(r, 14, 0, 1.0);
         assertTrue(r.ticks <= 26);
+    }
+
+    @Test
+    public void leavesAWebItStartsIn() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(0, 1, 0, WEB);
+        world.set(5, 0, 0, STONE);
+        from.inWeb = true;
+        from.medium = Movement189.MEDIUM_WEB;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(5, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 5, 0, 1.0);
+    }
+
+    @Test
+    public void fliesAroundAWebBesideTheJump() {
+        for (int x = 0; x <= 2; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(4, 2, 0, WEB);
+        world.set(6, 0, 0, STONE);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(6, 0, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertLands(r, 6, 0, 1.0);
     }
 
     @Test

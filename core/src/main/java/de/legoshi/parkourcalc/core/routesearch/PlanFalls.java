@@ -30,7 +30,7 @@ final class PlanFalls {
             this.tick = tick;
             this.height = height;
             this.to = to;
-            this.hash = Arrays.asList(cells.low, cells.high, cells.west, cells.east, cells.speed, cells.spill, cells.drift, motion, pool, Arrays.hashCode(cells.bits)).hashCode();
+            this.hash = Arrays.asList(cells.low, cells.high, cells.west, cells.east, cells.speed, cells.spill, cells.lag, cells.drift, motion, pool, Arrays.hashCode(cells.bits)).hashCode();
         }
 
         @Override
@@ -46,7 +46,7 @@ final class PlanFalls {
             Fall o = (Fall) other;
             PlanCells a = cells;
             PlanCells b = o.cells;
-            return motion == o.motion && pool == o.pool && (a == b || a.low == b.low && a.high == b.high && a.west == b.west && a.east == b.east && a.speed == b.speed && a.spill == b.spill
+            return motion == o.motion && pool == o.pool && (a == b || a.low == b.low && a.high == b.high && a.west == b.west && a.east == b.east && a.speed == b.speed && a.spill == b.spill && a.lag == b.lag
                     && a.drift == b.drift && Arrays.equals(a.bits, b.bits));
         }
 
@@ -77,6 +77,8 @@ final class PlanFalls {
 
     private final PlanMap map;
     private final PlanReach reach;
+    private final PlanReach catcher;
+    private final List<PlanReach.Climb> caught = new ArrayList<PlanReach.Climb>();
     private final int limit;
     private List<Fall> falls;
 
@@ -84,10 +86,21 @@ final class PlanFalls {
         this.map = map;
         this.limit = limit;
         this.reach = new PlanReach(map, null, false);
+        this.catcher = new PlanReach(map, new PlanReach.Landings() {
+            @Override
+            public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+                caught.add(climb);
+                return false;
+            }
+
+            @Override
+            public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            }
+        }, false);
     }
 
     long work() {
-        return reach.work();
+        return reach.work() + catcher.work();
     }
 
     static List<List<Fall>> alike(List<Fall> falls) {
@@ -128,6 +141,9 @@ final class PlanFalls {
                 }
                 return;
             }
+            if (reach.meetsLadder(falls.get(first).leg, cells, y[first], y[to - 1])) {
+                hold(first, to, y, cells, n, vy);
+            }
             cells = dive(first, to, y, cells, n, vy);
             if (cells == null) {
                 return;
@@ -137,6 +153,26 @@ final class PlanFalls {
                 y[i] += vy;
             }
             vy = PlanReach.falling(vy);
+        }
+    }
+
+    private void hold(int from, int to, double[] y, PlanCells cells, int ticks, double vy) {
+        for (int at = from; at < to; ) {
+            int same = PlanReach.roughly(y[at], map);
+            int end = at + 1;
+            while (end < to && PlanReach.roughly(y[end], map) == same) {
+                end++;
+            }
+            caught.clear();
+            catcher.caught(falls.get(at).leg, cells, ticks, PlanReach.rough(y[at], map), vy, limit);
+            for (PlanReach.Climb climb : caught) {
+                for (int i = at; i < end; i++) {
+                    if (falls.get(i).tick + climb.touch <= limit) {
+                        falls.get(i).to.catches(climb, falls.get(i).tick + climb.touch);
+                    }
+                }
+            }
+            at = end;
         }
     }
 
@@ -227,7 +263,7 @@ final class PlanFalls {
     private void land(int from, int to, int surface, int ticks, PlanCells cells, double bounce) {
         for (int i = from; i < to; i++) {
             Fall fall = falls.get(i);
-            if (fall.tick + ticks <= limit) {
+            if (fall.tick + ticks <= limit && !fall.leg.climb.across) {
                 fall.to.land(fall.leg, surface, fall.tick + ticks, cells.copy(), bounce);
             }
         }

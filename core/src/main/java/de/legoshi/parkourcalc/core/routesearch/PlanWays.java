@@ -40,7 +40,7 @@ final class PlanWays {
         for (Way way : open) {
             if (!way.seen) {
                 way.seen = true;
-                take(way, 1, out);
+                take(way, EARLY ? 2 : 1, out);
             }
         }
         if (!out.isEmpty()) {
@@ -53,9 +53,20 @@ final class PlanWays {
         return out;
     }
 
+    private static final boolean EARLY = !"false".equals(System.getProperty("pkc.route.earlyCatch"));
+
+    private static PlanDraft earliest(Way way) {
+        PlanDraft out = way.waiting.peek();
+        for (PlanDraft draft : way.waiting) {
+            out = draft.grab.touch < out.grab.touch ? draft : out;
+        }
+        way.waiting.remove(out);
+        return out;
+    }
+
     private void take(Way way, int most, List<PlanDraft> out) {
         for (int i = 0; i < most && !way.waiting.isEmpty(); i++) {
-            PlanDraft draft = way.waiting.poll();
+            PlanDraft draft = EARLY && i % 2 == 1 ? earliest(way) : way.waiting.poll();
             taken.put(draft, way);
             out.add(draft);
         }

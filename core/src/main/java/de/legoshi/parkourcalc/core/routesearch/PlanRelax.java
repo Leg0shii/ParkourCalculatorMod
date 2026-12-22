@@ -34,6 +34,7 @@ final class PlanRelax {
 
     int n;
     private final double[] link = new double[6];
+    double[] leaning;
     private double hold;
     private double holdFirst;
     private double holdLast;
@@ -147,7 +148,7 @@ final class PlanRelax {
         }
     }
 
-    double[] pull() {
+    private double[] pull() {
         double x = 0.0;
         double z = 0.0;
         for (int t = 1; t <= n; t++) {
@@ -308,6 +309,7 @@ final class PlanRelax {
                 break;
             }
         }
+        leaning = pull();
         return best;
     }
 

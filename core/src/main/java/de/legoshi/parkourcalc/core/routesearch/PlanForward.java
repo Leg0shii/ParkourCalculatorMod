@@ -306,6 +306,10 @@ final class PlanForward implements PlanReach.Landings {
         open(climb, height);
     }
 
+    synchronized double height(PlanReach.Climb climb) {
+        return drops.get(climbs.node(climb)).height;
+    }
+
     private void open(PlanReach.Climb climb, double height) {
         PlanClimbs.Node node = climbs.node(climb);
         if (!drops.containsKey(node)) {
@@ -456,6 +460,12 @@ final class PlanForward implements PlanReach.Landings {
                 work += fall.work();
             }
             reaches.clear();
+        }
+
+        @Override
+        public synchronized void catches(PlanReach.Climb climb, int ticks) {
+            Link link = links.computeIfAbsent(PlanClimbs.key(climb), k -> new Link(climb, map.ladders[climb.ladder].inside(PlanReach.height(climb.height, map.lowest))));
+            PlanTicks.set(link.ticks, ticks);
         }
 
         void tell() {
