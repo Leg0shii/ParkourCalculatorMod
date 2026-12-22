@@ -24,7 +24,7 @@ final class ExactLandSet extends ProofSet {
     }
 
     private ExactLandSet(ProofSet own, ExactLandStep step, boolean moved, Sneak sneak) {
-        super(null);
+        super(own.shape, null);
         this.own = own;
         this.step = step;
         this.moved = moved;

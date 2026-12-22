@@ -15,6 +15,7 @@ final class ExactRivalJoin {
 
     static final int LEVELS = 4;
     private static final int PAIR = 2 * ExactRivalField.ROW;
+    private static final int LINK = PAIR + ExactRivalField.LIFT;
 
     private final int[][] kind;
     final double[][] cell;
@@ -54,7 +55,11 @@ final class ExactRivalJoin {
         return most;
     }
 
-    ExactRivalField join(final ExactRivalField f, int level) {
+    ExactRivalField join(ExactRivalField f, int level) {
+        return join(f, level, Integer.MIN_VALUE, level, null);
+    }
+
+    ExactRivalField join(final ExactRivalField f, int level, int alone, int fine, int[] into) {
         Map<Long, Integer> seen = new HashMap<Long, Integer>();
         int[] to = new int[f.nodes];
         final List<Integer> first = new ArrayList<Integer>();
@@ -62,7 +67,7 @@ final class ExactRivalJoin {
         for (int n = 0; n < f.nodes; n++) {
             to[n] = -1;
             if (!f.nodeOpen[n]) continue;
-            long key = (long) f.tick[n] << 32 | (f.end[n] ? 0xFFFFFFFFL : kind[level][f.origin[n]]);
+            long key = (long) f.tick[n] << 32 | (f.end[n] ? 0xFFFFFFFFL : kind[f.tick[n] == alone ? fine : level][f.origin[n]]);
             Integer at = seen.get(key);
             if (at == null) {
                 at = first.size();
@@ -100,6 +105,7 @@ final class ExactRivalJoin {
             end[i] = f.end[first.get(o)];
             origin[i] = f.origin[first.get(o)];
         }
+        List<int[]> links = new ArrayList<int[]>();
         Map<DoubleBuffer, List<double[]>> alike = new java.util.LinkedHashMap<DoubleBuffer, List<double[]>>();
         for (int e = 0; e < f.edges; e++) {
             if (!f.edgeOpen[e]) continue;
@@ -122,7 +128,9 @@ final class ExactRivalJoin {
             DoubleBuffer name = DoubleBuffer.wrap(key);
             List<double[]> list = alike.get(name);
             if (list == null) alike.put(name, list = new ArrayList<double[]>());
-            double[] own = Arrays.copyOf(Arrays.copyOfRange(f.rows, PAIR * e, PAIR * (e + 1)), PAIR + ExactRivalField.LIFT);
+            double[] own = Arrays.copyOf(Arrays.copyOfRange(f.rows, PAIR * e, PAIR * (e + 1)), PAIR + ExactRivalField.LIFT + 1);
+            own[LINK] = links.size();
+            links.add(new int[] {e, -1});
             if (high) System.arraycopy(f.lift, ExactRivalField.LIFT * e, own, PAIR, ExactRivalField.LIFT);
             for (boolean more = true; more; ) {
                 more = false;
@@ -136,6 +144,9 @@ final class ExactRivalJoin {
                         }
                         own[a + ExactRivalField.CREEP] = Math.max(own[a + ExactRivalField.CREEP], o[a + ExactRivalField.CREEP]);
                     }
+                    int tail = (int) own[LINK];
+                    while (links.get(tail)[1] >= 0) tail = links.get(tail)[1];
+                    links.get(tail)[1] = (int) o[LINK];
                     own[PAIR] = Math.min(own[PAIR], o[PAIR]);
                     own[PAIR + 1] = Math.max(own[PAIR + 1], o[PAIR + 1]);
                     more = true;
@@ -165,6 +176,7 @@ final class ExactRivalJoin {
             double[] key = one.getKey().array();
             for (double[] own : one.getValue()) {
                 System.arraycopy(own, 0, rows, at * PAIR, PAIR);
+                for (int i = (int) own[LINK]; into != null && i >= 0; i = links.get(i)[1]) into[links.get(i)[0]] = at;
                 from[at] = (int) key[0];
                 next[at] = (int) key[1];
                 push[at] = key[2];
