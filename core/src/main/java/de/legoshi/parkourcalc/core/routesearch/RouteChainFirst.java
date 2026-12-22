@@ -176,7 +176,7 @@ final class RouteChainFirst {
                 own.cancelled = main::finished;
                 own.onRoute = (keys, yaws) -> found(at, keys, yaws);
                 RouteChain chain = new RouteChain(main.worldAt(head.since), main.later(head.since), head.root, goal, own);
-                chain.startAt(map, head.node, head.root, standing(main.worldAt(0), origin, head.node, map, swims(head.node) ? RUNNING : SPEED), this, at);
+                chain.startAt(map, head.node, head.root, standing(main.worldAt(0), origin, head.node, map, swims(head.node) ? RUNNING : SPEED), this, at, head.since);
                 head.chain = chain;
             }
             return head.chain;
