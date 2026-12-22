@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.RowsReturn;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -73,7 +74,7 @@ final class RouteChainBeam {
     private static final int LONGEST = 90;
     private static final int AHEAD = 24;
     private static final int FAR = Integer.getInteger("pkc.beam.far", 60);
-    private static final int OWN_ORDERS = 50;
+    private static final int OWN_ORDERS = Integer.getInteger("pkc.beam.ownOrders", 50);
     private static final int WIDE_ORDERS = Integer.getInteger("pkc.beam.wideOrders", 72);
     private static final double WIDE_ROOM = 10.0;
     private static final double SECOND = 1.0e9;
@@ -119,6 +120,9 @@ final class RouteChainBeam {
     private static final boolean MEETS = !"false".equals(System.getProperty("pkc.beam.meets"));
     private static final boolean CLIMBS = !"false".equals(System.getProperty("pkc.beam.climbs"));
     private static final int LEAST_CLIMB = 8;
+    private static final double OLD_FIRST = Double.parseDouble(System.getProperty("pkc.beam.oldFirst", "20"));
+    private static final boolean OWN_HOPS = !"false".equals(System.getProperty("pkc.beam.ownHops"));
+    private static final int FROM_HOPS = Integer.getInteger("pkc.beam.fromHops", 10);
     private static final int MOST_LATE = MEETS ? 1 : Integer.MIN_VALUE;
     private static final double BEHIND = 4.0;
     private static final double ALIKE_PLACE = 0.2;
@@ -216,9 +220,31 @@ final class RouteChainBeam {
             }
             t += climbs;
         }
+        if (FROM_HOPS > 0) {
+            beginBetween();
+        }
         for (Arrival a : open) {
             seen.get(a.next).add(new Passed(a));
             a.flown = flown[a.passed];
+        }
+    }
+
+    private void beginBetween() {
+        List<Integer> between = new ArrayList<Integer>(hopsBefore.values());
+        Collections.sort(between);
+        int last = -FROM_HOPS;
+        int i = 0;
+        for (int from : between) {
+            while (i < marks.size() && marks.get(i) - from < LEAST_HOP) {
+                i++;
+            }
+            if (i == marks.size()) {
+                return;
+            }
+            if (from - Math.max(last, i == 0 ? 0 : marks.get(i - 1)) >= FROM_HOPS) {
+                begin(from, i);
+                last = from;
+            }
         }
     }
 
@@ -310,7 +336,7 @@ final class RouteChainBeam {
     }
 
     synchronized boolean meet(FastPlayer p, int[] walkedKeys, float[] walkedYaws) {
-        if (!p.onGround || p.motionY >= PlanReach.BOUNCE) {
+        if (!p.onGround || p.motionY >= PlanReach.BOUNCE || OWN_HOPS && onRoute(p, walkedKeys.length)) {
             return false;
         }
         for (int i = marks.size() - 2; i >= 0; i--) {
@@ -323,6 +349,14 @@ final class RouteChainBeam {
             }
         }
         return false;
+    }
+
+    private boolean onRoute(FastPlayer p, int tick) {
+        if (tick > keys.length) {
+            return false;
+        }
+        FastPlayer own = states[tick];
+        return own.posY == p.posY && Math.hypot(own.posX - p.posX, own.posZ - p.posZ) < SAME_STATE && Math.hypot(own.motionX - p.motionX, own.motionZ - p.motionZ) < SAME_STATE;
     }
 
     private int walked(int[] walkedKeys, float[] walkedYaws) {
@@ -1038,7 +1072,7 @@ final class RouteChainBeam {
             if (old() && look >= SLOW_LOOK) {
                 return turn * TURN + (SLOW_LOOK + level()) * AGAIN + look % 2 * OWN_LATER - gain() + ROOM * Math.log(USUAL_ROOM / Math.max(LEAST_ROOM, room)) / Math.log(2.0);
             }
-            return visits[next] * VISIT + turn * TURN + (briefly() && look > 0 ? look - 1 : look) * AGAIN - gain() - HOPE * room;
+            return (old() && look == 0 && turn == 0 ? -OLD_FIRST : 0.0) + visits[next] * VISIT + turn * TURN + (briefly() && look > 0 ? look - 1 : look) * AGAIN - gain() - HOPE * room;
         }
 
         private double room() {
