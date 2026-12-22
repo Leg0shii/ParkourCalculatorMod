@@ -991,7 +991,7 @@ final class PlanWholeSolver {
     }
 
     private double besideWalls() {
-        if (!stops || !bounded) {
+        if (!bounded) {
             return FAILED;
         }
         choose(new Node(null, null));
@@ -1007,6 +1007,10 @@ final class PlanWholeSolver {
         int untilZ = reach.passed(1);
         reach.back(chain, 0, SLACK);
         reach.back(chain, 1, SLACK);
+        if (!stops) {
+            proven = !stoppable(untilX, untilZ);
+            return FAILED;
+        }
         List<Node> tries = stops(untilX, untilZ);
         boolean settled = besideWalls(tries);
         if (stopsTwice && !(leaf && least < done * done)) {
@@ -1014,6 +1018,21 @@ final class PlanWholeSolver {
         }
         proven = settled;
         return leaf ? Math.sqrt(least) : FAILED;
+    }
+
+    private boolean stoppable(int untilX, int untilZ) {
+        List<PlanWholeSides.Choice> near = new ArrayList<PlanWholeSides.Choice>();
+        for (int i = 0; i < count; i++) {
+            Piece piece = pool.get(i);
+            for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
+                walls(piece, t, untilX, untilZ, near);
+            }
+        }
+        boolean[] met = new boolean[2];
+        for (PlanWholeSides.Choice wall : near) {
+            met[wall.side / 2] = true;
+        }
+        return (met[0] || met[1]) && (untilX == ticks || met[0]) && (untilZ == ticks || met[1]);
     }
 
     private boolean besideWalls(List<Node> tries) {
