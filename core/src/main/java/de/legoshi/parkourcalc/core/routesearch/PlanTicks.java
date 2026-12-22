@@ -42,6 +42,16 @@ final class PlanTicks {
         return (a[0] & b[0]) != 0L || (a[1] & b[1]) != 0L || (a[2] & b[2]) != 0L;
     }
 
+    static int last(long[] a, long[] b) {
+        for (int i = WORDS - 1; i >= 0; i--) {
+            long both = a[i] & b[i];
+            if (both != 0L) {
+                return 64 * i + 63 - Long.numberOfLeadingZeros(both);
+            }
+        }
+        return -1;
+    }
+
     static int first(long[] bits) {
         for (int i = 0; i < WORDS; i++) {
             if (bits[i] != 0L) {

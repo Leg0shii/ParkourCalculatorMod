@@ -21,6 +21,8 @@ final class PlanRelax {
     private static final double REFUSED = 0.09;
     private static final double[] FINE = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
     private static final double[] SHORT = {0.1, 0.01};
+    private static final double[] ALONG_LIMITS = {OPEN, 0.44, 0.34, 0.29, 0.28, 0.27, 0.27, 0.255};
+    private static final double[] LIMITS = {OPEN, 0.51, 0.45, 0.40, 0.305, 0.265, 0.265, 0.25};
     private static final double END_FIRST = 1.0e-3;
     private static final double END_LAST = 1.0e-5;
     private static final double HOLD_FACTOR = 0.1;
@@ -37,6 +39,8 @@ final class PlanRelax {
     private double holdLast;
     private double pulled;
     private double[] stages = FINE;
+    private double[] limits = LIMITS;
+    private boolean givesUp;
     final double[] carryX;
     final double[] carryZ;
     final double[] pushX;
@@ -167,6 +171,15 @@ final class PlanRelax {
         stages = on ? SHORT : FINE;
     }
 
+    void mayGiveUp(boolean on, boolean alongTrail) {
+        givesUp = on;
+        limits = alongTrail ? ALONG_LIMITS : LIMITS;
+    }
+
+    private boolean farOff(int pass, double cost) {
+        return givesUp && stages == FINE && pass < limits.length && cost > limits[pass] * limits[pass];
+    }
+
     boolean sameChain() {
         boolean same = true;
         for (int i = 0; i < n; i++) {
@@ -291,7 +304,7 @@ final class PlanRelax {
             boolean settled = upper - lower <= 10.0 * loose && Math.abs(cost - upper) <= loose || pass >= stages.length && cost >= 0.99 * best;
             best = Math.min(best, cost);
             if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE
-                    || pass >= SURE_PASS && lower > REFUSED) {
+                    || pass >= SURE_PASS && lower > REFUSED || refuseAbove == Double.MAX_VALUE && farOff(pass, best)) {
                 break;
             }
         }

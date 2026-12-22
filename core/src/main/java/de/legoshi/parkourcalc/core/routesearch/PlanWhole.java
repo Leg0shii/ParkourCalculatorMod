@@ -84,7 +84,7 @@ public final class PlanWhole {
             result.notes.add("not covered");
             return result;
         }
-        PlanForward forward = new PlanForward(map, config.maxTicks, config.cancelled, 1);
+        PlanForward forward = new PlanForward(map, config.maxTicks, config.cancelled);
         int first = forward.seekGoal();
         if (first < 0) {
             result.notes.add("no way in the map");

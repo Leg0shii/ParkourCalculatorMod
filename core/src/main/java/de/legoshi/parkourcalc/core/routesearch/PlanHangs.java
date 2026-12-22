@@ -31,6 +31,7 @@ final class PlanHangs {
     final double height;
     final double motion;
     private final List<List<Way>> ways = new ArrayList<List<Way>>();
+    private final List<List<Way>> apart = new ArrayList<List<Way>>();
 
     PlanHangs(double height, double motion) {
         this.height = height;
@@ -47,6 +48,17 @@ final class PlanHangs {
             ways.add(next(ways.get(ways.size() - 1), ways.size() - 1));
         }
         return ways.get(ticks);
+    }
+
+    synchronized List<Way> apart(int ticks, double lowest) {
+        while (apart.size() <= ticks) {
+            Map<Integer, Way> out = new LinkedHashMap<Integer, Way>();
+            for (Way way : ways(apart.size())) {
+                out.putIfAbsent(PlanReach.coarse(way.height, lowest), way);
+            }
+            apart.add(new ArrayList<Way>(out.values()));
+        }
+        return apart.get(ticks);
     }
 
     double lowest(int ticks) {

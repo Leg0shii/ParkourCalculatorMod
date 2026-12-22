@@ -11,12 +11,12 @@ final class PlanWholePiece {
     private PlanMap from;
     private PlanCandidate candidate;
 
-    PlanWholePiece(PlanDraft draft, PlanMap from) {
+    PlanWholePiece(PlanDraft draft, PlanMap from, double height) {
         this.draft = draft;
         this.from = from;
         ticks = draft.ticks;
         ladder = draft.grab == null ? PlanMap.NONE : draft.grab.ladder;
-        height = draft.trail[ticks][2];
+        this.height = height;
     }
 
     PlanCandidate candidate(WindowScene scene) {

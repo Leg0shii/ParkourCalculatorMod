@@ -13,6 +13,7 @@ import java.util.function.DoublePredicate;
 
 final class WindowDescent {
 
+    private static final double HELD_NEAR = Double.parseDouble(System.getProperty("pkc.route.heldNear", "0.05"));
     private static final double SOLVED = 2.0e-9;
     private static final double RADIANS = Math.PI / 180.0;
     private static final double SINE_CELL = 360.0 / 65536.0;
@@ -32,12 +33,19 @@ final class WindowDescent {
     private static final double REST_NEAR = 0.04;
     private static final int MOST_RESTS = 4;
     private static final double WALL_REACH = 0.4;
+    private static final double INTO_REACH = 0.03;
+    private static final double ALONG_REACH = 0.2;
+    private static final double STALL = 20.0;
+    private static final double STALL_ABOVE = 0.01;
     private static final double SIDE_OPEN = 1.0e-3;
     private static final double DISK_WEIGHT = 6.0;
     private static final int RELAX_OUTER = 3;
     private static final int LEAN_OUTER = 2;
     private static final double RELAX_AGAIN = 0.01;
     private static final double RELAX_LOST = 0.2;
+    private static final double RELAX_MISSED = 0.17;
+    private static final double RELAX_ASKED = 0.25;
+    private static final double RELAX_HOPELESS = 0.4;
     private static final int MORE = 3;
     private static final double RELAX_NEAR = 1.0e-3;
     private static final double RELAX_CLOSE = 0.1;
@@ -122,14 +130,14 @@ final class WindowDescent {
         if (worst >= WALL_REACH) {
             return false;
         }
-        if (pays(WindowThrift.WALLS)) {
+        if (worst < ALONG_REACH && pays(WindowThrift.WALLS)) {
             long before = rollout.ticks;
             if (counted(WindowThrift.WALLS, before, descendAlongWalls(plan, headings, rounds))) {
                 return true;
             }
         }
         long before = rollout.ticks;
-        return intoWalls && !climbing && pays(WindowThrift.INTO) && counted(WindowThrift.INTO, before, descendIntoWalls(plan, headings, rounds));
+        return intoWalls && worst < (climbing ? HELD_NEAR : INTO_REACH) && pays(WindowThrift.INTO) && counted(WindowThrift.INTO, before, descendIntoWalls(plan, headings, rounds));
     }
 
     private boolean pays(int stage) {
@@ -173,6 +181,15 @@ final class WindowDescent {
         return false;
     }
 
+    boolean solveAlongWalls(WindowPlan plan, double[] headings, int rounds) {
+        rollout.realWalls = true;
+        try {
+            return descend(plan, headings, rounds);
+        } finally {
+            rollout.realWalls = false;
+        }
+    }
+
     private boolean descendAlongWalls(WindowPlan plan, double[] headings, int rounds) {
         double before = worst;
         boolean ruledOut = impossible;
@@ -198,6 +215,7 @@ final class WindowDescent {
         double cost = rows.cost();
         double damping = 1.0e-4;
         double[] best = headings.clone();
+        double[] next = headings.clone();
         int stalls = 0;
         boolean retried = false;
         rollout.ignoreInertia = false;
@@ -206,6 +224,12 @@ final class WindowDescent {
             costs[round] = cost;
             if (hurried && round >= SLOW_ROUNDS && cost > SLOW_ABOVE && cost > SLOW_SHARE * costs[round - SLOW_ROUNDS]) {
                 break;
+            }
+            if ((rollout.realWalls || rows.sides.passed != null) && round > 0) {
+                double e = Math.sqrt(cost);
+                if (e > STALL_ABOVE && e > STALL * (Math.sqrt(costs[round - 1]) - e)) {
+                    break;
+                }
             }
             int n = rollout.length;
             if (rows.worst() <= SOLVED) {
@@ -227,7 +251,7 @@ final class WindowDescent {
             }
             boolean gained = false;
             for (int attempt = 0; attempt < 8 && !gained; attempt++) {
-                double[] next = turned(best, chain.step(damping), n, climbing ? 0.3 : 0.7);
+                turn(best, chain.step(damping), n, climbing ? 0.3 : 0.7, next);
                 if (play(plan, next) && (rollout.length == n || climbing && rollout.length <= longest)) {
                     rows.collect(plan);
                     double now = rows.cost();
@@ -241,7 +265,9 @@ final class WindowDescent {
                             stalls = 0;
                         }
                         cost = now;
+                        double[] left = best;
                         best = next;
+                        next = left;
                         damping = Math.max(1.0e-9, damping * 0.2);
                         break;
                     }
@@ -275,17 +301,16 @@ final class WindowDescent {
         return worst < POLISH_BELOW && polish(plan, headings);
     }
 
-    private static double[] turned(double[] headings, double[] step, int n, double cap) {
+    private static void turn(double[] headings, double[] step, int n, double cap, double[] out) {
         double most = 0.0;
-        for (double v : step) {
-            most = Math.max(most, Math.abs(v));
+        for (int j = 0; j < n; j++) {
+            most = Math.max(most, Math.abs(step[j]));
         }
         double scale = most > cap ? cap / most : 1.0;
-        double[] out = headings.clone();
+        System.arraycopy(headings, 0, out, 0, headings.length);
         for (int j = 0; j < n; j++) {
             out[j] += scale * step[j] / RADIANS;
         }
-        return out;
     }
 
     private boolean polish(WindowPlan plan, double[] headings) {
@@ -350,7 +375,7 @@ final class WindowDescent {
         rollout.linearise(rows.gates);
         double miss = rows.worst();
         double[] leverage = new double[n];
-        double[][] hessian = new double[n][n];
+        double[][] hessian = math.square(n);
         double[] right = new double[n];
         double keep = random.nextDouble() * 3.0;
         double beyond = 1.0e-7 + (miss < FINE ? random.nextDouble() * FINE_STEP : 0.0);
@@ -595,10 +620,17 @@ final class WindowDescent {
         return best;
     }
 
+    double[] relaxRoughly(WindowPlan plan, double[] headings) {
+        quick.hurry(true);
+        double[] out = relaxOnce(plan, headings, null);
+        quick.hurry(false);
+        return out;
+    }
+
     private double[] relaxTwice(WindowPlan plan, double[] headings, double[][] trail) {
         double[] first = relaxOnce(plan, headings, trail);
         double miss = relaxedMiss;
-        if (first == null || miss <= RELAX_AGAIN || trail == null && miss > RELAX_LOST) {
+        if (first == null || miss <= RELAX_AGAIN || (trail == null ? miss > RELAX_LOST : missesForSure(miss))) {
             return first;
         }
         quick.hurry(true);
@@ -611,9 +643,16 @@ final class WindowDescent {
         return first;
     }
 
+    private boolean slipped;
+
+    private boolean missesForSure(double miss) {
+        return !slipped && (miss > RELAX_MISSED && miss < RELAX_ASKED || miss > RELAX_HOPELESS);
+    }
+
     private double[] relaxOnce(WindowPlan plan, double[] headings, double[][] trail) {
         double[] kept = null;
         double[] now = headings;
+        slipped = false;
         for (int outer = 0; outer < RELAX_OUTER; outer++) {
             if (!play(plan, now)) {
                 return kept;
@@ -629,6 +668,7 @@ final class WindowDescent {
                 break;
             }
             quick.afresh();
+            quick.mayGiveUp(outer == 0, trail != null);
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
             rows.until = Integer.MAX_VALUE;
             relaxedMiss = Math.sqrt(cost);
@@ -638,6 +678,7 @@ final class WindowDescent {
                 shares[j] = Math.min(1.0, Math.hypot(quick.thrustX[j], quick.thrustZ[j]) / Math.max(1.0e-9, quick.radius[j]));
             }
             if (cost > RELAX_FAR) {
+                slipped = outer > 0;
                 break;
             }
         }

@@ -74,7 +74,7 @@ final class PlanWholeList {
         cut |= tree.cut;
         List<PlanWholePiece> out = new ArrayList<PlanWholePiece>(tree.plans.size());
         for (PlanDraft draft : tree.plans) {
-            out.add(new PlanWholePiece(draft, from.map));
+            out.add(new PlanWholePiece(draft, from.map, Double.NaN));
         }
         pieces += out.size();
         return out;
@@ -141,7 +141,7 @@ final class PlanWholeList {
         PlanTree tree = whole.toLadder(from.map, ticks, from.known, refused, mostPlans, work(from));
         cut |= tree.cut;
         for (PlanDraft draft : tree.grabs) {
-            PlanWholePiece piece = new PlanWholePiece(draft, from.map);
+            PlanWholePiece piece = new PlanWholePiece(draft, from.map, whole.forward.height(draft.grab));
             from.add(piece, at(piece.ladder, piece.height));
             pieces++;
         }

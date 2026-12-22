@@ -47,9 +47,10 @@ final class PlanLift {
         return on == null ? null : reach.within(reach.within(reach.moved(on, distance, 0.0, 0.0), map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
     }
 
-    static PlanLift[] collect(PlanSurface[] surfaces) {
+    static PlanLift[] collect(PlanSurface[] surfaces, PlanStop stop) {
         List<PlanLift> out = new ArrayList<PlanLift>();
         for (int i = 0; i < surfaces.length; i++) {
+            stop.check();
             for (int k = 0; k < surfaces.length; k++) {
                 double up = surfaces[k].height - surfaces[i].height;
                 if (surfaces[i].perch || surfaces[i].bouncy || up <= SAME) {
@@ -75,7 +76,7 @@ final class PlanLift {
         return out;
     }
 
-    static List<PlanSurface> perches(List<PlanSurface> surfaces, double[][] blocks) {
+    static List<PlanSurface> perches(List<PlanSurface> surfaces, double[][] blocks, double jump) {
         double lowest = Double.MAX_VALUE;
         TreeMap<Double, Boolean> open = new TreeMap<Double, Boolean>();
         for (PlanSurface s : surfaces) {
@@ -87,7 +88,7 @@ final class PlanLift {
         for (int round = 0; round < ROUNDS && !open.isEmpty(); round++) {
             TreeMap<Double, Boolean> next = new TreeMap<Double, Boolean>();
             for (double height : open.keySet()) {
-                for (double motion : new double[]{PlanReach.JUMP, PlanReach.RESTING}) {
+                for (double motion : new double[]{jump, PlanReach.RESTING}) {
                     double y = height;
                     for (double vy = motion; vy > 0.0 || y >= lowest; vy = PlanReach.falling(vy)) {
                         vy = PlanReach.settled(vy);

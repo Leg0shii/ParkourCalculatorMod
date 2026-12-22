@@ -136,15 +136,20 @@ final class PlanLadder {
         joinBeside(out);
         List<PlanLadder> pieces = new ArrayList<PlanLadder>();
         for (PlanLadder l : out) {
-            double low = (l.normalX != 0 ? r[2] : r[0]) + GLIDE;
-            double high = (l.normalX != 0 ? r[3] : r[1]) - GLIDE;
-            for (double[] part : parts(l.from, l.to, low, high)) {
+            double low = l.normalX != 0 ? r[2] : r[0];
+            double high = l.normalX != 0 ? r[3] : r[1];
+            List<double[]> parts = parts(Math.max(l.from, low), Math.min(l.to, high));
+            int wet = parts.size();
+            parts.addAll(parts(l.from, Math.min(l.to, low + GLIDE)));
+            parts.addAll(parts(Math.max(l.from, high - GLIDE), l.to));
+            for (int i = 0; i < parts.size(); i++) {
+                double[] part = parts.get(i);
                 PlanLadder piece = new PlanLadder(l.x, l.z, l.low, l.high, l.normalX, l.normalZ, l.wall, index);
                 piece.bottom = l.bottom;
                 piece.top = l.top;
                 piece.from = part[0];
                 piece.to = part[1];
-                piece.dry = part[1] <= low + SAME || part[0] >= high - SAME;
+                piece.dry = i >= wet;
                 piece.first = l.first;
                 piece.last = l.last;
                 piece.region = r;
@@ -191,15 +196,11 @@ final class PlanLadder {
         return out;
     }
 
-    private static List<double[]> parts(double from, double to, double low, double high) {
+    private static List<double[]> parts(double from, double to) {
         List<double[]> out = new ArrayList<double[]>();
-        double[] cuts = {from, Math.max(from, Math.min(to, low)), Math.max(from, Math.min(to, high)), to};
-        for (int k = 0; k < 3; k++) {
-            double length = cuts[k + 1] - cuts[k];
-            int n = length < SAME ? 0 : Math.max(1, (int) Math.round(length / PIECE));
-            for (int i = 0; i < n; i++) {
-                out.add(new double[]{cuts[k] + length * i / n, cuts[k] + length * (i + 1) / n});
-            }
+        int n = to - from < SAME ? 0 : Math.max(1, (int) Math.round((to - from) / PIECE));
+        for (int i = 0; i < n; i++) {
+            out.add(new double[]{from + (to - from) * i / n, from + (to - from) * (i + 1) / n});
         }
         return out;
     }
@@ -277,6 +278,10 @@ final class PlanLadder {
     boolean spans(double feet) {
         int cell = WindowScene.floor(feet + SAME);
         return cell >= low && cell <= high && (wet() || touches(feet));
+    }
+
+    double inside(double feet) {
+        return Math.max(low, Math.min(high + 1 - PRESS, feet));
     }
 
     boolean holds(FastPlayer p) {

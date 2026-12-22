@@ -23,7 +23,7 @@ public final class PlanWholeProbe {
     public static void explain(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal, int[] keys, float[] yaws) {
         int n = keys.length;
         PlanMap map = new PlanMap(world, origin, goal.region(), false);
-        PlanForward forward = new PlanForward(map, n + 4, () -> false, 1);
+        PlanForward forward = new PlanForward(map, n + 4, () -> false);
         System.out.println("first possible " + forward.seekGoal() + " route " + n);
         java.util.function.IntFunction<FastWorld> worlds = t -> timeline == null || timeline.length == 0 ? world : timeline[Math.min(t, timeline.length - 1)];
         FastPlayer[] states = new FastPlayer[n + 1];

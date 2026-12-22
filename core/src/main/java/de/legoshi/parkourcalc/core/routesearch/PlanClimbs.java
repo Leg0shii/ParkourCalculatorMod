@@ -10,19 +10,25 @@ import java.util.WeakHashMap;
 
 final class PlanClimbs {
 
+    static final boolean PLACES = !"false".equals(System.getProperty("pkc.route.ladderPlaces"));
+
     static final class Node {
         final int id;
         final int ladder;
         final int height;
+        final boolean wet;
+        double exact = Double.NaN;
         private final Map<Node, long[]> next = new HashMap<Node, long[]>();
         private Node[] links = new Node[4];
         private long[][] delays = new long[4][];
         private int count;
         private int[] fallsOn = new int[2];
         private long[][] fallTicks = new long[2][];
+        private PlanCells[][] fallCells = new PlanCells[2][];
         private int falls;
 
-        private Node(int id, PlanReach.Climb climb) {
+        private Node(int id, PlanReach.Climb climb, boolean wet) {
+            this.wet = wet;
             this.id = id;
             this.ladder = climb.ladder;
             this.height = climb.height;
@@ -43,19 +49,39 @@ final class PlanClimbs {
             return ticks;
         }
 
-        private long[] onto(int surface) {
+        private int onto(int surface) {
             for (int i = 0; i < falls; i++) {
                 if (fallsOn[i] == surface) {
-                    return fallTicks[i];
+                    return i;
                 }
             }
             if (falls == fallsOn.length) {
                 fallsOn = Arrays.copyOf(fallsOn, 2 * falls);
                 fallTicks = Arrays.copyOf(fallTicks, 2 * falls);
+                fallCells = Arrays.copyOf(fallCells, 2 * falls);
             }
             fallsOn[falls] = surface;
             fallTicks[falls] = PlanTicks.none();
-            return fallTicks[falls++];
+            fallCells[falls] = new PlanCells[0];
+            return falls++;
+        }
+
+        private void lands(int fall, int ticks, PlanCells cells) {
+            PlanCells[] at = fallCells[fall];
+            if (ticks >= at.length) {
+                at = Arrays.copyOf(at, ticks + 8);
+                fallCells[fall] = at;
+            }
+            PlanCells known = at[ticks] == null ? cells : at[ticks].copy();
+            if (at[ticks] != null) {
+                known.add(cells);
+            }
+            at[ticks] = known;
+        }
+
+        private boolean meets(int fall, int ticks, PlanCells later) {
+            PlanCells[] at = fallCells[fall];
+            return !PLACES || ticks < at.length && at[ticks] != null && at[ticks].meets(later);
         }
     }
 
@@ -93,11 +119,17 @@ final class PlanClimbs {
 
     final class Ends {
         private final int size = PlanClimbs.this.size;
+        private final Ends whole;
         private final Node[] nodes = all.toArray(new Node[0]);
         private final long[][] before = new long[nodes.length][PlanTicks.WORDS];
         private final long[][] ticks = new long[nodes.length][PlanTicks.WORDS];
         private final long[][] standing = new long[surfaces][PlanTicks.WORDS];
+        private final List<PlanCells[]> layers = new ArrayList<PlanCells[]>();
         private int left;
+
+        private Ends(Ends whole) {
+            this.whole = whole;
+        }
 
         private void add(PlanCells[] layer) {
             for (Node node : nodes) {
@@ -111,12 +143,16 @@ final class PlanClimbs {
             for (int i = 0; i < before.length; i++) {
                 PlanTicks.age(before[i], PlanTicks.has(ticks[i], left));
             }
+            layers.add(layer);
             left++;
         }
 
         private boolean ends(Node node) {
+            if (whole != null && node.wet) {
+                return node.id < whole.ticks.length && PlanTicks.has(whole.ticks[node.id], left);
+            }
             for (int i = 0; i < node.falls; i++) {
-                if (PlanTicks.meet(node.fallTicks[i], standing[node.fallsOn[i]])) {
+                if (lands(node, i, standing[node.fallsOn[i]])) {
                     return true;
                 }
             }
@@ -128,26 +164,41 @@ final class PlanClimbs {
             return false;
         }
 
-        private boolean from(int surface) {
-            Map<Node, long[]> at = grabs.get(surface);
-            if (at != null) {
-                for (Map.Entry<Node, long[]> e : at.entrySet()) {
-                    if (e.getKey().id < before.length && PlanTicks.meet(e.getValue(), before[e.getKey().id])) {
+        private boolean lands(Node node, int fall, long[] standing) {
+            for (int i = 0; i < PlanTicks.WORDS; i++) {
+                for (long both = node.fallTicks[fall][i] & standing[i]; both != 0L; both &= both - 1L) {
+                    int ticks = 64 * i + Long.numberOfTrailingZeros(both);
+                    if (node.meets(fall, ticks, layers.get(left - ticks)[node.fallsOn[fall]])) {
                         return true;
                     }
                 }
             }
             return false;
         }
+
+        private int[] from(int surface) {
+            Map<Node, long[]> at = grabs.get(surface);
+            int[] out = null;
+            if (at != null) {
+                for (Map.Entry<Node, long[]> e : at.entrySet()) {
+                    int ticks = e.getKey().id < before.length ? PlanTicks.last(e.getValue(), before[e.getKey().id]) : -1;
+                    if (ticks >= 0) {
+                        out = out == null ? new int[ladders.length] : out;
+                        out[e.getKey().ladder] = Math.max(out[e.getKey().ladder], ticks);
+                    }
+                }
+            }
+            return out;
+        }
     }
 
-    synchronized Ends ends() {
-        return new Ends();
+    synchronized Ends ends(Ends whole) {
+        return new Ends(whole);
     }
 
-    synchronized boolean[] from(Ends ends, PlanCells[] last) {
+    synchronized int[][] from(Ends ends, PlanCells[] last) {
         ends.add(last);
-        boolean[] out = new boolean[surfaces];
+        int[][] out = new int[surfaces][];
         for (int s = 0; s < surfaces; s++) {
             out[s] = ends.from(s);
         }
@@ -155,14 +206,17 @@ final class PlanClimbs {
     }
 
     private final int surfaces;
+    private final PlanLadder[] ladders;
+    private final Map<PlanCells[][], PlanCells[][]> wholes = new WeakHashMap<PlanCells[][], PlanCells[][]>();
     private final Map<Long, Node> nodes = new HashMap<Long, Node>();
     private final List<Node> all = new ArrayList<Node>();
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
     private final Map<PlanCells[][], Ends> reaches = new WeakHashMap<PlanCells[][], Ends>();
     private volatile int size;
 
-    PlanClimbs(int surfaces) {
-        this.surfaces = surfaces;
+    PlanClimbs(PlanMap map) {
+        this.surfaces = map.surfaces.length;
+        this.ladders = map.ladders;
     }
 
     int size() {
@@ -172,11 +226,16 @@ final class PlanClimbs {
     synchronized Node node(PlanReach.Climb climb) {
         Node known = nodes.get(key(climb));
         if (known == null) {
-            known = new Node(all.size(), climb);
+            known = new Node(all.size(), climb, ladders[climb.ladder].wet());
             all.add(known);
             nodes.put(key(climb), known);
         }
         return known;
+    }
+
+    synchronized double exact(PlanReach.Climb climb) {
+        Node node = nodes.get(key(climb));
+        return node == null ? Double.NaN : node.exact;
     }
 
     static long key(PlanReach.Climb climb) {
@@ -193,8 +252,10 @@ final class PlanClimbs {
         }
     }
 
-    synchronized void landed(Node node, int surface, int ticks) {
-        count(node.onto(surface), ticks);
+    synchronized void landed(Node node, int surface, int ticks, PlanCells cells) {
+        int fall = node.onto(surface);
+        node.lands(fall, ticks, cells);
+        count(node.fallTicks[fall], ticks);
     }
 
     synchronized void chained(Node node, Node next, long[] ticks) {
@@ -228,10 +289,7 @@ final class PlanClimbs {
     private Ends ends(PlanCells[][] remaining) {
         Ends ends = reaches.get(remaining);
         if (ends == null || ends.size != size) {
-            ends = new Ends();
-            for (PlanCells[] layer : remaining) {
-                ends.add(layer);
-            }
+            ends = over(remaining, wholes.containsKey(remaining) ? over(wholes.get(remaining), null) : null);
             reaches.put(remaining, ends);
         }
         return ends;
@@ -246,5 +304,17 @@ final class PlanClimbs {
             out[node.ladder] = left < 0 ? out[node.ladder] : Math.max(out[node.ladder], target - left);
         }
         return out;
+    }
+
+    private Ends over(PlanCells[][] remaining, Ends whole) {
+        Ends out = new Ends(whole);
+        for (PlanCells[] layer : remaining) {
+            out.add(layer);
+        }
+        return out;
+    }
+
+    synchronized void partOf(PlanCells[][] whole, PlanCells[][] part) {
+        wholes.put(part, whole);
     }
 }
