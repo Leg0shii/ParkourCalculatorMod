@@ -38,6 +38,7 @@ public final class TailAim {
     private static final int LONGEST_AIR = 40;
     private static final int CORRECTIONS = 3;
     private static final int[] LEAD_RUNS = {0, 1, 2, 4, 6, 8, 11};
+    private static final int[] AIR_LEAD = {-1};
     private static final int LEAD_TICKS = 30;
     private static final double LEAD_DROP = 6.0;
     private static final double TAIL_DROP = 3.0;
@@ -54,7 +55,7 @@ public final class TailAim {
             return miss == 0.0;
         }
 
-        private boolean improvedBy(int otherTicks, double otherMiss) {
+        boolean improvedBy(int otherTicks, double otherMiss) {
             if (otherMiss == 0.0) return miss != 0.0 || otherTicks < ticks;
             return miss != 0.0 && otherMiss < miss - 1.0e-9;
         }
@@ -106,7 +107,7 @@ public final class TailAim {
     private final FastWorld[] timeline;
     private final Movement189 movement;
     private final Box goal;
-    private final List<Box> ladders = new ArrayList<Box>();
+    private final Box[] boxes;
 
     private final int[] keys = new int[MAX_TICKS];
     private final float[] yaws = new float[MAX_TICKS];
@@ -118,8 +119,8 @@ public final class TailAim {
 
     private Box target;
     private boolean ladder;
-    private int[] leadKeys;
-    private float[] leadYaws;
+    private final int[] leadKeys = new int[LEAD_TICKS];
+    private final float[] leadYaws = new float[LEAD_TICKS];
     private int lead;
     private double driftX;
     private double driftZ;
@@ -134,10 +135,10 @@ public final class TailAim {
     public TailAim(FastWorld world, FastWorld[] timeline, AABB region) {
         this.world = world;
         this.timeline = timeline;
-        this.movement = new Movement189(world);
+        this.movement = Movement189.on(world);
         this.goal = new Box(region.min.x, region.max.x, region.min.z, region.max.z, region.min.y);
         this.target = goal;
-        collectLadders();
+        this.boxes = boxes();
     }
 
     public long ticks() {
@@ -154,23 +155,28 @@ public final class TailAim {
         double toward = Math.toDegrees(Math.atan2(-((goal.x0 + goal.x1) * 0.5 - from.posX), (goal.z0 + goal.z1) * 0.5 - from.posZ));
         for (int h = 0; h < headings; h++) {
             float yaw = (float) (toward + 360.0 * h / headings);
-            if (!from.onGround) {
-                leadHop(from, tick, limit, yaw, -1, best);
-                continue;
+            for (int run : from.onGround ? LEAD_RUNS : AIR_LEAD) {
+                if (lead(from, tick, yaw, run)) {
+                    hop(landing, tick + lead, limit, best);
+                }
             }
-            for (int run : LEAD_RUNS) leadHop(from, tick, limit, yaw, run, best);
         }
     }
 
-    private void collectLadders() {
+    private Box[] boxes() {
+        List<Box> out = new ArrayList<Box>();
+        out.add(goal);
         FastWorld w = worldAt(0);
         for (int x = (int) Math.floor(goal.x0 - 1.0); x <= (int) Math.floor(goal.x1 + 1.0); x++) {
             for (int z = (int) Math.floor(goal.z0 - 1.0); z <= (int) Math.floor(goal.z1 + 1.0); z++) {
                 for (int y = (int) Math.floor(goal.y) - LADDER_BELOW; y <= (int) Math.floor(goal.y); y++) {
-                    if (w.at(x, y, z).has(BlockKind.LADDER)) ladders.add(new Box(x + 0.02, x + 0.98, z + 0.02, z + 0.98, y + 0.01));
+                    if (w.at(x, y, z).has(BlockKind.LADDER)) {
+                        out.add(new Box(x + 0.02, x + 0.98, z + 0.02, z + 0.98, y + 0.01));
+                    }
                 }
             }
         }
+        return out.toArray(new Box[0]);
     }
 
     private FastWorld worldAt(int tick) {
@@ -205,57 +211,64 @@ public final class TailAim {
         return -1;
     }
 
-    private void leadHop(FastPlayer from, int tick, int limit, float yaw, int run, Tail best) {
+    private boolean lead(FastPlayer from, int tick, float yaw, int run) {
         leader.copyFrom(from);
         boolean aired = !from.onGround;
         double lowest = Math.min(from.posY, goal.y) - LEAD_DROP;
-        int[] playedKeys = new int[LEAD_TICKS];
-        float[] playedYaws = new float[LEAD_TICKS];
         for (int i = 0; i < LEAD_TICKS; i++) {
-            if (run >= 0 && i <= run && !leader.onGround) return;
-            playedKeys[i] = FastMovement.W | FastMovement.SPRINT | (i == run ? FastMovement.JUMP : 0);
-            playedYaws[i] = yaw;
-            play(leader, tick + i, playedKeys[i], yaw);
-            if (!leader.onGround) aired = true;
-            if (leader.posY < lowest || leader.inWater) return;
-            if (aired && leader.onGround) {
+            if (i <= run && !leader.onGround) {
+                return false;
+            }
+            leadKeys[i] = FastMovement.W | FastMovement.SPRINT | (i == run ? FastMovement.JUMP : 0);
+            leadYaws[i] = yaw;
+            play(leader, tick + i, leadKeys[i], yaw);
+            if (leader.posY < lowest || leader.inWater) {
+                return false;
+            }
+            if (!leader.onGround) {
+                aired = true;
+            } else if (aired) {
                 landing.copyFrom(leader);
-                leadKeys = playedKeys;
-                leadYaws = playedYaws;
                 lead = i + 1;
-                hop(landing, tick + lead, limit, best);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     private void hop(FastPlayer from, int tick, int limit, Tail best) {
-        hopTo(goal, false, from, tick, limit, best);
-        for (Box b : ladders) hopTo(b, true, from, tick, limit, best);
-    }
-
-    private void hopTo(Box box, boolean onLadder, FastPlayer from, int tick, int limit, Tail best) {
         if ((from.medium & Movement189.MEDIUM_WATER) != 0 || from.inWater || from.inWeb) return;
-        target = box;
-        ladder = onLadder;
-        if (!from.onGround) {
-            int air = ticksToCross(from.posY, from.motionY, box.y);
-            if (air > 0) aim(from, tick, limit, 0, air, false, best);
-            return;
-        }
-        int air = ticksToCross(from.posY, LIFT + LIFT_PER_LEVEL * from.jumpBoost, box.y);
-        if (air > 0) {
-            for (int run = from.jumpTicks > 1 ? 1 : 0; run <= LONGEST_RUN; run++) aim(from, tick, limit, run, run + air, true, best);
-        }
-        if (from.posY > box.y + LEVEL) {
-            int fall = ticksToCross(from.posY, STANDING_FALL, box.y);
-            if (fall > 0) {
-                for (int run = 1; run <= LONGEST_RUN; run++) aim(from, tick, limit, run, run + fall, false, best);
+        for (int i = 0; i < boxes.length; i++) {
+            target = boxes[i];
+            ladder = i > 0;
+            if (from.onGround) {
+                hopTo(from, tick, limit, best);
+            } else {
+                int air = ticksToCross(from.posY, from.motionY, target.y);
+                if (air > 0) aim(from, tick, limit, 0, air, false, best);
             }
         }
     }
 
-    private double measure(FastPlayer from, int run, int total, boolean jump) {
+    private void hopTo(FastPlayer from, int tick, int limit, Tail best) {
+        int jumped = ticksToCross(from.posY, LIFT + LIFT_PER_LEVEL * from.jumpBoost, target.y);
+        int fallen = from.posY > target.y + LEVEL ? ticksToCross(from.posY, STANDING_FALL, target.y) : -1;
+        int run = jumped > 0 ? from.jumpTicks > 1 ? 1 : 0 : LONGEST_RUN + 1;
+        int last = fallen > 0 ? 2 * LONGEST_RUN : LONGEST_RUN;
+        for (; run <= last; run++) {
+            boolean jump = run <= LONGEST_RUN;
+            int on = jump ? run : run - LONGEST_RUN;
+            aim(from, tick, limit, on, on + (jump ? jumped : fallen), jump, best);
+        }
+    }
+
+    private void aim(FastPlayer from, int tick, int limit, int run, int total, boolean jump, Tail best) {
+        if (total < 2 || total + 2 + lead >= MAX_TICKS || tick + total > limit) {
+            return;
+        }
+        if (best.landed() && lead + total >= best.ticks) {
+            return;
+        }
         double ground = GROUND_THRUST * (1.0 + SPEED_PER_LEVEL * from.speed) * Math.max(0.0, 1.0 - SLOWNESS_PER_LEVEL * from.slowness);
         int last = total - 2;
         double carried = 0.0;
@@ -269,13 +282,9 @@ public final class TailAim {
         }
         driftX = from.posX + from.motionX * carried;
         driftZ = from.posZ + from.motionZ * carried;
-        return target.distance(driftX, driftZ) - reach;
-    }
-
-    private void aim(FastPlayer from, int tick, int limit, int run, int total, boolean jump, Tail best) {
-        if (total < 2 || total + 2 + lead >= MAX_TICKS || tick + total > limit) return;
-        if (best.landed() && lead + total >= best.ticks) return;
-        if (measure(from, run, total, jump) > REACH_SLACK) return;
+        if (target.distance(driftX, driftZ) - reach > REACH_SLACK) {
+            return;
+        }
         groundTicks = jump ? run + 1 : 0;
         boolean canHold = jump && run >= 2;
         for (int side = 1; side >= -1; side -= 2) {
@@ -343,14 +352,28 @@ public final class TailAim {
             double heading = heading(target.insideX(driftX) - driftX, target.insideZ(driftZ) - driftZ);
             for (int pass = 0; pass < CORRECTIONS; pass++) {
                 double held = run;
-                pressHeld(run, total, heading, held, side);
-                if (!supported(from, tick, run)) break;
                 double free = 0.0;
-                for (int k = 0; k < (pass == 0 ? 8 : 12); k++) {
-                    double mid = 0.5 * (free + held);
+                boolean stands = true;
+                int halvings = pass == 0 ? 8 : 12;
+                for (int k = 0; k <= halvings && stands; k++) {
+                    double mid = k == 0 ? held : 0.5 * (free + held);
                     pressHeld(run, total, heading, mid, side);
-                    if (supported(from, tick, run)) held = mid;
-                    else free = mid;
+                    walker.copyFrom(from);
+                    boolean on = true;
+                    for (int i = 0; i < run && on; i++) {
+                        play(walker, tick + i, keys[lead + i], yaws[lead + i]);
+                        on = walker.onGround;
+                    }
+                    if (on) {
+                        held = mid;
+                    } else if (k > 0) {
+                        free = mid;
+                    } else {
+                        stands = false;
+                    }
+                }
+                if (!stands) {
+                    break;
                 }
                 pressHeld(run, total, heading, held, side);
                 double miss = roll(from, tick, total + 2);
@@ -376,15 +399,6 @@ public final class TailAim {
             double turn = i < run ? clamp(held - i, 0.0, 1.0) * 180.0 * side : 0.0;
             press(lead + i, heading + turn, i == run);
         }
-    }
-
-    private boolean supported(FastPlayer from, int tick, int run) {
-        walker.copyFrom(from);
-        for (int i = 0; i < run; i++) {
-            play(walker, tick + i, keys[lead + i], yaws[lead + i]);
-            if (!walker.onGround) return false;
-        }
-        return true;
     }
 
     private void keep(double miss, Tail best) {

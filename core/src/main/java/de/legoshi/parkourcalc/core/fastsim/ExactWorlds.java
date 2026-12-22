@@ -11,6 +11,8 @@ import java.util.TreeSet;
 
 final class ExactWorlds {
 
+    private static final int LOWEST = 0;
+
     private final FastWorld[] timeline;
     private final FastWorld world;
     private final int horizon;
@@ -77,12 +79,16 @@ final class ExactWorlds {
         return false;
     }
 
+    static double known(FastWorld w) {
+        return w.minY() <= LOWEST ? Double.NEGATIVE_INFINITY : w.minY();
+    }
+
     String unseen(double[] region) {
         StringBuilder out = new StringBuilder();
         for (FastWorld w : all) {
             if (region[0] - 1.0 < w.minX()) out.append("x-");
             if (region[3] + 1.0 > w.maxX() + 1) out.append("x+");
-            if (region[1] - 1.0 < w.minY()) out.append("y-");
+            if (region[1] - 1.0 < known(w)) out.append("y-");
             if (region[4] + 2.0 > w.maxY() + 1) out.append("y+");
             if (region[2] - 1.0 < w.minZ()) out.append("z-");
             if (region[5] + 1.0 > w.maxZ() + 1) out.append("z+");

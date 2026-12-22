@@ -129,6 +129,8 @@ public final class Application {
     private SenseSearchController senseSearch;
     private RouteSearchController routeSearch;
     private RouteBench routeBench;
+    private RouteSpan routeSpan;
+    private java.util.function.Supplier<String> constraintKeyName = () -> null;
     private final BlockOverrideWorld blockOverrideWorld;
     private final BlockPlacing blockPlacing;
 
@@ -335,15 +337,17 @@ public final class Application {
                 forwardModel, this::onUserChange, mc::getMouseSensitivity, mc::setMouseSensitivity);
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange);
-        inputOverlay.setRouteSearch(routeSearch, () -> {
-            if (!settings.viewAngleSolver) {
-                settings.viewAngleSolver = true;
-                saveSettings();
-            }
-        });
+        routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive());
+        inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
+                this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
-        constraintKeyController.setHeightRow(routeSearch::isEnd);
-        angleSolverWindow.setRouteSearch(routeSearch, inputOverlay::addRouteEnd);
+        routeSpan = new RouteSpan(inputData, angleSolverState, routeSearch, settings, boxController::getState,
+                boxController::getPitch, this::constraintKeyName, saveController::markDirty, this::saveSettings);
+        routeSpan.setSelection(selection::getSelectedRows);
+        angleSolverTable.setRouteMarks(routeSpan);
+        inputOverlay.setRouteSpanMenu(routeSpan);
+        constraintKeyController.setGoalRow(routeSpan);
+        constraintKeyController.setHeightRow(row -> routeSpan.isGoal(row));
         routeBench = RouteBench.fromSystemProperty(saveController, inputData, angleSolverState, routeSearch,
                 this::onUserChange, mc);
         de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow stratfinderWindow =
@@ -462,6 +466,7 @@ public final class Application {
         });
         overlayManager.register(mainWindow);
         overlayManager.register(angleSolverWindow);
+        overlayManager.register(new de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow(routeSpan, settings, this::saveSettings));
         overlayManager.register(graphEditorWindow);
         overlayManager.register(stratfinderWindow);
         overlayManager.register(turnProfileWindow);
@@ -736,7 +741,7 @@ public final class Application {
         if (solverEngine != null) solverEngine.cancel();
         if (noTurnSearch != null) noTurnSearch.cancel();
         if (senseSearch != null) senseSearch.cancel();
-        if (routeSearch != null) routeSearch.onDocumentReplaced();
+        if (routeSearch != null) routeSearch.onWorldChange();
         runner.invalidate();
         boxController.clearAll();
         inputData.clear();
@@ -1056,6 +1061,42 @@ public final class Application {
         pushHudMessage("Solver start · T" + (tick + 1));
     }
 
+    public void setConstraintKeyName(java.util.function.Supplier<String> name) {
+        constraintKeyName = name;
+    }
+
+    private String constraintKeyName() {
+        return constraintKeyName.get();
+    }
+
+    public void setRouteStartFromSelection() {
+        markRoute(true);
+    }
+
+    public void setRouteEndFromSelection() {
+        markRoute(false);
+    }
+
+    private void markRoute(boolean start) {
+        if (routeSpan == null) return;
+        int tick = firstSelectedRow();
+        if (tick < 0) {
+            pushHudMessage("No tick selected", HudMessageStyle.COLOR_WARN);
+            return;
+        }
+        if (routeSearch.isRunning()) {
+            pushHudMessage("Route is still searching", HudMessageStyle.COLOR_WARN);
+            return;
+        }
+        if (start) routeSpan.setStart(tick);
+        else routeSpan.setEnd(tick);
+        if (!settings.viewRoute) {
+            settings.viewRoute = true;
+            saveSettings();
+        }
+        pushHudMessage((start ? "Route start" : "Route end") + " · T" + (tick + 1));
+    }
+
     public void setSolverLandingTickFromSelection() {
         if (angleSolverState == null) return;
         int tick = firstSelectedRow();
@@ -1279,7 +1320,7 @@ public final class Application {
         if (!blockCheckPending.isEmpty() && mc.isReady() && blockCheckPending.anyLoaded(blockReach)) checkBlockOverrides();
         if (practiceMacro != null && !playback.isRunning()) practiceMacro.tick();
         if (turnProfile != null) turnProfile.tick();
-        if (routeSearch != null && settings.viewAngleSolver) routeSearch.windowShown(solverEngine.isSolving());
+        if (routeSearch != null && (settings.viewAngleSolver || settings.viewRoute)) routeSearch.windowShown(solverEngine.isSolving());
     }
 
     public String hudBadgeLabel() {

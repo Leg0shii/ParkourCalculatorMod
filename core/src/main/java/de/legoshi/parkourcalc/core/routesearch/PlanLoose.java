@@ -200,7 +200,7 @@ public final class PlanLoose {
         }
     }
 
-    private static void together(int crew, Runnable worker) {
+    static void together(int crew, Runnable worker) {
         AtomicReference<Throwable> failure = new AtomicReference<Throwable>();
         List<Thread> helpers = new ArrayList<Thread>();
         for (int i = 1; i < crew; i++) {
