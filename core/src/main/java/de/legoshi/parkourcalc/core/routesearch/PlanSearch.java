@@ -2037,7 +2037,7 @@ public final class PlanSearch {
     }
 
     private static boolean lingers(Root root, PlanDraft draft) {
-        return SHORT_STAY > 0 && draft.grab == null && root.offset == 0 && draft.lingers(SHORT_STAY);
+        return SHORT_STAY > 0 && draft.grab == null && root.offset == 0 && !root.map.slows && draft.lingers(SHORT_STAY);
     }
 
     private boolean comesLate(Root root, PlanReach.Climb grab) {
