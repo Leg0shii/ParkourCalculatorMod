@@ -2627,8 +2627,9 @@ public final class RouteSearchController {
         return new BlockGrid() {
             @Override
             public Kind kind(int x, int y, int z) {
-                if (mc.isClimbable(x, y, z)) return Kind.CLIMB;
                 String state = mc.describeBlockState(x, y, z);
+                if ("minecraft:air".equals(state)) return Kind.OPEN;
+                if (mc.isClimbable(x, y, z)) return Kind.CLIMB;
                 if (state == null || state.contains("lava")) return Kind.SOLID;
                 List<AABB> shape = mc.getBlockCollisionBoxes(x, y, z);
                 if (shape != null && !shape.isEmpty()) return BlockGrid.classify(shape, x, y, z);

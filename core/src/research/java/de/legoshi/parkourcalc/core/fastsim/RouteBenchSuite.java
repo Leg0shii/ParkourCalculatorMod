@@ -574,6 +574,7 @@ public class RouteBenchSuite {
 
     static Strategy strategy(String name) {
         if (name.equals("beam")) return (p, budget) -> firstFind(p, budget, false, 0L);
+        if (name.equals("field")) return (p, budget) -> fieldBuild(p);
         if (name.equals("engid")) return (p, budget) -> engineIdentity(p, budget);
         if (name.equals("baseline")) return (p, budget) -> firstFind(p, budget, true, (long) 30e9);
         if (name.equals("longshorten")) return (p, budget) -> firstFind(p, budget, true, budget);
@@ -606,6 +607,13 @@ public class RouteBenchSuite {
         if (name.equals("squeezerows")) return (p, budget) -> squeezeRows(p, budget);
         if (name.equals("compressrows")) return (p, budget) -> compressRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
+    }
+
+    static Result fieldBuild(final Problem p) {
+        Result r = new Result();
+        p.sim.restoreCheckpoint(p.start);
+        r.note = de.legoshi.parkourcalc.core.routesearch.FieldBench.run(p.grid, p.sim.getCurrentPosition(), p.goal.region(), 16, 24, p.costs);
+        return r;
     }
 
     static Result hopfolio(final Problem p, long budget) throws Exception {

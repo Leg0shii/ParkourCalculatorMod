@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.PriorityQueue;
 
 public final class DistanceField {
 
@@ -22,12 +21,14 @@ public final class DistanceField {
     public static final int ANCHOR_WATER = 1;
     private static final int NO_STATE = -1;
     private static final int UNREACHABLE = -2;
+    private static final int UNREACHABLE_CLIMB = -3;
+    private static final int CLIMB_BIT = 1 << 30;
+    private static final int AREA_BIT = 1 << 30;
+    private static final int COLUMN = (1 << 20) - 1;
+    private static final int LINK = 3;
     private static final int WAYPOINT_STEPS = 6;
     private static final double CONTACT = 0.1;
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-    private static final int[][] HORIZONTAL = {
-            {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
-    };
 
     public static final class Costs {
         public double walk = 4.5;
@@ -49,14 +50,12 @@ public final class DistanceField {
     private final float[] dist;
     private final int[] via;
     private final byte[] support;
+    private final int[] stand;
+    private final int[] links;
     private final float maxFinite;
     private volatile int[][] landingBounds;
     private volatile int landingFloor = Integer.MIN_VALUE;
     private final byte[] landingKind;
-    private int[] edgeFrom = new int[1024];
-    private int[] edgeTo = new int[1024];
-    private float[] edgeCost = new float[1024];
-    private int edgeCount;
 
     private DistanceField(BlockGrid grid, int x0, int y0, int z0, int x1, int y1, int z1) {
         this.x0 = x0;
@@ -84,6 +83,8 @@ public final class DistanceField {
         via = new int[cells * STATES];
         support = new byte[cells];
         landingKind = new byte[cells];
+        stand = null;
+        links = null;
         Arrays.fill(dist, Float.POSITIVE_INFINITY);
         Arrays.fill(via, -1);
         maxFinite = 0f;
@@ -103,9 +104,47 @@ public final class DistanceField {
         this.support = built.support;
         this.landingKind = built.landingKind;
         this.maxFinite = maxFinite;
-        this.edgeFrom = null;
-        this.edgeTo = null;
-        this.edgeCost = null;
+        this.stand = new int[kinds.length * 2];
+        this.links = new int[dist.length * LINK];
+        fillStands();
+        fillLinks();
+    }
+
+    private void fillStands() {
+        int c = 0;
+        for (int y = 0; y < sy; y++) {
+            for (int z = 0; z < sz; z++) {
+                for (int x = 0; x < sx; x++, c++) {
+                    Kind k = kinds[c];
+                    for (int g = 0; g < 2; g++) {
+                        int s = stateAt(x, y, z, g == 1);
+                        if (k == Kind.CLIMB) s = s >= 0 ? s | CLIMB_BIT : s == UNREACHABLE ? UNREACHABLE_CLIMB : s;
+                        stand[c * 2 + g] = s;
+                    }
+                }
+            }
+        }
+    }
+
+    private void fillLinks() {
+        int cells = kinds.length;
+        int[] at = new int[cells];
+        int c = 0;
+        for (int y = 0; y < sy; y++) {
+            for (int z = 0; z < sz; z++) {
+                for (int x = 0; x < sx; x++, c++) at[c] = x | z << 10 | y << 20 | (targets[c] == null ? 0 : AREA_BIT);
+            }
+        }
+        for (int s = 0, l = 0; s < dist.length; s++, l += LINK) {
+            int next = via[s];
+            links[l] = Float.floatToRawIntBits(dist[s]);
+            if (next < 0) {
+                links[l + 2] = -1;
+                continue;
+            }
+            links[l + 1] = Float.floatToRawIntBits(dist[next]);
+            links[l + 2] = at[next / STATES];
+        }
     }
 
     public static DistanceField build(BlockGrid grid, Vec3dCore start, AABB goal, int margin, int below, Costs costs) {
@@ -168,144 +207,10 @@ public final class DistanceField {
     }
 
     private DistanceField solve(AABB goal, Costs costs) {
-        int cells = sx * sy * sz;
-        for (int c = 0; c < cells; c++) {
-            if (!passable(c)) continue;
-            int x = c % sx;
-            int z = (c / sx) % sz;
-            int y = c / (sx * sz);
-            for (int b = 0; b < STATES; b++) {
-                if (supported(x, y, z) != (b == GROUNDED)) continue;
-                edgesFrom(x, y, z, b, costs);
-            }
-        }
-        int[] start = new int[cells * STATES + 1];
-        for (int e = 0; e < edgeCount; e++) start[edgeTo[e] + 1]++;
-        for (int i = 0; i < cells * STATES; i++) start[i + 1] += start[i];
-        int[] fill = Arrays.copyOf(start, start.length);
-        int[] predFrom = new int[edgeCount];
-        float[] predCost = new float[edgeCount];
-        for (int e = 0; e < edgeCount; e++) {
-            int slot = fill[edgeTo[e]]++;
-            predFrom[slot] = edgeFrom[e];
-            predCost[slot] = edgeCost[e];
-        }
-        edgeFrom = null;
-        edgeTo = null;
-        edgeCost = null;
-        PriorityQueue<long[]> queue = new PriorityQueue<long[]>(1024, (a, b) -> Long.compare(a[0], b[0]));
-        for (int c = 0; c < cells; c++) {
-            if (!passable(c) || !inGoal(c, goal)) continue;
-            for (int b = 0; b < STATES; b++) {
-                int s = c * STATES + b;
-                dist[s] = 0f;
-                queue.add(new long[]{Double.doubleToLongBits(0.0), s});
-            }
-        }
-        float max = 0f;
-        while (!queue.isEmpty()) {
-            long[] top = queue.poll();
-            int s = (int) top[1];
-            double d = Double.longBitsToDouble(top[0]);
-            if (d > dist[s]) continue;
-            max = Math.max(max, dist[s]);
-            for (int i = start[s]; i < start[s + 1]; i++) {
-                int p = predFrom[i];
-                float nd = dist[s] + predCost[i];
-                if (nd < dist[p]) {
-                    dist[p] = nd;
-                    via[p] = s;
-                    queue.add(new long[]{Double.doubleToLongBits(nd), p});
-                }
-            }
-        }
-        return new DistanceField(this, max);
-    }
-
-    private boolean inGoal(int c, AABB goal) {
-        int x = c % sx;
-        int z = (c / sx) % sz;
-        int y = c / (sx * sz);
-        int wx = x0 + x;
-        int wz = z0 + z;
-        if (wx + 1 < goal.min.x + EPS || wx > goal.max.x - EPS) return false;
-        if (wz + 1 < goal.min.z + EPS || wz > goal.max.z - EPS) return false;
-        if (Double.isInfinite(goal.min.y) && Double.isInfinite(goal.max.y)) return supported(x, y, z);
-        int lo = Double.isInfinite(goal.min.y) ? 0 : feetCell(x, goal.min.y, z);
-        int hi = Double.isInfinite(goal.max.y) ? sy - 1 : feetCell(x, goal.max.y, z);
-        return y >= lo && y <= hi;
-    }
-
-    private int feetCell(int x, double feetY, int z) {
-        int y = (int) Math.floor(feetY + EPS) - y0;
-        return solid(x, y, z) ? y + 1 : y;
-    }
-
-    private void edgesFrom(int x, int y, int z, int b, Costs costs) {
-        int from = index(x, y, z) * STATES + b;
-        boolean water = inWater(x, y, z);
-        boolean climb = kindAt(x, y, z) == Kind.CLIMB;
-        boolean ground = footing(x, y, z);
-        if (b == GROUNDED) {
-            double horizontal = water ? costs.swim : costs.walk;
-            int off = ground && !standsOn(x, y - 1, z) && kindAt(x, y, z) != Kind.STEP ? WALKED_OFF - 1 : WALKED_OFF;
-            for (int[] d : HORIZONTAL) {
-                if (!canStep(x, y, z, d[0], d[1])) continue;
-                double len = d[0] != 0 && d[1] != 0 ? Math.sqrt(2.0) : 1.0;
-                edge(from, x + d[0], y, z + d[1], off, horizontal * len);
-            }
-            if (passable(x, y + 1, z)) {
-                if (water) {
-                    edge(from, x, y + 1, z, CLIMBED_OUT, costs.swim);
-                } else if (climb) {
-                    edge(from, x, y + 1, z, CLIMBED_OUT, costs.climb);
-                } else if (ground) {
-                    edge(from, x, y + 1, z, JUMPED, costs.jump);
-                }
-            }
-            if (!ground && passable(x, y - 1, z)) {
-                edge(from, x, y - 1, z, WALKED_OFF, water ? costs.swim : costs.fall);
-            }
-            return;
-        }
-        if (passable(x, y - 1, z)) edge(from, x, y - 1, z, Math.min(b + 1, WALKED_OFF), costs.fall);
-        if (costs.drift > 0 && !water) {
-            for (int[] d : HORIZONTAL) {
-                double len = d[0] != 0 && d[1] != 0 ? Math.sqrt(2.0) : 1.0;
-                for (int k = 1; k <= costs.drift; k++) {
-                    if (!passable(x, y - k, z) || !canStep(x, y - k, z, d[0], d[1])) break;
-                    edge(from, x + d[0], y - k, z + d[1], Math.min(b + k - 1, WALKED_OFF),
-                            Math.max(costs.walk * len, k * costs.fall));
-                }
-            }
-        }
-        if (b > 0) {
-            for (int[] d : HORIZONTAL) {
-                if (!canStep(x, y, z, d[0], d[1])) continue;
-                double len = d[0] != 0 && d[1] != 0 ? Math.sqrt(2.0) : 1.0;
-                edge(from, x + d[0], y, z + d[1], b - 1, costs.walk * len);
-            }
-        }
-    }
-
-    private boolean canStep(int x, int y, int z, int dx, int dz) {
-        if (!passable(x + dx, y, z + dz)) return false;
-        if (dx != 0 && dz != 0) return passable(x + dx, y, z) && passable(x, y, z + dz);
-        return true;
-    }
-
-    private void edge(int from, int x, int y, int z, int budget, double cost) {
-        int b = supported(x, y, z) ? GROUNDED : Math.min(budget, GROUNDED - 1);
-        int to = index(x, y, z) * STATES + b;
-        if (edgeCount == edgeFrom.length) {
-            edgeFrom = Arrays.copyOf(edgeFrom, edgeCount * 2);
-            edgeTo = Arrays.copyOf(edgeTo, edgeCount * 2);
-            edgeCost = Arrays.copyOf(edgeCost, edgeCount * 2);
-        }
-        edgeFrom[edgeCount] = from;
-        edgeTo[edgeCount] = to;
-        edgeCost[edgeCount] = (float) cost;
-        edgeCount++;
+        byte[] codes = new byte[kinds.length];
+        for (int c = 0; c < codes.length; c++) codes[c] = (byte) kinds[c].ordinal();
+        FieldSolver solver = new FieldSolver(codes, support, dist, via, x0, y0, z0, sx, sy, sz);
+        return new DistanceField(this, solver.solve(goal, costs));
     }
 
     private boolean supported(int x, int y, int z) {
@@ -353,23 +258,12 @@ public final class DistanceField {
                 || (inside(x, y + 2, z) && kindAt(x, y + 2, z) == Kind.WATER);
     }
 
-    private boolean solid(int x, int y, int z) {
-        return kindAt(x, y, z) == Kind.SOLID;
-    }
-
     private boolean passable(int x, int y, int z) {
         if (!inside(x, y, z) || !inside(x, y + 1, z)) return false;
         Kind feet = kindAt(x, y, z);
         Kind head = kindAt(x, y + 1, z);
         if (feet == Kind.SOLID || head == Kind.SOLID || head == Kind.STEP) return false;
         return feet != Kind.STEP || kindAt(x, y + 2, z) != Kind.SOLID;
-    }
-
-    private boolean passable(int c) {
-        int x = c % sx;
-        int z = (c / sx) % sz;
-        int y = c / (sx * sz);
-        return passable(x, y, z);
     }
 
     private Kind kindAt(int x, int y, int z) {
@@ -558,17 +452,18 @@ public final class DistanceField {
         int s = bestState(p);
         if (s < 0) return null;
         int start = s / STATES;
-        int sxz = start % (sx * sz);
-        double[] own = target(start);
-        for (int step = 0; step < WAYPOINT_STEPS && via[s] >= 0; step++) {
+        int column = start % sx | (start / sx) % sz << 10;
+        double[] own = targets[start];
+        for (int step = 0; step < WAYPOINT_STEPS; step++) {
+            int at = links[s * LINK + 2];
+            if (at < 0) break;
             s = via[s];
-            int c = s / STATES;
-            if (c % (sx * sz) == sxz) continue;
-            double[] area = target(c);
-            int x = c % sx + x0;
-            int z = (c / sx) % sz + z0;
-            if (area != null) return new double[]{(area[0] + area[1]) * 0.5, (area[2] + area[3]) * 0.5};
-            return new double[]{x + 0.5, z + 0.5};
+            if ((at & COLUMN) == column) continue;
+            if ((at & AREA_BIT) != 0) {
+                double[] area = targets[s / STATES];
+                return new double[]{(area[0] + area[1]) * 0.5, (area[2] + area[3]) * 0.5};
+            }
+            return new double[]{(at & 1023) + x0 + 0.5, (at >> 10 & 1023) + z0 + 0.5};
         }
         if (own != null) return new double[]{own[4], own[5]};
         return null;
@@ -576,25 +471,31 @@ public final class DistanceField {
 
     private int bestState(RouteProbe p) {
         Vec3dCore pos = p.position;
-        int fy = (int) Math.floor(pos.y + EPS);
-        int ax = (int) Math.floor(pos.x - RouteProbe.HALF_WIDTH + EPS);
-        int bx = (int) Math.floor(pos.x + RouteProbe.HALF_WIDTH - EPS);
-        int az = (int) Math.floor(pos.z - RouteProbe.HALF_WIDTH + EPS);
-        int bz = (int) Math.floor(pos.z + RouteProbe.HALF_WIDTH - EPS);
-        int cx = (int) Math.floor(pos.x);
-        int cz = (int) Math.floor(pos.z);
+        int y = (int) Math.floor(pos.y + EPS) - y0;
+        if (y < 0 || y >= sy) return NO_STATE;
+        int ax = (int) Math.floor(pos.x - RouteProbe.HALF_WIDTH + EPS) - x0;
+        int bx = (int) Math.floor(pos.x + RouteProbe.HALF_WIDTH - EPS) - x0;
+        int az = (int) Math.floor(pos.z - RouteProbe.HALF_WIDTH + EPS) - z0;
+        int bz = (int) Math.floor(pos.z + RouteProbe.HALF_WIDTH - EPS) - z0;
+        int cx = (int) Math.floor(pos.x) - x0;
+        int cz = (int) Math.floor(pos.z) - z0;
         int best = NO_STATE;
         double bestValue = Double.NaN;
-        for (int wx = ax; wx <= bx; wx++) {
-            for (int wz = az; wz <= bz; wz++) {
-                boolean center = wx == cx && wz == cz;
-                if (!center && kindAt(wx - x0, fy - y0, wz - z0) == Kind.CLIMB) continue;
-                int s = stateAt(wx - x0, fy - y0, wz - z0, p.onGround);
+        int ground = p.onGround ? 1 : 0;
+        for (int x = Math.max(ax, 0); x <= bx && x < sx; x++) {
+            for (int z = Math.max(az, 0); z <= bz && z < sz; z++) {
+                int s = stand[index(x, y, z) * 2 + ground];
                 if (s == NO_STATE) continue;
-                if (s == UNREACHABLE) {
+                if (s < 0) {
+                    if (s == UNREACHABLE_CLIMB && (x != cx || z != cz)) continue;
                     if (best == NO_STATE) best = UNREACHABLE;
                     continue;
                 }
+                if ((s & CLIMB_BIT) != 0) {
+                    if (x != cx || z != cz) continue;
+                    s &= ~CLIMB_BIT;
+                }
+                if (ax == bx && az == bz) return s;
                 double v = value(pos, s);
                 if (Double.isNaN(bestValue) || v < bestValue) {
                     bestValue = v;
@@ -622,19 +523,28 @@ public final class DistanceField {
     }
 
     private double value(Vec3dCore pos, int s) {
-        float d = dist[s];
-        int next = via[s];
-        if (next < 0) return d;
-        int nc = next / STATES;
-        int nx = nc % sx + x0;
-        int nz = (nc / sx) % sz + z0;
-        int ny = nc / (sx * sz) + y0;
-        double[] area = target(nc);
-        double ddx = area == null ? gap(pos.x, nx, nx + 1) : gap(pos.x, area[0], area[1]);
+        int l = s * LINK;
+        float d = Float.intBitsToFloat(links[l]);
+        int at = links[l + 2];
+        if (at < 0) return d;
+        float ahead = Float.intBitsToFloat(links[l + 1]);
+        int ny = (at >> 20 & 1023) + y0;
         double ddy = gap(pos.y, ny, ny + 1);
-        double ddz = area == null ? gap(pos.z, nz, nz + 1) : gap(pos.z, area[2], area[3]);
-        double t = Math.min(1.0, Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz));
-        return dist[next] + (d - dist[next]) * t;
+        double ddx;
+        double ddz;
+        if ((at & AREA_BIT) == 0) {
+            int nx = (at & 1023) + x0;
+            int nz = (at >> 10 & 1023) + z0;
+            ddx = gap(pos.x, nx, nx + 1);
+            ddz = gap(pos.z, nz, nz + 1);
+        } else {
+            double[] area = targets[via[s] / STATES];
+            ddx = gap(pos.x, area[0], area[1]);
+            ddz = gap(pos.z, area[2], area[3]);
+        }
+        double gap = ddx * ddx + ddy * ddy + ddz * ddz;
+        double t = gap >= 1.0 ? 1.0 : Math.sqrt(gap);
+        return ahead + (d - ahead) * t;
     }
 
     private static double gap(double v, double lo, double hi) {
