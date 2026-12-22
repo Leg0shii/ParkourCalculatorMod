@@ -1,0 +1,135 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+public final class RouteOrderProbe {
+
+    private RouteOrderProbe() {
+    }
+
+    public static void run(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal) throws IOException {
+        long t0 = System.nanoTime();
+        RouteChainMap map = new RouteChainMap(world, start, Collections.singletonList(goal.region()), 4, () -> false);
+        map.aim(goal.region());
+        System.out.println(String.format(Locale.ROOT, "MAP %s left %.0f in %.1f s", map, map.start.left, (System.nanoTime() - t0) / 1.0e9));
+        double[] there = there(map);
+        for (int slack : new int[]{0, 5, 10, 20, 30, 40, 60}) {
+            Set<Integer> surfaces = new HashSet<Integer>();
+            Set<Integer> parts = new HashSet<Integer>();
+            int nodes = 0;
+            int ladders = 0;
+            int hops = 0;
+            for (RouteChainMap.Node n : map.nodes) {
+                if (there[n.id] + n.left <= map.start.left + slack) {
+                    nodes++;
+                    ladders += n.stands() ? 0 : 1;
+                    surfaces.add(n.surface);
+                    parts.add(n.part);
+                    for (RouteChainMap.Hop h : n.hops.values()) {
+                        hops += there[n.id] + h.ticks + h.to.left <= map.start.left + slack ? 1 : 0;
+                    }
+                }
+            }
+            System.out.println("SLACK " + slack + " nodes " + nodes + " ladder " + ladders + " parts " + parts.size() + " hops " + hops);
+        }
+        for (String file : System.getProperty("pkc.order.routes", "").split(",")) {
+            if (!file.isEmpty()) {
+                route(map, world, timeline, start, file);
+            }
+        }
+    }
+
+    private static boolean ladder(FastPlayer p) {
+        return (p.medium & Movement189.MEDIUM_LADDER) != 0;
+    }
+
+    private static int keys(String names) {
+        int out = 0;
+        for (String name : names.split("\\+")) {
+            out |= name.equals("W") ? FastMovement.W : name.equals("A") ? FastMovement.A : name.equals("S") ? FastMovement.S : name.equals("D") ? FastMovement.D
+                    : name.equals("SPRINT") ? FastMovement.SPRINT : name.equals("SNEAK") ? FastMovement.SNEAK : name.equals("JUMP") ? FastMovement.JUMP : 0;
+        }
+        return out;
+    }
+
+    static double[] there(RouteChainMap map) {
+        double[] out = new double[map.nodes.size()];
+        Arrays.fill(out, Double.POSITIVE_INFINITY);
+        java.util.PriorityQueue<double[]> queue = new java.util.PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+        out[map.start.id] = 0.0;
+        queue.add(new double[]{0.0, map.start.id});
+        while (!queue.isEmpty()) {
+            double[] top = queue.poll();
+            for (RouteChainMap.Hop h : map.nodes.get((int) top[1]).hops.values()) {
+                if (top[0] + h.ticks < out[h.to.id]) {
+                    out[h.to.id] = top[0] + h.ticks;
+                    queue.add(new double[]{out[h.to.id], h.to.id});
+                }
+            }
+        }
+        return out;
+    }
+
+    static FastPlayer[] play(FastWorld world, FastWorld[] timeline, FastPlayer start, int[] keys, float[] yaws) {
+        FastPlayer p = start.copy();
+        FastPlayer[] out = new FastPlayer[keys.length + 1];
+        out[0] = p.copy();
+        Movement189 movement = Movement189.on(world);
+        for (int i = 0; i < keys.length; i++) {
+            movement.world(timeline == null ? world : timeline[Math.min(i, timeline.length - 1)]);
+            p.yaw = yaws[i];
+            movement.tick(p, keys[i]);
+            out[i + 1] = p.copy();
+        }
+        return out;
+    }
+
+    private static void route(RouteChainMap map, FastWorld world, FastWorld[] timeline, FastPlayer start, String file) throws IOException {
+        List<String> text = Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8);
+        int[] keys = new int[text.size()];
+        float[] yaws = new float[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            int gap = text.get(i).indexOf(' ');
+            keys[i] = keys(text.get(i).substring(0, gap));
+            yaws[i] = Float.parseFloat(text.get(i).substring(gap + 1));
+        }
+        FastPlayer[] states = play(world, timeline, start, keys, yaws);
+        StringBuilder out = new StringBuilder("ROUTE " + file + " " + keys.length);
+        RouteChainMap.Node before = map.start;
+        int last = 0;
+        int leave = 0;
+        for (int t = 1; t <= keys.length; t++) {
+            FastPlayer p = states[t];
+            leave = states[t - 1].onGround && !p.onGround ? t - 1 : leave;
+            boolean lands = p.onGround && !states[t - 1].onGround || p.motionY > 0.1 && states[t - 1].motionY < -0.1 && !ladder(p);
+            boolean ladder = ladder(p) && !ladder(states[t - 1]);
+            if (lands) {
+                RouteChainMap.Node at = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
+                RouteChainMap.Hop hop = at == null ? null : before.hops.get(at);
+                double left = at == null ? Double.NaN : at.left;
+                out.append(String.format(Locale.ROOT, "%n %4d +%2d (run %d) %s #%d at %.2f %.2f v %.3f %.3f = %.3f hop %s left %.0f sum %.0f", t, t - last, leave - last, at == null ? "?" : map.name(at), at == null ? -1 : at.part,
+                        p.posX, p.posZ, p.motionX, p.motionZ, Math.hypot(p.motionX, p.motionZ), hop == null ? "-" : "" + hop.ticks, left, t + left));
+                before = at == null ? before : at;
+                last = t;
+            } else if (ladder) {
+                out.append(String.format(Locale.ROOT, "%n %4d      ladder at %.2f %.2f %.2f", t, p.posX, p.posY, p.posZ));
+            }
+        }
+        System.out.println(out);
+    }
+}
