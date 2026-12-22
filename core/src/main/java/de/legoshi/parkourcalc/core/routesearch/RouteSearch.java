@@ -626,6 +626,8 @@ public final class RouteSearch {
         final int[] offsets = new int[SHARDS + 1];
         for (int s = 0; s < SHARDS; s++) offsets[s + 1] = offsets[s] + winnerCounts[s];
         final int total = offsets[SHARDS];
+        for (Cands b : rows) mergedIn += b.size;
+        mergedOut += total;
         if ((total == 0 && pendingEmpty()) || depth >= config.maxTicks) {
             release(rows);
             mergeNanos += System.nanoTime() - m0;
@@ -1356,6 +1358,8 @@ public final class RouteSearch {
 
     private final Map<Integer, NearMiss> nearMisses = new HashMap<Integer, NearMiss>();
     private final java.util.ArrayDeque<NearMiss> replacedMisses = new java.util.ArrayDeque<NearMiss>();
+    private long mergedIn;
+    private long mergedOut;
     private long expandNanos;
     private long accountNanos;
     private long mergeNanos;
@@ -1372,9 +1376,9 @@ public final class RouteSearch {
     private final java.util.concurrent.atomic.LongAdder funnelHits = new java.util.concurrent.atomic.LongAdder();
 
     public String profile() {
-        String base = String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s",
+        String base = String.format(java.util.Locale.ROOT, "expand %.2f account %.2f merge %.2f sort %.2f groups %.2f pick %.2f of %.2f s cands %dk kept %dk",
                 expandNanos / 1e9, accountNanos / 1e9, mergeNanos / 1e9, sortNanos / 1e9, groupNanos / 1e9, pickNanos / 1e9,
-                elapsedNanos / 1e9);
+                elapsedNanos / 1e9, mergedIn / 1000, mergedOut / 1000);
         if (!config.landingValue && !config.goalFunnel) return base;
         String more = String.format(java.util.Locale.ROOT, " landing %.2f cpu s %dk calls %dk dead funnel %d rolls %d ticks %d hits",
                 landingNanos.sum() / 1e9, landingCalls.sum() / 1000, landingDead.sum() / 1000, funnelRolls.sum(),
