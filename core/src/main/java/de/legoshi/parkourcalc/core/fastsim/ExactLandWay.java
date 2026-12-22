@@ -10,11 +10,14 @@ final class ExactLandWay {
     static final int RISES = 2;
     static final int FALLS = 3;
 
+    private static final double TINY = 1.0e-9;
+
     final List<ProofNode> nodes = new ArrayList<ProofNode>();
     final List<ExactLandStep> steps = new ArrayList<ExactLandStep>();
     int[][] rests;
     int[][] slides;
     int[] modes;
+    double[][] held;
 
     int ticks() {
         return steps.size();
@@ -23,6 +26,16 @@ final class ExactLandWay {
     void free() {
         rests = new int[2][ticks() + 1];
         slides = new int[2][ticks()];
+        held = new double[2][ticks()];
+    }
+
+    void hold(int t, int axis, double move, double wanted) {
+        slides[axis][t] = wanted > 0.0 ? 1 : -1;
+        held[axis][t] = Math.max(TINY, Math.abs(move));
+    }
+
+    double limit(int axis, int t) {
+        return held[axis][t] > 0.0 ? held[axis][t] : steps.get(t).clamp;
     }
 
     FastWorld world(ProofRules rules, int tick) {

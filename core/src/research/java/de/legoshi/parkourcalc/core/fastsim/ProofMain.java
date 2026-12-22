@@ -204,7 +204,7 @@ public final class ProofMain {
             for (ProofSearch.Entry e = run.last.goal; e != null; e = e.parent) chain.add(0, ProofSearch.describe(e, rules));
             for (String line : chain) System.out.println(line);
         }
-        String verdict = report.found ? "LANDED in " + (decide.found.size() - 1) : report.refused >= target - 1 ? "PROVED" : report.refused >= 0 ? "nothing up to " + horizon
+        String verdict = report.found ? "LANDED in " + decide.found.size() : report.refused >= target - 1 ? "PROVED" : report.refused >= 0 ? "nothing up to " + horizon
                 : report.open != null ? "OPEN goal possible at " + report.open.ticks() + (report.stopped ? " in the last full pass" : "")
                 : report.stopped ? "OPEN time out in layer " + run.last.reachedLayers : "UNSUPPORTED nothing up to " + horizon;
         say("RESULT %s T %d %s passes %d nodes %d made %d seconds %.2f setup %.2f unsupported %s%s%s", p.label, target, verdict, report.passes, report.nodes, report.made,

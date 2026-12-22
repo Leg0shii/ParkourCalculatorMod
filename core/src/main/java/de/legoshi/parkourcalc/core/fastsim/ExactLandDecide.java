@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 final class ExactLandDecide implements ExactRun.Decide {
 
     private static final double HOPELESS = -1.0e-3;
+    private static final double HELD = 1.0e-5;
     private static final double LEAST = -1.0e-4;
 
     final List<ExactLand.Move> found = new ArrayList<ExactLand.Move>();
@@ -32,6 +33,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end;
         ExactLearn learn = new ExactLearn(problem, trail, open);
         learn.lander = way -> {
+            hold(learn, way);
             List<ExactLand.Move> moves = land(way, over);
             if (moves == null) {
                 if (say != null && SHOW) show(learn, way);
@@ -48,6 +50,19 @@ final class ExactLandDecide implements ExactRun.Decide {
         tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (learn.unsure ? " unsure" : ""));
         if (!found.isEmpty()) return FOUND;
         return learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
+    }
+
+    private static void hold(ExactLearn learn, ExactLandWay way) {
+        for (int t = 0; t < way.ticks(); t++) {
+            ExactLandStep step = way.steps.get(t);
+            if (!step.crept || step.unknown) continue;
+            for (int axis = 0; axis < 2; axis++) {
+                if (!step.free(axis)) continue;
+                double wanted = learn.solver.value[ExactChainSolver.MOVE][2 * t + axis];
+                double move = learn.solver.value[ExactChainSolver.CREEP][2 * t + axis];
+                if (Math.abs(wanted - move) > HELD) way.hold(t, axis, move, wanted);
+            }
+        }
     }
 
     private List<ExactLand.Move> land(ExactLandWay way, BooleanSupplier over) {

@@ -58,8 +58,9 @@ final class ExactRun {
     ProofTrail trail;
     private static final double WORTH_AGAIN = 0.7;
     private static final double WORTH_LATE = 0.9;
-    private static final int AGAIN = Integer.getInteger("pkc.proof.again", 5);
+    private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
+    private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 1500);
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 20000);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
@@ -74,8 +75,8 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.005,0.004,0.004"),
-                System.getProperty("pkc.proof.coarse", "4,1"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
+        return passes(System.getProperty("pkc.proof.sets", "b1,1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", "0.02,0.02,0.01,0.01,0.005,0.004,0.004"),
+                System.getProperty("pkc.proof.coarse", "4,1,0.25,0.25,0.06"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
     }
 
     private static List<Pass> passes(String set, String near, String coarse, String tile, String form) {
@@ -208,9 +209,10 @@ final class ExactRun {
                 r.layers.clear();
                 continue;
             }
-            if (EARLY && decide != null && late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST) {
+            boolean soon = !late && i + 1 < passes.size() && passes.get(i + 1).sets > 1 && trail.size() <= SOON_MOST;
+            if (EARLY && decide != null && (soon || late && i + 1 < passes.size() && trail.size() <= DECIDED_MOST)) {
                 long left = deadline - System.nanoTime();
-                if (decided(report, r, trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
+                if (decided(report, r, soon ? left / 5 : trail.size() > PAIRED_MOST ? left : left / 3) != Decide.UNKNOWN) break;
             }
             r.layers.clear();
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
