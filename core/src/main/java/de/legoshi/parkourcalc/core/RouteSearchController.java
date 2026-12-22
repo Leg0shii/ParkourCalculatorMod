@@ -2340,10 +2340,15 @@ public final class RouteSearchController {
         onUserChange.accept(e);
     }
 
+    public void onWorldChange() {
+        onDocumentReplaced();
+        ahead.close();
+    }
+
     public void onDocumentReplaced() {
         aheadRequest = null;
         aheadSignature = 0L;
-        ahead.close();
+        ahead.pause();
         stopPortfolio();
         if (search != null) search.cancel();
         RouteShortener sh = shortener;

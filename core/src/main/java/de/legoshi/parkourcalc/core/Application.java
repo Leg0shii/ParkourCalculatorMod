@@ -737,7 +737,7 @@ public final class Application {
         if (solverEngine != null) solverEngine.cancel();
         if (noTurnSearch != null) noTurnSearch.cancel();
         if (senseSearch != null) senseSearch.cancel();
-        if (routeSearch != null) routeSearch.onDocumentReplaced();
+        if (routeSearch != null) routeSearch.onWorldChange();
         runner.invalidate();
         boxController.clearAll();
         inputData.clear();
