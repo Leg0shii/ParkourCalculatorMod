@@ -82,7 +82,6 @@ public final class ExactLane implements Runnable {
     private static final double EQUAL = 1.0e-4;
     private static final double CLIMB = 0.42;
     private static final int FREE_LEAST = 5;
-    private static final int FREE_PASSES = 3;
     private static final int FREE_BOLD = 4;
     private static final int FREE_ROOM = 6;
     private static final int NEAR_EARLY = 2;
@@ -485,9 +484,7 @@ public final class ExactLane implements Runnable {
             this.again = again;
             this.at = at;
             this.done = done;
-            int end = Math.min(way.ticks(), at + wide);
-            while (end < way.ticks() && !way.states.get(end).onGround) end++;
-            to = end;
+            to = ExactWindow.end(way.states, at, wide);
             from = Math.max(0, at - FREE_BEFORE);
             this.less = Math.max(1, Math.min(less, (to - at) / FREE_ROOM));
         }
@@ -512,24 +509,14 @@ public final class ExactLane implements Runnable {
             BooleanSupplier stop = new Halt(() -> done.get() || over() || tooBig() || late() || ticks() != best || System.nanoTime() - since > nanos);
             FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
             FastWorld there = later == null ? world : later[0];
-            ExactRail rail = new ExactRail(later, there, way.states.subList(from, best + 1), at - from, to - from, less, stop);
-            ExactCase problem = rail.whole(later, there, target());
-            ExactDuel end = new ExactDuel(problem, stop, nanos, config.decides);
-            if (end.walk != null) end.walk.before = walk -> rail.lead(walk, again ? ExactRail.AHEAD : ExactRail.NEAREST, stop);
-            ExactRun run = ExactLane.this.run(problem, stop, end);
-            run.threads = 1;
-            run.ahead.add(rail);
-            if (!again) run.passes = run.passes.stream().filter(pass -> pass.sets == 1).limit(FREE_PASSES).collect(Collectors.toList());
-            ExactReport report = run.run(Math.max(1L, nanos - (System.nanoTime() - since)));
-            if (!end.found().isEmpty()) {
-                moves = end.found();
-                said = "found";
-                done.set(true);
-            } else if (report.refused >= problem.horizon) {
-                said = "no";
-            } else if (!stop.getAsBoolean()) {
-                said = "open";
-            }
+            ExactWindow window = new ExactWindow(later, there, way.states.subList(from, best + 1), target(), stop);
+            window.again = again;
+            window.decides = config.decides;
+            window.watch = new Load();
+            window.ask(at - from, to - from, less, nanos - (System.nanoTime() - since));
+            moves = window.moves;
+            said = window.said;
+            if (!moves.isEmpty()) done.set(true);
         }
     }
 

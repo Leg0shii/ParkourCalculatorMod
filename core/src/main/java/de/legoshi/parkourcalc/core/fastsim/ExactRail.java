@@ -28,6 +28,8 @@ final class ExactRail implements ExactLookAhead {
     private final int less;
     private final int from;
     private final int to;
+    private final int pad;
+    List<FastPlayer> guide;
     private final double[] least = new double[ProofSearch.ANGLES];
     private final double[] dirX = new double[ProofSearch.ANGLES];
     private final double[] dirZ = new double[ProofSearch.ANGLES];
@@ -39,9 +41,12 @@ final class ExactRail implements ExactLookAhead {
         this.to = to;
         horizon = path.size() - 1 - less;
         FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
-        FastPlayer end = path.get(to);
+        int down = to;
+        while (down < path.size() - 1 && !path.get(down).onGround) down++;
+        pad = down;
+        FastPlayer end = path.get(pad);
         ProofSearch.Goal there = new ProofSearch.Goal(end.posX - BESIDE, end.posX + BESIDE, end.posZ - BESIDE, end.posZ + BESIDE, end.posY, ExactCase.GOAL_TOLERANCE);
-        window = new ExactCase(later, later == null ? world : later[0], path.get(from), there, to - less - from, true, null, stop, () -> 0);
+        window = new ExactCase(later, later == null ? world : later[0], path.get(from), there, pad - less - from, true, null, stop, () -> 0);
         for (int i = 0; i < least.length; i++) {
             double a = 2.0 * Math.PI * i / least.length;
             dirX[i] = StrictMath.cos(a);
@@ -77,7 +82,8 @@ final class ExactRail implements ExactLookAhead {
         int tick = horizon - ticksLeft;
         if (tick <= from) return off(node, path.get(tick));
         if (tick >= to - less) return off(node, path.get(tick + less));
-        int left = to - less - tick;
+        if (guide != null && off(node, guide.get(tick))) return true;
+        int left = pad - less - tick;
         if (window.liquids != null && window.liquids.possible(node, node.low, node.high, left)) return false;
         if (!window.map.alive(node.set, node.low, node.high, node.vy, node.ground, left)) return true;
         double[] lines = window.reach.ways(left, node.low, node.high, node.vy, node.ground);
@@ -110,17 +116,20 @@ final class ExactRail implements ExactLookAhead {
     private double away(ExactLearn.Edge edge, int kind) {
         int t = edge.to.tick;
         double least = Double.MAX_VALUE;
+        if (guide != null) return away(edge, guide.get(t - 1), guide.get(t));
         int first = t >= to - less ? t + less : t;
         int last = t <= from ? t : t + less;
         if (kind == AHEAD) first = last;
         if (kind == EVEN && last > first) first = last = t + (int) Math.round(less * (t - from) / (double) (to - less - from));
         for (int i = first; i <= last; i++) {
-            FastPlayer p = path.get(i - 1);
-            FastPlayer q = path.get(i);
-            least = Math.min(least, Math.abs(q.posY - edge.to.y) + 3.0 * Math.abs(q.motionY - edge.to.vy) + (q.onGround == edge.to.ground ? 0.0 : 0.5)
-                    + 2.0 * Math.max(0.0, edge.all.off(p.posX, p.posZ, q.posX, q.posZ)));
+            least = Math.min(least, away(edge, path.get(i - 1), path.get(i)));
         }
         return least;
+    }
+
+    private static double away(ExactLearn.Edge edge, FastPlayer p, FastPlayer q) {
+        return Math.abs(q.posY - edge.to.y) + 3.0 * Math.abs(q.motionY - edge.to.vy) + (q.onGround == edge.to.ground ? 0.0 : 0.5)
+                + 2.0 * Math.max(0.0, edge.all.off(p.posX, p.posZ, q.posX, q.posZ));
     }
 
     private static boolean off(ProofNode node, FastPlayer q) {

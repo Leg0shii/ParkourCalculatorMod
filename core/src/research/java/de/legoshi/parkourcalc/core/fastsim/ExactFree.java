@@ -18,10 +18,7 @@ public final class ExactFree {
     private static final int LEAST = 5;
     private static final int BEFORE = Integer.getInteger("pkc.free.before", 15);
     private static final int AGAIN_BEFORE = Integer.getInteger("pkc.free.againBefore", 45);
-    private static final int KIND = Integer.getInteger("pkc.free.kind", ExactRail.NEAREST);
-    private static final int AGAIN_KIND = Integer.getInteger("pkc.free.againKind", ExactRail.AHEAD);
-    private static final boolean ORDER = Boolean.getBoolean("pkc.free.order");
-    private static final int THIN = 3;
+    private static final boolean NEAR = !"false".equals(System.getProperty("pkc.free.near"));
     private static final int THREADS = Integer.getInteger("pkc.free.threads", 1);
     private static final int LESS = Integer.getInteger("pkc.free.less", 1);
     private static final boolean LOUD = Boolean.getBoolean("pkc.free.say");
@@ -50,9 +47,7 @@ public final class ExactFree {
             this.again = again;
             this.seconds = seconds;
             this.done = done;
-            int end = Math.min(path.size() - 1, at + wide);
-            while (end < path.size() - 1 && !path.get(end).onGround) end++;
-            to = end;
+            to = ExactWindow.end(path, at, wide);
             from = Math.max(0, at - (again ? AGAIN_BEFORE : BEFORE));
             this.less = less <= 1 ? less : Math.max(1, Math.min(less, (to - at) / 6));
         }
@@ -74,31 +69,15 @@ public final class ExactFree {
             BooleanSupplier stop = new ExactLane.Halt(() -> done.get() || System.nanoTime() - since > seconds * 1e9);
             FastWorld[] times = p.timeline == null ? null : Arrays.copyOfRange(p.timeline, Math.min(from, p.timeline.length - 1), p.timeline.length);
             FastWorld world = times == null ? p.world : times[0];
-            ExactRail rail = new ExactRail(times, world, path.subList(from, path.size()), at - from, to - from, less, stop);
-            ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
-            ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), System.getProperty("pkc.proof.decide", ExactDuel.WALK));
-            if (decide.walk != null && ORDER) decide.walk.orders = worker -> rail.along(((again ? AGAIN_KIND : KIND) + worker) % ExactRail.KINDS);
-            else if (decide.walk != null) decide.walk.before = walk -> rail.lead(walk, again ? AGAIN_KIND : KIND, stop);
-            if (LOUD && decide.walk != null) decide.walk.say = System.out::println;
-            ExactRun run = new ExactRun(c);
-            run.threads = 1;
-            run.stopped = stop;
-            run.decide = decide;
-            run.ahead.add(rail);
-            if (LOUD) run.say = System.out::println;
-            List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
-            for (ExactRun.Pass pass : run.passes) if (!pass.paired && (again || pass.sets == 1 && passes.size() < THIN)) passes.add(pass);
-            run.passes = passes;
-            ExactReport r = run.run((long) (seconds * 1e9));
-            if (!decide.found().isEmpty()) {
-                moves = decide.found();
-                said = "FOUND";
-                done.set(true);
-            } else if (r.refused >= c.horizon) {
-                said = "no";
-            } else if (!stop.getAsBoolean()) {
-                said = "open";
-            }
+            ExactWindow window = new ExactWindow(times, world, path.subList(from, path.size()), ProofMain.problem(p, 1).goal, stop);
+            window.again = again;
+            window.near = NEAR;
+            window.decides = System.getProperty("pkc.proof.decide", ExactDuel.WALK);
+            if (LOUD) window.say = System.out::println;
+            window.ask(at - from, to - from, less, (long) (seconds * 1e9) - (System.nanoTime() - since));
+            moves = window.moves;
+            said = moves.isEmpty() ? window.said : "FOUND";
+            if (!moves.isEmpty()) done.set(true);
         }
     }
 
