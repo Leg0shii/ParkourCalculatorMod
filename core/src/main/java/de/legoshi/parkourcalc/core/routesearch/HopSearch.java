@@ -25,6 +25,7 @@ public final class HopSearch {
     public static final class Config {
         public long nanos = 2_000_000_000L;
         public int maxNodes = 20000;
+        public long maxSims = Long.MAX_VALUE;
         public int maxTicks = 200;
         public int maxTargets = 10;
         public int hopCap = 45;
@@ -44,6 +45,8 @@ public final class HopSearch {
         public boolean airNodes = true;
         public int[] airHolds = {3, 7};
         public int airDepth = 3;
+        public boolean airFromMedium = true;
+        public boolean airInherit = true;
         public double speedCells = 3.0;
         public double landMiss = 0.12;
         public int landCalls = 8;
@@ -187,7 +190,7 @@ public final class HopSearch {
         root.f = config.weight * root.h;
         open.add(root);
         int stopAt = Integer.MAX_VALUE;
-        while (!open.isEmpty() && !cancelled && result.expanded < config.maxNodes && result.expanded < stopAt) {
+        while (!open.isEmpty() && !cancelled && result.expanded < config.maxNodes && result.expanded < stopAt && result.sims < config.maxSims) {
             if (System.nanoTime() > end) break;
             long q0 = System.nanoTime();
             Node n = open.poll();
@@ -571,7 +574,10 @@ public final class HopSearch {
         }
         if (ticks >= bestTicks || ticks > config.maxTicks || (!stopInAir && !contact(p))) return null;
         double h = heuristic(p);
-        if (Double.isNaN(h) || Double.isInfinite(h)) return null;
+        if (Double.isNaN(h) || Double.isInfinite(h)) {
+            if (!stopInAir || contact(p) || !config.airInherit) return null;
+            h = parent.h;
+        }
         if (ticks + minRemaining(h) >= bestTicks) return null;
         long q0 = System.nanoTime();
         long key = key(p);
@@ -909,7 +915,7 @@ public final class HopSearch {
         boolean flying = !grounded && !inMedium;
         int[] holds = inMedium ? new int[]{2, 6, 14} : flying ? config.airHolds : new int[]{3};
         int[] keys = inMedium ? new int[]{RUN, RUN | FastMovement.JUMP} : new int[]{RUN};
-        stopInAir = config.airNodes && flying && n.airDepth < config.airDepth;
+        stopInAir = config.airNodes && (flying || (inMedium && config.airFromMedium)) && n.airDepth < config.airDepth;
         airParent = n.airDepth;
         for (int d = 0; d < 8; d++) {
             float yaw = base + d * 45.0f;

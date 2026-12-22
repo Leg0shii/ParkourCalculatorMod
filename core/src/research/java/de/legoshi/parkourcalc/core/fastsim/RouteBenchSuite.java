@@ -586,12 +586,71 @@ public class RouteBenchSuite {
         if (name.equals("repairrows")) return (p, budget) -> repairRows(p, budget, false);
         if (name.equals("unlooprows")) return (p, budget) -> repairRows(p, budget, true);
         if (name.equals("hop")) return (p, budget) -> hop(p, budget);
+        if (name.equals("hopfolio")) return (p, budget) -> hopfolio(p, budget);
         if (name.equals("beamland")) return (p, budget) -> beamLand(p, budget);
         if (name.equals("beamrace")) return (p, budget) -> beamRace(p, budget);
         if (name.equals("anchor")) return (p, budget) -> anchorLand(p, budget);
         if (name.equals("staged")) return (p, budget) -> staged(p, budget);
         if (name.equals("trimrows")) return (p, budget) -> trimRows(p, budget);
         throw new IllegalArgumentException("unknown strategy " + name);
+    }
+
+    static Result hopfolio(final Problem p, long budget) throws Exception {
+        Result res = new Result();
+        String[] members = System.getProperty("pkc.hop.members", "3:1.3:10;10:1.3:10;3:2.0:10;3:1.0:14;6:1.6:8").split(";");
+        long cap = Long.getLong("pkc.hop.memberSims", 1_000_000L);
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
+        long t0 = System.nanoTime();
+        long sims = 0L;
+        int expanded = 0;
+        long shoot = 0L;
+        long targets = 0L;
+        long field = 0L;
+        long queue = 0L;
+        long land = 0L;
+        StringBuilder note = new StringBuilder();
+        de.legoshi.parkourcalc.core.routesearch.HopSearch.Result hit = null;
+        for (int i = 0; i < members.length && hit == null && System.nanoTime() - t0 < budget; i++) {
+            String[] f = members[i].split(":");
+            de.legoshi.parkourcalc.core.routesearch.HopSearch.Config c = new de.legoshi.parkourcalc.core.routesearch.HopSearch.Config();
+            c.nanos = budget - (System.nanoTime() - t0);
+            c.speedCells = Double.parseDouble(f[0]);
+            c.weight = Double.parseDouble(f[1]);
+            c.maxTargets = Integer.parseInt(f[2]);
+            c.maxSims = cap;
+            c.lateLandNanos = 150_000_000L;
+            de.legoshi.parkourcalc.core.routesearch.HopSearch.Result hr =
+                    new de.legoshi.parkourcalc.core.routesearch.HopSearch(w0, p.timeline, start, p.goal, p.field, c).run();
+            sims += hr.sims;
+            expanded += hr.expanded;
+            shoot += hr.nanosShoot;
+            targets += hr.nanosTargets;
+            field += hr.nanosField;
+            queue += hr.nanosQueue;
+            land += hr.nanosLand;
+            note.append(String.format(Locale.ROOT, " m%d[%s %s %dk sims]", i, members[i], hr.found ? "found " + hr.ticks : "none", hr.sims / 1000));
+            if (hr.found) hit = hr;
+        }
+        long t1 = System.nanoTime();
+        res.note = String.format(Locale.ROOT, "sims %d expanded %d | ms search %.1f targets %.1f shoot %.1f field %.1f queue %.1f land %.1f |%s", sims, expanded,
+                (t1 - t0) / 1e6, targets / 1e6, shoot / 1e6, field / 1e6, queue / 1e6, land / 1e6, note);
+        if (hit != null) {
+            de.legoshi.parkourcalc.core.routesearch.WaveRoute w = new de.legoshi.parkourcalc.core.routesearch.WaveRoute(
+                    w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+            List<InputRow> rows = w.rows(hit.keys, hit.yaws);
+            res.note += String.format(Locale.ROOT, " rows+replay %.1f ms", (System.nanoTime() - t1) / 1e6);
+            if (rows != null) {
+                res.found = true;
+                res.rows = rows;
+                res.ticks = rows.size();
+                res.valid = p.replays(rows);
+                res.first = (System.nanoTime() - t0) / 1e9;
+                res.best = res.first;
+            }
+        }
+        res.total = (System.nanoTime() - t0) / 1e9;
+        return res;
     }
 
     static Result hop(final Problem p, long budget) throws Exception {
@@ -606,6 +665,10 @@ public class RouteBenchSuite {
         c.afterShare = Double.parseDouble(System.getProperty("pkc.hop.after", String.valueOf(c.afterShare)));
         c.fallback = !"false".equals(System.getProperty("pkc.hop.fallback"));
         c.trace = Integer.getInteger("pkc.hop.trace", 0);
+        c.airInherit = !"false".equals(System.getProperty("pkc.hop.airInherit"));
+        c.airFromMedium = !"false".equals(System.getProperty("pkc.hop.airMedium"));
+        c.airDepth = Integer.getInteger("pkc.hop.airDepth", c.airDepth);
+        c.maxSims = Long.getLong("pkc.hop.maxSims", c.maxSims);
         c.speedCells = Double.parseDouble(System.getProperty("pkc.hop.speedCells", String.valueOf(c.speedCells)));
         c.airNodes = !"false".equals(System.getProperty("pkc.hop.air"));
         c.traceFrom = Integer.getInteger("pkc.hop.traceFrom", 0);
