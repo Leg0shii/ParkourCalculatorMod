@@ -44,6 +44,8 @@ final class PlanWholeSolver {
     private static final double[] NEXT = holds();
     private static final int MOST_NODES = Integer.getInteger("pkc.whole.nodes", 200);
     private static final int LEANS = Integer.getInteger("pkc.whole.leans", 8);
+    private static final double[] LOOKS = {9.0, 1.0, 30.0, 3.0};
+    private static final double AROUND = 1.2;
     private static final int AHEAD = 3;
     private static final double ASIDE = 0.3;
     private static final double FREE = 1.0e-4;
@@ -132,6 +134,10 @@ final class PlanWholeSolver {
     private final double[] strength = new double[WindowRollout.MAX_TICKS];
     private final double[] heldX = new double[WindowRollout.MAX_TICKS];
     private final double[] heldZ = new double[WindowRollout.MAX_TICKS];
+    private final double[] leafX = new double[WindowRollout.MAX_TICKS + 1];
+    private final double[] leafZ = new double[WindowRollout.MAX_TICKS + 1];
+    private final double[] pathX = new double[WindowRollout.MAX_TICKS + 1];
+    private final double[] pathZ = new double[WindowRollout.MAX_TICKS + 1];
     private final double[] stopX = new double[WindowRollout.MAX_TICKS];
     private final double[] stopZ = new double[WindowRollout.MAX_TICKS];
     private Hint hint;
@@ -1221,7 +1227,85 @@ final class PlanWholeSolver {
         return cost;
     }
 
+    private void pin() {
+        for (int i = 0; i < count; i++) {
+            Piece piece = pool.get(i);
+            for (int t = 1; t <= piece.plan.ticks; t++) {
+                int at = piece.from + t;
+                span[0] = pathX[at] - AROUND;
+                span[1] = pathX[at] + AROUND;
+                span[2] = pathZ[at] - AROUND;
+                span[3] = pathZ[at] + AROUND;
+                int found = piece.rows.within(piece.plan.plan, t, span, around);
+                for (int k = 0; k < found; k++) {
+                    double[] rect = Arrays.copyOfRange(around, 4 * k, 4 * k + 4);
+                    if (!chosen(piece, at, rect)) {
+                        piece.sides.made.add(new PlanWholeSides.Choice(at, rect, passes(rect, at, t > 1)));
+                    }
+                }
+            }
+        }
+    }
+
+    private int passes(double[] rect, int at, boolean moved) {
+        boolean over = moved && pathX[at] > rect[0] && pathX[at] < rect[1];
+        double north = over ? Math.max(pathZ[at], pathZ[at - 1]) : pathZ[at];
+        double south = over ? Math.min(pathZ[at], pathZ[at - 1]) : pathZ[at];
+        double[] clear = {rect[0] - pathX[at], pathX[at] - rect[1], rect[2] - north, south - rect[3]};
+        int best = 0;
+        for (int side = 1; side < 4; side++) {
+            best = clear[side] > clear[best] ? side : best;
+        }
+        return best;
+    }
+
+    private void follow(double look) {
+        steer(0);
+        for (int i = 0; i < count; i++) {
+            Piece piece = pool.get(i);
+            if (i > 0) {
+                Piece before = pool.get(i - 1);
+                piece.rollout.startAt(touching(before.rollout.states[before.plan.ticks], wall(before)));
+            }
+            piece.rollout.begin(piece.plan.plan);
+            for (int j = 0; j < piece.plan.ticks; j++) {
+                follow(piece, j, look);
+                if (!piece.rollout.step(piece.plan.plan, piece.headings[j])) {
+                    return;
+                }
+            }
+        }
+    }
+
+    private void follow(Piece piece, int j, double look) {
+        int t = piece.from + j;
+        double radius = strength[t];
+        if (radius <= 0.0 || heldX[t] != 0.0 && heldZ[t] != 0.0) {
+            return;
+        }
+        FastPlayer p = piece.rollout.states[j];
+        double x = wanted(p.posX, p.motionX, pathX, t, look);
+        double z = wanted(p.posZ, p.motionZ, pathZ, t, look);
+        if (heldX[t] != 0.0 || heldZ[t] != 0.0) {
+            boolean stopsX = heldX[t] != 0.0;
+            double free = Math.max(-PRESSED * radius, Math.min(PRESSED * radius, stopsX ? z : x));
+            double press = Math.copySign(Math.sqrt(radius * radius - free * free), stopsX ? heldX[t] : heldZ[t]);
+            piece.headings[j] = Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
+            return;
+        }
+        piece.headings[j] = Math.toDegrees(Math.atan2(-x, z));
+    }
+
+    private static double wanted(double at, double motion, double[] path, int t, double look) {
+        double kept = Math.abs(motion) < STILL ? 0.0 : motion;
+        double off = at + kept - path[t + 1];
+        double fast = kept - path[t + 1] + path[t];
+        return -(off + look * fast) / (1.0 + look);
+    }
+
     private void keepLeaf() {
+        System.arraycopy(chain.placeX, 0, leafX, 0, ticks + 1);
+        System.arraycopy(chain.placeZ, 0, leafZ, 0, ticks + 1);
         for (int t = 0; t < ticks; t++) {
             stopX[t] = chain.pushX[t] != 0.0 ? 0.0 : thrownX[t] == 0.0 ? chain.nearX[t] : chain.placeX[t + 1] - chain.placeX[t];
             stopZ[t] = chain.pushZ[t] != 0.0 ? 0.0 : thrownZ[t] == 0.0 ? chain.nearZ[t] : chain.placeZ[t + 1] - chain.placeZ[t];
@@ -1229,6 +1313,8 @@ final class PlanWholeSolver {
     }
 
     private void settle() {
+        System.arraycopy(leafX, 0, pathX, 0, ticks + 1);
+        System.arraycopy(leafZ, 0, pathZ, 0, ticks + 1);
         System.arraycopy(bestX, 0, pushedX, 0, ticks);
         System.arraycopy(bestZ, 0, pushedZ, 0, ticks);
         System.arraycopy(strong, 0, strength, 0, ticks);
@@ -1333,8 +1419,23 @@ final class PlanWholeSolver {
 
     boolean land(int most) {
         double nearest = FAILED;
-        for (int lean = 0; lean < LEANS; lean++) {
-            steer(lean);
+        List<List<PlanWholeSides.Choice>> open = new ArrayList<List<PlanWholeSides.Choice>>();
+        for (int i = 0; i < count; i++) {
+            open.add(new ArrayList<PlanWholeSides.Choice>(pool.get(i).sides.made));
+        }
+        for (int i = 0; i < 2 * LOOKS.length + LEANS; i++) {
+            if (i == 0) {
+                pin();
+            }
+            for (int k = 0; i == LOOKS.length && k < count; k++) {
+                pool.get(k).sides.made.clear();
+                pool.get(k).sides.made.addAll(open.get(k));
+            }
+            if (i < 2 * LOOKS.length) {
+                follow(LOOKS[i % LOOKS.length]);
+            } else {
+                steer(i - 2 * LOOKS.length);
+            }
             if (descend(most)) {
                 return true;
             }
