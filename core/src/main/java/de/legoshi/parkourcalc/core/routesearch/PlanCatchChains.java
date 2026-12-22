@@ -144,6 +144,7 @@ final class PlanCatchChains {
     private long listing;
     private volatile int most;
     private volatile boolean leads;
+    private volatile boolean open;
     private int fails;
     private double worst;
     private int turns;
@@ -208,6 +209,7 @@ final class PlanCatchChains {
                     ways.open.add(chain);
                 }
             }
+            open = barren && next() != null && onlyByLadder();
         } finally {
             busy.unlock();
         }
@@ -420,6 +422,10 @@ final class PlanCatchChains {
         return out;
     }
 
+    boolean open() {
+        return open;
+    }
+
     private String first() {
         StringBuilder out = new StringBuilder();
         List<Ways> order = new ArrayList<Ways>(places.values());
@@ -432,6 +438,6 @@ final class PlanCatchChains {
 
     @Override
     public String toString() {
-        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos) + first();
+        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos) + (open ? ", still open" : "") + first();
     }
 }

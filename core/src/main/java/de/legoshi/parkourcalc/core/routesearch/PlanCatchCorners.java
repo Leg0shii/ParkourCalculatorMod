@@ -42,6 +42,12 @@ final class PlanCatchCorners {
 
     private static final double FAR_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchFarShare", "30"));
 
+    private static final double STOP_SHARE = Double.parseDouble(System.getProperty("pkc.route.catchStops", "0.5"));
+    private static final double STOP_BESIDE = Double.parseDouble(System.getProperty("pkc.route.catchStopsBeside", "0.1"));
+    private static final double STOP_LOOK = 2.0e-2;
+    private static final int STOPS_AT_ONCE = 4;
+    private static final double STOP_NEAR = 5.0e-3;
+
     static final class Ask {
         final PlanCandidate way;
         final double height;
@@ -50,6 +56,9 @@ final class PlanCatchCorners {
         private final long order;
         private int fails;
         private int from;
+        private boolean stops;
+        private boolean opens;
+        private double miss;
 
         private Ask(PlanCandidate way, double height, int target, boolean far, long order) {
             this.far = far;
@@ -86,11 +95,46 @@ final class PlanCatchCorners {
             return PlanCatchCorners.work(solver) + chained + WORK_PER_LISTED * listed;
         }
 
+        private double miss(List<PlanCandidate> way) {
+            return solver.begin(way) ? solver.relax(STOP_LOOK) : Double.MAX_VALUE;
+        }
+
+        private void answerStops(Ask ask) {
+            long began = System.nanoTime();
+            long before = work();
+            List<PlanCandidate> stem = Collections.singletonList(ask.way);
+            boolean fresh = !ask.opens;
+            boolean opens = ask.opens || ask.miss < POSSIBLE || solver.begin(stem) && solver.slowed(POSSIBLE) < POSSIBLE || spent.getAsBoolean();
+            ask.opens = opens && !spent.getAsBoolean();
+            List<PlanCandidate> rests = opens ? rests(ask, this) : Collections.<PlanCandidate>emptyList();
+            boolean landed = false;
+            int tries = 0;
+            for (; ask.from < rests.size() && !landed && tries < STOPS_AT_ONCE && !spent.getAsBoolean(); ask.from++) {
+                List<PlanCandidate> way = Arrays.asList(ask.way, rests.get(ask.from));
+                double miss = miss(way);
+                if (miss < STOP_NEAR) {
+                    tries++;
+                    landed = miss < POSSIBLE && solver.land(LANDINGS) || solver.landLater(way, STOP_NEAR, LANDINGS);
+                }
+            }
+            tellStops(ask, fresh, opens, tries, landed, spent.getAsBoolean() || ask.from < rests.size(), work() - before, System.nanoTime() - began);
+        }
+
         void answer(Ask ask) {
+            if (ask.stops) {
+                answerStops(ask);
+                return;
+            }
             long began = System.nanoTime();
             List<PlanCandidate> rests = rests(ask, this);
             long listed = System.nanoTime();
             boolean fits = rests.isEmpty() || fits(ask.way);
+            if (!fits && STOP_SHARE > 0.0 && !spent.getAsBoolean()) {
+                double miss = miss(Collections.singletonList(ask.way));
+                if (miss < STOP_NEAR) {
+                    askStops(ask, miss);
+                }
+            }
             long fitted = System.nanoTime();
             int open = 0;
             boolean landed = false;
@@ -133,6 +177,13 @@ final class PlanCatchCorners {
     private final boolean changes;
     private final PlanWholeTrunks shared = new PlanWholeTrunks(null, POSSIBLE, () -> false);
     private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.far ? 1 : 0).thenComparingInt(a -> a.target).thenComparingLong(a -> a.order));
+    private final PriorityQueue<Ask> stops = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingDouble(a -> a.miss));
+    private int stopsAsked;
+    private int stopsOpen;
+    private int stopsTried;
+    private int stopsLanded;
+    private long stopSpent;
+    private long stopNanos;
     private final Set<List<Object>> seen = new HashSet<List<Object>>();
     private final Map<List<Object>, PlanMap> places = new ConcurrentHashMap<List<Object>, PlanMap>();
     private final Map<List<Object>, List<PlanCandidate>> rests = new ConcurrentHashMap<List<Object>, List<PlanCandidate>>();
@@ -174,6 +225,15 @@ final class PlanCatchCorners {
             }
         }
         return 0L;
+    }
+
+    boolean pairsOpen() {
+        for (PlanCatchChains next : chains) {
+            if (next.open()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean chainsLead() {
@@ -229,7 +289,37 @@ final class PlanCatchCorners {
         double share = (found ? SHORTENING : SEARCHING) * (leads ? LEADING / chains.length : Math.max(1.0, barren / PATIENCE));
         share = bare() ? Math.max(share, BARE_SHARE) : share;
         share *= !asks.isEmpty() && asks.peek().far && !leads ? FAR_SHARE : 1.0;
-        return asks.isEmpty() || !idle && (asks.peek().target > reached || spent * share >= others) ? null : asks.poll();
+        if (!asks.isEmpty() && (idle || asks.peek().target <= reached && spent * share < others)) {
+            return asks.poll();
+        }
+        while (!stops.isEmpty() && stops.peek().target >= limit) {
+            stops.poll();
+        }
+        return stops.isEmpty() || !idle && stopSpent > STOP_SHARE * (spent - stopSpent + STOP_BESIDE * others) ? null : stops.poll();
+    }
+
+    private synchronized void askStops(Ask ask, double miss) {
+        Ask stop = new Ask(ask.way, ask.height, ask.target, false, ask.order);
+        stop.stops = true;
+        stop.miss = miss;
+        stops.add(stop);
+        stopsAsked++;
+    }
+
+    private synchronized void tellStops(Ask ask, boolean fresh, boolean opens, int tries, boolean lands, boolean more, long cost, long nanos) {
+        stopsOpen += fresh && ask.opens ? 1 : 0;
+        stopsTried += tries;
+        stopsLanded += lands ? 1 : 0;
+        stopSpent += cost;
+        stopNanos += nanos;
+        if (opens && !lands) {
+            Ask later = new Ask(ask.way, ask.height, more ? ask.target : ask.target + 1, false, ask.order);
+            later.stops = true;
+            later.opens = ask.opens;
+            later.miss = ask.miss;
+            later.from = more ? ask.from : 0;
+            stops.add(later);
+        }
     }
 
     synchronized void took(long cost) {
@@ -269,6 +359,6 @@ final class PlanCatchCorners {
 
     @Override
     public synchronized String toString() {
-        return String.format(Locale.ROOT, "catch corners: %d asked, %d without a rest, %d fit, %d tried, %d open, %d landed, %d waiting, list %.2f fit %.2f solve %.2f s", answered, restless, fitting, tried, opened, landed, asks.size(), 1.0e-9 * nanos[0], 1.0e-9 * nanos[1], 1.0e-9 * nanos[2]) + ", " + Arrays.toString(chains);
+        return String.format(Locale.ROOT, "catch corners: %d asked, %d without a rest, %d fit, %d tried, %d open, %d landed, %d waiting, list %.2f fit %.2f solve %.2f s", answered, restless, fitting, tried, opened, landed, asks.size(), 1.0e-9 * nanos[0], 1.0e-9 * nanos[1], 1.0e-9 * nanos[2]) + String.format(Locale.ROOT, ", stops %d asked, %d open, %d tried, %d landed, %d waiting, %.2f s, ", stopsAsked, stopsOpen, stopsTried, stopsLanded, stops.size(), 1.0e-9 * stopNanos) + Arrays.toString(chains);
     }
 }

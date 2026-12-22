@@ -1409,6 +1409,11 @@ public final class PlanSearch {
         return barren.computeIfAbsent(Arrays.asList(ladder.x, ladder.z), k -> new AtomicLong());
     }
 
+    public boolean pairsOpen() {
+        PlanCatchCorners own = catches;
+        return own != null && own.pairsOpen();
+    }
+
     private boolean waitsForBetter(PlanRoot root) {
         AtomicLong spent = barren(root);
         int lag = 0;
