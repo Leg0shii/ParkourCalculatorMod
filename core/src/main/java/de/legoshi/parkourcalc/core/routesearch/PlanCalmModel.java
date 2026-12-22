@@ -705,16 +705,16 @@ final class PlanCalmModel {
         }
     }
 
-    private static double room(double[] r, int t, double[][] place) {
-        return Math.min(Math.min(place[0][t] - r[0], r[1] - place[0][t]), Math.min(place[1][t] - r[2], r[3] - place[1][t]));
+    private static double room(double[] r, double x, double z) {
+        return Math.min(Math.min(x - r[0], r[1] - x), Math.min(z - r[2], r[3] - z));
     }
 
-    private static boolean stepsBack(List<double[]> rects, int t, double[][] place) {
+    private boolean stepsBack(List<double[]> rects, int t) {
         double before = -FAR;
         double after = -FAR;
         for (double[] r : rects) {
-            before = Math.max(before, room(r, t, place));
-            after = Math.max(after, room(r, t + 1, place));
+            before = Math.max(before, room(r, x(trace[t], 0), x(trace[t], 1)));
+            after = Math.max(after, room(r, x(trace[t + 1], 0), x(trace[t + 1], 1)));
         }
         return before < -SAME && after > before;
     }
@@ -723,7 +723,7 @@ final class PlanCalmModel {
         double[] best = null;
         double most = -FAR;
         for (double[] r : rects) {
-            double room = room(r, t, place);
+            double room = room(r, place[0][t], place[1][t]);
             if (room > most) {
                 most = room;
                 best = r;
