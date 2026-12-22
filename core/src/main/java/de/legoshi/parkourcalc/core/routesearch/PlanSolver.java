@@ -248,7 +248,8 @@ final class PlanSolver {
             return;
         }
         climb(c, c.steer);
-        double[] start = c.miss <= UNSURE || !descent.play(c.plan, WindowSearch.CIRCLE) ? null : descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.guided);
+        boolean plays = c.miss > UNSURE && descent.play(c.plan, WindowSearch.CIRCLE) && rollout.length < c.guided.length;
+        double[] start = plays ? descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.guided) : null;
         if (start != null && descent.relaxedMiss < c.miss) {
             c.start = start;
             c.miss = descent.relaxedMiss;
