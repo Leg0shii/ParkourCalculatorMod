@@ -1,0 +1,78 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.BooleanSupplier;
+
+final class ExactRail implements ExactLookAhead {
+
+    private static final double BESIDE = 1.5;
+    private static final double AROUND = 4.0;
+    private static final double HEIGHT = 1.0e-5;
+    private static final double FALL = 1.0e-3;
+
+    final ExactCase window;
+    private final List<FastPlayer> path;
+    private final int horizon;
+    private final int less;
+    private final int from;
+    private final int to;
+    private final double[] least = new double[ProofSearch.ANGLES];
+    private final double[] dirX = new double[ProofSearch.ANGLES];
+    private final double[] dirZ = new double[ProofSearch.ANGLES];
+
+    ExactRail(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, int from, int to, int less, BooleanSupplier stop) {
+        this.path = path;
+        this.less = less;
+        this.from = from;
+        this.to = to;
+        horizon = path.size() - 1 - less;
+        FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
+        FastPlayer end = path.get(to);
+        ProofSearch.Goal there = new ProofSearch.Goal(end.posX - BESIDE, end.posX + BESIDE, end.posZ - BESIDE, end.posZ + BESIDE, end.posY, ExactCase.GOAL_TOLERANCE);
+        window = new ExactCase(later, later == null ? world : later[0], path.get(from), there, to - less - from, true, null, stop, () -> 0);
+        for (int i = 0; i < least.length; i++) {
+            double a = 2.0 * Math.PI * i / least.length;
+            dirX[i] = StrictMath.cos(a);
+            dirZ[i] = StrictMath.sin(a);
+            least[i] = there.least(dirX[i], dirZ[i]) - HEIGHT;
+        }
+    }
+
+    ExactCase whole(FastWorld[] timeline, FastWorld world, ProofSearch.Goal goal) {
+        double[] frame = {goal.minX, goal.y, goal.minZ, goal.maxX, goal.y, goal.maxZ};
+        for (FastPlayer q : path) {
+            frame[0] = Math.min(frame[0], q.posX);
+            frame[1] = Math.min(frame[1], q.posY);
+            frame[2] = Math.min(frame[2], q.posZ);
+            frame[3] = Math.max(frame[3], q.posX);
+            frame[4] = Math.max(frame[4], q.posY);
+            frame[5] = Math.max(frame[5], q.posZ);
+        }
+        for (int k = 0; k < 3; k++) {
+            frame[k] = Math.floor(frame[k]) - AROUND;
+            frame[k + 3] = Math.ceil(frame[k + 3]) + AROUND;
+        }
+        return new ExactCase(timeline, world, path.get(0), goal, horizon, frame);
+    }
+
+    @Override
+    public boolean dead(ProofNode node, int ticksLeft) {
+        int tick = horizon - ticksLeft;
+        if (tick <= from) return off(node, path.get(tick));
+        if (tick >= to - less) return off(node, path.get(tick + less));
+        int left = to - less - tick;
+        if (!window.map.alive(node.set, node.low, node.high, node.vy, node.ground, left)) return true;
+        double[] lines = window.reach.ways(left, node.low, node.high, node.vy, node.ground);
+        for (int i = 0; i < least.length; i++) {
+            if (!ProofReach.possible(node.set, lines, dirX[i], dirZ[i], least[i])) return true;
+        }
+        return false;
+    }
+
+    private static boolean off(ProofNode node, FastPlayer q) {
+        return node.ground != q.onGround || q.posY < node.low - HEIGHT || q.posY > node.high + HEIGHT || Math.abs(node.vy - q.motionY) > FALL
+                || node.set.support(1, 0, 0) < q.posX - BESIDE || -node.set.support(-1, 0, 0) > q.posX + BESIDE
+                || node.set.support(0, 1, 0) < q.posZ - BESIDE || -node.set.support(0, -1, 0) > q.posZ + BESIDE;
+    }
+}
