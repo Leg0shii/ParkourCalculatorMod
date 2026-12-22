@@ -49,6 +49,7 @@ final class WindowRollout {
     final int[] stepsTo = new int[MAX_TICKS];
     final int[] bumpsUnder = new int[MAX_TICKS];
     final int[] climbsTo = new int[MAX_TICKS + 1];
+    final boolean[] unpressed = new boolean[MAX_TICKS + 1];
     final int[] keys = new int[MAX_TICKS];
     final float[] yaws = new float[MAX_TICKS];
     final double[][] gainX = new double[MAX_TICKS + 1][MAX_TICKS];
@@ -208,6 +209,11 @@ final class WindowRollout {
         double fromX = p.posX;
         double fromZ = p.posZ;
         movement.tick(p, keys[t]);
+        unpressed[t] = contact.climbedTo && climbsTo[t] >= 0 && t < contact.kicks.length && contact.kicks[t] && !p.collidedHorizontally;
+        if (unpressed[t]) {
+            p.motionY = PlanPool.KICK;
+            p.collidedHorizontally = true;
+        }
         if (stop != null) {
             stop.hit(scene.real, p, fromX, fromZ);
         }
