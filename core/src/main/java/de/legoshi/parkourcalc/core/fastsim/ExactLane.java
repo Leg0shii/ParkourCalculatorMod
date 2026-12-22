@@ -134,6 +134,7 @@ public final class ExactLane implements Runnable {
         while (true) {
             check();
             int best = ticks();
+            if (best > 0 && !steady(route.get())) throw new IllegalStateException("movement effects change on the way");
             if (best > 0 && refused >= best - 1) {
                 boolean there = arrives(route.get());
                 if (there && refused >= best) throw new IllegalStateException("a route of " + best + " ticks where " + refused + " were refused");
@@ -276,13 +277,14 @@ public final class ExactLane implements Runnable {
 
     private int ticks() {
         List<InputRow> rows = route.get();
-        if (rows == null) return 0;
+        return rows == null ? 0 : rows.size();
+    }
+
+    private boolean steady(List<InputRow> rows) {
         for (InputRow row : rows) {
-            if (row.getSpeedAmplifier() != start.speed || row.getSlownessAmplifier() != start.slowness || row.getJumpBoostAmplifier() != start.jumpBoost) {
-                throw new IllegalStateException("movement effects change on the way");
-            }
+            if (row.getSpeedAmplifier() != start.speed || row.getSlownessAmplifier() != start.slowness || row.getJumpBoostAmplifier() != start.jumpBoost) return false;
         }
-        return rows.size();
+        return true;
     }
 
     List<FastPlayer> replay(List<InputRow> rows) {
