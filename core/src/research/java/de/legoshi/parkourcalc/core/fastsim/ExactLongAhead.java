@@ -99,7 +99,10 @@ final class ExactLongAhead {
         for (int k = 0; k < w.pad.length; k++) {
             int most = left - pads[w.pad[k]].toGoal;
             if (most < 0) break;
-            for (int n = most; n >= 1; n--) {
+            long open = w.walk[k] | w.jump[k];
+            int top = most >= LAST && open < 0 ? most : last(open, most);
+            if (top < 1 || !near(look, p, w, k, top)) continue;
+            for (int n = top; n >= 1; n--) {
                 if (!lands(look, w, k, p, left, n)) continue;
                 p.witness = k;
                 p.after = n;
@@ -107,6 +110,16 @@ final class ExactLongAhead {
             }
         }
         return true;
+    }
+
+    private static int last(long ways, int most) {
+        long kept = most >= LAST ? ways : ways & (1L << most + 1) - 1L;
+        return kept == 0 ? 0 : LAST - Long.numberOfLeadingZeros(kept);
+    }
+
+    private boolean near(ExactBackField.Look look, ExactLong.Place p, Window w, int k, int top) {
+        if (!p.key.ground) return field.near(look, FLY, top, w.pad[k]);
+        return w.walk[k] != 0 && field.near(look, 2 * p.soil, top, w.pad[k]) || w.jump[k] != 0 && field.near(look, 2 * p.soil + 1, top, w.pad[k]);
     }
 
     private boolean lands(ExactBackField.Look look, Window w, int k, ExactLong.Place p, int left, int n) {

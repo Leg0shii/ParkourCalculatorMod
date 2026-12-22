@@ -396,10 +396,7 @@ final class ExactLong {
         if (left < 0) return true;
         if (!field.dead(s, s.set, left)) return false;
         if (known.liquids == null) return true;
-        ProofNode node = new ProofNode(now, (s.low + s.high) / 2, s.vy, s.key.ground, 0, 0, s.gait, new ExactLongView(s.set), null);
-        node.low = s.low;
-        node.high = s.high;
-        return !known.liquids.possible(node, s.low, s.high, left);
+        return !known.liquids.possible(new ExactLongView(s.set), s.low, s.high, s.vy, left);
     }
 
     private void record(final Worker w, final ExactLongTape.Book book, final Place from, int gait, double[] cover, int now, final boolean keep) {

@@ -32,7 +32,13 @@ final class ExactLongHops {
     final AtomicInteger strange = new AtomicInteger();
     volatile String oddity;
 
-    ExactLongHops(ExactLong run, ProofMap map, int most) {
+    private final ExactLongAhead ahead;
+    private final int limit;
+    final AtomicInteger dropped = new AtomicInteger();
+
+    ExactLongHops(ExactLong run, ProofMap map, ExactLongAhead ahead, int limit, int most) {
+        this.ahead = ahead;
+        this.limit = limit;
         this.run = run;
         this.map = map;
         this.most = Math.min(LAST - 1, most);
@@ -61,6 +67,7 @@ final class ExactLongHops {
     void measure(int threads, final long deadline) throws Exception {
         final List<ProofMap.Pad> list = new ArrayList<ProofMap.Pad>();
         for (ProofMap.Pad p : map.useful()) if (!p.touch() && !p.goal && !p.slime && p.only == null) list.add(p);
+        list.sort((a, b) -> Integer.compare(a.fromStart + a.toGoal, b.fromStart + b.toGoal));
         final AtomicInteger next = new AtomicInteger();
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         try {
@@ -88,6 +95,8 @@ final class ExactLongHops {
             }
             add(first, place, set, 0);
         });
+        final int left = limit - p.fromStart;
+        first.entrySet().removeIf(e -> ahead.dead(e.getKey(), e.getValue().set, left));
         Map<ExactLong.Place, Load> layer = first;
         for (int n = 1; n <= most && !layer.isEmpty(); n++) {
             Map<ExactLong.Place, Load> then = new IdentityHashMap<ExactLong.Place, Load>();
@@ -117,6 +126,10 @@ final class ExactLongHops {
                     }
                 }
             }
+            final int rest = left - n;
+            int before = then.size();
+            then.entrySet().removeIf(e -> rest < 0 || ahead.dead(e.getKey(), e.getValue().set, rest));
+            dropped.addAndGet(before - then.size());
             layer = then;
         }
         if (!layer.isEmpty()) longer.incrementAndGet();

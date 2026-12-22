@@ -544,6 +544,12 @@ final class ExactBackField implements ExactLookAhead {
         return true;
     }
 
+    boolean near(Look look, int kind, int n, int to) {
+        double[] place = rects[to];
+        for (int d = 0; d < SIDES; d += 2) if (!look.reaches(d, flat[kind][n], place[d] - pushFlat[kind][n] - ROOM)) return false;
+        return true;
+    }
+
     boolean lands(Look look, int kind, int n, int to, double[] then) {
         double[] place = rects[to];
         int m = pads[to].plain() ? n - 1 : n;
