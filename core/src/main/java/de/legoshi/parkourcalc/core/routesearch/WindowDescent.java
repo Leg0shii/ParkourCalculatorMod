@@ -25,7 +25,6 @@ final class WindowDescent {
     private static final int RELAX_OUTER = 3;
     private static final double RELAX_FAR = 1.0e-2;
     private static final double RELAX_DONE = 1.0e-13;
-    private static final double QUICK_DONE = 1.0e-6;
     private static final double DEAD_END_SHARE = 0.02;
 
     interface Replay {
@@ -474,16 +473,16 @@ final class WindowDescent {
             if (follows) {
                 quick.along(trail, rollout);
             }
+            if (quick.sameChain() && outer > 0) {
+                break;
+            }
             Arrays.fill(quick.weight, 0.0);
             double cost = quick.settle(plan, rows, rollout, rollout.length, Double.MAX_VALUE);
             rows.until = Integer.MAX_VALUE;
-            if (kept != null && cost >= relaxedMiss * relaxedMiss) {
-                break;
-            }
             relaxedMiss = Math.sqrt(cost);
             now = quick.headings(headings);
             kept = now;
-            if (cost > RELAX_FAR || cost < QUICK_DONE) {
+            if (cost > RELAX_FAR) {
                 break;
             }
         }

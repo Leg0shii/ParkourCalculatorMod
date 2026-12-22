@@ -15,8 +15,10 @@ final class PlanRelax {
     private static final int STAGE_ROUNDS = 12;
     private static final int SPREAD = 7;
     private static final int SET_ROUNDS = 12;
+    private static final double EFFORT = 3.0;
+    private static final double PART = 0.01;
     private static final int PASSES = 16;
-    private static final double[] STAGES = {3.0, 1.0, 0.3, 0.1, 0.03, 0.01, 0.001};
+    private static final double[] STAGES = {3.0, 0.5, 0.1, 0.02, 0.003};
 
     private static final double GAP = 1.0e-6;
     private static final int LINE_ROUNDS = 25;
@@ -41,6 +43,8 @@ final class PlanRelax {
     final double[] thrustZ;
     final double[] placeX;
     final double[] placeZ;
+    private final double[] knownX;
+    private final double[] knownZ;
     private final double[] feedX;
     private final double[] feedZ;
     final double[] startX;
@@ -90,6 +94,8 @@ final class PlanRelax {
         thrustZ = new double[mostTicks];
         placeX = new double[mostTicks + 1];
         placeZ = new double[mostTicks + 1];
+        knownX = new double[mostTicks];
+        knownZ = new double[mostTicks];
         feedX = new double[3 * mostTicks];
         feedZ = new double[3 * mostTicks];
         startX = new double[mostTicks + 1];
@@ -150,6 +156,16 @@ final class PlanRelax {
         }
     }
 
+    boolean sameChain() {
+        boolean same = true;
+        for (int i = 0; i < n; i++) {
+            same &= Math.abs(carryX[i] - knownX[i]) < SAME && Math.abs(carryZ[i] - knownZ[i]) < SAME;
+            knownX[i] = carryX[i];
+            knownZ[i] = carryZ[i];
+        }
+        return same;
+    }
+
     void along(double[][] trail, WindowRollout rollout) {
         double driftX = freeX[1] - freeX[0];
         double driftZ = freeZ[1] - freeZ[0];
@@ -181,6 +197,10 @@ final class PlanRelax {
             z += moveZ;
             rollout.states[t + 1].posX = x;
             rollout.states[t + 1].posZ = z;
+            if (length > 1.0e-9) {
+                nearX[t] = radius[t] / length * ux;
+                nearZ[t] = radius[t] / length * uz;
+            }
         }
     }
 
@@ -216,8 +236,6 @@ final class PlanRelax {
             qm = c * nextQm;
         }
     }
-
-    static final double EFFORT = Double.parseDouble(System.getProperty("effort", "3"));
 
     void take(WindowRows rows, WindowRollout rollout) {
         Arrays.fill(bound, 0, SIDES * (n + 1), OPEN);
@@ -258,7 +276,8 @@ final class PlanRelax {
                 System.arraycopy(thrustX, 0, bestX, 0, until);
                 System.arraycopy(thrustZ, 0, bestZ, 0, until);
             }
-            boolean settled = upper - lower <= 10.0 * GAP && Math.abs(cost - upper) <= GAP || pass >= STAGES.length && cost >= 0.99 * best;
+            double loose = Math.max(GAP, PART * upper);
+            boolean settled = upper - lower <= 10.0 * loose && Math.abs(cost - upper) <= loose || pass >= STAGES.length && cost >= 0.99 * best;
             best = Math.min(best, cost);
             if (settled || best <= refuseAbove && refuseAbove < Double.MAX_VALUE) {
                 break;
@@ -320,10 +339,10 @@ final class PlanRelax {
                 double primal = follow(until);
                 double cost = primal - pulled;
                 upper = Math.min(upper, cost);
-                if (lower > refuseAbove || upper - lower <= gap) {
+                if (lower > refuseAbove || upper - lower <= Math.max(gap, PART * lower)) {
                     return lower;
                 }
-                if (primal - now <= Math.max(gap, stageGap * primal)) {
+                if (primal - now <= Math.max(Math.max(gap, PART * lower), stageGap * primal)) {
                     break;
                 }
                 double next = advance(now, until, rows);
@@ -542,7 +561,7 @@ final class PlanRelax {
                 sum += (b <= a ? matrix[a * m + b] : matrix[b * m + a]) * weight[active[b]];
             }
             aim[a] = sum;
-            inside[a] = true;
+            inside[a] = weight[active[a]] > 0.0 || a == 0;
         }
         for (int round = 0; round < SET_ROUNDS; round++) {
             sets++;
