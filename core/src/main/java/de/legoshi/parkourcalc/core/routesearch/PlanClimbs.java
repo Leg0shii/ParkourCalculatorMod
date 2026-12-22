@@ -111,6 +111,10 @@ final class PlanClimbs {
             PlanTicks.set(at(node), tick);
         }
 
+        void add(Node node, long[] bits, int ticks) {
+            PlanTicks.addLater(at(node), bits, ticks);
+        }
+
         boolean has(Node node, int tick) {
             return node.id < ticks.length && ticks[node.id] != null && PlanTicks.has(ticks[node.id], tick);
         }
@@ -318,6 +322,25 @@ final class PlanClimbs {
         return node == null ? Double.NaN : node.exact;
     }
 
+    interface Next {
+        boolean goesOn(Node node, int ticks);
+    }
+
+    boolean leads(int ladder, int height, int ticks, Next next) {
+        Node node = nodes.get(key(ladder, height));
+        for (int i = 0; node != null && i < node.count; i++) {
+            for (int word = 0; word < PlanTicks.WORDS; word++) {
+                for (long left = node.delays[i][word]; left != 0L; left &= left - 1L) {
+                    int after = ticks - 64 * word - Long.numberOfTrailingZeros(left);
+                    if (after > 0 && next.goesOn(node.links[i], after)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     static long key(PlanReach.Climb climb) {
         return key(climb.ladder, climb.height);
     }
@@ -331,6 +354,17 @@ final class PlanClimbs {
         try {
             if (leg.from >= 0) {
                 add(grabs.computeIfAbsent(leg.from, k -> new LinkedHashMap<Node, long[]>()), node(climb), climb.touch - leg.leave);
+            }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    void grabbed(int surface, Node node, long[] ticks) {
+        lock.writeLock().lock();
+        try {
+            if (surface >= 0) {
+                size += PlanTicks.join(grabs.computeIfAbsent(surface, k -> new LinkedHashMap<Node, long[]>()).computeIfAbsent(node, k -> PlanTicks.none()), ticks);
             }
         } finally {
             lock.writeLock().unlock();

@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -20,7 +21,7 @@ final class PlanCatchCorners {
 
     private static final double POSSIBLE = 1.0e-3;
     private static final int LANDINGS = Integer.getInteger("pkc.route.catchRounds", 40);
-    private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.catchShare", "1.0"));
+    private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.catchShare", "0.3"));
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.catchLater", "1.5"));
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.catchPatience", "100"));
     private static final int MOST_FAILS = Integer.getInteger("pkc.route.catchFails", 4);
@@ -28,6 +29,7 @@ final class PlanCatchCorners {
     private static final long REST_WORK = 2_000_000L;
     private static final long WORK_PER_ROUND = 45L;
     private static final long WORK_PER_REACH = 25L;
+    private static final long WORK_PER_LISTED = 6L;
     private static final int AT_ONCE = Integer.getInteger("pkc.route.catchAtOnce", 16);
 
     static final class Ask {
@@ -51,6 +53,7 @@ final class PlanCatchCorners {
         private final PlanWholeTrunks trunks;
         private final PlanWholeTails tails;
         private final BooleanSupplier spent;
+        private long listed;
 
         Desk(PlanCorners.Lander lander, BooleanSupplier spent) {
             this.spent = spent;
@@ -61,7 +64,7 @@ final class PlanCatchCorners {
         }
 
         long work() {
-            return WORK_PER_ROUND * solver.chain.rounds + WORK_PER_REACH * solver.reaches + solver.sims();
+            return WORK_PER_ROUND * solver.chain.rounds + WORK_PER_REACH * solver.reaches + solver.sims() + WORK_PER_LISTED * listed;
         }
 
         void answer(Ask ask) {
@@ -123,9 +126,13 @@ final class PlanCatchCorners {
         int left = ask.target - ask.way.grab.touch;
         List<Object> key = Arrays.<Object>asList(ask.way.grab.ladder, ask.height, left);
         List<PlanCandidate> known = rests.get(key);
+        if (known == null && !whole.straight(ask.way.grab, left)) {
+            return Collections.emptyList();
+        }
         if (known == null) {
             PlanMap from = places.computeIfAbsent(key.subList(0, 2), k -> whole.along(ask.way.grab.ladder, ask.height));
             PlanTree tree = whole.toGoal(from, desk.tails == null ? null : desk.trunks.later(desk.tails, from.origin), left, MOST_RESTS, REST_WORK);
+            desk.listed += tree.work() + tree.alive.work();
             known = new ArrayList<PlanCandidate>();
             for (PlanDraft draft : tree.plans) {
                 WindowPlan plan = PlanCandidate.plan(draft, from, scene);
@@ -148,12 +155,12 @@ final class PlanCatchCorners {
         }
     }
 
-    synchronized Ask next(long others, boolean idle, int limit, boolean found) {
+    synchronized Ask next(long others, boolean idle, int reached, int limit, boolean found) {
         while (!asks.isEmpty() && asks.peek().target >= limit) {
             asks.poll();
         }
         double share = (found ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
-        return asks.isEmpty() || !idle && spent * share >= others ? null : asks.poll();
+        return asks.isEmpty() || !idle && (asks.peek().target > reached || spent * share >= others) ? null : asks.poll();
     }
 
     synchronized void took(long cost) {

@@ -28,6 +28,22 @@ final class PlanWholeSides {
             this.side = side;
         }
 
+        long key() {
+            long key = 31L * (31L * tick + side) + (stops ? 7L : 0L) + (feet ? 13L : 0L);
+            key = mixed(mixed(key, rect), aim);
+            key = (key ^ key >>> 30) * 0xBF58476D1CE4E5B9L;
+            key = (key ^ key >>> 27) * 0x94D049BB133111EBL;
+            return key ^ key >>> 31;
+        }
+
+        private static long mixed(long key, double[] values) {
+            long mixed = key * 1000003L + (values == null ? 1L : 2L);
+            for (int k = 0; values != null && k < values.length; k++) {
+                mixed = mixed * 1000003L + Double.doubleToLongBits(values[k]);
+            }
+            return mixed;
+        }
+
         private boolean on(int tick, double[] rects, int at) {
             return this.tick == tick && side != STAND && rect[0] == rects[at] && rect[1] == rects[at + 1] && rect[2] == rects[at + 2] && rect[3] == rects[at + 3];
         }
@@ -156,10 +172,7 @@ final class PlanWholeSides {
     }
 
     private double[] left(int tick, double[] was, double[] rects, int count) {
-        double[] r = was;
-        for (int i = 0; i < count && r != null; i++) {
-            r = without(r, rects, 4 * i);
-        }
+        double[] r = without(was, rects, count);
         for (Choice c : made) {
             if (r != null && c.tick == tick && (c.side == WEST && r[0] >= c.rect[0] - HAIR || c.side == EAST && r[1] <= c.rect[1] + HAIR
                     || c.side == NORTH && r[2] >= c.rect[2] - HAIR || c.side == SOUTH && r[3] <= c.rect[3] + HAIR)) {
@@ -169,7 +182,15 @@ final class PlanWholeSides {
         return r;
     }
 
-    private static double[] without(double[] r, double[] rects, int at) {
+    static double[] without(double[] was, double[] rects, int count) {
+        double[] r = was;
+        for (int i = 0; i < count && r != null; i++) {
+            r = cut(r, rects, 4 * i);
+        }
+        return r;
+    }
+
+    private static double[] cut(double[] r, double[] rects, int at) {
         for (int axis = 0; axis < 4; axis += 2) {
             int across = 2 - axis;
             if (rects[at + across] > r[across] + HAIR || rects[at + across + 1] < r[across + 1] - HAIR || rects[at + axis] >= r[axis + 1] || rects[at + axis + 1] <= r[axis]) {
