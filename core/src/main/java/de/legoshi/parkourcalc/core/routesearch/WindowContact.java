@@ -114,6 +114,7 @@ final class WindowContact implements Cloneable {
     PlanLadder kicked;
     PlanLadder grip;
     PlanLadder beside;
+    PlanLadder[] sides;
     int turn = Integer.MAX_VALUE;
     FastWorld drained;
     FastWorld flooded;
