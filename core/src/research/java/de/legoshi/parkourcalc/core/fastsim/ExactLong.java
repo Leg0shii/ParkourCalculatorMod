@@ -245,6 +245,7 @@ final class ExactLong {
     ExactLongAhead field;
     ExactLongLines lines;
     double[] area;
+    double[] ways;
     java.util.TreeMap<Integer, double[]> ends;
     final List<double[]> facts = new ArrayList<double[]>();
     int hops = Integer.getInteger("pkc.long.hops", 0);
@@ -800,7 +801,9 @@ final class ExactLong {
             standing(area[0], area[1], area[2], area[3], start.posY, start.posY, new java.util.function.BiConsumer<Place, double[]>() {
                 @Override
                 public void accept(Place p, double[] r) {
-                    p.set = ExactLongBox.around(r[0], r[1], r[2], r[3], -fast, fast, -fast, fast);
+                    p.set = ways == null ? ExactLongBox.around(r[0], r[1], r[2], r[3], -fast, fast, -fast, fast)
+                        : ExactLongBox.around(r[0], r[1], r[2], r[3], -ways[8], ways[0], -ways[12], ways[4]);
+                    if (ways != null && ExactLongBox.SIDES == 8) ExactLongBox.slower(p.set, ways);
                     p.gait = 0;
                     p.since = 0;
                     if (first == null) first = p;

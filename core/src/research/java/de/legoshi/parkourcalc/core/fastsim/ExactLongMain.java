@@ -31,6 +31,12 @@ public final class ExactLongMain {
         return out.toString();
     }
 
+    private static double fastest(double[] top) {
+        double most = top[5];
+        for (int i = 6; i < top.length; i++) most = Math.max(most, top[i]);
+        return top.length > 6 ? most / StrictMath.cos(Math.PI / 16) : most;
+    }
+
     static boolean still(RouteBenchSuite.Problem p) {
         int whole = Integer.getInteger("pkc.gate.whole", 400);
         for (int i = 0; p.timeline != null && i <= Math.min(whole, p.timeline.length - 1); i++) if (p.timeline[i] != p.timeline[0]) return false;
@@ -60,7 +66,7 @@ public final class ExactLongMain {
         FastWorld base = top == null || p.timeline == null ? p.world : p.timeline[0];
         if (top != null) {
             if (!still(p)) throw new IllegalArgumentException("a block changes on the way, the part has no fixed time");
-            ExactStart.top = new ExactStart(top[0], top[1], top[2], top[3], top[4], top[5]);
+            ExactStart.top = new ExactStart(top[0], top[1], top[2], top[3], top[4], fastest(top));
             if (!ExactStart.top.plain(base)) throw new IllegalArgumentException("this block top can not be a start");
             ExactStart.top.stand(start);
         }
@@ -78,6 +84,10 @@ public final class ExactLongMain {
         double map = (System.nanoTime() - before) / 1e9;
         ProofNode begin = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ExactStart.set(start));
         ExactBackField field = new ExactBackField(known);
+        ProofNode begun = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ExactStart.set(start));
+        boolean refused = field.dead(begun, limit);
+        say("TABLE limit %d %s tops %d of %d map %.1f s table %.1f s", limit, refused ? "refuses the start" : "open", known.map.useful().length, known.map.size(), map, field.seconds);
+        if (refused && Boolean.getBoolean("pkc.long.quick")) return;
         int bound = 0;
         int number = 0;
         for (String text : System.getProperty("pkc.long.rounds", "2:0:").split("/")) {
@@ -88,6 +98,7 @@ public final class ExactLongMain {
             one.limit = limit;
             one.facts.addAll(ProofMap.FACTS);
             if (Boolean.getBoolean("pkc.long.ends")) one.ends = new java.util.TreeMap<Integer, double[]>();
+            if (top != null && top.length > 6) one.ways = java.util.Arrays.copyOfRange(top, 5, 21);
             if (top != null) one.area = new double[] {top[1], top[2], top[3], top[4], ExactStart.speed(start) + 1.0e-6};
             one.through = true;
             one.say = Boolean.getBoolean("pkc.long.told") ? System.out::println : null;

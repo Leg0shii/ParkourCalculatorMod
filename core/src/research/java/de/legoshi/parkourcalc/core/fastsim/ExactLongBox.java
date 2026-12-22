@@ -125,6 +125,15 @@ final class ExactLongBox {
         return o;
     }
 
+    static void slower(double[] a, double[] ways) {
+        for (int d = 1; d < SIDES; d += 2) {
+            double most = ways[2 * d] + PAD;
+            a[SPEED + d] = Math.min(a[SPEED + d], most);
+            a[NEXT + d] = Math.min(a[NEXT + d], a[d] + most);
+            for (int i = 0; i < LEAD.length; i++) a[COLUMN[i] + d] = Math.min(a[COLUMN[i] + d], a[d] + LEAD[i] * most);
+        }
+    }
+
     static void inflate(double[] a, double slop, double slip) {
         for (int d = 0; d < SIDES; d++) {
             for (int i = 0; i < LEAD.length; i++) a[COLUMN[i] + d] += slop + LEAD[i] * slip;
