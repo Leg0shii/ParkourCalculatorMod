@@ -55,6 +55,8 @@ final class PlanSolver {
     private final WindowDescent.Replay replay;
     private final WindowThrift catches = new WindowThrift();
     private final WindowThrift landings = new WindowThrift();
+    private final PlanOdds pressed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
 
     PlanSolver(WindowScene scene, FastPlayer origin, WindowRows.Target target, WindowDescent.Replay replay, BooleanSupplier spent) {
         this.rollout = new WindowRollout(origin, scene);
@@ -110,12 +112,15 @@ final class PlanSolver {
         if (!OLD) {
             c.miss = FAILED;
             climb(c, steered(c));
-            double[] first = pressing(c);
-            if (c.miss > UNSURE) {
-                climb(c, first);
+            if (c.miss > UNSURE && pressed.worth(c.miss)) {
+                double before = c.miss;
+                climb(c, pressing(c));
+                pressed.tell(before, saved(before, c.miss));
             }
-            if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED)) {
-                climb(c, follow(c, first, FAST_WIDTH, FAST_TURNS));
+            if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss)) {
+                double before = c.miss;
+                climb(c, follow(c, pressing(c), FAST_WIDTH, FAST_TURNS));
+                beamed.tell(before, saved(before, c.miss));
             }
             return c.miss < SCREEN;
         }
@@ -127,6 +132,10 @@ final class PlanSolver {
         c.miss = c.start == null ? FAILED : descent.relaxedMiss;
         c.start = c.held == null ? c.start : headings;
         return c.miss < SCREEN;
+    }
+
+    private static boolean saved(double before, double after) {
+        return after < before && (after < UNSURE || before >= SCREEN && after < SCREEN);
     }
 
     private void climb(PlanCandidate c, double[] headings) {
