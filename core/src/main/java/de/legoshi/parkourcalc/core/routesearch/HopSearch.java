@@ -36,7 +36,7 @@ public final class HopSearch {
         public int[] releases = {0, 2, 4, 6, 8};
         public int shots = 3;
         public double afterShare = 2.0;
-        public int afterNodes = 30;
+        public int afterNodes = 400;
         public boolean fallback = true;
         public boolean sideRuns = true;
         public double inset = 0.1;
@@ -60,6 +60,12 @@ public final class HopSearch {
         public double reachSlack = 0.1;
         public double airSlack = 0.0;
         public double valueSlack = 0.0;
+        public float[] climbSlides = {0f, -45f, 45f};
+        public int[] slideHolds = {4, 8, 12, 18, 27};
+        public RouteListener listener;
+        public boolean sneakCatch = true;
+        public double[] widenSlack = {6.0, 20.0};
+        public int widenKeep = 4000;
         public boolean leadLegs = true;
         public boolean entries = true;
         public double entryOffset = 0.8;
@@ -67,6 +73,10 @@ public final class HopSearch {
         public int leadHeadings = 8;
         public int trace;
         public int traceFrom;
+    }
+
+    public interface RouteListener {
+        void route(int[] keys, float[] yaws, long sims);
     }
 
     public static final class Result {
@@ -97,6 +107,9 @@ public final class HopSearch {
         public long aimedSims;
         public int entries;
         public int entriesOnTarget;
+        public int widened;
+        public int plateClimbs;
+        public int sneakCatches;
         public double closest = Double.NaN;
         public String closestAt = "";
         public final StringBuilder trace = new StringBuilder();
@@ -106,11 +119,11 @@ public final class HopSearch {
 
         public String profile() {
             return String.format(Locale.ROOT,
-                    "sims %d (all %d) expanded %d (all %d) pushed %d macros %d routes %d | ms total %.1f first %.1f targets %.1f shoot %.1f field %.1f queue %.1f land %.1f (%d calls, %d landed) | aimed %d (on target %d, out of reach %d, %d ticks) entries %d (on target %d) reach pruned %d",
+                    "sims %d (all %d) expanded %d (all %d) pushed %d macros %d routes %d | ms total %.1f first %.1f targets %.1f shoot %.1f field %.1f queue %.1f land %.1f (%d calls, %d landed) | aimed %d (on target %d, out of reach %d, %d ticks) entries %d (on target %d) reach pruned %d widened %d plate climbs %d sneak catches %d",
                     simsAtFirst > 0 ? simsAtFirst : sims, sims, expandedAtFirst > 0 ? expandedAtFirst : expanded, expanded, pushed, macros, routes,
                     nanosTotal / 1e6, nanosFirst / 1e6,
                     nanosTargets / 1e6, nanosShoot / 1e6, nanosField / 1e6, nanosQueue / 1e6, nanosLand / 1e6, landCalls, landed,
-                    aimed, aimedOnTarget, aimedOutOfReach, aimedSims, entries, entriesOnTarget, reachPruned)
+                    aimed, aimedOnTarget, aimedOutOfReach, aimedSims, entries, entriesOnTarget, reachPruned, widened, plateClimbs, sneakCatches)
                     + String.format(Locale.ROOT, " closest %.1f at %s", closest, closestAt) + trace;
         }
     }
@@ -166,6 +179,9 @@ public final class HopSearch {
     private final float[] yawBuffer;
     private final FastPlayer scratch = new FastPlayer();
     private Node best;
+    private final List<Node> closed = new ArrayList<Node>();
+    private double slackNow;
+    private int[] told;
     private int bestTicks = Integer.MAX_VALUE;
     private int[] bestKeys;
     private float[] bestYaws;
@@ -233,13 +249,24 @@ public final class HopSearch {
         root.f = config.weight * root.h;
         open.add(root);
         int stopAt = Integer.MAX_VALUE;
-        while (!open.isEmpty() && !cancelled && result.expanded < config.maxNodes && result.expanded < stopAt && result.sims < config.maxSims) {
+        int widened = 0;
+        while (!cancelled && result.expanded < config.maxNodes && result.expanded < stopAt && result.sims < config.maxSims) {
             if (System.nanoTime() > end) break;
+            if (open.isEmpty()) {
+                if (bestKeys != null || widened >= config.widenSlack.length || closed.isEmpty()) break;
+                slackNow = config.widenSlack[widened];
+                widened++;
+                result.widened = widened;
+                for (Node c : closed) open.add(c);
+                closed.clear();
+                continue;
+            }
             long q0 = System.nanoTime();
             Node n = open.poll();
             result.nanosQueue += System.nanoTime() - q0;
             if (n.ticks + minRemaining(n.h) >= bestTicks) continue;
             result.expanded++;
+            if (bestKeys == null && closed.size() < config.widenKeep) closed.add(n);
             boolean had = bestKeys != null;
             int before = result.pushed;
             long simsBefore = result.sims;
@@ -249,6 +276,10 @@ public final class HopSearch {
                         result.expanded, n.ticks, n.h, n.f, n.state.posX, n.state.posY, n.state.posZ, n.state.motionX, n.state.motionY,
                         n.state.motionZ, n.state.onGround ? "1" : "0", n.state.medium, lastTargets, result.pushed - before,
                         result.sims - simsBefore, lastTargetNote));
+            }
+            if (bestKeys != null && bestKeys != told && config.listener != null) {
+                told = bestKeys;
+                config.listener.route(bestKeys.clone(), bestYaws.clone(), result.sims);
             }
             if (!had && bestKeys != null) {
                 result.nanosFirst = System.nanoTime() - t0;
@@ -388,7 +419,7 @@ public final class HopSearch {
             }
             riseLimit = up;
         }
-        double slack = flying ? config.airSlack : config.valueSlack;
+        double slack = (flying ? config.airSlack : config.valueSlack) + slackNow;
         int px = floor(p.posX);
         int py = floor(p.posY + 1.0e-9);
         int pz = floor(p.posZ);
@@ -1338,18 +1369,66 @@ public final class HopSearch {
         }
     }
 
+    private float plateYaw(FastPlayer s, int tick) {
+        FastWorld w = worldAt(tick);
+        int y = floor(s.posY + 1.0e-9);
+        for (int i = 0; i < 9; i++) {
+            int x = floor(s.posX + (i % 3 - 1) * 0.3 * (i == 4 ? 0 : 1));
+            int z = floor(s.posZ + (i / 3 - 1) * 0.3 * (i == 4 ? 0 : 1));
+            if (i == 0) {
+                x = floor(s.posX);
+                z = floor(s.posZ);
+            } else if (i == 4) {
+                x = floor(s.posX - 0.3);
+                z = floor(s.posZ - 0.3);
+            }
+            BlockKind k = w.at(x, y, z);
+            if (!k.has(BlockKind.LADDER) || k.boxCount == 0) continue;
+            double minX = k.boxes[0];
+            double minZ = k.boxes[2];
+            double maxX = k.boxes[3];
+            double maxZ = k.boxes[5];
+            if (maxX - minX < 0.5) return yawToward(minX < 0.25 ? -1.0 : 1.0, 0.0);
+            if (maxZ - minZ < 0.5) return yawToward(0.0, minZ < 0.25 ? -1.0 : 1.0);
+        }
+        return Float.NaN;
+    }
+
     private void climbMoves(Node n, double floorY) {
         FastPlayer s = n.state;
         FastPlayer p = scratch;
         int[] wall = field.climbWall(new Vec3dCore(s.posX, s.posY, s.posZ));
-        if (wall == null) return;
-        float yaw = yawToward(wall[0], wall[1]);
+        float plate = plateYaw(s, n.ticks);
+        float fieldYaw = wall == null ? Float.NaN : yawToward(wall[0], wall[1]);
+        if (!Float.isNaN(plate) && !Float.isNaN(fieldYaw) && Math.abs(wrap(plate - fieldYaw)) < 1.0) plate = Float.NaN;
         int[] holds = {2, 4, 6, 8, 10, 12, 15, 18, 22, 27, 33, 40};
-        for (int hold : holds) {
-            p.copyFrom(s);
-            simulate(p, n.ticks, yaw, FastMovement.W, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
-            push(n, p);
-            if (bestTicks <= n.ticks + 1) return;
+        for (int source = 0; source < 2; source++) {
+            float wallYaw = source == 0 ? fieldYaw : plate;
+            if (Float.isNaN(wallYaw)) continue;
+            if (source == 1) result.plateClimbs++;
+            if (s.motionY < -0.05 && config.sneakCatch) {
+                for (int hold : config.slideHolds) {
+                    p.copyFrom(s);
+                    simulate(p, n.ticks, wallYaw, FastMovement.W | FastMovement.SNEAK, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
+                    if (p.posY > s.posY + 0.05) result.sneakCatches++;
+                    push(n, p);
+                    if (bestTicks <= n.ticks + 1) return;
+                }
+            }
+            for (float slide : config.climbSlides) {
+                float yaw = wallYaw + slide;
+                for (int hold : slide == 0f ? holds : config.slideHolds) {
+                    p.copyFrom(s);
+                    simulate(p, n.ticks, yaw, FastMovement.W, 0, false, RUN, 99, hold, hold + config.hopCap, floorY);
+                    if (result.expanded <= config.trace && result.expanded >= config.traceFrom) {
+                        result.trace.append(String.format(Locale.ROOT, "%n      climb src %d yaw %.0f hold %d len %d -> %.3f %.3f %.3f v %.2f %.2f %.2f g%s m%d col %s",
+                                source, yaw, hold, lastLength, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, p.onGround ? "1" : "0", p.medium,
+                                p.collidedHorizontally));
+                    }
+                    push(n, p);
+                    if (bestTicks <= n.ticks + 1) return;
+                }
+            }
         }
     }
 
