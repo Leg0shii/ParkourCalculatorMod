@@ -19,7 +19,7 @@ final class PlanStarts {
     private static final int SELDOM = Integer.getInteger("pkc.plan.startSeldom", 32);
     private static final int FAR = 3;
     private static final double CLOSE = 0.03;
-    private static final int FAR_FIRST = Integer.getInteger("pkc.plan.startFarFirst", 8);
+    private static final int FAR_FIRST = Integer.getInteger("pkc.plan.startFarFirst", 2);
     private static final int FAR_TRIES = Integer.getInteger("pkc.plan.startFarTries", 100);
     private static final int FAR_AGAIN = Integer.getInteger("pkc.plan.startFarAgain", 4096);
     private static final int AGAIN = Integer.getInteger("pkc.plan.startAgain", 8);
