@@ -196,6 +196,9 @@ final class PlanMap implements Cloneable {
             }
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && near(s.rects, goal);
         }
+        for (PlanLadder ladder : ladders) {
+            deepest = Math.min(deepest, ladder.low);
+        }
         lowest = deepest;
         for (PlanLadder ladder : ladders) {
             deepest = Math.min(deepest, ladder.low);
