@@ -68,7 +68,7 @@ public final class PlanCalm {
     private static final double PRICE = 1.0e4;
     private static final double LAST_PRICE = 1.0e5;
     private static final double TIGHT_PRICE = 1.0e6;
-    private static final double WATCH = Double.parseDouble(System.getProperty("pkc.route.watchWorth", "15"));
+    private static final double WATCH = Double.parseDouble(System.getProperty("pkc.route.watchWorth", "30"));
     private static final double CLOSE = 1.0e-3;
     private static final double KEPT = 1.0e-5;
     private static final double HOPELESS = 1.0e-2;
