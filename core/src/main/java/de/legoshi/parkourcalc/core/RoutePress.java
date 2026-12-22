@@ -32,8 +32,6 @@ final class RoutePress {
 
     private static final long MOST_NANOS = 60_000_000_000L;
     private static final long LEAST_MORE_NANOS = 3_000_000_000L;
-    private static final long CALM_NANOS = 1_000_000_000L;
-    private static final long EASIER_NANOS = 3_000_000_000L;
     private static final int RAMP = 4;
 
     private final FastWorld world;
@@ -116,13 +114,7 @@ final class RoutePress {
             ButtonAim.Pressed best = buttons.isEmpty() ? null : routes.run(buttons);
             searched = true;
             if (best != null && !cancelled) {
-                ButtonAim.Pressed calm = routes.calm(best, CALM_NANOS, threads);
-                landed(calm);
-                ButtonAim.Pressed easier = routes.easier(calm, calm.keys.length, EASIER_NANOS, threads);
-                if (easier != calm && !cancelled) {
-                    landed(easier);
-                    landed(routes.calm(easier, CALM_NANOS, threads));
-                }
+                routes.smooth(best, threads, this::landed);
             }
         } catch (RuntimeException e) {
             problem = ", failed: " + e;

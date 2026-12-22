@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 public final class ButtonRoutes {
@@ -108,11 +109,21 @@ public final class ButtonRoutes {
     private static final long SLICE = 300_000L;
     private static final double ANY_SHARE = 4.0;
     private static final double LATER = 5.0;
+    private static final long QUICK_NANOS = 500_000_000L;
+    private static final long EASIER_NANOS = 3_000_000_000L;
+    private static final long BEFORE_NANOS = 1_000_000_000L;
+    private static final long AFTER_NANOS = 1_500_000_000L;
+    private static final long LAST_NANOS = 1_000_000_000L;
+    private static final int LEAST_AFTER = 5;
+    private static final double BEFORE_ROOM = 1.0e-3;
+    private static final double BEFORE_MOTION = 3.0e-4;
+    private static final double SAME_LEVEL = 1.0e-7;
     private static final int AIMS = 6;
     private static final int AGAIN = 8;
     private static final int SLACK = 2;
     private static final long AGAIN_WORK = 150_000L;
-    private static final long EASED_ENOUGH = 1_800_000_000L;
+    private static final int MOST_BACK = 64;
+    private static final long EASED_ENOUGH = 1_000_000_000L;
     private static final long EASED_NANOS = 60_000_000L;
     private static final double STEP_SHARE = 8.0;
     private static final int PLACES = 3;
@@ -253,52 +264,158 @@ public final class ButtonRoutes {
         return String.format(Locale.ROOT, "%d plans, %d landed, %d without a look, %.1fM work, %.2fs%s", plans, landings, missed, work / 1e6, (System.nanoTime() - began) / 1e9, note);
     }
 
-    public ButtonAim.Pressed calm(ButtonAim.Pressed route, long nanos, int threads) {
+    private ButtonAim.Pressed calm(ButtonAim.Pressed route, long nanos, int threads) {
         return new ButtonAim(origin, reach, route.press).calm(plain, route, nanos, threads, config.cancelled);
     }
 
-    public ButtonAim.Pressed easier(ButtonAim.Pressed route, int ticks, long nanos, int threads) {
+    public ButtonAim.Pressed smooth(ButtonAim.Pressed route, int threads, Consumer<ButtonAim.Pressed> onCalmer) {
+        ButtonAim.Pressed out = calmer(route, calm(route, QUICK_NANOS, threads), onCalmer);
+        out = calmer(out, easier(out, EASIER_NANOS, threads), onCalmer);
+        out = calmer(out, calmBefore(out, BEFORE_NANOS, threads), onCalmer);
+        out = calmer(out, calmAfter(out, AFTER_NANOS, threads), onCalmer);
+        return calmer(out, calm(out, LAST_NANOS, threads), onCalmer);
+    }
+
+    private ButtonAim.Pressed calmer(ButtonAim.Pressed route, ButtonAim.Pressed next, Consumer<ButtonAim.Pressed> onCalmer) {
+        if (next.cost >= route.cost || config.cancelled.getAsBoolean()) {
+            return route;
+        }
+        onCalmer.accept(next);
+        return next;
+    }
+
+    private ButtonAim.Pressed calmAfter(ButtonAim.Pressed route, long nanos, int threads) {
+        ButtonAim aim = new ButtonAim(origin, reach, route.press);
+        ButtonAim.Start start = aim.pressed(plain, route);
+        int from = route.click + 1;
+        if (route.keys.length - from < LEAST_AFTER || config.cancelled.getAsBoolean()) {
+            return route;
+        }
+        long until = System.nanoTime() + nanos;
+        FastWorld[] later = Arrays.copyOfRange(route.press.timeline(plain, route.click), from, plain.length);
+        double[] rect = WaveRoute.calmRect(goal, start.after);
+        RouteSiblings.Solver solver = (keys, yaws, c) -> PlanCalm.solve(later[0], later, start.after, keys, yaws, reach, rect, c);
+        PlanCalm.Config c = new PlanCalm.Config();
+        c.nanos = nanos / 3;
+        c.threads = threads;
+        c.cancelled = config.cancelled;
+        int[] keys = Arrays.copyOfRange(route.keys, from, route.keys.length);
+        float[] yaws = Arrays.copyOfRange(route.yaws, from, route.keys.length);
+        PlanCalm.Result plan = solver.calm(keys, yaws, c);
+        plan = plan == null || !plan.found ? null : plan;
+        RouteSiblings.Config s = new RouteSiblings.Config();
+        s.threads = threads;
+        s.nanos = until - System.nanoTime();
+        s.cancelled = config.cancelled;
+        RouteSiblings siblings = new RouteSiblings(later[0], later, start.after, goal, solver, s);
+        PlanCalm.Result out = siblings.calmest(keys, yaws, plan);
+        ButtonAim.Pressed joined = out == null ? null : aim.joined(plain, start, out.keys, out.yaws);
+        synchronized (this) {
+            note.append(String.format(Locale.ROOT, ", after the click rate %.0f to %.0f, cost %.0f to %.0f", plan == null ? -1.0 : plan.cost, out == null ? -1.0 : out.cost, route.cost, joined == null ? -1.0 : joined.cost));
+        }
+        return joined == null || joined.cost >= route.cost ? route : joined;
+    }
+
+    private ButtonAim.Pressed calmBefore(ButtonAim.Pressed route, long nanos, int threads) {
+        int n = route.click - 1;
+        if (n < LEAST_AFTER || config.cancelled.getAsBoolean()) {
+            return route;
+        }
+        ButtonAim aim = new ButtonAim(origin, reach, route.press);
+        FastPlayer end = ButtonAim.play(plain, origin, Arrays.copyOf(route.keys, n), Arrays.copyOf(route.yaws, n))[n];
+        PlanCalm.Config c = new PlanCalm.Config();
+        c.nanos = nanos;
+        c.threads = threads;
+        c.cancelled = config.cancelled;
+        c.after = route.yaws[n];
+        c.motion = new double[]{end.motionX - BEFORE_MOTION, end.motionX + BEFORE_MOTION, end.motionZ - BEFORE_MOTION, end.motionZ + BEFORE_MOTION};
+        double[] rect = {end.posX - BEFORE_ROOM, end.posX + BEFORE_ROOM, end.posZ - BEFORE_ROOM, end.posZ + BEFORE_ROOM};
+        WaveSearch.Goal there = p -> p.onGround == end.onGround && Math.abs(p.posY - end.posY) < SAME_LEVEL && Math.abs(p.motionY - end.motionY) < SAME_LEVEL
+                && Math.abs(p.posX - end.posX) <= BEFORE_ROOM + SAME_LEVEL && Math.abs(p.posZ - end.posZ) <= BEFORE_ROOM + SAME_LEVEL
+                && Math.abs(p.motionX - end.motionX) <= 2.0 * BEFORE_MOTION && Math.abs(p.motionZ - end.motionZ) <= 2.0 * BEFORE_MOTION;
+        PlanCalm.Result out = PlanCalm.solve(plain[0], plain, origin, Arrays.copyOf(route.keys, n), Arrays.copyOf(route.yaws, n), there, rect, c);
+        ButtonAim.Pressed next = null;
+        if (out.found) {
+            int[] keys = Arrays.copyOf(route.keys, route.click + 1);
+            float[] yaws = Arrays.copyOf(route.yaws, route.click + 1);
+            System.arraycopy(out.keys, 0, keys, 0, n);
+            System.arraycopy(out.yaws, 0, yaws, 0, n);
+            next = aim.rejoined(plain, route, aim.pressed(plain, route.as(keys, yaws)), route.keys.length);
+        }
+        synchronized (this) {
+            note.append(String.format(Locale.ROOT, ", before the click rate %.0f, cost %.0f to %.0f", out.found ? out.cost : -1.0, route.cost, next == null ? -1.0 : next.cost));
+        }
+        return next == null || next.cost >= route.cost ? route : next;
+    }
+
+    private ButtonAim.Pressed easier(ButtonAim.Pressed route, long nanos, int threads) {
+        int ticks = route.keys.length;
         long until = System.nanoTime() + nanos;
         AtomicLong gained = new AtomicLong(Long.MAX_VALUE);
         BooleanSupplier over = () -> config.cancelled.getAsBoolean() || System.nanoTime() > until || System.nanoTime() - EASED_ENOUGH > gained.get();
         ButtonAim aim = new ButtonAim(origin, reach, route.press);
-        List<ButtonAim.Start> starts = aim.eased(plain, route, ticks);
-        AtomicInteger next = new AtomicInteger();
-        ButtonAim.Pressed[] found = {ticks == route.keys.length ? route : null};
-        int[] counts = new int[2];
-        Runnable each = () -> {
-            for (int i = next.getAndIncrement(); i < starts.size() && !over.getAsBoolean(); i = next.getAndIncrement()) {
-                ButtonAim.Pressed one = rest(aim, route.press, starts.get(i), ticks, over);
-                ButtonAim.Pressed calm = one == null ? null : aim.calm(plain, one, EASED_NANOS, 1, over);
-                synchronized (counts) {
-                    counts[0]++;
-                    counts[1] += calm == null ? 0 : 1;
-                    if (calm != null && (found[0] == null || calm.cost < found[0].cost)) {
-                        found[0] = calm;
-                        gained.set(System.nanoTime());
+        List<ButtonAim.Start> starts = new ArrayList<ButtonAim.Start>();
+        List<ButtonAim.Pressed> back = new ArrayList<ButtonAim.Pressed>();
+        share(threads, aim.easedParts(route), over, part -> {
+            List<ButtonAim.Start> some = aim.eased(plain, route, ticks, part);
+            for (ButtonAim.Start start : some) {
+                ButtonAim.Pressed one = over.getAsBoolean() ? null : aim.rejoined(plain, route, start, ticks);
+                if (one != null) {
+                    synchronized (back) {
+                        back.add(one);
                     }
                 }
+            }
+            synchronized (starts) {
+                starts.addAll(some);
+            }
+        });
+        back.sort((x, y) -> Double.compare(x.cost, y.cost));
+        starts.sort((x, y) -> Double.compare(x.loss, y.loss));
+        double listed = (System.nanoTime() - until + nanos) / 1e9;
+        int near = Math.min(back.size(), MOST_BACK);
+        ButtonAim.Pressed[] found = {route};
+        int[] counts = new int[2];
+        share(threads, near + starts.size(), over, i -> {
+            ButtonAim.Pressed one = i < near ? back.get(i) : rest(aim, route.press, starts.get(i - near), ticks, over);
+            ButtonAim.Pressed calm = one == null ? null : aim.calm(plain, one, EASED_NANOS, 1, over);
+            synchronized (counts) {
+                counts[0]++;
+                counts[1] += calm == null ? 0 : 1;
+                if (calm != null && calm.cost < found[0].cost) {
+                    found[0] = calm;
+                    gained.set(System.nanoTime());
+                }
+            }
+        });
+        synchronized (this) {
+            note.append(String.format(Locale.ROOT, ", easier: %d starts and %d back on the path in %.2fs, %d tried, %d landed, cost %.0f to %.0f", starts.size(), back.size(), listed, counts[0], counts[1], route.cost, found[0].cost));
+        }
+        return found[0];
+    }
+
+    private static void share(int threads, int count, BooleanSupplier over, IntConsumer each) {
+        AtomicInteger next = new AtomicInteger();
+        Runnable work = () -> {
+            for (int i = next.getAndIncrement(); i < count && !over.getAsBoolean(); i = next.getAndIncrement()) {
+                each.accept(i);
             }
         };
         Thread[] crew = new Thread[Math.max(1, threads)];
         for (int i = 1; i < crew.length; i++) {
-            crew[i] = new Thread(each, "pkc-route-eased");
+            crew[i] = new Thread(work, "pkc-route-eased");
             crew[i].setDaemon(true);
             crew[i].start();
         }
-        each.run();
+        work.run();
         for (int i = 1; i < crew.length; i++) {
             try {
                 crew[i].join();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                break;
+                return;
             }
         }
-        synchronized (this) {
-            note.append(String.format(Locale.ROOT, ", easier at %d: %d of %d starts, %d landed, cost %.0f", ticks, counts[0], starts.size(), counts[1], found[0] == null ? 0.0 : found[0].cost));
-        }
-        return found[0];
     }
 
     private ButtonAim.Pressed rest(ButtonAim aim, PressedBlocks press, ButtonAim.Start start, int ticks, BooleanSupplier over) {
