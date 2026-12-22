@@ -156,7 +156,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
             }
             off = Math.max(off, Math.abs(to - from) - m.step.clamp);
             if (Math.abs(to - from) < m.step.clamp - 1.0e-9) size = Math.hypot(size, to - from - v);
-            if (after == 0.0 && to != from) off = Math.max(off, 1.0);
+            if (after == 0.0 && Math.abs(to - from) > 1.0e-9) off = Math.max(off, 1.0);
         }
         return (m.loose() ? off : Math.max(off, size - m.step.push)) <= 1.0e-6;
     }

@@ -173,15 +173,33 @@ public final class ExactHeightsTest {
             count("pieces");
             if (ExactHeights.thin(piece) && turn.heights.grazes(rules.tile(n), piece.y)) continue;
             rules.heightMode = turn.mode;
-            rules.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), new Consumer<ProofNode>() {
-                @Override
-                public void accept(ProofNode o) {
-                    if (o.set == null || o.set.empty()) return;
-                    ExactHeights after = ExactHeights.after(piece, o.y, o.vy, turn.heights.fixed(o.y, o.byV), o.ground, o.byV, o.keepV, true);
-                    if (after == null) lost[0] = true;
-                    else out.add(new Spot(o, after));
-                }
-            });
+            final Map<String, Spot> joined = new LinkedHashMap<String, Spot>();
+            for (double soft : piece.turns()) {
+                if (soft != 0.0) count("soft steps");
+                rules.soft = soft;
+                rules.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), new Consumer<ProofNode>() {
+                    @Override
+                    public void accept(ProofNode o) {
+                        if (o.set == null || o.set.empty()) return;
+                        ExactHeights after = ExactHeights.after(piece, o.y, o.vy, turn.heights.fixed(o.y, o.byV), o.ground, o.byV, o.keepV);
+                        if (after == null) {
+                            lost[0] = true;
+                            return;
+                        }
+                        Spot spot = new Spot(o, after);
+                        if (!piece.soft) {
+                            out.add(spot);
+                            return;
+                        }
+                        Spot same = joined.putIfAbsent(o.y + " " + o.vy + " " + o.ground + " " + o.cellX + " " + o.cellZ + " " + o.gait + " " + o.byV + " " + o.keepV, spot);
+                        if (same == null) return;
+                        same.node.set = same.node.set.copy();
+                        same.node.set.join(o.set);
+                    }
+                });
+            }
+            rules.soft = 0.0;
+            out.addAll(joined.values());
         }
         rules.heightMode = 0;
         if (lost[0]) count("not ranged");

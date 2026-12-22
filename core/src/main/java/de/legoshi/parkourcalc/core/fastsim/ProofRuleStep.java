@@ -668,7 +668,8 @@ final class ProofRuleStep {
         bounced = !sneaking && game.bounces(below);
         if (stopped) after = !bounced ? 0.0D : vy > 0.0D ? vy : -vy * game.bounce(below);
         double keep = 1.0D;
-        if (ground && onSlime && !sneaking && Math.abs(after) < 0.1D) keep = 0.4D + Math.abs(after) * 0.2D;
+        double soft = Math.max(0.0D, Math.abs(after) + rules.soft);
+        if (ground && onSlime && !sneaking && soft < 0.1D) keep = 0.4D + soft * 0.2D;
         if (web) after = 0.0D;
         emit(set, null, x, z, low, high, after, ground, keep);
     }

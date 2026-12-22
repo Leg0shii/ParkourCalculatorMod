@@ -980,7 +980,7 @@ final class ExactLearn {
             for (Move o : e.all.moves) {
                 boolean same = o.kind().equals(kind);
                 if (same && covers(o, m)) return e.all;
-                if (e.all == only || o.mode != m.mode || apart(m.place, o.place, m.step, false)) continue;
+                if (e.all == only || apart(m.place, o.place, m.step, false)) continue;
                 if (same && (apart(m.after, o.after, m.step, true) || apart(m.step.next, o.step.next, m.step, false))) continue;
                 many |= only != null;
                 only = e.all;
@@ -990,12 +990,12 @@ final class ExactLearn {
     }
 
     private static boolean covers(Move o, Move m) {
-        return o.mode == m.mode && inside(m.place, o.place) && inside(m.after, o.after) && inside(m.step.next, o.step.next) && inside(m.step.past, o.step.past)
+        return o.mode == m.mode && inside(m.box, o.box) && inside(m.place, o.place) && inside(m.after, o.after) && inside(m.step.next, o.step.next) && inside(m.step.past, o.step.past)
                 && (m.step.backs & ~o.step.backs) == 0 && (m.speed == null || inside(m.speed, o.speed));
     }
 
     private static boolean inside(double[] a, double[] b) {
-        for (int i = 0; i < 4; i += 2) if (a[i] < b[i] - SAME || a[i + 1] > b[i + 1] + SAME) return false;
+        for (int i = 0; i < a.length; i += 2) if (a[i] < b[i] - SAME || a[i + 1] > b[i + 1] + SAME) return false;
         return true;
     }
 
