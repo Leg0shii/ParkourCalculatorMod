@@ -137,6 +137,19 @@ public final class RouteBound {
         return ticks > 0 && tried >= ticks && open(ticks).isEmpty();
     }
 
+    public synchronized boolean ranDry(int ticks) {
+        return known > 0 && known <= ticks && tried >= ticks && unseen.isEmpty() && uncut(ticks);
+    }
+
+    private boolean uncut(int ticks) {
+        for (Map.Entry<Integer, Length> e : lengths.entrySet()) {
+            if (e.getKey() < ticks && e.getValue().cut) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public synchronized boolean shortest(int ticks) {
         return known > 0 && known <= ticks && triedUnder(ticks);
     }
