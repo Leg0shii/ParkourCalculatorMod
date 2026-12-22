@@ -711,10 +711,27 @@ public class RouteBenchSuite {
         c.valueSlack = Double.parseDouble(System.getProperty("pkc.hop.valueSlack", String.valueOf(c.valueSlack)));
         c.entryOffset = Double.parseDouble(System.getProperty("pkc.hop.entryOffset", String.valueOf(c.entryOffset)));
         c.reachSlack = Double.parseDouble(System.getProperty("pkc.hop.reachSlack", String.valueOf(c.reachSlack)));
+        c.patches = !"false".equals(System.getProperty("pkc.hop.patches"));
+        c.freeAim = !"false".equals(System.getProperty("pkc.hop.freeAim"));
+        c.goalWatch = !"false".equals(System.getProperty("pkc.hop.goalWatch"));
+        c.landReplays = Long.getLong("pkc.hop.landReplays", c.landReplays);
+        c.lateLandReplays = Long.getLong("pkc.hop.lateLandReplays", c.lateLandReplays);
+        c.longFalls = !"false".equals(System.getProperty("pkc.hop.longFalls"));
+        c.rescue = !"false".equals(System.getProperty("pkc.hop.rescue"));
+        c.cacheTargets = !"false".equals(System.getProperty("pkc.hop.cacheTargets"));
+        c.catchNear = Double.parseDouble(System.getProperty("pkc.hop.catchNear", String.valueOf(c.catchNear)));
+        c.catchHold = !"false".equals(System.getProperty("pkc.hop.catchHold"));
+        c.sneakDrift = !"false".equals(System.getProperty("pkc.hop.sneakDrift"));
+        c.airCost = Double.parseDouble(System.getProperty("pkc.hop.airCost", String.valueOf(c.airCost)));
+        c.catchRepair = !"false".equals(System.getProperty("pkc.hop.catchRepair"));
+        c.catchReplays = Long.getLong("pkc.hop.catchReplays", c.catchReplays);
+        c.catchCalls = Integer.getInteger("pkc.hop.catchCalls", c.catchCalls);
+        c.landCalls = Integer.getInteger("pkc.hop.landCalls", c.landCalls);
+        c.afterNodes = Integer.getInteger("pkc.hop.afterNodes", c.afterNodes);
         FastPlayer start = ((FastSimulator.State) p.start).player.copy();
         FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
         if (System.getProperty("pkc.suite.rows") != null) {
-            List<InputRow> known = loadRows(System.getProperty("pkc.suite.rows"));
+            List<InputRow> known = "human".equals(System.getProperty("pkc.suite.rows")) ? p.reference : loadRows(System.getProperty("pkc.suite.rows"));
             FastSimulator check = p.newSim();
             check.restoreCheckpoint(p.start);
             StringBuilder sb = new StringBuilder("KNOWN");
@@ -723,8 +740,13 @@ public class RouteBenchSuite {
                 check.applyInput(known.get(i));
                 check.tick();
                 FastPlayer q = check.player();
-                sb.append(String.format(Locale.ROOT, "%n  %d %.3f %.3f %.3f v %.2f %.2f %.2f yaw %.0f g%s m%d h %.1f", i + 1, q.posX, q.posY, q.posZ,
-                        q.motionX, q.motionY, q.motionZ, q.yaw, q.onGround ? "1" : "0", q.medium, p.field.distance(RouteProbe.read(check))));
+                InputRow kr = known.get(i);
+                sb.append(String.format(Locale.ROOT, "%n  %d %.3f %.3f %.3f v %.2f %.2f %.2f yaw %.0f g%s m%d h %.1f keys %s%s%s%s%s%s%s", i + 1, q.posX, q.posY, q.posZ,
+                        q.motionX, q.motionY, q.motionZ, q.yaw, q.onGround ? "1" : "0", q.medium, p.field.distance(RouteProbe.read(check)),
+                        kr.isKeyActive(InputRow.Key.W) ? "W" : "", kr.isKeyActive(InputRow.Key.A) ? "A" : "", kr.isKeyActive(InputRow.Key.S) ? "S" : "",
+                        kr.isKeyActive(InputRow.Key.D) ? "D" : "", kr.isKeyActive(InputRow.Key.JUMP) ? "J" : "",
+                        kr.isKeyActive(InputRow.Key.SNEAK) ? "N" : "", kr.isKeyActive(InputRow.Key.SPRINT) ? "R" : ""));
+                if (i + 1 >= p.target + 2) break;
             }
             System.out.println(sb);
         }
@@ -768,7 +790,9 @@ public class RouteBenchSuite {
             long each = (long) (Double.parseDouble(System.getProperty("pkc.hop.landMs", "400")) * 1e6);
             for (int i = 0; i < hr.nearMiss.size() && !res.found; i++) {
                 long l0 = System.nanoTime();
-                List<InputRow> rows = w.repairPlan(hr.nearKeys.get(i), hr.nearYaws.get(i), each);
+                long capReplays = Long.getLong("pkc.hop.benchLandReplays", 12000L);
+                List<InputRow> rows = capReplays > 0L ? w.repairPlan(hr.nearKeys.get(i), hr.nearYaws.get(i), 5_000_000_000L, capReplays)
+                        : w.repairPlan(hr.nearKeys.get(i), hr.nearYaws.get(i), each);
                 res.note += String.format(Locale.ROOT, " | lander %d: near %.3f len %d %s %.1f ms", i, hr.nearMiss.get(i), hr.nearKeys.get(i).length,
                         w.repairNote, (System.nanoTime() - l0) / 1e6);
                 if (rows != null) {

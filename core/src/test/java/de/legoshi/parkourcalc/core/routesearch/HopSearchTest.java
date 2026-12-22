@@ -89,4 +89,42 @@ public class HopSearchTest {
         assertNotNull(built);
         assertTrue(wave.lands(built));
     }
+
+    @Test
+    public void aStartHighInTheAirFallsToTheFloorAndWalksToTheGoal() {
+        FastWorld world = new FastWorld(-6, 0, -10, 18, 40, 10);
+        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+        for (int x = 0; x <= 6; x++) {
+            for (int z = -1; z <= 1; z++) world.set(x, 0, z, stone);
+        }
+        FastSimulator sim = new FastSimulator(new Movement189(world));
+        sim.setStartPosition(new Vec3dCore(0.5, 24.0, 0.5));
+        sim.setStartVelocity(Vec3dCore.ZERO);
+        sim.setStartYaw(0.0F);
+        sim.resetToStart();
+        sim.player().onGround = false;
+        Checkpoint start = sim.saveCheckpoint();
+        List<Constraint> rows = new ArrayList<Constraint>();
+        rows.add(Constraint.range(Constraint.Field.X, 3.7, 5.3, true, true));
+        rows.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true));
+        rows.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
+        ConstraintGoal goal = new ConstraintGoal(rows, 1.0);
+        DistanceField field = DistanceField.build(grid(world), new Vec3dCore(0.5, 24.0, 0.5), goal.region(), 8, 4,
+                new DistanceField.Costs());
+        HopSearch.Config config = new HopSearch.Config();
+        config.nanos = 20_000_000_000L;
+        config.maxSims = 1_000_000L;
+        FastPlayer origin = ((FastSimulator.State) start).player.copy();
+        HopSearch.Result result = new HopSearch(world, null, origin, goal, field, config).run();
+        assertTrue(result.profile(), result.found);
+        assertTrue(result.profile(), result.sims > 0L);
+        Movement189 movement = new Movement189(world);
+        FastPlayer p = origin.copy();
+        for (int i = 0; i < result.ticks; i++) {
+            p.yaw = result.yaws[i];
+            movement.tick(p, result.keys[i]);
+        }
+        assertTrue(p.describe(), p.onGround && p.posX >= 3.7 && p.posX <= 5.3 && p.posZ >= -0.3 && p.posZ <= 1.3
+                && Math.abs(p.posY - 1.0) < 1.0e-9);
+    }
 }

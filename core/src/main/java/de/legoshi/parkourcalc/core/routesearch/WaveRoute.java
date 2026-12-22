@@ -349,10 +349,16 @@ public final class WaveRoute {
     }
 
     public List<InputRow> repairPlan(int[] keys, float[] yaws, long budgetNanos) {
-        if (cancelled || keys == null || keys.length == 0 || budgetNanos <= 0L) {
+        return repairPlan(keys, yaws, budgetNanos, Long.MAX_VALUE);
+    }
+
+    public List<InputRow> repairPlan(int[] keys, float[] yaws, long budgetNanos, long maxReplays) {
+        if (cancelled || keys == null || keys.length == 0 || budgetNanos <= 0L || maxReplays <= 0L) {
             return null;
         }
-        LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), landing(budgetNanos));
+        LandRepair.Config capped = landing(budgetNanos);
+        capped.maxReplays = maxReplays;
+        LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), capped);
         repairNote = String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
         return fixed.landed ? rows(fixed.keys, fixed.yaws) : null;
     }
