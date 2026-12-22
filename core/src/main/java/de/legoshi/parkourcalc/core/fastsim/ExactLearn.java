@@ -74,6 +74,7 @@ final class ExactLearn {
     private static final double ASIDE = SEEKS ? 1.1e-5 : 0.0;
     private static final double STEP = Double.parseDouble(System.getProperty("pkc.learn.step", "0"));
     private static final int CHECKS = Integer.getInteger("pkc.learn.checks", 0);
+    private static final boolean CHOICES = !"false".equals(System.getProperty("pkc.learn.choices"));
     private static final int SKIP = Math.max(1, Integer.getInteger("pkc.learn.skip", 1));
     private static final int CHECK_SOLVES = 60;
     private static final int REPLAY_SOLVES = 12;
@@ -114,6 +115,7 @@ final class ExactLearn {
             this.speed = speed;
             place = new double[] {Math.max(tile.x0 - INSIDE, step.place[0]), Math.min(tile.x1 + INSIDE, step.place[1]), Math.max(tile.z0 - INSIDE, step.place[2]), Math.min(tile.z1 + INSIDE, step.place[3])};
             after = step.after.clone();
+            if (SEEKS) for (int i = 0; i < 4; i++) after[i] += i % 2 == 0 ? LINE : -LINE;
             if (goal != null) for (int axis = 0; axis < 2; axis++) ExactLandStep.cut(after, axis, goal[2 * axis], goal[2 * axis + 1]);
         }
 
@@ -1530,9 +1532,19 @@ final class ExactLearn {
         return jump < t;
     }
 
+    private static boolean choice(Spot s) {
+        boolean one = false;
+        for (Edge e : s.edges) {
+            if (e.closed) continue;
+            if (one) return true;
+            one = true;
+        }
+        return false;
+    }
+
     private int step(Edge e, int t, Reason reasons) {
         take(t, e);
-        boolean ask = e.to == null || base > 0 || (t + 1) % SKIP == 0;
+        boolean ask = e.to == null || base > 0 || (t + 1) % SKIP == 0 || CHOICES && choice(t == 0 ? start : path[t - 1].to);
         solver.deep = e.to == null ? 0.0 : DEEP;
         boolean none = ask && solve(t + 1);
         solver.deep = 0.0;

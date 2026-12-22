@@ -1,0 +1,99 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
+
+public final class ExactLandPieces {
+
+    private static final int BEFORE = Integer.getInteger("pkc.pieces.before", 12);
+    private static final int EARLY = Integer.getInteger("pkc.pieces.early", 2);
+    private static final int KIND = Integer.getInteger("pkc.pieces.kind", ExactRail.NEAREST);
+    private static final boolean LOUD = Boolean.getBoolean("pkc.pieces.say");
+    private static final double TALLEST = 1.3;
+    private static final int LEAST = 6;
+
+    private ExactLandPieces() {
+    }
+
+    private static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds) throws Exception {
+        long since = System.nanoTime();
+        BooleanSupplier stop = new ExactLane.Halt(() -> System.nanoTime() - since > seconds * 1e9);
+        int to = Math.min(path.size() - 1, at + wide);
+        while (to < path.size() - 1 && !path.get(to).onGround) to++;
+        int from = Math.max(0, at - BEFORE);
+        FastWorld[] times = p.timeline == null ? null : Arrays.copyOfRange(p.timeline, Math.min(from, p.timeline.length - 1), p.timeline.length);
+        FastWorld world = times == null ? p.world : times[0];
+        List<FastPlayer> rest = path.subList(from, path.size());
+        ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, 1, stop);
+        ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
+        ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
+        decide.walk.before = walk -> rail.lead(walk, KIND, stop);
+        if (LOUD) decide.walk.say = System.out::println;
+        ExactRun run = new ExactRun(c);
+        run.threads = 1;
+        run.stopped = stop;
+        run.decide = decide;
+        run.ahead.add(new ExactLandNear(Collections.singletonList(rest), c.horizon, EARLY, tube, Math.min(TALLEST, tube)));
+        run.ahead.add(rail);
+        if (LOUD) run.say = System.out::println;
+        ExactReport r = run.run((long) (seconds * 1e9));
+        boolean found = !decide.found().isEmpty();
+        String said = found ? "FOUND" : r.refused >= c.horizon ? "no" : stop.getAsBoolean() ? "cut" : "open";
+        System.out.println(String.format(Locale.ROOT, "PIECE %dx%.1f %d to %d of %d: %s %.1fs", wide, tube, at, to, path.size() - 1, said, (System.nanoTime() - since) / 1e9));
+        if (!found) return null;
+        List<String> out = new ArrayList<String>(rows.subList(0, from));
+        for (ExactLand.Move m : decide.found()) out.add(m.keys + " " + m.yaw);
+        return out;
+    }
+
+    public static void main(String[] args) throws Exception {
+        String[] sizes = args[1].split(",");
+        double each = Double.parseDouble(args[2]);
+        double total = Double.parseDouble(args[3]);
+        String out = args[4];
+        RouteBenchSuite.Problem p = ProofMain.load();
+        List<String> rows = Files.readAllLines(Paths.get(args[0]), StandardCharsets.UTF_8);
+        List<FastPlayer> path = ProofMain.route(p, args[0]);
+        ProofSearch.Goal goal = ProofMain.problem(p, 1).goal;
+        long begin = System.nanoTime();
+        int first = Integer.getInteger("pkc.pieces.at", 0);
+        int last = Integer.getInteger("pkc.pieces.to", Integer.MAX_VALUE);
+        for (int k = 0; k < sizes.length; k++) {
+            int wide = Integer.parseInt(sizes[k].split("x")[0]);
+            double tube = Double.parseDouble(sizes[k].split("x")[1]);
+            int step = Math.max(1, wide / 2);
+            int at = first;
+            while (at < Math.min(last, path.size() - 1 - LEAST) && System.nanoTime() - begin < total * 1e9) {
+                List<String> all = null;
+                try {
+                    all = ask(p, path, rows, at, wide, tube, Math.min(each, total - (System.nanoTime() - begin) / 1e9));
+                } catch (Exception e) {
+                    System.out.println("PIECE " + at + " FAILED " + e);
+                }
+                if (all != null) {
+                    Files.write(Paths.get(out + ".try"), all, StandardCharsets.UTF_8);
+                    List<FastPlayer> way = ProofMain.route(p, out + ".try");
+                    FastPlayer end = way.get(way.size() - 1);
+                    boolean lands = goal.possible(new ProofNode(0, end.posY, 0.0, end.onGround, 0, 0, ProofSet.point(end.posX, end.posZ, 0.0, 0.0)), end.posY, end.posY);
+                    System.out.println("PIECE replay " + (lands ? "lands in " + (way.size() - 1) : "FAILED"));
+                    if (lands) {
+                        Files.write(Paths.get(out), all, StandardCharsets.UTF_8);
+                        rows = all;
+                        path = way;
+                        at = Math.max(first, at - step);
+                        continue;
+                    }
+                }
+                at += step;
+            }
+        }
+        System.out.println(String.format(Locale.ROOT, "PIECES end of %d, %.1f s", path.size() - 1, (System.nanoTime() - begin) / 1e9));
+    }
+}
