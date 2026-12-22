@@ -21,6 +21,9 @@ final class RouteJointPlan {
     private static final double CUT = 0.00499;
     private static final RouteJointScript.Step NOTHING = new RouteJointScript.Step();
     private static final int PASSES = 24;
+    private static final double TURNS_UNDER = 1.0e-2;
+    private static final int TURNED = Integer.getInteger("pkc.route.jointTurned", 2);
+    private static final double CLASH = Double.parseDouble(System.getProperty("pkc.route.jointClash", "1.0e4"));
     private static final double STUCK = Double.parseDouble(System.getProperty("pkc.route.jointStuck", "1.0e-4"));
     private static final double NEARBY = 0.8;
     private static final double FAR_OFF = 30.0;
@@ -212,7 +215,66 @@ final class RouteJointPlan {
     }
 
     double jumpsFull(double enough) {
-        boolean any = false;
+        List<Integer> dents = new ArrayList<Integer>();
+        for (int t = chain.from; t < n && forced.isEmpty() && TURNED > 0; t++) {
+            if (steps[t].jump && steps[t].radius > JUMP_PUSH && !free(t) && Math.hypot(chain.thrustX[t], chain.thrustZ[t]) < 0.999 * steps[t].radius) {
+                dents.add(t);
+            }
+        }
+        State had = dents.isEmpty() ? null : new State();
+        double least = jumpsAtRim(enough, false);
+        if (had == null || least < RouteJointPool.CLEAN || least > TURNS_UNDER) {
+            return least;
+        }
+        dents.sort((a, b) -> Double.compare(had.push(a), had.push(b)));
+        int turned = Math.min(TURNED, dents.size());
+        State best = new State();
+        for (int mask = 0; mask < 1 << turned; mask++) {
+            had.restore();
+            for (int i = 0; i < turned; i++) {
+                int t = dents.get(i);
+                double at = Math.atan2(chain.thrustZ[t], chain.thrustX[t]) + ((mask >> i & 1) == 0 ? 1.0 : -1.0) * Math.acos(Math.min(1.0, had.push(t)));
+                chain.thrustX[t] = steps[t].radius * Math.cos(at);
+                chain.thrustZ[t] = steps[t].radius * Math.sin(at);
+            }
+            if (jumpsAtRim(enough, true) < RouteJointPool.CLEAN) {
+                return cost;
+            }
+            if (cost < least) {
+                least = cost;
+                best = new State();
+            }
+        }
+        best.restore();
+        return cost;
+    }
+
+    private final class State {
+        private final double[] atX = x.clone();
+        private final double[] atZ = z.clone();
+        private final double[] pushX = chain.thrustX.clone();
+        private final double[] pushZ = chain.thrustZ.clone();
+        private final boolean[] stillX = cutX.clone();
+        private final boolean[] stillZ = cutZ.clone();
+        private final double price = cost;
+
+        double push(int t) {
+            return Math.hypot(pushX[t], pushZ[t]) / steps[t].radius;
+        }
+
+        void restore() {
+            System.arraycopy(atX, 0, x, 0, atX.length);
+            System.arraycopy(atZ, 0, z, 0, atZ.length);
+            System.arraycopy(pushX, 0, chain.thrustX, 0, pushX.length);
+            System.arraycopy(pushZ, 0, chain.thrustZ, 0, pushZ.length);
+            System.arraycopy(stillX, 0, cutX, 0, stillX.length);
+            System.arraycopy(stillZ, 0, cutZ, 0, stillZ.length);
+            cost = price;
+        }
+    }
+
+    private double jumpsAtRim(double enough, boolean again) {
+        boolean any = again;
         for (int t = chain.from; t < n; t++) {
             if (steps[t].jump && steps[t].radius > JUMP_PUSH && !free(t)) {
                 chain.full[t] = true;
@@ -333,7 +395,7 @@ final class RouteJointPlan {
         for (int k = 2 * (first + 1); k <= 2 * n + 1; k++) {
             double over = chain.low[k] - chain.high[k];
             if (over > 0.0) {
-                sum += over * over;
+                sum += CLASH * over * over;
             }
         }
         return sum;
