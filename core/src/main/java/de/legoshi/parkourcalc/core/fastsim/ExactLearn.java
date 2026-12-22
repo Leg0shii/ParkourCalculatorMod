@@ -77,7 +77,7 @@ final class ExactLearn {
     private static final double STEP = Double.parseDouble(System.getProperty("pkc.learn.step", "0"));
     private static final int CHECKS = Integer.getInteger("pkc.learn.checks", 0);
     private static final boolean CHOICES = !"false".equals(System.getProperty("pkc.learn.choices"));
-    private static final int SKIP = Math.max(1, Integer.getInteger("pkc.learn.skip", 1));
+    private static final int SKIP = Math.max(1, Integer.getInteger("pkc.learn.skip", 6));
     private static final int CHECK_SOLVES = 60;
     private static final int REPLAY_SOLVES = 12;
     private static final int MOST_STUCK = 2;
