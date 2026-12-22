@@ -18,8 +18,8 @@ final class ExactBack {
     private static final double SPRINT = 1.0D + 0.30000001192092896D;
     private static final double LEAP = 0.42F;
     private static final double LOOSE = 1.0e-6;
+    private static final int OWN_RULES = BlockKind.SOUL_SAND | BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
     private static final int ANY = -1;
-    private static final boolean LOOSE_BOXES = Boolean.getBoolean("pkc.back.loose");
 
     private static final class Wall {
         final int axis;
@@ -125,7 +125,7 @@ final class ExactBack {
         int z0 = floor(ExactBackPull.low(own, 1, ExactBackPull.ZERO));
         int z1 = floor(ExactBackPull.high(own, 1, ExactBackPull.ZERO));
         int near = world.near(x0 - 2, floor(e.low + Math.min(0.0, node.vy)) - 2, z0 - 2, x1 + 2, floor(e.high + HEIGHT + STEP + Math.max(0.0, node.vy)) + 1, z1 + 2);
-        if ((near & BlockKind.SOUL_SAND) != 0) {
+        if ((near & OWN_RULES) != 0) {
             open++;
             return node.set;
         }
@@ -208,7 +208,7 @@ final class ExactBack {
 
     private void link(double[] sum, double[] own, ProofSearch.Entry e, FastWorld world, Target t, double keep, double push, double sneak, boolean ladder) {
         edges++;
-        boolean known = t.gait != ANY && !(e.node.set instanceof ProofBox && LOOSE_BOXES);
+        boolean known = t.gait != ANY && !(e.node.set instanceof ProofBox);
         boolean slow = t.gait != ANY && (t.gait & ProofNode.SLOW) != 0;
         double creep = e.node.ground && (slow || t.ground || !known) ? sneak : 0.0;
         if (slow && !t.ground && !e.node.contact()) push = sneak;
