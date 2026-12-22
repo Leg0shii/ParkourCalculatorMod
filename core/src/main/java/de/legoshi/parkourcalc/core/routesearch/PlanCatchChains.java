@@ -42,6 +42,21 @@ final class PlanCatchChains {
     private static final int FURTHER = Integer.getInteger("pkc.route.chainFurther", 4);
     private static final long LIST_WORK = 2_000_000L;
     private static final long WORK_PER_TURN = 100L;
+    private static final double LATER_SHARE = Double.parseDouble(System.getProperty("pkc.route.chainLater", "0.25"));
+    private static final int MOST_LATER = 1024;
+    private static final double LOOK = 2.0e-2;
+
+    private static final class Later {
+        final List<PlanCandidate> way;
+        final int target;
+        final double miss;
+
+        Later(List<PlanCandidate> way, int target, double miss) {
+            this.way = way;
+            this.target = target;
+            this.miss = miss;
+        }
+    }
 
     private static final class Step {
         final PlanWholePlace.Touch touch;
@@ -156,6 +171,11 @@ final class PlanCatchChains {
     private int found;
     private int landed;
     private int furthest;
+    private final PriorityQueue<Later> later = new PriorityQueue<Later>(16, Comparator.<Later>comparingInt(l -> l.target).thenComparingDouble(l -> l.miss));
+    private long laterNanos;
+    private int laterAsked;
+    private int laterNear;
+    private int laterLanded;
     boolean counts;
 
     PlanCatchChains(WindowScene scene, WindowRows.Target target, FastPlayer origin, PlanWholeMap from, boolean changes, int beside, IntSupplier limit, BooleanSupplier stopped) {
@@ -212,6 +232,7 @@ final class PlanCatchChains {
                 }
             }
             open = barren && next() != null && onlyByLadder();
+            lookLater();
         } finally {
             busy.unlock();
         }
@@ -326,19 +347,55 @@ final class PlanCatchChains {
                 continue;
             }
             tried++;
-            if (relaxes(all)) {
+            boolean opens = relaxes(all);
+            if (!opens && LATER_SHARE > 0.0 && solver.beside() && !spent.getAsBoolean()) {
+                wait(all, Double.MAX_VALUE);
+            }
+            if (opens) {
                 found++;
                 if (solver.land(LANDINGS)) {
                     landed++;
                     return true;
                 }
                 joins.put(kinds, false);
+                if (LATER_SHARE > 0.0 && !spent.getAsBoolean()) {
+                    wait(all, solver.worst);
+                }
                 boolean again = Math.abs(solver.worst - worst) < SAME * worst;
                 worst = solver.worst;
                 fails += again || worst > NEAR ? FAR : 1;
             }
         }
         return false;
+    }
+
+    private void wait(List<PlanCandidate> all, double miss) {
+        if (later.size() < MOST_LATER) {
+            int target = 0;
+            for (PlanCandidate piece : all) {
+                target += piece.ticks;
+            }
+            later.add(new Later(all, target, miss));
+        }
+    }
+
+    private void lookLater() {
+        while (!later.isEmpty() && laterNanos < LATER_SHARE * nanos && !spent.getAsBoolean()) {
+            Later next = later.poll();
+            if (next.target >= limit.getAsInt()) {
+                later.clear();
+                return;
+            }
+            long since = clock();
+            laterAsked++;
+            boolean near = next.miss != Double.MAX_VALUE || solver.begin(next.way) && solver.relax(LOOK) < NEAR;
+            laterNear += near ? 1 : 0;
+            if (near && solver.landLater(next.way, NEAR, LANDINGS)) {
+                laterLanded++;
+                landed++;
+            }
+            laterNanos += clock() - since;
+        }
     }
 
     private List<Step> steps(Chain chain) {
@@ -444,6 +501,6 @@ final class PlanCatchChains {
 
     @Override
     public String toString() {
-        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos) + first() + (open ? ", still open" : "");
+        return String.format(Locale.ROOT, "chains: %d ways, %d turns up to %d ticks, %d pairs, %d go on, %d tried, %d open, %d landed, %d places, %d pieces, list %.2f of %.2f s", ways, turns, furthest, joined, going, tried, found, landed, places.size(), list.pieces, 1.0e-9 * listing, 1.0e-9 * nanos) + first() + String.format(Locale.ROOT, ", later %d asked, %d near, %d landed, %d waiting, %.2f s", laterAsked, laterNear, laterLanded, later.size(), 1.0e-9 * laterNanos) + (open ? ", still open" : "");
     }
 }
