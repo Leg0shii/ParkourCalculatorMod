@@ -401,12 +401,12 @@ final class ExactWater {
     }
 
     static double[] soar(int ticks, double start, double cut) {
-        double first = Math.max(0.3332D, start) + SWIM + FLOW + SLACK;
+        double first = Math.max(0.3332D, start) + SWIM + 2.0 * FLOW + SLACK;
         return thrown(ticks, first, Math.max(HOP, first * 0.800000011920929D - SINK), cut);
     }
 
     static double[] sink(int ticks, double start, double cut) {
-        double first = start - FLOW;
+        double first = start - 2.0 * FLOW;
         return thrown(ticks, first, first * 0.800000011920929D - SINK - SLACK, cut);
     }
 
