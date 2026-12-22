@@ -182,6 +182,10 @@ final class WindowRows {
         }
     }
 
+    boolean xFirst() {
+        return !scene.at(0).rules().longAxisFirst;
+    }
+
     FastPlayer before(int t) {
         return rollout.states[t - 1];
     }

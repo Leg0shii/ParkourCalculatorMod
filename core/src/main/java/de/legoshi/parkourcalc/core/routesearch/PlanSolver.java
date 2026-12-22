@@ -35,6 +35,9 @@ final class PlanSolver {
     private static final double STANDSTILL = 0.05;
     private static final double BLOCKED = 1.0e-5;
     private static final boolean LETS_GO_BESIDE = !"false".equals(System.getProperty("pkc.plan.letsGoBeside"));
+    private static final boolean REPEATS = !"false".equals(System.getProperty("pkc.plan.repeats"));
+    private static final int MOST_REPEATS = 3;
+    private static final double REPEAT_GAIN = 0.7;
     private static final boolean CIRCLES = !"false".equals(System.getProperty("pkc.plan.circles"));
     private static final boolean STEERS_TURNS = !"false".equals(System.getProperty("pkc.plan.steersTurns"));
     private static final int FOLLOW_TURNS = 24;
@@ -83,6 +86,7 @@ final class PlanSolver {
     private static final int[] TRAIL_LOOKS = {1, 3};
     private final PlanOdds trailed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds beamed = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
+    private final PlanOdds repeated = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
     private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
@@ -300,6 +304,7 @@ final class PlanSolver {
             }
             looked[i].tell(before, saved(before, c.miss));
         }
+        repeat(c, repeated);
         if (CIRCLES && c.grab == null && c.miss > UNSURE && circled.worth(c.miss)) {
             double before = c.miss;
             if (descent.play(c.plan, WindowSearch.CIRCLE) && rollout.length == c.ticks) {
@@ -326,6 +331,20 @@ final class PlanSolver {
         if (c.start != null && !(descent.play(c.plan, c.start) && rollout.length == c.ticks)) {
             c.start = c.played;
         }
+    }
+
+
+    private void repeat(PlanCandidate c, PlanOdds odds) {
+        if (!REPEATS || c.start == null || c.miss <= UNSURE || !odds.worth(c.miss)) {
+            return;
+        }
+        double before = c.miss;
+        double last = Double.MAX_VALUE;
+        for (int i = 0; i < MOST_REPEATS && c.miss > UNSURE && c.miss < REPEAT_GAIN * last; i++) {
+            last = c.miss;
+            climb(c, c.start);
+        }
+        odds.tell(before, saved(before, c.miss));
     }
 
     private void alongTrail(PlanCandidate c) {
