@@ -62,6 +62,7 @@ final class RouteChainFirst {
         final int since;
         volatile boolean done;
         boolean dry;
+        boolean dropped;
         final Set<Head> links = new HashSet<Head>();
         int workers;
         long nanos;
@@ -365,6 +366,7 @@ final class RouteChainFirst {
 
     void work() {
         while (!main.finished() && !spent()) {
+            drop(idle());
             if (join()) {
                 continue;
             }
@@ -412,16 +414,35 @@ final class RouteChainFirst {
         }
         for (Head head : heads.subList(1, heads.size())) {
             RouteChain chain = head.chain;
-            if (chain != null) {
-                if (NOTES) {
-                    String text = chain.notes();
-                    synchronized (this) {
-                        note.append("\n--- head ").append(heads.indexOf(head)).append(text).append("\n---");
-                    }
-                }
-                chain.drop();
+            drop(chain == null || head.dropped ? null : head);
+        }
+    }
+
+    private synchronized Head idle() {
+        for (Head head : heads.subList(1, heads.size())) {
+            if (head.done && head.workers == 0 && head.chain != null && !head.dropped) {
+                head.dropped = true;
+                return head;
             }
         }
+        return null;
+    }
+
+    private void drop(Head head) {
+        if (head == null) {
+            return;
+        }
+        if (NOTES) {
+            String text = head.chain.notes();
+            synchronized (this) {
+                note.append("\n--- head ").append(heads.indexOf(head)).append(text).append("\n---");
+            }
+        }
+        head.chain.drop();
+    }
+
+    int size() {
+        return heads.size();
     }
 
     synchronized String note() {

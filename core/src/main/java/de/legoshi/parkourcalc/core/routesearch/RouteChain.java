@@ -1188,7 +1188,7 @@ public final class RouteChain {
         }
         boolean crowded = config.crowded.getAsBoolean();
         int spare = crowded ? 0 : result.found() ? config.openWhenFound : config.open;
-        int most = spare + config.threads;
+        int most = spare + (first == null || result.found() ? config.threads : 1 + config.threads / first.size());
         while (open.size() > most) {
             Leg worst = open.get(0);
             for (Leg leg : open) {
