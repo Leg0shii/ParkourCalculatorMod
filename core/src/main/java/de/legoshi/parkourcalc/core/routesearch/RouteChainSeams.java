@@ -47,6 +47,9 @@ public final class RouteChainSeams {
         public int strideTicks = 70;
         public long strideWork = 40_000L;
         public long strideFirst = 80_000L;
+        public BooleanSupplier full = () -> false;
+        public int open = 6;
+        public int openWhenFull = 2;
         public double crowded = 2.0;
         public int crowd = 6;
         public int rated = 64;
@@ -344,10 +347,45 @@ public final class RouteChainSeams {
                     hunts = plan(hunts);
                 }
             }
+            tidy();
             notifyAll();
         }
         if (told != null && config.onRoute != null) {
             config.onRoute.accept(told.keys.clone(), told.yaws.clone());
+        }
+    }
+
+    private void tidy() {
+        int most = config.full.getAsBoolean() ? config.openWhenFull : config.open;
+        List<Hunt> searched = new ArrayList<Hunt>();
+        for (Hunt h : hunts) {
+            if (h.done && !h.busy) {
+                h.close();
+            } else if (h.opened && !h.busy) {
+                searched.add(h);
+            }
+        }
+        while (searched.size() > most) {
+            Hunt worst = searched.get(0);
+            for (Hunt h : searched) {
+                worst = h.rank() > worst.rank() ? h : worst;
+            }
+            worst.close();
+            searched.remove(worst);
+        }
+        List<Stride> walked = new ArrayList<Stride>();
+        for (Stride s : strides) {
+            if (s.ready && s.workers == 0) {
+                walked.add(s);
+            }
+        }
+        while (walked.size() > most) {
+            Stride worst = walked.get(0);
+            for (Stride s : walked) {
+                worst = rank(s) > rank(worst) ? s : worst;
+            }
+            worst.close();
+            walked.remove(worst);
         }
     }
 
@@ -380,7 +418,7 @@ public final class RouteChainSeams {
         List<Hunt> next = new ArrayList<Hunt>();
         Set<List<Integer>> have = new HashSet<List<Integer>>();
         for (Hunt h : known) {
-            if (!h.lost && h.guide == null && h.to > h.from && h.to <= best.ticks() && (h.done || h.opened) && have.add(Arrays.asList(h.from, h.to))) {
+            if (!h.lost && h.guide == null && h.to > h.from && h.to <= best.ticks() && (h.done || h.opened || h.sunk > 0L) && have.add(Arrays.asList(h.from, h.to))) {
                 next.add(h);
             }
         }
@@ -596,6 +634,17 @@ public final class RouteChainSeams {
             }
             double lost = Math.pow(Math.max(config.floor, (to - from - least) / (to - from)), config.trust);
             return (Math.max(nanos - sunk, sunk > 0L ? config.firstNanos : opens / weight) + config.shared * beside) * (guide == null ? 1.0 : GUIDED) / lost;
+        }
+
+        void close() {
+            search = null;
+            mapped = null;
+            tail = null;
+            into = null;
+            if (!done) {
+                opened = false;
+                moved = false;
+            }
         }
 
         void shorterThan(int ticks) {
@@ -1137,7 +1186,7 @@ public final class RouteChainSeams {
         Stride next = null;
         double least = Double.MAX_VALUE;
         for (Stride s : strides) {
-            double rank = !s.free() || !any && s.to > far(s.from) ? Double.MAX_VALUE : rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from)) * (1.0 + s.workers);
+            double rank = !s.free() || !any && s.to > far(s.from) ? Double.MAX_VALUE : rank(s) * (1.0 + s.workers);
             if (rank < least) {
                 least = rank;
                 next = s;
@@ -1173,6 +1222,10 @@ public final class RouteChainSeams {
         return next;
     }
 
+    private double rank(Stride s) {
+        return rank(s.from, s.to, possible(s.from, s.to), Math.max(s.used, (long) (s.nanos * SLOWEST)), better(s.from));
+    }
+
     private double rank(Stand from, int to, double spare, long used, int better) {
         int ticks = marks[to].tick - from.tick;
         if (spare <= 0.0) {
@@ -1201,6 +1254,7 @@ public final class RouteChainSeams {
             if (s.done && strides.remove(s)) {
                 note("walked " + s);
             }
+            tidy();
             notifyAll();
         }
     }
@@ -1324,6 +1378,17 @@ public final class RouteChainSeams {
             this.aimed = marks[to];
             this.last = to == marks.length - 1;
             this.possible = quickest(from.player, aimed.player);
+        }
+
+        void close() {
+            synchronized (turns) {
+                turns.clear();
+                targets.clear();
+                mapped = null;
+                next = 0;
+                fresh = false;
+                ready = false;
+            }
         }
 
         void shorterThan(int ticks) {

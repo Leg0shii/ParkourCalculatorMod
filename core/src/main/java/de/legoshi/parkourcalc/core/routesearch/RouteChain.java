@@ -58,6 +58,7 @@ public final class RouteChain {
         public double closer = 0.3;
         public boolean firstOnly;
         public int open = 16;
+        public int openWhenFound = 2;
         public BooleanSupplier crowded = () -> false;
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
@@ -76,6 +77,8 @@ public final class RouteChain {
         }
     }
 
+    private static final long IDLE_NANOS = 3_000_000_000L;
+    private static final long REST_MILLIS = 20L;
     private static final double WORK_PER_NANO = 4.0e-4;
     private static final int MOST_TICKS = 100;
     private static final int MOST_TRIES = 24;
@@ -299,6 +302,7 @@ public final class RouteChain {
         this.config = config;
         RouteChainSeams.Config sewing = new RouteChainSeams.Config();
         sewing.cancelled = this::over;
+        sewing.full = () -> config.crowded.getAsBoolean();
         sewing.onRoute = this::shortened;
         this.seams = new RouteChainSeams(world, timeline, origin, goal, sewing);
     }
@@ -337,6 +341,17 @@ public final class RouteChain {
         }
     }
 
+    private long rest() {
+        long t0 = System.nanoTime();
+        try {
+            Thread.sleep(REST_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return IDLE_NANOS;
+        }
+        return System.nanoTime() - t0;
+    }
+
     private void sew() {
         while (result.found() && !over() && (chaining.get() + seaming.get()) * config.seams >= seaming.get()) {
             long t0 = System.nanoTime();
@@ -371,15 +386,27 @@ public final class RouteChain {
             }
         }
         PlanLoose.together(config.threads, () -> {
-            for (Leg leg = take(); leg != null; leg = take()) {
-                long t0 = System.nanoTime();
-                try {
-                    leg.slice();
-                } finally {
-                    done(leg);
+            long idle = 0L;
+            while (idle < IDLE_NANOS) {
+                Leg leg = take();
+                if (leg != null) {
+                    long t0 = System.nanoTime();
+                    try {
+                        leg.slice();
+                    } finally {
+                        done(leg);
+                    }
+                    chaining.addAndGet(System.nanoTime() - t0);
+                    sew();
+                    idle = 0L;
+                } else if (over() || !result.found()) {
+                    return;
+                } else {
+                    long t0 = System.nanoTime();
+                    boolean sewn = seams.slice();
+                    seaming.addAndGet(System.nanoTime() - t0);
+                    idle = sewn ? 0L : idle + rest();
                 }
-                chaining.addAndGet(System.nanoTime() - t0);
-                sew();
             }
         });
         for (Leg leg : legs) {
@@ -448,7 +475,7 @@ public final class RouteChain {
                 leg.busy = true;
                 return leg;
             }
-            if (busy == 0) {
+            if (busy == 0 || result.found()) {
                 return null;
             }
             try {
@@ -831,7 +858,8 @@ public final class RouteChain {
                 }
             }
         }
-        int most = (config.crowded.getAsBoolean() ? 0 : config.open) + 2 * config.threads;
+        int spare = config.crowded.getAsBoolean() ? 0 : result.found() ? config.openWhenFound : config.open;
+        int most = spare + (result.found() ? 1 : 2) * config.threads;
         while (open.size() > most) {
             Leg worst = open.get(0);
             for (Leg leg : open) {
