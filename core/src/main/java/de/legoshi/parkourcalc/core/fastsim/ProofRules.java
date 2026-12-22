@@ -14,6 +14,7 @@ final class ProofRules {
 
     Wanted wanted;
     int heightMode;
+    double soft;
     boolean branches = Boolean.getBoolean("pkc.proof.branches");
     int sectors;
     boolean unsupported;

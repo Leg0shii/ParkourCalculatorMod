@@ -186,6 +186,7 @@ final class ProofSearch {
     ProofTiles tiles;
     boolean through;
     boolean branches;
+    boolean rough;
     int sectors;
     BooleanSupplier stop;
     double wide = ProofReach.WIDEST;
@@ -419,7 +420,11 @@ final class ProofSearch {
                     if (ExactHeights.thin(piece) && turn.heights.grazes(tile, piece.y)) continue;
                     made.doubled++;
                     own.wanted = wanted(n.tick + 1, piece);
-                    own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, turn.heights, moved, made));
+                    for (double soft : piece.turns()) {
+                        own.soft = soft;
+                        own.step(new ProofNode(n.tick, piece.y, piece.v, n.ground, n.cellX, n.cellZ, n.gait, n.set, n.tile), sink(piece, turn.heights, moved, made));
+                    }
+                    own.soft = 0.0;
                 }
             }
             own.heightMode = 0;
@@ -441,9 +446,9 @@ final class ProofSearch {
         }
     }
 
-    private static ProofNode eased(ProofNode n) {
+    private ProofNode eased(ProofNode n) {
         if (n.set == null || n.gait == 0) return n;
-        int gait = n.set instanceof ProofBox ? n.gait & ~(ProofNode.CONTACT | ProofNode.SLOW) : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
+        int gait = rough || n.set instanceof ProofBox ? n.gait & ~(ProofNode.CONTACT | ProofNode.SLOW) : n.ground ? n.gait & ~ProofNode.SLOW : n.gait;
         return gait == n.gait ? n : new ProofNode(n.tick, n.y, n.vy, n.ground, n.cellX, n.cellZ, gait, n.set, n.tile);
     }
 
@@ -571,7 +576,7 @@ final class ProofSearch {
                 ProofNode node = eased(given);
                 if (node.set == null || node.set.empty()) return;
                 boolean level = heights.fixed(node.y, given.byV);
-                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, level, node.ground, given.byV, given.keepV, slime);
+                ExactHeights shape = ExactHeights.after(piece, node.y, node.vy, level, node.ground, given.byV, given.keepV);
                 Move move = new Move(piece, node, level, given.byV, given.keepV);
                 Held held = moved.get(move);
                 if (held == null) moved.put(move, new Held(node, shape, given.keepV));
