@@ -335,6 +335,7 @@ public final class Application {
                 forwardModel, this::onUserChange, mc::getMouseSensitivity, mc::setMouseSensitivity);
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange);
+        routeSearch.setBusy(playback::isRunning);
         inputOverlay.setRouteSearch(routeSearch, () -> {
             if (!settings.viewAngleSolver) {
                 settings.viewAngleSolver = true;
@@ -736,7 +737,7 @@ public final class Application {
         if (solverEngine != null) solverEngine.cancel();
         if (noTurnSearch != null) noTurnSearch.cancel();
         if (senseSearch != null) senseSearch.cancel();
-        if (routeSearch != null) routeSearch.onDocumentReplaced();
+        if (routeSearch != null) routeSearch.onWorldChange();
         runner.invalidate();
         boxController.clearAll();
         inputData.clear();

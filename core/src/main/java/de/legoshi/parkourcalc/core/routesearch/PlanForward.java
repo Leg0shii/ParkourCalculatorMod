@@ -94,7 +94,7 @@ final class PlanForward implements PlanReach.Landings {
         return firstGoalTick;
     }
 
-    private static final class Tables {
+    private final class Tables {
         final PlanCells[][] layers;
         final Map<Integer, PlanCells[][]> handed = new ConcurrentHashMap<Integer, PlanCells[][]>();
 
@@ -103,7 +103,7 @@ final class PlanForward implements PlanReach.Landings {
         }
 
         PlanCells[][] upTo(int target) {
-            return target + 1 == layers.length ? layers : handed.computeIfAbsent(target, k -> Arrays.copyOf(layers, k + 1));
+            return target + 1 == layers.length ? layers : handed.computeIfAbsent(target, k -> climbs.shorter(layers, Arrays.copyOf(layers, k + 1)));
         }
     }
 
@@ -463,9 +463,14 @@ final class PlanForward implements PlanReach.Landings {
         }
 
         @Override
-        public synchronized void catches(PlanReach.Climb climb, int ticks) {
-            Link link = links.computeIfAbsent(PlanClimbs.key(climb), k -> new Link(climb, map.ladders[climb.ladder].inside(PlanReach.height(climb.height, map.lowest))));
-            PlanTicks.set(link.ticks, ticks);
+        public synchronized void catches(PlanAcross.Catch caught, int tick, int limit) {
+            Link link = links.computeIfAbsent(caught.key, k -> new Link(caught.climb, caught.height));
+            for (long left = caught.ticks; left != 0L; left &= left - 1L) {
+                int at = tick + Long.numberOfTrailingZeros(left);
+                if (at <= limit) {
+                    PlanTicks.set(link.ticks, at);
+                }
+            }
         }
 
         void tell() {
