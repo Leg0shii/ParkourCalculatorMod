@@ -33,6 +33,7 @@ final class PlanWholeSides {
     boolean open;
     int from;
     final List<Choice> made = new ArrayList<Choice>();
+    final boolean[] asked = new boolean[WindowRollout.MAX_TICKS + 1];
     double deepest;
     int deepestTick;
     final double[] deepestRect = new double[4];
@@ -41,6 +42,7 @@ final class PlanWholeSides {
 
     void forget() {
         deepest = 0.0;
+        Arrays.fill(asked, false);
     }
 
     boolean takes(WindowRows rows, int t, FastPlayer p, double[] rects, int at, boolean atFeet, double[] box) {
@@ -83,6 +85,10 @@ final class PlanWholeSides {
             double before = rows.before(t).posZ;
             rows.add(t - 1, 0, c.side == NORTH ? 1 : -1, (c.side == NORTH ? before - r[2] : r[3] - before) + HAIR);
         }
+    }
+
+    static boolean fits(int side, double[] rect, double west, double east, double north, double south) {
+        return side == WEST ? west <= rect[0] : side == EAST ? east >= rect[1] : side == NORTH ? north <= rect[2] : south >= rect[3];
     }
 
     Choice[] children() {

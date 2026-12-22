@@ -35,6 +35,8 @@ final class PlanWholeChain {
     final double[] thrustX;
     final double[] thrustZ;
     double hold;
+    double floor;
+    double enough = Double.MAX_VALUE;
     long rounds;
 
     int rows;
@@ -49,6 +51,7 @@ final class PlanWholeChain {
     private final int[] first;
 
     private final double[] bound;
+    private final double[] before;
     private final double[] share;
     private final double[] gains;
     private final double[] turnX;
@@ -77,6 +80,7 @@ final class PlanWholeChain {
         thrustX = new double[most];
         thrustZ = new double[most];
         bound = new double[SIDES * (most + 1)];
+        before = new double[SIDES * (most + 1)];
         share = new double[SIDES * (most + 1)];
         gains = new double[GAINS * most];
         first = new int[most + 1];
@@ -137,11 +141,33 @@ final class PlanWholeChain {
         return over > 0.0 ? DISK * over * over : 0.0;
     }
 
+    double bound(int t, int side) {
+        double b = bound[SIDES * t + side];
+        return b == OPEN ? Double.MAX_VALUE : b;
+    }
+
+    void remember() {
+        System.arraycopy(bound, 0, before, 0, SIDES * (n + 1));
+    }
+
+    boolean unchanged() {
+        for (int i = SIDES * (n + 1) - 1; i >= 0; i--) {
+            if (Math.abs(bound[i] - before[i]) > 1.0e-12) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     double relax() {
         double now = follow();
+        floor = 0.0;
         for (int round = 0; round < ROUNDS; round++) {
             rounds++;
             double fall = turn();
+            if (floor > enough) {
+                break;
+            }
             double next = fall > 0.0 ? walk(now, fall) : now;
             boolean done = next >= now || fall <= Math.max(ENOUGH, 0.03 * now);
             now = next;
@@ -218,6 +244,12 @@ final class PlanWholeChain {
         double q1 = 0.0;
         double q2 = 0.0;
         double q3 = 0.0;
+        double c0 = 0.0;
+        double c1 = 0.0;
+        double c2 = 0.0;
+        double c3 = 0.0;
+        double gain = 0.0;
+        double cost = 0.0;
         for (int t = n; t >= 1; t--) {
             int k = SIDES * t;
             int j = t - 1;
@@ -227,11 +259,19 @@ final class PlanWholeChain {
                 double z = sign * placeZ[t] - bound[k + 2 + side];
                 if (x > 0.0) {
                     p00 += 2.0 * share[k + side];
-                    q0 += sign * 2.0 * share[k + side] * x;
+                    double weight = 2.0 * share[k + side] * x;
+                    q0 += sign * weight;
+                    c0 += sign * weight;
+                    gain += weight * (sign * freeX[t] - bound[k + side]);
+                    cost += 0.5 * weight * x;
                 }
                 if (z > 0.0) {
                     p22 += 2.0 * share[k + 2 + side];
-                    q2 += sign * 2.0 * share[k + 2 + side] * z;
+                    double weight = 2.0 * share[k + 2 + side] * z;
+                    q2 += sign * weight;
+                    c2 += sign * weight;
+                    gain += weight * (sign * freeZ[t] - bound[k + 2 + side]);
+                    cost += 0.5 * weight * z;
                 }
             }
             if (slides[j]) {
@@ -239,11 +279,19 @@ final class PlanWholeChain {
                 double z = Math.abs(stepZ[t]) - SLIDE;
                 if (x > 0.0) {
                     p11 += 2.0 * DISK;
-                    q1 += Math.copySign(2.0 * DISK * x, stepX[t]);
+                    double weight = 2.0 * DISK * x;
+                    q1 += Math.copySign(weight, stepX[t]);
+                    c1 += Math.copySign(weight, stepX[t]);
+                    gain += weight * (Math.copySign(1.0, stepX[t]) * (freeX[t] - freeX[j]) - SLIDE);
+                    cost += 0.5 * weight * x;
                 }
                 if (z > 0.0) {
                     p33 += 2.0 * DISK;
-                    q3 += Math.copySign(2.0 * DISK * z, stepZ[t]);
+                    double weight = 2.0 * DISK * z;
+                    q3 += Math.copySign(weight, stepZ[t]);
+                    c3 += Math.copySign(weight, stepZ[t]);
+                    gain += weight * (Math.copySign(1.0, stepZ[t]) * (freeZ[t] - freeZ[j]) - SLIDE);
+                    cost += 0.5 * weight * z;
                 }
             }
             double bx = pushX[j];
@@ -252,6 +300,15 @@ final class PlanWholeChain {
             double cz = carryZ[j];
             double ex = keepX[j];
             double ez = keepZ[j];
+            double pullX = bx * (c0 + c1);
+            double pullZ = bz * (c2 + c3);
+            double pull = pullX * pullX + pullZ * pullZ;
+            gain -= radius[j] * Math.sqrt(pull);
+            cost += pull / (4.0 * DISK);
+            c1 = cx * (c0 + c1);
+            c0 = ex * c0;
+            c3 = cz * (c2 + c3);
+            c2 = ez * c2;
             double ux = thrustX[j];
             double uz = thrustZ[j];
             double gx = 2.0 * hold * (ux - nearX[j]) + bx * (q0 + q1);
@@ -356,6 +413,7 @@ final class PlanWholeChain {
             x = keepX[j] * x + mx;
             z = keepZ[j] * z + mz;
         }
+        floor = Math.max(floor, gain > 0.0 && cost > 0.0 ? gain * gain / (4.0 * cost) : 0.0);
         return 0.5 * fall;
     }
 

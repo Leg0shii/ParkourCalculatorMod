@@ -184,6 +184,7 @@ public final class PlanWhole {
             }
             solver.begin(way.pieces);
             solver.relax();
+            String shape = Boolean.getBoolean("pkc.whole.describe") ? solver.describe(false) : "";
             boolean lands = solver.land(40);
             if (lands) {
                 landed++;
@@ -193,10 +194,13 @@ public final class PlanWhole {
                 text.append(" ").append(piece.plan.text());
             }
             result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, text));
+            if (!shape.isEmpty()) {
+                result.notes.add(shape + "after the exact tries:" + solver.trace() + solver.describe(true));
+            }
         }
         result.notes.add(String.format(Locale.ROOT, "%d ticks: %d touches | %d ways without a ladder, %d open; %d touches listed; %d ways over a ladder, %d open%s; %d landed | %.2f s: list %.2f, relax %.2f (%d, %.0f us), land %.2f",
                 ticks, touches, without, withoutOpen, waiting.size(), tried[0] - without, open.size() - withoutOpen, cut ? ", list cut" : "", landed, 1.0e-9 * (System.nanoTime() - began),
-                1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)));
+                1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)) + String.format(Locale.ROOT, " | shut %d of %d nodes %d passes %d rounds %d", solver.shut, solver.reaches, solver.allNodes, solver.passes, solver.chain.rounds));
     }
 
     private void join(List<PlanCandidate> pieces, Grab grab, int ticks, int touches, List<Way> open, int[] tried) {
@@ -252,6 +256,9 @@ public final class PlanWhole {
         relaxes++;
         double miss = solver.begin(way) ? solver.relax(config.possible) : Double.MAX_VALUE;
         solved += System.nanoTime() - began;
+        if (Boolean.getBoolean("pkc.whole.each")) {
+            System.out.println("EACH " + way.size() + " " + solver.ticks() + " nodes " + solver.nodes + " us " + (System.nanoTime() - began) / 1000L + " miss " + miss + " " + way.get(way.size() - 1).plan.text());
+        }
         return miss;
     }
 

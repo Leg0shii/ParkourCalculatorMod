@@ -284,6 +284,9 @@ final class WindowRows {
         sunk = !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE;
         if ((!rollout.realWalls || stepped) && !climbing || climbing && stands) {
             gatherObstacles(p, t, end);
+            if (chosen != null) {
+                chosen.asked[t] = true;
+            }
             if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
                 own();
                 obstacle(flown.ladder.cell, false);
@@ -410,6 +413,37 @@ final class WindowRows {
             }
         }
         obstacleCount = kept;
+    }
+
+    int within(WindowPlan plan, int t, double[] span, double[] out) {
+        boolean end = t == rollout.length;
+        FastPlayer p = rollout.states[t];
+        double low = p.posY;
+        double high = p.posY;
+        if (!end && rollout.stepsTo[t] < 0) {
+            low = Math.min(low, rollout.states[t + 1].posY);
+            high = Math.max(high, rollout.states[t + 1].posY);
+            if (losesJump(t - 1)) {
+                high = Math.max(high, rollout.states[t - 1].posY + LEAP);
+            }
+        }
+        high += WindowScene.BODY - 1.0e-6;
+        low = Math.min(low, !end && rollout.landsLowOn[t] >= 0 ? plan.contact(rollout.landsLowOn[t]).lower.height : Double.MAX_VALUE) + 1.0e-7;
+        Around around = around(scene.at(offset + Math.min(t, rollout.length - 1)), WindowScene.floor(span[0]) - 1, WindowScene.floor(span[1]) + 1,
+                WindowScene.floor(span[2]) - 1, WindowScene.floor(span[3]) + 1, WindowScene.floor(low) - 1, WindowScene.floor(high));
+        seen++;
+        int found = 0;
+        for (int k = 0; k < around.count && 4 * found < out.length; k++) {
+            int same = around.same[k];
+            if (around.bottom[k] < high && around.top[k] > low && around.seen[same] != seen) {
+                around.seen[same] = seen;
+                double[] r = around.rects;
+                if (r[4 * k] < span[1] && r[4 * k + 1] > span[0] && r[4 * k + 2] < span[3] && r[4 * k + 3] > span[2]) {
+                    System.arraycopy(r, 4 * k, out, 4 * found++, 4);
+                }
+            }
+        }
+        return found;
     }
 
     private void gatherObstacles(FastPlayer p, int t, boolean end) {
