@@ -13,7 +13,7 @@ final class WindowSides {
         private final int edge;
         private final double at;
 
-        private Side(int edge, double at) {
+        Side(int edge, double at) {
             this.edge = edge;
             this.at = at;
         }
