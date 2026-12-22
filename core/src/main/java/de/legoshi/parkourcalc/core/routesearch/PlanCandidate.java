@@ -23,6 +23,8 @@ final class PlanCandidate {
     final PlanLadder beside;
     double miss = Double.MAX_VALUE;
     double[] start;
+    boolean walls;
+    Runnable paid = () -> { };
     double[] pull;
     double[] played;
     PlanDraft draft;
@@ -82,6 +84,9 @@ final class PlanCandidate {
             c.lower = draft.floors[i] < 0 ? null : scene.contactAt(at[0], map.surfaces[draft.floors[i]].height, at[1], false);
             if (draft.floors[i] == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
+            } else if (draft.floors[i] == PlanHop.ROOF) {
+                double[] from = draft.anchors[i - 1];
+                PlanHop.under(scene.ceilingAt(draft.roofs[i], from[0], from[1])).apply(out.contact(i - 1));
             } else if (draft.floors[i] <= PlanHop.LEG) {
                 map.hops[PlanHop.LEG - draft.floors[i]].apply(out.contact(i - 1));
             }
@@ -92,7 +97,7 @@ final class PlanCandidate {
             c.climbedTo = i == 0 && map.held != null;
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
             c.slack = c.climbedTo ? draft.climbs[0].slack - 1 : -1;
-            if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo) {
+            if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo && draft.floors[i] != PlanHop.ROOF) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
                 c.ceiling = scene.ceilingAt(draft.roofs[i], from[0], from[1]);
             }

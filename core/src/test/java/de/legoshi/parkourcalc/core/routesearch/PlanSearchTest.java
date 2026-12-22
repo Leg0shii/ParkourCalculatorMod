@@ -88,6 +88,26 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void resumesAKnownRouteAtTheSameLength() {
+        PlanSearch.Result known = search(on(9, 1, 2.0)).run();
+        PlanSearch siblings = search(on(9, 1, 2.0));
+        lengths.clear();
+        config.siblings = true;
+        config.ownOrders = false;
+        config.leastTicks = known.ticks;
+        config.maxTicks = known.ticks;
+        config.maxWork = 3_000_000L;
+        config.given.add(new PlanSearch.Given(known.keys, known.yaws));
+        PlanSearch.Result last = siblings.run();
+        assertTrue(last.note, last.found);
+        assertLands(last, 9, 1, 2.0);
+        assertTrue("" + lengths, lengths.size() > 1);
+        for (int ticks : lengths) {
+            assertEquals(known.ticks, ticks);
+        }
+    }
+
+    @Test
     public void findsNothingBelowTheIncumbent() {
         PlanSearch.Result free = search(on(6, 0, 1.0)).run();
         assertTrue(free.note, free.found);
@@ -176,6 +196,25 @@ public class PlanSearchTest {
         assertTrue(r.note, r.found);
         assertEquals(16, r.ticks);
         assertLands(r, 5, 0, 1.0);
+    }
+
+    @Test
+    public void landsAfterAWallStopsTheFall() {
+        for (int y = -2; y <= 8; y++) {
+            for (int z = -1; z <= 1; z++) {
+                world.set(1, y, z, STONE);
+            }
+        }
+        world.set(0, 0, 2, STONE);
+        new Movement189(world).setPosition(from, 0.6, 4.0, 0.5);
+        from.motionX = 0.25;
+        from.motionY = -0.2;
+        from.motionZ = 0.15;
+        from.onGround = false;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(0, 2, 1.0), config).run();
+        assertTrue(r.note, r.found);
+        assertEquals(8, r.ticks);
+        assertLands(r, 0, 2, 1.0);
     }
 
     private void assertClimbs() {
