@@ -66,7 +66,13 @@ public final class ForgeBlockPatcher implements BlockPatcher {
                 //?} else {
                 /*WorldServer serverWorld = server.worldServerForDimension(clientWorld.provider.getDimensionId());
                 *///?}
-                if (serverWorld != null) set(serverWorld, resolved);
+                if (serverWorld == null) return;
+                BlockOverridePlacer.PLACING.lock();
+                try {
+                    set(serverWorld, resolved);
+                } finally {
+                    BlockOverridePlacer.PLACING.unlock();
+                }
             }
         });
         return complete;

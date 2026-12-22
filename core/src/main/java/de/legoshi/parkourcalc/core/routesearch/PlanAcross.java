@@ -1,40 +1,95 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Collections;
 import java.util.List;
-import java.util.Map;
+import java.util.TreeMap;
 
-final class PlanAcross implements PlanReach.Landings {
+final class PlanAcross {
 
     static final int TICKS_HELD = 7;
 
-    static final class Catch {
-        final long key;
-        final PlanReach.Climb climb;
-        final double height;
-        long ticks;
+    static final class Catches {
+        final int ladder;
+        private final int[] places;
+        private final long[] ticks;
 
-        private Catch(long key, PlanReach.Climb climb, double height) {
-            this.key = key;
-            this.climb = climb;
-            this.height = height;
+        private Catches(int ladder, int[] places, long[] ticks) {
+            this.ladder = ladder;
+            this.places = places;
+            this.ticks = ticks;
+        }
+
+        void addLater(long[] to, int later, int limit) {
+            long allowed = PlanTicks.upTo(limit - later);
+            for (int i = 0; i < places.length; i++) {
+                PlanTicks.addLater(to, places[i] * PlanTicks.WORDS, ticks[i] & allowed, later);
+            }
         }
     }
 
-    static final class Entry {
+    static final class Held {
+        private final PlanMap map;
         private final int ladder;
-        private final int most;
         private final PlanHangs hangs;
+        private final long[][] free = new long[TICKS_HELD + 1][];
+        private final Catches[] known = new Catches[2 << TICKS_HELD];
+        private int spanned = 1;
+
+        Held(PlanMap map, int ladder, PlanHangs hangs) {
+            this.map = map;
+            this.ladder = ladder;
+            this.hangs = hangs;
+            for (int n = 1; n <= TICKS_HELD; n++) {
+                double high = hangs.lowest(n) + WindowScene.BODY;
+                free[n] = high - hangs.height > PlanReach.SAME ? map.free(hangs.height, high) : null;
+                for (PlanHangs.Way way : hangs.apart(n, map.lowest)) {
+                    spanned |= map.ladders[ladder].spans(way.height) ? 1 << n : 0;
+                }
+            }
+        }
+
+        private synchronized Catches at(int ticks) {
+            if (known[ticks] == null) {
+                TreeMap<Integer, Long> found = new TreeMap<Integer, Long>();
+                for (int n = 0; n <= TICKS_HELD; n++) {
+                    for (PlanHangs.Way way : (ticks >> n & 1) != 0 ? hangs.apart(n, map.lowest) : Collections.<PlanHangs.Way>emptyList()) {
+                        if (map.ladders[ladder].spans(way.height)) {
+                            found.merge(place(map, ladder, way.height), 1L << n, (a, b) -> a | b);
+                        }
+                    }
+                }
+                known[ticks] = new Catches(ladder, found.keySet().stream().mapToInt(i -> i).toArray(), found.values().stream().mapToLong(i -> i).toArray());
+            }
+            return known[ticks];
+        }
+    }
+
+    static final class Hover {
+        private final int ladder;
         private final PlanCells cells;
+        private final boolean touches;
+        private final List<long[]> open = new ArrayList<long[]>();
+        private final List<Hover> next = new ArrayList<Hover>();
         private final int hash;
 
-        private Entry(int ladder, int most, PlanHangs hangs, PlanCells cells) {
+        private Hover(int ladder, PlanCells cells, boolean touches) {
             this.ladder = ladder;
-            this.most = most;
-            this.hangs = hangs;
             this.cells = cells;
-            this.hash = 31 * (31 * (31 * ladder + most) + System.identityHashCode(hangs)) + cells.hash();
+            this.touches = touches;
+            this.hash = cells == null ? 0 : 31 * ladder + cells.hash();
+        }
+
+        private synchronized Hover after(PlanReach reach, long[] free, double height) {
+            for (int i = 0; i < open.size(); i++) {
+                if (open.get(i) == free) {
+                    return next.get(i);
+                }
+            }
+            PlanCells moved = reach.hovered(cells, free, height);
+            open.add(free);
+            next.add(new Hover(ladder, reach.within(moved, reach.map.columns[ladder]), reach.within(moved, reach.map.strips[ladder]) != null));
+            return next.get(open.size() - 1);
         }
 
         @Override
@@ -44,8 +99,8 @@ final class PlanAcross implements PlanReach.Landings {
 
         @Override
         public boolean equals(Object other) {
-            Entry o = other instanceof Entry ? (Entry) other : null;
-            return o != null && hash == o.hash && ladder == o.ladder && most == o.most && hangs == o.hangs && cells.same(o.cells);
+            Hover o = other instanceof Hover ? (Hover) other : null;
+            return o != null && hash == o.hash && ladder == o.ladder && cells.same(o.cells);
         }
     }
 
@@ -73,37 +128,44 @@ final class PlanAcross implements PlanReach.Landings {
 
     private final PlanMap map;
     private final PlanReach reach;
-    private final Map<Long, Catch> caught = new LinkedHashMap<Long, Catch>();
 
     PlanAcross(PlanMap map) {
         this.map = map;
-        this.reach = new PlanReach(map, this, false);
+        this.reach = new PlanReach(map, null, false);
     }
 
     long work() {
         return reach.work();
     }
 
-    List<Catch> catches(PlanReach.Leg leg, int ladder, PlanCells inside, double height, double motion, int left) {
-        Entry entry = new Entry(ladder, Math.min(left, TICKS_HELD), map.hangs(height, motion), inside);
-        List<Catch> known = map.acrossFrom().get(entry);
-        if (known == null) {
-            caught.clear();
-            reach.catches(leg, ladder, inside, height, motion, entry.most);
-            known = new ArrayList<Catch>(caught.values());
-            map.acrossFrom().put(entry, known);
+    Hover hover(int ladder, PlanCells inside) {
+        Hover fresh = new Hover(ladder, inside, reach.within(inside, map.strips[ladder]) != null);
+        Hover known = map.hovers().putIfAbsent(fresh, fresh);
+        return known == null ? fresh : known;
+    }
+
+    Catches catches(Hover from, double height, double motion, int left) {
+        Held held = map.hangs(height, motion).held(map, from.ladder);
+        int wanted = held.spanned & (2 << Math.min(left, TICKS_HELD)) - 1;
+        int ticks = from.touches ? 1 : 0;
+        Hover at = from;
+        for (int n = 1; wanted >> n != 0 && at.cells != null; n++) {
+            at = at.after(reach, held.free[n], height);
+            ticks |= at.touches ? 1 << n & wanted : 0;
         }
-        return known;
+        return held.at(ticks);
     }
 
-    @Override
-    public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
-        caught.computeIfAbsent(PlanClimbs.key(climb), k -> new Catch(k, climb, map.ladders[climb.ladder].inside(PlanReach.height(climb.height, map.lowest)))).ticks |= 1L << climb.touch;
-        return false;
+    static int places(PlanMap map, int ladder) {
+        return place(map, ladder, map.ladders[ladder].high + 1) + 2;
     }
 
-    @Override
-    public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+    static int height(PlanMap map, int ladder, int place) {
+        return PlanReach.roughly(map.ladders[ladder].low, map) + (place - 1) * PlanReach.grain(map);
+    }
+
+    private static int place(PlanMap map, int ladder, double height) {
+        return (PlanReach.roughly(height, map) - PlanReach.roughly(map.ladders[ladder].low, map)) / PlanReach.grain(map) + 1;
     }
 
     private static int over(double gap) {

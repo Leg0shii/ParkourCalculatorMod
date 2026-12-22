@@ -63,6 +63,7 @@ final class PlanMap implements Cloneable {
     final double goalX;
     final double goalZ;
     final double lowest;
+    final double bottom;
     final PlanHop[] hops;
     int start;
     final int rows;
@@ -79,7 +80,7 @@ final class PlanMap implements Cloneable {
     private static final double SAME_HANG = 1.0e4;
     private static final long MOTIONS = 1L << 24;
     private final Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
-    private final Map<PlanAcross.Entry, List<PlanAcross.Catch>> across = new ConcurrentHashMap<PlanAcross.Entry, List<PlanAcross.Catch>>();
+    private final Map<PlanAcross.Hover, PlanAcross.Hover> hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
 
     PlanMap(FastWorld world, FastPlayer origin, AABB goal, boolean swims) {
         this(world, null, origin, goal, swims, PlanStop.NEVER);
@@ -185,6 +186,10 @@ final class PlanMap implements Cloneable {
             goals[i] = s.height >= goal.min.y - SAME && s.height <= goal.max.y + SAME && meets(support[i], goalCells);
         }
         lowest = deepest;
+        for (PlanLadder ladder : ladders) {
+            deepest = Math.min(deepest, ladder.low);
+        }
+        bottom = deepest;
         grips = grips(world, low, high);
         hops = PlanHop.collect(this, stop);
         int ground = origin.onGround ? under(stands, origin, world) : NONE;
@@ -279,8 +284,8 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
-    Map<PlanAcross.Entry, List<PlanAcross.Catch>> acrossFrom() {
-        return across;
+    Map<PlanAcross.Hover, PlanAcross.Hover> hovers() {
+        return hovers;
     }
 
     double lowestBeside(int face) {

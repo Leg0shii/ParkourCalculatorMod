@@ -14,6 +14,7 @@ final class WindowRollout {
 
     static final int MAX_TICKS = 140;
     static final int NONE = -1;
+    static final boolean KEEPS_TURNS = !"false".equals(System.getProperty("pkc.route.keepsTurns"));
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
@@ -60,6 +61,7 @@ final class WindowRollout {
     final int[] climbsTo = new int[MAX_TICKS + 1];
     final boolean[] unpressed = new boolean[MAX_TICKS + 1];
     final int[] keys = new int[MAX_TICKS];
+    boolean keepsTurns = KEEPS_TURNS;
     final float[] yaws = new float[MAX_TICKS];
     final double[][] gainX = new double[MAX_TICKS + 1][MAX_TICKS];
     final double[][] gainZ = new double[MAX_TICKS + 1][MAX_TICKS];
@@ -271,7 +273,7 @@ final class WindowRollout {
         while (t < known && track.level(t)) {
             double heading = headings[t];
             double toward = pushed[t] ? press(plan.contact(track.contact(t)), states[t], heading) : heading;
-            float yaw = (float) (toward + turn(keys[t]));
+            float yaw = facing(toward + turn(keys[t]));
             if (!track.slide(t, states[t], states[t + 1], yaw)) {
                 break;
             }
@@ -328,7 +330,7 @@ final class WindowRollout {
         }
         pushed[t] = GRIPS && climbsTo[t] >= 0 && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
         double toward = pushed[t] ? press(contact, p, heading) : heading;
-        yaws[t] = (float) (toward + turn(keys[t]));
+        yaws[t] = facing(toward + turn(keys[t]));
         if (givenKeys != null) {
             keys[t] = givenKeys[t];
             yaws[t] = givenYaws[t];
@@ -500,6 +502,11 @@ final class WindowRollout {
         double off = -Math.sqrt(1.0 - along * along);
         way[0] = alongX ? along : face.normalX * off;
         way[1] = alongX ? face.normalZ * off : along;
+    }
+
+    private float facing(double yaw) {
+        double before = t == 0 ? origin.yaw : yaws[t - 1];
+        return (float) (keepsTurns ? yaw + 360.0 * Math.rint((before - yaw) / 360.0) : yaw);
     }
 
     static double turn(int keys) {
