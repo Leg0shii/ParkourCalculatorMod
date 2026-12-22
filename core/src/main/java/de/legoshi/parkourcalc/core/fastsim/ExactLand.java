@@ -100,7 +100,12 @@ final class ExactLand {
         now = new Choice(way.rests, new int[radius.length], new double[radius.length], new double[radius.length]);
         for (int t = 0; t < radius.length; t++) {
             ExactLandStep step = way.steps.get(t);
-            radius[t] = step.unknown ? 0.045 : step.push / 1.00006;
+            radius[t] = step.unknown ? 0.045 : Math.min(way.most[t], step.push / 1.00006);
+            if (step.push > 0.2 && radius[t] < 0.2) now.leaps[t] = WALKS;
+            if (way.least[t] <= 0.0) continue;
+            now.leaps[t] = LEAPS;
+            now.aimX[t] = Math.cos(way.angle[t]);
+            now.aimZ[t] = Math.sin(way.angle[t]);
         }
         places = new double[radius.length][];
         for (int t = 0; t < radius.length; t++) {
@@ -123,19 +128,21 @@ final class ExactLand {
             ExactLandStep step = way.steps.get(t);
             ExactLandStep last = g == 0 ? null : way.steps.get(t - 1);
             boolean leaps = now.leaps[t] == LEAPS;
-            cone.radius[g] = leaps ? RING_HALF : now.leaps[t] == WALKS ? WALK : g == 0 ? able(p, t) : radius[t];
+            cone.radius[g] = leaps ? thick(t) : now.leaps[t] == WALKS ? Math.min(WALK, radius[t]) : g == 0 ? able(p, t) : radius[t];
             if (g > 0 && now.leaps[t - 1] == WALKS) cone.radius[g] = Math.min(cone.radius[g], WALK_AIR);
-            cone.centre[0][g] = leaps ? RING * now.aimX[t] : 0.0;
-            cone.centre[1][g] = leaps ? RING * now.aimZ[t] : 0.0;
+            cone.centre[0][g] = leaps ? ring(t) * now.aimX[t] : 0.0;
+            cone.centre[1][g] = leaps ? ring(t) * now.aimZ[t] : 0.0;
             for (int axis = 0; axis < 2; axis++) {
                 cone.keep[axis][g] = kept(last, axis, t);
                 cone.stop[axis][g] = last != null && !last.free(axis);
                 if (cone.stop[axis][g]) cone.wall[axis][g] = last.stop[axis];
+                cone.back[axis][g] = way.back[axis][t];
+                cone.still[axis][g] = way.still[axis][t];
                 int slides = way.slides[axis][t];
-                double by = slides * way.limit(axis, t);
-                cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * way.limit(axis, t - 1);
+                double by = slides * way.limit(t);
+                cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * way.limit(t - 1);
                 if (slides != 0) {
-                    cone.row(g + 1, axis, true, -slides, -way.limit(axis, t));
+                    cone.row(g + 1, axis, true, -slides, -way.limit(t));
                     if (g > 0 && !cone.stop[axis][g] && cone.slide[axis][g] == 0.0) {
                         box(cone, g, axis, moved(step.next, by), null);
                         if (step.free(axis)) box(cone, g, axis, moved(step.after, by), g + 1 < n ? moved(places[t + 1], by) : null);
@@ -170,6 +177,14 @@ final class ExactLand {
         pushX = cone.thrust[0];
         pushZ = cone.thrust[1];
         return room;
+    }
+
+    private double ring(int t) {
+        return way.least[t] > 0.0 ? 0.5 * (way.least[t] + radius[t]) : RING;
+    }
+
+    private double thick(int t) {
+        return way.least[t] > 0.0 ? 0.5 * Math.max(1.0e-7, radius[t] - way.least[t]) : RING_HALF;
     }
 
     private boolean turn(int from) {
@@ -462,8 +477,8 @@ final class ExactLand {
                         continue;
                     }
                     q.most = own;
-                    if (freeX) q.most += pull[0][0] * (q.at.posX - m.at.posX - vx - wanted[0]);
-                    if (freeZ) q.most += pull[1][0] * (q.at.posZ - m.at.posZ - vz - wanted[1]);
+                    if (freeX) q.most += pull[0][0] * (went(m.at, q.at, 0, t) - vx - wanted[0]);
+                    if (freeZ) q.most += pull[1][0] * (went(m.at, q.at, 1, t) - vz - wanted[1]);
                     waiting.add(q);
                 }
             }
@@ -488,6 +503,11 @@ final class ExactLand {
             if (layer.isEmpty()) return null;
         }
         return null;
+    }
+
+    private double went(FastPlayer p, FastPlayer q, int axis, int t) {
+        if (way.back[axis][t] != 0.0 || way.still[axis][t]) return (axis == 0 ? q.motionX : q.motionZ) / way.steps.get(t).keep[axis];
+        return axis == 0 ? q.posX - p.posX : q.posZ - p.posZ;
     }
 
     private static boolean known(List<Move> list, Move q) {
