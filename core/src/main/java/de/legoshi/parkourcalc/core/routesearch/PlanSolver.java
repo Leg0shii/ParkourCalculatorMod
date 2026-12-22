@@ -26,6 +26,8 @@ final class PlanSolver {
     private static final boolean BUMPS = !"false".equals(System.getProperty("pkc.plan.bumps"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.near", "0.03"));
     private static final double WALLED = Double.parseDouble(System.getProperty("pkc.plan.walled", "0.8"));
+    private static final boolean SECONDS = !"false".equals(System.getProperty("pkc.plan.seconds"));
+    private static final boolean STEERS_INTO_WALLS = !"false".equals(System.getProperty("pkc.plan.stopped"));
     private static final boolean OLD = Boolean.getBoolean("pkc.plan.oldRelax");
     private static final double DEAD_END = 0.3;
     private static final double MARGIN = 2.0e-5;
@@ -95,8 +97,9 @@ final class PlanSolver {
     private final PlanOdds repeated = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds circled = new PlanOdds(SCREEN, 0.2, 0.3, HOPELESS, FAILED);
     private final PlanOdds parted = new PlanOdds(0.05, SCREEN, 0.3, HOPELESS, FAILED);
-    private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5);
+    private final PlanOdds walled = new PlanOdds(0.2, 0.3, 0.5, 0.8, 2.0);
     private final PlanOdds pressed = new PlanOdds(0.001, 0.01, 0.05);
+    private final PlanOdds seconds = new PlanOdds(0.3, HOPELESS, 1.0);
     private final PlanPress press;
     private final PlanOdds bumped = new PlanOdds(0.02, 0.05, 0.1);
 
@@ -160,6 +163,10 @@ final class PlanSolver {
             c.miss = c.start == null ? FAILED : descent.relaxedMiss;
             if (c.start != null && (c.miss >= SCREEN && c.miss < REFUSED || c.grab != null)) {
                 better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
+            } else if (SECONDS && c.start != null && c.miss >= AGAIN && descent.mayPass(c.miss) && seconds.worth(c.miss)) {
+                double before = c.miss;
+                better(c, descent.relaxFurther(c.plan, WindowSearch.CIRCLE, c.trail, c.start, c.miss));
+                seconds.tell(before, saved(before, c.miss));
             }
             if (c.miss > UNSURE) {
                 overParts(c);
@@ -173,7 +180,7 @@ final class PlanSolver {
                     better(c, chased(c));
                 }
             }
-            if (c.start != null && c.miss >= SCREEN && c.miss < WALLED && walled.worth(c.miss)) {
+            if (c.start != null && c.miss >= SCREEN && c.miss < (STEERS_INTO_WALLS ? FAILED : WALLED) && walled.worth(c.miss)) {
                 walled.tell(c.miss, false);
                 alongWalls(c);
             }
@@ -249,6 +256,11 @@ final class PlanSolver {
     }
 
     private double[] steeredFreely(PlanCandidate c) {
+        double[] headings = headingAlong(c);
+        return headings == null ? null : descent.relaxQuickly(c.plan, headings, null);
+    }
+
+    private double[] headingAlong(PlanCandidate c) {
         double[] out = new double[WindowRollout.MAX_TICKS];
         rollout.begin(c.plan);
         for (int t = 0; t < c.ticks; t++) {
@@ -268,7 +280,7 @@ final class PlanSolver {
             }
         }
         Arrays.fill(out, c.ticks, out.length, out[c.ticks - 1]);
-        return descent.relaxQuickly(c.plan, out, null);
+        return out;
     }
 
     private void better(PlanCandidate c, double[] start) {
@@ -282,16 +294,38 @@ final class PlanSolver {
         double before = c.miss;
         rollout.realWalls = true;
         try {
-            double[] start = descent.relaxQuickly(c.plan, c.start, null);
-            if (start != null && descent.relaxedMiss < SCREEN) {
-                c.start = start;
-                c.miss = Math.max(BEHIND, descent.relaxedMiss);
-                c.walls = true;
-                c.paid = () -> walled.gain(before);
+            if (before < WALLED && behindWalls(c, before, descent.relaxQuickly(c.plan, c.start, null), c.start) || !STEERS_INTO_WALLS) {
+                return;
             }
+            double[] headings = headingAlong(c);
+            if (headings == null) {
+                return;
+            }
+            rollout.realWalls = stopped(c.ticks);
+            behindWalls(c, before, descent.relaxQuickly(c.plan, headings, null), headings);
         } finally {
             rollout.realWalls = false;
         }
+    }
+
+    private boolean behindWalls(PlanCandidate c, double before, double[] start, double[] from) {
+        if (start == null || descent.relaxedMiss >= SCREEN) {
+            return false;
+        }
+        c.miss = Math.max(BEHIND, descent.relaxedMiss);
+        c.start = descent.play(c.plan, start) && rollout.length == c.ticks ? start : from;
+        c.walls = rollout.realWalls;
+        c.paid = () -> walled.gain(before);
+        return true;
+    }
+
+    private boolean stopped(int ticks) {
+        for (int t = 1; t <= ticks; t++) {
+            if (rollout.states[t].collidedHorizontally) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void holding(PlanCandidate c) {

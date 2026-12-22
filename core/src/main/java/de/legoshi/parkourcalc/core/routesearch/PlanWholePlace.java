@@ -31,6 +31,7 @@ final class PlanWholePlace {
     }
 
     final PlanMap map;
+    int wet = PlanMap.NONE;
     PlanWholeSpread spread;
     PlanWholeTrunks trunks;
     final Map<Integer, List<PlanWholePiece>> ends = new HashMap<Integer, List<PlanWholePiece>>();
