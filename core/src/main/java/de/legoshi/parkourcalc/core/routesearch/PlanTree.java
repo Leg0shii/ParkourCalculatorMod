@@ -285,6 +285,15 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     @Override
+    public boolean over() {
+        if (stopped.getAsBoolean()) {
+            cut = true;
+            return true;
+        }
+        return false;
+    }
+
+    @Override
     public double lowest(int tick) {
         if (tick > lastCatch) {
             return Double.MAX_VALUE;
@@ -332,7 +341,7 @@ final class PlanTree implements PlanReach.Landings {
         if (map.held != null && path.isEmpty() && leg.climb == null) {
             return true;
         }
-        if (!expects(climb)) {
+        if (over() || !expects(climb)) {
             return false;
         }
         boolean again = trunks != null && shutAt == path.size() && shutLeg != null && shutLeg.leave == leg.leave && shutLeg.exit == leg.exit && Double.compare(shutLeg.roof, leg.roof) == 0 && shutLeg.grab.ladder == climb.ladder && shutLeg.grab.enter == climb.enter;
