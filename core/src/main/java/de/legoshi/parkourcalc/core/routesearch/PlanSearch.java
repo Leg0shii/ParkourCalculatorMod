@@ -778,7 +778,7 @@ public final class PlanSearch {
             wholeNanos = nanos.get(Stage.MAP.ordinal());
             final AtomicInteger lengths = new AtomicInteger(least);
             if (map.pools.length > 0) {
-                add(swum());
+                add(swims(swum()));
             }
             for (int i = 0; map.pools.length == 0 && i < Math.min(MOST_WHOLE, Math.max(1, config.threads / THREADS_PER_WHOLE)); i++) {
                 PlanWhole.Config c = new PlanWhole.Config();
@@ -853,7 +853,7 @@ public final class PlanSearch {
         }
     }
 
-    private Task swum() {
+    private PlanWhole swum() {
         final PlanWhole.Config c = new PlanWhole.Config();
         c.onRoute = (keys, yaws) -> found(first, keys, yaws);
         c.mapped = timed == null ? forward : null;
@@ -863,10 +863,16 @@ public final class PlanSearch {
             search.shorterThan(limit);
             return abandoned();
         };
+        return search;
+    }
+
+    private Task swims(final PlanWhole search) {
         Task task = new Task(Stage.SOLVE, new Level(first, least, 0, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                search.run();
+                if (search.step()) {
+                    add(swims(search));
+                }
             }
         };
         task.whole = true;
