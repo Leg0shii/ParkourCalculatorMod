@@ -78,6 +78,7 @@ public final class RouteSearchConfig {
     public double landingSteerCost = 1.0;
     public int landingExtraLayers = 2;
     public boolean landingAudit = false;
+    public boolean landingDrop = false;
     public boolean goalFunnel = false;
     public int funnelTicks = 30;
 

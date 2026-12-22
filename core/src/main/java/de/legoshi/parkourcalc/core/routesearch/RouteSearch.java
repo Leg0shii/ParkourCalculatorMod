@@ -1588,6 +1588,10 @@ public final class RouteSearch {
                           int climbAfter, Cell c) {
             if (config.landingAudit && expanding != null && (p.onGround || p.medium != Medium.NONE)) auditLanding(expanding.probe, p);
             double score = estimate(p) + turnCost + (config.revisitCost == 0.0 ? 0.0 : config.revisitCost * visits(p));
+            if (score == Double.POSITIVE_INFINITY) {
+                out.skip();
+                return;
+            }
             out.add(new Proposal(action, delta, yaws, turnCost, p, sim.saveCheckpoint(), hold, climbAfter, false, c, score,
                     spreadKey(p)));
         }
@@ -1689,7 +1693,10 @@ public final class RouteSearch {
                     config.landingExtraLayers);
             landingNanos.add(System.nanoTime() - l0);
             landingCalls.increment();
-            if (Double.isInfinite(land)) landingDead.increment();
+            if (Double.isInfinite(land)) {
+                landingDead.increment();
+                if (config.landingDrop) return Double.POSITIVE_INFINITY;
+            }
             v = land;
         }
         if (Double.isNaN(v)) return straight + field.maxFinite();

@@ -51,6 +51,7 @@ public final class DistanceField {
     private final byte[] support;
     private final float maxFinite;
     private volatile int[][] landingBounds;
+    private volatile int landingFloor = Integer.MIN_VALUE;
     private final byte[] landingKind;
     private int[] edgeFrom = new int[1024];
     private int[] edgeTo = new int[1024];
@@ -652,6 +653,7 @@ public final class DistanceField {
         int layer = (int) Math.floor(y + EPS);
         double best = Double.POSITIVE_INFINITY;
         int left = -1;
+        int lowest = landingFloor();
         for (int n = 1; n <= maxTicks; n++) {
             y += w;
             w = (w - 0.08) * 0.98;
@@ -671,7 +673,7 @@ public final class DistanceField {
             f *= 0.91;
             reach += thrust * drift;
             layer = now;
-            if (left == 0 || now < y0) break;
+            if (left == 0 || now < lowest) break;
         }
         return best;
     }
@@ -725,6 +727,21 @@ public final class DistanceField {
         if (k == Kind.STEP || hasTop(x, y - 1, z)) return 3;
         if (k == Kind.CLIMB || inWater(x, y, z)) return 2;
         return 1;
+    }
+
+    private int landingFloor() {
+        int known = landingFloor;
+        if (known != Integer.MIN_VALUE) return known;
+        int found = y0 + sy;
+        for (int y = 0; y < sy; y++) {
+            int[] b = layerBounds(y);
+            if (b[0] <= b[1]) {
+                found = y0 + y;
+                break;
+            }
+        }
+        landingFloor = found;
+        return found;
     }
 
     private int[] layerBounds(int y) {
