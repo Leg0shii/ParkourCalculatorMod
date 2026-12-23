@@ -138,6 +138,7 @@ final class PlanCalmModel {
     private final List<List<double[]>> leaps = new ArrayList<List<double[]>>();
     private final double[][] hops;
 
+    private final double[] sideRoom = new double[4];
     int count;
     double[] motion;
     int[] kind = new int[64];
@@ -946,7 +947,7 @@ final class PlanCalmModel {
     }
 
     private void avoid(double[] box, int before, int after, double[][] place, boolean onlyForced) {
-        double[] room = new double[4];
+        double[] room = sideRoom;
         int ways = 0;
         int best = 0;
         for (int side = 0; side < 4; side++) {

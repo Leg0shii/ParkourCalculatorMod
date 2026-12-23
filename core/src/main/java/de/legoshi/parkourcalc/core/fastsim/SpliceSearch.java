@@ -112,6 +112,14 @@ public final class SpliceSearch {
         final long[] cells = new long[1 << 18];
         final int[] marks = new int[1 << 18];
         int stamp;
+        Kids kids;
+
+        Kids kids(int size, boolean ranked, boolean routed) {
+            if (kids == null || kids.parent.length < size) kids = new Kids(size, ranked, routed);
+            kids.count = 0;
+            kids.most = size;
+            return kids;
+        }
 
         FastPlayer copy(FastPlayer from) {
             int n = spare.size();
@@ -394,6 +402,7 @@ public final class SpliceSearch {
         final double[] prog;
         final double[] route;
         int count;
+        int most;
 
         Kids(int size, boolean ranked, boolean routed) {
             states = new FastPlayer[size];
@@ -425,7 +434,7 @@ public final class SpliceSearch {
         for (int t = 1; t <= depth && !stopped(); t++) {
             Layer from = layers.get(t - 1);
             int cap = from.size * (routePart > 0.0 ? 125 : 80);
-            Kids kids = new Kids(Math.min(cap, 1 << 16), fieldPart > 0.0, routePart > 0.0);
+            Kids kids = work.kids(Math.min(cap, 1 << 16), fieldPart > 0.0, routePart > 0.0);
             work.fresh();
             movement.world(WaveYaw.at(world, worlds, a + t - 1));
             Found reached = expand(movement, work, ref, keys, yaws, a, layers, kids, pool);
@@ -463,8 +472,8 @@ public final class SpliceSearch {
             FastPlayer p = from.states[s];
             int nk = keysAt(keySet, keys, a + t - 1);
             int ny = yawsAt(yawSet, ref, yaws, p, a + t);
-            for (int ki = 0; ki < nk && kids.count < kids.states.length && reached == null; ki++) {
-                for (int yi = 0; yi < ny && kids.count < kids.states.length; yi++) {
+            for (int ki = 0; ki < nk && kids.count < kids.most && reached == null; ki++) {
+                for (int yi = 0; yi < ny && kids.count < kids.most; yi++) {
                     scratch.copyFrom(p);
                     scratch.yaw = yawSet[yi];
                     movement.tick(scratch, keySet[ki]);
