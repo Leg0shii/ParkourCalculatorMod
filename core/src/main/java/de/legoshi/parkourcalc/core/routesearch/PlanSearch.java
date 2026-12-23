@@ -554,6 +554,13 @@ public final class PlanSearch {
         return firstPossibleTick >= 0 ? forward : null;
     }
 
+    PlanForward waysFor(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, int ticks) {
+        FastPlayer from = start.copy();
+        from.onGround &= !from.inWater && (from.medium & Movement189.MEDIUM_WATER) == 0;
+        PlanForward known = this.world == world && this.timeline == null && timeline == null && this.goal == goal && RouteMemory.sameState(origin, from) ? ways() : null;
+        return known != null && known.last() > ticks && known.whole() ? known : null;
+    }
+
     private PlanMap drawn(boolean swims) {
         return drawn(swims, springs, false);
     }
@@ -570,6 +577,7 @@ public final class PlanSearch {
     private String plan(boolean swims) {
         if (config.mapped != null) {
             forward = config.mapped;
+            forward.serves(config.cancelled);
             map = config.view != null ? config.view : forward.map;
             limit = Math.min(limit, forward.limit + 1);
             firstPossibleTick = forward.firstGoalTick;
@@ -2433,7 +2441,7 @@ public final class PlanSearch {
         int again = config.ways && !root.rare && !wall.wet() ? PlanDull.again(touches.merge(Arrays.<Object>asList(wall.x, wall.z), 1, Integer::sum)) : 0;
         next.lag = leads ? 0 : again;
         next.leapt = level.leaps();
-        next.hopped = root.climbs() ? root.hopped + 1 : 0;
+        next.hopped = HOPS && root.climbs() ? root.hopped + 1 : 0;
         next.lead = root.rare ? PlanLeads.NONE : leading.of(wall, !leads);
         next.strange = root.rare;
         next.offer = next.guide == null ? null : root.offer;
