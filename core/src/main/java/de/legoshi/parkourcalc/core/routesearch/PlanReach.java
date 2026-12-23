@@ -300,7 +300,7 @@ final class PlanReach {
     }
 
     void back(PlanCells cells) {
-        if (!linked && cells != null) {
+        if (cells != null && !cells.leads) {
             wake();
             room.back(cells);
         }
@@ -323,7 +323,8 @@ final class PlanReach {
             return spent;
         }
         if (spent != null) {
-            all.add(spent);
+            wake();
+            all.add(spent, room);
             back(spent);
         }
         return all;
@@ -480,6 +481,7 @@ final class PlanReach {
         out.lag = PlanQuickGrow.lag(radius, cells.lag);
         out.height = height;
         out.before = linked ? cells : null;
+        cells.leads |= linked;
         out.drift = drifting(cells, distance, speed, PlanDrift.ANY);
         return out;
     }
@@ -717,6 +719,9 @@ final class PlanReach {
             fly(new Leg(surface, tick, WindowContact.Exit.WALK), edge, tick, height, RESTING, push, limit);
         }
         if (map.surfaces[surface].perch) {
+            if (aloft == null && cells != from) {
+                back(cells);
+            }
             return;
         }
         PlanVault.twice(this, landings, new Leg(surface, tick, WindowContact.Exit.JUMP), cells, limit);
@@ -731,6 +736,9 @@ final class PlanReach {
             PlanCells vaulted = tick + PlanVault.TICKS <= limit && PlanVault.fits(map, surface, other) ? PlanVault.forward(this, surface, other, cells) : null;
             if (vaulted != null) {
                 landings.land(new Leg(surface, tick, WindowContact.Exit.JUMP).over(PlanVault.LEG), other, tick + PlanVault.TICKS, vaulted, 0.0);
+                if (!landings.keepsLanded()) {
+                    back(vaulted);
+                }
             }
             if (on != null && (up > SAME || PlanMovesGrips.changes(map, surface, other))) {
                 step(step, on, other, push, tick);
@@ -739,17 +747,36 @@ final class PlanReach {
                 step(step, off, other, push, tick);
             }
         }
+        if (off != edge) {
+            back(off);
+        }
+        back(on);
+        if (aloft == null) {
+            if (edge != cells) {
+                back(edge);
+            }
+            if (cells != from) {
+                back(cells);
+            }
+        }
     }
 
     private void step(Leg leg, PlanCells from, int to, double push, int tick) {
         RunGroup.check();
         double height = map.surfaces[to].height;
         double distance = from.speed + push;
-        PlanCells out = moved(from, distance, distance * DRAG * map.surfaces[leg.from].slipperiness, height);
-        out = within(standing(out, to), map.free(height, height + WindowScene.BODY));
+        PlanCells far = moved(from, distance, distance * DRAG * map.surfaces[leg.from].slipperiness, height);
+        PlanCells there = standing(far, to);
+        if (there != far) {
+            back(far);
+        }
+        PlanCells out = kept(there, map.free(height, height + WindowScene.BODY));
         out = out != null && PlanMovesGrips.changes(map, leg.from, to) ? gripping(to, out) : out;
         if (out != null) {
             PlanMovesHovers.land(map, landings, leg, to, tick + 1, out, 0.0);
+            if (!landings.keepsLanded()) {
+                back(out);
+            }
         }
     }
 
@@ -806,13 +833,25 @@ final class PlanReach {
     }
 
     void fly(Leg leg, PlanCells from, int tick, double height, double motion, double push, int limit) {
-        Flight flight = new Flight(leg, from, tick, height, motion, push, limit);
+        fly(new Flight(leg, from, tick, height, motion, push, limit));
+    }
+
+    private void glide(Leg leg, PlanCells own, int tick, double height, double motion, double push, int limit) {
+        Flight flight = new Flight(leg, own, tick, height, motion, push, limit);
+        flight.own = true;
+        fly(flight);
+    }
+
+    private void fly(Flight flight) {
         if (aloft != null) {
             aloft.add(flight);
             return;
         }
         while (flies(flight)) {
             step(flight);
+        }
+        if (flight.own) {
+            back(flight.cells);
         }
     }
 
@@ -867,7 +906,7 @@ final class PlanReach {
         }
         cells = travelled(cells, distance, speed, nextY, nextY, nextY + WindowScene.BODY);
         back(own);
-        f.own = !linked;
+        f.own = true;
         f.cells = cells;
         f.tick = t + 1;
         f.y = nextY;
@@ -1517,9 +1556,11 @@ final class PlanReach {
             return true;
         }
         if (before == null) {
-            climbed.put(key, cells.copy());
+            wake();
+            climbed.put(key, room.copy(cells));
         } else {
-            before.add(cells);
+            wake();
+            before.add(cells, room);
         }
         return false;
     }
@@ -1568,8 +1609,10 @@ final class PlanReach {
             if (below == null) {
                 continue;
             }
-            below = travelled(below, distance, speed, feet, feet, feet + WindowScene.BODY);
-            fly(leg.under(feet), below, t + 1, feet, RESTING, 0.0, limit);
+            PlanCells bumped = travelled(below, distance, speed, feet, feet, feet + WindowScene.BODY);
+            back(below);
+            below = bumped;
+            glide(leg.under(feet), below, t + 1, feet, RESTING, 0.0, limit);
         }
     }
 
@@ -1577,20 +1620,22 @@ final class PlanReach {
         for (double feet : map.ceilingsBetween(y + 2.0 * SAME, nextY)) {
             PlanCells open = within(cells, map.free(y, nextY + WindowScene.BODY));
             PlanCells ahead = open == null ? null : travelled(open, distance, speed, y, y, y + WindowScene.BODY);
-            PlanCells ducked = ahead == null ? null : under(ahead.copy(), y, feet);
+            back(open);
+            PlanCells ducked = ahead == null ? null : under(ahead, y, feet);
+            PlanCells past = PlanMovesDucks.past(this, ahead, ducked, distance);
+            back(ahead);
             if (ducked == null) {
                 continue;
             }
-            PlanCells past = PlanMovesDucks.past(this, ahead, ducked, distance);
-            fly(leg.under(feet).over(PlanHop.ROOF), ducked, t + 1, y, RESTING, 0.0, limit);
+            glide(leg.under(feet).over(PlanHop.ROOF), ducked, t + 1, y, RESTING, 0.0, limit);
             if (past != null) {
-                fly(leg.under(feet).over(PlanMovesDucks.PAST), past, t + 1, y, RESTING, 0.0, limit);
+                glide(leg.under(feet).over(PlanMovesDucks.PAST), past, t + 1, y, RESTING, 0.0, limit);
             }
         }
         for (int i = 0; i < map.hops.length; i++) {
             PlanCells past = map.hops[i].surface == leg.from ? map.hops[i].forward(this, cells, distance, speed) : null;
             if (past != null) {
-                fly(leg.over(PlanHop.LEG - i), past, t + 1, y, RESTING, 0.0, limit);
+                glide(leg.over(PlanHop.LEG - i), past, t + 1, y, RESTING, 0.0, limit);
             }
         }
     }
@@ -1603,6 +1648,9 @@ final class PlanReach {
             PlanCells out = landings.wants(lift.onto, t + 1) ? PlanLift.forward(this, lift, cells, y, distance, speed) : null;
             if (out != null) {
                 landings.land(leg.over(PlanMovesHopLifts.onto(leg.floor, lift.floor)), lift.onto, t + 1, out, 0.0);
+                if (!landings.keepsLanded()) {
+                    back(out);
+                }
             }
         }
     }

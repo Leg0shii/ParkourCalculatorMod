@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.Arrays;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
 final class PlanRoom {
@@ -64,6 +65,19 @@ final class PlanRoom {
         out.height = 0.0;
         out.before = null;
         out.drift = null;
+        return out;
+    }
+
+    PlanCells empty(int low, int high, int west, int east) {
+        PlanCells out = cells(low, high, west, east);
+        Arrays.fill(out.bits, 0L);
+        return out;
+    }
+
+    PlanCells copy(PlanCells of) {
+        PlanCells out = cells(of.low, of.high, of.west, of.east);
+        System.arraycopy(of.bits, 0, out.bits, 0, of.bits.length);
+        out.describe(of);
         return out;
     }
 

@@ -928,7 +928,7 @@ final class PlanMap implements Cloneable {
                 break;
             }
         }
-        return bestRow < 0 ? null : new double[]{cornerX + (bestColumn + 0.5) / PER_BLOCK, cornerZ + (bestRow + 0.5) / PER_BLOCK};
+        return bestRow < 0 ? null : new double[]{cornerX + (bestColumn + 0.5) / PER_BLOCK, cornerZ + (bestRow + 0.5) / PER_BLOCK, cells.height};
     }
 
     private int nearestColumn(PlanCells cells, long[] mask, int z, double column) {

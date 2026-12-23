@@ -24,36 +24,32 @@ final class PlanTwins {
         }
     }
 
-    private final Map<List<Object>, Past> known = new ConcurrentHashMap<List<Object>, Past>();
+    private final Map<PlanKey, Past> known = new ConcurrentHashMap<PlanKey, Past>();
 
-    static List<Object> name(PlanCandidate c, PlanMap map) {
+    static PlanKey name(PlanCandidate c, PlanMap map) {
         if (c.grab == null || !map.ladders[c.grab.ladder].wet() || c.start == null) {
             return null;
         }
-        List<Object> out = PlanDeadEnds.way(c.draft);
+        PlanKey.Ink out = PlanDeadEnds.way(c.draft).more();
         PlanReach.Climb grab = c.grab;
         PlanReach.Climb climb = c.path.get(c.path.size() - 1).leg.climb;
-        out.addAll(Arrays.<Object>asList(grab.ladder, grab.touch, grab.kicks, grab.beside, grab.turn, grab.slack, c.miss, c.walls));
+        out.add(grab.ladder).add(grab.touch).add(grab.kicks).add(grab.beside).add(grab.turn).add(grab.slack).add(c.miss).add(c.walls);
         if (climb != null) {
-            out.addAll(Arrays.<Object>asList(climb.ladder, climb.presses, climb.kicks, climb.beside, climb.slack, climb.across, climb.then, climb.thenTurn));
+            out.add(climb.ladder).add(climb.presses).add(climb.kicks).add(climb.beside).add(climb.slack).add(climb.across).add(climb.then).add(climb.thenTurn);
         }
-        out.add(Arrays.hashCode(Arrays.copyOf(c.start, c.ticks)));
-        return out;
+        for (int i = 0; i < c.ticks; i++) {
+            out.add(c.start[i]);
+        }
+        return out.key();
     }
 
-    private static List<Object> key(List<Object> name, int start) {
-        List<Object> out = new ArrayList<Object>(name);
-        out.add(start);
-        return out;
+    Past of(PlanKey name, int start) {
+        return name == null ? null : known.get(name.with(start));
     }
 
-    Past of(List<Object> name, int start) {
-        return name == null ? null : known.get(key(name, start));
-    }
-
-    void tell(List<Object> name, int start, Past past) {
+    void tell(PlanKey name, int start, Past past) {
         if (name != null) {
-            known.putIfAbsent(key(name, start), past);
+            known.putIfAbsent(name.with(start), past);
         }
     }
 }
