@@ -116,7 +116,7 @@ public final class ExactGateChain {
             boolean none = report.refused >= limit - tick && report.certain();
             Map<Integer, TreeMap<Double, ProofSet>> found = run.gate.arrivals();
             System.out.println(String.format(Locale.ROOT, "FROM %s at %d rise %+.4f TO %s by %d: %s passes %d nodes %d seconds %.1f%s", from, tick, rise, to, limit, none ? "NONE" : found == null ? "NOTHING KNOWN"
-                    : "first " + (tick + (found.isEmpty() ? 0 : ((TreeMap<Integer, TreeMap<Double, ProofSet>>) found).firstKey())), report.passes, report.nodes, report.seconds, report.certain() ? "" : " NOT CERTAIN"));
+                    : "first " + (tick + (found.isEmpty() ? 0 : ((TreeMap<Integer, TreeMap<Double, ProofSet>>) found).firstKey())), report.passes, report.nodes, report.seconds, report.certain() ? "" : " NOT CERTAIN unsupported " + report.unsupported + " left " + report.leftRegion + " unseen " + report.problem.unseen()));
             if (!none && found == null) continue;
             StringBuilder out = new StringBuilder("# " + from + " " + tick + " rise " + rise + " to " + to + " by " + limit + "\n");
             if (!none) {

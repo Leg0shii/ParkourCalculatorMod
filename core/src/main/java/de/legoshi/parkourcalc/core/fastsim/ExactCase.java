@@ -30,6 +30,8 @@ final class ExactCase {
     private final double deepest;
     private final double highest;
     private Boolean enclosed;
+    private Boolean farOff;
+    private static final int MOST_COLUMNS = 3000;
     final String beyond;
     private static final double HEAD = 0.85;
     private final ExactBlocksEffects effects;
@@ -307,7 +309,83 @@ final class ExactCase {
         String sides = new ExactWorlds(timeline, world, horizon).unseen(region);
         if (sides.isEmpty() && !leavesWorld) return "";
         if (enclosed()) return "";
+        if (!sides.contains("y") && (beyond.isEmpty() || "side".equals(beyond) && highest <= worlds.get(0).maxY() - HEAD) && farOff()) return "";
         return sides.isEmpty() ? "far " + beyond : sides;
+    }
+
+    private boolean farOff() {
+        if (farOff == null) farOff = farOff(columns());
+        return farOff;
+    }
+
+    private List<int[]> columns() {
+        FastWorld any = worlds.get(0);
+        double low = Math.max(any.minY(), deepest - 2.0);
+        double high = Math.min(any.maxY(), highest + 3.0);
+        List<int[]> out = new ArrayList<int[]>();
+        for (int x = any.minX(); x <= any.maxX(); x++) {
+            for (int z = any.minZ(); z <= any.maxZ(); z++) {
+                boolean slides = false;
+                for (FastWorld w : worlds) slides |= slides(w, x, z, low, high, false);
+                if (slides) out.add(new int[] {x, z});
+                if (out.size() > MOST_COLUMNS) return null;
+            }
+        }
+        return out;
+    }
+
+    private boolean farOff(List<int[]> columns) {
+        if (columns == null) return false;
+        FastWorld any = worlds.get(0);
+        double speed = ExactStart.speed(start);
+        double[] dry = ways(over("stone", 0.6F), speed);
+        double[] late = ways(over("stone", 0.6F), Math.max(speed, effects.iceSpeed));
+        double[] left = late.clone();
+        for (int n = 1; n <= horizon; n++) left[n] = late[1] + late[n - 1];
+        int many = columns.size();
+        int[] from = new int[many];
+        int[] home = new int[many];
+        for (int i = 0; i < many; i++) {
+            from[i] = ticks(dry, fromStart(columns.get(i)));
+            home[i] = ticks(left, toGoal(columns.get(i)));
+        }
+        spread(columns, left, from);
+        spread(columns, left, home);
+        double half = ExactStart.half();
+        double[][] sides = {{0, -1, any.minX() + 1.0}, {0, 1, any.maxX()}, {1, -1, any.minZ() + 1.0}, {1, 1, any.maxZ()}};
+        for (double[] side : sides) {
+            boolean alongX = side[0] == 0;
+            double begin = side[1] * (side[2] - (alongX ? start.posX : start.posZ)) - half;
+            double end = side[1] * (side[2] - (side[1] < 0 ? alongX ? goal.minX : goal.minZ : alongX ? goal.maxX : goal.maxZ));
+            int there = ticks(dry, begin);
+            int back = ticks(late, end);
+            for (int i = 0; i < many; i++) {
+                int at = columns.get(i)[alongX ? 0 : 1];
+                double gap = Math.max(0.0, side[1] * (side[2] - (side[1] < 0 ? at : at + 1.0)) - BESIDE);
+                there = Math.min(there, from[i] + ticks(left, gap));
+                back = Math.min(back, ticks(late, gap) + home[i]);
+            }
+            if (there + back <= horizon) return false;
+        }
+        return true;
+    }
+
+    private static void spread(List<int[]> columns, double[] left, int[] time) {
+        int many = time.length;
+        boolean[] done = new boolean[many];
+        for (int round = 0; round < many; round++) {
+            int next = -1;
+            for (int i = 0; i < many; i++) if (!done[i] && (next < 0 || time[i] < time[next])) next = i;
+            if (time[next] >= left.length) return;
+            done[next] = true;
+            int[] a = columns.get(next);
+            for (int i = 0; i < many; i++) {
+                if (done[i]) continue;
+                int[] b = columns.get(i);
+                double gap = Math.hypot(Math.max(0.0, Math.abs(a[0] - b[0]) - 1 - 2 * BESIDE), Math.max(0.0, Math.abs(a[1] - b[1]) - 1 - 2 * BESIDE));
+                time[i] = Math.min(time[i], time[next] + ticks(left, gap));
+            }
+        }
     }
 
     private boolean enclosed() {
