@@ -33,7 +33,7 @@ import java.util.function.Predicate;
 public final class PlanSearch {
 
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
-    private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
+    private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 1);
     private static final boolean TO_LIMIT = !"false".equals(System.getProperty("pkc.plan.toLimit"));
     private static final double EXTRA_SHARE = Double.parseDouble(System.getProperty("pkc.plan.extraShare", "1.0"));
     private static final int MOST_PULLS = Integer.getInteger("pkc.route.pulls", 6);
@@ -2155,7 +2155,7 @@ public final class PlanSearch {
                 }
                 if (offLadder != null && level.root.offset >= settledFrom && !level.root.rare && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.climbs() && !candidate.brushes() && !map.ladders[candidate.held.ladder].wet()
                         && candidate.miss < OFF_LADDER_MISS && level.target < limit) {
-                    offLadder.askOffLadder(plan, draft, level.root);
+                    offLadder.askOffLadder(plan, draft, level.root, candidate.miss);
                 }
                 if (hops != null && level.root.offset >= settledFrom && plan != null && candidate != null && level.target < limit && hopsOver(level.root, candidate)) {
                     hops.askHop(plan, draft, level.root, level.target, candidate.miss);

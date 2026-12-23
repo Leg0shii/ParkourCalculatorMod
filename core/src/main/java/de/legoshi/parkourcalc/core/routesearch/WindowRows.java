@@ -304,6 +304,9 @@ final class WindowRows {
             double left = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
             add(t, -face.normalX, -face.normalZ, left + HAIR);
         }
+        if (rollout.runs() && climbing && !end && flown.climbedTo && flown.grip != null && flown.slack >= 0 && t == flown.slack + 1) {
+            backOn(flown.beside != null && t >= flown.turn ? flown.beside : flown.grip, t);
+        }
         if (BESIDE_CLIMB && climbing && !end && flown.climbedTo && flown.grip != null && t <= flown.release) {
             besideClimb(flown, t);
         }
@@ -601,6 +604,12 @@ final class WindowRows {
         }
         add(beside, alongX ? -1 : 0, alongX ? 0 : -1, whole[0] - at + HAIR);
         add(beside, alongX ? 1 : 0, alongX ? 0 : 1, at - whole[1] + HAIR);
+    }
+
+    private void backOn(PlanLadder face, int t) {
+        FastPlayer p = rollout.states[t];
+        double off = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
+        add(t, -face.normalX, -face.normalZ, off - p.jumpMovementFactor + margin);
     }
 
     private void leans(WindowContact flown, int t) {

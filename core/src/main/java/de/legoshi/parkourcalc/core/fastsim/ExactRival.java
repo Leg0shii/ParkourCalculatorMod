@@ -46,6 +46,8 @@ final class ExactRival {
     private static final double RUNG = 0.15000000596046448;
     boolean unsure;
     int crept;
+    int asked;
+    int grazed;
 
     ExactRival(ExactCase problem) {
         this.problem = problem;
@@ -238,7 +240,7 @@ final class ExactRival {
 
     private void expand(Spot from, List<Spot> next) {
         for (int mode : rules.modesOf(from.entry.node)) {
-            rules.mode = mode;
+            rules.enter(from.entry.node, mode);
             expandIn(from, next);
         }
         unsure |= rules.unsupported || rules.leftRegion;
@@ -280,7 +282,10 @@ final class ExactRival {
                     ProofNode o = s.entry.node;
                     if (ExactRivalPlace.flags(o) != flags || o.vy != node.vy || o.ground != node.ground || s.entry.low > b + LOOSE || s.entry.high < a - LOOSE) continue;
                     if (own == null) own = bounds(ExactLandSet.inner(node.set));
-                    if (touch(own, s.bound)) link(from, s.id, node, lift);
+                    if (!touch(own, s.bound)) continue;
+                    asked++;
+                    if (ProofTiles.apart(node.tile, o.tile)) grazed++;
+                    else link(from, s.id, node, lift);
                 }
             }
         };

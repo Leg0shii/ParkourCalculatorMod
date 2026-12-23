@@ -924,14 +924,14 @@ public final class WaveRoute {
         }
         PlanForward known = lately;
         lately = null;
-        if (!seeksCalmerLength || cancelled) {
+        if (!seeksCalmerLength) {
             return;
         }
         double[] shortest = turns(shown);
         if (CalmerLength.calm(shortest)) {
             return;
         }
-        if (slowerCalm()) {
+        if (cancelled || slowerCalm()) {
             offer(new CalmerLength(world, worlds, origin(), goal, this::planCalm, new CalmerLength.Config()), null, shown, shortest);
             return;
         }
