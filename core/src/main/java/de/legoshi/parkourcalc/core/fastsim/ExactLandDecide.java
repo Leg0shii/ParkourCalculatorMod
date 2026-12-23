@@ -149,8 +149,13 @@ final class ExactLandDecide implements ExactRun.Decide {
         boolean hopeless = room < HOPELESS || over.getAsBoolean();
         List<ExactLand.Move> out = hopeless || !QUICK ? null : land.quick(LEAST);
         int quick = land.reached;
-        if (say != null) tell(String.format(Locale.ROOT, "LANDING room %.6f settled %d solves %.3f s, quick %s reached %d, %d solves %.3f s%s", room, solves, (settled - since) / 1.0e9, out != null, quick, land.solves - solves, (System.nanoTime() - settled) / 1.0e9, land.stuck));
-        if (out == null && !hopeless) out = land.land(LEAST);
+        if (say != null) tell(String.format(Locale.ROOT, "LANDING room %.6f settled %d solves %.3f s, quick %s back %d times reached %d, %d solves %.3f s%s", room, solves, (settled - since) / 1.0e9, out != null, land.backs, quick, land.solves - solves, (System.nanoTime() - settled) / 1.0e9, land.stuck));
+        solves = land.solves;
+        settled = System.nanoTime();
+        if (out == null && !hopeless) {
+            out = land.land(LEAST);
+            if (say != null) tell(String.format(Locale.ROOT, "LANDING wide %s reached %d, %d solves %.3f s", out != null, land.reached, land.solves - solves, (System.nanoTime() - settled) / 1.0e9));
+        }
         way.reached = Math.max(quick, land.reached);
         if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.stuck + land.why() : ""));
         return out;

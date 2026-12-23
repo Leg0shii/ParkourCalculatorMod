@@ -80,6 +80,7 @@ public final class ExactFree {
             window.tube = ExactWindow.tube(wide);
             window.near = NEAR;
             window.thin = THIN;
+            window.walkers = Integer.getInteger("pkc.free.walkers", 1);
             window.decides = System.getProperty("pkc.proof.decide", ExactDuel.WALK);
             if (LOUD) window.say = System.out::println;
             window.ask(at - from, to - from, less, (long) (seconds * 1e9) - (System.nanoTime() - since));
