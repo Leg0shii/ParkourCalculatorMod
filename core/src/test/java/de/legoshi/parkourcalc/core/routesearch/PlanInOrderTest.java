@@ -9,6 +9,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -68,6 +69,30 @@ public class PlanInOrderTest {
         assertEquals(shortest.ticks, ticks);
         assertTrue(search.note(), search.inOrder(order, ticks, () -> false));
         assertEquals(ticks, found.get(0).length);
+    }
+
+    @Test
+    public void aStartThatHangsOnTheLadderIsNoContactOfItsOwn() {
+        Movement189 movement = new Movement189(world);
+        FastPlayer hangs = from.copy();
+        int at = 0;
+        while (!WindowScene.holds(hangs)) {
+            hangs.yaw = shortest.yaws[at];
+            movement.tick(hangs, shortest.keys[at++]);
+        }
+        int[] keys = Arrays.copyOfRange(shortest.keys, at, shortest.ticks);
+        float[] yaws = Arrays.copyOfRange(shortest.yaws, at, shortest.ticks);
+        PlanMap map = PlanSearch.mapped(world, null, hangs, goal(), new PlanSearch.Config()).map;
+        List<Integer> rest = PlanOrders.order(PlanOrders.contacts(map, world, t -> world, hangs, keys, yaws));
+        assertEquals(1, rest.size());
+        assertTrue(rest.get(0) >= 0);
+        List<int[]> found = new ArrayList<int[]>();
+        PlanWhole search = new PlanWhole(world, null, hangs, goal(), into(found));
+        int ticks = 1;
+        while (ticks <= keys.length && !search.inOrder(rest, ticks, () -> false)) {
+            ticks++;
+        }
+        assertTrue(search.note(), ticks <= keys.length);
     }
 
     @Test
