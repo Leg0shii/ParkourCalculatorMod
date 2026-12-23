@@ -90,10 +90,13 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
         for (FastWorld world : worlds) world.set(at[0], at[1], at[2], kind);
         boolean all = true;
         for (int i = 0; i < clicks.length; i++) all &= clicks[i] >= w.ticks() || hit(i == 0 ? shut : later, path.get(clicks[i]), at, kind.sight);
-        if (all) sight = new ExactWorldsSight(worlds, at);
-        faced = all;
-        for (int i = 0; i < clicks.length; i++) faced &= clicks[i] >= w.ticks() || !Double.isNaN(ButtonRay.pitch(i == 0 ? shut : later, path.get(clicks[i]), at, w.yaws[clicks[i]], w.yaws[clicks[i]]));
-        else for (int i = 0; i < 3; i++) worlds.get(i).set(at[0], at[1], at[2], had[i]);
+        if (all) {
+            sight = new ExactWorldsSight(worlds, at);
+            faced = true;
+            for (int i = 0; i < clicks.length; i++) faced &= clicks[i] >= w.ticks() || !Double.isNaN(ButtonRay.pitch(i == 0 ? shut : later, path.get(clicks[i]), at, w.yaws[clicks[i]], w.yaws[clicks[i]]));
+        } else {
+            for (int i = 0; i < 3; i++) worlds.get(i).set(at[0], at[1], at[2], had[i]);
+        }
         return all;
     }
 
