@@ -31,7 +31,7 @@ import java.util.zip.GZIPOutputStream;
 
 final class ExactRivalParts {
 
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
     private static final int BESIDE = 3;
 
     static final class Part {
@@ -40,6 +40,11 @@ final class ExactRivalParts {
         final int depth;
         final String name;
         final double share;
+        int asked = Integer.MAX_VALUE;
+        int silent;
+        double coarse = Double.POSITIVE_INFINITY;
+        int level;
+        int at = -1;
 
         Part(List<List<ProofSearch.Entry>> kept, long used, int depth, String name, double share) {
             this.kept = kept;
@@ -175,6 +180,11 @@ final class ExactRivalParts {
                 out.writeInt(p.depth);
                 out.writeUTF(p.name);
                 out.writeDouble(p.share);
+                out.writeInt(p.asked);
+                out.writeInt(p.silent);
+                out.writeDouble(p.coarse);
+                out.writeInt(p.level);
+                out.writeInt(p.at);
                 out.writeInt(p.kept.size());
                 for (List<ProofSearch.Entry> layer : p.kept) {
                     out.writeInt(layer.size());
@@ -234,6 +244,11 @@ final class ExactRivalParts {
                 int depth = in.readInt();
                 String name = in.readUTF();
                 double share = in.readDouble();
+                int asked = in.readInt();
+                int silent = in.readInt();
+                double coarse = in.readDouble();
+                int level = in.readInt();
+                int at = in.readInt();
                 int layers = in.readInt();
                 List<List<ProofSearch.Entry>> kept = new ArrayList<List<ProofSearch.Entry>>();
                 for (int t = 0; t < layers; t++) {
@@ -242,7 +257,13 @@ final class ExactRivalParts {
                     for (int k = 0; k < size; k++) layer.add(read(in, shape));
                     kept.add(layer);
                 }
-                out.open.add(new Part(kept, used, depth, name, share));
+                Part part = new Part(kept, used, depth, name, share);
+                part.asked = asked;
+                part.silent = silent;
+                part.coarse = coarse;
+                part.level = level;
+                part.at = at;
+                out.open.add(part);
             }
         }
         return out;
