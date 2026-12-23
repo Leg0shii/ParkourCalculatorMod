@@ -203,11 +203,21 @@ final class PlanPool {
         return known;
     }
 
+    private static final ThreadLocal<Strokes> STROKES = ThreadLocal.withInitial(Strokes::new);
+
+    private static final class Strokes {
+        final double[] ys = new double[MOST_STROKES * (MOST_STROKES + 1)];
+        final int[] ticks = new int[ys.length];
+        final int[] heights = new int[ys.length];
+        final boolean[] blocked = new boolean[ys.length];
+    }
+
     private Swims swimsFrom(PlanLadder[] kinds, double height, double motion) {
-        double[] ys = new double[MOST_STROKES * (MOST_STROKES + 1)];
-        int[] ticks = new int[ys.length];
-        int[] heights = new int[ys.length];
-        boolean[] blocked = new boolean[ys.length];
+        Strokes strokes = STROKES.get();
+        double[] ys = strokes.ys;
+        int[] ticks = strokes.ticks;
+        int[] heights = strokes.heights;
+        boolean[] blocked = strokes.blocked;
         int n = 0;
         double deepest = Double.MAX_VALUE;
         double highest = -Double.MAX_VALUE;

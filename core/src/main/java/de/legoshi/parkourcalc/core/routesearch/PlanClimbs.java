@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 final class PlanClimbs {
@@ -22,6 +22,7 @@ final class PlanClimbs {
         final int ladder;
         final int height;
         final boolean wet;
+        final long key;
         double exact = Double.NaN;
         private final Map<Node, long[]> next = new HashMap<Node, long[]>();
         private final List<Node> before = new ArrayList<Node>();
@@ -38,6 +39,7 @@ final class PlanClimbs {
             this.id = id;
             this.ladder = climb.ladder;
             this.height = climb.height;
+            this.key = key(climb);
         }
 
         private long[] to(Node node) {
@@ -89,6 +91,51 @@ final class PlanClimbs {
         private boolean meets(int fall, int ticks, PlanCells later) {
             PlanCells[] at = fallCells[fall];
             return !PLACES || ticks < at.length && at[ticks] != null && at[ticks].meets(later);
+        }
+    }
+
+    private static final class Nodes {
+        private volatile AtomicReferenceArray<Node> slots = new AtomicReferenceArray<Node>(256);
+        private int count;
+
+        private static int slot(long key, int size) {
+            return (int) (key * 0x9E3779B97F4A7C15L >>> 32) & size - 1;
+        }
+
+        Node get(long key) {
+            AtomicReferenceArray<Node> at = slots;
+            int size = at.length();
+            for (int i = slot(key, size); ; i = i + 1 & size - 1) {
+                Node node = at.get(i);
+                if (node == null || node.key == key) {
+                    return node;
+                }
+            }
+        }
+
+        void put(Node node) {
+            AtomicReferenceArray<Node> at = slots;
+            if (2 * ++count > at.length()) {
+                AtomicReferenceArray<Node> more = new AtomicReferenceArray<Node>(2 * at.length());
+                for (int i = 0; i < at.length(); i++) {
+                    if (at.get(i) != null) {
+                        put(more, at.get(i));
+                    }
+                }
+                put(more, node);
+                slots = more;
+                return;
+            }
+            put(at, node);
+        }
+
+        private static void put(AtomicReferenceArray<Node> to, Node node) {
+            int size = to.length();
+            int i = slot(node.key, size);
+            while (to.get(i) != null) {
+                i = i + 1 & size - 1;
+            }
+            to.set(i, node);
         }
     }
 
@@ -282,7 +329,7 @@ final class PlanClimbs {
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
     private final Map<PlanCells[][], PlanCells[][]> wholes = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], PlanCells[][]>());
     private final Map<PlanCells[][], PlanCells[][]> longer = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], PlanCells[][]>());
-    private final Map<Long, Node> nodes = new ConcurrentHashMap<Long, Node>();
+    private final Nodes nodes = new Nodes();
     private final List<Node> all = new ArrayList<Node>();
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
     private final Map<Integer, Map<Node, long[]>> plunges = new HashMap<Integer, Map<Node, long[]>>();
@@ -310,8 +357,12 @@ final class PlanClimbs {
     }
 
     boolean arrives(Ends ends, PlanReach.Climb climb, int target) {
-        long[] ticks = arrivals(ends, climb.ladder, climb.height);
-        return ticks != null && PlanTicks.has(ticks, target - climb.touch);
+        return arrives(ends, climb.ladder, climb.touch, climb.height, target);
+    }
+
+    boolean arrives(Ends ends, int ladder, int touch, int height, int target) {
+        long[] ticks = arrivals(ends, ladder, height);
+        return ticks != null && PlanTicks.has(ticks, target - touch);
     }
 
     long[] arrivals(Ends ends, int ladder, int height) {
@@ -331,7 +382,7 @@ final class PlanClimbs {
             if (known == null) {
                 known = new Node(all.size(), climb, ladders[climb.ladder].wet());
                 all.add(known);
-                nodes.put(key(climb), known);
+                nodes.put(known);
             }
             return known;
         } finally {

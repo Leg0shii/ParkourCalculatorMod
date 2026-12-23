@@ -710,6 +710,22 @@ final class PlanMap implements Cloneable {
         return kept == null || kept[surface];
     }
 
+    private volatile PlanRoom.Stock rooms;
+
+    PlanRoom.Stock rooms() {
+        PlanRoom.Stock known = rooms;
+        if (known == null || known.map != this) {
+            synchronized (this) {
+                known = rooms;
+                if (known == null || known.map != this) {
+                    known = new PlanRoom.Stock(this);
+                    rooms = known;
+                }
+            }
+        }
+        return known;
+    }
+
     int[] landings(double from, double to, boolean leaving) {
         return shelf.between(to - HAIR, from + HAIR, s -> keeps(s) && !surfaces[s].perch && !(leaving && surfaces[s].height >= from - HAIR));
     }
