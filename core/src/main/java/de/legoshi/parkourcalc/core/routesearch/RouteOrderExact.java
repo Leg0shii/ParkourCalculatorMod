@@ -34,6 +34,7 @@ final class RouteOrderExact {
     private static final int AHEAD = 14;
     private static final double ENOUGH = 2.5e-11;
     private static final double LOST_WAY = 4.0e-4;
+    private static final double BUMPED = 1.0e-4;
 
     private final RouteOrderFlight flight;
     private final IntFunction<FastWorld> worlds;
@@ -152,7 +153,7 @@ final class RouteOrderExact {
                 }
                 double over = flight.over(k + 1, p);
                 flight.passed(k + 1, p);
-                double miss = over + (k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK));
+                double miss = over + (k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK)) + (p.collidedHorizontally && !halts ? BUMPED : 0.0);
                 if (miss < least) {
                     least = miss;
                     best = p;

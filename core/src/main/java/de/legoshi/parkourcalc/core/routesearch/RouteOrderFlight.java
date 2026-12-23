@@ -569,14 +569,12 @@ final class RouteOrderFlight {
         return lands;
     }
 
-    private boolean once(RouteOrderLabel label, int hops, double wishX, double wishZ, List<double[]> goal, double most) {
+    boolean laid(RouteOrderLabel label, int hops) {
         List<RouteOrderLabel> chain = label.chain();
         if (hops < chain.size()) {
             chain = chain.subList(chain.size() - hops, chain.size());
         }
-        RouteOrderLabel anchor = chain.get(0).before;
-        RouteOrderLabel known = label.before.x == null ? anchor : label.before;
-        int from = anchor.tick;
+        int from = chain.get(0).before.tick;
         n = label.tick - from;
         if (n > this.most) {
             return false;
@@ -594,6 +592,16 @@ final class RouteOrderFlight {
         relax.begin(n);
         done = 0;
         legs(chain, from);
+        return true;
+    }
+
+    private boolean once(RouteOrderLabel label, int hops, double wishX, double wishZ, List<double[]> goal, double most) {
+        if (!laid(label, hops)) {
+            return false;
+        }
+        RouteOrderLabel anchor = chain.get(0).before;
+        RouteOrderLabel known = label.before.x == null ? anchor : label.before;
+        int from = anchor.tick;
         if (goal != null) {
             stands.set(n, goal);
         }

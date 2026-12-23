@@ -67,6 +67,7 @@ final class RouteOrder {
     private static final int EARLIER = 4;
     private static final int AWAY = 6;
     private static final int SPARE = 3;
+    private static final int RECENT = 6;
     private static final double JOINS = 0.25;
     private static final int MOST_ASKED = 200;
     private static final double SAME_AHEAD = 0.02;
@@ -397,7 +398,7 @@ final class RouteOrder {
                 if (!stands || loose && to.leg.climb == null || loose && asked > MOST_ASKED || next != null && !loose && (next.ends || !to.ends) || next != null && loose && next.tick <= to.tick) {
                     continue;
                 }
-                boolean lands = flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, to.ends ? goalRects() : null, config.miss);
+                flight.laid(to, RECENT);
                 int same = flight.alike(real, loose);
                 if (same != Integer.MAX_VALUE) {
                     if (same > most) {
@@ -407,7 +408,8 @@ final class RouteOrder {
                     continue;
                 }
                 asked++;
-                if (lands) {
+                List<double[]> rects = to.ends ? goalRects() : null;
+                if (!to.ends && flight.solve(to, RECENT, 0.0, 0.0, rects, config.miss) || flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, rects, config.miss)) {
                     next = to;
                 } else if (near == null || to.miss < near.miss) {
                     near = to;
