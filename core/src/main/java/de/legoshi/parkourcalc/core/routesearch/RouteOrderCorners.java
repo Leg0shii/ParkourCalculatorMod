@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 final class RouteOrderCorners {
 
     private static final int[] SHIFTS = {1, -1, 2, -2};
+    private static final int[] NEXT = {1, -1};
     private static final int CROSSING = RouteOrderDual.SIDES;
 
     private final List<RouteOrderLabel> chain;
@@ -33,17 +34,17 @@ final class RouteOrderCorners {
         return Arrays.stream(block).boxed().collect(Collectors.toList());
     }
 
-    static List<RouteOrderLabel> moved(RouteOrderLabel label) {
+    static List<RouteOrderLabel> moved(RouteOrderLabel label, int most) {
         RouteOrderLabel end = label.settled();
         RouteOrderCorners corners = new RouteOrderCorners(end);
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         Set<List<Object>> made = new HashSet<List<Object>>();
-        for (int[] load : label.loads) {
+        for (int[] load : label.loads.length > most ? Arrays.copyOf(label.loads, most) : label.loads) {
             if (load[2] > 0) {
                 corners.adds(load[0], load[2] == 1 ? RouteOrderFlight.LATE : RouteOrderFlight.SLOWS + load[2] - 2, out);
                 continue;
             }
-            for (int shift : SHIFTS) {
+            for (int shift : most < label.loads.length ? NEXT : SHIFTS) {
                 for (int way = 0; way < 2; way++) {
                     corners.move(load[0], load[1], shift, way == 0, made, out);
                 }

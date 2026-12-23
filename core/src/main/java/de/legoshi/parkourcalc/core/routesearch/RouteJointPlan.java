@@ -18,10 +18,11 @@ final class RouteJointPlan {
     private static final double NEAR = 0.4;
     private static final double TOUCH = 1.0e-9;
     private static final double TOUCH_HEIGHT = 1.0e-7;
-    private static final double PRESS = 1.0e-4;
+    private static final double PRESS = 5.0;
+    private static final double SKEWED_UNDER = 0.967;
     private static final boolean BOTH_SIDES = !"false".equals(System.getProperty("pkc.route.jointBothSides"));
     private static final boolean UP = !"false".equals(System.getProperty("pkc.route.jointUp"));
-    private static final double CUT = 0.00499;
+    private static final double CUT = 0.0049999;
     private static final double CUT_OUT = 0.00501;
     private static final RouteJointScript.Step NOTHING = new RouteJointScript.Step();
     private static final int FINER = Integer.getInteger("pkc.route.jointFiner", 8);
@@ -33,11 +34,15 @@ final class RouteJointPlan {
     private static final double CLASH = Double.parseDouble(System.getProperty("pkc.route.jointClash", "1.0e4"));
     private static final double STUCK = Double.parseDouble(System.getProperty("pkc.route.jointStuck", "1.0e-4"));
     private static final double NEARBY = 0.8;
+    private static final boolean HOLDS = !"false".equals(System.getProperty("pkc.route.jointHolds"));
+    private static final double EARLY = Double.parseDouble(System.getProperty("pkc.route.jointEarly", "1.0e-3"));
     private static final double FAR_OFF = 30.0;
 
     final RouteJointScript script;
     final RouteJointChain chain;
     private double[][] closeBy = new double[16][];
+    private double[][] across = new double[16][];
+    private double[] acrossX = new double[33];
     final double[] goal;
     static final class Choice {
         final int tick;
@@ -76,6 +81,7 @@ final class RouteJointPlan {
     private boolean blank;
     private int lost;
     boolean warm;
+    boolean gentle;
     boolean whole;
     RouteJointScript.Step[] steps;
     int[] counts;
@@ -85,10 +91,14 @@ final class RouteJointPlan {
     double cost;
     double margin = MARGIN;
     double lastHold = 1.0e-6;
+    private double parent = Double.MAX_VALUE;
     int passes;
     private final double[] box = new double[4];
     boolean[] cutX;
     boolean[] cutZ;
+    static final double RESTS = 1.0e3;
+    static final double SLIM = 1.0e2;
+    static final double SLIM_PART = 0.98F;
     final Map<Integer, Double> forced = new TreeMap<Integer, Double>();
     private double nearX;
     private double nearZ;
@@ -313,6 +323,9 @@ final class RouteJointPlan {
                 chain.thrustZ[t] = part.chain.thrustZ[k];
                 cutX[t] = part.cutX[k];
                 cutZ[t] = part.cutZ[k];
+                if (part.steps[k].skewed && steps[t].jump && !steps[t].skewed && steps[t].radius > JUMP_PUSH) {
+                    step(t, steps[t].skewed());
+                }
             }
         }
         warm = true;
@@ -369,6 +382,21 @@ final class RouteJointPlan {
         dents.sort((a, b) -> Double.compare(had.push(a), had.push(b)));
         int turned = Math.min(TURNED, dents.size());
         State best = new State();
+        if (had.push(dents.get(0)) < SKEWED_UNDER) {
+            had.restore();
+            for (int t : dents) {
+                if (had.push(t) < SKEWED_UNDER) {
+                    step(t, steps[t].skewed());
+                }
+            }
+            if (jumpsAtRim(enough, true) < RouteJointPool.CLEAN) {
+                return cost;
+            }
+            if (cost < least) {
+                least = cost;
+                best = new State();
+            }
+        }
         for (int mask = 0; mask < 1 << turned; mask++) {
             had.restore();
             for (int i = 0; i < turned; i++) {
@@ -389,7 +417,13 @@ final class RouteJointPlan {
         return cost;
     }
 
+    private void step(int t, RouteJointScript.Step s) {
+        steps[t] = s;
+        chain.radius[t] = s.radius;
+    }
+
     private final class State {
+        private final RouteJointScript.Step[] made = steps.clone();
         private final double[] atX = x.clone();
         private final double[] atZ = z.clone();
         private final double[] pushX = chain.thrustX.clone();
@@ -409,6 +443,11 @@ final class RouteJointPlan {
             System.arraycopy(pushZ, 0, chain.thrustZ, 0, pushZ.length);
             System.arraycopy(stillX, 0, cutX, 0, stillX.length);
             System.arraycopy(stillZ, 0, cutZ, 0, stillZ.length);
+            for (int t = chain.from; t < n; t++) {
+                if (steps[t] != made[t]) {
+                    step(t, made[t]);
+                }
+            }
             cost = price;
         }
     }
@@ -424,10 +463,22 @@ final class RouteJointPlan {
         for (Map.Entry<Integer, Double> e : forced.entrySet()) {
             int t = e.getKey();
             if (t >= chain.from && t < n && !free(t)) {
-                chain.full[t] = true;
-                chain.thrustX[t] = -steps[t].radius * Math.sin(e.getValue());
-                chain.thrustZ[t] = steps[t].radius * Math.cos(e.getValue());
                 any = true;
+                if (e.getValue() == RESTS) {
+                    chain.radius[t] = 0.0;
+                    chain.thrustX[t] = 0.0;
+                    chain.thrustZ[t] = 0.0;
+                    continue;
+                }
+                boolean slim = slim(t);
+                double at = slim ? e.getValue() - SLIM : e.getValue();
+                double push = slim ? SLIM_PART * steps[t].radius : steps[t].radius;
+                if (slim) {
+                    chain.radius[t] = push;
+                }
+                chain.full[t] = true;
+                chain.thrustX[t] = -push * Math.sin(at);
+                chain.thrustZ[t] = push * Math.cos(at);
             }
         }
         if (!any) {
@@ -435,6 +486,11 @@ final class RouteJointPlan {
             return cost;
         }
         return settle(enough);
+    }
+
+    boolean slim(int t) {
+        Double at = forced.get(t);
+        return at != null && at != RESTS && at > 0.5 * SLIM;
     }
 
     private boolean free(int t) {
@@ -461,7 +517,7 @@ final class RouteJointPlan {
             double ux = chain.thrustX[t];
             double uz = chain.thrustZ[t];
             double length = Math.sqrt(ux * ux + uz * uz);
-            double scale = free(t) ? 1.0 : length > 1.0e-9 ? steps[t].radius / length : 0.0;
+            double scale = free(t) || gentle && !chain.full[t] && length <= steps[t].radius ? 1.0 : length > 1.0e-9 ? steps[t].radius / length : 0.0;
             chain.nearX[t] = scale * ux;
             chain.nearZ[t] = scale * uz;
         }
@@ -532,7 +588,7 @@ final class RouteJointPlan {
         double best = Double.MAX_VALUE;
         for (passes = warm ? 3 : 0; passes < PASSES; passes++) {
             toRim();
-            chain.newton(passes == 0 ? 1.0e-2 : passes < 3 ? 1.0e-3 : 1.0e-4, passes < 3 ? 1.0e-4 : lastHold, 12);
+            chain.newton(passes == 0 && !gentle ? 1.0e-2 : passes < 3 ? 1.0e-3 : 1.0e-4, passes < 3 ? 1.0e-4 : lastHold, 12);
             for (int t = first + 1; t <= n; t++) {
                 x[t] = chain.placeX[t];
                 z[t] = chain.placeZ[t];
@@ -543,6 +599,9 @@ final class RouteJointPlan {
             cost = chain.follow() + clash() + lost;
             if (cost < enough) {
                 return cost;
+            }
+            if (cost > EARLY && (passes == 2 && cost > 0.93 * best || cost > 4.0 * parent)) {
+                break;
             }
             boolean settled = cost > STUCK || cost < RouteJointPool.CLEAN;
             if (passes >= (settled ? warm ? 4 : 3 : warm ? 6 : 7) && cost > 0.93 * best) {
@@ -698,6 +757,7 @@ final class RouteJointPlan {
         holdCuts();
         carries();
         pushCuts();
+        script.passes(x, z, steps, first, Math.min(n, steps.length));
         for (int t = first + (blank ? 2 : 1); t <= n; t++) {
             RouteJointScript.Step before = loose && t <= first + 2 ? NOTHING : steps[t - 1];
             RouteJointScript.Step s = t < steps.length ? steps[t] : null;
@@ -737,6 +797,12 @@ final class RouteJointPlan {
                 pick(script.edges(before, px, pz, t - 1), px, pz);
             }
             boolean ends = t == steps.length;
+            if (!ends && s.rises && !s.grounded && Math.abs(s.to - s.from) < TOUCH_HEIGHT) {
+                double[][] tops = script.tops(s, px, pz, t);
+                if (tops.length > 0) {
+                    pick(tops, px, pz);
+                }
+            }
             if (!ends && s.bumps) {
                 pick(script.lids(s, px, pz, t), px, pz);
             }
@@ -758,23 +824,67 @@ final class RouteJointPlan {
                 }
             }
             if (!ends && s.stands) {
-                stand(t, script.tops(s, px, pz, t), walls, px, pz, before);
+                stand(t, beside(script.tops(s, px, pz, t), before), walls, px, pz, before);
             }
             sideWalls(t, walls, px, pz, before);
+            if (HOLDS && (before.stopX || before.stopZ)) {
+                held(t, before);
+            }
+            if (before.kicks && t > first + (loose ? 2 : 0)) {
+                kick(t, before);
+            }
             int k = 2 * t;
             chain.low[k] = box[0] > -1.0e8 ? box[0] + margin : box[0];
             chain.high[k] = box[1] < 1.0e8 ? box[1] - margin : box[1];
             chain.low[k + 1] = box[2] > -1.0e8 ? box[2] + margin : box[2];
             chain.high[k + 1] = box[3] < 1.0e8 ? box[3] - margin : box[3];
             if (before.stopX) {
-                chain.low[k] = before.signX > 0 ? before.wallX + PRESS : -RouteJointChain.OPEN;
-                chain.high[k] = before.signX > 0 ? RouteJointChain.OPEN : before.wallX - PRESS;
+                chain.low[k] = before.signX > 0 ? before.wallX + PRESS * margin : -RouteJointChain.OPEN;
+                chain.high[k] = before.signX > 0 ? RouteJointChain.OPEN : before.wallX - PRESS * margin;
             }
             if (before.stopZ) {
-                chain.low[k + 1] = before.signZ > 0 ? before.wallZ + PRESS : -RouteJointChain.OPEN;
-                chain.high[k + 1] = before.signZ > 0 ? RouteJointChain.OPEN : before.wallZ - PRESS;
+                chain.low[k + 1] = before.signZ > 0 ? before.wallZ + PRESS * margin : -RouteJointChain.OPEN;
+                chain.high[k + 1] = before.signZ > 0 ? RouteJointChain.OPEN : before.wallZ - PRESS * margin;
             }
         }
+    }
+
+    private void kick(int t, RouteJointScript.Step before) {
+        double qx = before.stopX ? before.wallX : x[t] + before.carry * (x[t] - x[t - 1]);
+        double qz = before.stopZ ? before.wallZ : z[t] + before.carry * (z[t] - z[t - 1]);
+        int k = 2 * t;
+        chain.lead[t] = before.carry;
+        chain.lowLead[k] = chain.lowLead[k + 1] = -RouteJointChain.OPEN;
+        chain.highLead[k] = chain.highLead[k + 1] = RouteJointChain.OPEN;
+        for (double[] r : script.kicked(before, x[t], z[t], t - 1)) {
+            double west = before.stopX ? qx <= r[0] ? RouteJointChain.OPEN : -RouteJointChain.OPEN : r[0] - qx;
+            double east = before.stopX ? qx >= r[1] ? RouteJointChain.OPEN : -RouteJointChain.OPEN : qx - r[1];
+            double north = before.stopZ ? qz <= r[2] ? RouteJointChain.OPEN : -RouteJointChain.OPEN : r[2] - qz;
+            double south = before.stopZ ? qz >= r[3] ? RouteJointChain.OPEN : -RouteJointChain.OPEN : qz - r[3];
+            double most = Math.max(Math.max(west, east), Math.max(north, south));
+            if (most == west) {
+                chain.highLead[k] = Math.min(chain.highLead[k], r[0] - margin);
+            } else if (most == east) {
+                chain.lowLead[k] = Math.max(chain.lowLead[k], r[1] + margin);
+            } else if (most == north) {
+                chain.highLead[k + 1] = Math.min(chain.highLead[k + 1], r[2] - margin);
+            } else {
+                chain.lowLead[k + 1] = Math.max(chain.lowLead[k + 1], r[3] + margin);
+            }
+        }
+    }
+
+    private double[][] beside(double[][] rects, RouteJointScript.Step before) {
+        if (!before.stopX && !before.stopZ) {
+            return rects;
+        }
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] r : rects) {
+            if ((!before.stopX || before.wallX > r[0] + TOUCH && before.wallX < r[1] - TOUCH) && (!before.stopZ || before.wallZ > r[2] + TOUCH && before.wallZ < r[3] - TOUCH)) {
+                out.add(r);
+            }
+        }
+        return out.size() == rects.length ? rects : out.toArray(new double[0][]);
     }
 
     private void cut(double[] r) {
@@ -782,6 +892,35 @@ final class RouteJointPlan {
         box[1] = Math.min(box[1], r[1]);
         box[2] = Math.max(box[2], r[2]);
         box[3] = Math.min(box[3], r[3]);
+    }
+
+    private void held(int t, RouteJointScript.Step before) {
+        double[][] rects = script.still(before, x[t], z[t], t - 1);
+        double[] r = before.stopZ ? edge(rects, x[t], before.wallZ, before.signZ, 0) : null;
+        if (r != null) {
+            box[0] = Math.max(box[0], r[0] + PRESS * margin);
+            box[1] = Math.min(box[1], r[1] - PRESS * margin);
+        }
+        r = before.stopX && t > first + 1 && !steps[t - 2].stopZ ? edge(rects, z[t - 1], before.wallX, before.signX, 2) : null;
+        if (r != null) {
+            int e = 2 * (t - 1) + 1;
+            chain.low[e] = Math.max(chain.low[e], r[2] + PRESS * margin);
+            chain.high[e] = Math.min(chain.high[e], r[3] - PRESS * margin);
+        }
+    }
+
+    private static double[] edge(double[][] rects, double at, double wall, int sign, int along) {
+        double[] out = null;
+        double most = -Double.MAX_VALUE;
+        for (double[] r : rects) {
+            double side = r[2 - along + (sign > 0 ? 0 : 1)];
+            double room = Math.min(at - r[along], r[along + 1] - at);
+            if (Math.abs(side - wall) < TOUCH_HEIGHT && room > most) {
+                most = room;
+                out = r;
+            }
+        }
+        return out;
     }
 
     private void trips(int t, RouteJointScript.Step before) {
@@ -853,29 +992,53 @@ final class RouteJointPlan {
         double[] held = null;
         double best = Double.MAX_VALUE;
         double room = -Double.MAX_VALUE;
-        for (double[] r : rects) {
-            if (open && banned(t, SUPPORT, r)) {
-                continue;
-            }
-            System.arraycopy(kept, 0, box, 0, 4);
-            cut(r);
-            double offX = Math.max(0.0, Math.max(box[0] - px, px - box[1]));
-            double offZ = Math.max(0.0, Math.max(box[2] - pz, pz - box[3]));
-            if (offX * offX + offZ * offZ > best) {
-                continue;
-            }
-            double far = nearest(walls, px, pz, before.stopX, before.stopZ);
-            double wide = Math.min(Math.min(px - r[0], r[1] - px), Math.min(pz - r[2], r[3] - pz));
-            if (far < best - 1.0e-12 || far <= best + 1.0e-12 && wide > room) {
-                best = far;
-                room = wide;
-                held = r;
+        boolean free = !before.stopX && !before.stopZ;
+        for (int turn = free ? 0 : 1; turn < 2 && held == null; turn++) {
+            for (double[] r : turn == 0 ? roomy(t, rects, walls) : rects) {
+                if (open && banned(t, SUPPORT, r)) {
+                    continue;
+                }
+                System.arraycopy(kept, 0, box, 0, 4);
+                cut(r);
+                double offX = Math.max(0.0, Math.max(box[0] - px, px - box[1]));
+                double offZ = Math.max(0.0, Math.max(box[2] - pz, pz - box[3]));
+                if (offX * offX + offZ * offZ > best) {
+                    continue;
+                }
+                double far = free && turn == 1 ? Double.MAX_VALUE : nearest(walls, px, pz, before.stopX, before.stopZ, best < Double.MAX_VALUE ? best + 2.0e-12 : best);
+                double wide = Math.min(Math.min(px - r[0], r[1] - px), Math.min(pz - r[2], r[3] - pz));
+                if (far < best - 1.0e-12 || far <= best + 1.0e-12 && wide > room) {
+                    best = far;
+                    room = wide;
+                    held = r;
+                }
             }
         }
         System.arraycopy(kept, 0, box, 0, 4);
         if (held != null) {
             because(t, SUPPORT, held);
         }
+    }
+
+    private double[][] roomy(int t, double[][] rects, double[][] walls) {
+        double[][][] had = steps[t].roomy.get(rects);
+        if (had != null && had[0] == walls) {
+            return had[1];
+        }
+        double[] kept = box.clone();
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] r : rects) {
+            System.arraycopy(r, 0, box, 0, 4);
+            double x = 0.5 * (r[0] + r[1]);
+            double z = 0.5 * (r[2] + r[3]);
+            if (nearest(walls, x, z, false, false) < Double.MAX_VALUE) {
+                out.add(r);
+            }
+        }
+        System.arraycopy(kept, 0, box, 0, 4);
+        double[][] all = out.size() == rects.length ? rects : out.toArray(new double[0][]);
+        steps[t].roomy.put(rects, new double[][][]{walls, all});
+        return all;
     }
 
     private boolean banned(int t, int kind, double[] r) {
@@ -921,6 +1084,10 @@ final class RouteJointPlan {
     }
 
     private double nearest(double[][] walls, double px, double pz, boolean fixedX, boolean fixedZ) {
+        return nearest(walls, px, pz, fixedX, fixedZ, Double.MAX_VALUE);
+    }
+
+    private double nearest(double[][] walls, double px, double pz, boolean fixedX, boolean fixedZ, double most) {
         double lowX = box[0] + INSET;
         double highX = box[1] - INSET;
         double lowZ = box[2] + INSET;
@@ -941,13 +1108,35 @@ final class RouteJointPlan {
         double best = Double.MAX_VALUE;
         for (double wide = NEARBY; best > wide * wide && wide < FAR_OFF; wide *= 2.0) {
             if (toX >= px - wide && toX <= px + wide && toZ >= pz - wide && toZ <= pz + wide) {
-                best = near(walls, px, pz, toX, toZ, fixedX, fixedZ, wide);
+                best = near(walls, px, pz, toX, toZ, fixedX, fixedZ, wide, most);
+            }
+            boolean whole = px - wide <= lowX && px + wide >= highX && pz - wide <= lowZ && pz + wide >= highZ;
+            if (whole || wide * wide >= most) {
+                break;
             }
         }
         return best == Double.MAX_VALUE ? best : best + off;
     }
 
-    private double near(double[][] all, double px, double pz, double toX, double toZ, boolean fixedX, boolean fixedZ, double wide) {
+    private double beyond(int most, double from, int way, boolean fixed, double limit, double pz) {
+        double z = from;
+        double deep = fixed ? 1.0e-7 : -0.9 * INSET;
+        for (int left = most, i = 0; left > 0; left--, i = i + 1 == most ? 0 : i + 1) {
+            if (Math.min(z - across[i][2], across[i][3] - z) > deep) {
+                if (fixed) {
+                    return Double.NaN;
+                }
+                z = way > 0 ? across[i][3] + INSET : across[i][2] - INSET;
+                if ((z - pz) * (z - pz) >= limit) {
+                    return Double.NaN;
+                }
+                left = most + 1;
+            }
+        }
+        return z;
+    }
+
+    private double near(double[][] all, double px, double pz, double toX, double toZ, boolean fixedX, boolean fixedZ, double wide, double most) {
         double lowX = Math.max(box[0] + INSET, px - wide);
         double highX = Math.min(box[1] - INSET, px + wide);
         double lowZ = Math.max(box[2] + INSET, pz - wide);
@@ -958,6 +1147,7 @@ final class RouteJointPlan {
         double z1 = fixedZ ? pz : highZ;
         if (closeBy.length < all.length) {
             closeBy = new double[2 * all.length][];
+            across = new double[2 * all.length][];
         }
         int m = 0;
         for (double[] r : all) {
@@ -965,24 +1155,48 @@ final class RouteJointPlan {
                 closeBy[m++] = r;
             }
         }
-        double[][] walls = Arrays.copyOf(closeBy, m);
-        double best = Double.MAX_VALUE;
+        double[][] walls = closeBy;
+        if (acrossX.length < 2 * m + 1) {
+            acrossX = new double[4 * m + 1];
+        }
+        int open = 0;
         for (int i = -1; i < 2 * m; i++) {
             double cx = i < 0 ? toX : walls[i >> 1][i & 1] + ((i & 1) == 0 ? -INSET : INSET);
-            if (fixedX && i >= 0 || !fixedX && (cx < lowX || cx > highX)) {
-                continue;
+            if ((!fixedX || i < 0) && (fixedX || cx >= lowX && cx <= highX) && (cx - px) * (cx - px) < most) {
+                acrossX[open++] = cx;
             }
+        }
+        double best = Double.MAX_VALUE;
+        while (open > 0) {
+            double cx = acrossX[0];
+            for (int i = 1; i < open; i++) {
+                cx = Math.abs(acrossX[i] - px) < Math.abs(cx - px) ? acrossX[i] : cx;
+            }
+            int left = 0;
+            for (int i = 0; i < open; i++) {
+                if (acrossX[i] != cx) {
+                    acrossX[left++] = acrossX[i];
+                }
+            }
+            open = left;
             double dx = (cx - px) * (cx - px);
-            if (dx >= best) {
-                continue;
+            if (dx >= Math.min(best, most)) {
+                break;
             }
-            for (int j = -1; j < 2 * m; j++) {
-                double cz = j < 0 ? toZ : walls[j >> 1][2 + (j & 1)] + ((j & 1) == 0 ? -INSET : INSET);
-                if (fixedZ && j >= 0 || !fixedZ && (cz < lowZ || cz > highZ)) {
+            int k = 0;
+            for (int w = 0; w < m; w++) {
+                double inX = Math.min(cx - walls[w][0], walls[w][1] - cx);
+                if (inX > (fixedX ? 1.0e-7 : -0.9 * INSET)) {
+                    across[k++] = walls[w];
+                }
+            }
+            for (int way = -1; way <= 1; way += 2) {
+                double cz = beyond(k, toZ, way, fixedZ, Math.min(best, most) - dx, pz);
+                if (cz < lowZ && !fixedZ || cz > highZ && !fixedZ || cz != cz) {
                     continue;
                 }
                 double far = dx + (cz - pz) * (cz - pz);
-                if (far < best && free(walls, cx, cz, fixedX, fixedZ)) {
+                if (far < best && far < most) {
                     best = far;
                     nearX = cx;
                     nearZ = cz;
@@ -1094,10 +1308,16 @@ final class RouteJointPlan {
             banned.add(ban);
         }
         warm = true;
+        parent = Math.max(other.cost, EARLY);
         System.arraycopy(other.x, 0, x, 0, n + 1);
         System.arraycopy(other.z, 0, z, 0, n + 1);
         System.arraycopy(other.chain.thrustX, 0, chain.thrustX, 0, n);
         System.arraycopy(other.chain.thrustZ, 0, chain.thrustZ, 0, n);
+        for (int t = 0; t < n; t++) {
+            if (other.steps[t].skewed && !steps[t].skewed) {
+                step(t, other.steps[t]);
+            }
+        }
     }
 
     String where(int most) {
@@ -1108,6 +1328,11 @@ final class RouteJointPlan {
             double a = over(chain.meantX[t], chain.low[k], chain.high[k]);
             double b = over(chain.meantZ[t], chain.low[k + 1], chain.high[k + 1]);
             double e = Math.max(0.0, Math.hypot(chain.thrustX[t - 1], chain.thrustZ[t - 1]) - chain.radius[t - 1]);
+            for (int i = k; i < k + 2; i++) {
+                if (chain.low[i] > chain.high[i]) {
+                    out.append(String.format(java.util.Locale.ROOT, " %d crossed %s %.7f>%.7f at %.7f", t, i == k ? "x" : "z", chain.low[i], chain.high[i], i == k ? x[t] : z[t]));
+                }
+            }
             if (Math.abs(a) + Math.abs(b) + e > 1.0e-4) {
                 out.append(String.format(java.util.Locale.ROOT, " %d(s%d):%.4f,%.4f,%.4f", t, t < n ? stayAt[t] : -1, a, b, e));
                 listed++;
