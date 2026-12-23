@@ -30,6 +30,7 @@ final class RouteOrderLane {
     RouteOrder.Config config = new RouteOrder.Config();
     RouteOrder search;
     double[][] known;
+    boolean wide;
     private PlanSearch.Given best;
     private final Set<String> seen = new HashSet<String>();
 
@@ -68,7 +69,7 @@ final class RouteOrderLane {
                 if (note != null) {
                     note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                 }
-                if (search.shortest() >= was) {
+                if (wide && search.shortest() >= was) {
                     search.detours(end);
                     if (note != null) {
                         note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined " + search.wholes + " solved, shortest " + search.shortest());

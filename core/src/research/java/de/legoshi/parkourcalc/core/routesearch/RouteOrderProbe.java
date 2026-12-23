@@ -91,6 +91,7 @@ public final class RouteOrderProbe {
             alike(map, goal, start, lane, places(world, timeline, start, read(other)));
             return;
         }
+        lane.wide = !"false".equals(System.getProperty("pkc.order.wide"));
         PlanSearch.Given best = Boolean.getBoolean("pkc.order.trace") ? lane.better(start, lane.known) : lane.within(start, Integer.getInteger("pkc.order.lane"));
         for (RouteOrderLabel end : lane.search.ends) {
             System.out.println(String.format(Locale.ROOT, "ORDER %d%s |%s", end.tick, lane.search.ticks(end), lane.search.order(end)));
