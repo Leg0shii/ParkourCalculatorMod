@@ -737,6 +737,7 @@ final class RouteJointPlan {
         holdCuts();
         carries();
         pushCuts();
+        script.passes(x, z, steps, first, Math.min(n, steps.length));
         for (int t = first + (blank ? 2 : 1); t <= n; t++) {
             RouteJointScript.Step before = loose && t <= first + 2 ? NOTHING : steps[t - 1];
             RouteJointScript.Step s = t < steps.length ? steps[t] : null;

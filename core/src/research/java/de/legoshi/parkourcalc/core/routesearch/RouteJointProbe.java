@@ -621,8 +621,20 @@ public final class RouteJointProbe {
                     out.append(String.format(Locale.ROOT, " | %d%s %s move %.5f out of %.5f %.5f", t + 1, kind, i == 0 ? "x" : "z", go, p.chain.lowMove[k], p.chain.highMove[k]));
                 }
             }
+            FastWorld w = own.at(t);
+            for (double[] b : RouteJointScript.boxes(w, (int) Math.floor(p.x[t + 1]), (int) Math.floor(p.z[t + 1]), o.to, o.to + 1.8)) {
+                double[] r = RouteJointScript.wide(b);
+                if (p.x[t + 1] > r[0] + 1.0e-4 && p.x[t + 1] < r[1] - 1.0e-4 && p.z[t + 1] > r[2] + 1.0e-4 && p.z[t + 1] < r[3] - 1.0e-4 && b[1] < o.to + 1.8 - 1.0e-4 && b[4] > o.to + 1.0e-4) {
+                    out.append(String.format(Locale.ROOT, " | %d%s INSIDE %s of %s at y %.4f", t + 1, kind, java.util.Arrays.toString(b), w.at((int) Math.floor(b[0]), (int) Math.floor(b[1]), (int) Math.floor(b[2])), o.to));
+                }
+            }
             String[] span = System.getProperty("pkc.joint.path", "1-0").split("-");
             if (t >= Integer.parseInt(span[0]) && t <= Integer.parseInt(span[1])) {
+                String cell = System.getProperty("pkc.joint.cell");
+                if (cell != null) {
+                    String[] c = cell.split(",");
+                    out.append(String.format(Locale.ROOT, "%n    cell %s", java.util.Arrays.toString(own.at(t).at(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2])).boxes)));
+                }
                 out.append(String.format(Locale.ROOT, "%n  %d%s from %.5f %.5f %.5f to y %.5f thrust %.4f/%.4f stands %b bumps %b rises %b walls %.4f %.4f box x %.5f %.5f z %.5f %.5f", t, kind, p.x[t], o.from, p.z[t], o.to, push, s.radius, o.stands, o.bumps, o.rises, o.wallX, o.wallZ, p.chain.low[2 * t + 2], p.chain.high[2 * t + 2], p.chain.low[2 * t + 3], p.chain.high[2 * t + 3]));
             }
             if (Boolean.getBoolean("pkc.joint.pushes")) {

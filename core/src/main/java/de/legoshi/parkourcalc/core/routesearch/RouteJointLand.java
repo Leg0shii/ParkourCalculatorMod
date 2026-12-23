@@ -134,7 +134,7 @@ final class RouteJointLand {
             degrees = Math.toDegrees(heading[t]);
         }
         if (idle[t]) {
-            keys[t] = 0;
+            keys[t] = s.jump ? FastMovement.JUMP : 0;
         }
         if (s.lifts) {
             keys[t] |= FastMovement.JUMP;
@@ -417,7 +417,7 @@ final class RouteJointLand {
             boolean walks = false;
             boolean mayStroll = plan.steps[t].stroll > 0.0 && !plan.steps[t].jump && !plan.steps[t].sneaks && length < 0.9 * full && slowed(t);
             double slow = mayStroll ? Math.acos(Math.max(0.0, Math.min(1.0, length / plan.steps[t].stroll))) : 0.0;
-            boolean mayRest = !plan.steps[t].jump && !plan.steps[t].stopX && !plan.steps[t].stopZ && !plan.steps[t].sneaks && length < REST * full;
+            boolean mayRest = (!plan.steps[t].jump || plan.steps[t].soft) && !plan.steps[t].stopX && !plan.steps[t].stopZ && !plan.steps[t].sneaks && length < REST * full;
             double after = c.radius[t + 1];
             double afterRest = !plan.steps[t + 1].grounded && !plan.steps[t + 1].sneaks ? Math.min(after, MovementRules.AIR_PUSH) : after;
             double[] tries = rim ? RIM_TRIES : INNER_TRIES;

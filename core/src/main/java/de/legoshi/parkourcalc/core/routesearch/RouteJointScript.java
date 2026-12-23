@@ -24,6 +24,8 @@ final class RouteJointScript {
     static final double SNEAK_PART = Math.sqrt(2.0) * MovementRules.INPUT_SCALE * MovementRules.SNEAK_SCALE;
     private static final boolean SOFT = !"false".equals(System.getProperty("pkc.route.jointSoft"));
     private static final double W_PART = MovementRules.INPUT_SCALE;
+    private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.jointPasses"));
+    private static final int CLOSED_WITHIN = 40;
     private static final double SIDEWAYS = Math.sqrt(0.5);
 
     static final class Step {
@@ -188,6 +190,7 @@ final class RouteJointScript {
     Step last;
     private final int[] eras;
     private int offset;
+    private List<double[]>[] passing;
 
     RouteJointScript(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
         this.world = world;
@@ -351,7 +354,7 @@ final class RouteJointScript {
     }
 
     FastWorld at(int tick) {
-        return worlds == null ? world : worlds[Math.min(tick + offset, worlds.length - 1)];
+        return worlds == null ? world : worlds[Math.max(0, Math.min(tick + offset, worlds.length - 1))];
     }
 
     private int era(int tick) {
@@ -653,6 +656,10 @@ final class RouteJointScript {
     private double[][] around(Step s, Map<Long, double[][]> known, int what, double x, double z, int tick) {
         int cx = floor(x);
         int cz = floor(z);
+        List<double[]> through = what < 2 && passing != null && tick >= 0 && tick < passing.length && passing[tick] != null ? passing[tick] : NONE;
+        if (!through.isEmpty()) {
+            return gather(s, what, cx, cz, at(tick), through);
+        }
         List<double[]> free = what < 2 && tick + offset <= MOST_INSIDE ? inside() : NONE;
         long key = ((long) era(tick) << 48) ^ ((long) (cx & 0xffffff) << 24) ^ (cz & 0xffffff) ^ (free.isEmpty() ? 0L : 1L << 62);
         double[][] out = known.get(key);
@@ -663,16 +670,47 @@ final class RouteJointScript {
         return out;
     }
 
+    void passes(double[] x, double[] z, Step[] now, int first, int n) {
+        passing = null;
+        if (!PASSES || eraCount() < 2) {
+            return;
+        }
+        List<double[]> before = NONE;
+        for (int t = first; t < n; t++) {
+            boolean unknown = t < first + 2;
+            if (!unknown && before.isEmpty() && era(t) == era(t - 1)) {
+                continue;
+            }
+            List<double[]> in = overlapped(at(t), x[t], now[t].from, z[t]);
+            if (!in.isEmpty()) {
+                List<double[]> had = boxes(at(t - (unknown ? CLOSED_WITHIN : 1)), floor(x[t]), floor(z[t]), now[t].from, now[t].from + MovementRules.HEIGHT);
+                List<double[]> kept = before;
+                in.removeIf(b -> among(had, b) && !among(kept, b));
+            }
+            before = in;
+            if (!in.isEmpty()) {
+                if (passing == null) {
+                    passing = new List[n];
+                }
+                passing[t] = in;
+            }
+        }
+    }
+
+    private static List<double[]> overlapped(FastWorld w, double x, double y, double z) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] b : boxes(w, floor(x), floor(z), y, y + MovementRules.HEIGHT)) {
+            double[] r = wide(b);
+            if (b[4] > y + SAME && b[1] < y + MovementRules.HEIGHT - SAME && r[0] + SAME < x && r[1] - SAME > x && r[2] + SAME < z && r[3] - SAME > z) {
+                out.add(b);
+            }
+        }
+        return out;
+    }
+
     private List<double[]> inside() {
         if (inside == null) {
-            List<double[]> out = new ArrayList<double[]>();
-            for (double[] b : boxes(at(-offset), floor(start.posX), floor(start.posZ), start.posY, start.posY + MovementRules.HEIGHT)) {
-                double[] r = wide(b);
-                if (b[4] > start.posY + SAME && b[1] < start.posY + MovementRules.HEIGHT - SAME && r[0] + SAME < start.posX && r[1] - SAME > start.posX && r[2] + SAME < start.posZ && r[3] - SAME > start.posZ) {
-                    out.add(b);
-                }
-            }
-            inside = out;
+            inside = overlapped(at(-offset), start.posX, start.posY, start.posZ);
         }
         return inside;
     }
