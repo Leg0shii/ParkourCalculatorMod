@@ -860,23 +860,26 @@ final class RouteJointPlan {
         double[] held = null;
         double best = Double.MAX_VALUE;
         double room = -Double.MAX_VALUE;
-        for (double[] r : before.stopX || before.stopZ ? rects : roomy(t, rects, walls)) {
-            if (open && banned(t, SUPPORT, r)) {
-                continue;
-            }
-            System.arraycopy(kept, 0, box, 0, 4);
-            cut(r);
-            double offX = Math.max(0.0, Math.max(box[0] - px, px - box[1]));
-            double offZ = Math.max(0.0, Math.max(box[2] - pz, pz - box[3]));
-            if (offX * offX + offZ * offZ > best) {
-                continue;
-            }
-            double far = nearest(walls, px, pz, before.stopX, before.stopZ, best < Double.MAX_VALUE ? best + 2.0e-12 : best);
-            double wide = Math.min(Math.min(px - r[0], r[1] - px), Math.min(pz - r[2], r[3] - pz));
-            if (far < best - 1.0e-12 || far <= best + 1.0e-12 && wide > room) {
-                best = far;
-                room = wide;
-                held = r;
+        boolean free = !before.stopX && !before.stopZ;
+        for (int turn = free ? 0 : 1; turn < 2 && held == null; turn++) {
+            for (double[] r : turn == 0 ? roomy(t, rects, walls) : rects) {
+                if (open && banned(t, SUPPORT, r)) {
+                    continue;
+                }
+                System.arraycopy(kept, 0, box, 0, 4);
+                cut(r);
+                double offX = Math.max(0.0, Math.max(box[0] - px, px - box[1]));
+                double offZ = Math.max(0.0, Math.max(box[2] - pz, pz - box[3]));
+                if (offX * offX + offZ * offZ > best) {
+                    continue;
+                }
+                double far = free && turn == 1 ? Double.MAX_VALUE : nearest(walls, px, pz, before.stopX, before.stopZ, best < Double.MAX_VALUE ? best + 2.0e-12 : best);
+                double wide = Math.min(Math.min(px - r[0], r[1] - px), Math.min(pz - r[2], r[3] - pz));
+                if (far < best - 1.0e-12 || far <= best + 1.0e-12 && wide > room) {
+                    best = far;
+                    room = wide;
+                    held = r;
+                }
             }
         }
         System.arraycopy(kept, 0, box, 0, 4);
