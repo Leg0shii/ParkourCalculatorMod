@@ -102,7 +102,7 @@ final class PlanMovesFloorWalls {
             double[] alongWallX = x.clone();
             double[] alongWallZ = z.clone();
             (alongX ? alongWallX : alongWallZ)[hit] = wall;
-            out.add(new Start(headings, new WindowSides.Side(alongX ? side[0] > 0 ? 0 : 1 : side[1] > 0 ? 2 : 3, wall), alongWallX, alongWallZ));
+            out.add(new Start(headings, new WindowSides.Side(alongX ? side[0] > 0 ? 0 : 1 : side[1] > 0 ? 2 : 3, wall, null, PlanPress.ONE_FLIGHT ? first + 1 : 0, PlanPress.ONE_FLIGHT ? leave : Integer.MAX_VALUE), alongWallX, alongWallZ));
         }
     }
 

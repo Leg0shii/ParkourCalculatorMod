@@ -102,7 +102,7 @@ final class ExactRivalCut {
         }
         more.fixed[i] = (byte) kind;
         int r = i * ExactRivalField.ROW;
-        rows[r + ExactRivalField.GAIN] = kind == STANDS ? 0 : 1;
+        if (kind == STANDS) rows[r + ExactRivalField.GAIN] = 0;
         if (kind == MOVES || kind == STANDS) return;
         double by = STEP * (kind > 0 ? kind - STANDS : kind);
         rows[r + ExactRivalField.SHIFT] -= by;
@@ -148,6 +148,14 @@ final class ExactRivalCut {
 
     boolean aims() {
         return kind == RUN || kind == FULL;
+    }
+
+    boolean sorts(ExactRivalCut other) {
+        return kind == other.kind && tick == other.tick;
+    }
+
+    ExactRivalCut others() {
+        return kind == RUN ? walk(tick, " t" + tick + "walk") : creep(tick, " t" + tick + "creep");
     }
 
     boolean aimed() {
@@ -229,6 +237,7 @@ final class ExactRivalCut {
             } else {
                 boolean leaps = leaps(more.jump[e]);
                 if (kind == WALK) {
+                    if (leaps && more.arc[3 * e + 1] > 0) openEdges[e] = false;
                     if (leaps) more.whole[e] = push[e] = speed(push[e]) / 1.3 * 1.0002;
                     if (leaps) more.jump[e] &= ~JUMP;
                 } else if (!leaps) openEdges[e] = false;

@@ -35,6 +35,7 @@ final class PlanCatchChains {
     private static final boolean BY_LENGTH = !"false".equals(System.getProperty("pkc.route.chainByLength"));
     private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 1000);
     private static final int SPARE = 8;
+    private static final int GATHERS = 32;
     static final long BUSY = -1L;
     private static final boolean CLOSED = !"false".equals(System.getProperty("pkc.route.chainClosed"));
     private static final long BARE_AT_ONCE = Long.getLong("pkc.route.chainBareMs", 100L) * 1_000_000L;
@@ -126,6 +127,7 @@ final class PlanCatchChains {
         int target;
         long cost;
         boolean fits;
+        boolean starts;
         PlanWholeTrunks trunks;
         List<Step> steps;
         boolean more;
@@ -273,6 +275,9 @@ final class PlanCatchChains {
     private void take() {
         List<Asked> fresh;
         synchronized (asked) {
+            if (asked.size() < ways / GATHERS && next() != null) {
+                return;
+            }
             fresh = new ArrayList<Asked>(asked);
             asked.clear();
         }
@@ -294,6 +299,10 @@ final class PlanCatchChains {
 
     private boolean turn(Chain chain) {
         turns++;
+        chain.starts = chain.starts || !trunks.refuses(chain.stem.get(0));
+        if (!chain.starts) {
+            return spent.getAsBoolean();
+        }
         furthest = Math.max(furthest, chain.target);
         if (chain.steps == null) {
             List<Step> steps = steps(chain);
@@ -304,7 +313,7 @@ final class PlanCatchChains {
             chain.step = 0;
         }
         if (!chain.steps.isEmpty() && !chain.fits) {
-            chain.fits = !trunks.refuses(chain.stem.get(0)) && trunks.fits(chain.stem.get(0));
+            chain.fits = trunks.fits(chain.stem.get(0));
             if (!chain.fits) {
                 return spent.getAsBoolean();
             }

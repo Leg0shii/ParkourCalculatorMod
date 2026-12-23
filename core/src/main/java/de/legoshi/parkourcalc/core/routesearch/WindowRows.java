@@ -303,6 +303,9 @@ final class WindowRows {
             double left = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
             add(t, -face.normalX, -face.normalZ, left + HAIR);
         }
+        if (rollout.runs() && climbing && !end && flown.climbedTo && flown.grip != null && flown.slack >= 0 && t == flown.slack + 1) {
+            backOn(flown.beside != null && t >= flown.turn ? flown.beside : flown.grip, t);
+        }
         if (BESIDE_CLIMB && climbing && !end && flown.climbedTo && flown.grip != null && t <= flown.release) {
             besideClimb(flown, t);
         }
@@ -435,7 +438,7 @@ final class WindowRows {
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
         if (sides.passed != null) {
             own();
-            obstacleCount = sides.without(obstacles, atFeet, obstacleCount, p, rollout.stop != null);
+            obstacleCount = sides.without(obstacles, atFeet, obstacleCount, p, rollout.stop != null, t);
             keepOut(foreign);
             keepOut(webs);
         }
@@ -601,6 +604,12 @@ final class WindowRows {
         add(beside, alongX ? 1 : 0, alongX ? 0 : 1, at - whole[1] + HAIR);
     }
 
+    private void backOn(PlanLadder face, int t) {
+        FastPlayer p = rollout.states[t];
+        double off = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
+        add(t, -face.normalX, -face.normalZ, off - p.jumpMovementFactor + margin);
+    }
+
     private void leans(WindowContact flown, int t) {
         PlanLadder wall = flown.kicked;
         FastPlayer p = rollout.states[t];
@@ -626,7 +635,7 @@ final class WindowRows {
         FastPlayer p = rollout.states[t];
         PlanLadder face = flown.beside != null && t >= flown.turn ? flown.beside : flown.grip;
         for (PlanLadder side : flown.sides) {
-            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY) && PlanMovesCorners.stands(side, p)) {
+            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY) && PlanMovesCorners.bars(side, face, p)) {
                 add(t, side.normalX, side.normalZ, (side.normalX != 0 ? side.normalX * (p.posX - side.wall) : side.normalZ * (p.posZ - side.wall)) - margin);
             }
         }

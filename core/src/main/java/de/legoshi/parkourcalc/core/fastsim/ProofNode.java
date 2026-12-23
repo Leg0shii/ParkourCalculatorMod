@@ -35,6 +35,21 @@ final class ProofNode {
         this(tick, y, vy, ground, cellX, cellZ, 0, set, null);
     }
 
+    ProofNode with(ProofSet part) {
+        ProofNode out = new ProofNode(tick, y, vy, ground, cellX, cellZ, gait, part, tile);
+        out.low = low;
+        out.high = high;
+        out.slow = slow;
+        out.fast = fast;
+        out.byV = byV;
+        out.sprung = sprung;
+        out.crouching = crouching;
+        out.keepV = keepV;
+        out.past = past;
+        out.backs = backs;
+        return out;
+    }
+
     static int gait(FastPlayer p) {
         return (p.collidedHorizontally ? CONTACT : 0) | (p.jumpMovementFactor == 0.02F ? SLOW : 0) | (p.lowBox ? LOW : 0);
     }

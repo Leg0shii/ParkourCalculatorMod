@@ -618,6 +618,11 @@ public final class RouteChainSeams {
             returned.incrementAndGet();
             return new PlanSearch.Given(joined(keys, keys.length, back.keys, new int[0]), joined(yaws, keys.length, back.yaws, new float[0]));
         }
+        PlanSearch.Given air = RouteChainAir.ON ? RouteChainAir.join(this::worldAt, route.states, route.keys, route.yaws, keys, yaws, onto, under) : null;
+        if (air != null) {
+            returned.incrementAndGet();
+            return air;
+        }
         if (CROSS) {
             cross.arrive(at, keys, yaws);
         }

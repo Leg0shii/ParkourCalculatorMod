@@ -36,8 +36,14 @@ final class ExactLearnRun implements ExactLearn.Judge {
         while (root != null && !truth.containsKey(root)) root = root.parent;
         if (root == null) return null;
         double[] s = truth.get(root);
+        if (!reaches(e.to, after.get(root))) return null;
         for (ExactLearn.Move m : e.all.moves) if (real(m, s, after.get(root)) && fits(e, m, s, after.get(root))) return s;
         return null;
+    }
+
+    private static boolean reaches(ExactLearn.Spot to, FastPlayer b) {
+        if (to == null) return true;
+        return Math.abs(to.y - b.posY) <= LAST_DIGITS && Math.abs(to.vy - b.motionY) <= LAST_DIGITS && to.ground == b.onGround && (to.gait & ProofNode.SHAPE & ~ProofNode.gait(b)) == 0;
     }
 
     private static boolean fits(ExactLearn.Edge e, ExactLearn.Move m, double[] s, FastPlayer b) {
@@ -77,7 +83,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
             for (ExactLearn.Spot p : here) {
                 if (p.edges == null) learn.expand(p);
                 for (ExactLearn.Edge e : p.edges) {
-                    if (e.to == null ? t + 2 < real.size() : Math.abs(e.to.y - b.posY) > LAST_DIGITS || Math.abs(e.to.vy - b.motionY) > LAST_DIGITS || e.to.ground != b.onGround || (e.to.gait & ProofNode.SHAPE & ~ProofNode.gait(b)) != 0) continue;
+                    if (e.to == null ? t + 2 < real.size() : !reaches(e.to, b)) continue;
                     boolean any = false;
                     for (ExactLearn.Move m : e.all.moves) any |= real(m, s, b) && fits(e, m, s, b);
                     if (!any) continue;
@@ -225,6 +231,10 @@ final class ExactLearnRun implements ExactLearn.Judge {
         }
     }
 
+    private static double[] state(FastPlayer p) {
+        return new double[] {p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ};
+    }
+
     static int run(final ExactCase c, final List<FastPlayer> real, double searchSeconds, final double learnSeconds) throws Exception {
         ExactRun run = new ExactRun(c);
         run.say = System.out::println;
@@ -258,6 +268,14 @@ final class ExactLearnRun implements ExactLearn.Judge {
             over.set(true);
             for (Thread o : others) o.join();
             judge.report(out[0], (System.nanoTime() - begin) / 1e9);
+            if (judge.broken > 0) {
+                int stops = new ExactLearnRun(learn).follow(real);
+                System.out.println("LEARN after the walk the real way of " + (real.size() - 1) + " ticks is followed up to " + stops);
+                if (stops + 1 < real.size()) {
+                    System.out.println("REAL gait " + ProofNode.gait(real.get(stops)) + " " + Arrays.toString(state(real.get(stops))) + " then gait " + ProofNode.gait(real.get(stops + 1)) + " " + Arrays.toString(state(real.get(stops + 1))));
+                    judge.dump(stops, stops);
+                }
+            }
             if (real != null) System.out.println("LEARN broken refusals " + judge.broken + " of " + judge.judged + " that met the real way, inherited steps on it " + judge.given);
             return learn.refused(out[0]) ? ExactRun.Decide.REFUSED : out[0] == ExactLearn.FREE ? ExactRun.Decide.FOUND : ExactRun.Decide.UNKNOWN;
         };
