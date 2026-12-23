@@ -122,7 +122,7 @@ final class RouteSiblings {
         this.goal = goal;
         this.solver = solver;
         this.config = config;
-        this.base = config.ways;
+        this.base = handed(config.ways);
         this.end = System.nanoTime() + config.nanos;
         touches = new RouteTouches(new RouteLanding(world, worlds, origin, goal, this::over), Math.max(1, config.threads / 2));
     }
@@ -184,7 +184,7 @@ final class RouteSiblings {
         ticks = length;
         deeper = LONGER_AGAIN;
         longer = true;
-        base = ways;
+        base = handed(ways);
         for (PlanSearch.Given g : known) {
             enter(g.keys, g.yaws, true);
         }
@@ -212,6 +212,10 @@ final class RouteSiblings {
 
     synchronized int calmed() {
         return calmed;
+    }
+
+    private PlanForward handed(PlanForward ways) {
+        return ways != null && ways.handed(this::over) ? ways : null;
     }
 
     PlanForward ways() {
@@ -254,7 +258,7 @@ final class RouteSiblings {
         try {
             search.run();
             if (base == null && search.firstPossibleTick() >= 0) {
-                base = search.ways();
+                base = handed(search.ways());
                 return true;
             }
         } catch (RuntimeException e) {
