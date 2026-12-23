@@ -9,6 +9,7 @@ import java.util.List;
 final class PlanMovesCorners {
 
     private static final boolean ON = PlanMovesRare.on("corners");
+    private static final boolean BEFORE = PlanMovesRare.on("cornersBefore");
     private static final int BODY_CELLS = 2;
     private static final double INSET = 1.0e-6;
     private static final double NARROWEST = 0.01;
@@ -68,6 +69,16 @@ final class PlanMovesCorners {
             out = Double.isNaN(out) || (nx + nz) * (here - out) > 0.0 ? here : out;
         }
         return Double.isNaN(out) ? edge : out;
+    }
+
+    static boolean pressesBefore(PlanLadder face) {
+        return BEFORE && face.narrow() && face.normalX != 0;
+    }
+
+    static double[] reaches(PlanLadder face) {
+        double[] along = face.tangent();
+        double[] cell = face.cell();
+        return new double[]{Math.max(cell[0], along[0] - PlanReach.SLIDE), Math.min(cell[1], along[1] + PlanReach.SLIDE)};
     }
 
     static boolean stands(PlanLadder side, FastPlayer p) {
