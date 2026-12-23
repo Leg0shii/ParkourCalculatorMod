@@ -18,19 +18,19 @@ import java.util.function.Predicate;
 final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
-    private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 80);
-    private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "0"));
-    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 100);
+    private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "2"));
+    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 500);
     private static final int THINS = Integer.getInteger("pkc.proof.waistThins", 2);
+    private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 80);
     private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
     private static final double EACH = Double.parseDouble(System.getProperty("pkc.proof.waistEach", "0.006"));
     private static final int FINE_SETS = Integer.getInteger("pkc.proof.waistFineSets", 4);
     private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "2"));
     private static final double LONG = Double.parseDouble(System.getProperty("pkc.proof.waistLong", "12"));
+    private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "20"));
     private static final String PARTS = System.getProperty("pkc.proof.waistParts", "");
     private static final boolean TRIP = Boolean.getBoolean("pkc.proof.waistTrip");
     private static final boolean OLDER = Boolean.getBoolean("pkc.proof.waistOlder");
-    private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "20"));
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
     private static final double[] COARSE = {1.0, 0.25, 0.06};
@@ -61,12 +61,12 @@ final class ExactRivalWaist {
     private final long deadline;
     private final ArrayDeque<ExactRivalParts.Part> open = new ArrayDeque<ExactRivalParts.Part>();
     private int busy;
+    private volatile boolean shown;
     private final List<ExactRivalParts.Part> hard = new ArrayList<ExactRivalParts.Part>();
     private int before;
     private int runs;
     private volatile String question;
     private final List<String> history = new ArrayList<String>();
-    private volatile boolean shown;
     private double[] won;
     private double[] asked;
     private volatile boolean over;
@@ -96,13 +96,12 @@ final class ExactRivalWaist {
     }
 
     int decide(List<List<ProofSearch.Entry>> layers, int threads) throws InterruptedException {
-        List<List<ProofSearch.Entry>> kept = alive(layers);
-        won = new double[kept.size() + 1];
-        asked = new double[kept.size() + 1];
-        File file = PARTS.isEmpty() || truth != null || ONLY != null || problem.modes != null ? null : new File(PARTS);
+        won = new double[problem.horizon + 3];
+        asked = new double[problem.horizon + 3];
+        File file = truth != null ? null : file(problem);
         if (file != null && file.exists()) resume(file);
         else {
-            ExactRivalParts.Part whole = new ExactRivalParts.Part(kept, 0L, 0, "", 1.0);
+            ExactRivalParts.Part whole = new ExactRivalParts.Part(alive(layers), 0L, 0, "", 1.0);
             whole.learned = HANDS ? learned : null;
             divide(whole);
         }
@@ -126,6 +125,15 @@ final class ExactRivalWaist {
     private String question() {
         if (question == null) question = ExactRivalParts.question(problem);
         return question;
+    }
+
+    private static File file(ExactCase problem) {
+        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null && !problem.modes.repeats() ? null : new File(PARTS);
+    }
+
+    static boolean stored(ExactCase problem) {
+        File file = file(problem);
+        return file != null && file.exists();
     }
 
     private void resume(File file) {
@@ -154,10 +162,6 @@ final class ExactRivalWaist {
     private void store(File file) {
         List<ExactRivalParts.Part> left = new ArrayList<ExactRivalParts.Part>(open);
         left.addAll(hard);
-        if (!ExactRivalParts.fits(left)) {
-            if (say != null) say.accept("WAIST parts with joined heights are not stored");
-            return;
-        }
         history.add(ExactRivalParts.program());
         try {
             ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history).save(file, question(), shape());
@@ -202,7 +206,7 @@ final class ExactRivalWaist {
             }
             boolean settled = false;
             try {
-                settled = look(TRIP && ExactRivalParts.fits(Collections.singletonList(part)) ? ExactRivalParts.again(part, question(), shape()) : part);
+                settled = look(TRIP ? ExactRivalParts.again(part, question(), shape()) : part);
             } catch (Throwable e) {
                 synchronized (this) {
                     fault = e;

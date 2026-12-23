@@ -22,6 +22,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.jar.JarEntry;
@@ -31,7 +32,7 @@ import java.util.zip.GZIPOutputStream;
 
 final class ExactRivalParts {
 
-    private static final int VERSION = 4;
+    private static final int VERSION = 6;
     private static final int BESIDE = 3;
 
     static final class Part {
@@ -89,7 +90,7 @@ final class ExactRivalParts {
             }
             ProofSearch.Goal g = problem.goal;
             if (ExactStart.top != null) start.append(ExactStart.top.mark()).append(' ');
-            return start + "to " + g.minX + " " + g.maxX + " " + g.minZ + " " + g.maxZ + " " + g.y + " " + g.tolerance + " in " + problem.horizon + " region " + Arrays.toString(problem.region) + " worlds " + problem.worlds.size() + " " + blocks(problem, problem.region, problem.horizon);
+            return start + "to " + g.minX + " " + g.maxX + " " + g.minZ + " " + g.maxZ + " " + g.y + " " + g.tolerance + " in " + problem.horizon + " region " + Arrays.toString(problem.region) + " worlds " + problem.worlds.size() + " " + blocks(problem, problem.region, problem.horizon) + (problem.modes == null ? "" : " presses " + problem.modes.describe());
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(e);
         }
@@ -158,11 +159,6 @@ final class ExactRivalParts {
         return String.format("%040x", new BigInteger(1, sum.digest()));
     }
 
-    static boolean fits(List<Part> parts) {
-        for (Part p : parts) for (List<ProofSearch.Entry> layer : p.kept) for (ProofSearch.Entry e : layer) if (e.shape != null) return false;
-        return true;
-    }
-
     void save(File to, String question, ExactSetShape shape) throws IOException {
         File next = new File(to.getPath() + ".next");
         write(Files.newOutputStream(next.toPath()), question, shape);
@@ -185,7 +181,6 @@ final class ExactRivalParts {
             kept.add(alive);
         }
         List<Part> one = Collections.singletonList(new Part(kept, 0L, 0, "lead", 1.0));
-        if (!fits(one)) return;
         of(one, 0.0, 0, 0, rounded, Collections.<String>emptyList()).save(to, question, shape);
     }
 
@@ -222,6 +217,13 @@ final class ExactRivalParts {
             out.writeBoolean(rounded);
             out.writeInt(history.size());
             for (String line : history) out.writeUTF(line);
+            IdentityHashMap<ProofSearch.Entry, Integer> ids = new IdentityHashMap<ProofSearch.Entry, Integer>();
+            List<ProofSearch.Entry> places = new ArrayList<ProofSearch.Entry>();
+            for (Part p : open) for (List<ProofSearch.Entry> layer : p.kept) for (ProofSearch.Entry e : layer) {
+                if (ids.putIfAbsent(e, places.size()) == null) places.add(e);
+            }
+            out.writeInt(places.size());
+            for (ProofSearch.Entry e : places) write(out, e, shape);
             out.writeInt(open.size());
             for (Part p : open) {
                 out.writeLong(p.used);
@@ -237,7 +239,7 @@ final class ExactRivalParts {
                 out.writeInt(p.kept.size());
                 for (List<ProofSearch.Entry> layer : p.kept) {
                     out.writeInt(layer.size());
-                    for (ProofSearch.Entry e : layer) write(out, e, shape);
+                    for (ProofSearch.Entry e : layer) out.writeInt(ids.get(e));
                 }
             }
         }
@@ -263,6 +265,8 @@ final class ExactRivalParts {
             out.writeDouble(n.tile.z0);
             out.writeDouble(n.tile.z1);
         }
+        out.writeBoolean(e.shape != null);
+        if (e.shape != null) e.shape.write(out);
         for (int p = 0; p < shape.angles; p++) {
             for (int k = 0; k < shape.count; k++) out.writeDouble(n.set.support(shape.px[p], shape.pz[p], shape.leads[k]));
             out.writeDouble(n.set.supportSpeed(shape.px[p], shape.pz[p]));
@@ -288,6 +292,8 @@ final class ExactRivalParts {
             out.rounded = in.readBoolean();
             int lines = in.readInt();
             for (int i = 0; i < lines; i++) out.history.add(in.readUTF());
+            ProofSearch.Entry[] places = new ProofSearch.Entry[in.readInt()];
+            for (int i = 0; i < places.length; i++) places[i] = read(in, shape);
             int parts = in.readInt();
             for (int i = 0; i < parts; i++) {
                 long used = in.readLong();
@@ -305,7 +311,7 @@ final class ExactRivalParts {
                 for (int t = 0; t < layers; t++) {
                     int size = in.readInt();
                     List<ProofSearch.Entry> layer = new ArrayList<ProofSearch.Entry>();
-                    for (int k = 0; k < size; k++) layer.add(read(in, shape));
+                    for (int k = 0; k < size; k++) layer.add(places[in.readInt()]);
                     kept.add(layer);
                 }
                 Part part = new Part(kept, used, depth, name, share);
@@ -341,6 +347,7 @@ final class ExactRivalParts {
             double z1 = in.readDouble();
             tile = new ProofTiles.Tile(id, x0, x1, z0, z1);
         }
+        ExactHeights heights = in.readBoolean() ? ExactHeights.read(in) : null;
         double[] h = new double[shape.angles * shape.width];
         for (int p = 0; p < shape.angles; p++) {
             for (int k = 0; k < shape.count; k++) h[p * shape.width + k] = in.readDouble();
@@ -349,6 +356,7 @@ final class ExactRivalParts {
         ProofNode node = new ProofNode(tick, y, vy, ground, cellX, cellZ, gait, new ProofSet(shape, h).paired(), tile);
         ProofSearch.Entry e = new ProofSearch.Entry(node, null, 0, low, high);
         e.hit = hit;
+        e.shape = heights;
         e.alive = true;
         return e;
     }
