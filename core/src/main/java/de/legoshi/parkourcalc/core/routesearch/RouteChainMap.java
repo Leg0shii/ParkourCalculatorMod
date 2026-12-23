@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -13,6 +14,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +48,8 @@ final class RouteChainMap {
         int part;
         double learned;
         volatile double dull = -1.0;
+        volatile double needs = -1.0;
+        final Map<Integer, Double> wants = new ConcurrentHashMap<Integer, Double>();
         Node swum;
         final List<RouteChain.Stop> stops = new ArrayList<RouteChain.Stop>();
         final Map<List<Object>, Integer> further = new HashMap<List<Object>, Integer>();
@@ -81,6 +85,7 @@ final class RouteChainMap {
         final int ticks;
         int failures;
         double bounce;
+        double wet;
         double wasted;
         int bathed;
         final boolean swims;
@@ -255,6 +260,7 @@ final class RouteChainMap {
             for (Hop hop : node.hops.values()) {
                 Hop own = new Hop(nodes.get(hop.from.id), nodes.get(hop.to.id), hop.ticks, hop.swims);
                 own.bounce = hop.bounce;
+                own.wet = hop.wet;
                 own.bathed = hop.bathed;
                 own.from.hops.put(own.to, own);
                 own.to.back.put(own.from, own);
@@ -568,6 +574,8 @@ final class RouteChainMap {
         if (a != b && (known == null || known.ticks > (swims ? ticks + SWIM_GAIN : ticks))) {
             Hop hop = new Hop(a, b, ticks, swims);
             hop.bathed = swims ? ticks : known == null ? 0 : known.bathed;
+            hop.bounce = known == null ? 0.0 : known.bounce;
+            hop.wet = known == null ? 0.0 : known.wet;
             a.hops.put(b, hop);
             b.back.put(a, hop);
         }
@@ -593,21 +601,23 @@ final class RouteChainMap {
             for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
                 hop(open.get(i), node(e.getKey()), e.getValue()[0]);
             }
-            bounced(open.get(i), seen.get(i).bounces);
+            bounced(open.get(i), seen.get(i).bounces, false);
             if (swum.get(i) != null) {
                 work += swum.get(i).work;
                 for (Map.Entry<Long, int[]> e : swum.get(i).ticks.entrySet()) {
                     hop(open.get(i), node(e.getKey()), e.getValue()[0], true);
                 }
-                bounced(open.get(i), swum.get(i).bounces);
+                bounced(open.get(i), swum.get(i).bounces, true);
             }
         }
     }
 
-    private static void bounced(Node from, Map<Node, Double> bounces) {
+    private static void bounced(Node from, Map<Node, Double> bounces, boolean swims) {
         for (Map.Entry<Node, Double> e : bounces.entrySet()) {
             Hop into = from.hops.get(e.getKey());
-            if (into != null) {
+            if (into != null && swims) {
+                into.wet = Math.max(into.wet, e.getValue());
+            } else if (into != null) {
                 into.bounce = Math.max(into.bounce, e.getValue());
             }
             if (e.getValue() > e.getKey().bounce + HIGHER) {
@@ -991,7 +1001,7 @@ final class RouteChainMap {
             }
         }
         out.addAll(swims(from, known, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
-        return nearer(from, out);
+        return nearer(from, from, out);
     }
 
     boolean exit(Node node) {
@@ -1038,9 +1048,10 @@ final class RouteChainMap {
         return parts;
     }
 
-    boolean nearer(Node from, List<Reached> seen) {
+    boolean nearer(Node on, Node from, List<Reached> seen) {
+        double most = Math.max(on.bare, from.bare);
         for (Reached at : seen) {
-            if (at.node.part != from.part && at.node.bare < from.bare) {
+            if (at.node.part != on.part && at.node.part != from.part && (on == from || at.node.surface != on.surface) && at.node.bare < most) {
                 return true;
             }
         }
@@ -1077,8 +1088,10 @@ final class RouteChainMap {
                 double left = Math.max(top[0] + cost(hop), hop.from.learned);
                 nearer(queue, hop.from, left);
                 for (Hop into : hop.from.bounce > 0.0 ? hop.from.back.values() : new ArrayList<Hop>()) {
-                    if (carries(into.bounce, hop)) {
+                    if (!into.swims && carries(into.bounce, hop)) {
                         nearer(queue, into.from, Math.max(left + cost(into), into.from.learned));
+                    } else if (into.bathed > 0 && carries(into.wet, hop)) {
+                        nearer(queue, into.from, Math.max(left + cost(into) - into.ticks + into.bathed, into.from.learned));
                     }
                 }
             }
@@ -1090,6 +1103,74 @@ final class RouteChainMap {
             node.left = left;
             queue.add(new double[]{left, node.id});
         }
+    }
+
+    boolean slow(Node from, Node to) {
+        Hop hop = from.hops.get(to);
+        return to.bounce > 0.0 && hop != null && !hop.swims && hop.bounce < Math.max(needed(to) - HIGHER, to.dull + HIGHER);
+    }
+
+    double fall(Node on, Node from) {
+        if (on.bounce == 0.0) {
+            return 0.0;
+        }
+        double up = on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare)));
+        return up == 0.0 ? 0.0 : up / MovementRules.FALL_DRAG + MovementRules.GRAVITY;
+    }
+
+    List<double[]> beyond(Node on, Node from) {
+        Map<List<Object>, double[]> out = new LinkedHashMap<List<Object>, double[]>();
+        for (Node to : sprung(on, on.bounce, Math.max(on.bare, from.bare))) {
+            if (to.stands()) {
+                AABB pad = whole(to);
+                out.put(Arrays.<Object>asList(to.surface), new double[]{pad.min.x, pad.max.x, to.height, to.height, pad.min.z, pad.max.z});
+            } else {
+                PlanLadder ladder = map.ladders[to.ladder];
+                double low = Math.floor(to.height);
+                out.put(Arrays.<Object>asList(ladder.x, low, ladder.z), new double[]{ladder.x, ladder.x + 1.0, low, low + 1.0, ladder.z, ladder.z + 1.0});
+            }
+        }
+        return new ArrayList<double[]>(out.values());
+    }
+
+    private double needed(Node on) {
+        if (on.bounce <= JUMP) {
+            return 0.0;
+        }
+        if (on.needs < 0.0) {
+            on.needs = needed(on, on.bare);
+        }
+        return on.needs;
+    }
+
+    private double needed(Node on, double most) {
+        double low = JUMP;
+        double high = on.bounce;
+        boolean known = high > JUMP && springs(on, high, most) && !springs(on, low, most);
+        while (known && high - low > HIGHER) {
+            double middle = (low + high) / 2;
+            boolean enough = springs(on, middle, most);
+            high = enough ? middle : high;
+            low = enough ? low : middle;
+        }
+        return known ? high : 0.0;
+    }
+
+    private boolean springs(Node on, double bounce, double most) {
+        return !sprung(on, bounce, most).isEmpty();
+    }
+
+    private List<Node> sprung(Node on, double bounce, double most) {
+        List<Node> out = new ArrayList<Node>();
+        Seen seen = new Seen();
+        new PlanReach(map, seen, false).bounce(on.surface, 0, on.cells, bounce, LONGEST);
+        for (Long key : seen.ticks.keySet()) {
+            Node to = key >= 0 ? nodes.get((int) (long) key) : grips.get(key);
+            if (to != null && to.part != on.part && (most == on.bare || to.surface != on.surface) && to.bare < most) {
+                out.add(to);
+            }
+        }
+        return out;
     }
 
     private static boolean carries(double bounce, Hop hop) {
@@ -1285,9 +1366,17 @@ final class RouteChainMap {
         return hop.ticks + 10.0 * hop.failures + hop.wasted;
     }
 
+    String names(List<Reached> seen) {
+        StringBuilder out = new StringBuilder();
+        for (Reached at : seen) {
+            out.append(at.swims ? ", swims to " : ", ").append(name(at.node)).append(String.format(Locale.ROOT, " in %d left %.0f", at.tick, at.node.left));
+        }
+        return out.toString();
+    }
+
     String name(Node node) {
         if (node.stands()) {
-            return String.format(Locale.ROOT, "(%.1f %.2f %.1f)", node.x, node.height, node.z);
+            return String.format(Locale.ROOT, node.bounce > JUMP ? "(%.1f %.2f %.1f springs %.2f of %.2f)" : "(%.1f %.2f %.1f)", node.x, node.height, node.z, node.needs, node.bounce);
         }
         return node.ladder < 0 ? "start" : String.format(Locale.ROOT, "ladder(%d %.1f %d)", map.ladders[node.ladder].x, node.height, map.ladders[node.ladder].z);
     }

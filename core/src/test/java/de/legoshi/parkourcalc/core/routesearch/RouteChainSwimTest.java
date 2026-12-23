@@ -136,8 +136,43 @@ public class RouteChainSwimTest {
         assertEquals(1.0, pad.min.y, 0.0);
     }
 
+    @Test
+    public void aHopOntoSlimeAsksForTheFallTheNextJumpNeeds() {
+        BlockKind slime = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 40, 20);
+        for (int x = -20; x < 30; x++) {
+            for (int z = -20; z < 20; z++) {
+                for (int y = -10; y < 40; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        world.set(0, 9, 0, STONE);
+        world.set(3, 0, 0, slime);
+        world.set(5, 3, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 10.0, 0.5);
+        start.onGround = true;
+        RouteChainMap map = map(world, start, 5, 3, 0);
+        FastPlayer there = start.copy();
+        new Movement189(world).setPosition(there, 3.5, 1.0, 0.5);
+        RouteChainMap.Node pad = map.under(there);
+        assertTrue(pad.bounce > 0.8);
+        double fall = map.fall(pad, pad);
+        assertTrue("fall " + fall, fall > 0.75 && fall < 0.95);
+        List<double[]> beyond = map.beyond(pad, pad);
+        assertEquals(1, beyond.size());
+        assertEquals(4.0, beyond.get(0)[2], 1.0e-9);
+        new Movement189(world).setPosition(there, 5.5, 4.0, 0.5);
+        assertEquals(0.0, map.fall(map.under(there), pad), 0.0);
+    }
+
     private static RouteChainMap map(FastWorld world, FastPlayer start) {
-        AABB goal = new Top(new int[]{4, 0, 0}).region();
+        return map(world, start, 4, 0, 0);
+    }
+
+    private static RouteChainMap map(FastWorld world, FastPlayer start, int... block) {
+        AABB goal = new Top(block).region();
         RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
         map.aim(goal);
         return map;
