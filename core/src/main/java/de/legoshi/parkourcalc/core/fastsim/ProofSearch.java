@@ -174,6 +174,7 @@ final class ProofSearch {
     private final int horizon;
     private final int threads;
     private final int setsPerKey;
+    int[] setsAt;
     private final double near;
     private final long deadline;
     private final boolean prune;
@@ -198,6 +199,7 @@ final class ProofSearch {
     double[][] cuts;
     ProofTiles tiles;
     boolean through;
+    ExactGate gate;
     boolean branches;
     boolean rough;
     int sectors;
@@ -319,19 +321,20 @@ final class ProofSearch {
         }
         ProofNode node = entry.node;
         int best = -1;
+        int most = setsAt == null ? setsPerKey : setsAt[node.tick];
         double bestGrowth = Double.POSITIVE_INFINITY;
         int alike = 0;
         for (int i = 0; i < list.size(); i++) {
             Entry other = list.get(i);
             if (entry.shape == null ? Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > most(node) : !entry.shape.near(other.shape, wide, speeds)) continue;
             alike++;
-            double growth = setsPerKey == 1 ? 0.0 : growth(probe(entry), probe(other));
+            double growth = most == 1 ? 0.0 : growth(probe(entry), probe(other));
             if (growth < bestGrowth) {
                 bestGrowth = growth;
                 best = i;
             }
         }
-        if (best < 0 || bestGrowth > near && alike < setsPerKey) {
+        if (best < 0 || bestGrowth > near && alike < most) {
             list.add(entry);
             return;
         }
@@ -579,7 +582,7 @@ final class ProofSearch {
         ProofNode node = held.node;
         ExactHeights shape = held.shape;
         double[] all = shape.speeds();
-        boolean plain = all != null && all.length == 1 && (node.ground || held.keepV == 0.0) && shape.high() - shape.low() <= wide;
+        boolean plain = all != null && all.length == 1 && held.keepV == 0.0 && shape.high() - shape.low() <= wide;
         if (plain && Math.abs(node.vy - all[0]) > 1.0e-12) node = new ProofNode(node.tick, node.y, all[0], node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile);
         take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
     }
@@ -660,17 +663,22 @@ final class ProofSearch {
             }
             if (part != node.set) node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
         }
+        if (gate != null) {
+            node = gate.pin(node, from, to);
+            if (node == null || gate.bans(node, from, to)) return;
+        }
         if (goal.possible(node, from, to)) {
             if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
             parent.hit = true;
             parent.alive = true;
+            if (gate != null && gate.take(node, from, to, shape == null ? node.vy : shape.slowest(), shape == null ? node.vy : shape.fastest())) return;
         }
         Key key = key(node, from, shape);
         if (held(made, key, node.set, from, to, shape, parent)) return;
         double slow = shape == null ? node.vy : shape.slowest();
         double fast = shape == null ? node.vy : shape.fastest();
         if (trail != null) {
-            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set);
+            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set, node.tile);
             if (kept == null) {
                 made.pruned++;
                 return;
@@ -720,7 +728,7 @@ final class ProofSearch {
                 expand(now.get(index), own, made);
             } else {
                 for (int mode : own.modesOf(now.get(index).node)) {
-                    own.mode = mode;
+                    own.enter(now.get(index).node, mode);
                     expand(now.get(index), own, made);
                 }
             }
@@ -860,6 +868,7 @@ final class ProofSearch {
     Result run(ProofNode start) throws Exception {
         Result result = new Result();
         long begin = System.nanoTime();
+        if (gate != null) gate.begin();
         List<Entry> layer = new ArrayList<Entry>();
         Entry first = new Entry(start, null, 0, start.y, start.y);
         layer.add(first);
@@ -901,6 +910,7 @@ final class ProofSearch {
             unsupported |= r.unsupported;
             leftRegion |= r.leftRegion;
         }
+        if (gate != null) gate.end(through && !result.stopped && !unsupported && !leftRegion);
         result.seconds = (System.nanoTime() - begin) / 1e9;
         return result;
     }
