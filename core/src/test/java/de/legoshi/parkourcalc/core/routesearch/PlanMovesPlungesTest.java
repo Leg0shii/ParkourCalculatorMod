@@ -47,7 +47,7 @@ public class PlanMovesPlungesTest {
     }
 
     private long plunges(boolean beyond) {
-        PlanTree tree = new PlanTree(map, ways.remainingByWater(TICKS), ways.remainingWithoutLadders(TICKS), TICKS, ways.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> false,
+        PlanTree tree = new PlanTree(map, ways.remainingByWater(TICKS), ways.remainingWithoutLadders(TICKS), TICKS, ways.climbs, new PlanDeadEnds(), new HashSet<PlanKey>(), grab -> false,
                 1 << 20, 20_000_000L, () -> false);
         tree.beyond = beyond ? ways.remaining(TICKS) : null;
         tree.grow();

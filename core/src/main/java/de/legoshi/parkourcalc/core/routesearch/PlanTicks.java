@@ -38,6 +38,12 @@ final class PlanTicks {
         bits[0] = (bits[0] | (fresh ? 1L : 0L)) << 1;
     }
 
+    static void keepUpTo(long[] bits, int last) {
+        for (int i = 0; i < WORDS; i++) {
+            bits[i] &= upTo(last - 64 * i);
+        }
+    }
+
     static boolean meet(long[] a, long[] b) {
         return (a[0] & b[0]) != 0L || (a[1] & b[1]) != 0L || (a[2] & b[2]) != 0L;
     }

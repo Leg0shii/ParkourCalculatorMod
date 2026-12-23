@@ -67,6 +67,16 @@ final class ExactRail implements ExactLookAhead {
         }
     }
 
+    ExactRail(ExactCase whole, List<FastPlayer> path, int less) {
+        this.path = path;
+        this.less = less;
+        from = 0;
+        to = path.size() - 1;
+        pad = to;
+        horizon = whole.horizon;
+        window = null;
+    }
+
     static double[] frame(List<FastPlayer> path, ProofSearch.Goal goal, double room) {
         double[] frame = {goal.minX, goal.y, goal.minZ, goal.maxX, goal.y, goal.maxZ};
         for (FastPlayer q : path) {
@@ -205,7 +215,7 @@ final class ExactRail implements ExactLookAhead {
         int last = t <= from ? t : t + less;
         if (kind == AHEAD) first = last;
         if (kind == EVEN && last > first) first = last = t + (int) Math.round(less * (t - from) / (double) (to - less - from));
-        for (int i = first; i <= last; i++) {
+        for (int i = Math.max(1, Math.min(first, last)); i <= Math.min(path.size() - 1, Math.max(first, last)); i++) {
             least = Math.min(least, away(edge, path.get(i - 1), path.get(i)));
         }
         return least;

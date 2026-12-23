@@ -16,6 +16,10 @@ import java.util.Set;
 
 final class WindowRows {
 
+    private static final int LEFT = 0;
+    private static final int CLIMBS = 1;
+    private static final int FREE = 2;
+    private static final boolean BOUNDED = !"false".equals(System.getProperty("pkc.plan.boundedRows"));
     private static final int CAPACITY = 4000;
     private static final int OBSTACLES = 400;
     private static final int CANDIDATES = 300;
@@ -136,6 +140,10 @@ final class WindowRows {
     private double highest;
     private double nearX;
     private double nearZ;
+    private final int[] upTo = new int[WindowRollout.MAX_TICKS + 2];
+    private int keptBase = -1;
+    private int keptLength;
+    private int keptTicks;
 
     WindowRows(WindowScene scene, WindowRollout rollout, Target target) {
         this.scene = scene;
@@ -144,15 +152,17 @@ final class WindowRows {
     }
 
     double cost() {
-        double sum = 0.0;
-        for (int i = 0; i < count; i++) {
+        return adds(0.0, 0);
+    }
+
+    private double adds(double sum, int from) {
+        for (int i = from; i < count; i++) {
             if (value[i] > 0.0) {
                 sum += value[i] * value[i];
             }
         }
         return sum;
     }
-
 
     double worst() {
         double most = 0.0;
@@ -190,8 +200,46 @@ final class WindowRows {
     }
 
     void collect(WindowPlan plan) {
+        collectBase();
+        keptBase = count;
+        keptLength = rollout.length;
+        int most = Math.min(until, rollout.length);
+        for (int t = 1; t <= most; t++) {
+            collectTick(plan, t);
+            upTo[t] = count;
+        }
+        keptTicks = most;
+        rollout.fresh = Integer.MAX_VALUE;
+    }
+
+    double collectUnder(WindowPlan plan, double limit) {
+        if (!BOUNDED || chosen != null || sides.passed != null) {
+            collect(plan);
+            return cost();
+        }
+        collectBase();
+        int from = count == keptBase && rollout.length == keptLength ? Math.max(0, Math.min(keptTicks, rollout.fresh - 2)) : 0;
+        keptBase = count;
+        keptLength = rollout.length;
+        keptTicks = from;
+        rollout.fresh = Integer.MAX_VALUE;
+        count = from == 0 ? count : upTo[from];
+        double sum = adds(0.0, 0);
+        int most = Math.min(until, rollout.length);
+        for (int t = from + 1; t <= most && sum <= limit; t++) {
+            int before = count;
+            collectTick(plan, t);
+            upTo[t] = count;
+            keptTicks = t;
+            sum = adds(sum, before);
+        }
+        return sum;
+    }
+
+    private void collectBase() {
         count = 0;
-        for (Gate g : gates) {
+        for (int i = 0; i < gates.size(); i++) {
+            Gate g = gates.get(i);
             if (g.tick >= 1 && g.tick < Math.min(rollout.length, until)) {
                 if (g.sign == 0) {
                     addMotion(g.tick, g.alongX, 1, -rest);
@@ -210,9 +258,6 @@ final class WindowRows {
         }
         if (ahead != null) {
             getAhead(rollout.length);
-        }
-        for (int t = 1; t <= Math.min(until, rollout.length); t++) {
-            collectTick(plan, t);
         }
     }
 
@@ -260,7 +305,8 @@ final class WindowRows {
             return;
         }
         own();
-        for (double[] rect : rects) {
+        for (int i = 0; i < rects.size(); i++) {
+            double[] rect = rects.get(i);
             obstacle(rect, false);
         }
     }
@@ -295,100 +341,18 @@ final class WindowRows {
             kicksOff(flown, t);
             return;
         }
-        if (climbing && !end && rollout.unpressed[t - 1]) {
-            FastPlayer p = rollout.states[t];
-            PlanLadder wall = flown.kicked != null ? flown.kicked : flown.faceAt(t);
-            double left = wall.normalX != 0 ? wall.normalX * (wall.wall - p.posX) : wall.normalZ * (wall.wall - p.posZ);
-            add(t, -wall.normalX, -wall.normalZ, left + PRESSED);
+        if (climbing && !end) {
+            onRungs(flown, swims, t);
         }
-        if (WindowRollout.LEANS && climbing && !end && !swims && flown.climbedTo && flown.kicked != null && t <= flown.release) {
-            leans(flown, t);
-        }
-        if (climbing && !end && flown.beside != null && flown.climbedTo && (t == flown.turn || t == flown.thenTurn || t == flown.release && t > flown.turn)) {
-            FastPlayer p = rollout.states[t];
-            PlanLadder face = flown.faceAt(t);
-            double left = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
-            add(t, -face.normalX, -face.normalZ, left + HAIR);
-        }
-        if (rollout.runs() && climbing && !end && flown.climbedTo && flown.grip != null && flown.slack >= 0 && t == flown.slack + 1) {
-            backOn(flown.faceAt(t), t);
-        }
-        if (BESIDE_CLIMB && climbing && !end && flown.climbedTo && flown.grip != null && t <= flown.release) {
-            besideClimb(flown, t);
-        }
-        if (climbing && !end && flown.climbedTo && flown.grip != null && (flown.endsAtGrab || BESIDE_CLIMB) && t <= flown.release) {
-            stayOn(BESIDE_CLIMB ? flown.faceAt(t) : flown.grip, t, t > flown.slipAt && t <= flown.slipTo);
-            if (t == flown.slipTo && PlanMovesSlips.rounds(flown)) {
-                FastPlayer p = rollout.states[t];
-                PlanLadder next = flown.beside;
-                add(t, next.normalX, next.normalZ, next.normalX != 0 ? next.normalX * (p.posX - next.wall) : next.normalZ * (p.posZ - next.wall));
-            }
-        }
-        if (swims) {
-            if (end && flown.endsAtGrab) {
-                collectHang(flown.ladder, t, true);
+        if (climbing) {
+            int after = leavesRungs(plan, flown, swims, climb, end, stands, t);
+            if (after == LEFT) {
                 return;
             }
-            climbing = false;
-        } else if (climbing && (flown.grabsBare() || flown.climbedTo && flown.endsAtGrab)) {
-            boolean floats = !end && flown.ladder.wet() && (!flown.climbedTo || t > flown.release + 1);
-            if (!floats) {
-                collectHang(flown.ladder, t, end);
-            }
-            if (end || flown.climbedTo && !floats && (!WALLS_TO_LADDER || t <= flown.release)) {
-                return;
-            }
-            climbing = false;
-        } else if (climbing && (wallsAfterClimb && flown.climbedTo && flown.grip != null || rollout.whole != null && rollout.whole.covers(flown)) && t > flown.release) {
-            climbing = false;
-        } else if (climbing && flown.climbedTo) {
-            boolean leaves = !end && !stands && climb < 0 && rollout.states[t].onGround;
-            if (!end && !stands && !leaves) {
-                return;
-            }
-            climbing = !leaves;
-        } else if (climbing) {
-            collectClimb(plan.contact(climb >= 0 ? climb : climbBefore).ladder, t, climb >= 0 || end);
-            if (!end && !stands) {
-                return;
-            }
+            climbing = after == CLIMBS;
         }
-        List<double[]> support = null;
-        if (!end && rollout.landsLowOn[t] >= 0) {
-            support = plan.contact(rollout.landsLowOn[t]).lower.rects;
-        } else if (!end && rollout.standsOn[t] >= 0) {
-            support = plan.contact(rollout.standsOn[t]).rects;
-        } else if (stepped) {
-            support = plan.contact(rollout.stepsTo[t - 1]).rects;
-        }
-        if (stepsFromEdge && support != null && !end && !stepped && rollout.standsOn[t] >= 0 && stepsBack(plan, support, t)) {
-            support = null;
-        }
-        if (plan.over != 0L && !end && !stepped) {
-            support = PlanMovesOver.at(plan, t) && rollout.standsOn[t] >= 0 ? null : support == null ? PlanMovesOver.back(plan, rollout, t) : support;
-        }
-        List<double[]> region = end ? target.rects : bumps ? plan.contact(rollout.bumpsUnder[t]).ceiling == null ? null
-                : plan.contact(rollout.bumpsUnder[t]).ceiling.rects : null;
-        if (!end && flown != null && (flown.climbedTo || flown.ladder.wet()) && flown.endsAtGrab && t >= flown.ladder.since) {
-            region = Collections.singletonList(flown.ladder.cell);
-        }
-        if (swims && !end && t < flown.release) {
-            region = Collections.singletonList(flown.kicked.column());
-        }
-        if (brushes && region == null) {
-            region = Collections.singletonList(plan.contact(rollout.heads[t]).rung);
-        }
-        if (region == null && rollout.hops[t - 1] != null) {
-            region = ducksPast(t) == null ? rollout.hops[t - 1].roof : null;
-        }
-        boolean backOn = t == 1 && !stepped && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
-                && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
-        if (backOn) {
-            region = plan.contact(rollout.standsOn[0]).rects;
-        }
-        if (!end && region == null && bounced(plan, t)) {
-            region = plan.contact(rollout.standsOn[t - 1]).bounces;
-        }
+        List<double[]> support = supports(plan, end, stepped, t);
+        List<double[]> region = regions(plan, flown, end, stepped, bumps, swims, brushes, t);
         FastPlayer p = rollout.states[t];
         obstacles = ownObstacles;
         atFeet = ownAtFeet;
@@ -400,17 +364,8 @@ final class WindowRows {
             if (chosen != null) {
                 chosen.asked[t] = true;
             }
-            if (!end && flown != null && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
-                own();
-                obstacle(flown.ladder.cell, false);
-            }
-            if (swims && !end && t >= flown.release && flown.kicked.floods(p.posY)) {
-                own();
-                obstacle(flown.kicked.column(), false);
-            }
-            if (chosen != null && !end && climb >= 0 && (beforeLadder(flown, t) || swims && outsideLadder(flown, t))) {
-                own();
-                obstacle(flown.ladder.cell, false);
+            if (flown != null) {
+                besideWater(flown, climb, swims, end, t);
             }
         }
         if (!end && obstacleCount == 0 && ducks(t)) {
@@ -459,6 +414,132 @@ final class WindowRows {
         addBox(t, p, support, region, end ? 0.0 : EDGE, stepped || hops, hops ? underRoof(t) : STEP_CORNERS || !stepped);
         if (swims && t <= flown.release && (chosen == null || !chosen.open)) {
             pressing(flown.kicked, p, before);
+        }
+    }
+
+    private void onRungs(WindowContact flown, boolean swims, int t) {
+        if (rollout.unpressed[t - 1]) {
+            FastPlayer p = rollout.states[t];
+            PlanLadder wall = flown.kicked != null ? flown.kicked : flown.faceAt(t);
+            double left = wall.normalX != 0 ? wall.normalX * (wall.wall - p.posX) : wall.normalZ * (wall.wall - p.posZ);
+            add(t, -wall.normalX, -wall.normalZ, left + PRESSED);
+        }
+        if (WindowRollout.LEANS && !swims && flown.climbedTo && flown.kicked != null && t <= flown.release) {
+            leans(flown, t);
+        }
+        if (flown.beside != null && flown.climbedTo && (t == flown.turn || t == flown.thenTurn || t == flown.release && t > flown.turn)) {
+            FastPlayer p = rollout.states[t];
+            PlanLadder face = flown.faceAt(t);
+            double left = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
+            add(t, -face.normalX, -face.normalZ, left + HAIR);
+        }
+        if (rollout.runs() && flown.climbedTo && flown.grip != null && flown.slack >= 0 && t == flown.slack + 1) {
+            backOn(flown.faceAt(t), t);
+        }
+        if (BESIDE_CLIMB && flown.climbedTo && flown.grip != null && t <= flown.release) {
+            besideClimb(flown, t);
+        }
+        if (flown.climbedTo && flown.grip != null && (flown.endsAtGrab || BESIDE_CLIMB) && t <= flown.release) {
+            stayOn(BESIDE_CLIMB ? flown.faceAt(t) : flown.grip, t, t > flown.slipAt && t <= flown.slipTo);
+            if (t == flown.slipTo && PlanMovesSlips.rounds(flown)) {
+                FastPlayer p = rollout.states[t];
+                PlanLadder next = flown.beside;
+                add(t, next.normalX, next.normalZ, next.normalX != 0 ? next.normalX * (p.posX - next.wall) : next.normalZ * (p.posZ - next.wall));
+            }
+        }
+    }
+
+    private int leavesRungs(WindowPlan plan, WindowContact flown, boolean swims, int climb, boolean end, boolean stands, int t) {
+        boolean climbing = true;
+        if (swims) {
+            if (end && flown.endsAtGrab) {
+                collectHang(flown.ladder, t, true);
+                return LEFT;
+            }
+            climbing = false;
+        } else if (flown.grabsBare() || flown.climbedTo && flown.endsAtGrab) {
+            boolean floats = !end && flown.ladder.wet() && (!flown.climbedTo || t > flown.release + 1);
+            if (!floats) {
+                collectHang(flown.ladder, t, end);
+            }
+            if (end || flown.climbedTo && !floats && (!WALLS_TO_LADDER || t <= flown.release)) {
+                return LEFT;
+            }
+            climbing = false;
+        } else if ((wallsAfterClimb && flown.climbedTo && flown.grip != null || rollout.whole != null && rollout.whole.covers(flown)) && t > flown.release) {
+            climbing = false;
+        } else if (flown.climbedTo) {
+            boolean leaves = !end && !stands && climb < 0 && rollout.states[t].onGround;
+            if (!end && !stands && !leaves) {
+                return LEFT;
+            }
+            climbing = !leaves;
+        } else {
+            collectClimb(flown.ladder, t, climb >= 0 || end);
+            if (!end && !stands) {
+                return LEFT;
+            }
+        }
+        return climbing ? CLIMBS : FREE;
+    }
+
+    private List<double[]> supports(WindowPlan plan, boolean end, boolean stepped, int t) {
+        List<double[]> support = null;
+        if (!end && rollout.landsLowOn[t] >= 0) {
+            support = plan.contact(rollout.landsLowOn[t]).lower.rects;
+        } else if (!end && rollout.standsOn[t] >= 0) {
+            support = plan.contact(rollout.standsOn[t]).rects;
+        } else if (stepped) {
+            support = plan.contact(rollout.stepsTo[t - 1]).rects;
+        }
+        if (stepsFromEdge && support != null && !end && !stepped && rollout.standsOn[t] >= 0 && stepsBack(plan, support, t)) {
+            support = null;
+        }
+        if (plan.over != 0L && !end && !stepped) {
+            support = PlanMovesOver.at(plan, t) && rollout.standsOn[t] >= 0 ? null : support == null ? PlanMovesOver.back(plan, rollout, t) : support;
+        }
+        return support;
+    }
+
+    private List<double[]> regions(WindowPlan plan, WindowContact flown, boolean end, boolean stepped, boolean bumps, boolean swims, boolean brushes, int t) {
+        List<double[]> region = end ? target.rects : bumps ? plan.contact(rollout.bumpsUnder[t]).ceiling == null ? null
+                : plan.contact(rollout.bumpsUnder[t]).ceiling.rects : null;
+        if (!end && flown != null && (flown.climbedTo || flown.ladder.wet()) && flown.endsAtGrab && t >= flown.ladder.since) {
+            region = Collections.singletonList(flown.ladder.cell);
+        }
+        if (swims && !end && t < flown.release) {
+            region = Collections.singletonList(flown.kicked.column());
+        }
+        if (brushes && region == null) {
+            region = Collections.singletonList(plan.contact(rollout.heads[t]).rung);
+        }
+        if (region == null && rollout.hops[t - 1] != null) {
+            region = ducksPast(t) == null ? rollout.hops[t - 1].roof : null;
+        }
+        boolean backOn = t == 1 && !stepped && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
+                && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
+        if (backOn) {
+            region = plan.contact(rollout.standsOn[0]).rects;
+        }
+        if (!end && region == null && bounced(plan, t)) {
+            region = plan.contact(rollout.standsOn[t - 1]).bounces;
+        }
+        return region;
+    }
+
+    private void besideWater(WindowContact flown, int climb, boolean swims, boolean end, int t) {
+        FastPlayer p = rollout.states[t];
+        if (!end && flown.ladder != null && flown.ladder.wet() && t < flown.ladder.since && flown.ladder.water.spans(p.posY)) {
+            own();
+            obstacle(flown.ladder.cell, false);
+        }
+        if (swims && !end && t >= flown.release && flown.kicked.floods(p.posY)) {
+            own();
+            obstacle(flown.kicked.column(), false);
+        }
+        if (chosen != null && !end && climb >= 0 && (beforeLadder(flown, t) || swims && outsideLadder(flown, t))) {
+            own();
+            obstacle(flown.ladder.cell, false);
         }
     }
 
@@ -1153,7 +1234,8 @@ final class WindowRows {
         double inset = margin + EDGE + HAIR;
         double best = FAR;
         double found = 0.0;
-        for (double[] r : support) {
+        for (int i = 0; i < support.size(); i++) {
+            double[] r = support.get(i);
             double low = (stuckX ? r[2] : r[0]) + inset;
             double high = (stuckX ? r[3] : r[1]) - inset;
             double at = stuckX ? p.posZ : p.posX;
@@ -1310,7 +1392,8 @@ final class WindowRows {
         }
         FastPlayer p = rollout.states[t];
         boolean held = false;
-        for (double[] r : footing) {
+        for (int i = 0; i < footing.size(); i++) {
+            double[] r = footing.get(i);
             if (p.posX > r[0] - HALF_BODY && p.posX < r[1] + HALF_BODY && p.posZ > r[2] - HALF_BODY && p.posZ < r[3] + HALF_BODY) {
                 if (north ? r[2] + EDGE + 2.0 * margin < low : r[3] - EDGE - 2.0 * margin > high) {
                     return false;
@@ -1463,7 +1546,8 @@ final class WindowRows {
         }
         double[] held = null;
         double room = -1.0;
-        for (double[] r : rects) {
+        for (int i = 0; i < rects.size(); i++) {
+            double[] r = rects.get(i);
             double d = Math.min(Math.min(nearX - r[0], r[1] - nearX), Math.min(nearZ - r[2], r[3] - nearZ));
             if (d >= margin - 1.0e-12 && d > room) {
                 room = d;

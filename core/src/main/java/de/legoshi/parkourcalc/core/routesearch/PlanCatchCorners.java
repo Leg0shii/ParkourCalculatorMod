@@ -197,7 +197,7 @@ final class PlanCatchCorners {
     private int stopsLanded;
     private long stopSpent;
     private long stopNanos;
-    private final Set<List<Object>> seen = new HashSet<List<Object>>();
+    private final Set<PlanKey> seen = new HashSet<PlanKey>();
     private final Map<List<Object>, PlanMap> places = new ConcurrentHashMap<List<Object>, PlanMap>();
     private final Map<List<Object>, List<PlanCandidate>> rests = new ConcurrentHashMap<List<Object>, List<PlanCandidate>>();
     private long orders;

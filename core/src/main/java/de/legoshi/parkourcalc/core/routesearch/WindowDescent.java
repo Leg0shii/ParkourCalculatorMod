@@ -312,8 +312,7 @@ final class WindowDescent {
             for (int attempt = 0; attempt < 8 && !gained; attempt++) {
                 turn(best, bent ? arc.step(damping) : chain.step(damping), n, climbing ? 0.3 : 0.7, next);
                 if (play(plan, next) && (rollout.length == n || climbing && rollout.length <= longest)) {
-                    rows.collect(plan);
-                    double now = rows.cost();
+                    double now = rows.collectUnder(plan, cost * (1.0 - 1.0e-6));
                     if (now < cost * (1.0 - 1.0e-6)) {
                         gained = true;
                         retried = false;
@@ -406,8 +405,7 @@ final class WindowDescent {
                 }
                 double[] next = round % 3 != 2 ? newton(best, n, random) : jitter(best, n, random);
                 if (play(plan, next) && rollout.length == n) {
-                    rows.collect(plan);
-                    double now = rows.cost();
+                    double now = rows.collectUnder(plan, cost);
                     if (now <= cost) {
                         since = now < cost ? 0 : since;
                         cost = now;
@@ -573,12 +571,13 @@ final class WindowDescent {
         double first = rows.cost();
         double cost = first;
         double[] best = headings.clone();
+        double[] next = headings.clone();
         int refused = 0;
         double mark = first;
         int marked = 0;
         int patience = climbing ? EVOLVE_ROUNDS : EVOLVE_PATIENCE;
         for (int round = 0; round - marked <= patience && round < EVOLVE_ROUNDS && !spent.getAsBoolean(); round++) {
-            double[] next = best.clone();
+            System.arraycopy(best, 0, next, 0, next.length);
             double size = EVOLVE_STEPS[random.nextInt(EVOLVE_STEPS.length)];
             int moves = 1 + random.nextInt(3);
             int at = random.nextInt(n);
@@ -590,8 +589,7 @@ final class WindowDescent {
             if (!play(plan, next) || rollout.length != n) {
                 continue;
             }
-            rows.collect(plan);
-            double now = rows.cost();
+            double now = rows.collectUnder(plan, cost);
             if (now > cost) {
                 continue;
             }
@@ -600,7 +598,9 @@ final class WindowDescent {
                 marked = round;
             }
             cost = now;
+            double[] left = best;
             best = next;
+            next = left;
             if (rows.worst() <= SOLVED) {
                 if (replay.lands(rollout)) {
                     System.arraycopy(best, 0, headings, 0, headings.length);

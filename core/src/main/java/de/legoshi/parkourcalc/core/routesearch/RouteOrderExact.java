@@ -35,10 +35,13 @@ final class RouteOrderExact {
     private static final int[] TRIES = {0, 2, 4, 1, 3, 5};
     private static final double HOPELESS = 1.0e-4;
     private static final double MISS = 1.0e-7;
-    private static final double[] WAYS = {0.0, 0.0, 1.0, -1.0, 0.5, -0.5, 0.0, 0.0, 0.0};
+    private static final double[] WAYS = {0.0, 0.0, 1.0, -1.0, 0.5, -0.5, 0.0, 0.0, 0.0, 1.0, -1.0};
     private static final int[] PLAIN = {0, 1, 2, 3, 4, 5, 6, 7};
     private static final int[] SLIM = {8, 0, 1, 2, 3, 4, 5, 6, 7};
+    private static final int[] STROLL = {9, 10, 0, 1, 2, 3, 4, 5, 6, 7};
     private static final int SLIMMED = 8;
+    private static final double STROLLS = "false".equals(System.getProperty("pkc.order.strolls")) ? 0.0 : 0.6;
+    private static final double STROLL_PUSH = 0.098;
     private static final double SLIM_FROM = Double.parseDouble(System.getProperty("pkc.order.slim", "0.94"));
     private static final double SLIM_TO = 0.995;
     private static final int SLANTED = 6;
@@ -85,7 +88,7 @@ final class RouteOrderExact {
     }
 
     PlanSearch.Given land(FastPlayer from, int begins, RouteOrderLabel start, List<RouteOrderLabel> chain) {
-        RouteOrderLabel at = new RouteOrderLabel(null, start.surface, 0, 0, null, start.cells, 0.0, false);
+        RouteOrderLabel at = new RouteOrderLabel(null, start.surface, 0, 0, null, start.cells, start.bounce, false);
         at.x = new double[]{from.posX};
         at.z = new double[]{from.posZ};
         at.moveX = from.motionX;
@@ -184,10 +187,11 @@ final class RouteOrderExact {
             int tried = 0;
             int bestTried = 0;
             double bestSolved = 0.0;
-            int[] ways = !must && much >= SLIM_FROM && much <= SLIM_TO ? SLIM : PLAIN;
+            int[] ways = !must && much >= SLIM_FROM && much <= SLIM_TO ? SLIM : must && much > 0.0 && much <= STROLLS ? STROLL : PLAIN;
             for (int next = 0; next < 2 * ways.length && cheapest > enough; next++) {
                 int way = ways[next % ways.length];
                 boolean slim = way == SLIMMED;
+                boolean strolls = way > SLIMMED;
                 if (next == ways.length) {
                     if (careful || cheapest <= bears) {
                         break;
@@ -198,19 +202,19 @@ final class RouteOrderExact {
                     flight.bears(bears);
                 }
                 boolean goes = way == 0 ? must || much > HALF : way != 1 || !must && much <= HALF;
-                if (way >= SLANTED && !slim && !(must && much > HALF) || must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
+                if (way >= SLANTED && !slim && !strolls && !(must && much > HALF) || must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
                     continue;
                 }
                 if (RouteOrderFlight.RESTORES && tried > 0) {
                     flight.back(first);
                 }
-                double turn = WAYS[way] * Math.acos(Math.min(1.0, much));
+                double turn = WAYS[way] * Math.acos(Math.min(1.0, strolls ? much * flight.pushes(k) / STROLL_PUSH : much));
                 double toX = x * Math.cos(turn) - z * Math.sin(turn);
                 double toZ = x * Math.sin(turn) + z * Math.cos(turn);
-                int press = must ? FastMovement.JUMP | (goes ? FastMovement.W | FastMovement.SPRINT : 0) : goes ? FastMovement.W | FastMovement.SPRINT | (slim ? 0 : FastMovement.A) : 0;
+                int press = strolls ? FastMovement.JUMP | FastMovement.A : must ? FastMovement.JUMP | (goes ? FastMovement.W | FastMovement.SPRINT : 0) : goes ? FastMovement.W | FastMovement.SPRINT | (slim ? 0 : FastMovement.A) : 0;
                 press |= flight.sneaks(k) ? FastMovement.SNEAK : 0;
                 float yaw = goes ? (float) (Angles.deg(Math.atan2(-toX, toZ)) + WindowRollout.turn(press)) : at.yaw;
-                if (way >= SLANTED && !slim) {
+                if (way >= SLANTED && !slim && !strolls) {
                     press |= way == SLANTED ? FastMovement.A : FastMovement.D;
                     yaw = (float) (Angles.deg(Math.atan2(-x, z)) + (way == SLANTED ? SLANT : -SLANT));
                 }
@@ -240,7 +244,7 @@ final class RouteOrderExact {
                 if (tells && next == 0 && drift > DRIFTS) {
                     text.append(String.format(Locale.ROOT, " | tick %d much %.3f drifts %.4f hits %s halts %s at %.4f %.4f %.4f planned %.4f %.4f from %.4f %.4f keys %d factor %.3f medium %d", k + 1, much, drift, p.collidedHorizontally, halts, p.posX, p.posY, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), at.posX, at.posZ, press, at.jumpMovementFactor, p.medium));
                 }
-                first = RouteOrderFlight.RESTORES && tried == 0 ? flight.state() : first;
+                first = RouteOrderFlight.RESTORES && tried == 0 ? flight.state(0) : first;
                 double over = flight.over(k + 1, p);
                 flight.passed(k + 1, p);
                 double solved = k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK);
@@ -250,7 +254,7 @@ final class RouteOrderExact {
                 if (cost < cheapest) {
                     bestTried = tried;
                     bestSolved = solved;
-                    state = RouteOrderFlight.RESTORES && cost > enough ? flight.state() : null;
+                    state = RouteOrderFlight.RESTORES && cost > enough ? flight.state(1) : null;
                     cheapest = cost;
                     least = miss;
                     best = p;
@@ -313,7 +317,7 @@ final class RouteOrderExact {
             int ahead = flight.carried(alongX, key >> 1) < 0.0 ? -1 : 1;
             int best = 0;
             double fewest = Double.MAX_VALUE;
-            Object[] first = RouteOrderFlight.RESTORES ? flight.state() : null;
+            Object[] first = RouteOrderFlight.RESTORES ? flight.state(2) : null;
             Object[] state = null;
             for (int way : new int[]{0, ahead, -ahead}) {
                 if (fewest > flight.fits) {
@@ -323,7 +327,7 @@ final class RouteOrderExact {
                     flight.slow(alongX, key >> 1, way);
                     flight.passed(from, p);
                     double off = flight.again(wishX, wishZ, SLACK);
-                    state = first != null && off < fewest ? flight.state() : state;
+                    state = first != null && off < fewest ? flight.state(3) : state;
                     best = off < fewest ? way : best;
                     fewest = Math.min(fewest, off);
                 }

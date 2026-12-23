@@ -1199,75 +1199,105 @@ final class PlanCalmModel {
 
     void run(double[] yaw, int[] set, Path out, Path like, int from) {
         RunGroup.check();
-        double[] v = new double[2];
         boolean fast = sprintsAtStart;
         for (int t = 0; t < from; t++) {
             fast = sprintsAfter(t, set[t], fast);
         }
-        for (int i = 0; i < 2 && from > 0; i++) {
-            System.arraycopy(like.thrust[i], 0, out.thrust[i], 0, from);
-            System.arraycopy(like.place[i], 0, out.place[i], 0, from + 1);
-            System.arraycopy(like.raw[i], 0, out.raw[i], 0, from);
-            System.arraycopy(like.move[i], 0, out.move[i], 0, from);
-            System.arraycopy(like.keeps[i], 0, out.keeps[i], 0, from);
-            System.arraycopy(like.clamped[i], 0, out.clamped[i], 0, from);
+        if (from > 0) {
+            like(out, like, from, 0);
+            like(out, like, from, 1);
         }
+        thrusts(yaw, set, out, from, fast);
+        along(out, from, 0);
+        along(out, from, 1);
+        if (out.miss.length < count) {
+            out.miss = new double[count + 16];
+        }
+        out.missed = Math.sqrt(from > 0 ? known(out, like, from) : misses(out));
+    }
+
+    private void like(Path out, Path like, int from, int i) {
+        System.arraycopy(like.thrust[i], 0, out.thrust[i], 0, from);
+        System.arraycopy(like.place[i], 0, out.place[i], 0, from + 1);
+        System.arraycopy(like.raw[i], 0, out.raw[i], 0, from);
+        System.arraycopy(like.move[i], 0, out.move[i], 0, from);
+        System.arraycopy(like.keeps[i], 0, out.keeps[i], 0, from);
+        System.arraycopy(like.clamped[i], 0, out.clamped[i], 0, from);
+    }
+
+    private void thrusts(double[] yaw, int[] set, Path out, int from, boolean sprints) {
+        double[] v = new double[2];
+        double[] x = out.thrust[0];
+        double[] z = out.thrust[1];
+        boolean fast = sprints;
         for (int t = from; t < n; t++) {
             if (known != null && (t < loose || t >= tied)) {
                 exact(t, known[t], set[t], fast, v);
             } else {
                 thrust(t, yaw[t], set[t], fast, v);
             }
-            out.thrust[0][t] = v[0];
-            out.thrust[1][t] = v[1];
+            x[t] = v[0];
+            z[t] = v[1];
             fast = sprintsAfter(t, set[t], fast);
         }
-        for (int i = 0; i < 2; i++) {
-            double p = x(trace[0], i);
-            double speed = motion(trace[0], i);
-            double[] place = out.place[i];
-            place[0] = p;
-            if (from > 0) {
-                p = place[from];
-                speed = hit[i][from - 1] != 0 ? 0.0 : drag[from - 1] * goes(out, i, from - 1) + kick[i][from - 1];
-            }
-            for (int t = from; t < n; t++) {
-                speed += push[i][t];
-                boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= inertia;
-                double move = (keeps ? speed : 0.0) + out.thrust[i][t];
-                out.keeps[i][t] = keeps;
-                out.move[i][t] = move;
-                out.clamped[i][t] = rung[t] && Math.abs(move) > RUNG_SPEED;
-                double goes = goes(out, i, t);
-                out.raw[i][t] = p + goes;
-                if (hit[i][t] != 0) {
-                    p = wall[i][t];
-                    speed = 0.0;
-                } else {
-                    p += stuck[i][t] ? 0.0 : goes + trim[i][t] + bias[i][t];
-                    speed = drag[t] * goes + kick[i][t];
-                }
-                place[t + 1] = p;
-            }
+    }
+
+    private void along(Path out, int from, int i) {
+        double p = x(trace[0], i);
+        double speed = motion(trace[0], i);
+        double[] place = out.place[i];
+        place[0] = p;
+        if (from > 0) {
+            p = place[from];
+            speed = hit[i][from - 1] != 0 ? 0.0 : drag[from - 1] * goes(out, i, from - 1) + kick[i][from - 1];
         }
-        if (out.miss.length < count) {
-            out.miss = new double[count + 16];
+        for (int t = from; t < n; t++) {
+            speed += push[i][t];
+            boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= inertia;
+            double move = (keeps ? speed : 0.0) + out.thrust[i][t];
+            out.keeps[i][t] = keeps;
+            out.move[i][t] = move;
+            out.clamped[i][t] = rung[t] && Math.abs(move) > RUNG_SPEED;
+            double goes = goes(out, i, t);
+            out.raw[i][t] = p + goes;
+            if (hit[i][t] != 0) {
+                p = wall[i][t];
+                speed = 0.0;
+            } else {
+                p += stuck[i][t] ? 0.0 : goes + trim[i][t] + bias[i][t];
+                speed = drag[t] * goes + kick[i][t];
+            }
+            place[t + 1] = p;
         }
+    }
+
+    private double known(Path out, Path like, int from) {
         double sum = 0.0;
         for (int k = 0; k < count; k++) {
-            if (from > 0 && end(k) <= from) {
-                out.miss[k] = like.miss[k];
-                sum += like.miss[k] > 0.0 ? like.miss[k] * like.miss[k] : 0.0;
-                continue;
-            }
-            double at = kind[k] == PLACE ? out.place[axis[k]][tick[k]] : kind[k] == RAW ? out.raw[axis[k]][tick[k]] : kind[k] == REACH ? out.place[axis[k]][tick[k] + 1] + drag[tick[k]] * goes(out, axis[k], tick[k]) + kick[axis[k]][tick[k]]
-                    : out.move[axis[k]][tick[k]];
-            boolean rests = kind[k] == PLACE && Math.abs(at - rest[k]) < SAME && out.move[axis[k]][tick[k] - 1] == 0.0;
-            double miss = rests ? 0.0 : limit[k] + sign[k] * at;
+            double miss = end(k) <= from ? like.miss[k] : miss(out, k);
             out.miss[k] = miss;
             sum += miss > 0.0 ? miss * miss : 0.0;
         }
-        out.missed = Math.sqrt(sum);
+        return sum;
+    }
+
+    private double misses(Path out) {
+        double sum = 0.0;
+        for (int k = 0; k < count; k++) {
+            double miss = miss(out, k);
+            out.miss[k] = miss;
+            sum += miss > 0.0 ? miss * miss : 0.0;
+        }
+        return sum;
+    }
+
+    private double miss(Path out, int k) {
+        int i = axis[k];
+        int t = tick[k];
+        int what = kind[k];
+        double at = what == PLACE ? out.place[i][t] : what == RAW ? out.raw[i][t] : what == REACH ? out.place[i][t + 1] + drag[t] * goes(out, i, t) + kick[i][t] : out.move[i][t];
+        boolean rests = what == PLACE && Math.abs(at - rest[k]) < SAME && out.move[i][t - 1] == 0.0;
+        return rests ? 0.0 : limit[k] + sign[k] * at;
     }
 
     private double goes(Path path, int i, int t) {

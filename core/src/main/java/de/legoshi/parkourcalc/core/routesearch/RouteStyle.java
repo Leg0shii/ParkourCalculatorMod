@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 public final class RouteStyle {
 
-    public static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.style", "true"));
+    public static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.style", "false"));
     public static final double SQUARE = 0.0004;
     public static final double JERK = 0.0008;
     public static final double CHANGE = 0.02;
@@ -15,6 +15,7 @@ public final class RouteStyle {
     public static final double HEAVY_WORTH = 0.03;
     public static final double MOST = 60.0;
     public static final double MOST_WORTH = 0.1;
+    private static final double WATCHED = Double.parseDouble(System.getProperty("pkc.route.styleWatch", "0.3"));
     private static final double SEEN = 0.3;
     private static final double START = 0.6;
     private static final double BACK = 1.5;
@@ -44,7 +45,19 @@ public final class RouteStyle {
     private RouteStyle() {
     }
 
+    private static double restless(double[] turns) {
+        return RouteStill.price(turns) + (WATCHED > 0.0 ? WATCHED * EvenTurn.watch(turns) : 0.0);
+    }
+
+    static double whole(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played) {
+        return cost(origin, yaws, keys, played, true);
+    }
+
     static double cost(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played) {
+        return cost(origin, yaws, keys, played, false);
+    }
+
+    private static double cost(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played, boolean whole) {
         double[] facing = new double[yaws.length];
         double[][] place = new double[2][yaws.length + 1];
         for (int t = 0; t <= yaws.length; t++) {
@@ -54,10 +67,18 @@ public final class RouteStyle {
             place[0][t] = played[t].posX;
             place[1][t] = played[t].posZ;
         }
-        return cost(origin.yaw, origin.turnRate, facing, keys, place);
+        return cost(origin.yaw, origin.turnRate, facing, keys, place, whole);
     }
 
     public static double cost(double from, double lead, double[] yaw, int[] keys, double[][] place) {
+        return cost(from, lead, yaw, keys, place, false);
+    }
+
+    static double whole(double from, double lead, double[] yaw, int[] keys, double[][] place) {
+        return cost(from, lead, yaw, keys, place, true);
+    }
+
+    private static double cost(double from, double lead, double[] yaw, int[] keys, double[][] place, boolean whole) {
         int n = yaw.length;
         double[] turn = new double[n];
         double before = from;
@@ -78,6 +99,7 @@ public final class RouteStyle {
         for (int t = 0; t < n; t++) {
             turn[t] = flick[t] ? 0.0 : turn[t];
         }
+        out += whole ? restless(turn) : 0.0;
         boolean led = Math.abs(lead) > SEEN;
         double way = led ? Math.signum(lead) : 0.0;
         double mass = led ? LEAD_TICKS * Math.abs(lead) : 0.0;

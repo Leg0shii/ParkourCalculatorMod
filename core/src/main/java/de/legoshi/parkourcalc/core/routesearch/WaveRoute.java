@@ -766,7 +766,7 @@ public final class WaveRoute {
 
     private PlanCalm.Result again(int[] keys, float[] yaws, PlanCalm.Result known, StringBuilder note) {
         PlanCalm.Result best = known;
-        long end = System.nanoTime() + AGAIN_NANOS;
+        long end = System.nanoTime() + (slim ? shared(LEAN_AGAIN) : AGAIN_NANOS);
         long look = Math.min(PLAN_CALM_NANOS, AGAIN_TICK_NANOS * keys.length);
         int still = 0;
         for (int run = AGAIN_FROM; shelf != null && still < (shelf.least() > AGAIN_ROUGH ? 2 : 1) && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
@@ -798,6 +798,7 @@ public final class WaveRoute {
             config.roundNanos = shared(LEAN_ROUND);
             config.dryNanos = shared(LEAN_ROUND);
             config.roughNanos = shared(LEAN_ROUGH_QUIET);
+            config.touchesLast = LEAN_TOUCHES_LAST;
             config.rough = RouteStyle.ON ? PlanCalm.STYLE * LEAN_ROUGH_TICK * length : config.rough;
         }
         config.cancelled = () -> cancelled;
@@ -1114,7 +1115,7 @@ public final class WaveRoute {
         int[] keys = new int[rows.size()];
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
-        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (STILL ? RouteStill.price(origin().yaw, yaws) : 0.0);
+        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (!STILL ? 0.0 : RouteStyle.ON ? RouteStill.dust(origin().yaw, yaws) : RouteStill.price(origin().yaw, yaws));
     }
 
     public float[] stilled(int[] keys, float[] yaws, long nanos) {
@@ -1250,16 +1251,21 @@ public final class WaveRoute {
 
     static final boolean LEAN = Boolean.parseBoolean(System.getProperty("pkc.route.calmLean", "true"));
     private static final long LEAN_PLAN = Long.getLong("pkc.route.leanPlanMs", 2000L) * 1_000_000L;
+    private static final double LEAN_LEAST = Double.parseDouble(System.getProperty("pkc.route.leanLeast", "1.0"));
+    private static final boolean LEAN_TOUCHES_LAST = Boolean.parseBoolean(System.getProperty("pkc.route.leanTouchesLast", "true"));
+    private static final long LEAN_QUICK = Long.getLong("pkc.route.leanQuickMs", 1000L) * 1_000_000L;
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
-    private static final long LEAN_EVEN = Long.getLong("pkc.route.leanEvenMs", 2500L) * 1_000_000L;
+    private static final long LEAN_EVEN = Long.getLong("pkc.route.leanEvenMs", 1000L) * 1_000_000L;
     private static final long LEAN_LONGER = Long.getLong("pkc.route.leanLongerMs", 4000L) * 1_000_000L;
     private static final long LEAN_QUIET = Long.getLong("pkc.route.leanQuietMs", 1600L) * 1_000_000L;
 
     private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
-    private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 6000L) * 1_000_000L;
+    private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
+    private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
+    private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "5"));
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
-    private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.2"));
+    private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
     private static final int LEAN_CREW = Integer.getInteger("pkc.route.leanCrew", 4);
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
@@ -1268,7 +1274,7 @@ public final class WaveRoute {
     private int length;
 
     private long shared(long coreNanos) {
-        return (long) (coreNanos * Math.max(1.0, length / LEAN_TICKS) / Math.max(1, crew()));
+        return (long) (coreNanos * Math.max(LEAN_LEAST, length / LEAN_TICKS) / Math.max(1, crew()));
     }
 
     static java.util.function.LongSupplier ledgerClock;
@@ -1328,7 +1334,8 @@ public final class WaveRoute {
         }
         List<InputRow> shown = near;
         boolean seen = shown != null && shown != rows && shown.size() == rows.size() && lands(shown);
-        long planNanos = lastNanos > 0L ? lastNanos * 3 / 10 : quick ? Math.min(quickNanos, quickCap < QUICK_CAP ? PLAN_CALM_QUICK_NANOS / 2 : PLAN_CALM_QUICK_NANOS) : slim ? shared(LEAN_PLAN) : PLAN_CALM_NANOS;
+        long quickPlan = slim && LEAN_QUICK > 0L ? Math.min(PLAN_CALM_QUICK_NANOS, shared(LEAN_QUICK)) : PLAN_CALM_QUICK_NANOS;
+        long planNanos = lastNanos > 0L ? lastNanos * 3 / 10 : quick ? Math.min(quickNanos, quickCap < QUICK_CAP ? quickPlan / 2 : quickPlan) : slim ? shared(LEAN_PLAN) : PLAN_CALM_NANOS;
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach, () -> cancelled);
         note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
                 smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6));
@@ -1416,7 +1423,7 @@ public final class WaveRoute {
         if (LONGER_BESIDE && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
-        if (!slim && !quick && !windows && plan != null) {
+        if (!quick && !windows && plan != null && (!slim || LEAN_AGAIN > 0L && shelf != null && shelf.least() > LEAN_AGAIN_ROUGH)) {
             plan = again(idleKeys, yaws, plan, note);
             step("again");
         }
@@ -1712,7 +1719,7 @@ public final class WaveRoute {
         return p;
     }
 
-    private WaveSearch.Goal reach() {
+    WaveSearch.Goal reach() {
         return reach(goal);
     }
 

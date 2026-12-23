@@ -366,6 +366,11 @@ final class PlanFalls {
         return reach.work() + across.work();
     }
 
+    void idle() {
+        reach.idle();
+        across.idle();
+    }
+
     static Group group(Map<Outline, Group> known, PlanCells cells) {
         Outline outline = new Outline(cells);
         Group group = known.get(outline);
@@ -554,6 +559,7 @@ final class PlanFalls {
         }
         PlanCells open = reach.within(spot.cells, through);
         PlanCells out = open == null ? null : reach.travelled(open, distance, speed, height, height, height + WindowScene.BODY);
+        reach.back(open);
         spot.next = new Next(through, at, PlanMap.NONE, out == null ? null : new Spot(out, map.pools.length), spot.next);
         return spot.next.spot;
     }
@@ -621,6 +627,7 @@ final class PlanFalls {
                     double[] under = new double[y.length];
                     Arrays.fill(under, from, to, feet);
                     PlanCells out = reach.travelled(below, distance, speed, feet, feet, feet + WindowScene.BODY);
+                    reach.back(below);
                     fall(from, to, under, out == null ? null : new Spot(out, map.pools.length), ticks + 1, PlanReach.RESTING, true, 0);
                 }
             }

@@ -153,6 +153,7 @@ final class PlanWholeSolver {
     private final List<PlanWholeSides.Choice> forced = new ArrayList<PlanWholeSides.Choice>();
     private final double[] span = new double[4];
     private final double[] stood = new double[4];
+    private final double[] block = new double[4];
     private final double[] lastSpan = new double[4 * (WindowRollout.MAX_TICKS + 1)];
     private final double[] around = new double[4 * 64];
     private final double[] room = new double[4 * 1024];
@@ -1855,11 +1856,11 @@ final class PlanWholeSolver {
         }
         int found = piece.rows.within(piece.plan.plan, t, span, around);
         for (int k = 0; k < found; k++) {
-            double[] rect = Arrays.copyOfRange(around, 4 * k, 4 * k + 4);
+            System.arraycopy(around, 4 * k, block, 0, 4);
             int ways = 0;
             int only = 0;
             for (int side = 0; side < 4; side++) {
-                if (PlanWholeSides.fits(side, rect, span[0], span[1], span[2], span[3])) {
+                if (PlanWholeSides.fits(side, block, span[0], span[1], span[2], span[3])) {
                     ways++;
                     only = side;
                 }
@@ -1867,11 +1868,11 @@ final class PlanWholeSolver {
             if (ways == 0) {
                 return false;
             }
-            if (ways == 1 && !chosen(piece, at, rect)) {
-                PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, rect, only);
+            if (ways == 1 && !chosen(piece, at, block)) {
+                PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, block.clone(), only);
                 forced.add(c);
                 piece.sides.made.add(c);
-                stale[only / 2] |= only % 2 == 0 ? span[only + 1] > rect[only] + HARDLY * SLACK : span[only - 1] < rect[only] - HARDLY * SLACK;
+                stale[only / 2] |= only % 2 == 0 ? span[only + 1] > block[only] + HARDLY * SLACK : span[only - 1] < block[only] - HARDLY * SLACK;
                 tighten(c);
             }
         }

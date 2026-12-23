@@ -76,7 +76,7 @@ final class PlanCatches {
         Map<Long, List<PlanCells>> never = barren().byLadder.computeIfAbsent(climb.ladder, k -> new ConcurrentHashMap<Long, List<PlanCells>>());
         PlanMap map = forward.map.along(climb, height);
         PlanLadder held = map.ladders[climb.ladder];
-        PlanTree tree = new PlanTree(map, forward.remaining(left), forward.remainingWithoutLadders(left), left, forward.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(),
+        PlanTree tree = new PlanTree(map, forward.remaining(left), forward.remainingWithoutLadders(left), left, forward.climbs, new PlanDeadEnds(), new HashSet<PlanKey>(),
                 grab -> grab.ladder == climb.ladder || held.sameColumn(map.ladders[grab.ladder]), 1, MOST_WORK, stopped);
         tree.barren = never;
         tree.first = FIRST;
