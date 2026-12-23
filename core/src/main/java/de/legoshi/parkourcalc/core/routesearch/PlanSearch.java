@@ -2605,7 +2605,9 @@ public final class PlanSearch {
         if (held == null || !map.ladders[held.ladder].wet()) {
             return held == null || held.ladder != ladder && !map.ladders[held.ladder].sameColumn(map.ladders[ladder]);
         }
-        return (tick > candidate.grab.enter || AT_ENTRY && tick == candidate.grab.touch) && map.ladders[ladder].pool == map.ladders[candidate.grab.ladder].pool;
+        int into = map.ladders[candidate.grab.ladder].pool;
+        boolean atEntry = AT_ENTRY && tick == candidate.grab.touch && into != map.ladders[held.ladder].pool;
+        return (tick > candidate.grab.enter || atEntry) && map.ladders[ladder].pool == into;
     }
 
     private static PlanOrders.Guide next(PlanRoot root, PlanCandidate candidate) {
