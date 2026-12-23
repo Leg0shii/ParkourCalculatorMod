@@ -89,11 +89,22 @@ public class PlanMovesWorldsTest {
     @Test
     public void landsAsSoonAsTheKnownRoute() throws Exception {
         read();
+        lands(new PlanSearch.Config());
+    }
+
+    @Test
+    public void landsWhenNoLongerRouteIsAskedFor() throws Exception {
+        read();
+        PlanSearch.Config config = new PlanSearch.Config();
+        config.maxTicks = known;
+        lands(config);
+    }
+
+    private void lands(PlanSearch.Config config) {
         List<Constraint> box = new ArrayList<Constraint>();
         box.add(Constraint.range(Constraint.Field.X, goal[0], goal[1], true, true));
         box.add(Constraint.range(Constraint.Field.Z, goal[2], goal[3], true, true));
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, goal[4]));
-        PlanSearch.Config config = new PlanSearch.Config();
         config.maxWork = WORK;
         config.proves = true;
         PlanSearch.Result r = new PlanSearch(world, null, start.copy(), new ConstraintGoal(box, goal[4]), config).run();
