@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
+import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.sim.TickState;
@@ -15,6 +16,7 @@ import de.legoshi.parkourcalc.core.ui.anglesolver.AngleSolverTable;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -26,6 +28,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private static final int NONE = -1;
     private static final double NO_CLOCK = Double.NaN;
+    private static final boolean EXACT_WORDS = Boolean.getBoolean("pkc.route.exactWords");
 
     private final InputData inputData;
     private final AngleSolverState solverState;
@@ -40,6 +43,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private int searchedFrom = NONE;
     private int before;
     private boolean[] groundAfter = new boolean[0];
+    private Supplier<Set<Integer>> selection = Collections::emptySet;
 
     RouteSpan(InputData inputData, AngleSolverState solverState, RouteSearchController search, Settings settings,
               IntFunction<TickState> states, IntFunction<Float> pitches, Supplier<String> markKey, Runnable changed, Runnable settingsChanged) {
@@ -52,7 +56,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         this.changed = changed;
         this.settingsChanged = settingsChanged;
         search.setPrefersCalmer(() -> settings.routeCalmer);
-        search.setPressesButtons(() -> settings.routeButtons && searched == RouteWindow.Mode.EXTEND, pitches);
+        search.setPressesButtons(() -> settings.routeButtons, pitches);
     }
 
     @Override
@@ -164,8 +168,19 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     @Override
     public int rowForMark(Set<Integer> selectedRows) {
         if (!shown() || search.isRunning() || inputData.size() == 0) return NONE;
-        if (mode != RouteWindow.Mode.EXTEND) return selectedRows.isEmpty() ? end() : NONE;
+        if (keepsSelection(selectedRows)) return NONE;
+        if (mode != RouteWindow.Mode.EXTEND) return end();
         return hasPendingGoal() ? lastRow() : nextGoal();
+    }
+
+    private boolean keepsSelection(Set<Integer> selectedRows) {
+        if (selectedRows.isEmpty()) return false;
+        return mode != RouteWindow.Mode.EXTEND || selectedRows.size() > 1 || !selectedRows.contains(lastRow())
+                || !isLanding(lastRow()) || goalConstraints(lastRow()).isEmpty();
+    }
+
+    void setSelection(Supplier<Set<Integer>> selection) {
+        this.selection = selection;
     }
 
     boolean isGoal(int row) {
@@ -292,7 +307,8 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         solverState.setRouteStartTick(from);
         solverState.setRouteEndTick(end);
         searchedFrom = from;
-        if (mode == RouteWindow.Mode.IMPROVE) search.shortenSpan(from, end - 1);
+        if (mode == RouteWindow.Mode.IMPROVE && settings.routeButtons && search.pressesIn(from, end - 1)) search.improvePress(from, end - 1);
+        else if (mode == RouteWindow.Mode.IMPROVE) search.shortenSpan(from, end - 1);
         else search.searchSpan(from, end - 1);
     }
 
@@ -323,14 +339,11 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private RouteWindow.Panel ready() {
         String refusal = refusal();
         if (mode == RouteWindow.Mode.EXTEND) {
-            if (refusal != null) return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "No goal yet", NO_CLOCK).next(markHint("Look at the goal block and press %s."));
+            if (refusal != null) return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "No goal yet", NO_CLOCK).next(markHint("", "look at the goal block and press %s."));
             return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Ready", NO_CLOCK).text(way());
         }
         if (refusal != null) return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Not ready", NO_CLOCK).text(refusal);
         int ticks = end() - start();
-        if (settings.routeButtons) {
-            return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Ready", NO_CLOCK).text("Only Extend presses buttons for now. This search leaves them alone.");
-        }
         return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Ready", NO_CLOCK).text(mode == RouteWindow.Mode.IMPROVE
                 ? String.format(Locale.ROOT, "%d ticks now. Route looks for fewer.", ticks)
                 : ticks == 0 ? way() : String.format(Locale.ROOT, "Finds a new route for %s and ignores your rows.", these(ticks)));
@@ -349,9 +362,13 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         return ticks == 1 ? "this tick" : "these " + ticks + " ticks";
     }
 
-    private String markHint(String text) {
+    private String markHint(String lead, String text) {
         String key = markKey.get();
-        return String.format(Locale.ROOT, text, key == null || key.isEmpty() ? "the constraint key" : key);
+        Set<Integer> rows = selection.get();
+        String deselect = !keepsSelection(rows) ? ""
+                : rows.size() > 1 ? "deselect your ticks, then " : "deselect tick " + (rows.iterator().next() + 1) + ", then ";
+        String hint = lead + deselect + String.format(Locale.ROOT, text, key == null || key.isEmpty() ? "the constraint key" : key);
+        return Character.toUpperCase(hint.charAt(0)) + hint.substring(1);
     }
 
     private RouteWindow.Panel running() {
@@ -372,6 +389,19 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
                 .text("Stop keeps this route.");
     }
 
+    private void length(RouteWindow.Panel panel, int ticks) {
+        String text = EXACT_WORDS ? lengthWords(search.exactVerdict(), search.shortestPossible(ticks), search.checksLength(), ticks) : null;
+        if (text != null) panel.row("Length", text);
+    }
+
+    static String lengthWords(ExactVerdict verdict, boolean settled, boolean asking, int ticks) {
+        if (settled) return "Shortest possible";
+        if (verdict == null || verdict.state == ExactVerdict.State.NOT_COVERED || verdict.overtaken(ticks)) return null;
+        String least = verdict.refused > 0 ? String.format(Locale.ROOT, "At least %s", count(verdict.atLeast())) : null;
+        if (!asking) return least;
+        return least == null ? "Checks if fewer ticks are possible" : least + ", still checking";
+    }
+
     private RouteWindow.Panel found() {
         int ticks = search.foundTicks();
         int from = search.insertedAt();
@@ -379,11 +409,12 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         String header = before == 0 ? "Route found · " + count(ticks) : count(ticks) + (ticks == before ? " · same length" : saved(ticks));
         RouteWindow.Panel panel = new RouteWindow.Panel(RouteWindow.Tone.OK, header, search.elapsedSeconds());
         if (before == 0) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks));
+        length(panel, ticks);
         panel.row("Turns", turns(from, ticks));
         if (search.pressedAt() >= 0) panel.row("Button", String.format(Locale.ROOT, "Click at tick %d", search.pressedAt() + 1));
         if (settings.routeCalmer && search.pressedAt() < 0 && search.pathChoice() == null && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
         if (extended) {
-            return mode == RouteWindow.Mode.EXTEND ? panel.next(markHint("Next: look at a block and press %s.")) : panel;
+            return mode == RouteWindow.Mode.EXTEND ? panel.next(markHint("Next: ", "look at a block and press %s.")) : panel;
         }
         String missed = missedLanding(from + ticks + 1);
         if (missed != null) panel.warn("After End", missed);
@@ -417,8 +448,10 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         }
         if (failure.contains("failed: ")) return new RouteWindow.Panel(RouteWindow.Tone.FAILED, "Route search failed", seconds).text(failure);
         if (before > 0 && (searched == RouteWindow.Mode.IMPROVE || search.keepsOldRows())) {
-            return new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Nothing shorter found", seconds)
+            RouteWindow.Panel panel = new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Nothing shorter found", seconds)
                     .text(String.format(Locale.ROOT, "Your %s %s unchanged.", count(before), before == 1 ? "is" : "are"));
+            length(panel, before);
+            return panel;
         }
         return new RouteWindow.Panel(RouteWindow.Tone.FAILED, "No route found", seconds).text(search.startsInAir()
                 ? String.format(Locale.ROOT, "The search starts in the air at tick %d. Check the row before it.", search.startTick())

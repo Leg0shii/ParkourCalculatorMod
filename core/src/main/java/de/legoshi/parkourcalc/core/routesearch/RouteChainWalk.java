@@ -17,6 +17,10 @@ final class RouteChainWalk {
 
     interface Places {
         boolean same(FastPlayer a, FastPlayer b);
+
+        default double left(FastPlayer p) {
+            return 0.0;
+        }
     }
 
     interface Joins {

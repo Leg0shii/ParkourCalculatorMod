@@ -1,0 +1,99 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
+
+final class ExactAttackPress implements ExactWorldsModes.Press {
+
+    private static final double ARM = 4.5;
+    private static final double EYE = 1.62;
+
+    private final Random random;
+    private final FastWorld shut;
+    private final FastWorld open;
+    private final FastWorld later;
+    private final int ticks;
+    private final int[] clicks;
+    private final int[] narrow;
+    private int[] button;
+
+    ExactAttackPress(Random random, FastWorld shut) {
+        this.random = random;
+        this.shut = shut;
+        narrow = random.nextInt(3) == 0 ? null : new int[] {shut.minX() + 2 + random.nextInt(ProofWalks.SIZE - 1), shut.minZ() + 2 + random.nextInt(ProofWalks.SIZE - 1)};
+        open = moved(3 + random.nextInt(10));
+        later = random.nextInt(4) == 0 ? moved(1 + random.nextInt(4)) : shut;
+        ticks = 2 + random.nextInt(9);
+        clicks = random.nextInt(3) == 0 ? new int[] {random.nextInt(6), 0} : new int[] {random.nextInt(10)};
+        if (clicks.length == 2) clicks[1] = clicks[0] + ticks + random.nextInt(4);
+    }
+
+    private FastWorld moved(int blocks) {
+        FastWorld out = shut.copy();
+        for (int i = 0; i < blocks; i++) {
+            int x = narrow == null ? shut.minX() + 2 + random.nextInt(ProofWalks.SIZE) : narrow[0] + random.nextInt(2);
+            int z = narrow == null ? shut.minZ() + 2 + random.nextInt(ProofWalks.SIZE) : narrow[1] + random.nextInt(2);
+            int y = ProofWalks.FLOOR - 1 + random.nextInt(4);
+            boolean free = shut.at(x, y, z).has(BlockKind.AIR);
+            out.set(x, y, z, !free || random.nextInt(8) == 0 ? BlockKind.of("minecraft:air", 0, 0.6F, new double[0]) : random.nextBoolean() ? ProofWalks.STONE : ProofWalks.SHAPES[random.nextInt(ProofWalks.SHAPES.length)]);
+        }
+        return out;
+    }
+
+    FastWorld[] times(int many) {
+        FastWorld[] out = new FastWorld[many];
+        for (int t = 0; t < many; t++) {
+            out[t] = shut;
+            for (int click : clicks) if (t >= click) out[t] = t < click + ticks ? open : later;
+        }
+        return out;
+    }
+
+    boolean near(ExactAttackWitness w) {
+        List<FastPlayer> path = w.path();
+        for (int attempt = 0; attempt < 200; attempt++) {
+            FastPlayer from = path.get(Math.min(clicks[0], w.ticks()));
+            int[] at = {(int) Math.floor(from.posX) - 5 + random.nextInt(11), (int) Math.floor(from.posY) - 4 + random.nextInt(11), (int) Math.floor(from.posZ) - 5 + random.nextInt(11)};
+            boolean all = true;
+            for (int click : clicks) all &= click >= w.ticks() || gap(path.get(click), at) <= ARM;
+            if (!all) continue;
+            button = at;
+            w.shut = shut;
+            w.presses = Collections.<ExactWorldsModes.Press>singletonList(this);
+            return true;
+        }
+        return false;
+    }
+
+    private static double gap(FastPlayer p, int[] at) {
+        double x = gap(p.posX, at[0]);
+        double y = gap(p.posY + EYE, at[1]);
+        double z = gap(p.posZ, at[2]);
+        return Math.sqrt(x * x + y * y + z * z);
+    }
+
+    private static double gap(double v, int block) {
+        return Math.max(0.0, Math.max(block - v, v - block - 1));
+    }
+
+    @Override
+    public int[] button() {
+        return button;
+    }
+
+    @Override
+    public int ticks() {
+        return ticks;
+    }
+
+    @Override
+    public FastWorld opened(FastWorld world) {
+        return open;
+    }
+
+    @Override
+    public FastWorld used(FastWorld world) {
+        return later;
+    }
+}

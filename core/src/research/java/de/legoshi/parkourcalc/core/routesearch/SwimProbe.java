@@ -12,6 +12,13 @@ public final class SwimProbe {
     }
 
     public static void run(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal) {
+        String kick = System.getProperty("pkc.swim.kick", "");
+        if (!kick.isEmpty()) {
+            for (String cap : kick.split(",")) {
+                kick(timeline != null ? timeline : new FastWorld[]{world}, start, goal, Integer.parseInt(cap));
+            }
+            return;
+        }
         RouteChainMap map = new RouteChainMap(world, start, Collections.singletonList(goal.region()), 4, () -> false);
         map.aim(goal.region());
         RouteChainMap.Node from = start.onGround ? map.on(map.map.surfaceUnder(start), start.posX, start.posZ) : map.start;
@@ -73,6 +80,69 @@ public final class SwimProbe {
             }
             System.out.println(String.format(Locale.ROOT, "PROBE %s map %.2f to %s first possible %d:%s total %.2f s %.2fM", way, mapped, map.name(hop.to), search[0].firstPossibleTick(), out, (System.nanoTime() - t0) / 1.0e9, search[0].work() / 1.0e6));
         }
+    }
+
+    private static void kick(FastWorld[] worlds, FastPlayer start, RouteGoal goal, int cap) {
+        String file = System.getProperty("pkc.swim.replay", "");
+        if (!file.isEmpty()) {
+            replay(worlds, start, goal, file);
+        }
+        long t0 = System.nanoTime();
+        RouteChainKick search = new RouteChainKick(worlds, start, goal, cap, RouteChainSwim.TURNS);
+        double looked = (System.nanoTime() - t0) / 1.0e9;
+        long looks = search.work();
+        System.out.println("KICK start " + start.describe());
+        System.out.println("KICK look " + looked + " s, " + looks + " ticks" + (Boolean.getBoolean("pkc.swim.trace") ? search.seen() : ""));
+        search.trace = new StringBuilder();
+        double seconds = Double.parseDouble(System.getProperty("pkc.swim.seconds", "6"));
+        int[] best = {0, 0};
+        int[][] keys = new int[1][];
+        float[][] yaws = new float[1][];
+        int ticks = search.search(RouteChainSwim.MOST_TICKS, () -> System.nanoTime() - t0 > seconds * 1.0e9, (p, k, y) -> {
+            best[0] = k.length;
+            best[1]++;
+            keys[0] = k;
+            yaws[0] = y;
+        });
+        if (Boolean.getBoolean("pkc.swim.trace")) {
+            System.out.println(search.trace);
+        }
+        System.out.println(String.format(Locale.ROOT, "KICK cap %d: %d ticks, %d replayed at %d, %.2f s, %.2fM", cap, ticks, best[1], best[0], (System.nanoTime() - t0) / 1.0e9, search.work() / 1.0e6));
+        if (keys[0] != null) {
+            show(worlds, start, goal, keys[0], yaws[0]);
+        }
+    }
+
+    private static void replay(FastWorld[] worlds, FastPlayer start, RouteGoal goal, String file) {
+        try {
+            com.google.gson.JsonArray rows = new com.google.gson.JsonParser().parse(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(file)))).getAsJsonObject().getAsJsonArray("rows");
+            int[] keys = new int[rows.size()];
+            float[] yaws = new float[rows.size()];
+            for (int i = 0; i < keys.length; i++) {
+                for (com.google.gson.JsonElement key : rows.get(i).getAsJsonObject().getAsJsonArray("keys")) {
+                    keys[i] |= key.getAsString().equals("W") ? 1 : key.getAsString().equals("S") ? 2 : key.getAsString().equals("A") ? 4 : key.getAsString().equals("D") ? 8
+                            : key.getAsString().equals("JUMP") ? 16 : key.getAsString().equals("SNEAK") ? 32 : 64;
+                }
+                yaws[i] = (i == 0 ? start.yaw : yaws[i - 1]) + rows.get(i).getAsJsonObject().get("yaw").getAsFloat();
+            }
+            show(worlds, start, goal, keys, yaws);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void show(FastWorld[] worlds, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws) {
+        FastPlayer p = start.copy();
+        de.legoshi.parkourcalc.core.fastsim.Movement189 movement = de.legoshi.parkourcalc.core.fastsim.Movement189.on(worlds[0]);
+        for (int i = 0; i < keys.length; i++) {
+            p.yaw = yaws[i];
+            movement.world(worlds[Math.min(i, worlds.length - 1)]);
+            movement.tick(p, keys[i]);
+            System.out.println(String.format(Locale.ROOT, "%d keys %d yaw %.1f: %.4f %.4f %.4f v %.4f %.4f %.4f%s%s%s medium %d", i, keys[i], yaws[i], p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ,
+                    p.onGround ? " ground" : "", p.collidedHorizontally ? " wall" : "", p.inWater ? " water" : "", p.medium));
+        }
+        System.out.println("REACHED " + goal.reached(new RouteProbe(new de.legoshi.parkourcalc.core.sim.Vec3dCore(p.posX, p.posY, p.posZ), new de.legoshi.parkourcalc.core.sim.Vec3dCore(p.motionX, p.motionY, p.motionZ),
+                p.onGround, p.sprinting, p.sneaking, p.collidedHorizontally, null, p.yaw)));
     }
 
     private static final class AabbGoal implements RouteGoal {

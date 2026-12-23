@@ -4,10 +4,15 @@ import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.save.SaveFile;
 import de.legoshi.parkourcalc.core.save.SaveIO;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Face;
 import de.legoshi.parkourcalc.core.sim.TickState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.ConstraintKeyController;
+import de.legoshi.parkourcalc.core.ui.ConstraintSelection;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
+import de.legoshi.parkourcalc.core.ui.SelectionManager;
 import de.legoshi.parkourcalc.core.ui.Settings;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Mode;
 import de.legoshi.parkourcalc.core.ui.anglesolver.RouteWindow.Panel;
@@ -98,7 +103,9 @@ public class RouteSpanTest {
         assertEquals(3, goal);
         assertEquals(2, span.start());
         assertEquals(3, span.end());
-        assertEquals("a second mark stays on the same goal", 3, span.rowForMark(Collections.singleton(1)));
+        assertEquals("a second mark stays on the same goal", 3, span.rowForMark(NOTHING));
+        assertEquals("also with the goal selected", 3, span.rowForMark(Collections.singleton(3)));
+        assertEquals("another selected tick gets its own constraint", -1, span.rowForMark(Collections.singleton(1)));
         assertTrue(span.canSearch());
         assertEquals("Ready\nRoute goes from tick 3 to the goal.", span.panel().toString());
         searchToTheEnd();
@@ -120,8 +127,52 @@ public class RouteSpanTest {
         assertEquals(second.toString(), Tone.OK, second.tone);
         assertTrue(second.toString(), second.toString().contains("Ticks: " + (landing + 1) + " to " + (inputs.size() - 1)));
         assertEquals(kept, inputs.getRows().subList(0, landing));
-        assertEquals("the landing keeps its goal", 1, state.tickConstraints(landing).getConstraints().size());
+        assertTrue("the old goal is gone", state.tickConstraints(landing).getConstraints().isEmpty());
         assertEquals(inputs.size(), mark(9.0));
+    }
+
+    private void markAt(double x, double z) {
+        int row = mark(x);
+        state.tickConstraints(row).getConstraints().add(Constraint.range(Constraint.Field.Z, z, z + 1.0, true, true));
+    }
+
+    private void assertNoBlankTicksAndOneGoal(int from) {
+        int last = inputs.size() - 1;
+        for (int i = from; i <= last; i++) {
+            InputRow row = inputs.get(i);
+            boolean keys = false;
+            for (InputRow.Key key : InputRow.Key.ALL) keys |= row.isKeyActive(key);
+            assertEquals("keys in tick " + (i + 1), i < last, keys);
+            float turn = row.getYaw() == null ? 0f : row.getYaw();
+            assertTrue("tick " + (i + 1) + " turns " + turn, Math.abs(turn) <= 180.1f);
+            if (i == last) assertEquals("the End row does not turn", 0f, turn, 0f);
+            assertEquals("constraints in tick " + (i + 1), i == last ? 2 : 0, state.tickConstraints(i).getConstraints().size());
+        }
+    }
+
+    @Test
+    public void routesInARowJoinWithoutABlankTickOrATurnOnTheOldEnd() {
+        double[][] goals = {{3.0, 4.0}, {-2.0, 6.0}, {-4.0, 1.0}, {4.0, 0.0}};
+        for (double[] goal : goals) {
+            int ticks = inputs.size();
+            markAt(goal[0], goal[1]);
+            searchToTheEnd();
+            assertEquals(span.panel().toString(), Tone.OK, span.panel().tone);
+            assertTrue(inputs.size() > ticks);
+            assertNoBlankTicksAndOneGoal(2);
+        }
+    }
+
+    @Test
+    public void anOldEndWithATurnOnItIsReplacedAsWell() {
+        markAt(3.0, 4.0);
+        searchToTheEnd();
+        inputs.get(inputs.size() - 1).setYaw(-480.576172f);
+        inputs.get(inputs.size() - 1).setPitch(-20f);
+        markAt(-2.0, 6.0);
+        searchToTheEnd();
+        assertEquals(span.panel().toString(), Tone.OK, span.panel().tone);
+        assertNoBlankTicksAndOneGoal(2);
     }
 
     @Test
@@ -207,6 +258,71 @@ public class RouteSpanTest {
         assertEquals(12, span.rowForMark(NOTHING));
         settings.viewRoute = false;
         assertEquals(-1, span.rowForMark(NOTHING));
+    }
+
+    private ConstraintKeyController constraintKey(SelectionManager selection, FakeMinecraftAccess mc) {
+        mc.addBlock(5, 64, 8, new AABB(new Vec3dCore(5.0, 64.0, 8.0), new Vec3dCore(6.0, 65.0, 9.0)));
+        mc.lookedAtBlock = new int[]{5, 64, 8};
+        mc.lookedAtFace = Face.POS_Y;
+        mc.lookedAtHitVec = new Vec3dCore(5.5, 65.0, 8.5);
+        ConstraintKeyController key = new ConstraintKeyController(mc, state, selection, new ConstraintSelection(), () -> { },
+                false, inputs::size, settings, s -> { });
+        key.setGoalRow(span);
+        key.setHeightRow(span::isGoal);
+        span.setSelection(selection::getSelectedRows);
+        return key;
+    }
+
+    @Test
+    public void aSelectedTickGetsTheConstraintWithTheRouteWindowOpenAndClosed() {
+        FakeMinecraftAccess mc = new FakeMinecraftAccess();
+        SelectionManager selection = new SelectionManager(mc);
+        ConstraintKeyController key = constraintKey(selection, mc);
+        while (inputs.size() < 20) inputs.getRows().add(new InputRow());
+        int row = 4;
+        for (boolean open : new boolean[]{false, true}) {
+            settings.viewRoute = open;
+            for (Mode mode : Mode.values()) {
+                span.setMode(mode);
+                selection.selectRows(++row, 1);
+                key.onKey(false, false);
+                assertEquals(mode + " open " + open, 2, state.tickConstraints(row).getConstraints().size());
+            }
+            span.setMode(Mode.EXTEND);
+            selection.selectRows(19, 1);
+            key.onKey(false, false);
+            assertFalse(open + "", state.tickConstraints(19).getConstraints().isEmpty());
+            state.tickConstraints(19).getConstraints().clear();
+        }
+        assertEquals("no rows are added", 20, inputs.size());
+    }
+
+    @Test
+    public void withNothingSelectedTheConstraintGoesToTheSolverGoalUnlessTheRouteWindowIsOpen() {
+        FakeMinecraftAccess mc = new FakeMinecraftAccess();
+        SelectionManager selection = new SelectionManager(mc);
+        ConstraintKeyController key = constraintKey(selection, mc);
+        while (inputs.size() < 20) inputs.getRows().add(new InputRow());
+        state.setLandingTick(11);
+        settings.viewRoute = false;
+        key.onKey(false, false);
+        assertEquals(2, state.tickConstraints(11).getConstraints().size());
+        assertEquals(20, inputs.size());
+        settings.viewRoute = true;
+        key.onKey(false, false);
+        assertEquals(22, inputs.size());
+        assertEquals("X, Z and the block's height", 3, state.tickConstraints(21).getConstraints().size());
+    }
+
+    @Test
+    public void theHintSaysToDeselectFirst() {
+        FakeMinecraftAccess mc = new FakeMinecraftAccess();
+        SelectionManager selection = new SelectionManager(mc);
+        constraintKey(selection, mc);
+        selection.selectRows(1, 1);
+        assertEquals("No goal yet\nDeselect tick 2, then look at the goal block and press B.", span.panel().toString());
+        selection.clear();
+        assertEquals("No goal yet\nLook at the goal block and press B.", span.panel().toString());
     }
 
     @Test

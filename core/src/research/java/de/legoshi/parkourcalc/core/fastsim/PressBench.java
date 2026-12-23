@@ -58,8 +58,9 @@ public final class PressBench {
         }
         show("found", best, start);
         c.cancelled = () -> false;
-        ButtonAim.Pressed calm = routes.calm(best, 2_000_000_000L, threads);
-        show("calm", calm, start);
+        long t2 = System.nanoTime();
+        ButtonAim.Pressed calm = routes.smooth(best, threads, r -> show(String.format(Locale.ROOT, "calmer %.1fs", (System.nanoTime() - t2) / 1e9), r, start));
+        System.out.println("  " + routes.note());
         System.out.println("  holds " + routes.holds(best) + " " + routes.holds(calm));
     }
 

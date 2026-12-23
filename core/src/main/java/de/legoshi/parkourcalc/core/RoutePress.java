@@ -22,17 +22,24 @@ final class RoutePress {
         final List<InputRow> rows;
         final List<BlockOverride> blocks;
         final int click;
+        private final FastWorld[] worlds;
+        private final PressedBlocks press;
 
-        private Found(List<InputRow> rows, List<BlockOverride> blocks, int click) {
+        private Found(List<InputRow> rows, List<BlockOverride> blocks, int click, FastWorld[] worlds, PressedBlocks press) {
             this.rows = rows;
             this.blocks = blocks;
             this.click = click;
+            this.worlds = worlds;
+            this.press = press;
+        }
+
+        RowsBack after(RowsBack back, FastRoute origin) {
+            return back.pressed(origin, worlds, press, click + press.ticks - rows.size());
         }
     }
 
     private static final long MOST_NANOS = 60_000_000_000L;
     private static final long LEAST_MORE_NANOS = 3_000_000_000L;
-    private static final long CALM_NANOS = 1_500_000_000L;
     private static final int RAMP = 4;
 
     private final FastWorld world;
@@ -46,6 +53,7 @@ final class RoutePress {
     private final long began = System.nanoTime();
     private volatile long firstAt;
     private volatile boolean cancelled;
+    private volatile boolean searched;
     private volatile Found ready;
     private volatile String problem = "";
     private Thread thread;
@@ -90,14 +98,21 @@ final class RoutePress {
         return out;
     }
 
+    boolean waiting() {
+        return ready != null;
+    }
+
     String note() {
         return routes.note() + problem;
     }
 
     private boolean over() {
+        if (cancelled || searched) {
+            return cancelled;
+        }
         long now = System.nanoTime();
         long first = firstAt;
-        return cancelled || now - began > MOST_NANOS || first != 0L && now - first > Math.max(LEAST_MORE_NANOS, first - began);
+        return now - began > MOST_NANOS || first != 0L && now - first > Math.max(LEAST_MORE_NANOS, first - began);
     }
 
     private void work() {
@@ -109,8 +124,9 @@ final class RoutePress {
                 }
             }
             ButtonAim.Pressed best = buttons.isEmpty() ? null : routes.run(buttons);
+            searched = true;
             if (best != null && !cancelled) {
-                landed(routes.calm(best, CALM_NANOS, threads));
+                routes.smooth(best, threads, this::landed);
             }
         } catch (RuntimeException e) {
             problem = ", failed: " + e;
@@ -148,7 +164,7 @@ final class RoutePress {
         }
         look(out, route.click, (float) route.pitch);
         out.get(route.click).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
-        return new Found(out, blocks(route), route.click);
+        return new Found(out, blocks(route), route.click, worlds, route.press);
     }
 
     private void look(List<InputRow> rows, int click, float pitch) {

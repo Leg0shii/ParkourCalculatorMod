@@ -12,6 +12,8 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class RouteChainGrabTest {
@@ -63,7 +65,7 @@ public class RouteChainGrabTest {
             assertEquals(p.posY, player.posY, 0.0);
             assertEquals(p.posZ, player.posZ, 0.0);
             caught.add(player);
-        });
+        }).run();
         assertFalse(caught.isEmpty());
         FastPlayer last = caught.get(caught.size() - 1);
         assertFalse(last.onGround);
@@ -87,7 +89,7 @@ public class RouteChainGrabTest {
         }
         long end = System.nanoTime() + 1_000_000_000L;
         List<FastPlayer> caught = new ArrayList<FastPlayer>();
-        new RouteChainGrab(new FastWorld[]{world}, 5, 1, 0, 1.0).search(start(), 8, () -> System.nanoTime() > end, (player, keys, yaws) -> caught.add(player));
+        new RouteChainGrab(new FastWorld[]{world}, 5, 1, 0, 1.0).search(start(), 8, () -> System.nanoTime() > end, (player, keys, yaws) -> caught.add(player)).run();
         assertTrue(caught.isEmpty());
     }
 
@@ -96,5 +98,52 @@ public class RouteChainGrabTest {
         assertEquals(0.10, RouteChainGrab.high(-1.0), 0.01);
         assertEquals(0.5, RouteChainGrab.high(0.0), 0.0);
         assertEquals(0.5, RouteChainGrab.high(-2.0), 0.0);
+        assertEquals(0.87, RouteChainGrab.high(2.0), 0.01);
+        assertEquals(0.5, RouteChainGrab.high(1.0), 0.0);
+    }
+
+    @Test
+    public void aLowerPostStandsOnlyInTheLowestCellOfALadder() {
+        FastWorld world = world();
+        int low = 0;
+        while (!world.at(5, low, 0).has(BlockKind.LADDER)) {
+            low++;
+        }
+        assertNotNull(new RouteChainGrab(new FastWorld[]{world}, 5, low, 0, low).lower());
+        assertNull(new RouteChainGrab(new FastWorld[]{world}, 5, low + 1, 0, low + 1.0).lower());
+    }
+
+    @Test
+    public void aWayThatWalksOntoThePostIsReplacedByOneThatFallsIntoTheCell() {
+        BlockKind ladder = BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125});
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = 0; x <= 5; x++) {
+            for (int y = 0; y <= 4; y++) {
+                world.set(x, y, -1, STONE);
+            }
+        }
+        for (int y = 1; y <= 3; y++) {
+            world.set(0, y, 0, ladder);
+        }
+        world.set(2, 1, 0, STONE);
+        world.set(1, 3, 0, STONE);
+        world.set(2, 3, 0, STONE);
+        world.set(3, 2, 0, STONE);
+        world.set(3, 3, 0, STONE);
+        world.set(3, 0, 0, STONE);
+        world.set(3, 0, 1, ladder);
+        world.set(1, 3, 1, BlockKind.of("minecraft:iron_trapdoor", 5, 0.6F, new double[]{0, 0, 0, 1, 1, 0.1875}));
+        FastPlayer start = start();
+        new Movement189(world).setPosition(start, 3.6, 1.0, 1.37);
+        start.motionX = -0.1;
+        long end = System.nanoTime() + 10_000_000_000L;
+        List<FastPlayer> caught = new ArrayList<FastPlayer>();
+        RouteChainGrab grab = new RouteChainGrab(new FastWorld[]{world}, 0, 1, 0, 1.0);
+        while (grab != null && caught.isEmpty()) {
+            grab.search(start.copy(), 9, () -> System.nanoTime() > end, (player, keys, yaws) -> caught.add(player)).run();
+            grab = grab.narrower();
+        }
+        assertFalse(caught.isEmpty());
+        assertFalse(caught.get(0).onGround);
     }
 }
