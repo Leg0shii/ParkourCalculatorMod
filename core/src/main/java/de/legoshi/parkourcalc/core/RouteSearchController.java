@@ -157,6 +157,7 @@ public final class RouteSearchController {
     private static final long GAINS_COME_NANOS = Long.getLong("pkc.route.gainsComeMs", 300L) * 1_000_000L;
     private static final int LANE_THREADS = Integer.getInteger("pkc.route.laneThreads", 4);
     private static final long SIDE_QUIET_NANOS = Long.getLong("pkc.route.sideQuietMs", 1000L) * 1_000_000L;
+    private static final long SIDE_OVER_NANOS = Long.getLong("pkc.route.sideOverMs", 2500L) * 1_000_000L;
     private static final int CALM_LIMIT = Integer.getInteger("pkc.route.calmLimit", 4);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 8);
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
@@ -1092,7 +1093,7 @@ public final class RouteSearchController {
 
     static int limit(int cores) {
         int asked = Integer.getInteger("pkc.route.limit", 0);
-        return asked >= 0 ? asked : cores >= 16 ? 8 : Math.max(2, cores / 2);
+        return asked >= 0 ? asked : cores >= 16 ? 8 : cores >= 8 ? cores / 2 : 0;
     }
 
     private int calmThreads() {
@@ -1719,7 +1720,7 @@ public final class RouteSearchController {
                 }
                 long t0 = System.nanoTime();
                 SimTrace.enter("warmup");
-                int found = RouteWarmup.run(RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupCancel);
+                int found = RouteWarmup.run(probe.rules(), RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupCancel);
                 warmupNote = String.format(Locale.ROOT, "warm-up %d found in %.1fs%s", found, (System.nanoTime() - t0) / 1e9,
                         warmupCancel.get() ? ", cancelled" : "");
             } catch (Throwable e) {
@@ -4143,6 +4144,10 @@ public final class RouteSearchController {
         }
     }
 
+    private boolean sidesOver() {
+        return LIMIT > 0 && tailLanes.get() > 0 && feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() > SIDE_OVER_NANOS;
+    }
+
     private void improveSideBySide(final InputRow template, final int winner, final int index, final ConstraintGoal g,
                                    final RouteSearch.Patches patches, final long capEnd)
             throws InterruptedException {
@@ -4176,6 +4181,10 @@ public final class RouteSearchController {
                     }
                     if (ver == doneOn.get(2) || chainAlone()) {
                         Thread.sleep(LANE_POLL_MILLIS);
+                        continue;
+                    }
+                    if (sidesOver()) {
+                        doneOn.set(2, ver);
                         continue;
                     }
                     if (lateShorten && !cheapDone(doneOn) && System.nanoTime() - plainSince < LATE_NANOS) {
@@ -4276,7 +4285,7 @@ public final class RouteSearchController {
                         continue;
                     }
                     if (ver == doneOn.get(4)) {
-                        List<InputRow> extra = improving && extras < BASIN_EXTRAS ? nextBasin() : null;
+                        List<InputRow> extra = improving && extras < BASIN_EXTRAS && !sidesOver() ? nextBasin() : null;
                         long left = Math.min(BASIN_NANOS, capEnd - System.nanoTime());
                         if (extra == null || left <= 0L) {
                             Thread.sleep(LANE_POLL_MILLIS);
@@ -4410,6 +4419,14 @@ public final class RouteSearchController {
                 if (!nearer && gainsAreOver(swapped)) {
                     stage("quiet", System.nanoTime(), rows.size(), rows.size());
                     break;
+                }
+                if (sidesOver()) {
+                    WaveRoute sp = splicing;
+                    if (sp != null) sp.cancel();
+                    RouteCompressor rc = compressor;
+                    if (rc != null) rc.cancel();
+                    RouteShortener sh = shortener;
+                    if (sh != null) sh.cancel();
                 }
                 boolean settled = true;
                 for (int i = 0; i < doneOn.length(); i++) {
