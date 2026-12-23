@@ -762,6 +762,7 @@ public class RouteBenchSuite {
             steps.append(String.format(Locale.ROOT, " [%d at %.2f s, %.2fM]", keys.length, at, de.legoshi.parkourcalc.core.routesearch.PathOracleRoutes.work(search[0]) / 1.0e6));
         };
         search[0] = new de.legoshi.parkourcalc.core.routesearch.PlanSearch(w0, p.timeline, start, p.goal, c);
+        OrderBench.offer(search[0]);
         de.legoshi.parkourcalc.core.routesearch.PlanSearch.Result hit = search[0].run();
         OrderBench.report(c);
         res.total = (System.nanoTime() - t0) / 1e9;

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -12,6 +13,8 @@ final class ExactWorldsEdge {
     private static final long LARGEST = 48_000_000L;
     private static final double BODY = 1.5;
     private static final double CLOSE = 1.0e-5;
+    private static final double TOUCH = 1.0e-9;
+    private static final double TALL = 1.8;
     private static final double RIM = 1.0;
     private static final double RIM_BELOW = 2.0;
     private static final double RIM_ABOVE = 3.0;
@@ -31,6 +34,7 @@ final class ExactWorldsEdge {
     private int[] now = new int[1 << 12];
     private int[] next = new int[1 << 12];
     private int many;
+    private boolean[] found;
     private int after;
 
     private ExactWorldsEdge(FastWorld any, double cell, double[] room) {
@@ -48,11 +52,53 @@ final class ExactWorldsEdge {
     }
 
     static double nearest(List<FastWorld> worlds, FastPlayer start, double far, double deepest, double highest, double cell) {
-        return nearest(worlds, at(start), far, deepest, highest, cell, null);
+        return inside(worlds, start) ? 0.0 : nearest(worlds, at(start), far, deepest, highest, cell, null);
     }
 
     static double nearest(List<FastWorld> worlds, ProofSearch.Goal goal, double far, double deepest, double highest, double cell) {
-        return nearest(worlds, new double[] {goal.minX, goal.y - goal.tolerance, goal.minZ, goal.maxX, goal.y + goal.tolerance, goal.maxZ}, far, deepest, highest, cell, null);
+        return nearest(worlds, at(goal), far, deepest, highest, cell, null);
+    }
+
+    static List<double[]> rims(List<FastWorld> worlds, FastPlayer start, double deepest, double highest, double cell) {
+        return rims(worlds, at(start), deepest, highest, cell);
+    }
+
+    static List<double[]> rims(List<FastWorld> worlds, ProofSearch.Goal goal, double deepest, double highest, double cell) {
+        return rims(worlds, at(goal), deepest, highest, cell);
+    }
+
+    private static List<double[]> rims(List<FastWorld> worlds, double[] from, double deepest, double highest, double cell) {
+        FastWorld any = worlds.get(0);
+        double[] room = room(any, from, FAR, deepest, highest);
+        ExactWorldsEdge edge = new ExactWorldsEdge(any, cell, room);
+        List<double[]> out = new ArrayList<double[]>();
+        if (edge.wall == null) {
+            out.add(new double[] {room[0], room[3], room[2], room[5]});
+            return out;
+        }
+        edge.walls(worlds);
+        edge.runs();
+        edge.found = new boolean[edge.size[0] * edge.size[2]];
+        if (edge.flood(from, FAR) == 0.0) {
+            out.add(new double[] {room[0], room[3], room[2], room[5]});
+            return out;
+        }
+        for (int i = 0; i < edge.size[0]; i++) {
+            for (int k = 0; k < edge.size[2]; k++) {
+                if (edge.found[i * edge.size[2] + k]) out.add(new double[] {(edge.low[0] + i - 1) * cell, (edge.low[0] + i + 2) * cell, (edge.low[2] + k - 1) * cell, (edge.low[2] + k + 2) * cell});
+            }
+        }
+        return out;
+    }
+
+    private static double[] at(ProofSearch.Goal goal) {
+        return new double[] {goal.minX, goal.y - goal.tolerance, goal.minZ, goal.maxX, goal.y + goal.tolerance, goal.maxZ};
+    }
+
+    private static double[] room(FastWorld any, double[] from, double far, double deepest, double highest) {
+        return new double[] {
+                Math.max(any.minX(), from[0] - far), Math.max(any.minY(), Math.min(deepest, from[1])), Math.max(any.minZ(), from[2] - far),
+                Math.min(any.maxX() + 1, from[3] + far), Math.min(any.maxY() + 1, Math.max(highest, from[4])), Math.min(any.maxZ() + 1, from[5] + far)};
     }
 
     private static double[] at(FastPlayer p) {
@@ -60,14 +106,31 @@ final class ExactWorldsEdge {
     }
 
     static double between(List<FastWorld> worlds, FastPlayer start, FastPlayer end, double far, double deepest, double highest, double cell) {
-        return nearest(worlds, at(start), far, deepest, highest, cell, end);
+        return inside(worlds, start) ? 0.0 : nearest(worlds, at(start), far, deepest, highest, cell, end);
+    }
+
+    private static boolean inside(List<FastWorld> worlds, FastPlayer p) {
+        double[] body = {p.posX - ProofRuleLines.HALF + TOUCH, p.posY + TOUCH, p.posZ - ProofRuleLines.HALF + TOUCH, p.posX + ProofRuleLines.HALF - TOUCH, p.posY + TALL - TOUCH, p.posZ + ProofRuleLines.HALF - TOUCH};
+        for (FastWorld world : worlds) {
+            for (int x = ProofRules.floor(body[0]) - 1; x <= ProofRules.floor(body[3]) + 1; x++) {
+                for (int y = ProofRules.floor(body[1]) - 1; y <= ProofRules.floor(body[4]); y++) {
+                    for (int z = ProofRules.floor(body[2]) - 1; z <= ProofRules.floor(body[5]) + 1; z++) {
+                        if (!world.contains(x, y, z)) continue;
+                        BlockKind kind = world.at(x, y, z);
+                        for (int q = 0; q < kind.boxCount; q++) {
+                            double[] box = ProofRuleLines.box(kind, q, x, y, z);
+                            if (box[0] < body[3] && box[3] > body[0] && box[1] < body[4] && box[4] > body[1] && box[2] < body[5] && box[5] > body[2]) return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static double nearest(List<FastWorld> worlds, double[] from, double far, double deepest, double highest, double cell, FastPlayer end) {
         FastWorld any = worlds.get(0);
-        double[] room = {
-                Math.max(any.minX(), from[0] - far), Math.max(any.minY(), Math.min(deepest, from[1])), Math.max(any.minZ(), from[2] - far),
-                Math.min(any.maxX() + 1, from[3] + far), Math.min(any.maxY() + 1, Math.max(highest, from[4])), Math.min(any.maxZ() + 1, from[5] + far)};
+        double[] room = room(any, from, far, deepest, highest);
         ExactWorldsEdge edge = new ExactWorldsEdge(any, cell, room);
         if (edge.wall == null) return 0.0;
         edge.walls(worlds);
@@ -186,11 +249,12 @@ final class ExactWorldsEdge {
             many = after;
             after = 0;
             double way = Math.max(0.0, (steps - 1) * cell * CORNER);
-            if (way > far || way >= best) return best;
+            if (way > far || way >= best && found == null) return best;
             for (int n = 0; n < many; n++) {
                 int own = now[n];
+                if (rim(own) && found != null) found[column[own]] = true;
                 if (rim(own)) best = Math.min(best, Math.max(way, straight(column[own] / size[2], column[own] % size[2], from)));
-                else around(own, seen, mark);
+                if (!rim(own) || found != null) around(own, seen, mark);
             }
         }
         return best;

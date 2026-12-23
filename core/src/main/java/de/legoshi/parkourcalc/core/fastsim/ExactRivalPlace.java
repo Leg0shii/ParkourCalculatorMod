@@ -42,6 +42,7 @@ final class ExactRivalPlace implements java.io.Serializable {
     }
 
     String key(int level) {
+        if (level > 2) return (ground ? "g" : "a") + flags;
         String at = (ground ? "g" : "a") + flags + " " + tile[0] + " " + tile[1] + " " + tile[2] + " " + tile[3];
         return level == 2 ? at : level == 1 ? vy + at : low + " " + high + " " + vy + at;
     }

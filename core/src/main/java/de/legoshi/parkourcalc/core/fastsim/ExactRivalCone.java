@@ -20,7 +20,6 @@ final class ExactRivalCone {
 
     private static final class Part {
         int edge;
-        int key;
         int size;
         int count;
         final int[] first = new int[64];
@@ -32,11 +31,15 @@ final class ExactRivalCone {
         final int[] fast = {-1, -1};
         final int[] slow = {-1, -1};
         final int[] limited = {0, 0};
+        final int[] kept = {0, 0};
         final int[] upper = {-1, -1};
         final int[] lower = {-1, -1};
         int shares = 7;
         double push;
         double[] move;
+        final int[] stepFirst = new int[BAL + 1];
+        int[] stepAt;
+        double[] stepOf;
         final double[] mid = new double[5];
         double[] x;
         double[] dx;
@@ -52,6 +55,23 @@ final class ExactRivalCone {
         final double[] w = new double[4];
         int to = -1;
         int from = -1;
+
+        void steps() {
+            int many = 0;
+            for (double v : move) if (v != 0) many++;
+            stepAt = new int[many];
+            stepOf = new double[many];
+            int n = 0;
+            for (int i = 0; i < BAL; i++) {
+                for (int k = 0; k < size; k++) {
+                    double v = move[i * size + k];
+                    if (v == 0) continue;
+                    stepAt[n] = k;
+                    stepOf[n++] = v;
+                }
+                stepFirst[i + 1] = n;
+            }
+        }
 
         void row(double[] own) {
             double[] c = own.clone();
@@ -107,6 +127,7 @@ final class ExactRivalCone {
     private final double[][] main;
     private final double[][] side;
     private final int[] start;
+    private final double[][] spare;
     private final double[] turned;
     private final double[] line;
     private final int rows;
@@ -173,9 +194,12 @@ final class ExactRivalCone {
         java.util.List<Part> list = new java.util.ArrayList<Part>();
         for (int e = 0; e < field.edges; e++) {
             if (!field.edgeOpen[e]) continue;
-            for (int k = 0; k < 4; k++) if ((field.loose(e, 0) || (k & 1) == 0) && (field.loose(e, 1) || k < 2)) list.add(part(e, k));
+            list.add(part(e));
         }
         parts = list.toArray(new Part[0]);
+        int longest = 0;
+        for (Part p : parts) longest = Math.max(longest, p.count + 3);
+        spare = new double[6][longest];
         nu = new double[rows];
         dnu = new double[rows];
         rhs = new double[rows];
@@ -210,10 +234,9 @@ final class ExactRivalCone {
         p.row(c);
     }
 
-    private Part part(int e, int variant) {
+    private Part part(int e) {
         Part p = new Part();
         p.edge = e;
-        p.key = 4 * e + variant;
         int n = field.from[e];
         int t = field.to[e];
         int size = 7;
@@ -224,6 +247,7 @@ final class ExactRivalCone {
         }
         p.shares = size;
         for (int a = 0; a < 2; a++) if (field.clamped(e, a)) p.limited[a] = size++;
+        for (int a = 0; a < 2; a++) if (field.loose(e, a)) p.kept[a] = size++;
         p.size = size;
         p.push = field.push[e];
         p.move = new double[BAL * size];
@@ -298,19 +322,32 @@ final class ExactRivalCone {
                 p.row(c);
                 extra += 2;
             }
-            double gain = field.loose(e, a) ? variant >> a & 1 : field.rows[r + ExactRivalField.GAIN];
+            boolean loose = p.kept[a] > 0;
+            double gain = loose ? 0 : field.rows[r + ExactRivalField.GAIN];
             double[] raw = w.clone();
             if (field.soft[e] || gain > 0.0 && gain < 1.0) for (int i = 0; i < size; i++) raw[i] *= gain;
+            if (loose) {
+                double[] lines = field.kept(e, a);
+                for (int side = 0; side < 4; side += 2) {
+                    int sign = 1 - side;
+                    double[] c = new double[size];
+                    for (int i = 0; i < size; i++) c[i] = sign * lines[side] * w[i];
+                    c[p.kept[a]] -= sign;
+                    c[0] += sign * lines[side + 1] + THIN;
+                    p.row(c);
+                }
+                raw[p.kept[a]] = 1;
+            }
             raw[place] += 1;
             double low = field.rows[r + ExactRivalField.NEXT_LOW];
             double high = field.rows[r + ExactRivalField.NEXT_HIGH];
-            if (!field.loose(e, a) && low > Double.NEGATIVE_INFINITY) {
+            if (low > Double.NEGATIVE_INFINITY) {
                 p.below[a] = p.count;
                 double[] c = raw.clone();
                 c[0] -= low - THIN;
                 p.row(c);
             }
-            if (!field.loose(e, a) && high < Double.POSITIVE_INFINITY) {
+            if (high < Double.POSITIVE_INFINITY) {
                 p.above[a] = p.count;
                 double[] c = new double[size];
                 for (int i = 0; i < size; i++) c[i] = -raw[i];
@@ -333,6 +370,7 @@ final class ExactRivalCone {
                 p.move[(1 + a) * size + i] = gain * w[i];
                 p.move[(3 + a) * size + i] = keep * w[i];
             }
+            if (loose) p.move[(1 + a) * size + p.kept[a]] = 1;
             p.move[(1 + a) * size + place] += field.rows[r + ExactRivalField.HOLD];
             p.move[(1 + a) * size] += field.rows[r + ExactRivalField.SHIFT];
         }
@@ -353,6 +391,7 @@ final class ExactRivalCone {
             }
         }
         for (int i = 1; i < BAL; i++) for (int k = 1; k < 5; k++) p.move[i * size] += p.mid[k] * p.move[i * size + k];
+        p.steps();
         p.from = start[layer[n]] + row[n];
         p.to = field.end[t] ? -1 : start[layer[t]] + row[t];
         p.x = new double[size];
@@ -414,10 +453,10 @@ final class ExactRivalCone {
     Memo memo() {
         Memo m = new Memo(field.edges, field.nodes);
         for (Part p : parts) {
-            m.x[p.key] = p.x.clone();
-            for (int i = 1; i < BAL; i++) m.x[p.key][i] += p.mid[i] * p.x[0];
-            m.s[p.key] = p.s.clone();
-            m.z[p.key] = p.z.clone();
+            m.x[p.edge] = p.x.clone();
+            for (int i = 1; i < BAL; i++) m.x[p.edge][i] += p.mid[i] * p.x[0];
+            m.s[p.edge] = p.s.clone();
+            m.z[p.edge] = p.z.clone();
         }
         for (int n = 0; n < field.nodes; n++) {
             if (row[n] < 0) continue;
@@ -435,12 +474,12 @@ final class ExactRivalCone {
 
     private void recall(Memo m) {
         for (Part p : parts) {
-            double[] x = m.x[p.key];
-            if (x == null || x.length != p.size || m.s[p.key].length != p.s.length) continue;
+            double[] x = m.x[p.edge];
+            if (x == null || x.length != p.size || m.s[p.edge].length != p.s.length) continue;
             System.arraycopy(x, 0, p.x, 0, p.size);
             for (int i = 1; i < BAL; i++) p.x[i] -= p.mid[i] * x[0];
-            double[] s = m.s[p.key];
-            System.arraycopy(m.z[p.key], 0, p.z, 0, p.z.length);
+            double[] s = m.s[p.edge];
+            System.arraycopy(m.z[p.edge], 0, p.z, 0, p.z.length);
             for (int i = 0; i < p.count; i++) p.s[i] = Math.max(p.form(i, p.x), KEPT * s[i]);
             for (int i = p.count; i < p.count + 3; i++) p.s[i] = s[i];
         }
@@ -713,7 +752,6 @@ final class ExactRivalCone {
     }
 
     private void back(Part p, double[] v, double[] out, double by) {
-        int n = p.size;
         if (p.from == 0) out[0] += by * v[0];
         else {
             out[0] -= by * v[p.from];
@@ -725,18 +763,53 @@ final class ExactRivalCone {
         if (p.to < 0) return;
         for (int i = 0; i < BAL; i++) {
             double x = by * v[p.to + i];
-            for (int k = 0; k < n; k++) out[k] += x * p.move[i * n + k];
+            for (int k = p.stepFirst[i]; k < p.stepFirst[i + 1]; k++) out[p.stepAt[k]] += x * p.stepOf[k];
         }
     }
 
     private void ahead(Part p, double[] x, double[] out, double by) {
-        int n = p.size;
         if (p.from == 0) out[0] += by * x[0];
         else {
             out[p.from] -= by * x[0];
             for (int i = 1; i < BAL; i++) out[p.from + i] -= by * (x[i] + p.mid[i] * x[0]);
         }
-        if (p.to >= 0) for (int i = 0; i < BAL; i++) out[p.to + i] += by * dot(p.move, i * n, x, 0, n);
+        if (p.to < 0) return;
+        for (int i = 0; i < BAL; i++) {
+            double sum = 0;
+            for (int k = p.stepFirst[i]; k < p.stepFirst[i + 1]; k++) sum += p.stepOf[k] * x[p.stepAt[k]];
+            out[p.to + i] += by * sum;
+        }
+    }
+
+    private static void sum(double[] b, int n, int col, double[] y, double[] out, int at, int many) {
+        double s0 = 0;
+        double s1 = 0;
+        double s2 = 0;
+        double s3 = 0;
+        double s4 = 0;
+        for (int i = 0, r = col; i < n; i++, r += 2 * BAL) {
+            double v = y[i];
+            s0 += b[r] * v;
+            s1 += b[r + 1] * v;
+            s2 += b[r + 2] * v;
+            s3 += b[r + 3] * v;
+            s4 += b[r + 4] * v;
+        }
+        out[at] += s0;
+        if (many == 1) return;
+        out[at + 1] += s1;
+        out[at + 2] += s2;
+        out[at + 3] += s3;
+        out[at + 4] += s4;
+    }
+
+    private static void drop(double[] b, int n, int col, double[] v, int at, int many, double[] y) {
+        double v0 = v[at];
+        double v1 = many == 1 ? 0 : v[at + 1];
+        double v2 = many == 1 ? 0 : v[at + 2];
+        double v3 = many == 1 ? 0 : v[at + 3];
+        double v4 = many == 1 ? 0 : v[at + 4];
+        for (int i = 0, r = col; i < n; i++, r += 2 * BAL) y[i] -= b[r] * v0 + b[r + 1] * v1 + b[r + 2] * v2 + b[r + 3] * v3 + b[r + 4] * v4;
     }
 
     private static void wide(Part p, double[] in, double[] out, boolean inverse) {
@@ -763,14 +836,14 @@ final class ExactRivalCone {
                 double d = -p.s[i] * p.z[i] + centre - (corrected ? p.ds[i] * p.dz[i] : 0);
                 p.q[i] = d / p.z[i];
             }
-            double[] l = new double[c + 3];
+            double[] l = spare[0];
             wide(p, p.z, l, false);
             double d0 = -(l[c] * l[c] + l[c + 1] * l[c + 1] + l[c + 2] * l[c + 2]) + centre;
             double d1 = -2 * l[c] * l[c + 1];
             double d2 = -2 * l[c] * l[c + 2];
             if (corrected) {
-                double[] a = new double[c + 3];
-                double[] b = new double[c + 3];
+                double[] a = spare[1];
+                double[] b = spare[2];
                 wide(p, p.ds, a, true);
                 wide(p, p.dz, b, false);
                 d0 -= a[c] * b[c] + a[c + 1] * b[c + 1] + a[c + 2] * b[c + 2];
@@ -779,7 +852,7 @@ final class ExactRivalCone {
             }
             double det = norm(l, c);
             double x0 = (l[c] * d0 - l[c + 1] * d1 - l[c + 2] * d2) / det;
-            double[] v = new double[c + 3];
+            double[] v = spare[3];
             v[c] = x0;
             v[c + 1] = (d1 - x0 * l[c + 1]) / l[c];
             v[c + 2] = (d2 - x0 * l[c + 2]) / l[c];
@@ -787,19 +860,18 @@ final class ExactRivalCone {
             Arrays.fill(p.r, 0.0);
             back(p, nu, p.r, -held);
             if (rest > 0) for (int i = 8; i < p.shares; i += 2) p.r[i] -= held * rest;
-            double[] k = new double[c + 3];
+            double[] k = spare[4];
             for (int i = 0; i < c + 3; i++) k[i] = held * p.rz[i] + p.q[i];
             for (int i = 0; i < c; i++) p.spread(i, held * p.z[i] + p.z[i] / p.s[i] * k[i], p.r);
-            double[] j = new double[c + 3];
+            double[] j = spare[5];
             wide(p, k, v, true);
             wide(p, v, j, true);
             p.r[0] += p.push * (held * p.z[c] + j[c]);
             p.r[5] += held * p.z[c + 1] + j[c + 1];
             p.r[6] += held * p.z[c + 2] + j[c + 2];
-            System.arraycopy(p.r, 0, p.dx, 0, p.size);
-            lower(p.low, p.size, p.dx, 0);
-            upper(p.low, p.size, p.dx, 0);
-            ahead(p, p.dx, rhs, 1.0);
+            lower(p.low, p.size, p.r, 0);
+            sum(p.b, p.size, BAL, p.r, rhs, p.from, p.from == 0 ? 1 : BAL);
+            if (p.to >= 0) sum(p.b, p.size, 0, p.r, rhs, p.to, BAL);
         }
         for (int i = 0; i < rows; i++) {
             if (price[i] == 0) continue;
@@ -816,9 +888,9 @@ final class ExactRivalCone {
         solve(dnu);
         for (Part p : parts) {
             int c = p.count;
-            back(p, dnu, p.r, -1.0);
+            drop(p.b, p.size, BAL, dnu, p.from, p.from == 0 ? 1 : BAL, p.r);
+            if (p.to >= 0) drop(p.b, p.size, 0, dnu, p.to, BAL, p.r);
             System.arraycopy(p.r, 0, p.dx, 0, p.size);
-            lower(p.low, p.size, p.dx, 0);
             upper(p.low, p.size, p.dx, 0);
             for (int i = 0; i < c; i++) {
                 p.ds[i] = p.form(i, p.dx) - held * p.rz[i];
@@ -827,8 +899,8 @@ final class ExactRivalCone {
             p.ds[c] = p.push * p.dx[0] - held * p.rz[c];
             p.ds[c + 1] = p.dx[5] - held * p.rz[c + 1];
             p.ds[c + 2] = p.dx[6] - held * p.rz[c + 2];
-            double[] k = new double[c + 3];
-            double[] v = new double[c + 3];
+            double[] k = spare[4];
+            double[] v = spare[3];
             for (int i = c; i < c + 3; i++) k[i] = p.q[i] - p.ds[i];
             wide(p, k, v, true);
             wide(p, v, p.dz, true);
@@ -990,7 +1062,7 @@ final class ExactRivalCone {
             for (int a = 0; a < 2; a++) {
                 double m = (p.above[a] >= 0 ? p.z[p.above[a]] : 0) - (p.below[a] >= 0 ? p.z[p.below[a]] : 0);
                 double k = (p.fast[a] >= 0 ? p.z[p.fast[a]] : 0) - (p.slow[a] >= 0 ? p.z[p.slow[a]] : 0);
-                int at = ExactRivalField.hint(p.edge, p.key % 4, a);
+                int at = ExactRivalField.hint(p.edge, a);
                 field.hint[at] = m;
                 field.hint[at + 1] = k;
                 field.hint[at + 2] = p.upper[a] >= 0 ? p.z[p.upper[a]] : 0;

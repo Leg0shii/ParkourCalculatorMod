@@ -45,10 +45,10 @@ final class ProofLiquids {
         this.map = ExactWater.ON ? map : null;
         this.reach = reach;
         this.rise = slime ? BOUNCE : Math.max(ExactBlocksEffects.of(start, worlds.get(0)).climb, start.motionY);
-        double speed = Math.hypot(start.motionX, start.motionZ);
+        double speed = ExactStart.speed(start);
         double fastest = speed;
         for (int t = 0; t < horizon; t++) fastest = Math.max(fastest, reach.farthest(t + 1, speed) - reach.farthest(t, speed));
-        ProofSet first = ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ);
+        ProofSet first = ExactStart.set(start);
         for (int x = (int) Math.floor(region[0]); x <= region[3]; x++) {
             for (int z = (int) Math.floor(region[2]); z <= region[5]; z++) {
                 for (int y = (int) Math.floor(region[1]) - 2; y <= region[4] + 2; y++) {
