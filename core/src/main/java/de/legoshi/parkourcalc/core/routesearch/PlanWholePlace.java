@@ -31,6 +31,7 @@ final class PlanWholePlace {
     }
 
     final PlanMap map;
+    final PlanWholePlace shared;
     int wet = PlanMap.NONE;
     PlanWholeSpread spread;
     PlanWholeTrunks trunks;
@@ -43,6 +44,14 @@ final class PlanWholePlace {
 
     PlanWholePlace(PlanMap map) {
         this.map = map;
+        shared = this;
+    }
+
+    PlanWholePlace(PlanWholePlace shared, PlanWholeTrunks trunks) {
+        map = shared.map;
+        this.shared = shared;
+        this.trunks = trunks;
+        wet = shared.wet;
     }
 
     void add(PlanWholePiece piece, PlanWholePlace at) {

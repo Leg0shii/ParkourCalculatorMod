@@ -127,6 +127,19 @@ public class RouteFeedTest {
     }
 
     @Test
+    public void theCalmPassKnowsTheRouteThatWasShownOneTickLonger() throws Exception {
+        plays.add(Calm::awaitCancel);
+        plays.add(Calm::awaitCancel);
+        List<InputRow> first = route(9, 100.0);
+        feed.found(first, "a");
+        assertNull(awaitCalm(0).route.slower);
+        feed.found(route(8, 200.0), "b");
+        assertSame(first, awaitCalm(1).route.slower);
+        feed.found(route(6, 200.0), "c");
+        assertNull(awaitCalm(2).route.slower);
+    }
+
+    @Test
     public void aLongerOrEqualRouteNeverReplacesTheShownOne() {
         List<InputRow> shown = route(8, 200.0);
         assertFalse(feed.found(null, "none"));

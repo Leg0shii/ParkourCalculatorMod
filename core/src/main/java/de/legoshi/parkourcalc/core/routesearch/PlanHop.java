@@ -14,6 +14,7 @@ final class PlanHop {
     private static final double AROUND = REACH + 0.5;
     private static final double SAME = 1.0e-6;
     private static final int MOST = 200;
+    private static final int AT_ONCE = 8;
 
     final int surface;
     final int sideX;
@@ -62,8 +63,12 @@ final class PlanHop {
 
     static PlanHop[] collect(PlanMap map, PlanStop stop) {
         double[] tops = Arrays.stream(map.blocks).mapToDouble(b -> b[5]).toArray();
-        List<List<PlanHop>> found = PlanLift.each(ON ? map.surfaces.length : 0).mapToObj(s -> collect(map, s, tops, stop)).collect(Collectors.toList());
-        return found.stream().flatMap(List::stream).limit(MOST).toArray(PlanHop[]::new);
+        List<PlanHop> out = new ArrayList<PlanHop>();
+        for (int from = 0; ON && from < map.surfaces.length && out.size() < MOST; from += AT_ONCE) {
+            int first = from;
+            PlanLift.each(Math.min(AT_ONCE, map.surfaces.length - from)).mapToObj(s -> collect(map, first + s, tops, stop)).collect(Collectors.toList()).forEach(out::addAll);
+        }
+        return out.stream().limit(MOST).toArray(PlanHop[]::new);
     }
 
     private static List<PlanHop> collect(PlanMap map, int surface, double[] tops, PlanStop stop) {

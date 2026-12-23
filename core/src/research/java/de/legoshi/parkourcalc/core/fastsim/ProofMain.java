@@ -87,7 +87,7 @@ public final class ProofMain {
         if (to != null) goal = new ProofSearch.Goal(to[1], to[2], to[3], to[4], to[0], ExactCase.GOAL_TOLERANCE);
         double[] from = numbers("pkc.gate.start");
         if (from != null) {
-            if (!"tree".equals(System.getProperty("pkc.proof.decide")) && !"false".equals(System.getProperty("pkc.proof.decide"))) throw new IllegalArgumentException("a block top as start needs pkc.proof.decide=tree");
+            if (!java.util.Arrays.asList("tree", "walk", "false").contains(System.getProperty("pkc.proof.decide"))) throw new IllegalArgumentException("a block top as start needs pkc.proof.decide=tree, walk or false");
             if (from.length != 3 && from.length != 4 && from.length != 6 && from.length != 21) throw new IllegalArgumentException("one speed, 16 of them or two ticks");
             ExactStart.top = from.length > 5 ? new ExactStart(from[0], from[1], from[2], from[3], from[4], Arrays.copyOfRange(from, 5, from.length))
                     : from.length == 4 ? new ExactStart(from[0], from[3], ExactGateChain.rises(System.getProperty("pkc.gate.sets"), (int) from[1], (int) from[2]).get(from[3]))
@@ -318,11 +318,27 @@ public final class ProofMain {
             run.gate = new ExactGate(goal);
             run.gate.banned = new ProofSearch.Goal(ban[1], ban[2], ban[3], ban[4], ban[0], ExactCase.GOAL_TOLERANCE);
         }
+        for (String text : System.getProperty("pkc.gate.pins", "").split(";")) {
+            if (text.isEmpty()) continue;
+            String[] at = text.split(",");
+            if (run.gate == null) run.gate = new ExactGate(goal);
+            run.gate.pins.put(Integer.parseInt(at[0]), new ProofSearch.Goal(Double.parseDouble(at[2]), Double.parseDouble(at[3]), Double.parseDouble(at[4]), Double.parseDouble(at[5]), Double.parseDouble(at[1]), ExactCase.GOAL_TOLERANCE));
+        }
+        if (Boolean.getBoolean("pkc.gate.exact")) {
+            if (run.gate == null) run.gate = new ExactGate(goal);
+            run.gate.only = horizon;
+        }
         double[] pin = numbers("pkc.gate.pin");
         if (pin != null) {
             if (run.gate == null) run.gate = new ExactGate(goal);
             run.gate.pinTick = (int) pin[0];
             run.gate.pinned = new ProofSearch.Goal(pin[2], pin[3], pin[4], pin[5], pin[1], ExactCase.GOAL_TOLERANCE);
+        }
+        String heights = System.getProperty("pkc.gate.heights");
+        if (run.gate == null && heights != null) run.gate = new ExactGate(goal);
+        if (heights != null) for (String one : heights.split(";")) {
+            String[] v = one.split(":");
+            run.gate.heights.put(Integer.parseInt(v[0]), new double[]{Double.parseDouble(v[1]), Double.parseDouble(v[2])});
         }
         ExactReport report = run.run(nanos);
         if (report.refused == horizon) say("EDGE unseen '%s'", c.unseen());

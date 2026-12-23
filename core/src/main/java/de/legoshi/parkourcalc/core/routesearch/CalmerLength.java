@@ -77,7 +77,7 @@ public final class CalmerLength {
         if (turns[2] > MOST_TURN + EDGE || turns[3] >= shortest[3]) {
             return false;
         }
-        return turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= (turns[2] <= CLEARLY_SMALLER * shortest[2] ? NEAR_SUM : SAME_SUM) * shortest[1]
+        return shortest[2] > MOST_TURN + EDGE || turns[3] <= WORTH_A_TICK * shortest[3] || turns[2] <= shortest[2] - SMALLER_TURN && turns[1] <= (turns[2] <= CLEARLY_SMALLER * shortest[2] ? NEAR_SUM : SAME_SUM) * shortest[1]
                 || turns[1] <= WORTH_A_TICK * shortest[1];
     }
 
@@ -100,6 +100,9 @@ public final class CalmerLength {
     }
 
     private PlanSearch.Given later(PlanSearch.Given route, int more) {
+        if (more == 0) {
+            return route;
+        }
         int[] keys = new int[route.keys.length + more];
         float[] yaws = new float[keys.length];
         Arrays.fill(yaws, 0, more, origin.yaw);
@@ -115,7 +118,7 @@ public final class CalmerLength {
         long end = began + config.nanos;
         BooleanSupplier over = () -> config.cancelled.getAsBoolean() || System.nanoTime() > end;
         int most = Math.min(least + MORE, WindowRollout.MAX_TICKS);
-        PlanForward ways = known != null && known.map.timed == null && PlanTimed.of(worlds == null ? world : worlds[0], worlds, most + 1, origin, goal.region()) == null ? new PlanForward(known.map, most, over) : null;
+        PlanForward ways = known != null && known.map.timed == null && PlanTimed.of(worlds == null ? world : worlds[0], worlds, most + 1, origin, goal.region()) == null ? known.last() > most && known.whole() ? known : new PlanForward(known.map, most, over) : null;
         for (int ticks = least + 1; ticks <= most && !over.getAsBoolean(); ticks++) {
             long now = System.nanoTime();
             RouteSiblings.Config c = new RouteSiblings.Config();
@@ -126,7 +129,9 @@ public final class CalmerLength {
             RouteSiblings siblings = new RouteSiblings(world, worlds, origin, goal, solver, c);
             List<PlanSearch.Given> from = new ArrayList<PlanSearch.Given>();
             for (PlanSearch.Given route : routes) {
-                from.add(later(route, ticks - least));
+                if (route.keys.length <= ticks) {
+                    from.add(later(route, ticks - route.keys.length));
+                }
             }
             PlanCalm.Result calm = siblings.longer(from, ticks, most, ways, MOST_TURN);
             ways = ways == null ? siblings.ways() : ways;

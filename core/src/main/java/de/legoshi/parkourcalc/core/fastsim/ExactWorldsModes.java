@@ -99,16 +99,22 @@ final class ExactWorldsModes {
     }
 
     String describe() {
-        StringBuilder out = new StringBuilder("width ").append(width);
+        StringBuilder out = new StringBuilder().append(presses.length);
         for (int i = 0; i < presses.length; i++) {
             int[] at = presses[i].button();
             out.append(" button ").append(at[0]).append(',').append(at[1]).append(',').append(at[2]).append(" ticks ").append(presses[i].ticks()).append(stays[i] ? " stays" : "").append(rough[i] ? " rough" : "");
         }
-        return out.toString();
+        return out.append(" hands ").append(hands()).toString();
     }
 
-    boolean repeats() {
-        return hands.length == 0;
+    List<List<Integer>> turned() {
+        return new ArrayList<List<Integer>>(sets);
+    }
+
+    int renamed(int gait, List<List<Integer>> turned) {
+        int presses = units[units.length - 1];
+        int mode = gait >> SHIFT;
+        return mode < presses ? gait : gait(gait, mode % presses + presses * (1 + number(turned.get(mode / presses - 1))));
     }
 
     String hands() {
