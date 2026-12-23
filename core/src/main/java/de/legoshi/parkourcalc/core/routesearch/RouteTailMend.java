@@ -1,0 +1,140 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+final class RouteTailMend {
+
+    interface Mended {
+        void sooner(RouteChainMap.Node node, FastPlayer player, int[] keys, float[] yaws);
+    }
+
+    private static final long SLICE_NANOS = 200_000_000L;
+    private static final long MOST_NANOS = Long.getLong("pkc.route.chainMendMs", 60_000L) * 1_000_000L;
+    static final int TURN = 8;
+    private static final double SHARE = 0.75;
+    private static final double REST = 0.25;
+    private static final double MOST_LATE = 0.15;
+
+    private final FastWorld world;
+    private final FastWorld[] timeline;
+    private final FastPlayer origin;
+    private final RouteChainMap map;
+    private final int threads;
+    private final BooleanSupplier over;
+    private final Mended mended;
+    private final Map<RouteChainMap.Node, Integer> tired = new HashMap<RouteChainMap.Node, Integer>();
+    private RouteChainMap.Node node;
+    private RouteChainSeams seams;
+    private int ticks;
+    private double latest;
+    private int running;
+    private long spent;
+
+    RouteTailMend(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteChainMap map, int threads, BooleanSupplier over, Mended mended) {
+        this.world = world;
+        this.timeline = timeline;
+        this.origin = origin;
+        this.map = map;
+        this.threads = threads;
+        this.over = over;
+        this.mended = mended;
+    }
+
+    synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
+        if (keys.length <= by || keys.length - by > MOST_LATE * keys.length || keys.length >= tired.getOrDefault(at, Integer.MAX_VALUE)) {
+            return false;
+        }
+        if (at == node) {
+            if (keys.length < ticks) {
+                ticks = keys.length;
+                seams.add(keys, yaws);
+            }
+            return false;
+        }
+        if (node != null && ticks > latest && at.left >= node.left) {
+            return false;
+        }
+        RouteChainSeams.Config config = new RouteChainSeams.Config();
+        config.threads = threads;
+        config.cancelled = () -> over.getAsBoolean() || node != at;
+        config.onRoute = (k, y) -> sooner(at, k, y);
+        RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(map.whole(at)), config);
+        next.map(map.map, map.fallen, map);
+        node = at;
+        ticks = keys.length;
+        latest = by;
+        spent = 0L;
+        seams = next;
+        if (!next.add(keys, yaws)) {
+            tired.put(at, 0);
+            node = null;
+            return false;
+        }
+        return true;
+    }
+
+    synchronized void reached(RouteChain.Stop stop) {
+        if (node != null && stop.tick > 0 && stop.node != node && stop.node.left > node.left) {
+            seams.reached(stop.player, RouteChain.keys(stop), RouteChain.yaws(stop), stop.node.left - node.left);
+        }
+    }
+
+    synchronized boolean asks() {
+        return node != null && running < Math.max(1, (ticks > latest ? SHARE : REST) * threads);
+    }
+
+    synchronized void begins() {
+        running++;
+    }
+
+    void slice() {
+        RouteChainSeams now;
+        synchronized (this) {
+            now = node == null ? null : seams;
+        }
+        long began = System.nanoTime();
+        boolean more = now != null;
+        while (more && !over.getAsBoolean() && System.nanoTime() - began < SLICE_NANOS) {
+            more = now.slice();
+        }
+        synchronized (this) {
+            running--;
+            spent += System.nanoTime() - began;
+            if (now == seams && node != null && (spent > MOST_NANOS || !more && running == 0 && !now.working())) {
+                tired.put(node, ticks);
+                node = null;
+            }
+        }
+    }
+
+    private void sooner(RouteChainMap.Node at, int[] keys, float[] yaws) {
+        synchronized (this) {
+            if (at != node || keys.length >= ticks) {
+                return;
+            }
+            ticks = keys.length;
+            spent = 0L;
+            if (ticks > latest) {
+                return;
+            }
+        }
+        FastPlayer p = origin.copy();
+        Movement189 movement = Movement189.on(world);
+        for (int t = 0; t < keys.length; t++) {
+            p.yaw = yaws[t];
+            movement.world(timeline == null ? world : timeline[Math.min(t, timeline.length - 1)]);
+            movement.tick(p, keys[t]);
+        }
+        mended.sooner(at, p, keys, yaws);
+    }
+
+    synchronized String state() {
+        return node == null ? "no mending" : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest) + ", " + spent / 1_000_000L + " ms";
+    }
+}
