@@ -23,6 +23,8 @@ final class RouteJointLand {
     private static final double WIDEST = 0.6;
     private static final int NEAR = Integer.getInteger("pkc.route.jointNear", 40);
     private static final int SPREAD_EACH = 8;
+    private static final boolean RESUMES = !"false".equals(System.getProperty("pkc.route.jointResumes"));
+    private static final int LEAST_RESUME = 16;
     private static final boolean TRACE = Boolean.getBoolean("pkc.joint.trace");
 
     private final RouteJointPlan plan;
@@ -52,6 +54,8 @@ final class RouteJointLand {
     private final double[] sureGoneX;
     private final double[] sureGoneZ;
     private final double[] untied = new double[8];
+    private final double[][] states;
+    int resumed;
     private boolean sure;
     int nearTicks;
     int farTicks;
@@ -87,6 +91,7 @@ final class RouteJointLand {
         ownCutX = new boolean[n];
         ownCutZ = new boolean[n];
         feed = new double[5 * n];
+        states = new double[n][];
         sureX = new double[n + 1];
         sureZ = new double[n + 1];
         sureGoneX = new double[n + 1];
@@ -333,6 +338,35 @@ final class RouteJointLand {
     }
 
     boolean walk(RouteGoal goal) {
+        return walk(goal, null);
+    }
+
+    private int resumes(RouteJointLand last) {
+        int from = !RESUMES || last == null || last.broke < 0 ? 0 : last.broke - NEAR;
+        if (from < LEAST_RESUME || last.states[from] == null) {
+            return 0;
+        }
+        double[] thrustX = c.thrustX.clone();
+        double[] thrustZ = c.thrustZ.clone();
+        double[] radius = c.radius.clone();
+        System.arraycopy(last.c.radius, 0, c.radius, 0, from + 1);
+        if (before(from, last.states[from], n) > FINE) {
+            System.arraycopy(thrustX, 0, c.thrustX, 0, n);
+            System.arraycopy(thrustZ, 0, c.thrustZ, 0, n);
+            System.arraycopy(radius, 0, c.radius, 0, radius.length);
+            sure = false;
+            return 0;
+        }
+        System.arraycopy(last.heading, 0, heading, 0, from);
+        System.arraycopy(last.yaws, 0, yaws, 0, from);
+        System.arraycopy(last.keys, 0, keys, 0, from);
+        System.arraycopy(last.idle, 0, idle, 0, from);
+        System.arraycopy(last.strolls, 0, strolls, 0, from);
+        System.arraycopy(last.states, 0, states, 0, from);
+        return from;
+    }
+
+    boolean walk(RouteGoal goal, RouteJointLand last) {
         double startX = c.startX;
         double startZ = c.startZ;
         double moveX = c.moveX;
@@ -341,7 +375,12 @@ final class RouteJointLand {
         double worst = 0.0;
         boolean far = false;
         sure = false;
-        for (int t = 0; t < n; t++) {
+        resumed = resumes(last);
+        if (resumed > 0) {
+            state = last.states[resumed].clone();
+        }
+        for (int t = resumed; t < n; t++) {
+            states[t] = state.clone();
             double before = 0.0;
             int till = NEAR > 0 && sure && !far && t % SPREAD_EACH != 0 ? Math.min(n, t + NEAR) : n;
             if (t < n - 1 || t == 0) {

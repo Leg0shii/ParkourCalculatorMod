@@ -387,6 +387,10 @@ final class RouteChainBeam {
         return out;
     }
 
+    private double quickest(int from, int to) {
+        return to > from ? Math.min(to - from, RouteChainSeams.quickest(states[from], states[to])) : 0.0;
+    }
+
     private double least(int from, int to) {
         double straight = RouteChainSeams.quickest(states[from], states[to]);
         if (fallen[to] == fallen[from]) {
@@ -396,11 +400,11 @@ final class RouteChainBeam {
         int since = from;
         for (int t = from + 1; t <= to; t++) {
             if (fallen[t] > fallen[t - 1]) {
-                sum += 1.0 + (t - 1 > since ? RouteChainSeams.quickest(states[since], states[t - 1]) : 0.0);
+                sum += 1.0 + quickest(since, t - 1);
                 since = t;
             }
         }
-        return Math.max(straight, sum + (to > since ? RouteChainSeams.quickest(states[since], states[to]) : 0.0));
+        return Math.max(straight, sum + quickest(since, to));
     }
 
     private static int flown(FastPlayer before, FastPlayer p) {
@@ -1442,7 +1446,7 @@ final class RouteChainBeam {
             while (j + 1 < marks.size() && span(j + 1) <= REACH[turn]) {
                 j++;
             }
-            while (j > next && span(j) > (turn == 0 ? AT_FIRST : LONGEST)) {
+            while (j > next && span(j) - fallen(j) > (turn == 0 ? AT_FIRST : LONGEST)) {
                 j--;
             }
             return rest == null ? j : Math.max(j, reached);

@@ -37,6 +37,7 @@ final class RouteJointPool {
     private static final double SAME_PLACE = 2.5;
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.jointRuns"));
     private static final int LEAST_HOP = 9;
+    private static final int STUCK = Integer.getInteger("pkc.route.jointStuck", 2);
     private static final int SUSPECTS = Integer.getInteger("pkc.route.jointSuspects", 2);
     private static final boolean HALVES = !"false".equals(System.getProperty("pkc.route.jointHalves"));
     private static final double SAME_HEIGHT = 1.0e-6;
@@ -1166,12 +1167,19 @@ final class RouteJointPool {
     private RouteJointLand land(Row row, RouteJointPlan plan, RouteGoal to, int lean) {
         RouteJointPlan now = plan;
         RouteJointLand land = null;
+        Map<Integer, Integer> broken = new HashMap<Integer, Integer>();
         for (int round = 0; round < FIXES && now != null && !over.getAsBoolean(); round++) {
             now.spread(SPREADS);
+            RouteJointLand last = land;
             land = new RouteJointLand(now);
-            if (land.walk(to) || land.broke < 0) {
+            if (land.walk(to, last) || land.broke < 0) {
                 return land;
             }
+            Integer times = broken.get(land.broke);
+            if (STUCK > 0 && times != null && times >= STUCK) {
+                return land;
+            }
+            broken.put(land.broke, times == null ? 1 : times + 1);
             Map<Integer, Double> forced = new TreeMap<Integer, Double>(now.forced);
             RouteJointPlan next = null;
             for (int side = -1; side <= 1; side += 2) {
