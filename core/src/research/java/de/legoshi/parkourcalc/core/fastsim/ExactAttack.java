@@ -131,6 +131,7 @@ public final class ExactAttack {
 
     private static final boolean TREE = Boolean.getBoolean("pkc.attack.tree");
     private static final boolean WAIST = Boolean.getBoolean("pkc.attack.waist");
+    private static final long WAIST_LEAST = Integer.getInteger("pkc.attack.waistSeconds", 12) * 1_000_000_000L;
     private static final boolean WALK = !"false".equals(System.getProperty("pkc.attack.walk"));
     private final AtomicLong walks = new AtomicLong();
 
@@ -203,6 +204,11 @@ public final class ExactAttack {
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
             learn.lander = way -> false;
+            if (c.modes != null && Boolean.getBoolean("pkc.attack.clicks") && w.presses.get(0) instanceof ExactAttackPress) {
+                int[] clicks = ((ExactAttackPress) w.presses.get(0)).clicks();
+                judge.pressed = (tick, mode) -> c.modes.clicked(mode, 0, clicks, tick);
+                count("clicks held to their tick");
+            }
             int held = judge.follow(path);
             int answer = learn.run(nanos / 2);
             walks.incrementAndGet();
@@ -249,7 +255,7 @@ public final class ExactAttack {
     }
 
     private String waist(ExactCase c, List<List<ProofSearch.Entry>> open, List<FastPlayer> path, List<ExactLookAhead> ahead, long nanos) throws Exception {
-        ExactRivalWaist waist = new ExactRivalWaist(c, ahead, () -> false, System.nanoTime() + nanos);
+        ExactRivalWaist waist = new ExactRivalWaist(c, ahead, () -> false, System.nanoTime() + Math.max(nanos, WAIST_LEAST));
         waist.truth = kept -> {
             for (int t = 0; t < path.size() - 1; t++) if (missing(path.get(t), kept.get(t)) != null) return false;
             return true;

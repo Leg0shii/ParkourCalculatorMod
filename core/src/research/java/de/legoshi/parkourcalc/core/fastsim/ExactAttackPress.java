@@ -58,7 +58,7 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
         for (int attempt = 0; attempt < 200; attempt++) {
             FastPlayer from = path.get(Math.min(clicks[0], w.ticks()));
             int[] at = {(int) Math.floor(from.posX) - 5 + random.nextInt(11), (int) Math.floor(from.posY) - 4 + random.nextInt(11), (int) Math.floor(from.posZ) - 5 + random.nextInt(11)};
-            if (attempt < 120 && clicks[0] < w.ticks()) {
+            if ((attempt < 120 || Boolean.getBoolean("pkc.attack.clicks")) && clicks[0] < w.ticks()) {
                 double yaw = Math.toRadians(w.yaws[clicks[0]]);
                 double pitch = Math.toRadians(-60 + random.nextInt(120));
                 double far = 0.6 + 3.7 * random.nextDouble();
@@ -70,6 +70,7 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
             sight = null;
             faced = false;
             if (attempt < 150 && !sighted(w, path, at)) continue;
+            if (Boolean.getBoolean("pkc.attack.clicks") && !faced) continue;
             button = at;
             w.shut = shut;
             w.presses = Collections.<ExactWorldsModes.Press>singletonList(this);
@@ -117,6 +118,10 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
     @Override
     public double[] target() {
         return faced ? sight.target() : null;
+    }
+
+    int[] clicks() {
+        return clicks;
     }
 
     boolean faces() {

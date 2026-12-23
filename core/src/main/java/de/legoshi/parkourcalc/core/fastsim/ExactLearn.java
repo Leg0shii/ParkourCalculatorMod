@@ -1545,10 +1545,15 @@ final class ExactLearn {
             if (own == null) return Collections.singletonList(e);
             look = look == null ? own : wider(look, own);
         }
-        List<Look> all = look == null ? null : Look.all(look, e.all.step, rules.constants.speed + rules.constants.slowness);
-        if (all == null) return Collections.singletonList(e);
+        if (look == null) return Collections.singletonList(e);
+        Map<String, Look> all = new LinkedHashMap<String, Look>();
+        for (Move m : e.all.moves) {
+            List<Look> own = Look.all(look, m.step, rules.constants.speed + rules.constants.slowness);
+            if (own == null) return Collections.singletonList(e);
+            for (Look one : own) all.put(one.most + " " + one.towards, one);
+        }
         List<Edge> out = new ArrayList<Edge>();
-        for (Look own : all) out.add(e.arc(own, e.to));
+        for (Look own : all.values()) out.add(e.arc(own, e.to));
         return out;
     }
 

@@ -55,6 +55,7 @@ final class ExactWorldsModes implements Cloneable {
     private static final double BODY = 1.9;
     private static final double TALL = 1.6;
     private static final boolean TIMED = !"false".equals(System.getProperty("pkc.press.timed"));
+    private static final boolean SETTLES = !"false".equals(System.getProperty("pkc.press.settles"));
     private static final double FINE = 100.0;
     private static final double[][] NOWHERE = {};
     private static final int UNTOUCHED = 0;
@@ -467,7 +468,7 @@ final class ExactWorldsModes implements Cloneable {
 
     private int settled(int mode, int[] first) {
         int out = mode;
-        for (int i = 0; i < presses.length; i++) {
+        for (int i = 0; i < presses.length && SETTLES; i++) {
             int digit = digit(out, i);
             if (digit == UNTOUCHED) continue;
             int next = digit;
@@ -590,6 +591,14 @@ final class ExactWorldsModes implements Cloneable {
         double wide = 0.0;
         for (double a : x) for (double b : z) wide = Math.max(wide, Math.abs(Math.IEEEremainder(StrictMath.atan2(b, a) - middle, 2.0 * Math.PI)));
         return new double[] {middle, wide};
+    }
+
+    boolean clicked(int mode, int i, int[] clicks, int tick) {
+        int digit = digit(mode % units[units.length - 1], i);
+        int last = -1;
+        for (int click : clicks) if (click <= tick) last = Math.max(last, click);
+        if (last < 0) return digit == UNTOUCHED;
+        return tick >= last + presses[i].ticks() || digit == open(i, last + presses[i].ticks());
     }
 
     boolean aimed(ProofNode node, int mode, FastPlayer at, float yaw) {

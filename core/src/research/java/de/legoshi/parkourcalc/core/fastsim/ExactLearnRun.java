@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiPredicate;
 
 final class ExactLearnRun implements ExactLearn.Judge {
 
@@ -68,6 +69,8 @@ final class ExactLearnRun implements ExactLearn.Judge {
         return true;
     }
 
+    BiPredicate<Integer, Integer> pressed = (tick, mode) -> true;
+
     int follow(List<FastPlayer> real) {
         Set<ExactLearn.Spot> here = new LinkedHashSet<ExactLearn.Spot>();
         here.add(learn.start);
@@ -85,7 +88,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
                 for (ExactLearn.Edge e : p.edges) {
                     if (e.to == null ? t + 2 < real.size() : !reaches(e.to, b)) continue;
                     boolean any = false;
-                    for (ExactLearn.Move m : e.all.moves) any |= real(m, s, b) && fits(e, m, s, b);
+                    for (ExactLearn.Move m : e.all.moves) any |= pressed.test(t, m.mode) && real(m, s, b) && fits(e, m, s, b);
                     if (!any) continue;
                     fits = true;
                     truth.put(e, s);
