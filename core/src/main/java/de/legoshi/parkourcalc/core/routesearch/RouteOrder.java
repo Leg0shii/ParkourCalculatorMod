@@ -191,6 +191,9 @@ final class RouteOrder {
     private final double[] least;
     private double[] lefts;
     private List<RouteOrderLabel> route;
+    private static final double LISTED_SPEED = Double.parseDouble(System.getProperty("pkc.order.listedSpeed", "0.6"));
+    private static final double LISTED_SPARE = 1.0;
+    private final Map<RouteChainMap.Node, Map<Integer, Double>> onwards = new HashMap<RouteChainMap.Node, Map<Integer, Double>>();
     private static final int APART = Integer.getInteger("pkc.order.apart", 4);
     private final Map<RouteChainMap.Node, List<Step>> steps = new HashMap<RouteChainMap.Node, List<Step>>();
     private final Map<List<Object>, Integer> broken = new ConcurrentHashMap<List<Object>, Integer>();
@@ -573,6 +576,7 @@ final class RouteOrder {
         hoppedBefore.clear();
         Map<List<Object>, RouteOrderLabel> flown = reaches;
         Map<List<Object>, Swap> all = new LinkedHashMap<List<Object>, Swap>();
+        long listing = System.nanoTime();
         for (int i = 0; i + 1 < known.size(); i++) {
             RouteOrderLabel from = known.get(i);
             if (from.surface < 0 || from.bounce > 0.0 || from.node == null) {
@@ -592,6 +596,9 @@ final class RouteOrder {
         }
         if (JUMPS) {
             jumps(known, all);
+        }
+        if (TELLS) {
+            config.note.accept(String.format(Locale.ROOT, "LISTED %d ways in %.2f s", all.size(), (System.nanoTime() - listing) / 1.0e9));
         }
         PriorityQueue<Swap> queue = new PriorityQueue<Swap>(Comparator.comparingInt((Swap swap) -> swap.turn).thenComparingDouble(swap -> -swap.rank));
         Map<List<Integer>, AtomicInteger> spent = new HashMap<List<Integer>, AtomicInteger>();
@@ -818,11 +825,24 @@ final class RouteOrder {
         }
     }
 
+    private double onwards(RouteChainMap.Node from, int surface) {
+        if (LISTED_SPEED <= 0.0) {
+            return 0.0;
+        }
+        return onwards.computeIfAbsent(from, node -> new HashMap<Integer, Double>()).computeIfAbsent(surface, key -> {
+            double least = Double.POSITIVE_INFINITY;
+            for (double[] top : map.surfaces[key].rects) {
+                least = Math.min(least, WindowScene.distance(top, from.x, from.z));
+            }
+            return Math.max(0.0, least - LISTED_SPARE) / LISTED_SPEED;
+        });
+    }
+
     private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, int again, double ticks, int left, Map<List<Object>, Swap> all) {
         for (Step step : steps(at)) {
             double then = ticks + (step.ladder >= 0 ? step.ticks + FALSE * refuted.getOrDefault(Arrays.<Object>asList(at, again, step.ladder, step.to), 0) : cost(at, again, step));
             double gain = to.tick - from.tick - then - slack * (way.size() + 1) + extra();
-            if (gain <= 0.0 || step.to != at && way.stream().anyMatch(other -> other.to == step.to)) {
+            if (gain <= 0.0 || step.to.surface != to.surface && (left <= 1 || gain <= onwards(step.to, to.surface)) || step.to != at && way.stream().anyMatch(other -> other.to == step.to)) {
                 continue;
             }
             way.add(step);
