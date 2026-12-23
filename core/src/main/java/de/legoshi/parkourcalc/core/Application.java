@@ -81,6 +81,14 @@ public final class Application {
     private int firstUnloadedTick = -1;
     private static final int PROGRESSIVE_SIM_THRESHOLD = 2500;
     private static final int PROGRESSIVE_SIM_CHUNK = 2000;
+    private static final boolean ROUTE_SLICES = Boolean.parseBoolean(System.getProperty("pkc.route.slices", "true"));
+    private static final int ROUTE_SLICE_FIRST = 20;
+    private static final int ROUTE_SLICE_LEAST = 40;
+    private static final long ROUTE_SLICE_NANOS = 2_500_000L;
+    private static final long ROUTE_SLICES_SHOWN_NANOS = 150_000_000L;
+    private boolean progressiveInSlices;
+    private boolean finishing;
+    private long slicesShownAt;
 
     private final Simulator simulator;
 
@@ -336,7 +344,7 @@ public final class Application {
         senseSearch = new SenseSearchController(inputData, angleSolverState, angleSolverEngine,
                 forwardModel, this::onUserChange, mc::getMouseSensitivity, mc::setMouseSensitivity);
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
-                this::finishProgressiveSimulationNow, this::onUserChange);
+                this::finishProgressiveSimulationNow, this::onRouteShown);
         routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive());
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
@@ -592,21 +600,35 @@ public final class Application {
     }
 
     private void runSimulation(int requestedDirtyTick, boolean allowProgressive) {
+        runSimulation(requestedDirtyTick, allowProgressive, 0);
+    }
+
+    private void runSimulation(int requestedDirtyTick, boolean allowProgressive, int sliceAfter) {
         if (senseSearch != null) senseSearch.invalidate();
         if (!mc.isReady()) return;
         if (!saveController.isSessionActive()) return;
         long t0 = Perf.now();
         int overrideRow = runner.firstRowChangedBy(inputData.getBlockOverrides());
-        final int dirtyTick = requestedDirtyTick >= 0 && overrideRow >= 0
+        int firstDirty = requestedDirtyTick >= 0 && overrideRow >= 0
                 ? Math.min(requestedDirtyTick, overrideRow) : requestedDirtyTick;
+        if (runner.isProgressiveActive() && firstDirty > runner.progressiveCompletedTicks()) {
+            firstDirty = runner.progressiveCompletedTicks();
+        }
+        final int dirtyTick = firstDirty;
+        if (runner.isProgressiveActive()) showAddedTicks();
         boolean incremental = dirtyTick > 0 && runner.canResumeFrom(dirtyTick)
                 && boxController.size() > dirtyTick && !DebugFlags.COMPARE_PARTIAL_SIM;
         int startRow = incremental ? dirtyTick : 0;
         int remaining = inputData.size() - startRow;
-        if (allowProgressive && remaining > PROGRESSIVE_SIM_THRESHOLD && !DebugFlags.COMPARE_PARTIAL_SIM
+        boolean slices = sliceAfter > 0 && incremental && remaining > sliceAfter + ROUTE_SLICE_LEAST;
+        if (allowProgressive && (slices || remaining > PROGRESSIVE_SIM_THRESHOLD) && !DebugFlags.COMPARE_PARTIAL_SIM
                 && !startDragController.isDragActive()) {
+            if (slices && runner.isProgressiveActive() && !progressiveInSlices) hudMessages.clearStatus();
+            progressiveInSlices = slices;
+            slicesShownAt = System.nanoTime();
+            int firstChunk = slices ? sliceAfter : PROGRESSIVE_SIM_CHUNK;
             List<TickState> firstPath = mc.runOnServerThread(() -> {
-                runner.beginProgressive(incremental ? dirtyTick : -1, inputData, PROGRESSIVE_SIM_CHUNK);
+                runner.beginProgressive(incremental ? dirtyTick : -1, inputData, firstChunk);
                 return new ArrayList<>(runner.getPath());
             });
             if (incremental) {
@@ -690,22 +712,12 @@ public final class Application {
 
     private void tickProgressiveSimulation() {
         if (!runner.isProgressiveActive() || !mc.isReady() || !saveController.isSessionActive()) return;
-        int prevSize = boxController.size();
-        List<TickState> added = mc.runOnServerThread(() -> {
-            int before = runner.getPath().size();
-            runner.stepProgressive(PROGRESSIVE_SIM_CHUNK);
-            List<TickState> full = runner.getPath();
-            if (full.size() <= before) return Collections.<TickState>emptyList();
-            return new ArrayList<>(full.subList(before, full.size()));
-        });
-        if (!added.isEmpty()) {
-            boxController.replaceFrom(prevSize, added);
-            boxController.updatePitchesFrom(prevSize, boxController.size(),
-                    runner.getStartPitch(), inputData.getRows());
-            if (firstUnloadedTick < 0) {
-                firstUnloadedTick = UnloadedChunks.firstUnloadedFrom(mc, boxController.getStates(), prevSize);
-                simulatedInUnloadedChunks = firstUnloadedTick >= 0;
-            }
+        mc.runOnServerThread(() -> progressiveInSlices && !finishing
+                ? runner.stepProgressiveFor(ROUTE_SLICE_NANOS) : runner.stepProgressive(PROGRESSIVE_SIM_CHUNK));
+        long now = System.nanoTime();
+        if (!progressiveInSlices || !runner.isProgressiveActive() || now - slicesShownAt > ROUTE_SLICES_SHOWN_NANOS) {
+            slicesShownAt = now;
+            showAddedTicks();
         }
         updateProgressiveSimHud();
         if (!runner.isProgressiveActive()) {
@@ -717,13 +729,37 @@ public final class Application {
         }
     }
 
-    private void finishProgressiveSimulationNow() {
-        while (runner.isProgressiveActive() && mc.isReady() && saveController.isSessionActive()) {
-            tickProgressiveSimulation();
+    private void showAddedTicks() {
+        int prevSize = boxController.size();
+        List<TickState> full = runner.getPath();
+        if (prevSize == 0 || full.size() <= prevSize) return;
+        boxController.replaceFrom(prevSize, full.subList(prevSize, full.size()));
+        boxController.updatePitchesFrom(prevSize, boxController.size(),
+                runner.getStartPitch(), inputData.getRows());
+        if (firstUnloadedTick < 0) {
+            firstUnloadedTick = UnloadedChunks.firstUnloadedFrom(mc, boxController.getStates(), prevSize);
+            simulatedInUnloadedChunks = firstUnloadedTick >= 0;
         }
     }
 
+    private void finishProgressiveSimulationNow() {
+        finishing = true;
+        try {
+            while (runner.isProgressiveActive() && mc.isReady() && saveController.isSessionActive()) {
+                tickProgressiveSimulation();
+            }
+        } finally {
+            finishing = false;
+        }
+    }
+
+    private void onRouteShown(int dirtyTick) {
+        saveController.markDirty();
+        runSimulation(dirtyTick, true, ROUTE_SLICES ? Math.max(1, routeSearch.foundTicks()) + ROUTE_SLICE_FIRST : 0);
+    }
+
     private void updateProgressiveSimHud() {
+        if (progressiveInSlices) return;
         if (runner.isProgressiveActive()) {
             hudMessages.setStatus("Simulating path " + runner.progressiveCompletedTicks()
                     + " / " + runner.progressiveTotalTicks(), HudMessages.COLOR_DEFAULT);
