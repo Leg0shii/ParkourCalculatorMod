@@ -2386,6 +2386,17 @@ final class PlanWholeSolver {
         }
     }
 
+    boolean landFirst(int most) {
+        rests(true);
+        try {
+            pin();
+            follow(LOOKS[0]);
+            return descend(most);
+        } finally {
+            rests(false);
+        }
+    }
+
     private void rests(boolean on) {
         for (int i = 0; i < count; i++) {
             pool.get(i).rows.gates.clear();

@@ -19,9 +19,11 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
@@ -355,6 +357,9 @@ public final class PlanSearch {
     private PlanRoot first;
     private boolean doubts;
     private volatile PlanRoot wading;
+    private static final boolean SOONER_WHOLE = !"false".equals(System.getProperty("pkc.route.soonerWhole"));
+    private final StringBuffer sooner = new StringBuffer();
+    private final Queue<PlanWhole> inOrder = new ConcurrentLinkedQueue<PlanWhole>();
     private Given offered;
     private PlanMapped ways;
     private final PlanKicks firstKicks = new PlanKicks();
@@ -517,7 +522,7 @@ public final class PlanSearch {
         result.firstPossibleTick = firstPossibleTick;
         result.work = work();
         result.sims = sims.get();
-        result.note = result.covered ? describe() : "not covered: " + gap;
+        result.note = result.covered ? describe() + (sooner.length() == 0 ? "" : ", sooner: " + sooner) : "not covered: " + gap;
         return result;
     }
 
@@ -1082,10 +1087,40 @@ public final class PlanSearch {
                 for (PlanOffer offer : PlanOffer.shorter(ways.map, world, PlanSearch.this::worldAt, origin, given, Math.max(1, firstPossibleTick))) {
                     PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(offer.order, 0), new ArrayList<Integer>());
                     root.offer = offer;
-                    add(listing(new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order)), 0));
+                    PlanLevel level = new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order));
+                    if (SOONER_WHOLE && level.lane == BY_LADDER) {
+                        add(sooner(level));
+                    }
+                    add(listing(level, 0));
                 }
             }
         };
+    }
+
+    private PlanWhole inOrder() {
+        PlanWhole.Config c = new PlanWhole.Config();
+        c.onRoute = (keys, yaws) -> found(first, keys, yaws);
+        c.mapped = timed == null ? forward : null;
+        return new PlanWhole(world, timeline, origin, goal, c);
+    }
+
+    private Task sooner(final PlanLevel level) {
+        Task task = new Task(Stage.SOLVE, level, 0) {
+            @Override
+            void run(PlanSolver solver, Replay replay) {
+                PlanWhole rested = inOrder.poll();
+                PlanWhole search = rested == null ? inOrder() : rested;
+                for (PlanOffer offer : Arrays.asList(level.root.offer, level.root.offer.alsoLater())) {
+                    if (level.target < limit) {
+                        search.sooner(offer, () -> level.target >= limit || abandoned());
+                        sooner.append(search.note()).append("; ");
+                    }
+                }
+                inOrder.add(search);
+            }
+        };
+        task.dive = 1.0;
+        return task;
     }
 
     private void caught(Given given) {

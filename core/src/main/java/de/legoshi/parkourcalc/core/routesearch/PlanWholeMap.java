@@ -125,6 +125,15 @@ final class PlanWholeMap {
         return out;
     }
 
+    PlanTree known(PlanMap from, int ticks, PlanOrders.Guide guide, PlanLeaves leaves, int mostPlans, long mostWork) {
+        PlanTree out = new PlanTree(from, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(),
+                new HashSet<List<Object>>(), grab -> refuses(from, grab), mostPlans, mostWork, stopped);
+        out.guide = guide;
+        out.leaves = leaves;
+        out.grow();
+        return out;
+    }
+
     boolean straight(PlanReach.Climb grab, int ticks) {
         long[] known = forward.climbs.arrivals(forward.climbs.fresh(null, forward.remainingWithoutLadders(ticks), Integer.MAX_VALUE), grab.ladder, grab.height);
         return known == null || PlanTicks.has(known, ticks);

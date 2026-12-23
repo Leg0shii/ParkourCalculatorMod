@@ -15,12 +15,14 @@ final class PlanOffer {
     static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.offerShare", "1"));
     private static final int MOST_SAVED = Integer.getInteger("pkc.route.offerSaved", 3);
     private static final int RANK_PER_TICK = 2;
+    private static final int LATER = Integer.getInteger("pkc.route.soonerLater", 2);
 
     final List<Integer> order;
     final int ticks;
     private final int[] lands;
     private final int[] leaves;
     private final int saves;
+    private int later;
 
     private PlanOffer(List<Integer> order, int ticks, int[] lands, int[] leaves, int saves) {
         this.order = order;
@@ -64,6 +66,12 @@ final class PlanOffer {
         return out;
     }
 
+    PlanOffer alsoLater() {
+        PlanOffer out = new PlanOffer(order, ticks, lands, leaves, saves);
+        out.later = LATER;
+        return out;
+    }
+
     int rank() {
         return RANK_PER_TICK * saves;
     }
@@ -74,14 +82,14 @@ final class PlanOffer {
         for (int i = 0; i < out.length; i++) {
             int leave = leaves[depth + i] - offset;
             out[i] = new BitSet();
-            out[i].set(Math.max(0, leave - Math.max(saves, saved)), Math.max(0, leave - saved) + 1);
+            out[i].set(Math.max(0, leave - Math.max(saves, saved)), Math.max(0, later > 0 ? leave + later : leave - saved) + 1);
         }
         return new PlanLeaves(out);
     }
 
     boolean touches(int depth, int offset, PlanDraft draft) {
         int saved = lands[depth + draft.path.size()] - offset - draft.grab.touch;
-        return saved <= Math.max(saves, saved(depth, offset)) && saved >= saved(depth, offset);
+        return saved <= Math.max(saves, saved(depth, offset)) && saved >= (later > 0 ? -later : saved(depth, offset));
     }
 
     private int saved(int depth, int offset) {

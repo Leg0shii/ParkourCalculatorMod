@@ -9,10 +9,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.function.BiConsumer;
 
 final class OrderBench {
 
     private static final String GIVEN = System.getProperty("pkc.orders.given", "");
+    private static final String OFFERED = System.getProperty("pkc.orders.offered", "");
 
     private OrderBench() {
     }
@@ -26,7 +28,15 @@ final class OrderBench {
             if (name.equals("human")) {
                 c.given.add(human(p));
             } else if (!name.isEmpty()) {
-                c.given.add(file(name.replace("{label}", p.label)));
+                rows(name.replace("{label}", p.label), (keys, yaws) -> c.given.add(new PlanSearch.Given(keys, yaws)));
+            }
+        }
+    }
+
+    static void offer(PlanSearch search) {
+        for (String name : OFFERED.split(",")) {
+            if (!name.isEmpty()) {
+                rows(name, search::offer);
             }
         }
     }
@@ -58,7 +68,7 @@ final class OrderBench {
         return new PlanSearch.Given(keys, yaws);
     }
 
-    private static PlanSearch.Given file(String path) {
+    private static void rows(String path, BiConsumer<int[], float[]> known) {
         try {
             List<String> lines = Files.readAllLines(Paths.get(path), StandardCharsets.UTF_8);
             int[] keys = new int[lines.size()];
@@ -70,7 +80,7 @@ final class OrderBench {
                 }
                 yaws[i] = Float.parseFloat(parts[1]);
             }
-            return new PlanSearch.Given(keys, yaws);
+            known.accept(keys, yaws);
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
