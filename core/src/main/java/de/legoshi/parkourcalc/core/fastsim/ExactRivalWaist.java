@@ -250,12 +250,14 @@ final class ExactRivalWaist {
             next.asked = part.asked;
             next.coarse = Math.min(part.coarse, finest);
             next.silent = part.silent + 1;
+            next.same = part.same;
             next.level = part.level;
             next.at = part.at;
             divide(next);
             return true;
         }
-        int answer = walk.decide(trail, kept, (long) ((last ? LAST * (1 << 2 * part.level) : size <= SMALL ? LONG : Math.min(WALK, 0.1 + EACH * size)) * 1.0e9));
+        int same = size > WORTH * part.asked ? part.same + 1 : 0;
+        int answer = walk.decide(trail, kept, (long) ((last ? LAST * (1 << 2 * part.level) : patience(size, same)) * 1.0e9));
         if (answer == ExactRun.Decide.UNKNOWN && size <= TREE_MOST && TREE > 0.0 && !late()) {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
             if (say != null && part.depth >= LOUD) tree.say = say;
@@ -308,11 +310,17 @@ final class ExactRivalWaist {
         tell(part, "split", size, begin);
         ExactRivalParts.Part next = new ExactRivalParts.Part(kept, used, part.depth, part.name, part.share);
         next.asked = size;
+        next.same = same;
         next.coarse = Math.min(part.coarse, finest);
         next.level = part.level;
         next.at = part.at;
         divide(next);
         return true;
+    }
+
+    private static double patience(int size, int same) {
+        double first = size <= SMALL ? LONG : Math.min(WALK, 0.1 + EACH * size);
+        return same == 0 ? first : Math.max(first, Math.min(LAST, WALK * (1 << Math.min(same, 10))));
     }
 
     private synchronized void told(ExactRivalParts.Part part, boolean closed) {
@@ -504,9 +512,10 @@ final class ExactRivalWaist {
                 through = own;
             }
             for (int i = 0; i < part.kept.get(at).size(); i++) {
-                Part own = new ExactRivalParts.Part(ways.only(through.get(i)), part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " t" + at + "/" + i, part.share / (part.kept.get(at).size() + 1));
+                ExactRivalParts.Part own = new ExactRivalParts.Part(ways.only(through.get(i)), part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " t" + at + "/" + i, part.share / (part.kept.get(at).size() + 1));
                 own.asked = part.asked;
                 own.silent = part.silent;
+                own.same = part.same;
                 own.coarse = part.coarse;
                 own.level = part.level;
                 own.at = at;

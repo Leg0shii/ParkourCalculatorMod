@@ -42,6 +42,7 @@ final class ExactRivalParts {
         final double share;
         int asked = Integer.MAX_VALUE;
         int silent;
+        int same;
         double coarse = Double.POSITIVE_INFINITY;
         int level;
         int at = -1;
@@ -182,6 +183,7 @@ final class ExactRivalParts {
                 out.writeDouble(p.share);
                 out.writeInt(p.asked);
                 out.writeInt(p.silent);
+                out.writeInt(p.same);
                 out.writeDouble(p.coarse);
                 out.writeInt(p.level);
                 out.writeInt(p.at);
@@ -228,8 +230,8 @@ final class ExactRivalParts {
         ExactRivalParts out = new ExactRivalParts();
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(bytes)))) {
             if (in.readInt() != VERSION) throw new IOException("other version of the parts file " + from);
-            String asked = in.readUTF();
-            if (!asked.equals(question)) throw new IOException("the parts file " + from + " belongs to another question: " + asked + " here " + question);
+            String stored = in.readUTF();
+            if (!stored.equals(question)) throw new IOException("the parts file " + from + " belongs to another question: " + stored + " here " + question);
             boolean same = in.readInt() == shape.angles && in.readInt() == shape.count;
             for (int k = 0; same && k < shape.count; k++) same = in.readDouble() == shape.leads[k];
             if (!same) throw new IOException("the parts file " + from + " has sets of another shape");
@@ -246,6 +248,7 @@ final class ExactRivalParts {
                 double share = in.readDouble();
                 int asked = in.readInt();
                 int silent = in.readInt();
+                int alike = in.readInt();
                 double coarse = in.readDouble();
                 int level = in.readInt();
                 int at = in.readInt();
@@ -260,6 +263,7 @@ final class ExactRivalParts {
                 Part part = new Part(kept, used, depth, name, share);
                 part.asked = asked;
                 part.silent = silent;
+                part.same = alike;
                 part.coarse = coarse;
                 part.level = level;
                 part.at = at;
