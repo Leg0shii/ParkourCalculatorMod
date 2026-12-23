@@ -112,6 +112,7 @@ final class ExactRivalTree {
     private long questionEdges;
     private long questionNanos;
     boolean probing;
+    boolean shaves = SHAVES;
     private static final boolean SHAVES = Boolean.getBoolean("pkc.rival.shaves");
     private static final double LIVELY = Double.parseDouble(System.getProperty("pkc.rival.lively", "0"));
     private static final double SHARP = Double.parseDouble(System.getProperty("pkc.rival.sharp", "50"));
@@ -721,7 +722,7 @@ final class ExactRivalTree {
                         if (both) jobs.add(() -> stops(now, at, level, k, axis));
                     }
                 }
-                if (SHAVES && t > now.tick[0]) for (final int k : kinds(now, level, t)) {
+                if (shaves && t > now.tick[0]) for (final int k : kinds(now, level, t)) {
                     for (int d = 0; d < 8; d++) {
                         final int side = d;
                         jobs.add(() -> shave(now, at, level, k, side / 2, side % 2 > 0));
