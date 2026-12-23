@@ -759,7 +759,8 @@ public final class ExactLongTree {
             ProofMap.shared = null;
             int whole = Integer.getInteger("pkc.tree.whole", most);
             ProofMap.share = true;
-            new ExactCase(null, tree.world, start.copy(), goal, Math.max(most, whole), true);
+            ProofSearch.Goal last = end == null ? goal : new ProofSearch.Goal(end[1], end[2], end[3], end[4], end[0], ExactCase.GOAL_TOLERANCE);
+            new ExactCase(null, tree.world, start.copy(), last, Math.max(most, whole), true);
             ProofMap.share = false;
             say("HEIGHTS for every part up to tick %d in %.1f s, highest %.2f", whole, (System.nanoTime() - since) / 1e9, ProofMap.shared == null ? Double.NaN : ProofMap.shared.highest);
         }
