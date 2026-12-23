@@ -46,6 +46,7 @@ final class PlanSolver {
     private static final int RELAX_ROUNDS = 25;
     private static final int SOLVE_ROUNDS = 40;
     private static final int FLOOR_WALLS = 2;
+    private static final boolean THEN_IN_FLIGHT = !"false".equals(System.getProperty("pkc.plan.floorThenFlight"));
     private static final boolean CORNERS = !"false".equals(System.getProperty("pkc.plan.wallCorners"));
     private static final boolean WALLS_WHEN_CLOSED = !"false".equals(System.getProperty("pkc.plan.wallsWhenClosed"));
     private static final int CHASE_ROUNDS = 15;
@@ -123,6 +124,7 @@ final class PlanSolver {
     private final PlanOdds heldPressed;
     private final PlanOdds cornered;
     private final PlanOdds corneredLate;
+    private final PlanOdds floorThenFlight;
     private final PlanOdds pressed;
     private final PlanOdds seconds;
     private final PlanOdds passed = new PlanOdds();
@@ -158,6 +160,7 @@ final class PlanSolver {
         this.heldPressed = odds.heldPressed;
         this.cornered = odds.cornered;
         this.corneredLate = odds.corneredLate;
+        this.floorThenFlight = odds.floorThenFlight;
         this.pressed = odds.pressed;
         this.seconds = odds.seconds;
         this.bumped = odds.bumped;
@@ -853,14 +856,30 @@ final class PlanSolver {
         c.alongWalls = true;
         prepare(c);
         boolean landed = false;
-        for (PlanMovesFloorWalls.Start start : floorWalls.starts(c)) {
+        List<PlanMovesFloorWalls.Start> starts = floorWalls.starts(c);
+        for (PlanMovesFloorWalls.Start start : starts) {
             landed = atTheEdge(c, start);
             if (landed) {
                 break;
             }
         }
         floorWalls.tell(c.miss, landed);
+        landed = landed || thenInFlight(c, starts);
         prepare(c);
+        return landed;
+    }
+
+    private boolean thenInFlight(PlanCandidate c, List<PlanMovesFloorWalls.Start> starts) {
+        if (!THEN_IN_FLIGHT || starts.isEmpty() || !floorThenFlight.worth(c.miss)) {
+            return false;
+        }
+        boolean landed = false;
+        for (int i = 0; i < starts.size() && !landed; i++) {
+            prepare(c);
+            landed = pressed(c, press.otherStarts(c, starts.get(i).headings, starts.get(i).side, false))
+                    || pressed(c, press.otherStarts(c, starts.get(i).headings, starts.get(i).side, true));
+        }
+        floorThenFlight.tell(c.miss, landed);
         return landed;
     }
 

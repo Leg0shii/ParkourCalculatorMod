@@ -266,6 +266,8 @@ public final class PlanSearch {
     private static final double BARREN_SHARE = Double.parseDouble(System.getProperty("pkc.route.barren", "1.0"));
     private static final boolean WET_SOONER = !"false".equals(System.getProperty("pkc.route.wetSooner"));
     private static final double OPENING_SHARE = Double.parseDouble(System.getProperty("pkc.route.opening", "5.0"));
+    private static final int MOST_LOST = Integer.getInteger("pkc.plan.mostLost", 100);
+    static volatile boolean strict = Boolean.getBoolean("pkc.plan.strict");
     private static final boolean AT_ENTRY = !"false".equals(System.getProperty("pkc.plan.catchAtEntry"));
     private static final double KICK_MISS = Double.parseDouble(System.getProperty("pkc.route.kickMiss", "0.03"));
     private static final double DRY_NEAR = Double.parseDouble(System.getProperty("pkc.route.dryNear", "0.05"));
@@ -408,6 +410,8 @@ public final class PlanSearch {
     private int running;
     private boolean searching;
     private Throwable failure;
+    private Throwable firstLost;
+    private int lost;
     private int catchLadder = PlanMap.NONE;
     private int catchTick;
 
@@ -1073,8 +1077,12 @@ public final class PlanSearch {
             Thread.currentThread().interrupt();
         }
         if (failure != null) {
-            throw new IllegalStateException("plan search failed: " + failure + (failure.getStackTrace().length == 0 ? "" : " in " + failure.getStackTrace()[0]), failure);
+            throw new IllegalStateException("plan search failed: " + told(failure), failure);
         }
+    }
+
+    private static String told(Throwable problem) {
+        return problem + (problem.getStackTrace().length == 0 ? "" : " in " + problem.getStackTrace()[0]);
     }
 
     private List<int[]> contacts(Given given) {
@@ -1615,7 +1623,11 @@ public final class PlanSearch {
                 spent[task.level.lane] += took;
             }
         }
-        if (problem != null && failure == null) {
+        if (problem instanceof RuntimeException && task.stage != Stage.MAP && !strict && lost < MOST_LOST) {
+            lost++;
+            firstLost = firstLost == null ? problem : firstLost;
+            result.bound.cut(1);
+        } else if (problem != null && failure == null) {
             failure = problem;
         }
         if (running == 0 || failure != null) {
@@ -1629,9 +1641,7 @@ public final class PlanSearch {
         }
         final int[] current = {Integer.MAX_VALUE};
         Replay replay = new Replay();
-        PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay, odds,
-                () -> current[0] >= limit || abandoned());
-        solver.keepsTurns &= !config.slices;
+        PlanSolver solver = solver(replay, current);
         for (Task task = take(lead); task != null; task = take(lead)) {
             current[0] = task.level.target;
             replay.start(task.level);
@@ -1653,8 +1663,16 @@ public final class PlanSearch {
             if (task.corner != null) {
                 task.corner.took(cost, took);
             }
+            solver = problem == null ? solver : solver(replay, current);
             finished(task, config.threads > 1 ? took : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
         }
+    }
+
+    private PlanSolver solver(Replay replay, int[] current) {
+        PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay, odds,
+                () -> current[0] >= limit || abandoned());
+        solver.keepsTurns &= !config.slices;
+        return solver;
     }
 
     private double[] target() {
@@ -2944,6 +2962,7 @@ public final class PlanSearch {
         out.append(offLadder == null ? "" : ", off ladder " + offLadder);
         out.append(hops == null ? "" : String.format(Locale.ROOT, ", hops %.2f s deep, ", 1.0e-9 * deepNanos) + hops);
         out.append(catches == null ? "" : ", " + catches);
+        out.append(lost == 0 ? "" : ", " + lost + " steps lost, first " + told(firstLost));
         for (Stage stage : Stage.values()) {
             out.append(String.format(Locale.ROOT, ", %s %.2f s", stage.name().toLowerCase(Locale.ROOT), nanos.get(stage.ordinal()) / 1.0e9));
         }

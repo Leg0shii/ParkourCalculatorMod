@@ -16,6 +16,7 @@ final class ExactWindow {
     private static final int TALL_FROM = Integer.getInteger("pkc.rail.tallFrom", 1);
     private static final double TALL = Double.parseDouble(System.getProperty("pkc.rail.tall", "1.3"));
     private static final double BEHIND = Double.parseDouble(System.getProperty("pkc.rail.behind", "0.5"));
+    private static final int AGAIN = Integer.getInteger("pkc.rail.again", 2);
     private static final int TURN = Integer.getInteger("pkc.rail.turn", 1);
     private static final boolean HOPS = !"false".equals(System.getProperty("pkc.rail.hops"));
     private static final double CLIMB = 0.05;
@@ -160,6 +161,7 @@ final class ExactWindow {
         FastPlayer fullFrom = null;
         List<FastPlayer> full = null;
         List<ExactLand.Move> whole = Collections.emptyList();
+        ExactSpan patience = new ExactSpan(AGAIN * nanos, walkers == 1);
         while (true) {
             if (rest != null && !follow(joint)) return;
             boolean ready = full != null && full.size() == path.size() - less;
@@ -182,10 +184,11 @@ final class ExactWindow {
                 whole = moves;
                 moves = Collections.emptyList();
                 span = new ExactSpan(nanos, walkers == 1);
+                patience = new ExactSpan(AGAIN * nanos, walkers == 1);
                 continue;
             }
             said = said(answer, !span.over() && !over.getAsBoolean(), behind ? "cut behind it" : "cut");
-            if (rest == null || !behind || stop.getAsBoolean() || !rest.moved()) return;
+            if (rest == null || !behind || stop.getAsBoolean() || !rest.moved() || patience.over()) return;
             span = new ExactSpan(nanos, walkers == 1);
         }
     }
