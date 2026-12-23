@@ -236,10 +236,11 @@ public final class PlanSearch {
     private static final double LEADING_SHARE = Double.parseDouble(System.getProperty("pkc.route.leadShare", "4"));
     private static final int OFFERED = 9;
     private static final int ODD = 10;
+    private static final boolean ODD_OFF_LADDER = !"false".equals(System.getProperty("pkc.route.rareOffLadder"));
     private static final boolean ODD_CORNERS = !"false".equals(System.getProperty("pkc.route.rareCorners"));
     private static final double ODD_SHARE = Double.parseDouble(System.getProperty("pkc.plan.rareShare", "10"));
     private static final double ODD_LATER = Double.parseDouble(System.getProperty("pkc.plan.rareLater", "2"));
-    private static final long ODD_FROM = 1_000_000L * Long.getLong("pkc.plan.rareFromMs", 20_000L);
+    private static final long ODD_FROM = 1_000_000L * Long.getLong("pkc.plan.rareFromMs", 100_000L);
     private static final long NANOS_PER_WORK = 7_000L;
     private static final int DEEP = 11;
     private static final int KNOWN = 12;
@@ -2312,7 +2313,7 @@ public final class PlanSearch {
                 if (turns && !refused && plan != null && level.target < limit) {
                     corners(level.root).ask(plan, draft, level.root);
                 }
-                if (offLadder != null && level.root.offset >= settledFrom && !level.root.rare && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.climbs() && !candidate.brushes() && !map.ladders[candidate.held.ladder].wet()
+                if (offLadder != null && level.root.offset >= settledFrom && (ODD_OFF_LADDER || !level.root.rare) && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.climbs() && (ODD_OFF_LADDER || !candidate.brushes()) && !level.root.map.ladders[candidate.held.ladder].wet()
                         && candidate.miss < OFF_LADDER_MISS && level.target < limit) {
                     offLadder.askOffLadder(plan, draft, level.root, candidate.miss);
                 }
