@@ -4355,7 +4355,7 @@ public final class RouteSearchController {
         Thread swapOwn = crew.thread("pkc-route-swap-lane", () -> {
             try {
                 awaitSide();
-                if (swapLane) runSwaps(template, swapShare(total));
+                if (swapLane) runSwaps(template, swapShare(swapCrew(total)));
             } catch (Throwable ignored) {
             } finally {
                 swapOver.set(true);
@@ -4420,7 +4420,7 @@ public final class RouteSearchController {
                     break;
                 }
                 WaveRoute swaps = swapping;
-                if (swaps != null) swaps.swapThreads(swapShare(total));
+                if (swaps != null) swaps.swapThreads(swapShare(swapCrew(total)));
                 boolean swapped = swapOver.get() || swaps != null && swaps.swapResting(rows);
                 boolean nearer = asksNearer();
                 if (!nearer && gainsAreOver(swapped)) {
@@ -4474,6 +4474,7 @@ public final class RouteSearchController {
 
     private static final long SWAP_WAIT_NANOS = Long.getLong("pkc.route.swapWaitMs", 2000L) * 1_000_000L;
     private static final int SWAP_SHARE = Integer.getInteger("pkc.route.swapShare", 4);
+    private static final int SWAP_CREW = Integer.getInteger("pkc.route.swapCrew", 8);
 
     private static final int BESIDE_SHARE = Integer.getInteger("pkc.route.besideShare", 4);
 
@@ -4483,6 +4484,10 @@ public final class RouteSearchController {
 
     private boolean chainAlone() {
         return CHAIN_ALONE && chainLanes.get() > 0 && feed.ticks() >= CALM_TAKES_LONG;
+    }
+
+    private int swapCrew(int total) {
+        return LIMIT > 0 ? Math.max(total, Math.min(allWorkers(), SWAP_CREW)) : total;
     }
 
     private int swapShare(int total) {
