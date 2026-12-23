@@ -11,6 +11,7 @@ import java.util.List;
 final class PlanPress {
 
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    static final boolean ONE_FLIGHT = !"false".equals(System.getProperty("pkc.plan.pressOneFlight"));
     private static final int LATEST = 3;
     private static final int LONGEST = 3;
     private static final int MOST = 3;
@@ -110,6 +111,7 @@ final class PlanPress {
     private static final class Flight {
         final int[] side;
         final int end;
+        final int leave;
         final double height;
         int from;
         int before = -1;
@@ -121,6 +123,7 @@ final class PlanPress {
             this.height = height;
             this.side = side;
             this.from = leave;
+            this.leave = leave;
             this.end = end;
         }
     }
@@ -156,14 +159,17 @@ final class PlanPress {
             flight.before = hit;
             flight.tried++;
             FastPlayer p = rollout.states[hit];
-            WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also) : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also);
+            int first = ONE_FLIGHT ? flight.leave + 1 : 0;
+            int until = ONE_FLIGHT ? end : Integer.MAX_VALUE;
+            WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also, first, until)
+                    : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also, first, until);
             if (wall == also) {
                 flight.goesOn = false;
                 return;
             }
             descent.against(wall);
-            for (int until = hit; until == hit || until < Math.min(end, hit + LONGEST); until++) {
-                System.arraycopy(free, until, headings, until, end - until);
+            for (int off = hit; off == hit || off < Math.min(end, hit + LONGEST); off++) {
+                System.arraycopy(free, off, headings, off, end - off);
                 if (descent.play(c.plan, headings) && rollout.length == c.ticks) {
                     double[] start = descent.relaxQuickly(c.plan, headings, null);
                     if (start != null && descent.relaxedMiss < below) {
