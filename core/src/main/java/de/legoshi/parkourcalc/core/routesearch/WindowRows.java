@@ -29,6 +29,8 @@ final class WindowRows {
     private static final double HAIR = 1.0e-9;
     private static final double STUCK = 1.0e-10;
     private static final boolean STEP_CORNERS = !"false".equals(System.getProperty("pkc.plan.stepCorners"));
+    private static final boolean TOUCH_BLOCKS = !"false".equals(System.getProperty("pkc.plan.touchBlocks"));
+    private static final boolean STUCK_ROWS = !"false".equals(System.getProperty("pkc.plan.stuckRows"));
     private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.plan.aside"));
     private static final double CLEAR = 1.0e-3;
     private static final double GROUND_DRAG = 0.546;
@@ -553,6 +555,39 @@ final class WindowRows {
             }
             if (ladder.dry != null) {
                 stayDry(ladder.dry, ladder.normalX == 0, t);
+            }
+            if (TOUCH_BLOCKS && !ladder.wet() && (ladder.normalX == 0 || t > 1)) {
+                reaches(ladder, cell, t);
+            }
+        }
+    }
+
+    private void reaches(WindowContact.Ladder ladder, double[] cell, int t) {
+        FastPlayer p = rollout.states[t];
+        boolean alongX = ladder.normalX == 0;
+        int across = alongX ? 2 : 0;
+        int along = 2 - across;
+        int asked = alongX ? t : t - 1;
+        double at = alongX ? p.posX : rollout.states[asked].posZ;
+        double x = alongX ? p.posX : ladder.wall;
+        double z = alongX ? ladder.wall : at;
+        Around around = around(scene.at(offset + Math.min(t, rollout.length - 1)), WindowScene.floor(x - REACH), WindowScene.floor(x + REACH),
+                WindowScene.floor(z - REACH), WindowScene.floor(z + REACH), WindowScene.floor(p.posY) - 1, WindowScene.floor(p.posY + WindowScene.BODY));
+        for (int k = 0; k < around.count; k++) {
+            double[] rects = around.rects;
+            int r = 4 * k;
+            boolean meets = around.bottom[k] < p.posY + WindowScene.BODY - 1.0e-6 && around.top[k] > p.posY + 1.0e-6;
+            if (!meets || ladder.wall <= rects[r + across] + HAIR || ladder.wall >= rects[r + across + 1] - HAIR) {
+                continue;
+            }
+            double low = at - rects[r + along];
+            double high = rects[r + along + 1] - at;
+            boolean below = rects[r + along] > cell[along];
+            boolean above = rects[r + along + 1] < cell[along + 1];
+            int side = below == above ? low < high ? 1 : -1 : below ? 1 : -1;
+            double inside = side > 0 ? low : high;
+            if (inside > -RELEVANT) {
+                add(asked, alongX ? side : 0, alongX ? 0 : side, inside + HAIR);
             }
         }
     }
@@ -1334,7 +1369,7 @@ final class WindowRows {
         }
         boolean stuckX = p.collidedHorizontally && p.motionX == 0.0 && (box[0] > p.posX || box[1] < p.posX);
         boolean stuckZ = p.collidedHorizontally && p.motionZ == 0.0 && (box[2] > p.posZ || box[3] < p.posZ);
-        boolean aside = stuckX != stuckZ && t < rollout.length;
+        boolean aside = stuckX != stuckZ && t < rollout.length && (!STUCK_ROWS || (stuckZ ? leaves(box[0], box[1], p.posX) : leaves(box[2], box[3], p.posZ)));
         double clearX = aside && stuckZ ? CLEAR : 0.0;
         double clearZ = aside && stuckX ? CLEAR : 0.0;
         if (box[0] - p.posX > -RELEVANT && !(aside && stuckX)) {
@@ -1349,6 +1384,10 @@ final class WindowRows {
         if (p.posZ - box[3] > -RELEVANT && !(aside && stuckZ)) {
             add(t, 0, 1, p.posZ - box[3] + clearZ);
         }
+    }
+
+    private static boolean leaves(double low, double high, double at) {
+        return low + CLEAR > at || high - CLEAR < at;
     }
 
     private static boolean haltedAlong(FastPlayer p, boolean alongX) {
