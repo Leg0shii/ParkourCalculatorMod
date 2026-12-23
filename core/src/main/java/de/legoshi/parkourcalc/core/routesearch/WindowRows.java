@@ -633,9 +633,18 @@ final class WindowRows {
     }
 
     private void stayOn(PlanLadder grip, int t, boolean slips) {
+        if (PlanMovesCorners.pressesBefore(grip) && !slips) {
+            within(grip.cell(), false, t);
+            if (t > 1) {
+                within(grip.tangent(), false, t - 1);
+            }
+            return;
+        }
+        within(slips ? grip.cell() : grip.tangent(), grip.normalX == 0, t);
+    }
+
+    private void within(double[] along, boolean alongX, int t) {
         FastPlayer p = rollout.states[t];
-        double[] along = slips ? grip.cell() : grip.tangent();
-        boolean alongX = grip.normalX == 0;
         double at = alongX ? p.posX : p.posZ;
         add(t, alongX ? -1 : 0, alongX ? 0 : -1, along[0] - at);
         add(t, alongX ? 1 : 0, alongX ? 0 : 1, at - along[1]);
