@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 
@@ -42,6 +43,7 @@ final class RouteOrderExact {
     private final List<double[]> goalRects;
     private double off;
     private String note = "";
+    BooleanSupplier stopped = () -> false;
 
     RouteOrderExact(RouteOrderFlight flight, IntFunction<FastWorld> worlds, RouteGoal goal, List<double[]> goalRects) {
         this.flight = flight;
@@ -68,7 +70,7 @@ final class RouteOrderExact {
         double far = Math.max(1.0e-9, Math.hypot(wishX, wishZ));
         int due = last.tick;
         StringBuilder text = new StringBuilder();
-        for (int i = 0; i < 2 * ROOMS.length; i++) {
+        for (int i = 0; i < 2 * ROOMS.length && !stopped.getAsBoolean(); i++) {
             double room = ROOMS[i / 2];
             double wish = (1.0 - i % 2) / far;
             flight.exactly(room);
@@ -106,6 +108,9 @@ final class RouteOrderExact {
         String was = "";
         String last = "";
         for (int k = 0; k < n; k++) {
+            if (stopped.getAsBoolean()) {
+                return null;
+            }
             movement.world(worlds.apply(begins + k));
             was = !tells ? "" : flight.limits(k + 1) + String.format(Locale.ROOT, " plan %.6f %.6f to %.6f %.6f thrust %.4f %.4f", flight.placeX(k), flight.placeZ(k), flight.placeX(k + 1), flight.placeZ(k + 1), flight.thrustX(k), flight.thrustZ(k));
             if (Math.hypot(flight.thrustX(k), flight.thrustZ(k)) < WHOLE) {
