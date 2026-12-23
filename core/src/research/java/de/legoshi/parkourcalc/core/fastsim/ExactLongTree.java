@@ -24,6 +24,8 @@ public final class ExactLongTree {
     private static final int EARLY = Integer.getInteger("pkc.tree.early", 25);
     private static final int CLASSES = Integer.getInteger("pkc.tree.classes", 2);
     private static final boolean TOLD = Boolean.getBoolean("pkc.tree.told");
+    private static final int SMALL = Integer.getInteger("pkc.tree.small", 1000);
+    private static final int ALONE = Integer.getInteger("pkc.tree.alone", 2);
     private static final int LATE = Integer.getInteger("pkc.tree.late", 10);
 
     private final FastWorld world;
@@ -122,7 +124,8 @@ public final class ExactLongTree {
         int limit;
         int table;
         int exact;
-        int step = 2;
+        int step;
+        int cap = Integer.MAX_VALUE;
         boolean over;
         boolean asked;
         boolean walked;
@@ -224,10 +227,16 @@ public final class ExactLongTree {
             ExactBackField field = new ExactBackField(given);
             built = System.nanoTime();
             ProofNode at = node(own);
-            for (; k <= p.limit; k++) {
-                if (field.dead(at, k)) continue;
-                way = field.way(at, k);
-                if (!way.endsWith(" none")) break;
+            while (k <= p.limit && field.dead(at, k)) k++;
+            int above = p.limit + 1;
+            for (int next = p.limit; k < above; next = (k + above) / 2) {
+                String found = field.dead(at, next) ? " none" : field.way(at, next);
+                if (found.endsWith(" none")) {
+                    k = next + 1;
+                    continue;
+                }
+                above = next;
+                way = found;
             }
         }
         long tried = System.nanoTime();
@@ -418,10 +427,11 @@ public final class ExactLongTree {
 
     private void exact(Part p) {
         int before = p.own();
-        int limit = before + p.step - 1;
+        if (p.step == 0) p.step = Math.max(2, before / 12);
+        int limit = Math.max(before, Math.min(Math.min(p.cap, most), before + p.step - 1));
         ask(p, limit, ASK);
-        if (p.exact > limit) p.step = Math.min(16, 2 * p.step);
-        else if (p.step > 1) p.step = Math.max(1, p.step / 4);
+        if (p.exact > limit) p.step = Math.min(24, 3 * p.step);
+        else if (limit > before) p.step = Math.max(1, (limit - before + 1) / 4);
         else p.asked = true;
     }
 
@@ -526,7 +536,7 @@ public final class ExactLongTree {
         for (int round = 0; round < ROUNDS && System.nanoTime() < deadline; round++) {
             List<double[]> bans = new ArrayList<double[]>(p.bans);
             for (Stop s : clear) bans.add(s.top);
-            without = part(p.from, p.to, bans, Math.min(most, p.own() + Math.max(8, p.own() / 4)));
+            without = part(p.from, p.to, bans, clear.size() <= ALONE ? p.from == null && p.to == null ? most : Math.min(most, 2 * p.own() + 20) : Math.min(most, p.own() + Math.max(8, p.own() / 4)));
             without.exact = Math.max(without.exact, p.own());
             if (without.over) break;
             List<Stop> next = new ArrayList<Stop>(without.band);
@@ -610,6 +620,10 @@ public final class ExactLongTree {
             table(p);
             return true;
         }
+        if (!p.split && p.own() > SMALL) {
+            split(p);
+            return true;
+        }
         if (!p.asked) {
             exact(p);
             return true;
@@ -655,14 +669,39 @@ public final class ExactLongTree {
         return work(c.first);
     }
 
+    private void musts(List<FastPlayer> route, int least) {
+        for (int stop : stops(route, least)) {
+            if (stop == route.size() - 1 || System.nanoTime() > deadline) return;
+            List<double[]> bans = new ArrayList<double[]>();
+            bans.add(block(route.get(stop)));
+            Part p = part(null, null, bans, most);
+            say("MUST tick %d top %s: without it at least %d of %d%s", stop, told(bans.get(0)), p.value(), most + 1, p.over ? ", needed" : "");
+        }
+    }
+
     private void alive(List<FastPlayer> route) {
         ProofMap.FACTS.clear();
         ExactStart.top = null;
-        int best = route.size() - 1;
-        ExactCase given = new ExactCase(null, world, start.copy(), goal, best, true);
+        int last = route.size() - 1;
+        int skip = Integer.getInteger("pkc.tree.skip", -1);
+        if (skip >= 0) {
+            alive(route, skip, last, goal);
+            return;
+        }
+        List<Integer> stops = stops(route, 9);
+        stops.add(0, 0);
+        for (int i = 0; i + 1 < stops.size() && System.nanoTime() < deadline; i++) {
+            int end = stops.get(Math.min(stops.size() - 1, i + 2));
+            double[] top = block(route.get(end));
+            alive(route, stops.get(i), end, end == last ? goal : new ProofSearch.Goal(top[1], top[2], top[3], top[4], top[0], ExactCase.GOAL_TOLERANCE));
+        }
+    }
+
+    private void alive(List<FastPlayer> route, int skip, int best, ProofSearch.Goal to) {
+        ExactCase given = new ExactCase(null, world, route.get(skip).copy(), to, best - skip, true);
         ExactBackField field = new ExactBackField(given);
         int wrong = 0;
-        for (int i = 0; i < best; i++) {
+        for (int i = skip; i < best; i++) {
             FastPlayer at = route.get(i);
             ProofNode one = new ProofNode(0, at.posY, at.motionY, at.onGround, 0, 0, ExactStart.set(at));
             boolean far = !given.map.alive(ExactStart.set(at), at.posY, at.posY, at.motionY, at.onGround, best - i);
@@ -671,7 +710,7 @@ public final class ExactLongTree {
             wrong++;
             say("WRONG at %d of %d map %s table %s x %.3f y %.3f z %.3f vy %.4f ground %s", i, best, far, dead, at.posX, at.posY, at.posZ, at.motionY, at.onGround);
         }
-        say("ALIVE %d ticks, wrong %d, places %d, map says %d", best, wrong, given.map.useful().length, given.least());
+        say("ALIVE from %d to %d, wrong %d, places %d, map says %d", skip, best, wrong, given.map.useful().length, given.least());
     }
 
     private static double[] block(FastPlayer at) {
@@ -680,7 +719,7 @@ public final class ExactLongTree {
         return new double[] {at.posY, x - 0.3, x + 1.3, z - 0.3, z + 1.3};
     }
 
-    private void hops(List<FastPlayer> route, int least, double seconds) {
+    private List<Integer> stops(List<FastPlayer> route, int least) {
         List<Integer> stops = new ArrayList<Integer>();
         for (int i = 1; i < route.size(); i++) {
             FastPlayer at = route.get(i);
@@ -693,6 +732,11 @@ public final class ExactLongTree {
             if (i < route.size() - 1 && (foot(block(at)) || !new From(block(at), null, "", SPEED).stand().plain(world))) continue;
             stops.add(i);
         }
+        return stops;
+    }
+
+    private void hops(List<FastPlayer> route, int least, double seconds) {
+        List<Integer> stops = stops(route, least);
         int before = 0;
         for (int stop : stops) {
             Part p = new Part();
@@ -703,15 +747,12 @@ public final class ExactLongTree {
             }
             p.to = stop == route.size() - 1 ? null : block(route.get(stop));
             p.bans = new ArrayList<double[]>();
-            p.limit = stop - before;
-            int own = 0;
-            int limit = stop - before - 1;
-            for (int round = 0; round < 4 && limit > own; round++) {
-                ask(p, limit, seconds);
-                own = p.exact;
-                if (own > limit) break;
-                limit = Math.max(own, (own + limit) / 2);
-            }
+            int ticks = stop - before;
+            p.limit = Math.max(4, ticks - 1);
+            p.cap = ticks - 1;
+            table(p);
+            for (int round = 0; round < 6 && p.own() < ticks && !p.asked; round++) exact(p);
+            int own = Math.min(ticks, p.own());
             say("HOP %d to %d ticks %d at least %d room %d", before, stop, stop - before, own, stop - before - own);
             before = stop;
         }
@@ -777,6 +818,10 @@ public final class ExactLongTree {
             new ExactCase(null, tree.world, start.copy(), last, Math.max(most, whole), true);
             ProofMap.share = false;
             say("HEIGHTS for every part up to tick %d in %.1f s, highest %.2f", whole, (System.nanoTime() - since) / 1e9, ProofMap.shared == null ? Double.NaN : ProofMap.shared.highest);
+        }
+        if (System.getProperty("pkc.tree.musts") != null) {
+            tree.musts(ProofMain.route(p, route), Integer.getInteger("pkc.tree.musts"));
+            return;
         }
         Part root = tree.part(begin == null ? null : new From(begin, null, "any " + told(begin), tree.fastest(begin)), end, bans, Math.min(most, Integer.getInteger("pkc.tree.first", most)));
         int shown = 0;

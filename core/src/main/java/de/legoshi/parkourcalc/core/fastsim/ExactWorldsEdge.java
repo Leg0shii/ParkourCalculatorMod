@@ -13,6 +13,8 @@ final class ExactWorldsEdge {
     private static final long LARGEST = 48_000_000L;
     private static final double BODY = 1.5;
     private static final double CLOSE = 1.0e-5;
+    private static final double TOUCH = 1.0e-9;
+    private static final double TALL = 1.8;
     private static final double RIM = 1.0;
     private static final double RIM_BELOW = 2.0;
     private static final double RIM_ABOVE = 3.0;
@@ -50,7 +52,7 @@ final class ExactWorldsEdge {
     }
 
     static double nearest(List<FastWorld> worlds, FastPlayer start, double far, double deepest, double highest, double cell) {
-        return nearest(worlds, at(start), far, deepest, highest, cell, null);
+        return inside(worlds, start) ? 0.0 : nearest(worlds, at(start), far, deepest, highest, cell, null);
     }
 
     static double nearest(List<FastWorld> worlds, ProofSearch.Goal goal, double far, double deepest, double highest, double cell) {
@@ -104,7 +106,26 @@ final class ExactWorldsEdge {
     }
 
     static double between(List<FastWorld> worlds, FastPlayer start, FastPlayer end, double far, double deepest, double highest, double cell) {
-        return nearest(worlds, at(start), far, deepest, highest, cell, end);
+        return inside(worlds, start) ? 0.0 : nearest(worlds, at(start), far, deepest, highest, cell, end);
+    }
+
+    private static boolean inside(List<FastWorld> worlds, FastPlayer p) {
+        double[] body = {p.posX - ProofRuleLines.HALF + TOUCH, p.posY + TOUCH, p.posZ - ProofRuleLines.HALF + TOUCH, p.posX + ProofRuleLines.HALF - TOUCH, p.posY + TALL - TOUCH, p.posZ + ProofRuleLines.HALF - TOUCH};
+        for (FastWorld world : worlds) {
+            for (int x = ProofRules.floor(body[0]) - 1; x <= ProofRules.floor(body[3]) + 1; x++) {
+                for (int y = ProofRules.floor(body[1]) - 1; y <= ProofRules.floor(body[4]); y++) {
+                    for (int z = ProofRules.floor(body[2]) - 1; z <= ProofRules.floor(body[5]) + 1; z++) {
+                        if (!world.contains(x, y, z)) continue;
+                        BlockKind kind = world.at(x, y, z);
+                        for (int q = 0; q < kind.boxCount; q++) {
+                            double[] box = ProofRuleLines.box(kind, q, x, y, z);
+                            if (box[0] < body[3] && box[3] > body[0] && box[1] < body[4] && box[4] > body[1] && box[2] < body[5] && box[5] > body[2]) return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static double nearest(List<FastWorld> worlds, double[] from, double far, double deepest, double highest, double cell, FastPlayer end) {

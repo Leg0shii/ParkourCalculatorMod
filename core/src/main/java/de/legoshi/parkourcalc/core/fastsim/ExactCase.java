@@ -106,6 +106,7 @@ final class ExactCase {
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
+        if (modes != null) modes.between(map, start, map != null ? map.fastest : Math.max(speed, effects.iceSpeed));
         double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
         double floor = Math.floor(bottom) - 2.0;
         if (map != null) floor = Math.min(floor, Math.max(Math.floor(low), floor - DEEPER));

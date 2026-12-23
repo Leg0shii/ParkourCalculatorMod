@@ -196,6 +196,7 @@ final class ProofTrail {
     boolean loose;
     private int horizon;
     final List<Integer> kept = new ArrayList<Integer>();
+    final List<Integer> level = new ArrayList<Integer>();
 
     static void revive(List<List<ProofSearch.Entry>> layers) {
         for (List<ProofSearch.Entry> layer : layers) for (ProofSearch.Entry e : layer) e.alive = e.hit;
@@ -269,9 +270,11 @@ final class ProofTrail {
             Map<Speed, List<Mark>> marks = new HashMap<Speed, List<Mark>>();
             List<Mark> ranged = new Shelf();
             int n = 0;
+            int flat = 0;
             for (ProofSearch.Entry e : layer) {
                 if (!e.alive) continue;
                 n++;
+                if (e.level()) flat++;
                 if (e.shape != null) {
                     Mark mark = new Mark(e.low, e.high, bounds(e.node.set), e.node);
                     mark.slow = e.shape.slowest();
@@ -292,6 +295,7 @@ final class ProofTrail {
                 list.add(mark);
             }
             kept.add(n);
+            level.add(flat);
             ticks.add(marks);
             wide.add(ranged);
         }
