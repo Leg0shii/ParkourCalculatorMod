@@ -16,6 +16,7 @@ final class ExactBackReason {
     private final ExactBackField field;
     private final ExactBackField.Most own;
     final ExactBackField.Most limit = new ExactBackField.Most();
+    private int sides;
 
     ExactBackReason(ExactBackField field, ExactBackField.Most own) {
         this.field = field;
@@ -26,11 +27,15 @@ final class ExactBackReason {
     }
 
     private void row(int r, double value) {
-        if (value < limit.rows[r]) limit.rows[r] = value;
+        if (value >= limit.rows[r]) return;
+        limit.rows[r] = value;
+        sides |= 1 << r / COUNT;
     }
 
     private void speed(int d, double value) {
-        if (value < limit.speeds[d]) limit.speeds[d] = value;
+        if (value >= limit.speeds[d]) return;
+        limit.speeds[d] = value;
+        sides |= 1 << d;
     }
 
     private void run(int g, double value) {
@@ -141,7 +146,7 @@ final class ExactBackReason {
     }
 
     boolean skips(int kind, int n, int to, double[] need) {
-        return ExactBackField.falls(limit, field.pushed(kind, n, to), need);
+        return sides != 0 && ExactBackField.falls(limit, field.pushed(kind, n, to), need, sides);
     }
 
     void fails(int kind, int n, int to, double[] need, ExactBackField.Most then, ExactBackField.Most refused) {
