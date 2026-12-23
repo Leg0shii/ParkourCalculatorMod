@@ -85,11 +85,17 @@ public final class RouteOrderProbe {
             RouteChain.Config c = new RouteChain.Config();
             c.threads = threads;
             c.onlyGiven = true;
+            c.dry = Math.min(6.0, 0.05 * keys.length);
             c.cancelled = () -> System.nanoTime() - t0 > seconds * 1.0e9;
             c.onRoute = found;
             RouteChain chain = new RouteChain(world, later, start, goal, c);
             chain.shorten(keys, yaws);
-            chain.run();
+            RouteChain.Result shorter = chain.run();
+            for (String line : shorter.note.split("\n")) {
+                if (line.contains("parts ") || line.contains("orders asked") || line.contains("cut ")) {
+                    System.out.println("  " + line);
+                }
+            }
         } else {
             PlanSearch.Config c = new PlanSearch.Config();
             c.threads = threads;

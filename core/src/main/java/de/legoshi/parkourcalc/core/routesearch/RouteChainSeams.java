@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -44,6 +45,7 @@ public final class RouteChainSeams {
         public double walkShare = 0.75;
         public int walkGain = 2;
         public int leastWalk = 30;
+        public double patience = RouteChainOrders.PATIENT;
         public double strides = 0.75;
         public double tiredStrides = 0.3;
         public long tiredNanos = 6_000_000_000L;
@@ -172,6 +174,7 @@ public final class RouteChainSeams {
     private final AtomicLong sliced = new AtomicLong();
     private final RouteCross cross;
     private final AtomicLong crossed = new AtomicLong();
+    private final AtomicInteger solving = new AtomicInteger();
     private final AtomicLong wholed = new AtomicLong();
     private volatile int wholeFrom = Integer.MAX_VALUE;
     private int barren;
@@ -196,9 +199,10 @@ public final class RouteChainSeams {
         cut = RouteChainCut.ON ? cutter() : null;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
         this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
-        this.lean = RouteChainLean.ON ? new RouteChainLean(config.threads, ledger) : null;
+        this.lean = RouteChainLean.ON ? new RouteChainLean(config.threads, config.patience, ledger) : null;
         this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS || lean != null : !"false".equals(ORDERS);
         this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), (keys, yaws) -> ledger.as(RouteChainLedger.Part.ORDERS, () -> tell(keys, yaws)));
+        this.orders.patience = config.patience;
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
 
@@ -531,7 +535,7 @@ public final class RouteChainSeams {
         if (orders.busy() && !orders.stuck()) {
             return lean.waits();
         }
-        if (cuts() || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
+        if (WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
             return true;
         }
         if (BEAM && lean.may(RouteChainLedger.Part.BEAM)) {
@@ -539,6 +543,9 @@ public final class RouteChainSeams {
             if (wide != null && ledger.run(RouteChainLedger.Part.BEAM, wide::slice)) {
                 return true;
             }
+        }
+        if (cut != null && lean.may(RouteChainLedger.Part.CUT) && ledger.run(RouteChainLedger.Part.CUT, cut::slice)) {
+            return true;
         }
         return lean.may(RouteChainLedger.Part.NARROW) && ledger.run(RouteChainLedger.Part.NARROW, this::narrow)
                 || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
@@ -585,6 +592,7 @@ public final class RouteChainSeams {
             return false;
         }
         long began = System.nanoTime();
+        solving.incrementAndGet();
         try {
             boolean ran = ledger.run(RouteChainLedger.Part.WHOLE, () -> whole.slice((keys, yaws) -> ledger.as(RouteChainLedger.Part.WHOLE, () -> tell(keys, yaws))));
             wholeFrom = ran ? now : wholeFrom;
@@ -593,6 +601,7 @@ public final class RouteChainSeams {
             note("whole route stopped by " + e);
             return false;
         } finally {
+            solving.decrementAndGet();
             wholed.addAndGet(System.nanoTime() - began);
         }
     }
@@ -705,7 +714,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return cut != null && cut.busy() || orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
+        return cut != null && cut.busy() || orders.busy() || WHOLE && (lean == null || solving.get() > 0 || lean.may(RouteChainLedger.Part.WHOLE)) && whole.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {
