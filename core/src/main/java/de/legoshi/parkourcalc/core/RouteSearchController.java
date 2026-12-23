@@ -1095,7 +1095,7 @@ public final class RouteSearchController {
     }
 
     static int limit(int cores) {
-        int asked = Integer.getInteger("pkc.route.limit", 0);
+        int asked = Integer.getInteger("pkc.route.limit", -1);
         return asked >= 0 ? asked : cores >= 16 ? 8 : cores >= 8 ? cores / 2 : 0;
     }
 
