@@ -82,6 +82,7 @@ public final class RouteJointRows {
         }
         pool = new RouteJointPool(world, worlds, start, box);
         pool.over = stopped;
+        pool.reached = WaveRoute.reach(goal)::reached;
     }
 
     public static PlanSearch.Given shorter(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws, long mostNanos, BooleanSupplier stopped) {

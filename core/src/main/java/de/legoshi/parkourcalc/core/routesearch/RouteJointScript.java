@@ -159,6 +159,7 @@ final class RouteJointScript {
     final int[] stayOf;
     final List<Stay> stays = new ArrayList<Stay>();
     final boolean whole;
+    final FastPlayer end;
     Step last;
     private final int[] eras;
     private int offset;
@@ -201,6 +202,7 @@ final class RouteJointScript {
             collidedEarlier = b.collidedHorizontally || steps[i].sneaks || steps[i].soft;
         }
         whole = dry;
+        end = p;
         if (p.onGround) {
             Step under = new Step();
             under.from = p.posY;
@@ -245,6 +247,7 @@ final class RouteJointScript {
         eras = eras(worlds);
         offset = row.offset;
         whole = true;
+        end = null;
         int n = row.ticks();
         steps = new Step[n];
         path = new double[n + 1][];

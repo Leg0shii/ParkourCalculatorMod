@@ -25,6 +25,7 @@ import java.util.function.BiConsumer;
 public final class RouteJointSweep {
 
     private static final boolean STUCK = Boolean.getBoolean("pkc.joint.stuck");
+    private static final boolean LANDING = Boolean.getBoolean("pkc.joint.landing");
     private static final boolean ONE = Boolean.getBoolean("pkc.joint.one");
 
     private static final int INNER = Integer.getInteger("pkc.joint.inner", 0);
@@ -125,6 +126,14 @@ public final class RouteJointSweep {
             }
             for (int i = 0; i < parts.size(); i++) {
                 RouteJointFeed.write(Paths.get(DUMP), start, parts.get(i), partTurns.get(i));
+            }
+            return;
+        }
+        if (LANDING) {
+            for (int i = 0; i < known.size(); i++) {
+                long until = System.nanoTime() + 2000000000L;
+                RouteJointRows one = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> System.nanoTime() > until);
+                System.out.println("HOLD " + name + " " + known.get(i).length + " " + i + " " + RouteJointProbe.lands(one, p.goal, known.get(i), turns.get(i)));
             }
             return;
         }

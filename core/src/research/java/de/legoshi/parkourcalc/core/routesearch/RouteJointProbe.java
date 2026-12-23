@@ -561,6 +561,27 @@ public final class RouteJointProbe {
         t.start();
     }
 
+    public static String lands(RouteJointRows rows, RouteGoal goal, int[] keys, float[] yaws) {
+        RouteJointPool pool = rows.pool;
+        RouteJointPool.Row row = pool.row(keys, yaws, true);
+        if (row == null) {
+            return "no row";
+        }
+        RouteJointPlan plan = pool.whole(row, false);
+        if (plan.cost >= RouteJointPool.CLEAN) {
+            return String.format(Locale.ROOT, "REFUSED %.1e%s", plan.cost, plan.where(4));
+        }
+        long began = System.nanoTime();
+        RouteJointLand land = pool.land(row, plan, goal);
+        boolean landed = land != null && (land.landed || land.land(goal));
+        String at = land == null || land.broke < 0 || land.broke >= plan.steps.length ? "" : String.format(Locale.ROOT, " at %.4f %.4f %.4f ladder %b wet %b ground %b jump %b stop %b %b", plan.x[land.broke], plan.steps[land.broke].from, plan.z[land.broke], plan.steps[land.broke].ladder, plan.steps[land.broke].wet, plan.steps[land.broke].grounded, plan.steps[land.broke].jump, plan.steps[land.broke].stopX, plan.steps[land.broke].stopZ);
+        return (landed ? "LANDS" : "MISSES") + String.format(Locale.ROOT, " in %.2f s broke %d%s %s row %s", (System.nanoTime() - began) / 1.0e9, land == null ? -2 : land.broke, at, land == null ? "" : land.said, row);
+    }
+
+    public static FastWorld[] worlds(RouteJointRows rows) {
+        return rows.pool.worlds;
+    }
+
     public static boolean arrives(RouteGoal goal, de.legoshi.parkourcalc.core.fastsim.FastPlayer p) {
         return WaveRoute.reach(goal).reached(p);
     }

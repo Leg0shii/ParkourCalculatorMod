@@ -20,6 +20,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 final class RouteJointPool {
 
@@ -282,9 +283,11 @@ final class RouteJointPool {
         return row(keys, yaws, arrives) != null;
     }
 
+    Predicate<FastPlayer> reached = p -> true;
+
     synchronized Row row(int[] keys, float[] yaws, boolean arrives) {
         RouteJointScript s = new RouteJointScript(world, worlds, start, keys, yaws);
-        if (!s.whole || s.stays.isEmpty() || !arrives && s.last == null) {
+        if (!s.whole || s.stays.isEmpty() || !arrives && s.last == null || arrives && !reached.test(s.end)) {
             return null;
         }
         int m = s.stays.size();
@@ -354,7 +357,7 @@ final class RouteJointPool {
             RouteJointScript.Stay stay = s.stays.get(k);
             at[k] = near(null, stay.height, stay.springs, s.path[stay.first][0], s.path[stay.first][1]);
         }
-        at[m] = arrives ? sink : null;
+        at[m] = arrives && reached.test(s.end) ? sink : null;
         int before = legs();
         int last = -1;
         for (int k = 0; k <= m; k++) {

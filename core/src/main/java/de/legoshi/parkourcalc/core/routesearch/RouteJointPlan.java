@@ -33,6 +33,7 @@ final class RouteJointPlan {
     private static final double CLASH = Double.parseDouble(System.getProperty("pkc.route.jointClash", "1.0e4"));
     private static final double STUCK = Double.parseDouble(System.getProperty("pkc.route.jointStuck", "1.0e-4"));
     private static final double NEARBY = 0.8;
+    private static final boolean HOLDS = !"false".equals(System.getProperty("pkc.route.jointHolds"));
     private static final double EARLY = Double.parseDouble(System.getProperty("pkc.route.jointEarly", "1.0e-3"));
     private static final double FAR_OFF = 30.0;
 
@@ -768,6 +769,9 @@ final class RouteJointPlan {
                 stand(t, script.tops(s, px, pz, t), walls, px, pz, before);
             }
             sideWalls(t, walls, px, pz, before);
+            if (HOLDS && (before.stopX || before.stopZ)) {
+                held(t, before);
+            }
             int k = 2 * t;
             chain.low[k] = box[0] > -1.0e8 ? box[0] + margin : box[0];
             chain.high[k] = box[1] < 1.0e8 ? box[1] - margin : box[1];
@@ -789,6 +793,35 @@ final class RouteJointPlan {
         box[1] = Math.min(box[1], r[1]);
         box[2] = Math.max(box[2], r[2]);
         box[3] = Math.min(box[3], r[3]);
+    }
+
+    private void held(int t, RouteJointScript.Step before) {
+        double[][] rects = script.still(before, x[t], z[t], t - 1);
+        double[] r = before.stopZ ? edge(rects, x[t], before.wallZ, before.signZ, 0) : null;
+        if (r != null) {
+            box[0] = Math.max(box[0], r[0] + PRESS);
+            box[1] = Math.min(box[1], r[1] - PRESS);
+        }
+        r = before.stopX && t > first + 1 && !steps[t - 2].stopZ ? edge(rects, z[t - 1], before.wallX, before.signX, 2) : null;
+        if (r != null) {
+            int e = 2 * (t - 1) + 1;
+            chain.low[e] = Math.max(chain.low[e], r[2] + PRESS);
+            chain.high[e] = Math.min(chain.high[e], r[3] - PRESS);
+        }
+    }
+
+    private static double[] edge(double[][] rects, double at, double wall, int sign, int along) {
+        double[] out = null;
+        double most = -Double.MAX_VALUE;
+        for (double[] r : rects) {
+            double side = r[2 - along + (sign > 0 ? 0 : 1)];
+            double room = Math.min(at - r[along], r[along + 1] - at);
+            if (Math.abs(side - wall) < TOUCH_HEIGHT && room > most) {
+                most = room;
+                out = r;
+            }
+        }
+        return out;
     }
 
     private void trips(int t, RouteJointScript.Step before) {

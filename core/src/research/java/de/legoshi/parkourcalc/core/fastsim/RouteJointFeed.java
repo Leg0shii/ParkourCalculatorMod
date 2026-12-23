@@ -66,7 +66,7 @@ public final class RouteJointFeed {
                     p.speed = 0;
                     p.slowness = 0;
                     p.jumpBoost = 0;
-                    int n = arrives(world, null, p, keys, yaws, goal);
+                    int n = arrives(world, RouteJointProbe.worlds(rows), p, keys, yaws, goal);
                     rows.beside(p, n < 0 ? keys : Arrays.copyOf(keys, n), n < 0 ? yaws : Arrays.copyOf(yaws, n), n >= 0);
                     fed[0]++;
                 }
