@@ -522,6 +522,7 @@ final class ExactHeights {
                 }
                 open = moved(open, heights, 1.0, 0.0, ProofHeights.SWIM);
                 if (heights.walled()) open = moved(open, heights, 0.0, RISE, ProofHeights.HOP);
+                if (heights.walled() && heights.slime()) for (double gain : GAINS) open = moved(open, heights, -gain, RISE, ProofHeights.HOP);
                 if (heights.walled() && heights.water()) open = moved(open, heights, GAINS[0], RISE, ProofHeights.HOP);
                 if (heights.walled() && heights.lava()) open = moved(open, heights, GAINS[1], RISE, ProofHeights.HOP);
                 out.addAll(open);
@@ -561,6 +562,7 @@ final class ExactHeights {
             open = split(open, heights, 1.0, 0.0, pull, lift, ProofHeights.SWIM);
             if (heights.web()) open = split(open, heights, ExactBlocks.WEB_FALL, 0.0, pull, lift, ProofHeights.STAY);
             if (!heights.walled()) continue;
+            if (heights.slime()) for (double gain : GAINS) open = split(open, heights, -gain, RISE, pull, lift, ProofHeights.HOP);
             if (heights.water()) open = split(open, heights, GAINS[0], RISE, pull, lift, ProofHeights.HOP);
             if (heights.lava()) open = split(open, heights, GAINS[1], RISE, pull, lift, ProofHeights.HOP);
         }
