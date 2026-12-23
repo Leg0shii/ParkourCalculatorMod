@@ -185,11 +185,12 @@ public final class ProofMain {
             return;
         }
         int climb = Integer.getInteger("pkc.proof.climb", 0);
-        for (int more = 0; more <= climb; more++) if (!ask(p, target + more, Integer.getInteger("pkc.proof.horizon", target - 1) + more)) return;
+        for (int more = 0; more <= climb; more++) if (!ask(p, target + more, Integer.getInteger("pkc.proof.horizon", target - 1) + more, (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9))) return;
     }
 
     private static ExactLearn below;
     private static int landed;
+    private static int possible;
 
     private static void cold(RouteBenchSuite.Problem p) throws Exception {
         long begin = System.nanoTime();
@@ -199,32 +200,37 @@ public final class ProofMain {
         int best = 0;
         int step = 3;
         double first = 0.0;
+        double one = Double.parseDouble(System.getProperty("pkc.proof.seconds", "18"));
         while ((System.nanoTime() - begin) / 1e9 < most && (best == 0 || refused < best - 1)) {
-            int horizon = best > 0 ? best - 1 : refused + step;
+            int horizon = best > 0 && refused + step >= best ? best - 1 : refused + step;
+            boolean look = horizon > refused + 1;
             long since = System.nanoTime();
+            double left = most - (since - begin) / 1e9;
             landed = 0;
-            boolean gone = ask(p, horizon + 1, horizon);
+            possible = 0;
+            boolean gone = ask(p, horizon + 1, horizon, (long) (Math.min(left, look ? 4.0 : one) * 1e9));
             double seconds = (System.nanoTime() - since) / 1e9;
             if (gone) {
                 refused = horizon;
-                step = seconds < 0.5 ? Math.min(12, 2 * step) : seconds > 4.0 ? 1 : 3;
-            } else if (landed > 0) {
+                step = seconds < 0.5 ? Math.min(12, 2 * step) : seconds < 2.0 ? 2 : 1;
+                continue;
+            }
+            refused = Math.max(refused, possible - 1);
+            if (landed > 0) {
                 best = landed;
                 if (first == 0.0) first = (System.nanoTime() - begin) / 1e9;
-            } else if (best > 0 || step == 1) {
+            } else if (!look) {
                 break;
-            } else {
-                step = 1;
             }
+            step = 1;
         }
         say("COLD %s %s length %d refused %d first %.1f seconds %.1f", p.label, best > 0 && refused == best - 1 ? "SOLVED" : best > 0 ? "found" : "open", best, refused, first, (System.nanoTime() - begin) / 1e9);
     }
 
-    private static boolean ask(RouteBenchSuite.Problem p, int target, int horizon) throws Exception {
+    private static boolean ask(RouteBenchSuite.Problem p, int target, int horizon, long nanos) throws Exception {
         ExactCase c = problem(p, horizon);
         FastPlayer start = c.start;
         ProofSearch.Goal goal = c.goal;
-        long nanos = (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9);
         if (System.getProperty("pkc.proof.slice") != null) slice(c.worlds.get(0), System.getProperty("pkc.proof.slice").split(","));
         if (c.map != null) {
             say("MAP pads %d useful %d slime %d least %d seconds %.1f", c.map.size(), c.map.useful().length, c.map.slimes(), c.least(), c.mapSeconds);
@@ -282,6 +288,7 @@ public final class ProofMain {
                 path == null ? "" : watch.lost < 0 ? " reference kept in " + watch.seen + " layers" : " REFERENCE LOST at " + watch.lost);
         if (decide != null) below = decide.last();
         if (report.found) landed = decide.found().size();
+        if (report.open != null && !report.unsupported && !report.leftRegion) possible = report.open.ticks();
         return report.refused == horizon;
     }
 
