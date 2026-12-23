@@ -2542,10 +2542,10 @@ final class ExactLearn {
                     out.add(o);
                 }
             }
+            jump = k;
             if (!here) continue;
             from.edges = out.toArray(new Edge[0]);
             refined++;
-            jump = k;
         }
         cut.clear();
         cutCases.clear();

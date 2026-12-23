@@ -14,12 +14,19 @@ final class ExactSlack {
     private static final double ROOM = 6.0;
     private static final double SAME = 0.3;
     private static final double FADE = 0.7;
+    private static final int LESS = 4;
+    private static final int NARROW = 30;
+    private static final double APART = 0.2;
 
-    private static final class Spot {
+    static final class Spot {
         int from;
         int to;
         double ratio;
         double left = 1.0;
+        int less = LESS;
+        int wide = NARROW;
+        double open = 1.0;
+        boolean busy;
 
         double overlap(int a, int b) {
             return (Math.min(b, to) - Math.max(a, from)) / (double) Math.max(1, Math.max(b, to) - Math.min(a, from));
@@ -91,6 +98,29 @@ final class ExactSlack {
     double worth(int from, int to) {
         Spot s = at(from, to);
         return s == null ? 1.0 : s.ratio * s.left;
+    }
+
+    Spot take() {
+        Spot best = null;
+        for (Spot s : spots) {
+            if (s.busy || s.open <= 0.0 || best != null && s.ratio * s.open <= best.ratio * best.open) continue;
+            boolean apart = true;
+            for (Spot o : spots) apart &= !o.busy || o.overlap(s.from, s.to) < APART;
+            if (apart) best = s;
+        }
+        if (best != null) best.busy = true;
+        return best;
+    }
+
+    void answered(Spot s, boolean won, boolean spent) {
+        s.busy = false;
+        if (won || !spent) return;
+        s.open *= FADE;
+        s.less /= 2;
+        if (s.less > 0) return;
+        if (s.wide >= WIDE) s.open = 0.0;
+        s.wide = WIDE;
+        s.less = LESS;
     }
 
     void missed(int from, int to) {
