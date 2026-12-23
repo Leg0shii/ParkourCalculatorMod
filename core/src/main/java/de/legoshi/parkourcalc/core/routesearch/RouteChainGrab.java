@@ -36,6 +36,7 @@ final class RouteChainGrab {
     private static final double INSIDE = 0.002;
     private static final double SLIDE = 0.3;
     private static final int SPARE = 14;
+    private static final int LATER = "false".equals(System.getProperty("pkc.route.grabLater")) ? 0 : 14;
     private static final int CLIMBS = 24;
 
     private final FastWorld[] worlds;
@@ -46,13 +47,15 @@ final class RouteChainGrab {
     private final double high;
     private final double[] open;
     private final int times;
+    private final int extra;
     private double[] seen;
+    private boolean stands;
 
     RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor) {
-        this(worlds, x, y, z, floor, high(floor - y), new double[]{REST, REST, REST, REST}, 0);
+        this(worlds, x, y, z, floor, high(floor - y), new double[]{REST, REST, REST, REST}, 0, 0);
     }
 
-    private RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor, double high, double[] open, int times) {
+    private RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor, double high, double[] open, int times, int extra) {
         this.worlds = worlds;
         this.x = x;
         this.y = y;
@@ -61,16 +64,22 @@ final class RouteChainGrab {
         this.high = high;
         this.open = open;
         this.times = times;
+        this.extra = extra;
     }
 
     RouteChainGrab narrower() {
-        return seen == null || times >= MOST_TIMES ? null : new RouteChainGrab(worlds, x, y, z, floor, high, seen, times + 1);
+        return seen == null || times >= MOST_TIMES ? null : new RouteChainGrab(worlds, x, y, z, floor, high, seen, times + 1, extra);
+    }
+
+    RouteChainGrab after(PlanSearch search) {
+        boolean early = stands && seen == null && times == 0 && extra < LATER && search.sims() == 0L;
+        return early ? new RouteChainGrab(worlds, x, y, z, floor, high, open, 0, LATER) : narrower();
     }
 
     RouteChainGrab lower() {
         double low = falling(floor - y);
         boolean lowest = !worlds[0].at(x, y - 1, z).has(BlockKind.LADDER);
-        return lowest && low < high - LOWER ? new RouteChainGrab(worlds, x, y, z, floor, low, open, 0) : null;
+        return lowest && low < high - LOWER ? new RouteChainGrab(worlds, x, y, z, floor, low, open, 0, 0) : null;
     }
 
     static boolean above(double floor) {
@@ -116,7 +125,8 @@ final class RouteChainGrab {
             later[i] = stepped.computeIfAbsent(worlds[i], this::stepped);
         }
         PlanSearch.Config c = new PlanSearch.Config();
-        c.maxTicks = least + (lands ? SPARE : CLIMBS);
+        stands = lands;
+        c.maxTicks = least + (lands ? SPARE + extra : CLIMBS);
         c.cancelled = stopped;
         c.slices = true;
         c.threads = 1;

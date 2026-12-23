@@ -14,6 +14,7 @@ final class RouteChainCrew {
     private static final int MOST_HELPERS = 7;
     private static final int THREADS_PER_KICK = 4;
     private static final int LEVELS = 3;
+    private static final int HANDS_FROM = Integer.getInteger("pkc.route.chainHandsFrom", 8);
     private static final long ASKED_NANOS = 1_000_000_000L;
     private static final long NAP_MILLIS = 2L;
 
@@ -23,6 +24,8 @@ final class RouteChainCrew {
     private final AtomicInteger resting = new AtomicInteger();
     private final AtomicInteger kicking = new AtomicInteger();
     private final AtomicInteger helped = new AtomicInteger();
+    private final AtomicInteger climbing = new AtomicInteger();
+    private final AtomicInteger hands = new AtomicInteger();
 
     interface Hand {
         void take(int part);
@@ -92,6 +95,27 @@ final class RouteChainCrew {
 
     boolean needs(int threads) {
         return ON && kicking.get() * (MOST_HELPERS + 1) >= threads;
+    }
+
+    void climbing(int more) {
+        climbing.addAndGet(more);
+    }
+
+    boolean serve(int threads, long millis) {
+        int kicks = kicking.get() + climbing.get();
+        if (!ON || kicks == 0 || threads < HANDS_FROM) {
+            return false;
+        }
+        if (hands.incrementAndGet() > Math.min(kicks * MOST_HELPERS, threads / 2)) {
+            hands.decrementAndGet();
+            return false;
+        }
+        try {
+            help(millis);
+        } finally {
+            hands.decrementAndGet();
+        }
+        return true;
     }
 
     int helped() {

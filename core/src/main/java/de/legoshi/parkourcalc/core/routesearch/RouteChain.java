@@ -120,6 +120,7 @@ public final class RouteChain {
     private static final int MOST_ARRIVALS = 40;
     private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
+    private static final int PIONEERS = Integer.getInteger("pkc.route.chainPioneers", 3);
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_NAMES = 3;
@@ -245,6 +246,7 @@ public final class RouteChain {
         double floor;
         boolean climbed;
         boolean cornered;
+        boolean eager;
 
         Leg(Stop from, RouteChainMap.Node to, int least, double hops) {
             this(from, to, least, hops, null);
@@ -371,7 +373,14 @@ public final class RouteChain {
             long t0 = System.nanoTime();
             boolean possible = climb.possible() && climbs.merge(way(from, to), 1, Integer::sum) <= MOST_CLIMBS;
             boolean had = past(to);
-            int ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, under() - from.tick), () -> over() || !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
+            int ticks = -1;
+            climb.crew = config.crew;
+            config.crew.climbing(1);
+            try {
+                ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, under() - from.tick), () -> over() || !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
+            } finally {
+                config.crew.climbing(-1);
+            }
             work += climb.work();
             note(String.format(Locale.ROOT, "corner %s at %d to %s x %.2f to %.2f, z %.2f to %.2f: %s, %.1fM in %.1f s", map.name(from.node), from.tick, map.name(to), aim.region().min.x, aim.region().max.x, aim.region().min.z, aim.region().max.z, !possible ? "closed" : ticks < 0 ? "none" : ticks + " ticks", climb.work() / 1.0e6, (System.nanoTime() - t0) / 1.0e9));
         }
@@ -481,7 +490,11 @@ public final class RouteChain {
                 open();
             }
             search(t0);
-            if (CORNERS && !cornered && !swims && !grabs && !further && landed == Integer.MAX_VALUE && !from.node.stands() && to.stands() && (done || nanos + System.nanoTime() - t0 > CORNER_WAIT)) {
+            boolean corners = CORNERS && !cornered && !swims && !grabs && !further && !from.node.stands() && to.stands();
+            while (corners && eager && !done && landed == Integer.MAX_VALUE && nanos + System.nanoTime() - t0 <= CORNER_WAIT && !over()) {
+                search(t0);
+            }
+            if (corners && landed == Integer.MAX_VALUE && (done || nanos + System.nanoTime() - t0 > CORNER_WAIT)) {
                 cornered = true;
                 corner();
             }
@@ -507,7 +520,7 @@ public final class RouteChain {
                 } else if (search.idle()) {
                     turns.remove(search);
                     RouteChainGrab grab = plates.remove(search);
-                    grab(grab == null ? null : grab.narrower());
+                    grab(grab == null ? null : grab.after(search));
                 }
                 done = turns.isEmpty() || grabs && nanos + System.nanoTime() - t0 > GRAB_NANOS;
             }
@@ -1157,12 +1170,30 @@ public final class RouteChain {
     private Leg record() {
         Leg best = null;
         double least = least();
+        Leg pioneer = PIONEERS > 0 ? pioneer(least) : null;
+        if (pioneer != null) {
+            return pioneer;
+        }
         for (Leg leg : legs) {
             if (!leg.busy && !leg.done && !leg.waits() && !leg.opened && leg.spent() == 0L && leg.to.left < least && failures(leg.from, leg.to) == 0 && !leg.hopeless() && (best == null || leg.rank() < best.rank())) {
                 best = leg;
             }
         }
         return best;
+    }
+
+    private Leg pioneer(double least) {
+        Stop best = null;
+        for (Stop stop : stops) {
+            if (stop.tries < PIONEERS && !poor(stop) && left(stop) <= least && usable(stop) && (best == null || rank(stop) < rank(best))) {
+                best = stop;
+            }
+        }
+        Leg leg = best == null ? null : ready(from(best));
+        if (leg != null) {
+            leg.eager = true;
+        }
+        return leg;
     }
 
     private Leg newest() {

@@ -13,6 +13,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -95,6 +96,13 @@ final class RouteChainClimb {
         float[] yaws;
     }
 
+    private static final class Hand {
+        final Map<Long, Node> next = new LinkedHashMap<Long, Node>();
+        final List<Run> ends = new ArrayList<Run>();
+        long steps;
+    }
+
+    private static final int PIECE = 128;
     private static final double PLACE = 50.0;
     private static final double SPEED = 100.0;
     private static final int[][] SIDES = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -129,6 +137,7 @@ final class RouteChainClimb {
     private final int[] queued = new int[FAR];
     private final Map<Integer, List<Run>> runs = new HashMap<Integer, List<Run>>();
     private final FastPlayer flying = new FastPlayer();
+    RouteChainCrew crew;
 
     RouteChainClimb(FastWorld[] worlds, FastPlayer from, RouteGoal goal) {
         this.worlds = worlds;
@@ -412,28 +421,77 @@ final class RouteChainClimb {
         return best;
     }
 
+    private int expand(List<Node> layer, int tick, int most, Map<Long, Node> next, RouteChainGrab.Caught landed) {
+        int pieces = (layer.size() + PIECE - 1) / PIECE;
+        List<Hand> hands = new ArrayList<Hand>();
+        for (int i = 0; i < pieces; i++) {
+            hands.add(new Hand());
+        }
+        FastWorld world = worlds[Math.min(tick, worlds.length - 1)];
+        if (pieces > 1 && crew != null && crew.rests()) {
+            crew.all(pieces, piece(layer, world, tick, most, hands), () -> piece(layer, world, tick, most, hands));
+        } else {
+            RouteChainCrew.Hand own = piece(layer, world, tick, most, hands);
+            for (int i = 0; i < pieces; i++) {
+                own.take(i);
+            }
+        }
+        int ends = 0;
+        for (Hand hand : hands) {
+            work += hand.steps;
+            ends += hand.ends.size();
+            for (Run end : hand.ends) {
+                landed.at(end.player, end.keys, end.yaws);
+            }
+            for (Map.Entry<Long, Node> e : hand.next.entrySet()) {
+                Node known = next.get(e.getKey());
+                if (known == null || e.getValue().left < known.left) {
+                    next.put(e.getKey(), e.getValue());
+                }
+            }
+        }
+        return ends;
+    }
+
+    private RouteChainCrew.Hand piece(List<Node> layer, FastWorld world, int tick, int most, List<Hand> hands) {
+        Movement189 movement = Movement189.on(world);
+        FastPlayer p = new FastPlayer();
+        return new RouteChainCrew.Hand() {
+            @Override
+            public void take(int piece) {
+                expand(movement, p, layer.subList(piece * PIECE, Math.min(layer.size(), (piece + 1) * PIECE)), tick, most, hands.get(piece));
+            }
+
+            @Override
+            public void rest() {
+            }
+        };
+    }
+
+    private void expand(Movement189 movement, FastPlayer p, List<Node> nodes, int tick, int most, Hand hand) {
+        for (Node node : nodes) {
+            FastPlayer q = node.player;
+            boolean holds = holds(q);
+            for (int keys : q.onGround ? STAND_KEYS : holds ? HELD_KEYS : AIR_KEYS) {
+                for (float yaw : YAWS) {
+                    step(movement, node, p, keys, AIMS && (keys & FastMovement.A) != 0 ? yaw + STRAFE : yaw, tick, most, hand);
+                }
+            }
+            step(movement, node, p, holds ? FastMovement.SNEAK : 0, node.yaw, tick, most, hand);
+        }
+    }
+
     int search(int most, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
         Movement189 movement = Movement189.on(worlds[0]);
         Node start = new Node();
         start.player.copyFrom(from);
         List<Node> layer = new ArrayList<Node>();
         layer.add(start);
-        FastPlayer p = new FastPlayer();
         int first = -1;
         for (int tick = 0; tick < most && !(layer.isEmpty() && runs.isEmpty()) && !stopped.getAsBoolean(); tick++) {
             movement.world(worlds[Math.min(tick, worlds.length - 1)]);
             Map<Long, Node> next = new HashMap<Long, Node>();
-            int ends = 0;
-            for (Node node : layer) {
-                FastPlayer q = node.player;
-                boolean holds = holds(q);
-                for (int keys : q.onGround ? STAND_KEYS : holds ? HELD_KEYS : AIR_KEYS) {
-                    for (float yaw : YAWS) {
-                        ends += step(movement, node, p, keys, AIMS && (keys & FastMovement.A) != 0 ? yaw + STRAFE : yaw, tick, most, next, landed) ? 1 : 0;
-                    }
-                }
-                ends += step(movement, node, p, holds ? FastMovement.SNEAK : 0, node.yaw, tick, most, next, landed) ? 1 : 0;
-            }
+            int ends = expand(layer, tick, most, next, landed);
             for (Node node : layer) {
                 node.player = null;
             }
@@ -599,11 +657,11 @@ final class RouteChainClimb {
         same.add(run);
     }
 
-    private boolean step(Movement189 movement, Node node, FastPlayer p, int keys, float yaw, int tick, int most, Map<Long, Node> next, RouteChainGrab.Caught landed) {
+    private void step(Movement189 movement, Node node, FastPlayer p, int keys, float yaw, int tick, int most, Hand hand) {
         p.copyFrom(node.player);
         p.yaw = yaw;
         movement.tick(p, keys);
-        work++;
+        hand.steps++;
         if (p.onGround && goal.reached(probe(p))) {
             int[] allKeys = new int[tick + 1];
             float[] allYaws = new float[tick + 1];
@@ -615,14 +673,18 @@ final class RouteChainClimb {
                 allYaws[i] = at.yaw;
                 at = at.before;
             }
-            landed.at(p.copy(), allKeys, allYaws);
-            return true;
+            Run end = new Run();
+            end.player = p.copy();
+            end.keys = allKeys;
+            end.yaws = allYaws;
+            hand.ends.add(end);
+            return;
         }
         int mode = mode(p);
         double fast = left(p, 0, mode);
         double broad = left(p, 1, mode);
         if (tick + 1 + Math.min(fast, broad) > most) {
-            return false;
+            return;
         }
         long key = 128L * key(p, PLACE, SPEED, 10.0) + 8L * edges(p) + state(p);
         double share = Math.min(1.0, Math.sqrt(p.motionX * p.motionX + p.motionZ * p.motionZ) / QUICK);
@@ -630,9 +692,9 @@ final class RouteChainClimb {
         if (leaps(p)) {
             hoped -= SURE;
         }
-        Node known = next.get(key);
+        Node known = hand.next.get(key);
         if (known != null && known.left <= hoped) {
-            return false;
+            return;
         }
         Node child = new Node();
         child.player.copyFrom(p);
@@ -641,8 +703,7 @@ final class RouteChainClimb {
         child.keys = keys;
         child.yaw = yaw;
         child.left = hoped;
-        next.put(key, child);
-        return false;
+        hand.next.put(key, child);
     }
 
     private boolean leaps(FastPlayer p) {
@@ -720,7 +781,7 @@ final class RouteChainClimb {
         return out;
     }
 
-    private int part(FastPlayer p) {
+    private synchronized int part(FastPlayer p) {
         int x = (int) Math.floor(p.posX);
         int y = (int) Math.floor(p.posY);
         int z = (int) Math.floor(p.posZ);
