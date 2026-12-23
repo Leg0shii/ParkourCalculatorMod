@@ -884,9 +884,38 @@ final class PlanMap implements Cloneable {
         return out;
     }
 
+    private PlanCells tight(long[] mask) {
+        int north = rows;
+        int south = -1;
+        int west = words;
+        int east = -1;
+        for (int z = 0, at = 0; z < rows; z++) {
+            for (int w = 0; w < words; w++, at++) {
+                if (mask[at] != 0L) {
+                    north = Math.min(north, z);
+                    south = z;
+                    west = Math.min(west, w);
+                    east = Math.max(east, w);
+                }
+            }
+        }
+        PlanCells out = south < 0 ? new PlanCells(0, 0, 0, 0) : new PlanCells(north, south, west, east);
+        for (int z = out.low; z <= out.high; z++) {
+            System.arraycopy(mask, z * words + out.west, out.bits, out.row(z) + out.west, out.width());
+        }
+        return out;
+    }
+
     PlanCells strip(int ladder, double height) {
-        PlanCells out = new PlanCells(0, rows - 1, 0, words - 1);
-        System.arraycopy(strips[ladder], 0, out.bits, 0, size());
+        return grasped(strips[ladder], ladder, height);
+    }
+
+    PlanCells face(int ladder, double height) {
+        return grasped(faces[ladder], ladder, height);
+    }
+
+    private PlanCells grasped(long[] mask, int ladder, double height) {
+        PlanCells out = tight(mask);
         out.speed = ladders[ladder].wet() ? KICKED_SPEED : PlanReach.SLIDE;
         out.spill = START_SPILL;
         out.height = height;

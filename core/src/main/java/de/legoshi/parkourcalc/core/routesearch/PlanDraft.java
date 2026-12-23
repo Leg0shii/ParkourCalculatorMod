@@ -138,6 +138,9 @@ final class PlanDraft {
             }
             t = to - 1;
         }
+        if (reach != null) {
+            reach.idle();
+        }
         return line;
     }
 
