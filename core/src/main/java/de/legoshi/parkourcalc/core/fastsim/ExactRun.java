@@ -428,7 +428,7 @@ final class ExactRun {
             }
             if (decide != null && end && !pass.rough()) {
                 long left = deadline - System.nanoTime();
-                boolean waist = ExactRivalWaist.FIRST > 0.0 && problem.modes == null && !report.unsupported && !report.leftRegion;
+                boolean waist = ExactRivalWaist.FIRST > 0.0 && !report.unsupported && !report.leftRegion;
                 if (decided(report, r, waist ? (long) (ExactRivalWaist.FIRST * left) : left, false) == Decide.UNKNOWN && waist) waist(report, r, deadline);
                 break;
             }
