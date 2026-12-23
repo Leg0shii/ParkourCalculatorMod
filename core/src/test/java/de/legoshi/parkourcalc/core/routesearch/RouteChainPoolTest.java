@@ -107,7 +107,7 @@ public class RouteChainPoolTest {
                 });
             }
         });
-        assertFalse(pool.busy());
+        assertFalse(pool.note(), pool.busy());
         assertTrue(pool.note(), shortest.get() < keys.length);
         assertTrue(pool.note(), pool.note().contains("renewed 3 times"));
     }

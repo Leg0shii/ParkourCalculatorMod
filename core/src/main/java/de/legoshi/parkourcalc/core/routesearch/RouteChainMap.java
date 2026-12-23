@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -43,6 +44,8 @@ final class RouteChainMap {
         boolean opened;
         double left = Double.POSITIVE_INFINITY;
         double bare = Double.POSITIVE_INFINITY;
+        double latest = Double.POSITIVE_INFINITY;
+        boolean vanishes;
         double bounce;
         int visits;
         int part;
@@ -73,6 +76,8 @@ final class RouteChainMap {
             out.opened = opened;
             out.left = left;
             out.bare = bare;
+            out.latest = latest;
+            out.vanishes = vanishes;
             out.bounce = bounce;
             out.part = part;
             return out;
@@ -133,6 +138,7 @@ final class RouteChainMap {
     private static final double KICKED = 0.25;
     private static final double SAME_KICK = 0.2;
     private static final int LATER_KICK = 8;
+    private static final double LEVEL = 0.01;
     private static final double TOGETHER = 3.0;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final boolean PADS = !"false".equals(System.getProperty("pkc.route.chainPads"));
@@ -1067,7 +1073,49 @@ final class RouteChainMap {
             for (Node node : nodes) {
                 node.bare = node.left;
             }
+            latest();
         }
+    }
+
+    private void latest() {
+        PlanTimed timed = map.timed;
+        if (timed == null) {
+            return;
+        }
+        double[] stays = new double[nodes.size()];
+        double[] latest = new double[nodes.size()];
+        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(b[0], a[0]));
+        for (Node node : nodes) {
+            stays[node.id] = stays(timed, node);
+            node.vanishes = stays[node.id] < Double.POSITIVE_INFINITY;
+            latest[node.id] = Double.NEGATIVE_INFINITY;
+        }
+        for (Node node : aims) {
+            latest[node.id] = stays[node.id];
+            queue.add(new double[]{latest[node.id], node.id});
+        }
+        while (!queue.isEmpty()) {
+            double[] top = queue.poll();
+            Node node = nodes.get((int) top[1]);
+            for (Hop hop : top[0] < latest[node.id] ? new ArrayList<Hop>() : node.back.values()) {
+                double at = Math.min(stays[hop.from.id], top[0] - hop.ticks);
+                if (at > latest[hop.from.id]) {
+                    latest[hop.from.id] = at;
+                    queue.add(new double[]{at, hop.from.id});
+                }
+            }
+        }
+        for (Node node : nodes) {
+            node.latest = latest[start.id] < 0.0 || latest[node.id] == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : latest[node.id];
+        }
+    }
+
+    private double stays(PlanTimed timed, Node node) {
+        int last = timed.settled() + 1;
+        while (node.stands() && last >= 0 && !map.presentIn(node.surface, timed.version(last))) {
+            last--;
+        }
+        return last > timed.settled() ? Double.POSITIVE_INFINITY : last + 1.0;
     }
 
     private void spread() {
@@ -1294,6 +1342,28 @@ final class RouteChainMap {
         return new PlanForward(window, RouteChainSwim.MOST_TICKS, stopped, new PlanCrew(null), near, stands, holds);
     }
 
+    List<AABB> together(Node node) {
+        List<AABB> apart = new ArrayList<AABB>();
+        for (Node other : nodes) {
+            if (other != node && other.stands() && other.cells != null && Math.abs(other.height - node.height) < LEVEL) {
+                apart.add(place(other));
+            }
+        }
+        List<AABB> out = new ArrayList<AABB>();
+        out.add(place(node));
+        for (int i = 0; i < out.size(); i++) {
+            AABB at = out.get(i);
+            for (Iterator<AABB> rest = apart.iterator(); rest.hasNext(); ) {
+                AABB top = rest.next();
+                if (top.min.x <= at.max.x + LEVEL && top.max.x >= at.min.x - LEVEL && top.min.z <= at.max.z + LEVEL && top.max.z >= at.min.z - LEVEL) {
+                    out.add(top);
+                    rest.remove();
+                }
+            }
+        }
+        return out;
+    }
+
     AABB whole(Node node) {
         AABB out = place(node);
         for (Node other : stands.get(node.surface)) {
@@ -1381,6 +1451,9 @@ final class RouteChainMap {
     }
 
     String name(Node node) {
+        if (node == null) {
+            return "nowhere";
+        }
         if (node.stands()) {
             return String.format(Locale.ROOT, node.bounce > JUMP ? "(%.1f %.2f %.1f springs %.2f of %.2f)" : "(%.1f %.2f %.1f)", node.x, node.height, node.z, node.needs, node.bounce);
         }

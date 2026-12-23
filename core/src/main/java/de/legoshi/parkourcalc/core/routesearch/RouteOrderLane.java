@@ -15,10 +15,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 
 final class RouteOrderLane {
@@ -38,6 +40,8 @@ final class RouteOrderLane {
     private final Set<String> levels = new HashSet<String>();
     private final List<RouteOrderLabel> others = new ArrayList<RouteOrderLabel>();
     private static final int CLOSER = 2;
+    private static final boolean RACES = !"false".equals(System.getProperty("pkc.order.races"));
+    private static final long WAITS_NANOS = 200000000L;
     private static final double SLACK = 1.0;
     private static final int PATIENCE = Integer.getInteger("pkc.order.patience", 100);
     private static final boolean TUNES_FIRST = !"false".equals(System.getProperty("pkc.order.tunesFirst"));
@@ -63,6 +67,7 @@ final class RouteOrderLane {
     RouteOrderWindows windows;
     private PlanSearch.Given best;
     private long steered;
+    private ForkJoinPool helpers;
     private int plannedTicks;
     private final Set<String> seen = new HashSet<String>();
     private final Map<String, Integer> fails = new ConcurrentHashMap<String, Integer>();
@@ -81,6 +86,7 @@ final class RouteOrderLane {
         config.target = real.length - 1 + SPARE;
         config.stopped = stopped;
         config.threads = threads;
+        config.note = config.note == null ? note : config.note;
         search = new RouteOrder(map, region, config);
         search.from = same(start, map.map.origin) ? map.map.origin : start;
         RouteOrderLabel end = search.trace(real);
@@ -91,6 +97,7 @@ final class RouteOrderLane {
         past = states == null || states.length != real.length ? null : new RouteOrderPast(states, worlds);
         traced = end.settled().chain();
         ForkJoinPool crew = new ForkJoinPool(threads);
+        helpers = crew;
         try {
             if (wide) {
                 land(crew, start, rects, real.length - 1);
@@ -425,9 +432,9 @@ final class RouteOrderLane {
             if (note != null && exact != null) {
                 note.accept("KEEPS the first " + at.tick + " of " + end.tick + " after a miss at " + failed + ": " + exact.note().replaceAll("(?s).*steering ends", "steering ends"));
             }
-            exact = exact(rects);
-            exact.quits = tick -> after(chain, at.tick + tick) >= 0;
-            way = exact.land(from < 0 ? start : past.at(at.tick), at.tick, at, chain.subList(from + 1, chain.size()));
+            Raced raced = raced(rects, tick -> after(chain, at.tick + tick) >= 0, from < 0 ? start : past.at(at.tick), at, chain.subList(from + 1, chain.size()));
+            exact = raced.exact;
+            way = raced.way;
             way = way == null || from < 0 ? way : past.before(at.tick, way);
             failed = Math.max(at.tick + 1, at.tick + exact.reached);
             from = after(chain, failed);
@@ -449,6 +456,81 @@ final class RouteOrderLane {
             return stopped.getAsBoolean() ? RouteOrderTune.OPEN : fails.get(name);
         }
         return RouteOrderTune.LANDS;
+    }
+
+    private static final class Raced {
+        RouteOrderExact exact;
+        PlanSearch.Given way;
+        boolean ends;
+        int reached;
+
+        synchronized void told(RouteOrderExact by, PlanSearch.Given found) {
+            boolean first = exact == null || way == null && found != null;
+            reached = Math.max(reached, by.reached);
+            exact = first ? by : exact;
+            way = way == null ? found : way;
+            ends |= found != null || by.ends;
+            exact.reached = Math.max(exact.reached, reached);
+            notifyAll();
+        }
+
+        synchronized boolean over() {
+            return ends;
+        }
+
+        synchronized void waits(int least, AtomicInteger done, long nanos) {
+            long until = System.nanoTime() + nanos;
+            long left = nanos;
+            while (!ends && done.get() < least && left > 0L) {
+                try {
+                    wait(Math.max(1L, left / 1000000L));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                left = until - System.nanoTime();
+            }
+        }
+    }
+
+    private Raced raced(List<double[]> rects, IntPredicate quits, FastPlayer from, RouteOrderLabel at, List<RouteOrderLabel> chain) {
+        Raced out = new Raced();
+        int[][] shares = RouteOrderExact.shares(RACES && helpers != null ? threads : 1);
+        AtomicInteger next = new AtomicInteger(1);
+        AtomicInteger done = new AtomicInteger();
+        for (int i = 1; i < shares.length; i++) {
+            long after = i * WAITS_NANOS;
+            helpers.execute(() -> {
+                out.waits(1, done, after);
+                races(out, shares, next, done, rects, quits, from, at, chain);
+            });
+        }
+        race(out, shares[0], done, rects, quits, from, at, chain);
+        races(out, shares, next, done, rects, quits, from, at, chain);
+        out.waits(shares.length, done, Long.MAX_VALUE / 2);
+        return out;
+    }
+
+    private void races(Raced out, int[][] shares, AtomicInteger next, AtomicInteger done, List<double[]> rects, IntPredicate quits, FastPlayer from, RouteOrderLabel at, List<RouteOrderLabel> chain) {
+        int i = out.over() ? shares.length : next.getAndIncrement();
+        while (i < shares.length) {
+            race(out, shares[i], done, rects, quits, from, at, chain);
+            i = out.over() ? shares.length : next.getAndIncrement();
+        }
+    }
+
+    private void race(Raced out, int[] tries, AtomicInteger done, List<double[]> rects, IntPredicate quits, FastPlayer from, RouteOrderLabel at, List<RouteOrderLabel> chain) {
+        RouteOrderExact exact = exact(rects);
+        exact.tries = tries;
+        exact.quits = quits;
+        exact.stopped = () -> stopped.getAsBoolean() || out.over();
+        PlanSearch.Given way = null;
+        try {
+            way = exact.land(from, at.tick, at, chain);
+        } finally {
+            done.incrementAndGet();
+            out.told(exact, way);
+        }
     }
 
     private int after(List<RouteOrderLabel> chain, int failed) {

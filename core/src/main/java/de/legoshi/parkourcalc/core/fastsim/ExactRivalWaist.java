@@ -18,6 +18,7 @@ import java.util.function.Predicate;
 final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
+    private static final boolean APART = !"false".equals(System.getProperty("pkc.press.apart"));
     private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "2"));
     private static final double QUICK = Double.parseDouble(System.getProperty("pkc.proof.waistQuick", "0.3"));
     private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 500);
@@ -108,6 +109,7 @@ final class ExactRivalWaist {
             whole.learned = HANDS ? learned : null;
             divide(whole);
         }
+        if (problem.modes != null) meet();
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 0; i < threads; i++) {
             Thread worker = new Thread(this::work, "route-exact-waist-" + i);
@@ -123,6 +125,14 @@ final class ExactRivalWaist {
         if (truth != null && !over && stuck == 0) wrong = "WAIST REFUSED A REAL PATH, by sets " + bySets + " by the walk " + byWalk;
         if (found != null) return ExactRun.Decide.FOUND;
         return over || partly || stuck > 0 ? ExactRun.Decide.UNKNOWN : ExactRun.Decide.REFUSED;
+    }
+
+    private void meet() {
+        List<List<ProofSearch.Entry>> all = new ArrayList<List<ProofSearch.Entry>>();
+        for (ExactRivalParts.Part part : open) all.addAll(part.kept);
+        problem.modes.width = 1;
+        problem.modes.meet(all);
+        if (say != null) say.accept("WAIST BUTTONS MATTER AT" + problem.modes.times());
     }
 
     private String question() {
@@ -232,11 +242,16 @@ final class ExactRivalWaist {
         return out;
     }
 
+    private ExactCase own(List<List<ProofSearch.Entry>> kept) {
+        return problem.modes == null || !APART ? problem : problem.with(problem.modes.near(kept));
+    }
+
     private boolean look(ExactRivalParts.Part part) throws Exception {
         long begin = System.nanoTime();
         int size = size(part.kept);
         ProofTrail trail = trail(part.kept);
         List<List<ProofSearch.Entry>> kept = part.kept;
+        ExactCase problem = own(kept);
         double before = 0.0;
         double finest = Double.POSITIVE_INFINITY;
         int thins = 0;
@@ -244,7 +259,8 @@ final class ExactRivalWaist {
         for (int round = 0; round < ROUNDS; round++) {
             double coarse = coarse(size);
             finest = Math.min(finest, coarse / Math.pow(4.0, part.level));
-            ProofSearch.Result r = pass(trail, coarse, size > FEW ? SETS : MORE_SETS, part.level);
+            if (round > 0) problem = own(kept);
+            ProofSearch.Result r = pass(problem, trail, coarse, size > FEW ? SETS : MORE_SETS, part.level);
             if (r == null) {
                 over = true;
                 return false;
@@ -294,6 +310,7 @@ final class ExactRivalWaist {
             trail = trail(kept);
             round = -1;
         }
+        problem = own(kept);
         if (size <= SHOW && part.depth >= 4 && !shown) {
             shown = true;
             tell(part, "shown", size, begin);
@@ -459,7 +476,7 @@ final class ExactRivalWaist {
         return out;
     }
 
-    private ProofSearch.Result pass(ProofTrail trail, double coarse, int sets, int fine) throws Exception {
+    private ProofSearch.Result pass(ExactCase problem, ProofTrail trail, double coarse, int sets, int fine) throws Exception {
         ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, fine == 0 ? sets : FINE_SETS, NEAR / Math.pow(4.0, fine), true, deadline - System.nanoTime(), null);
         search.map = problem.map;
         search.gate = ExactGate.pinned(gate);
@@ -475,7 +492,9 @@ final class ExactRivalWaist {
         ExactSetShape shape = fine == 0 ? ExactRun.passes().get(1).shape : ExactSetShape.of(32, 12, 12);
         search.branches = fine > 0;
         ProofSearch.Result r = search.run(problem.first(problem.rules(), false, false, shape));
-        return r.stopped || search.unsupported || search.leftRegion ? null : r;
+        if (!r.stopped && !search.unsupported && !search.leftRegion) return r;
+        if (say != null) say.accept("WAIST pass gives no answer, stopped " + r.stopped + " late " + late() + " unsupported " + search.unsupported + " left the region " + search.leftRegion);
+        return null;
     }
 
     private static List<List<ProofSearch.Entry>> alive(List<List<ProofSearch.Entry>> layers) {

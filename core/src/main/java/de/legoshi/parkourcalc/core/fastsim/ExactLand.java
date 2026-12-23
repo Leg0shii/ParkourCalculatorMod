@@ -17,6 +17,15 @@ final class ExactLand {
     private static final double[] GRIPS = {0.3, 0.1, 0.03, 0.01};
     private static final double SAME = 1.0e-6;
     private static final double RING = 0.3165;
+    private static final double MOST_SHORT = 0.02;
+    private static final double ENOUGH = 1.0e-3;
+    private static final double FIRST_SHIFT = 4.0e-3;
+    private static final double LAST_SHIFT = 1.0e-6;
+    private static final int SHIFTS = 150;
+    private static final double INNER = 4.0e-3;
+    private static final double LEAST_IN = 1.0e-5;
+    private static final double BESIDE = 50.0;
+    private static final int LOOKS = 6;
     private static final double RING_HALF = 0.0108;
     private static final int TURNS = 12;
     private static final int LEAPS = 1;
@@ -47,6 +56,7 @@ final class ExactLand {
     private static final int D = FastMovement.D;
     private static final int SPRINT = FastMovement.SPRINT;
     private static final int[] HELD = {0, W | SPRINT, W | A | SPRINT, W | D | SPRINT, W, W | A, A, S | A, S};
+    private static final int[] LOOKING = {0, W | SPRINT, W | A | SPRINT, W | D | SPRINT, W, W | A, W | D, A, D, S | A, S | D, S};
     private static final double[] NEAR = {0.0, 0.003, -0.003, 0.006, -0.006, 0.012, -0.012};
     private static final double[] ASIDE = {0.0, 0.1, -0.1, 1.0, -1.0, 4.0, -4.0};
     private static final double[] WIDE = {0.0, 2.0, -2.0, 5.0, -5.0, 10.0, -10.0, 16.0, -16.0, 25.0, -25.0, 50.0, -50.0, 90.0, -90.0, 135.0, -135.0, 180.0};
@@ -75,6 +85,9 @@ final class ExactLand {
     private final Movement189 model;
     final double[] radius;
     final double[][] places;
+    private final double[][][] sights;
+    private final double[][] views;
+    private final double[][] gaze;
     Choice now;
     int choices;
     private boolean settled;
@@ -143,6 +156,16 @@ final class ExactLand {
             ProofTiles.Tile tile = rules.tile(way.nodes.get(t));
             double[] rows = way.steps.get(t).place;
             places[t] = new double[] {Math.max(rows[0], tile.x0), Math.min(rows[1], tile.x1), Math.max(rows[2], tile.z0), Math.min(rows[3], tile.z1)};
+        }
+        sights = new double[radius.length][][];
+        views = new double[radius.length][];
+        gaze = new double[radius.length][];
+        for (int t = 0; way.modes != null && t < radius.length; t++) {
+            sights[t] = rules.modes.clicked(way.nodes.get(t), way.modes[t]);
+            if (sights[t] == null) continue;
+            views[t] = places[t].clone();
+            ExactWorldsSight.aim(sights[t], way.spots[t], places[t]);
+            gaze(now, t, way.spots[t]);
         }
     }
 
@@ -240,6 +263,11 @@ final class ExactLand {
             if (!(size > 1.0e-9)) continue;
             double x = pushX[g] / size;
             double z = pushZ[g] / size;
+            if (gaze[t] != null) {
+                double[] to = held(t, x, z);
+                x = to[0];
+                z = to[1];
+            }
             if (Math.abs(x - now.aimX[t]) + Math.abs(z - now.aimZ[t]) < 1.0e-3) continue;
             now.aimX[t] = x;
             now.aimZ[t] = z;
@@ -401,10 +429,98 @@ final class ExactLand {
         solve(c, p, from);
     }
 
+    private void gaze(Choice c, int t, double[] spot) {
+        if (way.least[t] <= 0.0) return;
+        ProofNode node = way.nodes.get(t);
+        FastPlayer at = start.copy();
+        at.sneaking = false;
+        at.posY = node.y;
+        double[] inner = ExactWorldsSight.inner(sights[t], spot, INNER);
+        at.posX = inner[0];
+        at.posZ = inner[1];
+        double[] seen = rules.modes.facing(node, way.modes[t], at, ExactWorldsSight.along(sights[t], spot));
+        if (seen == null) return;
+        gaze[t] = seen;
+        double[] to = held(t, c.aimX[t], c.aimZ[t]);
+        c.aimX[t] = to[0];
+        c.aimZ[t] = to[1];
+    }
+
+    private double[] held(int t, double x, double z) {
+        double wanted = Math.toDegrees(Math.atan2(-x, z));
+        double middle = 0.5 * (gaze[t][0] + gaze[t][1]);
+        double off = Math.IEEEremainder(wanted - middle, 360.0);
+        double key = 45.0 * Math.rint(off / 45.0);
+        double half = 0.5 * (gaze[t][1] - gaze[t][0]);
+        double yaw = Math.toRadians(middle + key + Math.max(-half, Math.min(half, off - key)));
+        return new double[] {-Math.sin(yaw), Math.cos(yaw)};
+    }
+
+    private void look(Choice c, FastPlayer p, int from) {
+        for (int t = from + 1; t < radius.length; t++) {
+            if (views[t] == null || c.room < -MOST_SHORT || c.room > ENOUGH) continue;
+            double[] spot = {way.spots[t][0], way.spots[t][1], 0.5};
+            if (gaze[t] == null || !look(c, t, spot)) continue;
+            solve(c, p, from);
+            double[] step = {FIRST_SHIFT, FIRST_SHIFT, 0.25};
+            for (int tries = 0; tries < SHIFTS && Math.max(step[0], step[1]) > LAST_SHIFT && !stop.getAsBoolean(); tries++) {
+                int way = tries % 3;
+                double[] along = ExactWorldsSight.along(sights[t], spot);
+                if (along == null) along = new double[] {1.0, 0.0};
+                double before = c.room;
+                double[] best = null;
+                for (int side = -1; side <= 1 && best == null; side += 2) {
+                    double by = side * step[way];
+                    double[] next = spot.clone();
+                    if (way == 2) {
+                        next[2] = Math.max(0.0, Math.min(1.0, spot[2] + by));
+                        if (next[2] == spot[2]) continue;
+                    } else {
+                        next[0] += by * (way == 0 ? along[0] : -along[1]);
+                        next[1] += by * (way == 0 ? along[1] : along[0]);
+                    }
+                    if (!look(c, t, next)) continue;
+                    solve(c, p, from);
+                    if (c.room > before + LAST_SHIFT * 1.0e-2) best = next;
+                }
+                step[way] *= best == null ? 0.4 : 1.6;
+                if (way == 2) step[2] = Math.max(1.0e-3, step[2]);
+                if (best == null) c.room = before;
+                else spot = best;
+            }
+            look(c, t, spot);
+            solve(c, p, from);
+        }
+    }
+
+    private boolean look(Choice c, int t, double[] spot) {
+        double[] rim = ExactWorldsSight.along(sights[t], spot);
+        double[] inner = ExactWorldsSight.inner(sights[t], spot, LEAST_IN);
+        FastPlayer at = start.copy();
+        at.sneaking = false;
+        at.posY = way.nodes.get(t).y;
+        at.posX = inner[0];
+        at.posZ = inner[1];
+        double[] seen = rules.modes.facing(way.nodes.get(t), way.modes[t], at, rim);
+        if (seen == null) return false;
+        double yaw = seen[0] + spot[2] * (seen[1] - seen[0]);
+        double[] room = views[t].clone();
+        ExactWorldsSight.aim(sights[t], inner, room);
+        rules.modes.strip(way.nodes.get(t), way.modes[t], at, yaw, inner, room);
+        if (room[0] >= room[1] || room[2] >= room[3]) return false;
+        places[t] = room;
+        gaze[t] = new double[] {yaw, yaw};
+        double[] to = held(t, c.aimX[t], c.aimZ[t]);
+        c.aimX[t] = to[0];
+        c.aimZ[t] = to[1];
+        return true;
+    }
+
     double settled(FastPlayer p, int from) {
         PriorityQueue<Choice> open = new PriorityQueue<Choice>((a, b) -> Double.compare(b.room, a.room));
         Choice first = now.copy();
         solve(first, p, from);
+        look(first, p, from);
         slide(first, p, from);
         Choice clear = dive(first, p, from);
         if (clear != null) {
@@ -436,6 +552,7 @@ final class ExactLand {
                 open.add(next);
             }
         }
+        look(best, p, from);
         now = best;
         settled = from == 0;
         return room(p, from, -1.0);
@@ -486,6 +603,7 @@ final class ExactLand {
 
     private boolean fits(FastPlayer q, int t) {
         if (t == way.ticks()) return true;
+        if (sights[t] != null && !ExactWorldsSight.inside(sights[t], q.posX, q.posZ)) return false;
         ProofNode node = way.nodes.get(t);
         ExactLandStep step = way.steps.get(t - 1);
         if (Math.abs(q.posY - node.y) > LEVEL || Math.abs(q.motionY - node.vy) > LEVEL || q.onGround != node.ground || !node.carries(q)) return false;
@@ -519,7 +637,8 @@ final class ExactLand {
         }
         double size = Math.hypot(ux, uz);
         double wanted = Math.toDegrees(Math.atan2(-ux, uz));
-        for (int held : HELD) {
+        double[] seen = sights[t] == null ? null : rules.modes.facing(way.nodes.get(t), way.modes[t], p, ExactWorldsSight.along(sights[t], new double[] {p.posX, p.posZ}));
+        for (int held : sights[t] == null ? HELD : LOOKING) {
             double[] rise = {Double.NaN, Double.NaN};
             for (int more = 0; more < (p.onGround || rules.water != null ? 4 : 2); more++) {
                 int creep = more & 1;
@@ -554,6 +673,12 @@ final class ExactLand {
                 double lean = Math.toDegrees(Math.atan2(left, ahead));
                 double turn = wanted + lean;
                 boolean close = Math.abs(ring - size) < 0.02 * ring;
+                if (seen != null) {
+                    double middle = 0.5 * (seen[0] + seen[1]);
+                    if (Math.abs(Math.IEEEremainder(turn - middle, 360.0)) > BESIDE) continue;
+                    for (int i = 0; i <= LOOKS; i++) play(out, from, keys, seen[0] + (seen[1] - seen[0]) * i / LOOKS, t);
+                    continue;
+                }
                 for (double off : NEAR) play(out, from, keys, turn + off, t);
                 if (close && Math.abs(ring - size) > EVEN) {
                     if (Math.abs(ux) < ring) near(out, from, keys, lean, ux, Math.copySign(Math.sqrt(ring * ring - ux * ux), uz), t);
@@ -615,6 +740,7 @@ final class ExactLand {
 
     private void add(List<Move> out, FastPlayer q, Move from, int keys, int t) {
         played++;
+        if (sights[t] != null && !rules.modes.aimed(way.nodes.get(t), way.modes[t], from.at, q.yaw)) return;
         if (fits(q, t + 1)) out.add(new Move(q, from, keys, q.yaw));
     }
 
