@@ -13,20 +13,22 @@ class PlanDeadEnds {
     static final int FIELDS = 11;
     static final int LADDER = 3;
     static final int SURFACE = 7;
-    static final int CLIMB_FIELDS = 9;
+    static final int CLIMB_FIELDS = 11;
+    private static final int SPARE = 4;
+    private static final int MOST_ADDED = 12;
     private static final int WITNESSES = Integer.getInteger("pkc.route.witnesses", 8);
 
     private final Map<Integer, Map<List<Object>, Set<List<Object>>>> openings = new ConcurrentHashMap<Integer, Map<List<Object>, Set<List<Object>>>>();
 
     void add(Collection<PlanTree.Landing> path, int tick) {
         openings.computeIfAbsent(tick, k -> new ConcurrentHashMap<List<Object>, Set<List<Object>>>())
-                .computeIfAbsent(opening(path, tick), k -> ConcurrentHashMap.newKeySet()).add(whole(path));
+                .computeIfAbsent(opening(path, tick, 0), k -> ConcurrentHashMap.newKeySet()).add(whole(path));
     }
 
     boolean covers(Collection<PlanTree.Landing> path, int from, int to) {
         for (Map.Entry<Integer, Map<List<Object>, Set<List<Object>>>> e : openings.entrySet()) {
             int tick = e.getKey();
-            Set<List<Object>> witnesses = tick >= from && tick < to ? e.getValue().get(opening(path, tick)) : null;
+            Set<List<Object>> witnesses = tick >= from && tick < to ? e.getValue().get(opening(path, tick, 0)) : null;
             if (witnesses != null && witnesses.size() >= WITNESSES) {
                 return true;
             }
@@ -37,21 +39,43 @@ class PlanDeadEnds {
     static List<Object> way(PlanDraft draft) {
         int last = draft.path.size() - 1;
         PlanReach.Leg leg = draft.path.get(last).leg;
-        List<Object> out = new ArrayList<Object>(opening(draft.path.subList(0, last), Integer.MAX_VALUE - 1));
-        out.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, leg.grab.enter, leg.climb == null ? PlanMap.NONE : leg.climb.release, leg.climb == null ? PlanMap.NONE : leg.climb.turn));
+        List<Object> out = opening(draft.path.subList(0, last), Integer.MAX_VALUE - 1, MOST_ADDED);
+        out.add(leg.leave);
+        out.add(leg.exit);
+        out.add(leg.roof);
+        out.add(leg.grab.enter);
+        out.add(leg.climb == null ? PlanMap.NONE : leg.climb.release);
+        out.add(leg.climb == null ? PlanMap.NONE : leg.climb.turn);
         return out;
     }
 
     static List<Object> whole(Collection<PlanTree.Landing> path) {
-        List<Object> out = new ArrayList<Object>(opening(path, Integer.MAX_VALUE - 1));
+        int climbs = 0;
         for (PlanTree.Landing landing : path) {
-            for (PlanReach.Climb climb : new PlanReach.Climb[]{landing.leg.climb, landing.leg.grab}) {
-                if (climb != null) {
-                    out.addAll(Arrays.<Object>asList(climb.ladder, climb.enter, climb.presses, climb.kicks, climb.touch, climb.release, climb.beside, climb.turn, climb.slack, climb.then, climb.thenTurn));
-                }
-            }
+            climbs += (landing.leg.climb == null ? 0 : 1) + (landing.leg.grab == null ? 0 : 1);
+        }
+        List<Object> out = opening(path, Integer.MAX_VALUE - 1, CLIMB_FIELDS * climbs + SPARE);
+        for (PlanTree.Landing landing : path) {
+            add(out, landing.leg.climb);
+            add(out, landing.leg.grab);
         }
         return out;
+    }
+
+    private static void add(List<Object> out, PlanReach.Climb climb) {
+        if (climb != null) {
+            out.add(climb.ladder);
+            out.add(climb.enter);
+            out.add(climb.presses);
+            out.add(climb.kicks);
+            out.add(climb.touch);
+            out.add(climb.release);
+            out.add(climb.beside);
+            out.add(climb.turn);
+            out.add(climb.slack);
+            out.add(climb.then);
+            out.add(climb.thenTurn);
+        }
     }
 
     int size() {
@@ -62,28 +86,27 @@ class PlanDeadEnds {
         return n;
     }
 
-    private static List<Object> opening(Collection<PlanTree.Landing> path, int tick) {
-        Object[] out = new Object[FIELDS * path.size()];
-        int n = 0;
+    private static List<Object> opening(Collection<PlanTree.Landing> path, int tick, int more) {
+        List<Object> out = new ArrayList<Object>(FIELDS * path.size() + more);
         for (PlanTree.Landing landing : path) {
             if (landing.leg.leave > tick) {
                 break;
             }
-            out[n++] = landing.leg.leave;
-            out[n++] = landing.leg.exit;
-            out[n++] = landing.leg.roof;
-            out[n++] = landing.leg.grab == null ? PlanMap.NONE : landing.leg.grab.ladder;
-            out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.release;
-            out[n++] = landing.leg.climb == null ? (Object) PlanMap.NONE : landing.leg.climb.then < 0 ? (Object) landing.leg.climb.turn : Arrays.asList(landing.leg.climb.turn, landing.leg.climb.then, landing.leg.climb.thenTurn);
-            out[n++] = landing.leg.sneaked == 0L && !PlanMovesPlunges.plunges(landing.leg) ? (Object) landing.leg.brushed : Arrays.asList(landing.leg.brushed, landing.leg.sneaked, landing.leg.rung);
+            out.add(landing.leg.leave);
+            out.add(landing.leg.exit);
+            out.add(landing.leg.roof);
+            out.add(landing.leg.grab == null ? PlanMap.NONE : landing.leg.grab.ladder);
+            out.add(landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.release);
+            out.add(landing.leg.climb == null ? (Object) PlanMap.NONE : landing.leg.climb.then < 0 ? (Object) landing.leg.climb.turn : Arrays.asList(landing.leg.climb.turn, landing.leg.climb.then, landing.leg.climb.thenTurn));
+            out.add(landing.leg.sneaked == 0L && !PlanMovesPlunges.plunges(landing.leg) ? (Object) landing.leg.brushed : Arrays.asList(landing.leg.brushed, landing.leg.sneaked, landing.leg.rung));
             if (landing.tick > tick + 1) {
                 break;
             }
-            out[n++] = landing.surface;
-            out[n++] = landing.leg.floor;
-            out[n++] = landing.tick;
-            out[n++] = landing.bounce < 0.0;
+            out.add(landing.surface);
+            out.add(landing.leg.floor);
+            out.add(landing.tick);
+            out.add(landing.bounce < 0.0);
         }
-        return Arrays.asList(Arrays.copyOf(out, n));
+        return out;
     }
 }

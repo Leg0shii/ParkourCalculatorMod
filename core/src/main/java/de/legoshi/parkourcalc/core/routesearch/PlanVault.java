@@ -31,7 +31,7 @@ final class PlanVault {
             return null;
         }
         double second = on.speed + PlanReach.AIR_PUSH;
-        return reach.within(reach.moved(on, second, second * PlanReach.DRAG, high), reach.map.free(high, high + WindowScene.BODY));
+        return reach.kept(reach.movedOn(on, second, second * PlanReach.DRAG, high), reach.map.free(high, high + WindowScene.BODY));
     }
 
     private static PlanCells lifted(PlanReach reach, int from, int onto, PlanCells cells) {

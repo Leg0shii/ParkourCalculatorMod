@@ -27,6 +27,7 @@ final class PlanOpening implements PlanReach.Landings {
     PlanOpening(PlanMap map, int limit) {
         reach = new PlanReach(map, this, false);
         reach.start(limit);
+        reach.rest();
     }
 
     long work() {

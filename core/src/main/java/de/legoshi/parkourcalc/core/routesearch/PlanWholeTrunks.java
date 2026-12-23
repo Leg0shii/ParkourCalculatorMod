@@ -142,7 +142,7 @@ final class PlanWholeTrunks {
 
     private List<Object> plain(List<PlanTree.Landing> path) {
         if (like == null) {
-            return new ArrayList<Object>(PlanDeadEnds.whole(path));
+            return PlanDeadEnds.whole(path);
         }
         List<PlanTree.Landing> kept = new ArrayList<PlanTree.Landing>(path.size());
         int at = start;
