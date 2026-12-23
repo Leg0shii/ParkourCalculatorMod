@@ -143,8 +143,14 @@ final class RouteOrder {
     private static final double LOW_ROOF = 0.5;
     private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0.003"));
     private static final int DUCKED = 3;
+    private static final boolean FLATS = !"false".equals(System.getProperty("pkc.order.flats"));
+    private static final int FLAT = 2;
+    private static final int FLAT_STARTS = Integer.getInteger("pkc.order.flatStarts", 4);
+    private static final int ENTERS_WITHIN = 2;
     private static final int FILLS = Integer.getInteger("pkc.order.fills", 5);
     private static final int FILLED_LESS = 3;
+    private static final double FILLS_BENT = Math.pow(Double.parseDouble(System.getProperty("pkc.order.fillsBent", "0.012")), 2.0);
+    private static final int FILLS_BENDS = Integer.getInteger("pkc.order.fillsBends", 4);
     private static final boolean ENTERS = !"false".equals(System.getProperty("pkc.order.enters"));
     private static final int ENTER = PlanMap.NONE - 2;
     private static final int ENTERED = 2;
@@ -524,6 +530,28 @@ final class RouteOrder {
 
     private boolean low(double height) {
         return map.ceilingsBetween(height, height + LOW_ROOF).length > 0;
+    }
+
+    private boolean covered(double x, double z, double height) {
+        for (double[] b : map.blocks) {
+            double under = b[4] - WindowScene.BODY - height;
+            if (under > -PlanReach.SAME && under < LOW_ROOF && x > b[0] && x < b[1] && z > b[2] && z < b[3]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean enters(double[] xs, double[] zs, int tick, int until, double height) {
+        if (covered(xs[tick], zs[tick], height)) {
+            return false;
+        }
+        for (int t = tick + 1; t <= Math.min(until, tick + ENTERS_WITHIN); t++) {
+            if (covered(xs[t], zs[t], height)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean roofed(double x, double z, double height) {
@@ -1244,12 +1272,23 @@ final class RouteOrder {
         boolean goes = !enough(ends.stream().mapToInt(label -> label.tick).min().orElse(end.tick), end.tick);
         hastens = Long.MAX_VALUE;
         if (FILLS > 0 && goes && !config.stopped.getAsBoolean()) {
-            filled(end);
+            filled(end, true);
+            if (ends.isEmpty()) {
+                List<RouteOrderLabel> close = nearly.values().stream().filter(label -> label.x != null && label.miss < FILLS_MISS && longest(label) > longest(end) && !config.stopped.getAsBoolean()).sorted(Comparator.comparingDouble(label -> label.miss)).limit(FILLS_NEAR).collect(Collectors.toList());
+                close.forEach(label -> filled(label, false));
+            }
         }
         combined(end);
     }
 
-    private void filled(RouteOrderLabel end) {
+    private static final int FILLS_NEAR = Integer.getInteger("pkc.order.fillsNear", 3);
+    private static final double FILLS_MISS = 0.1 * 0.1;
+
+    private static int longest(RouteOrderLabel end) {
+        return end.chain().stream().mapToInt(to -> to.run).max().orElse(0);
+    }
+
+    private void filled(RouteOrderLabel end, boolean own) {
         long t0 = System.nanoTime();
         List<RouteOrderLabel> known = placed(end);
         List<RouteOrderLabel> all = Collections.synchronizedList(new ArrayList<RouteOrderLabel>());
@@ -1266,7 +1305,7 @@ final class RouteOrder {
                 flight.follows = follows.get(made);
                 asked.set(i, config.stopped.getAsBoolean() ? null : flight.whole(made, goalRects()));
                 flight.follows = null;
-                if (asked.get(i) != null && asked.get(i).miss <= SOLVED) {
+                if (own && asked.get(i) != null && asked.get(i).miss <= SOLVED) {
                     changes.add(fills.get(made));
                 }
                 if (TELLS && asked.get(i) != null) {
@@ -1275,12 +1314,35 @@ final class RouteOrder {
                 flights.add(flight);
             });
             asked.stream().filter(label -> label != null && label.miss <= SOLVED).forEach(ends::add);
+            bent(crew, asked);
             if (config.note != null && !asked.isEmpty()) {
                 config.note.accept(String.format(Locale.ROOT, "FILLS of %d in %.2f s:%s", end.tick, (System.nanoTime() - t0) / 1.0e9, asked.stream().filter(label -> label != null).map(label -> String.format(Locale.ROOT, "%n   %d %.4f%s%s", label.tick, Math.sqrt(label.miss), ticks(label), label.why)).collect(Collectors.joining(","))));
             }
         } finally {
             crew.shutdown();
         }
+    }
+
+    private void bent(ForkJoinPool crew, List<RouteOrderLabel> asked) {
+        int least = ends.stream().mapToInt(label -> label.tick).min().orElse(Integer.MAX_VALUE);
+        List<RouteOrderLabel> close = asked.stream().filter(label -> label != null && label.x != null && label.miss > SOLVED && label.miss < FILLS_BENT && label.tick < least).sorted(Comparator.comparingDouble(label -> label.miss)).limit(FILLS_BENDS).collect(Collectors.toList());
+        AtomicInteger found = new AtomicInteger(least);
+        run(crew, close.size(), i -> {
+            RouteOrderLabel made = close.get(i);
+            RouteOrderFlight used = flights.poll();
+            RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
+            RouteOrderLabel now = flight.cornered(made, goalRects(), true, () -> config.stopped.getAsBoolean() || found.get() <= made.tick);
+            flights.add(flight);
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "FILL BENT %d %.4f to %.4f", made.tick, Math.sqrt(made.miss), Math.sqrt(now.miss)));
+            }
+            if (now.miss <= SOLVED) {
+                found.accumulateAndGet(now.tick, Math::min);
+                synchronized (close) {
+                    ends.add(now);
+                }
+            }
+        });
     }
 
     private static double[][] squeezed(RouteOrderLabel end, int from, int run, int less) {
@@ -1297,13 +1359,34 @@ final class RouteOrder {
     private void filled(List<RouteOrderLabel> known, int i, List<RouteOrderLabel> all, Map<RouteOrderLabel, double[][]> follows, Map<RouteOrderLabel, Change> fills) {
         RouteOrderLabel from = known.get(i);
         int free = known.get(i + 1).run;
-        if (from.surface < 0 || from.node == null || from.bounce > 0.0 || free < DUCKED || !roofed(from.x[from.tick], from.z[from.tick], map.surfaces[from.surface].height)) {
+        if (from.surface < 0 || from.node == null || from.bounce > 0.0 || free < DUCKED) {
             return;
         }
+        if (roofed(from.x[from.tick], from.z[from.tick], map.surfaces[from.surface].height)) {
+            filled(known, i, 0, DUCKED, all, follows, fills);
+        }
+        if (!FLATS) {
+            return;
+        }
+        double[] xs = known.get(known.size() - 1).x;
+        double[] zs = known.get(known.size() - 1).z;
+        double height = map.surfaces[from.surface].height;
+        int starts = 0;
+        for (int run = 0; run + FLAT < free && starts < FLAT_STARTS && xs != null; run++) {
+            if (enters(xs, zs, from.tick + run, from.tick + free, height)) {
+                filled(known, i, run, FLAT, all, follows, fills);
+                starts++;
+            }
+        }
+    }
+
+    private void filled(List<RouteOrderLabel> known, int i, int run, int first, List<RouteOrderLabel> all, Map<RouteOrderLabel, double[][]> follows, Map<RouteOrderLabel, Change> fills) {
+        RouteOrderLabel from = known.get(i);
+        int free = known.get(i + 1).run;
         RouteOrderLabel at = from;
         List<RouteOrderLabel> hops = new ArrayList<RouteOrderLabel>();
-        while (at != null && at.tick - from.tick + DUCKED <= free && !config.stopped.getAsBoolean()) {
-            at = flies(null, at, new Step(at.node, DUCKED, PlanMap.NONE), 0, false);
+        while (at != null && at.tick - from.tick + (hops.isEmpty() ? run + first : DUCKED) <= free && !config.stopped.getAsBoolean()) {
+            at = flies(null, at, new Step(at.node, hops.isEmpty() ? first : DUCKED, PlanMap.NONE), hops.isEmpty() ? run : 0, false);
             if (at != null) {
                 hops.add(at);
             }
