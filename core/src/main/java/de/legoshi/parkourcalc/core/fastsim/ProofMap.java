@@ -64,6 +64,7 @@ final class ProofMap {
         boolean straight;
         double hang = Double.NEGATIVE_INFINITY;
         double cap = Double.POSITIVE_INFINITY;
+        double reach = Double.POSITIVE_INFINITY;
         boolean snags;
         boolean risen;
         boolean sunk;
@@ -1293,6 +1294,7 @@ final class ProofMap {
                     ledge.near = p.near;
                     ledge.hang = p.hang;
                     ledge.cap = cap;
+                    ledge.reach = place[5];
                     ledge.snags = true;
                     ledge.risen = risen;
                     ledge.sunk = p.foot < p.low;
@@ -1327,7 +1329,7 @@ final class ProofMap {
 
     private static boolean twin(List<Pad> made, Pad p, double[] place, double high, double cap, boolean slimy, boolean risen) {
         for (Pad q : made) {
-            if (q.low != p.low || q.high < high || q.cap < cap || q.hang < p.hang || q.slime != slimy || !q.sunk && p.foot < p.low || risen && !q.risen || !Arrays.equals(q.near, p.near)) continue;
+            if (q.low != p.low || q.high < high || q.cap < cap || q.reach < place[5] || q.hang < p.hang || q.slime != slimy || !q.sunk && p.foot < p.low || risen && !q.risen || !Arrays.equals(q.near, p.near)) continue;
             if (place[0] >= q.x0 && place[1] <= q.x1 && place[2] >= q.z0 && place[3] <= q.z1) return true;
         }
         return false;
