@@ -1628,7 +1628,7 @@ public final class PlanSearch {
                 spent[task.level.lane] += took;
             }
         }
-        if (problem instanceof RuntimeException && task.stage != Stage.MAP && !strict && lost < MOST_LOST) {
+        if (problem instanceof RuntimeException && (task.stage != Stage.MAP || task.level.root != first) && !strict && lost < MOST_LOST) {
             lost++;
             firstLost = firstLost == null ? problem : firstLost;
             result.bound.cut(1);
