@@ -55,6 +55,7 @@ final class RouteOrderLane {
     private static final boolean RACES = !"false".equals(System.getProperty("pkc.order.races"));
     private static final long WAITS_NANOS = 200000000L;
     private static final double SLACK = 1.0;
+    private static final boolean RESTS = !"false".equals(System.getProperty("pkc.order.rests"));
     private static final int PATIENCE = Integer.getInteger("pkc.order.patience", 100);
     private static final boolean TUNES_FIRST = !"false".equals(System.getProperty("pkc.order.tunesFirst"));
     private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
@@ -120,7 +121,7 @@ final class RouteOrderLane {
             boolean rests = false;
             while (end != null && !stopped.getAsBoolean()) {
                 boolean tunes = TUNES_FIRST && end != dry;
-                end = tunes ? end : without(start, rects, end, real);
+                end = tunes ? end : without(start, rects, end, real, rests);
                 tunes |= TUNES_FIRST && (end != dry || rests);
                 int was = end.tick;
                 steers(start, rects, was - 1);
@@ -244,16 +245,25 @@ final class RouteOrderLane {
     private final Map<String, RouteOrderLabel> near = new HashMap<String, RouteOrderLabel>();
     private final Set<String> repaired = new HashSet<String>();
 
-    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real) {
+    private RouteOrderLabel looped;
+
+    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real, boolean rests) {
         RouteOrderLabel out = end;
         while (!stopped.getAsBoolean()) {
             RouteOrderLabel was = out;
-            near.clear();
+            boolean again = was == looped;
+            if (!again) {
+                near.clear();
+            }
             search.anew();
-            if (CUTS) {
+            if (CUTS && !again) {
                 search.loops(was);
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, "LOOPS");
+                looped = was;
+            }
+            if (out == was && rests && RESTS && !stopped.getAsBoolean()) {
+                return out;
             }
             if (out == was && windows != null && windows.size() > 0 && !stopped.getAsBoolean()) {
                 List<List<RouteOrderLabel>> chains = windows.chains(search, real, traced, was.chain(), WINDOWS, stopped);
