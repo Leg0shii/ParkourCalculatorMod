@@ -191,6 +191,8 @@ public final class ProofMain {
     private static ExactLearn below;
     private static int landed;
     private static int possible;
+    private static ExactBackField field;
+    private static final int SHARED = Integer.getInteger("pkc.proof.shared", 0);
     private static String edge = "";
 
     private static void cold(RouteBenchSuite.Problem p) throws Exception {
@@ -269,6 +271,10 @@ public final class ProofMain {
         ExactRun run = new ExactRun(c);
         run.watch = watch;
         run.say = System.out::println;
+        if (SHARED > 0 && c.map != null) {
+            if (field == null || field.horizon < horizon) field = new ExactBackField(problem(p, horizon + SHARED));
+            run.field = field;
+        }
         ExactDuel decide = "false".equals(System.getProperty("pkc.proof.decide")) ? null : new ExactDuel(c, () -> false, nanos, System.getProperty("pkc.proof.decide", ExactDuel.CHAIN));
         if (decide != null && decide.walk != null) decide.walk.say = System.out::println;
         if (decide != null && decide.tree != null) decide.tree.say = System.out::println;

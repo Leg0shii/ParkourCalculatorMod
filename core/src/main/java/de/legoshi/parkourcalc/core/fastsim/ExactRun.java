@@ -152,6 +152,8 @@ final class ExactRun {
         }
     }
 
+    ExactBackField field;
+
     ExactRun(ExactCase problem) {
         this.problem = problem;
     }
@@ -296,9 +298,10 @@ final class ExactRun {
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
         if (FIELD && problem.map != null && (ExactWater.ON || !problem.map.webbed())) {
-            ExactBackField field = new ExactBackField(problem);
+            boolean shared = field != null && field.horizon >= problem.horizon;
+            if (!shared) field = new ExactBackField(problem);
             ahead.add(field);
-            report.seconds += field.seconds;
+            if (!shared) report.seconds += field.seconds;
             tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
         }
         int turns = passes.size() + (refine == null ? 0 : rounds);
