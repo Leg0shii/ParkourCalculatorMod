@@ -311,7 +311,7 @@ public final class PlanSearch {
         PlanLeads.Near near;
         boolean leads;
         boolean kin;
-        boolean beyond;
+        boolean longer;
 
         Task(Stage stage, PlanLevel level, int round) {
             this.stage = stage;
@@ -1497,8 +1497,8 @@ public final class PlanSearch {
     private void queue(Task task) {
         task.leads = !task.whole && task.level.root.offer == null && !task.level.root.ways.beside && !task.level.leaps() && task.near.ahead() > 0.0;
         task.kin = !task.whole && task.level.root.offer == null && !task.level.root.ways.beside && !task.level.leaps() && task.level.root.lead.lands(task.level.root.offset);
-        task.beyond = BEYOND_SHARE > 0.0 && !task.level.leaps() && later && nothingKnown() && task.level.target > firstPossibleTick + usualExtra();
-        lanes.get(task.whole ? WHOLE : task.known ? KNOWN : task.level.root.offer != null ? OFFERED : task.level.root.rare ? ODD : task.level.root.ways.beside ? BESIDE : task.beyond ? BEYOND : task.kin ? KIN : task.level.root.hopped > 0 && !task.level.leaps() ? DEEP : task.leads ? task.level.root.lead.late ? LATE : LEADING : task.level.leaps() ? task.level.leapLane() : SHARED ? task.level.lane : TO_GOAL).add(task);
+        task.longer = BEYOND_SHARE > 0.0 && !task.level.leaps() && later && nothingKnown() && task.level.target > firstPossibleTick + usualExtra();
+        lanes.get(task.whole ? WHOLE : task.known ? KNOWN : task.level.root.offer != null ? OFFERED : task.level.root.rare ? ODD : task.level.root.ways.beside ? BESIDE : task.longer ? BEYOND : task.kin ? KIN : task.level.root.hopped > 0 && !task.level.leaps() ? DEEP : task.leads ? task.level.root.lead.late ? LATE : LEADING : task.level.leaps() ? task.level.leapLane() : SHARED ? task.level.lane : TO_GOAL).add(task);
     }
 
     private synchronized Task take(boolean lead) {
@@ -1595,7 +1595,7 @@ public final class PlanSearch {
             leaptNanos += took;
             climbNanos += task.level.leapLane() == CLIMB_LEAP ? took : 0L;
             leapNanos[task.level.leapLane() - LEAP] += took;
-        } else if (task.corner == null && task.beyond && !(lanes.get(TO_GOAL).isEmpty() && lanes.get(BY_LADDER).isEmpty())) {
+        } else if (task.corner == null && task.longer && !(lanes.get(TO_GOAL).isEmpty() && lanes.get(BY_LADDER).isEmpty())) {
             beyondNanos += took;
         } else if (task.corner == null) {
             mainNanos += took;
