@@ -340,7 +340,7 @@ final class ExactRivalWaist {
 
     private static double patience(int size, int same) {
         double first = size <= SMALL ? LONG : Math.min(WALK, 0.1 + EACH * size);
-        return same == 0 ? first : Math.max(first, Math.min(LAST, WALK * (1 << Math.min(same, 10))));
+        return same == 0 ? first : Math.max(first, Math.min(LAST, WALK * (1 << Math.min(same / 2, 10))));
     }
 
     private synchronized void told(ExactRivalParts.Part part, boolean closed) {
