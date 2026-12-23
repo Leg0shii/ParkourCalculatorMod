@@ -180,11 +180,45 @@ public final class ProofMain {
     public static void main(String[] args) throws Exception {
         int target = Integer.parseInt(args[0]);
         RouteBenchSuite.Problem p = load();
+        if (Boolean.getBoolean("pkc.proof.cold")) {
+            cold(p);
+            return;
+        }
         int climb = Integer.getInteger("pkc.proof.climb", 0);
         for (int more = 0; more <= climb; more++) if (!ask(p, target + more, Integer.getInteger("pkc.proof.horizon", target - 1) + more)) return;
     }
 
     private static ExactLearn below;
+    private static int landed;
+
+    private static void cold(RouteBenchSuite.Problem p) throws Exception {
+        long begin = System.nanoTime();
+        double most = Double.parseDouble(System.getProperty("pkc.proof.coldSeconds", "100"));
+        int refused = ExactCase.NEVER;
+        for (int far = 15; refused >= far; far += 15) refused = problem(p, far).least() - 1;
+        int best = 0;
+        int step = 3;
+        double first = 0.0;
+        while ((System.nanoTime() - begin) / 1e9 < most && (best == 0 || refused < best - 1)) {
+            int horizon = best > 0 ? best - 1 : refused + step;
+            long since = System.nanoTime();
+            landed = 0;
+            boolean gone = ask(p, horizon + 1, horizon);
+            double seconds = (System.nanoTime() - since) / 1e9;
+            if (gone) {
+                refused = horizon;
+                step = seconds < 0.5 ? Math.min(12, 2 * step) : seconds > 4.0 ? 1 : 3;
+            } else if (landed > 0) {
+                best = landed;
+                if (first == 0.0) first = (System.nanoTime() - begin) / 1e9;
+            } else if (best > 0 || step == 1) {
+                break;
+            } else {
+                step = 1;
+            }
+        }
+        say("COLD %s %s length %d refused %d first %.1f seconds %.1f", p.label, best > 0 && refused == best - 1 ? "SOLVED" : best > 0 ? "found" : "open", best, refused, first, (System.nanoTime() - begin) / 1e9);
+    }
 
     private static boolean ask(RouteBenchSuite.Problem p, int target, int horizon) throws Exception {
         ExactCase c = problem(p, horizon);
@@ -247,6 +281,7 @@ public final class ProofMain {
                 report.seconds, c.seconds, report.unsupported, report.leftRegion ? " left region" : "",
                 path == null ? "" : watch.lost < 0 ? " reference kept in " + watch.seen + " layers" : " REFERENCE LOST at " + watch.lost);
         if (decide != null) below = decide.last();
+        if (report.found) landed = decide.found().size();
         return report.refused == horizon;
     }
 
