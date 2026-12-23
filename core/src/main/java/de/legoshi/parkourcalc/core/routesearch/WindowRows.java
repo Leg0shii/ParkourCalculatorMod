@@ -275,7 +275,11 @@ final class WindowRows {
         boolean lost = !end && !stepped && losesJump(t - 1);
         List<double[]> foreign = end || rollout.gripsOn[t] < 0 ? null : plan.contact(rollout.gripsOn[t]).foreign;
         List<double[]> webs = end ? Collections.<double[]>emptyList() : PlanWebs.around(scene.at(offset + t), rollout.states[t], !climbing && staysDry(plan.contact(rollout.heads[t])));
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
+        if (!end && !stands && !climbing) {
+            webs = PlanMovesPast.rungs(scene.at(offset + t), rollout.states[t], plan.contact(rollout.heads[t]), t, webs);
+        }
+        boolean brushes = PlanMovesPast.stays(end ? null : plan.contact(rollout.heads[t]), t);
+        if (rollout.realWalls && !brushes && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
@@ -355,6 +359,9 @@ final class WindowRows {
         }
         if (swims && !end && t < flown.release) {
             region = Collections.singletonList(flown.kicked.column());
+        }
+        if (brushes && region == null) {
+            region = Collections.singletonList(plan.contact(rollout.heads[t]).rung);
         }
         if (region == null && rollout.hops[t - 1] != null) {
             region = ducksPast(t) == null ? rollout.hops[t - 1].roof : null;
@@ -626,9 +633,18 @@ final class WindowRows {
     }
 
     private void stayOn(PlanLadder grip, int t, boolean slips) {
+        if (PlanMovesCorners.pressesBefore(grip) && !slips) {
+            within(grip.cell(), false, t);
+            if (t > 1) {
+                within(grip.tangent(), false, t - 1);
+            }
+            return;
+        }
+        within(slips ? grip.cell() : grip.tangent(), grip.normalX == 0, t);
+    }
+
+    private void within(double[] along, boolean alongX, int t) {
         FastPlayer p = rollout.states[t];
-        double[] along = slips ? grip.cell() : grip.tangent();
-        boolean alongX = grip.normalX == 0;
         double at = alongX ? p.posX : p.posZ;
         add(t, alongX ? -1 : 0, alongX ? 0 : -1, along[0] - at);
         add(t, alongX ? 1 : 0, alongX ? 0 : 1, at - along[1]);

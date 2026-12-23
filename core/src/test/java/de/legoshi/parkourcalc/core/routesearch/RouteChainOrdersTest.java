@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -20,6 +21,7 @@ public class RouteChainOrdersTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
     private static final int[][] BLOCKS = {{-1, 0, -3}, {0, 0, -3}, {-1, 0, -2}, {0, 0, -2}, {-1, 0, -1}, {0, 0, -1}, {0, 0, 0}, {1, 1, 3}, {3, 2, 4}, {7, 2, 9}};
+    private static final int[] ASIDE = {-3, 1, 2};
     private static final double STANDING = -0.0784000015258789;
     private static final int WAITS = 4;
     private static final long LONGEST_NANOS = 20_000_000_000L;
@@ -91,14 +93,57 @@ public class RouteChainOrdersTest {
             shortest.accumulateAndGet(k.length, Math::min);
         });
         FastPlayer[] states = states(world, start, keys, yaws);
-        orders.meet(states);
+        orders.meet(keys, yaws, states);
         assertFalse(orders.step());
         orders.on(map);
         assertTrue(orders.step());
         assertTrue(orders.note(), shortest.get() < keys.length);
         assertFalse(orders.busy());
-        orders.meet(states);
+        orders.meet(keys, yaws, states);
         assertFalse(orders.step());
+    }
+
+    @Test
+    public void aDetourOverAnotherBlockIsLeftOut() {
+        FastWorld world = world();
+        world.set(ASIDE[0], ASIDE[1], ASIDE[2], STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, -1.5);
+        start.onGround = true;
+        start.motionY = STANDING;
+        RouteGoal goal = new Top(BLOCKS[BLOCKS.length - 1]);
+        long began = System.nanoTime();
+        RouteChain.Config config = new RouteChain.Config();
+        config.threads = 2;
+        config.firstOnly = true;
+        config.cancelled = () -> System.nanoTime() - began > 3 * LONGEST_NANOS;
+        RouteChain.Result there = new RouteChain(world, null, start, new Top(ASIDE), config).run();
+        assertTrue(there.note, there.found());
+        FastPlayer middle = states(world, start, there.keys, there.yaws)[there.keys.length];
+        RouteChain.Result on = new RouteChain(world, null, middle, goal, config).run();
+        assertTrue(on.note, on.found());
+        int[] keys = Arrays.copyOf(there.keys, there.keys.length + on.keys.length);
+        float[] yaws = Arrays.copyOf(there.yaws, keys.length);
+        System.arraycopy(on.keys, 0, keys, there.keys.length, on.keys.length);
+        System.arraycopy(on.yaws, 0, yaws, there.keys.length, on.yaws.length);
+        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal.region()), 1, config.cancelled);
+        map.aim(goal.region());
+        FastPlayer[][] shortest = {states(world, start, keys, yaws)};
+        assertTrue(onTop(shortest[0], ASIDE));
+        RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 7, config.cancelled, (k, y) -> {
+            FastPlayer[] found = states(world, start, k, y);
+            assertTrue(WaveRoute.reach(goal).reached(found[k.length]));
+            shortest[0] = found.length < shortest[0].length ? found : shortest[0];
+        });
+        orders.on(map);
+        orders.meet(keys, yaws, shortest[0]);
+        assertTrue(orders.step());
+        assertTrue(orders.note(), shortest[0].length <= keys.length);
+        assertFalse(orders.note(), onTop(shortest[0], ASIDE));
+    }
+
+    private static boolean onTop(FastPlayer[] states, int[] block) {
+        return Arrays.stream(states).anyMatch(p -> p.onGround && p.posY == block[1] + 1.0 && Math.abs(p.posX - block[0] - 0.5) <= 0.8 && Math.abs(p.posZ - block[2] - 0.5) <= 0.8);
     }
 
     private static FastPlayer[] states(FastWorld world, FastPlayer start, int[] keys, float[] yaws) {
@@ -112,5 +157,20 @@ public class RouteChainOrdersTest {
             out[t + 1] = player.copy();
         }
         return out;
+    }
+
+    @Test
+    public void onlyThePartBehindTheLastWaterIsAsked() {
+        FastPlayer[] states = new FastPlayer[8];
+        for (int t = 0; t < states.length; t++) {
+            states[t] = new FastPlayer();
+            states[t].onGround = t < 2 || t == 6 || t == 7;
+        }
+        assertEquals(0, RouteChainOrders.ashore(states));
+        states[3].inWater = true;
+        states[4].inWater = true;
+        assertEquals(6, RouteChainOrders.ashore(states));
+        states[7].inWater = true;
+        assertEquals(7, RouteChainOrders.ashore(states));
     }
 }

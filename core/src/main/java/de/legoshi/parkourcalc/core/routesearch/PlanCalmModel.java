@@ -482,6 +482,9 @@ final class PlanCalmModel {
                         double low = by + block.boxes[q * 6 + 1];
                         double top = by + block.boxes[q * 6 + 4];
                         double[] rect = WindowScene.grown(block.boxes, q * 6, bx, bz);
+                        if (within(rect, a.posX, a.posZ) && top > a.posY + SAME && low < a.posY + WindowScene.BODY - SAME) {
+                            continue;
+                        }
                         if (bumps && Math.abs(top - b.posY) < SAME) {
                             tops.add(rect);
                         }

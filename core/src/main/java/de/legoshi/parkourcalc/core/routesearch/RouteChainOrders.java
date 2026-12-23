@@ -2,10 +2,13 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,23 +28,63 @@ final class RouteChainOrders {
     private static final double TUNES = 0.05;
     private static final double YIELDS = Double.parseDouble(System.getProperty("pkc.route.ordersYields", "3"));
     private static final double LOOKS = 0.5;
+    private static final int SPLITS = 2;
     private static final int SEARCHES = Integer.getInteger("pkc.route.ordersThreads", 0);
     private static final int WIDE = Integer.getInteger("pkc.route.ordersWide", 2);
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ordersPatience", "12"));
     private static final int FRUITLESS = Integer.getInteger("pkc.route.ordersFruitless", 3);
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.ordersTrace");
+    private static final boolean WINDOWS = !"false".equals(System.getProperty("pkc.route.ordersWindows"));
     private static final int THREADS_EACH = 7;
+    private static final double EARLY_SHARE = Double.parseDouble(System.getProperty("pkc.route.ordersEarly", "0.5"));
+    private static final double GAINING = Double.parseDouble(System.getProperty("pkc.route.ordersGaining", "4"));
+    private static final long RESTS_MILLIS = 100L;
     private static final int FEW_THREADS = 3;
     private static final int MOST_ORDERS = 200;
+    private static final int LEAST = 20;
+
+    private static final class Way {
+        final int[] keys;
+        final float[] yaws;
+        final FastPlayer[] states;
+        final int begins;
+
+        private Way(int[] keys, float[] yaws, FastPlayer[] states) {
+            this(keys, yaws, states, ashore(states));
+        }
+
+        private Way(int[] keys, float[] yaws, FastPlayer[] states, int begins) {
+            this.keys = keys;
+            this.yaws = yaws;
+            this.states = states;
+            this.begins = begins;
+        }
+
+        int ticks() {
+            return states.length - 1;
+        }
+
+        double[][] places() {
+            double[][] out = new double[states.length - begins][];
+            for (int t = 0; t < out.length; t++) {
+                FastPlayer p = states[begins + t];
+                out[t] = new double[]{p.posX, p.posY, p.posZ, p.onGround ? 1.0 : 0.0};
+            }
+            return out;
+        }
+    }
 
     private static final class Order {
-        double[][] places;
+        Way way;
         int asked = Integer.MAX_VALUE;
         int widely = Integer.MAX_VALUE;
         boolean runs;
+        boolean doubled;
+        boolean told;
+        int[] latest;
 
         int ticks() {
-            return places.length - 1;
+            return way.ticks();
         }
 
         boolean fresh() {
@@ -58,11 +101,16 @@ final class RouteChainOrders {
     private final RouteGoal goal;
     private final BooleanSupplier over;
     private final int searches;
+    private final int early;
+    private volatile long gained = System.nanoTime();
+    private int lent;
+    private int resting;
     private final BiConsumer<int[], float[]> found;
     private final long began = System.nanoTime();
     private final StringBuilder note = new StringBuilder();
     private final Map<List<Integer>, Order> orders = new HashMap<List<Integer>, Order>();
-    private final List<FastPlayer[]> waiting = new ArrayList<FastPlayer[]>();
+    private final List<Way> waiting = new ArrayList<Way>();
+    private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
     private int running;
     private boolean broken;
@@ -78,49 +126,87 @@ final class RouteChainOrders {
         this.goal = goal;
         this.over = over;
         this.searches = SEARCHES > 0 ? SEARCHES : threads < FEW_THREADS ? 0 : Math.max(1, threads / THREADS_EACH);
+        this.early = searches == 0 ? 0 : Math.max(searches, (int) (EARLY_SHARE * threads));
         this.found = found;
+    }
+
+    private int most() {
+        return System.nanoTime() - gained < GAINING * 1.0e9 ? early : searches;
+    }
+
+    private synchronized boolean rests() {
+        if (resting >= lent) {
+            return false;
+        }
+        resting++;
+        try {
+            wait(RESTS_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            resting--;
+        }
+        return true;
     }
 
     synchronized void on(RouteChainMap known) {
         map = known;
-        for (FastPlayer[] states : waiting) {
-            add(states);
+        for (Way way : waiting) {
+            add(way);
         }
         waiting.clear();
     }
 
-    synchronized void meet(FastPlayer[] states) {
+    synchronized void meet(int[] keys, float[] yaws, FastPlayer[] states) {
         int ticks = states.length - 1;
+        gained = ticks < shortest ? System.nanoTime() : gained;
         shortest = Math.min(shortest, ticks);
         if (searches == 0 || ticks >= shortest + reach(true)) {
             return;
         }
+        Way way = new Way(keys, yaws, states);
+        if (ticks - way.begins < LEAST) {
+            return;
+        }
         if (map == null) {
-            waiting.add(states);
+            waiting.add(way);
         } else {
-            add(states);
+            add(way);
         }
     }
 
-    private void add(FastPlayer[] states) {
-        List<Integer> way = way(states);
-        Order order = orders.get(way);
+    synchronized void window(FastPlayer[] states) {
+        if (map != null && searches > 0 && windows != null) {
+            windows.add(new Way(null, null, states, 0).places(), landings(states));
+        }
+    }
+
+    private void add(Way way) {
+        List<Integer> landings = landings(way.states);
+        Order order = orders.get(landings);
+        for (Order finder : new ArrayList<Order>(orders.values())) {
+            if (finder.runs && finder != order && Arrays.equals(finder.latest, way.keys)) {
+                if (order == null || !order.runs) {
+                    finder.way = way;
+                    orders.put(landings, finder);
+                    return;
+                }
+                finder.doubled = true;
+            }
+        }
         if (order == null) {
             if (orders.size() >= MOST_ORDERS) {
                 return;
             }
             order = new Order();
-            orders.put(way, order);
-        } else if (order.ticks() <= states.length - 1) {
+            orders.put(landings, order);
+        } else if (order.ticks() <= way.ticks()) {
             return;
         }
-        order.places = new double[states.length][];
-        for (int t = 0; t < states.length; t++) {
-            order.places[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
-        }
+        order.way = way;
     }
 
-    private List<Integer> way(FastPlayer[] states) {
+    private List<Integer> landings(FastPlayer[] states) {
         List<Integer> out = new ArrayList<Integer>();
         for (int t = 1; t < states.length; t++) {
             if (states[t].onGround && !states[t - 1].onGround) {
@@ -129,6 +215,20 @@ final class RouteChainOrders {
             }
         }
         return out;
+    }
+
+    static int ashore(FastPlayer[] states) {
+        int wet = -1;
+        for (int t = 0; t < states.length; t++) {
+            FastPlayer p = states[t];
+            wet = p.inWater || p.inWeb || (p.medium & ~Movement189.MEDIUM_LADDER) != 0 ? t : wet;
+        }
+        for (int t = wet + 1; wet >= 0 && t < states.length; t++) {
+            if (states[t].onGround && !states[t - 1].onGround) {
+                return t;
+            }
+        }
+        return wet < 0 ? 0 : states.length - 1;
     }
 
     private String sizes() {
@@ -141,7 +241,7 @@ final class RouteChainOrders {
 
     private List<Order> due(boolean wide) {
         List<Order> out = new ArrayList<Order>();
-        for (Order order : orders.values()) {
+        for (Order order : new LinkedHashSet<Order>(orders.values())) {
             if (!order.runs && order.ticks() < shortest + (wide ? 1 : reach(order.fresh())) && order.ticks() < (wide ? order.widely : order.asked)) {
                 out.add(order);
             }
@@ -155,12 +255,15 @@ final class RouteChainOrders {
     }
 
     boolean step() {
+        if (rests()) {
+            return true;
+        }
         Order order;
         boolean wide = false;
         int threads;
-        double[][] places;
+        Way way;
         synchronized (this) {
-            if (map == null || broken || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= searches || over.getAsBoolean()) {
+            if (map == null || broken || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= most() || over.getAsBoolean()) {
                 return false;
             }
             List<Order> due = due(false);
@@ -172,17 +275,22 @@ final class RouteChainOrders {
                 return false;
             }
             order = due.get(0);
-            threads = wide ? searches : Math.max(1, (searches - running) / due.size());
+            int split = Math.min(SPLITS, due.size());
+            threads = wide ? searches : Math.max(1, (most() - running + split - 1) / split);
             running += threads;
+            lent += threads - 1;
             order.runs = true;
-            places = order.places;
+            order.doubled = false;
+            order.told = false;
+            order.latest = null;
+            way = order.way;
             calls++;
         }
         long t0 = System.nanoTime();
-        int[] now = {places.length - 1};
+        int[] now = {way.ticks()};
         boolean[] yielded = {false};
         try {
-            search(order, places, threads, wide, now, yielded);
+            search(order, way, threads, wide, now, yielded);
         } catch (RuntimeException e) {
             synchronized (this) {
                 note.append(" stopped by ").append(e);
@@ -191,7 +299,9 @@ final class RouteChainOrders {
         } finally {
             synchronized (this) {
                 running -= threads;
-                boolean gained = now[0] < places.length - 1;
+                lent -= threads - 1;
+                notifyAll();
+                boolean gained = now[0] < way.ticks();
                 fruitless = gained || yielded[0] ? 0 : fruitless + 1;
                 fruitlessAt = shortest;
                 order.runs = false;
@@ -203,29 +313,46 @@ final class RouteChainOrders {
         return true;
     }
 
-    private void search(Order order, double[][] places, int threads, boolean wide, int[] now, boolean[] yielded) {
+    private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, boolean[] yielded, long since, boolean wide) {
+        String why = over.getAsBoolean() ? "the end" : doubled(order) ? "a double" : overtaken(order, planned.get()) ? "a shorter one" : yields(order, now[0] < from.ticks(), last, yielded) ? "a fresh one"
+                : !wide && now[0] == from.ticks() && System.nanoTime() - since > PATIENCE * 1.0e9 ? "no gain" : null;
+        if (TRACE && why != null && !order.told) {
+            order.told = true;
+            trace("STOPS for " + why + ", holds " + order.ticks() + " planned " + planned.get() + " shortest " + shortest);
+        }
+        return why != null;
+    }
+
+    private void search(Order order, Way from, int threads, boolean wide, int[] now, boolean[] yielded) {
         long since = System.nanoTime();
         AtomicLong last = new AtomicLong(since);
         AtomicInteger planned = new AtomicInteger(now[0]);
-        RouteOrderLane lane = new RouteOrderLane(worlds, goal, map, threads, () -> over.getAsBoolean() || overtaken(order, planned.get()) || yields(order, now[0] < places.length - 1, last, yielded)
-                || !wide && now[0] == places.length - 1 && System.nanoTime() - since > PATIENCE * 1.0e9);
+        RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), goal, map, threads, () -> ends(order, planned, from, now, last, yielded, since, wide));
         lane.wide = wide;
+        lane.windows = from.begins == 0 ? windows : null;
         if (TRACE) {
             lane.note = this::trace;
         }
         lane.planned = ticks -> {
-            planned.set(Math.min(planned.get(), ticks));
+            planned.set(Math.min(planned.get(), from.begins + ticks));
             last.set(System.nanoTime());
         };
         lane.found = way -> {
             last.set(System.nanoTime());
+            int[] keys = Arrays.copyOf(from.keys, from.begins + way.keys.length);
+            float[] yaws = Arrays.copyOf(from.yaws, keys.length);
+            System.arraycopy(way.keys, 0, keys, from.begins, way.keys.length);
+            System.arraycopy(way.yaws, 0, yaws, from.begins, way.yaws.length);
             synchronized (this) {
-                now[0] = Math.min(now[0], way.keys.length);
-                note.append(String.format(Locale.ROOT, " %d to %d at %.1f%s", places.length - 1, way.keys.length, (System.nanoTime() - began) / 1.0e9, wide ? " wide" : ""));
+                now[0] = Math.min(now[0], keys.length);
+                order.latest = keys;
+                planned.set(Math.min(planned.get(), keys.length));
+                note.append(String.format(Locale.ROOT, " %d to %d at %.1f%s", from.ticks(), keys.length, (System.nanoTime() - began) / 1.0e9, wide ? " wide" : ""));
             }
-            found.accept(way.keys, way.yaws);
+            found.accept(keys, yaws);
         };
-        lane.better(origin.copy(), places);
+        lane.states = Arrays.copyOfRange(from.states, from.begins, from.states.length);
+        lane.better(from.begins == 0 ? origin.copy() : from.states[from.begins].copy(), from.places());
     }
 
     private synchronized void trace(String text) {
@@ -244,9 +371,13 @@ final class RouteChainOrders {
         last.set(time - (long) ((YIELDS - LOOKS) * 1.0e9));
         synchronized (this) {
             List<Order> due = due(false);
-            yielded[0] = !due.isEmpty() && due.get(0).fresh() && due.get(0).hope() < shortest && (gained || !order.fresh());
+            yielded[0] = !due.isEmpty() && due.get(0).fresh() && due.get(0).hope() < shortest && order.ticks() > shortest + OVERTAKEN && (gained || !order.fresh());
             return yielded[0];
         }
+    }
+
+    private synchronized boolean doubled(Order order) {
+        return order.doubled;
     }
 
     private synchronized boolean overtaken(Order order, int now) {
