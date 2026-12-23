@@ -10,6 +10,7 @@ final class PlanHop {
     static final int ROOF = -3;
     static final int LEG = -4;
     private static final boolean ON = !"false".equals(System.getProperty("pkc.route.cornerHops"));
+    private static final boolean SPACE = !"false".equals(System.getProperty("pkc.plan.hopSpace"));
     private static final double REACH = 0.7;
     private static final double AROUND = REACH + 0.5;
     private static final double SAME = 1.0e-6;
@@ -86,7 +87,7 @@ final class PlanHop {
             }
             for (int k = 0; k < 4 && out.size() < MOST; k++) {
                 PlanHop hop = new PlanHop(map, surface, block, k % 2 == 0 ? 1 : -1, k < 2 ? 1 : -1);
-                if (hop.open(map)) {
+                if ((!SPACE || map.timed != null || !hop.covered(map.blocks, from.height)) && hop.open(map)) {
                     out.add(hop);
                 }
             }
@@ -106,6 +107,17 @@ final class PlanHop {
     private boolean open(PlanMap map) {
         double floor = map.surfaces[surface].height;
         return meets(before, map.support[surface], map.free(floor, top + WindowScene.BODY)) && meets(after, after, map.free(floor, floor + WindowScene.BODY));
+    }
+
+    private boolean covered(double[][] blocks, double floor) {
+        for (double[] b : blocks) {
+            boolean above = b[4] < top + WindowScene.BODY - SAME && b[5] > floor + PlanReach.STEP + SAME;
+            boolean behindFace = sideX > 0 ? b[0] <= face + SAME && b[1] > face + SAME : b[1] >= face - SAME && b[0] < face - SAME;
+            if (above && behindFace && b[2] <= low + SAME && b[3] >= high - SAME) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean meets(long[] a, long[] b, long[] c) {
