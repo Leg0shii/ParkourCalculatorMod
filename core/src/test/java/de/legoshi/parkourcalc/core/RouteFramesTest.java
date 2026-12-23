@@ -42,6 +42,13 @@ public class RouteFramesTest {
     }
 
     @Test
+    public void aClockThatStepsBackDoesNoHarm() {
+        frames.frame(5_000_000_000L, true);
+        frames.frame(4_000_000_000L, true);
+        assertTrue(frames.note(), frames.note().contains("during: median"));
+    }
+
+    @Test
     public void namesTheCauseOfAFullCleaning() throws InterruptedException {
         frames(1, 7L, true);
         System.gc();
