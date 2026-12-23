@@ -121,6 +121,7 @@ final class ExactLearn {
         final double[] place;
         final double[] after;
         final double[] speed;
+        ExactLandStep webbed;
         int mode;
 
         Move(ProofNode from, double[] box, ProofTiles.Tile tile, ProofNode to, ExactLandStep step, double[] goal, double[] speed, double pad) {
@@ -144,7 +145,7 @@ final class ExactLearn {
         }
 
         boolean joins() {
-            return GROUPS && speed == null && !step.unknown && !step.web;
+            return GROUPS && webbed == null && speed == null && !step.unknown && !step.web;
         }
 
         String group() {
@@ -1282,6 +1283,7 @@ final class ExactLearn {
                     ProofNode bare = ExactLandWay.unwrapped(next);
                     ExactLandStep step = ExactLandSet.step(next.set);
                     double[] speed = null;
+                    ExactLandStep webbed = step != null && step.web ? step : null;
                     if (step == null || step.unknown) {
                         step = ExactLandWay.step(rules, from, bare);
                         if (step.unknown) {
@@ -1295,13 +1297,15 @@ final class ExactLearn {
                     if (problem.goal.possible(bare, next.y, next.y)) {
                         Move m = new Move(n, box, tile, bare, step, goal, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                         m.mode = mode;
+                        m.webbed = webbed;
                         kinds.computeIfAbsent("goal " + m.group(), k -> new ArrayList<Move>()).add(m);
                     }
-                    if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
+                    if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain, next.tile) == null) return;
                     Spot to = held(spot(bare), bare, step);
                     if (to == null) return;
                     Move m = new Move(n, box, tile, bare, step, null, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                     m.mode = mode;
+                    m.webbed = webbed;
                     String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + (m.joins() ? "" : walked(next.gait)) + " " + m.group();
                     targets.put(key, to);
                     kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
@@ -2826,7 +2830,7 @@ final class ExactLearn {
             Move m = part[t].fitting(place(t, 0), place(t, 1), aim(t, 0), aim(t, 1));
             way.nodes.add(m.from);
             if (way.modes != null) way.modes[t] = m.mode;
-            way.steps.add(m.step);
+            way.steps.add(m.webbed == null ? m.step : m.webbed);
             if (t + 1 == length) way.nodes.add(m.to);
         }
         way.free();

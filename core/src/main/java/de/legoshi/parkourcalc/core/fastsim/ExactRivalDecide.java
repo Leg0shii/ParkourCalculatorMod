@@ -55,7 +55,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
         tree.lander = this::land;
         if (!rival.unsure) tree.walker = (kept, seconds) -> walk(problem, rival.entries, kept, trail, seconds, stop, found);
         tree.probing = probing;
-        tell("RIVAL graph places %d ways %d open %d %d unsure %s crept %d seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, rival.crept, (System.nanoTime() - begin) / 1.0e9);
+        tell("RIVAL graph places %d ways %d open %d %d unsure %s crept %d grazed %d of %d seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, rival.crept, rival.grazed, rival.asked, (System.nanoTime() - begin) / 1.0e9);
         tree.truth = truth;
         if (truth != null) tell("TRUTH in the graph %s after tick %d", tree.holds(field), tree.deepest);
         tree.run(field, threads);
