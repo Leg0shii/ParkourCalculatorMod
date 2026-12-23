@@ -19,6 +19,7 @@ final class ExactRivalWaist {
     private static final int ROUNDS = Integer.getInteger("pkc.proof.waistRounds", 4);
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 300);
+    private static final boolean AGAIN = Boolean.getBoolean("pkc.proof.waistAgain");
     private static final double WORTH = 0.9;
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
 
@@ -151,7 +152,7 @@ final class ExactRivalWaist {
         ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
         walk.threads = 1;
         if (say != null && part.depth >= LOUD) walk.say = say;
-        int answer = walk.decide(trail, kept, waist(kept, part.used) < 0 ? Long.MAX_VALUE / 4 : (long) (WALK * 1.0e9));
+        int answer = walk.decide(trail, kept, waist(kept, part.used) < 0 && (TREE == 0 || size > TREE_MOST) ? Long.MAX_VALUE / 4 : (long) (WALK * 1.0e9));
         if (answer == ExactRun.Decide.FOUND && truth == null) {
             synchronized (this) {
                 if (found == null) found = new ArrayList<ExactLand.Move>(walk.found);
@@ -171,7 +172,7 @@ final class ExactRivalWaist {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
             tree.threads = 1;
             if (say != null && part.depth >= LOUD) tree.say = say;
-            answer = tree.decide(trail, kept, (long) (TREE * 1.0e9));
+            answer = tree.decide(trail, kept, waist(kept, part.used) < 0 ? Long.MAX_VALUE / 4 : (long) (TREE * 1.0e9));
             if (answer == ExactRun.Decide.FOUND && truth == null) {
                 synchronized (this) {
                     if (found == null) found = new ArrayList<ExactLand.Move>(tree.found);
@@ -241,7 +242,7 @@ final class ExactRivalWaist {
 
     private static int waist(List<List<ProofSearch.Entry>> kept, long used) {
         int fresh = narrowest(kept, used);
-        return fresh >= 0 ? fresh : narrowest(kept, 0L);
+        return fresh >= 0 || !AGAIN ? fresh : narrowest(kept, 0L);
     }
 
     private static int narrowest(List<List<ProofSearch.Entry>> kept, long used) {
