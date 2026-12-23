@@ -32,7 +32,7 @@ final class RouteChainKick {
     private static final double HEAD_IN = MovementRules.HEIGHT - FEET_IN;
     private static final double SIDE_IN = MovementRules.HALF_WIDTH - 0.001D;
     private static final double SWIM_UP = 0.03999999910593033D;
-    private static final double NEVER = 1.0e6;
+    static final double NEVER = 1.0e6;
     private static final double AFTER_KICK = 12.0;
     private static final double FARTHEST = 4.0;
     private static final double HALF = 0.5;
@@ -92,6 +92,12 @@ final class RouteChainKick {
     private static final int MOST_ENDS = 24;
     private static final int LONGER = 36;
     private static final int ROOM = 18;
+    private static final int BESIDE = 200;
+    private static final int BESIDE_CROWD = 3;
+    private static final int LEADS = 8;
+    private static final double BESIDE_ROOM = 3.0;
+    private static final double PLACE_TICKS = 4.0;
+    private static final double SPEED_TICKS = 10.0;
     private static final int FEW = 8;
     private static final int SIDES = 4;
     private static final double[] FAN = {-9.0, -3.0, 3.0, 9.0};
@@ -132,6 +138,15 @@ final class RouteChainKick {
     private long work;
     boolean quick;
     boolean twice = true;
+    int more;
+    boolean loose;
+    double phase;
+    private int room = ROOM;
+    private int ashore;
+    private FastPlayer[] guide = new FastPlayer[0];
+    private int[] guideKeys;
+    private float[] guideYaws;
+    private Node guided;
     private boolean exact;
     private double first;
     private double bottom;
@@ -860,6 +875,84 @@ final class RouteChainKick {
         return free(Math.max(pool[0] + EDGE, Math.min(pool[1] - EDGE, x)), y, Math.max(pool[4] + EDGE, Math.min(pool[5] - EDGE, z)));
     }
 
+    void along(FastPlayer[] states, int[] keys, float[] yaws) {
+        guide = states;
+        guideKeys = keys;
+        guideYaws = yaws;
+    }
+
+    private void guided() {
+        if (guided == null || tick + 1 >= guide.length) {
+            return;
+        }
+        FastPlayer p = guide[tick + 1];
+        Node node = new Node();
+        node.player.copyFrom(p);
+        node.before = guided;
+        node.keys = guideKeys[tick];
+        node.yaw = guideYaws[tick];
+        node.kicked = guided.kicked || p.motionY == KICK && p.collidedHorizontally;
+        node.bathed = guided.bathed || p.inWater;
+        node.held = guided.held || holds(p) && node.kicked;
+        node.push = p.jumpMovementFactor;
+        node.later = p.collidedHorizontally ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
+        node.left = left(p, node);
+        node.left = Math.min(node.left, guide.length - tick - 2);
+        node.aimX = aimed[0];
+        node.aimZ = aimed[1];
+        guided = node;
+        layer.add(node);
+    }
+
+    private List<Node> beside(Map<Long, Node> next) {
+        List<Node> out = new ArrayList<Node>();
+        if (guide.length == 0) {
+            return out;
+        }
+        Map<Node, Double> values = new HashMap<Node, Double>();
+        List<Node> near = new ArrayList<Node>();
+        for (Node node : next.values()) {
+            double value = behind(node.player);
+            if (value < guide.length - tick - 1 + BESIDE_ROOM) {
+                values.put(node, value);
+                near.add(node);
+            }
+        }
+        near.sort((a, b) -> Double.compare(values.get(a), values.get(b)));
+        Map<List<Long>, int[]> crowds = new HashMap<List<Long>, int[]>();
+        for (Node node : near) {
+            FastPlayer p = node.player;
+            int[] crowd = crowds.computeIfAbsent(Arrays.asList(Math.round(p.posX * 8.0), Math.round(p.posY * 8.0), Math.round(p.posZ * 8.0), Math.round(p.motionX * 16.0), Math.round(p.motionZ * 16.0)), k -> new int[1]);
+            if (crowd[0]++ < BESIDE_CROWD) {
+                out.add(node);
+            }
+            if (out.size() == BESIDE) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    private double behind(FastPlayer p) {
+        double best = NEVER;
+        for (int j = Math.max(0, tick); j < Math.min(guide.length, tick + 2 + LEADS); j++) {
+            FastPlayer q = guide[j];
+            double dx = p.posX - q.posX;
+            double dy = p.posY - q.posY;
+            double dz = p.posZ - q.posZ;
+            double vx = p.motionX - q.motionX;
+            double vy = p.motionY - q.motionY;
+            double vz = p.motionZ - q.motionZ;
+            double value = guide.length - j + PLACE_TICKS * Math.sqrt(dx * dx + dy * dy + dz * dz) + SPEED_TICKS * Math.sqrt(vx * vx + vy * vy + vz * vz);
+            best = Math.min(best, value);
+        }
+        return best;
+    }
+
+    double hoped(FastPlayer p) {
+        return left(p, new Node());
+    }
+
     private double left(FastPlayer p, Node node) {
         double best = ahead(p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, 0.0, p.onGround, node, NEVER);
         return best >= NEVER && !node.held && !node.kicked && !node.bathed ? stands(p) : best;
@@ -1253,6 +1346,7 @@ final class RouteChainKick {
         Node start = new Node();
         start.player.copyFrom(from);
         layer.add(start);
+        guided = guide.length > 0 && guideKeys != null ? start : null;
         until = most;
     }
 
@@ -1283,7 +1377,7 @@ final class RouteChainKick {
         Node child = new Node();
         for (; !over && !stopped.getAsBoolean(); tick++) {
             if (tick >= until || layer.isEmpty()) {
-                over = !exactly(most);
+                over = ashore > 0 || !exactly(most);
                 continue;
             }
             movement.world(worlds[Math.min(tick, worlds.length - 1)]);
@@ -1294,7 +1388,7 @@ final class RouteChainKick {
                 boolean wet = wet(p.posX, p.posY, p.posZ, 0.0);
                 boolean jumps = p.onGround && p.jumpTicks <= 1;
                 boolean narrow = quick && tick > 0 && !node.bathed && !node.kicked && !node.held;
-                double turn = tick * 137.508 % (360.0 / turns);
+                double turn = (tick * 137.508 + phase) % (360.0 / turns);
                 for (int i = -3; i < turns + SIDES + FAN.length; i++) {
                     double heading = i >= turns + SIDES ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) + FAN[i - turns - SIDES] : i >= turns ? (i - turns) * 360.0 / SIDES : i >= 0 ? turn + i * 360.0 / turns
                             : i == -1 ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) : i == -2 ? Math.toDegrees(StrictMath.atan2(p.motionX, -p.motionZ)) : 0.0;
@@ -1328,15 +1422,29 @@ final class RouteChainKick {
                         offer(end, tick + 1, landed);
                     }
                 }
-                over = true;
-                return tick + 1;
+                ashore = ashore == 0 ? tick + 1 : ashore;
+                until = ashore + more;
+                if (tick + 1 >= until || next.isEmpty()) {
+                    over = true;
+                    return ashore;
+                }
             }
             if (tick == 0) {
-                until = (int) Math.min(most, Math.ceil(next.values().stream().mapToDouble(node -> node.left).min().orElse(0.0)) + LONGER);
+                int horizon = (int) Math.min(NEVER, Math.ceil(next.values().stream().mapToDouble(node -> node.left).min().orElse(0.0)) + LONGER);
+                until = Math.min(most, horizon);
+                room = loose ? Math.max(ROOM, horizon - until + ROOM) : ROOM;
             }
-            double latest = until - tick - 1 + ROOM;
+            List<Node> beside = beside(next);
+            double latest = until - tick - 1 + room;
             next.values().removeIf(node -> node.left > latest);
             layer = keep(next);
+            guided();
+            Set<Node> had = beside.isEmpty() ? null : new HashSet<Node>(layer);
+            for (Node node : beside) {
+                if (had.add(node)) {
+                    layer.add(node);
+                }
+            }
             double now = NEVER;
             boolean swum = false;
             for (Node node : layer) {
@@ -1345,7 +1453,7 @@ final class RouteChainKick {
             }
             hoped = Math.min(hoped, now);
             if (now > hoped + (swum ? DRIFTS : DRIFTS_DRY)) {
-                over = !swum || !exactly(most);
+                over = ashore > 0 || !swum || !exactly(most);
                 continue;
             }
             if (trace != null) {
@@ -1366,7 +1474,7 @@ final class RouteChainKick {
                 }
             }
         }
-        return -1;
+        return over && ashore > 0 ? ashore : -1;
     }
 
     private void step(Node node, Node child, int keys, float yaw, Map<Long, Node> next, List<Node> ends) {

@@ -1085,7 +1085,7 @@ final class RouteChainBeam {
                 return ways;
             }
         }
-        boolean guided = !own || !old || GUIDED_LOOKS > a.look;
+        boolean guided = !own || !old || to - begins > WIDE_ORDERS || GUIDED_LOOKS > a.look;
         if (rest != null && guided) {
             c.given.add(j > reached ? rest.then(part(marks.get(reached), to, states[marks.get(reached)])) : rest);
         }
