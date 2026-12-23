@@ -94,6 +94,7 @@ final class ExactLearn {
     private static final boolean GROUPS = !"false".equals(System.getProperty("pkc.learn.kinds"));
     private static final boolean WHOLE = Boolean.getBoolean("pkc.learn.whole");
     private static final boolean PLACES = Boolean.getBoolean("pkc.learn.places");
+    private static final boolean OWNERS = Boolean.getBoolean("pkc.learn.owners");
     private static final boolean SLOPES = !"false".equals(System.getProperty("pkc.learn.slopes"));
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.learn.sharp"));
     private static final boolean NARROW = !"false".equals(System.getProperty("pkc.learn.narrow"));
@@ -285,7 +286,7 @@ final class ExactLearn {
 
         double[] beyond(double[] state) {
             if (moves.length == 0) return null;
-            if (slopes == null) slopes = slopes();
+            if (slopes == null) slope();
             double most = SURE;
             double[] best = null;
             for (double[] row : slopes) {
@@ -295,6 +296,17 @@ final class ExactLearn {
                 best = row;
             }
             return best;
+        }
+
+        boolean owns(double[] row) {
+            for (double[] side : sides) if (side == row) return true;
+            double[][] sloped = slopes;
+            if (sloped != null) for (double[] slope : sloped) if (slope == row) return true;
+            return false;
+        }
+
+        private synchronized void slope() {
+            if (slopes == null) slopes = slopes();
         }
 
         private double[][] slopes() {
@@ -460,6 +472,11 @@ final class ExactLearn {
             best = ExactLearnHull.against(bodies, state);
             if (best != null && lines.size() < MOST_PLACED) lines.add(best);
             return best;
+        }
+
+        boolean owns(double[] row) {
+            if (rows != null) for (double[] own : rows) if (own == row) return true;
+            return false;
         }
 
         double[] beyond(double[] state) {
@@ -1042,6 +1059,7 @@ final class ExactLearn {
     private static final boolean ORDERED = !"false".equals(System.getProperty("pkc.learn.ordered"));
     private long eases;
     private long sloped;
+    private long strangers;
     private long skipped;
     private final List<double[]> picks = new ArrayList<double[]>();
     private int pickedAt;
@@ -1348,10 +1366,20 @@ final class ExactLearn {
         for (double[] pick : picks) solver.cut(pickedAt - off, pick, 0, -pick[4]);
     }
 
+    private void owners(int length) {
+        for (int t = base; t < length; t++) for (double[] cut : used.get(t)) {
+            if (part[t].owns(cut) || origin != null && origin.owns(cut) || path[t].cuts.contains(cut)) continue;
+            boolean above = false;
+            for (Split s : levels) above |= s.kind == HALVES && s.index == t && s.whole.owns(cut);
+            if (!above) strangers++;
+        }
+    }
+
     private boolean solve(int length) {
         while (true) {
             programs++;
             load(length);
+            if (OWNERS) owners(length);
             miss = solver.solve();
             rounds += solver.rounds;
             if (miss > SURE) return true;
@@ -2000,7 +2028,7 @@ final class ExactLearn {
     private void clear() {
         for (int i = levels.size() - 1; i >= 0; i--) {
             Split s = levels.get(i);
-            if (s.kind == HALVES) used.get(s.index).removeAll(Arrays.asList(s.now.sides));
+            if (s.kind == HALVES) used.get(s.index).removeIf(s.now::owns);
             s.open();
         }
         levels.clear();
@@ -2556,7 +2584,7 @@ final class ExactLearn {
     private boolean eased(int t, double[] cut) {
         for (Split s : levels) {
             if (!s.eased || s.kind != HALVES || s.index != t) continue;
-            for (double[] side : s.now.sides) if (side == cut) return true;
+            if (s.now.owns(cut)) return true;
         }
         return false;
     }
@@ -2662,7 +2690,7 @@ final class ExactLearn {
                 end = choose(length, own);
             }
             if (end != DEAD) return end;
-            if (s.kind == HALVES) used.get(s.index).removeAll(Arrays.asList(s.now.sides));
+            if (s.kind == HALVES) used.get(s.index).removeIf(s.now::owns);
             if (!blame.get(level)) {
                 skipped++;
                 if (own.parts.size() > 1) own.parts.subList(0, own.parts.size() - 1).clear();
@@ -2852,7 +2880,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d strangers %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers);
     }
 }
