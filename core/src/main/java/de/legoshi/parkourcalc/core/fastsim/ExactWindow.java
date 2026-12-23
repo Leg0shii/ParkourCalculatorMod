@@ -24,6 +24,7 @@ final class ExactWindow {
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.rail.close"));
     static final String CLOSE = "cut close by";
     private static final double TUBE = 0.8;
+    private static final double[] TUBES = tubes(System.getProperty("pkc.rail.tubes", "0.05,0.4,0.8").split(","));
     private static final double BESIDE_IT = 2.0;
     private static final double FREELY = 6.0;
 
@@ -50,6 +51,12 @@ final class ExactWindow {
         this.path = path;
         this.goal = goal;
         this.stop = stop;
+    }
+
+    private static double[] tubes(String[] texts) {
+        double[] out = new double[texts.length];
+        for (int i = 0; i < out.length; i++) out[i] = Double.parseDouble(texts[i]);
+        return out;
     }
 
     static boolean tube(int wide) {
@@ -101,7 +108,7 @@ final class ExactWindow {
 
     private String said(int answer, boolean inTime, String cut) {
         if (answer != ExactRun.Decide.REFUSED && !inTime) return cut;
-        if (close()) return CLOSE;
+        if (close() || tube && round + 1 < ROUNDS) return CLOSE;
         return answer == ExactRun.Decide.REFUSED ? "no" : "no way";
     }
 
@@ -160,7 +167,7 @@ final class ExactWindow {
         run.watch = watch;
         run.say = say;
         run.decide = end;
-        double beside = thin > 0.0 ? thin : TUBE;
+        double beside = thin > 0.0 ? thin : tube ? TUBES[Math.min(round, TUBES.length - 1)] : TUBE;
         if (tube || thin > 0.0 || close()) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, beside, beside));
         run.ahead.add(rail);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();

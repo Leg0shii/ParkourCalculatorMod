@@ -27,7 +27,7 @@ final class ExactLand {
     private static final int LAST = 10;
     private static final int LAST_WIDER = 8;
     private static final int PLANS = 4;
-    private static final int[][] HARDER = {{4, 12, AHEAD}, {16, 12, AHEAD}, {64, 12, AHEAD}, {6, 24, Integer.MAX_VALUE}, {16, 48, Integer.MAX_VALUE}};
+    private static final int[][] HARDER = {{4, 12}, {16, 12}, {64, 12}};
     private static final double ALIKE = 1.0e-7;
     private static final double APART = 0.02;
     private static final int AGAIN = 6;
@@ -104,7 +104,6 @@ final class ExactLand {
     private double[][] planPlace;
     private double[][] planMove;
     private double planRoom;
-    private int ahead = AHEAD;
     private double[] pushX = new double[0];
     private double[] pushZ = new double[0];
 
@@ -529,7 +528,7 @@ final class ExactLand {
     }
 
     private double soon(FastPlayer p, int from, double giveUpUnder) {
-        return room(p, from, ahead > way.ticks() - from ? way.ticks() : from + ahead, giveUpUnder);
+        return room(p, from, Math.min(way.ticks(), from + AHEAD), giveUpUnder);
     }
 
     private void take(Move m) {
@@ -547,16 +546,13 @@ final class ExactLand {
         List<List<Move>> layers = new ArrayList<List<Move>>();
         layers.add(new ArrayList<Move>(Collections.singletonList(new Move(start.copy(), null, 0, start.yaw))));
         int wide = 1;
+        Choice settled = now;
         int harder = 0;
         int until = -1;
-        ahead = AHEAD;
         boolean fresh = true;
         for (int t = 0; !stop.getAsBoolean(); ) {
             List<Move> layer = layers.get(t);
-            if (t > until) {
-                wide = 1;
-                ahead = AHEAD;
-            }
+            if (t > until) wide = 1;
             if (fresh && t > 0 && !layer.isEmpty()) settles(layer.get(0).at, t);
             boolean open = !fresh && t % AGAIN != 0 || plans(layer, t, least);
             fresh = false;
@@ -575,9 +571,11 @@ final class ExactLand {
                 if (layer.size() > 0) stuck = stuck(layer.get(0), t, 0) + why();
                 harder = 0;
             }
-            if (harder == HARDER.length) return null;
+            if (harder == HARDER.length) {
+                now = settled;
+                return null;
+            }
             wide = HARDER[harder][0];
-            ahead = HARDER[harder][2];
             until = Math.max(until, t + 1);
             t = Math.max(0, t - HARDER[harder++][1]);
             fresh = true;
