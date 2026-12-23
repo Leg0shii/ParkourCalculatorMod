@@ -12,11 +12,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 
 final class RouteChainOrders {
 
@@ -112,8 +114,11 @@ final class RouteChainOrders {
     private final List<Way> waiting = new ArrayList<Way>();
     private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
+    private Map<List<Object>, Integer> taught = new ConcurrentHashMap<List<Object>, Integer>();
+    private static final int FAULTS = Integer.getInteger("pkc.route.ordersFaults", 8);
+    private static final boolean TEACHES = !"false".equals(System.getProperty("pkc.route.ordersTaught"));
     private int running;
-    private boolean broken;
+    private int faults;
     private volatile int shortest = Integer.MAX_VALUE;
     private int calls;
     private long spent;
@@ -151,6 +156,7 @@ final class RouteChainOrders {
 
     synchronized void on(RouteChainMap known) {
         map = known;
+        taught = new ConcurrentHashMap<List<Object>, Integer>();
         for (Way way : waiting) {
             add(way);
         }
@@ -263,7 +269,7 @@ final class RouteChainOrders {
         int threads;
         Way way;
         synchronized (this) {
-            if (map == null || broken || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= most() || over.getAsBoolean()) {
+            if (map == null || faults > FAULTS || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= most() || over.getAsBoolean()) {
                 return false;
             }
             List<Order> due = due(false);
@@ -293,8 +299,11 @@ final class RouteChainOrders {
             search(order, way, threads, wide, now, yielded);
         } catch (RuntimeException e) {
             synchronized (this) {
-                note.append(" stopped by ").append(e).append(Arrays.stream(e.getStackTrace()).findFirst().map(at -> " in " + at).orElse(""));
-                broken = true;
+                note.append(" stopped by ").append(told(e));
+                if (TRACE) {
+                    trace("STOPPED by " + told(e));
+                }
+                faults++;
             }
         } finally {
             synchronized (this) {
@@ -313,6 +322,14 @@ final class RouteChainOrders {
         return true;
     }
 
+    private static String told(Throwable problem) {
+        Throwable first = problem;
+        while (first.getCause() != null) {
+            first = first.getCause();
+        }
+        return first + Arrays.stream(first.getStackTrace()).filter(at -> at.getClassName().contains(".Route") || at.getClassName().contains(".Plan")).limit(4).map(at -> " in " + at).collect(Collectors.joining());
+    }
+
     private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, boolean[] yielded, long since, boolean wide) {
         String why = over.getAsBoolean() ? "the end" : doubled(order) ? "a double" : overtaken(order, planned.get()) ? "a shorter one" : yields(order, now[0] < from.ticks(), last, yielded) ? "a fresh one"
                 : !wide && now[0] == from.ticks() && System.nanoTime() - since > PATIENCE * 1.0e9 ? "no gain" : null;
@@ -329,6 +346,7 @@ final class RouteChainOrders {
         AtomicInteger planned = new AtomicInteger(now[0]);
         RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), goal, map, threads, () -> ends(order, planned, from, now, last, yielded, since, wide));
         lane.wide = wide;
+        lane.config.taught = TEACHES ? taught : null;
         lane.windows = from.begins == 0 ? windows : null;
         if (TRACE) {
             lane.note = this::trace;

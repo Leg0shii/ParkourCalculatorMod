@@ -47,7 +47,7 @@ public final class RouteChain {
         public long patience = 5_000_000L;
         public int fronts = 2;
         public long stretch = 1_000_000L;
-        public double deeper = 95.0;
+        public double deeper = Double.parseDouble(System.getProperty("pkc.route.chainDeeper", "95"));
         public double stalled = 1.5;
         public double shared = 0.5;
         public double frontier = 20.0;
@@ -57,7 +57,7 @@ public final class RouteChain {
         public double seams = 0.8;
         public double lends = 1.0;
         public int sight = 40;
-        public double waste = 80.0;
+        public double waste = Double.parseDouble(System.getProperty("pkc.route.chainWaste", "80"));
         public long further = 60_000L;
         public double room = 0.1;
         public double closer = 0.3;
@@ -828,6 +828,10 @@ public final class RouteChain {
         stops.add(roots.get(0));
     }
 
+    public long idled() {
+        return config.crew.idled();
+    }
+
     synchronized String notes() {
         for (Leg leg : legs) {
             note(leg, "left");
@@ -994,6 +998,7 @@ public final class RouteChain {
                 return null;
             }
             config.crew.resting(1);
+            long napped = System.nanoTime();
             try {
                 for (int nap = 0; nap < NAPS; nap++) {
                     if (config.crew.waits()) {
@@ -1010,6 +1015,7 @@ public final class RouteChain {
                 return null;
             } finally {
                 config.crew.resting(-1);
+                config.crew.idled(System.nanoTime() - napped);
             }
         }
         return null;
