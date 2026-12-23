@@ -332,7 +332,7 @@ final class ExactRun {
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.frame = problem.region;
-            search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
+            search.once = problem.worlds.size() == 1 && gate == null && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
             search.through = gate != null || i + 1 < turns || cell != null || decide != null || LEAN > 0;
             double joined = speeds(i);
