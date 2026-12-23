@@ -188,7 +188,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
                 ProofNode bare = ExactLandWay.unwrapped(next);
                 if (q == null) {
                     if (!problem.goal.possible(bare, next.y, next.y)) return;
-                } else if (Math.abs(next.y - q[4]) > LEVEL || next.vy != place.vy || next.ground != place.ground || ExactRivalPlace.flags(next) != place.flags || !place.meets(rules.tile(next))) return;
+                } else if (Math.abs(next.y - q[4]) > LEVEL || next.vy != place.vy || next.ground != place.ground || !ExactRivalPlace.takes(next, place.flags, place.either) || !place.meets(rules.tile(next))) return;
                 seen[0]++;
                 ExactLandStep step = ExactLandSet.step(next.set);
                 if (step == null || step.lost()) step = ExactLandWay.step(rules, from, bare);
