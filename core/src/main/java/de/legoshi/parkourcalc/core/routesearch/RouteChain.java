@@ -110,8 +110,8 @@ public final class RouteChain {
     private static final double OWN_SECONDS = 6.0;
     private static final double OWN_SEAMS = 0.3;
     private static final long GRAB_WORK = 250_000L;
-    private static final long ALOFT = 4L;
-    private static final long GRAB_NANOS = 1_500_000_000L;
+    private static final long ALOFT_NANOS = 6_000_000_000L;
+    private static final long GRAB_NANOS = Long.getLong("pkc.route.grabMillis", 3000L) * 1_000_000L;
     private static final double GRIP = 0.3;
     private static final double SIDE = 0.3001;
     private static final double SPRING = 1.0;
@@ -391,7 +391,7 @@ public final class RouteChain {
 
         private void grab(RouteChainGrab grab) {
             if (grab != null) {
-                PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + System.nanoTime() - sliced > (from.aloft ? ALOFT : 1) * GRAB_NANOS, (player, keys, yaws) -> grabbed(this, player, keys, yaws));
+                PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + System.nanoTime() - sliced > (from.aloft ? ALOFT_NANOS : GRAB_NANOS), (player, keys, yaws) -> grabbed(this, player, keys, yaws));
                 plates.put(search, grab);
                 turns.add(search);
             }
