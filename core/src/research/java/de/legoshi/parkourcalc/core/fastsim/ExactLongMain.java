@@ -87,6 +87,19 @@ public final class ExactLongMain {
         ProofNode begun = new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0, ExactStart.set(start));
         boolean refused = field.dead(begun, limit);
         say("TABLE limit %d %s tops %d of %d map %.1f s table %.1f s", limit, refused ? "refuses the start" : "open", known.map.useful().length, known.map.size(), map, field.seconds);
+        if (Boolean.getBoolean("pkc.long.deep")) {
+            long since = System.nanoTime();
+            int least = Math.max(1, known.least());
+            for (; least <= limit; least++) {
+                if (field.dead(begun, least)) continue;
+                String way = field.way(begun, least);
+                if (way.endsWith(" none")) continue;
+                say("DEEP way in %d%s", least, way);
+                break;
+            }
+            say("DEEP limit %d at least %d in %.1f s", limit, least, (System.nanoTime() - since) / 1e9);
+            return;
+        }
         if (refused && Boolean.getBoolean("pkc.long.quick")) return;
         int bound = 0;
         int number = 0;

@@ -176,8 +176,11 @@ public final class ExactLongTree {
         if (k <= p.limit) {
             ExactBackField field = new ExactBackField(given);
             ProofNode at = node(own);
-            while (k <= p.limit && field.dead(at, k)) k++;
-            if (k <= p.limit) way = field.way(at, k);
+            for (; k <= p.limit; k++) {
+                if (field.dead(at, k)) continue;
+                way = field.way(at, k);
+                if (!way.endsWith(" none")) break;
+            }
         }
         p.over = k > p.limit;
         p.table = Math.max(p.table, Math.min(k, p.limit + 1));
