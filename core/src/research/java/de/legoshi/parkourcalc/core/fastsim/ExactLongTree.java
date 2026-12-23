@@ -82,6 +82,7 @@ public final class ExactLongTree {
         int step = 2;
         boolean over;
         boolean asked;
+        boolean walked;
         boolean split;
         boolean refined;
         List<Stop> way = new ArrayList<Stop>();
@@ -319,6 +320,43 @@ public final class ExactLongTree {
         else p.asked = true;
     }
 
+    private void walk(Part p) {
+        long since = System.nanoTime();
+        prepare(p);
+        FastPlayer own = begin(p);
+        int before = p.own();
+        int limit = Math.min(most, before + Math.max(6, before / 4));
+        ExactCase given = new ExactCase(null, world, own, goal(p), limit, true);
+        ExactLong one = new ExactLong(null, world, own, goal(p), limit, new ExactLong.Settings("2:0:"));
+        one.known = given;
+        one.field = new ExactLongAhead(given, new ExactBackField(given));
+        one.limit = limit;
+        one.through = false;
+        one.facts.addAll(ProofMap.FACTS);
+        if (p.from != null) {
+            double[] area = p.from.top;
+            one.area = new double[] {area[1], area[2], area[3], area[4], ExactStart.speed(own) + 1.0e-6};
+            if (p.from.set != null) {
+                ProofSet set = p.from.set;
+                one.area = new double[] {-set.support(-1, 0, 0), set.support(1, 0, 0), -set.support(0, -1, 0), set.support(0, 1, 0), ExactStart.speed(own) + 1.0e-6};
+                one.ways = new double[16];
+                for (int i = 0; i < 16; i++) one.ways[i] = set.supportSpeed(StrictMath.cos(i * Math.PI / 8), StrictMath.sin(i * Math.PI / 8)) + 1.0e-9;
+            }
+        }
+        long from = System.nanoTime();
+        try {
+            one.run(limit, Math.min(deadline, from + (long) (3 * ASK * 1e9)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        boolean whole = one.firstWet == ExactLong.NEVER && one.firstLeft == ExactLong.NEVER && one.odd == 0;
+        int found = one.goalTick >= 0 ? one.goalTick : one.stopped ? one.front : limit + 1;
+        if (whole) p.exact = Math.max(p.exact, found);
+        p.walked = !whole || one.goalTick >= 0 || one.stopped || limit >= most;
+        say("WALK %d limit %d at least %d %s places %d in %.1f and %.1f s", p.id, limit, p.own(), !whole ? "NO BOUND" : one.goalTick >= 0 ? "goal met" : one.stopped ? "stopped" : "nothing left", one.places.size(), (from - since) / 1e9, (System.nanoTime() - from) / 1e9);
+        one.clear();
+    }
+
     private void split(Part p) {
         p.split = true;
         int middle = p.table / 2;
@@ -407,6 +445,10 @@ public final class ExactLongTree {
         }
         if (!p.asked) {
             exact(p);
+            return true;
+        }
+        if (!p.walked && p.exact < most) {
+            walk(p);
             return true;
         }
         if (!p.split) {
