@@ -326,8 +326,20 @@ final class RouteOrder {
     int kept;
 
     RouteOrder(RouteChainMap chain, AABB goal, Config config) {
+        this(chain, chain.map, goal, config);
+    }
+
+    static PlanMap begun(PlanMap map, FastPlayer start) {
+        if (start.onGround) {
+            return map;
+        }
+        int ladder = WindowScene.holds(start) ? map.ladderUnder(start) : PlanMap.NONE;
+        return ladder < 0 ? map.standing(start, PlanMap.NONE) : map.holding(start, ladder);
+    }
+
+    RouteOrder(RouteChainMap chain, PlanMap map, AABB goal, Config config) {
         this.chain = chain;
-        this.map = chain.map;
+        this.map = map;
         this.goal = goal;
         this.config = config;
         this.goalCells = map.area(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
@@ -667,7 +679,7 @@ final class RouteOrder {
         if (start.surface >= 0) {
             start.node = start.node == null ? chain.on(start.surface, start.x[0], start.z[0]) : start.node;
             known.add(0, start);
-        } else if (STARTS && from == map.origin) {
+        } else if (STARTS && from == chain.map.origin) {
             start.node = chain.start;
             known.add(0, start);
         }
@@ -843,7 +855,7 @@ final class RouteOrder {
         }
         List<Integer> now = new ArrayList<Integer>();
         List<RouteOrderLabel> laters = new ArrayList<RouteOrderLabel>();
-        for (int more = 1; more <= SPRINGS_LATER && from.bounce > 0.0 && from.before.surface >= 0 && from.before.bounce <= 0.0; more++) {
+        for (int more = 1; more <= SPRINGS_LATER && from.bounce > 0.0 && from.before != null && from.before.surface >= 0 && from.before.bounce <= 0.0; more++) {
             RouteOrderLabel later = new RouteOrderLabel(from.before, from.surface, from.tick + more, from.run + more, from.leg, from.cells, from.bounce, false).like(from);
             later.node = from.node;
             later.left = from.left;

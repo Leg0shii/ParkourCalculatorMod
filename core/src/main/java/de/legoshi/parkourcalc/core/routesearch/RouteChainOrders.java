@@ -548,12 +548,35 @@ final class RouteChainOrders {
             next++;
         }
         if (way.until - next >= LEAST) {
-            add(new Way(way.keys, way.yaws, way.states, next, way.until));
+            add(new Way(way.keys, way.yaws, way.states, aloft(way, next, lost), way.until));
         }
         if (lost - way.begins >= LEAST) {
             add(new Way(way.keys, way.yaws, way.states, way.begins, lost));
         }
     }
+
+    private static final int ALOFT = Integer.getInteger("pkc.route.ordersAloft", 12);
+
+    private static int aloft(Way way, int lands, int lost) {
+        int out = lands;
+        while (lands - out < ALOFT && out - 1 > lost && free(way.states[out - 1])) {
+            out--;
+        }
+        while (lands - out < ALOFT && out - 1 > lost && climbs(way.states[out - 1], way.states[out])) {
+            out--;
+        }
+        return out;
+    }
+
+    private static boolean free(FastPlayer p) {
+        return !p.onGround && !p.inWater && !WindowScene.holds(p) && (p.medium == 0 || p.motionY > 0.0);
+    }
+
+    private static boolean climbs(FastPlayer p, FastPlayer next) {
+        return !p.onGround && !p.inWater && WindowScene.holds(p) && Math.abs(next.posY - p.posY - PlanReach.CLIMB) < CLIMBS;
+    }
+
+    private static final double CLIMBS = 1.0e-3;
 
     private RouteGoal top(Way way) {
         FastPlayer p = way.states[way.until];
