@@ -22,6 +22,7 @@ final class RouteFeed {
     private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 1500L) * 1_000_000L;
 
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
+    private static final int FULL_BESIDE = Integer.getInteger("pkc.route.calmFullShare", 2);
     private static final long SETTLE_NANOS = Long.getLong("pkc.route.settleMs", 6000L) * 1_000_000L;
     private static final long LAST_NANOS = Long.getLong("pkc.route.lastCalmMs", 1500L) * 1_000_000L;
     private static final long LONGER_NANOS = Long.getLong("pkc.route.longerWaitMs", 7000L) * 1_000_000L;
@@ -463,7 +464,7 @@ final class RouteFeed {
                     from = source;
                     stopped = stops;
                 }
-                WaveRoute w = calmers.apply(alone || stopped > 0 ? threads : Math.max(1, threads / BESIDE));
+                WaveRoute w = calmers.apply(alone || stopped > 0 ? threads : Math.max(1, threads / (next == FULL ? FULL_BESIDE : BESIDE)));
                 synchronized (this) {
                     if (best != rows || stops != stopped) continue;
                     running = w;
