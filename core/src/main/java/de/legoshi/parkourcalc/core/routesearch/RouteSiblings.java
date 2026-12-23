@@ -428,8 +428,11 @@ final class RouteSiblings {
         if (own != null) {
             stretches(own);
         }
+        boolean turn = true;
         while (!over()) {
-            Route route = touches.idle() ? next() : touched();
+            boolean touching = !touches.idle() && (turn || idle());
+            turn = !touching;
+            Route route = touching ? touched() : next();
             if (route == null) {
                 if (!pause()) {
                     return;
