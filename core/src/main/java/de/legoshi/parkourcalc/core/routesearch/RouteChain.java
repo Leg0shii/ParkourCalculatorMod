@@ -124,6 +124,7 @@ public final class RouteChain {
     private static final boolean ASIDE = RouteChainCrew.ALONE && !"false".equals(System.getProperty("pkc.route.chainAside"));
     static final long SERVE_MILLIS = 20L;
     private static final int PIONEERS = Integer.getInteger("pkc.route.chainPioneers", 3);
+    private static final boolean PIONEERS_PER_PLACE = !"false".equals(System.getProperty("pkc.route.chainPioneersPerPlace"));
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_NAMES = 3;
@@ -580,6 +581,7 @@ public final class RouteChain {
     private final RouteChainSeams seams;
     private final RouteChainSeams.Config sewing = new RouteChainSeams.Config();
     private final AtomicLong aside = new AtomicLong();
+    private final Map<RouteChainMap.Node, Integer> pioneered = new HashMap<RouteChainMap.Node, Integer>();
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
@@ -1222,13 +1224,16 @@ public final class RouteChain {
     private Leg pioneer(double least) {
         Stop best = null;
         for (Stop stop : stops) {
-            if (stop.tries < PIONEERS && !poor(stop) && left(stop) <= least && usable(stop) && (best == null || rank(stop) < rank(best))) {
+            if (stop.tries < PIONEERS && (!PIONEERS_PER_PLACE || pioneered.getOrDefault(stop.node, 0) < PIONEERS) && !poor(stop) && left(stop) <= least && usable(stop) && (best == null || rank(stop) < rank(best))) {
                 best = stop;
             }
         }
         Leg leg = best == null ? null : ready(from(best));
         if (leg != null) {
             leg.eager = true;
+            if (leg.to != null) {
+                pioneered.merge(best.node, 1, Integer::sum);
+            }
         }
         return leg;
     }
