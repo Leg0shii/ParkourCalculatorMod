@@ -128,6 +128,7 @@ public final class RouteChain {
     private static final int AHEAD = 45;
     private static final double FAR = 1000.0;
     private static final double BLAME = 25.0;
+    private static final boolean LEAVES = !"false".equals(System.getProperty("pkc.route.chainLeaves"));
     private static final boolean WAITS = !"false".equals(System.getProperty("pkc.route.chainWaits"));
     private static final int LEAST_WAIT = 4;
     private static final int MOST_WAIT = 200;
@@ -314,6 +315,9 @@ public final class RouteChain {
                 return;
             }
             late = least > wanted + LEAST_WAIT;
+            for (int last : LEAVES ? mapped.map.goalLeaves(least, least + config.spares[config.spares.length - 1]) : Collections.<Integer>emptyList()) {
+                turns.add(search(last, -1));
+            }
             for (int spare : config.spares) {
                 turns.add(search(MOST_TICKS, spare));
             }

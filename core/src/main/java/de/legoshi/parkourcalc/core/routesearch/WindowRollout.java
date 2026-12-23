@@ -103,7 +103,7 @@ final class WindowRollout {
     private final FastPlayer snapped = new FastPlayer();
 
     private FastPlayer origin;
-    private final WindowScene scene;
+    final WindowScene scene;
     private final Movement189 movement;
     private final FastPlayer player = new FastPlayer();
     int at;
