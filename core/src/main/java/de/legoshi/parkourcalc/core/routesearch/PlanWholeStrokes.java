@@ -22,13 +22,22 @@ final class PlanWholeStrokes {
         for (PlanCandidate piece : pieces) {
             for (int i = 0; i < piece.plan.size(); i++) {
                 WindowContact c = piece.plan.contact(i);
-                if (c.climbedTo) {
+                if (c.climbedTo && pressed(c.jumps)) {
                     add(c.jumps);
                 } else if (c.ladder != null && c.ladder.wet() && c.ladder.key == FastMovement.JUMP) {
                     add(c.ladder.sneaks);
                 }
             }
         }
+    }
+
+    private static boolean pressed(boolean[] pattern) {
+        for (boolean press : pattern) {
+            if (press) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void add(boolean[] pattern) {

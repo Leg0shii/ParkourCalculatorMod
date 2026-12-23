@@ -1116,7 +1116,7 @@ final class RouteChainBeam {
         }
         look.goesOn(longest);
         c.pauses = PAUSED > 0;
-        c.knownShare = old ? KNOWN_SHARE : c.knownShare;
+        c.knownShare = KNOWN_WINDOWS && old ? KNOWN_SHARE : c.knownShare;
         c.knownGiven = KNOWN_WINDOWS && KNOWN_ARRIVALS;
         c.cancelled = look;
         c.onRoute = look;
