@@ -1250,6 +1250,7 @@ public final class WaveRoute {
 
     static final boolean LEAN = Boolean.parseBoolean(System.getProperty("pkc.route.calmLean", "true"));
     private static final long LEAN_PLAN = Long.getLong("pkc.route.leanPlanMs", 2000L) * 1_000_000L;
+    private static final long LEAN_QUICK = Long.getLong("pkc.route.leanQuickMs", 1000L) * 1_000_000L;
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
     private static final long LEAN_EVEN = Long.getLong("pkc.route.leanEvenMs", 1000L) * 1_000_000L;
@@ -1328,7 +1329,8 @@ public final class WaveRoute {
         }
         List<InputRow> shown = near;
         boolean seen = shown != null && shown != rows && shown.size() == rows.size() && lands(shown);
-        long planNanos = lastNanos > 0L ? lastNanos * 3 / 10 : quick ? Math.min(quickNanos, quickCap < QUICK_CAP ? PLAN_CALM_QUICK_NANOS / 2 : PLAN_CALM_QUICK_NANOS) : slim ? shared(LEAN_PLAN) : PLAN_CALM_NANOS;
+        long quickPlan = slim && LEAN_QUICK > 0L ? Math.min(PLAN_CALM_QUICK_NANOS, shared(LEAN_QUICK)) : PLAN_CALM_QUICK_NANOS;
+        long planNanos = lastNanos > 0L ? lastNanos * 3 / 10 : quick ? Math.min(quickNanos, quickCap < QUICK_CAP ? quickPlan / 2 : quickPlan) : slim ? shared(LEAN_PLAN) : PLAN_CALM_NANOS;
         WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach, () -> cancelled);
         note.append(String.format(Locale.ROOT, "swap reached=%b idle=%d before=%.3f after=%.3f plan=%b tries=%d landed=%d relax=%.0fms",
                 smooth.reached, smooth.idle, smooth.before, smooth.after, smooth.planLanded, smooth.tries, smooth.landed, smooth.relaxNanos / 1e6));
@@ -1712,7 +1714,7 @@ public final class WaveRoute {
         return p;
     }
 
-    private WaveSearch.Goal reach() {
+    WaveSearch.Goal reach() {
         return reach(goal);
     }
 
