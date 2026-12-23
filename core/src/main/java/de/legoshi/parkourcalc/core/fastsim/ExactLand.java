@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -26,10 +27,12 @@ final class ExactLand {
     private static final double DIVE_SHARE = 0.5;
     private static final int LAST = 10;
     private static final int LAST_WIDER = 8;
+    private static final int WIDEST = 128;
     private static final int PLANS = 4;
     private static final int[][] HARDER = {{4, 12}, {16, 12}, {64, 12}};
     private static final double ALIKE = 1.0e-7;
     private static final double APART = 0.02;
+    private static final double EVEN = 1.0e-5;
     private static final int AGAIN = 6;
     private static final double NEXT_TO = 1.0e-3;
     private static final double LEVEL = 1.0e-9;
@@ -99,6 +102,7 @@ final class ExactLand {
     int reached;
     double bestRoom;
     String stuck = "";
+    int backs;
     BooleanSupplier stop = () -> false;
     Consumer<String> say;
     private double[][] planPlace;
@@ -429,7 +433,8 @@ final class ExactLand {
         double size = Math.hypot(ux, uz);
         double wanted = Math.toDegrees(Math.atan2(-ux, uz));
         for (int held : HELD) {
-            for (int more = 0; more < (p.onGround ? 4 : 2); more++) {
+            double[] rise = {Double.NaN, Double.NaN};
+            for (int more = 0; more < (p.onGround || rules.water != null ? 4 : 2); more++) {
                 int creep = more & 1;
                 boolean leaps = more > 1;
                 int keys = held | (creep == 1 ? FastMovement.SNEAK : 0) | (leaps ? FastMovement.JUMP : 0);
@@ -439,7 +444,12 @@ final class ExactLand {
                 model.tick(q, keys);
                 double f = q.moveForward * 0.98F;
                 double s = q.moveStrafe * 0.98F;
-                double base = p.onGround ? ground(p, q, t) : p.jumpMovementFactor;
+                if (!leaps) {
+                    rise[creep] = q.motionY;
+                } else if (!p.onGround && q.motionY == rise[creep]) {
+                    continue;
+                }
+                double base = q.inWater ? ExactWater.THRUST : p.onGround ? ground(p, q, t) : p.jumpMovementFactor;
                 double length = f * f + s * s;
                 double ahead = 0.0;
                 double left = 0.0;
@@ -448,7 +458,7 @@ final class ExactLand {
                     ahead = f * scale;
                     left = s * scale;
                 }
-                if (leaps && q.sprinting) ahead += 0.2F;
+                if (leaps && p.onGround && q.sprinting) ahead += 0.2F;
                 double ring = Math.hypot(ahead, left);
                 if (ring < 1.0e-6) {
                     add(out, q, from, keys, t);
@@ -458,6 +468,10 @@ final class ExactLand {
                 double turn = wanted + lean;
                 boolean close = Math.abs(ring - size) < 0.02 * ring;
                 for (double off : NEAR) play(out, from, keys, turn + off, t);
+                if (close && Math.abs(ring - size) > EVEN) {
+                    if (Math.abs(ux) < ring) near(out, from, keys, lean, ux, Math.copySign(Math.sqrt(ring * ring - ux * ux), uz), t);
+                    if (Math.abs(uz) < ring) near(out, from, keys, lean, Math.copySign(Math.sqrt(ring * ring - uz * uz), ux), uz, t);
+                }
                 if (!close) {
                     for (double off : WIDE) if (off != 0.0) play(out, from, keys, turn + off, t);
                     if (Math.abs(ux) < ring) {
@@ -486,6 +500,11 @@ final class ExactLand {
 
     private static double against(double needed, double r, double along) {
         return Math.copySign(Math.max(Math.abs(needed) + TOUCH, Math.sqrt(Math.max(0.0, r * r - along * along))), needed);
+    }
+
+    private void near(List<Move> out, Move from, int keys, double lean, double x, double z, int t) {
+        double turn = Math.toDegrees(Math.atan2(-x, z)) + lean;
+        for (double off : NEAR) play(out, from, keys, turn + off, t);
     }
 
     private void side(List<Move> out, Move from, int keys, double lean, double x, double z, int t) {
@@ -556,7 +575,7 @@ final class ExactLand {
             if (fresh && t > 0 && !layer.isEmpty()) settles(layer.get(0).at, t);
             boolean open = !fresh && t % AGAIN != 0 || plans(layer, t, least);
             fresh = false;
-            List<Move> next = open ? next(layer, t, n - t <= LAST ? LAST_WIDER * wide : wide, least) : new ArrayList<Move>();
+            List<Move> next = open ? next(layer, t, n - t <= LAST ? Math.min(WIDEST, LAST_WIDER * wide) : wide, least) : new ArrayList<Move>();
             if (next == null) return null;
             if (t + 1 == n && !next.isEmpty()) return chain(next.get(0));
             if (!next.isEmpty()) {
@@ -568,7 +587,8 @@ final class ExactLand {
                 continue;
             }
             if (t > until) {
-                if (layer.size() > 0) stuck = stuck(layer.get(0), t, 0) + why();
+                if (layer.size() > 0 && t == reached) stuck = stuck(layer.get(0), t, 0) + why();
+                backs++;
                 harder = 0;
             }
             if (harder == HARDER.length) {
