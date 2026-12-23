@@ -213,6 +213,12 @@ final class ChainBench {
             at.yaw = Float.parseFloat(q[q.length - 1]);
             movement.world(p.timeline == null ? p.world : p.timeline[Math.min(t, p.timeline.length - 1)]);
             movement.tick(at, Character.isDigit(q[0].charAt(0)) ? Integer.parseInt(q[0]) : SwapBench.keys(text.get(t).substring(0, text.get(t).indexOf(' '))));
+            if (t + 1 == Integer.getInteger("pkc.chain.runFrom", 0)) {
+                de.legoshi.parkourcalc.core.routesearch.RunProbe.run(p.world, p.timeline, at, t + 1, p.goal, System.getProperty("pkc.chain.runTo", ""));
+            }
+            if (t + 1 >= Integer.getInteger("pkc.chain.listFrom", Integer.MAX_VALUE) && t < Integer.getInteger("pkc.chain.listTo", 0)) {
+                way.append(String.format(Locale.ROOT, "%n    %d %s (%.3f %.3f %.3f) v %.3f %.3f %.3f%s%s", t + 1, text.get(t), at.posX, at.posY, at.posZ, at.motionX, at.motionY, at.motionZ, at.collidedHorizontally ? " wall" : "", at.onGround ? " ground" : ""));
+            }
             if (at.onGround != ground) {
                 way.append(String.format(Locale.ROOT, "%n  %d %s (%.2f %.2f %.2f) v %.3f %.3f = %.3f", t + 1, at.onGround ? "land" : "off ", at.posX, at.posY, at.posZ, at.motionX, at.motionZ, Math.hypot(at.motionX, at.motionZ)));
             }

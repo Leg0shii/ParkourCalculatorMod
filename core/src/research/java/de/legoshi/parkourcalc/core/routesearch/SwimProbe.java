@@ -24,7 +24,7 @@ public final class SwimProbe {
         RouteChainMap.Node from = start.onGround ? map.on(map.map.surfaceUnder(start), start.posX, start.posZ) : map.start;
         RouteChainMap.Hop hop = null;
         for (RouteChainMap.Hop h : from.hops.values()) {
-            hop = h.swims && h.to.stands() && (hop == null || map.cost(h) + h.to.left < map.cost(hop) + hop.to.left) ? h : hop;
+            hop = (h.swims || Boolean.getBoolean("pkc.swim.leg")) && h.to.stands() && map.name(h.to).contains(System.getProperty("pkc.swim.to", "")) && (hop == null || map.cost(h) + h.to.left < map.cost(hop) + hop.to.left) ? h : hop;
         }
         for (RouteChainMap.Node end : map.aims) {
             StringBuilder way = new StringBuilder("WAY " + map.name(from));
@@ -38,6 +38,10 @@ public final class SwimProbe {
             return;
         }
         double seconds = Double.parseDouble(System.getProperty("pkc.swim.seconds", "6"));
+        if (Boolean.getBoolean("pkc.swim.leg")) {
+            leg(world, timeline, start, map, from, hop.to, seconds);
+            return;
+        }
         for (String way : System.getProperty("pkc.swim.ways", "bcad").split("")) {
             long t0 = System.nanoTime();
             double[] first = {0.0};
@@ -79,6 +83,20 @@ public final class SwimProbe {
                 search[0].run();
             }
             System.out.println(String.format(Locale.ROOT, "PROBE %s map %.2f to %s first possible %d:%s total %.2f s %.2fM", way, mapped, map.name(hop.to), search[0].firstPossibleTick(), out, (System.nanoTime() - t0) / 1.0e9, search[0].work() / 1.0e6));
+        }
+    }
+
+    private static void leg(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteChainMap map, RouteChainMap.Node from, RouteChainMap.Node to, double seconds) {
+        for (int tier = 0; tier <= Integer.getInteger("pkc.swim.tier", 0); tier++) {
+            long t0 = System.nanoTime();
+            RouteChainKick kick = RouteChainSwim.kick(world, timeline, start, RouteChain.springy(map, from, to), tier);
+            StringBuilder out = new StringBuilder();
+            while (kick != null && RouteChainSwim.slice(kick, tier, () -> System.nanoTime() - t0 > seconds * 1.0e9, (p, keys, yaws) -> out.append(String.format(Locale.ROOT, " [%d at %.2f s, %.2fM, %.2f %.2f v %.3f]", keys.length, (System.nanoTime() - t0) / 1.0e9, kick.work() / 1.0e6, p.posX, p.posZ, p.motionY)))) {
+                if (System.nanoTime() - t0 > seconds * 1.0e9) {
+                    break;
+                }
+            }
+            System.out.println(String.format(Locale.ROOT, "LEG tier %d to %s:%s total %.2f s, %.2fM", tier, map.name(to), out, (System.nanoTime() - t0) / 1.0e9, kick == null ? 0.0 : kick.work() / 1.0e6));
         }
     }
 

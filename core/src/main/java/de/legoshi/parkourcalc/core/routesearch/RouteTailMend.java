@@ -33,6 +33,10 @@ final class RouteTailMend {
     private final Mended mended;
     private final Map<RouteChainMap.Node, Integer> tired = new HashMap<RouteChainMap.Node, Integer>();
     private RouteChainMap.Node node;
+    private RouteChainMap.Node lateAt;
+    private double lateBy;
+    private int[] lateKeys;
+    private float[] lateYaws;
     private RouteChainSeams seams;
     private int ticks;
     private double latest;
@@ -51,6 +55,13 @@ final class RouteTailMend {
     }
 
     synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
+        boolean further = lateAt == null || at.left < lateAt.left || at == lateAt && keys.length < lateKeys.length;
+        if (further && keys.length > by && keys.length - by <= MOST_LATE * keys.length) {
+            lateAt = at;
+            lateBy = by;
+            lateKeys = keys;
+            lateYaws = yaws;
+        }
         if (keys.length <= by || keys.length - by > MOST_LATE * keys.length || keys.length >= tired.getOrDefault(at, Integer.MAX_VALUE)) {
             return false;
         }
@@ -70,6 +81,14 @@ final class RouteTailMend {
     synchronized boolean ahead(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
         boolean further = AHEAD && keys.length >= LEAST_AHEAD && (node == null || at.left < node.left) && keys.length < tired.getOrDefault(at, Integer.MAX_VALUE);
         return further && begins(at, by, keys, yaws);
+    }
+
+    synchronized boolean freshens() {
+        if (node != null || lateAt == null || lateKeys.length <= lateBy) {
+            return false;
+        }
+        tired.remove(lateAt);
+        return begins(lateAt, lateBy, lateKeys, lateYaws);
     }
 
     private boolean begins(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
@@ -139,6 +158,10 @@ final class RouteTailMend {
             }
             ticks = keys.length;
             spent = 0L;
+            if (at == lateAt && ticks < lateKeys.length) {
+                lateKeys = keys;
+                lateYaws = yaws;
+            }
             if (ticks > latest) {
                 return;
             }

@@ -23,7 +23,7 @@ import java.util.TreeSet;
 
 final class RouteChainFirst {
 
-    private static final class Tail {
+    static final class Tail {
         final int[] keys;
         final float[] yaws;
         final FastPlayer[] states;
@@ -31,6 +31,8 @@ final class RouteChainFirst {
         final Map<Integer, Integer> breaks = new HashMap<Integer, Integer>();
         final Set<Integer> through = new TreeSet<Integer>();
         final RouteChain.Stop end;
+        private List<int[]> rests;
+        private final Map<List<Integer>, Tail> bent = new HashMap<List<Integer>, Tail>();
 
         Tail(int[] keys, float[] yaws, FastPlayer[] states, int head, RouteChain.Stop end) {
             this.end = end;
@@ -38,6 +40,49 @@ final class RouteChainFirst {
             this.yaws = yaws;
             this.states = states;
             this.head = head;
+        }
+
+        List<int[]> rests() {
+            if (rests == null) {
+                rests = new ArrayList<int[]>();
+                int from = 0;
+                for (int t = 0; t <= keys.length; t++) {
+                    if (t < keys.length && states[t].onGround && goes(states[t], states[t + 1])) {
+                        continue;
+                    }
+                    if (t - from >= LEAST_REST) {
+                        rests.add(new int[]{from, t});
+                    }
+                    from = t + 1;
+                }
+            }
+            return rests;
+        }
+
+        Tail bent(int end, int more) {
+            List<Integer> key = Arrays.asList(end, more);
+            Tail known = bent.get(key);
+            if (known != null) {
+                return known;
+            }
+            int length = keys.length + more;
+            int[] otherKeys = Arrays.copyOf(keys, length);
+            float[] otherYaws = Arrays.copyOf(yaws, length);
+            FastPlayer[] otherStates = Arrays.copyOf(states, length + 1);
+            for (int t = Math.min(end, end + more); t <= length; t++) {
+                int from = t < end + more ? end - 1 : t - more;
+                otherStates[t] = states[from];
+                if (t < length) {
+                    otherKeys[t] = keys[from];
+                    otherYaws[t] = yaws[from];
+                }
+            }
+            Tail out = new Tail(otherKeys, otherYaws, otherStates, head, null);
+            out.through.addAll(through);
+            if (bent.size() < MOST_BENT) {
+                bent.put(key, out);
+            }
+            return out;
         }
     }
 
@@ -142,6 +187,9 @@ final class RouteChainFirst {
     private static final int PLACES = 2;
     private static final int OPEN = 2;
     private static final int OWN_SHARE = 5;
+    private static final boolean BENDS = !"false".equals(System.getProperty("pkc.route.chainBends"));
+    private static final int LEAST_REST = 3;
+    private static final int MOST_BENT = 64;
     private static final boolean TIMED = !"false".equals(System.getProperty("pkc.route.chainTimedJoins"));
     private static final int LONGEST_WAIT = 200;
     private static final int LEAST_WAIT = 4;
@@ -362,7 +410,11 @@ final class RouteChainFirst {
             boolean arrives = o.onGround && (t == 1 || !tail.states[t - 1].onGround);
             if (arrives && Math.abs(o.posY - p.posY) < HEIGHT && Math.abs(o.motionY - p.motionY) < HEIGHT) {
                 double away = Math.hypot(o.posX - p.posX, o.posZ - p.posZ);
-                if (away < FAR && timed && breaks(tail, now - t) >= t) {
+                boolean late = away < FAR && timed && breaks(tail, now - t) >= t;
+                Tail bent = late && BENDS && tail.end == null ? bent(tail, now - t, t) : null;
+                if (bent != null) {
+                    near.add(new Pair(landing, bent, t, away + MOTION * Math.hypot(o.motionX - p.motionX, o.motionZ - p.motionZ)));
+                } else if (late) {
                     untimely++;
                     early = tail.end != null ? early : Math.min(early, wait(tail, now, t));
                 } else if (away < FAR) {
@@ -375,6 +427,21 @@ final class RouteChainFirst {
         if (near.isEmpty() && early < Integer.MAX_VALUE && waited.merge(Arrays.<Object>asList(landing.stop.node, tail, now + early), 1, Integer::sum) <= WAITS_KEPT) {
             waits.add(new Wait(landing, early));
         }
+    }
+
+    private Tail bent(Tail tail, int later, int onto) {
+        int more = heads.get(tail.head).since - later;
+        for (int[] rest : tail.rests()) {
+            int from = Math.max(rest[0], onto + 1);
+            if (more == 0 || rest[1] - from + more < 0 || rest[1] <= from) {
+                continue;
+            }
+            Tail out = tail.bent(rest[1], more);
+            if (breaks(out, later) < onto) {
+                return out;
+            }
+        }
+        return null;
     }
 
     private int wait(Tail tail, int now, int onto) {
@@ -449,7 +516,10 @@ final class RouteChainFirst {
     }
 
     private synchronized void add(Tail tail) {
-        note.append(String.format(Locale.ROOT, " tail %d %d at %.1f", tail.head, tail.keys.length, (System.nanoTime() - began) / 1.0e9));
+        note.append(String.format(Locale.ROOT, " tail %d %d at %.1f from %d", tail.head, tail.keys.length, (System.nanoTime() - began) / 1.0e9, heads.get(tail.head).since));
+        for (int[] rest : tail.rests()) {
+            note.append(String.format(Locale.ROOT, " rests %d to %d (%.1f %.1f %.1f)", rest[0], rest[1], tail.states[rest[0]].posX, tail.states[rest[0]].posY, tail.states[rest[0]].posZ));
+        }
         tails.add(tail);
         heads.get(tail.head).done = true;
         for (Landing landing : landings) {

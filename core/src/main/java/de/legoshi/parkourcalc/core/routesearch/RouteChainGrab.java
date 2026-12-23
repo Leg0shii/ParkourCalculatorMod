@@ -35,6 +35,7 @@ final class RouteChainGrab {
     private static final int MOST_TIMES = 6;
     private static final double INSIDE = 0.002;
     private static final double SLIDE = 0.3;
+    static final double QUARTER = 0.25;
     private static final int SPARE = 14;
     private static final int LATER = "false".equals(System.getProperty("pkc.route.grabLater")) ? 0 : 14;
     private static final int CLIMBS = 24;
@@ -48,14 +49,19 @@ final class RouteChainGrab {
     private final double[] open;
     private final int times;
     private final int extra;
+    private final double[] spot;
     private double[] seen;
     private boolean stands;
 
     RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor) {
-        this(worlds, x, y, z, floor, high(floor - y), new double[]{REST, REST, REST, REST}, 0, 0);
+        this(worlds, x, y, z, floor, null);
     }
 
-    private RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor, double high, double[] open, int times, int extra) {
+    RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor, double[] spot) {
+        this(worlds, x, y, z, floor, high(floor - y), new double[]{REST, REST, REST, REST}, 0, 0, spot);
+    }
+
+    private RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor, double high, double[] open, int times, int extra, double[] spot) {
         this.worlds = worlds;
         this.x = x;
         this.y = y;
@@ -65,21 +71,22 @@ final class RouteChainGrab {
         this.open = open;
         this.times = times;
         this.extra = extra;
+        this.spot = spot;
     }
 
     RouteChainGrab narrower() {
-        return seen == null || times >= MOST_TIMES ? null : new RouteChainGrab(worlds, x, y, z, floor, high, seen, times + 1, extra);
+        return seen == null || times >= MOST_TIMES ? null : new RouteChainGrab(worlds, x, y, z, floor, high, seen, times + 1, extra, spot);
     }
 
     RouteChainGrab after(PlanSearch search) {
         boolean early = stands && seen == null && times == 0 && extra < LATER && search.sims() == 0L;
-        return early ? new RouteChainGrab(worlds, x, y, z, floor, high, open, 0, LATER) : narrower();
+        return early ? new RouteChainGrab(worlds, x, y, z, floor, high, open, 0, LATER, spot) : narrower();
     }
 
     RouteChainGrab lower() {
         double low = falling(floor - y);
         boolean lowest = !worlds[0].at(x, y - 1, z).has(BlockKind.LADDER);
-        return lowest && low < high - LOWER ? new RouteChainGrab(worlds, x, y, z, floor, low, open, 0, 0) : null;
+        return lowest && low < high - LOWER ? new RouteChainGrab(worlds, x, y, z, floor, low, open, 0, 0, spot) : null;
     }
 
     static boolean above(double floor) {
@@ -194,8 +201,9 @@ final class RouteChainGrab {
         private final AABB region;
 
         Rung(FastPlayer from) {
-            region = new AABB(new Vec3dCore(x + low(from.posX - x), y + high, z + low(from.posZ - z)),
-                    new Vec3dCore(x + 1.0 - low(x + 1.0 - from.posX), y + high, z + 1.0 - low(z + 1.0 - from.posZ)));
+            boolean all = spot == null;
+            region = new AABB(new Vec3dCore(x + (all ? low(from.posX - x) : Math.max(INSIDE, spot[0] - QUARTER)), y + high, z + (all ? low(from.posZ - z) : Math.max(INSIDE, spot[1] - QUARTER))),
+                    new Vec3dCore(x + 1.0 - (all ? low(x + 1.0 - from.posX) : Math.max(INSIDE, 1.0 - spot[0] - QUARTER)), y + high, z + 1.0 - (all ? low(z + 1.0 - from.posZ) : Math.max(INSIDE, 1.0 - spot[1] - QUARTER))));
         }
 
         private double low(double from) {
