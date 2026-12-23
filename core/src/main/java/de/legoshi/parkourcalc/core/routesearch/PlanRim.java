@@ -45,7 +45,7 @@ final class PlanRim {
     static PlanForward ways(PlanMap map, int ticks, BooleanSupplier stopped) {
         PlanMap wide = map.rimmed();
         try {
-            PlanForward ways = new PlanForward(wide, ticks, stopped);
+            PlanForward ways = new PlanForward(wide, PlanForward.spared(ticks), stopped);
             int first = ways.seekGoal();
             return first >= 0 && first <= ticks && used(ways, wide, ticks) ? ways : null;
         } catch (CancellationException e) {

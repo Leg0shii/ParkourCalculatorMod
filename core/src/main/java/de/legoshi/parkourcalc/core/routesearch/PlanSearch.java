@@ -362,6 +362,7 @@ public final class PlanSearch {
     private volatile long crewUntil;
     private volatile long mostWork;
     private volatile int firstPossibleTick = -1;
+    private PlanForward usual;
     private volatile int longestTried;
     private volatile PlanMap map;
     private volatile PlanMapped rareWays;
@@ -526,6 +527,7 @@ public final class PlanSearch {
         String gap;
         try {
             gap = prepare();
+            gap = gap.equals(NO_WAY) && oddOnly() ? "" : gap;
             nanos.addAndGet(Stage.MAP.ordinal(), System.nanoTime() - began);
             if (gap.isEmpty()) {
                 open();
@@ -562,6 +564,7 @@ public final class PlanSearch {
             }
             gap = swims ? NO_WAY : plan(false);
             if (gap.equals(NO_WAY)) {
+                usual = i == 0 && !swims ? forward : usual;
                 gap = plan(true);
                 mostWork = Math.max(mostWork, config.waterWork);
                 crewUntil = Math.max(crewUntil, config.waterWork);
@@ -624,7 +627,7 @@ public final class PlanSearch {
             forward = config.mapped;
             forward.serves(config.cancelled);
             map = config.view != null ? config.view : forward.map;
-            limit = Math.min(limit, forward.limit + 1);
+            limit = Math.min(limit, forward.asked + 1);
             firstPossibleTick = forward.firstGoalTick;
             return "";
         }
@@ -644,8 +647,11 @@ public final class PlanSearch {
         if (!map.hasGoal()) {
             return "no ground in the goal";
         }
-        forward = new PlanForward(map, Math.max(config.mapTicks, limit - 1), config.cancelled, crew);
+        int most = Math.max(config.mapTicks, limit - 1);
+        forward = new PlanForward(map, Math.max(most, PlanForward.spared(limit - 1)), config.cancelled, crew);
+        forward.asked = most;
         firstPossibleTick = forward.seekGoal();
+        firstPossibleTick = firstPossibleTick > most ? PlanMap.NONE : firstPossibleTick;
         return firstPossibleTick >= 0 ? "" : config.cancelled.getAsBoolean() ? "stopped" : NO_WAY;
     }
 
@@ -722,7 +728,7 @@ public final class PlanSearch {
             besideNanos = Math.max(besideNanos, config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
             add(springing());
         }
-        if (PlanMovesRare.asked(config.proves) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && map.pools.length == 0 && (map.ladders.length > 0 || PlanMovesDucks.may(map))) {
+        if (odd()) {
             oddNanos = config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             twins = new ArrayList<PlanRoot>();
             add(strange());
@@ -899,7 +905,7 @@ public final class PlanSearch {
                 if (deep == null || deep.springsFrom == deep.surfaces.length) {
                     return;
                 }
-                PlanForward bounces = new PlanForward(deep, limit - 1, PlanSearch.this::abandoned, crew);
+                PlanForward bounces = new PlanForward(deep, PlanForward.spared(limit - 1), PlanSearch.this::abandoned, crew);
                 PlanRoot root = new PlanRoot(origin, new int[0], new float[0], new PlanMapped(deep, bounces, true, PlanSearch.this::abandoned), deep, null, new ArrayList<Integer>());
                 root.springs = true;
                 int possible = bounces.seekGoal();
@@ -918,6 +924,27 @@ public final class PlanSearch {
         return config.spare >= 0 ? Math.max(possible, least) : Math.max(config.leastTicks, Math.max(1, possible));
     }
 
+    private boolean oddOnly() {
+        if (!OTHER_MAPS || usual == null) {
+            return false;
+        }
+        PlanMap last = map;
+        map = usual.map;
+        if (!odd()) {
+            map = last;
+            return false;
+        }
+        deeper = DEEPER[0];
+        springs = false;
+        forward = usual;
+        firstPossibleTick = limit;
+        return true;
+    }
+
+    private boolean odd() {
+        return PlanMovesRare.asked(config.proves) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && map.pools.length == 0 && (map.ladders.length > 0 || PlanMovesDucks.may(map));
+    }
+
     private Task strange() {
         PlanRoot shore = rare(new PlanRoot(origin, new int[0], new float[0], new PlanMapped(map, forward, true, this::abandoned), map, null, new ArrayList<Integer>()));
         return new Task(Stage.MAP, opening(shore), 0) {
@@ -927,7 +954,7 @@ public final class PlanSearch {
                 if (odd == null) {
                     return;
                 }
-                PlanForward past = new PlanForward(odd, limit - 1, PlanSearch.this::abandoned, crew);
+                PlanForward past = new PlanForward(odd, PlanForward.spared(limit - 1), PlanSearch.this::abandoned, crew);
                 PlanMapped mapped = new PlanMapped(odd, past, true, PlanSearch.this::abandoned);
                 add(growing(rare(new PlanRoot(origin, new int[0], new float[0], mapped, odd, null, new ArrayList<Integer>()))));
             }
@@ -1011,7 +1038,7 @@ public final class PlanSearch {
                 if (!PlanMovesPlunges.may(wet)) {
                     return;
                 }
-                PlanForward swims = new PlanForward(wet, limit - 1, PlanSearch.this::abandoned, crew);
+                PlanForward swims = new PlanForward(wet, PlanForward.spared(limit - 1), PlanSearch.this::abandoned, crew);
                 PlanRoot root = new PlanRoot(origin, new int[0], new float[0], new PlanMapped(wet, swims, true, PlanSearch.this::abandoned), wet, null, new ArrayList<Integer>());
                 root.wades = true;
                 wading = root;

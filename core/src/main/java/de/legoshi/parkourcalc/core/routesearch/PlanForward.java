@@ -26,6 +26,7 @@ final class PlanForward implements PlanReach.Landings {
     volatile int firstGoalTick = PlanMap.NONE;
     private final PlanReach reach;
     final int limit;
+    volatile int asked;
     private final Fallen shared;
     private final boolean[] stands;
     private final boolean[] holds;
@@ -53,6 +54,7 @@ final class PlanForward implements PlanReach.Landings {
     private boolean broken;
     private long extraWork;
     private volatile long doneWork;
+    private static final boolean SPARED = !"false".equals(System.getProperty("pkc.plan.sparedMap"));
     private static final boolean ECHO = !"false".equals(System.getProperty("pkc.plan.echo"));
     private static final double SPEEDS = 2000.0;
     private static final double SPILLS = 4.0;
@@ -82,6 +84,7 @@ final class PlanForward implements PlanReach.Landings {
         this.crew = crew;
         this.stopped = stopped;
         this.limit = limit;
+        this.asked = limit;
         this.lately = new Launch[map.surfaces.length];
         this.climbs = new PlanClimbs(map);
         this.reach = new PlanReach(map, this, false);
@@ -105,6 +108,10 @@ final class PlanForward implements PlanReach.Landings {
 
     int last() {
         return limit;
+    }
+
+    static int spared(int ticks) {
+        return SPARED ? ticks + PlanBackward.SPARE_TICKS : ticks;
     }
 
     long work() {

@@ -1311,7 +1311,7 @@ public final class RouteChainSeams {
         }
         PlanMap window = all.window(from, aim.region(), stands, holds);
         window.lowest = all.lowest;
-        return new PlanForward(window, ticks, stopped, new PlanCrew(null), window.pools.length > 0 == all.pools.length > 0 ? falls : null, stands, holds);
+        return new PlanForward(window, PlanForward.spared(ticks), stopped, new PlanCrew(null), window.pools.length > 0 == all.pools.length > 0 ? falls : null, stands, holds);
     }
 
     private static final class Bound {
@@ -1875,7 +1875,7 @@ public final class RouteChainSeams {
             int first = mapped.seekGoal();
             used += mapped.work();
             work.addAndGet(mapped.work());
-            if (first < 0) {
+            if (first < 0 || first > most) {
                 return;
             }
             possible = first;
