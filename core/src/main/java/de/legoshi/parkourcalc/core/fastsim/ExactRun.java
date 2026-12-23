@@ -308,6 +308,10 @@ final class ExactRun {
             if (!shared) report.seconds += field.seconds;
             tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
         }
+        if (decide != null && ExactRivalWaist.stored(problem)) {
+            waist(report, null, deadline);
+            return report;
+        }
         int turns = passes.size() + (refine == null ? 0 : rounds);
         int before = Integer.MAX_VALUE;
         int again = AGAIN;
@@ -450,9 +454,9 @@ final class ExactRun {
         long begin = System.nanoTime();
         ExactRivalWaist waist = new ExactRivalWaist(problem, ahead, this::halted, deadline);
         waist.say = say;
-        waist.rounded = trail.rounded;
+        waist.rounded |= trail != null && trail.rounded;
         if (decide instanceof ExactDuel) waist.learned = ((ExactDuel) decide).lines();
-        int verdict = waist.decide(r.layers, threads);
+        int verdict = waist.decide(r == null ? null : r.layers, threads);
         report.seconds += (System.nanoTime() - begin) / 1e9;
         report.found = verdict == Decide.FOUND;
         landed = waist.found;

@@ -18,7 +18,7 @@ import java.util.function.Predicate;
 final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
-    private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "0"));
+    private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "2"));
     private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 100);
     private static final int THINS = Integer.getInteger("pkc.proof.waistThins", 2);
     private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 80);
@@ -95,13 +95,12 @@ final class ExactRivalWaist {
     }
 
     int decide(List<List<ProofSearch.Entry>> layers, int threads) throws InterruptedException {
-        List<List<ProofSearch.Entry>> kept = alive(layers);
-        won = new double[kept.size() + 1];
-        asked = new double[kept.size() + 1];
-        File file = PARTS.isEmpty() || truth != null || ONLY != null || problem.modes != null ? null : new File(PARTS);
+        won = new double[problem.horizon + 3];
+        asked = new double[problem.horizon + 3];
+        File file = truth != null ? null : file(problem);
         if (file != null && file.exists()) resume(file);
         else {
-            ExactRivalParts.Part whole = new ExactRivalParts.Part(kept, 0L, 0, "", 1.0);
+            ExactRivalParts.Part whole = new ExactRivalParts.Part(alive(layers), 0L, 0, "", 1.0);
             whole.learned = HANDS ? learned : null;
             divide(whole);
         }
@@ -125,6 +124,15 @@ final class ExactRivalWaist {
     private String question() {
         if (question == null) question = ExactRivalParts.question(problem);
         return question;
+    }
+
+    private static File file(ExactCase problem) {
+        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null ? null : new File(PARTS);
+    }
+
+    static boolean stored(ExactCase problem) {
+        File file = file(problem);
+        return file != null && file.exists();
     }
 
     private void resume(File file) {
