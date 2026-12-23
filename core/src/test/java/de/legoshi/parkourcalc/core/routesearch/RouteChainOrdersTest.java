@@ -86,7 +86,7 @@ public class RouteChainOrdersTest {
         RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal.region()), 1, config.cancelled);
         map.aim(goal.region());
         AtomicInteger shortest = new AtomicInteger(keys.length);
-        RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 1, config.cancelled, (k, y) -> {
+        RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 7, config.cancelled, (k, y) -> {
             assertTrue(WaveRoute.reach(goal).reached(states(world, start, k, y)[k.length]));
             shortest.accumulateAndGet(k.length, Math::min);
         });
