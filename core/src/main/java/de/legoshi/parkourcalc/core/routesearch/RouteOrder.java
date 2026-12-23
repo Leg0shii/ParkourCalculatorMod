@@ -569,7 +569,11 @@ final class RouteOrder {
         }
 
         private double hoped() {
-            double out = (even > 0 ? to.tick - slack * way.size() : Math.min(to.tick - slack * way.size(), soonest.getOrDefault(to.tick, to.tick) + BEHIND)) - at.tick + extra();
+            return hoped(even > 0 ? Integer.MAX_VALUE : soonest.getOrDefault(to.tick, to.tick) + BEHIND);
+        }
+
+        private double hoped(int latest) {
+            double out = Math.min(to.tick - slack * way.size(), latest) - at.tick + extra();
             RouteChainMap.Node before = at.node;
             int again = again(at);
             for (Step step : way.subList(flown, way.size())) {
@@ -661,6 +665,7 @@ final class RouteOrder {
         reaches = end == flew ? reaches : new ConcurrentHashMap<List<Object>, RouteOrderLabel>();
         flew = end;
         soonest = new ConcurrentHashMap<Integer, Integer>();
+        aside.clear();
         hoppedBefore.clear();
         Map<List<Object>, RouteOrderLabel> flown = reaches;
         Map<List<Object>, Swap> all = new LinkedHashMap<List<Object>, Swap>();
@@ -696,6 +701,8 @@ final class RouteOrder {
             if (TELLS) {
                 config.note.accept("ROUND asked " + asked.get() + " of " + BARREN * most + ", " + queue.size() + " wait, " + landings.size() + " landed, " + ends.size() + " join");
             }
+            queue.addAll(aside);
+            aside.clear();
             goes = INSISTS && ends.isEmpty() && asked.get() < BARREN * most && !queue.isEmpty() && !config.stopped.getAsBoolean();
             if (ends.isEmpty()) {
                 landings.forEach(label -> futile.merge(arrivals.getOrDefault(label, label.tick), label.tick, Math::max));
@@ -1084,6 +1091,9 @@ final class RouteOrder {
         }
     }
 
+    private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.order.aside"));
+    private final List<Swap> aside = new ArrayList<Swap>();
+
     private Swap next(PriorityQueue<Swap> queue) {
         synchronized (queue) {
             while (!queue.isEmpty()) {
@@ -1102,6 +1112,8 @@ final class RouteOrder {
                 swap.rank = rank;
                 if (now > 0.0) {
                     queue.add(swap);
+                } else if (ASIDE && even == 0 && swap.hoped(Integer.MAX_VALUE) > 0.0) {
+                    aside.add(swap);
                 }
             }
             return null;
