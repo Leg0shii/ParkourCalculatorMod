@@ -22,7 +22,7 @@ final class ExactRivalWaist {
     private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "2"));
     private static final double LONG = Double.parseDouble(System.getProperty("pkc.proof.waistLong", "1.5"));
     private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 150);
-    private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "15"));
+    private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "4"));
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
     private static final double[] COARSE = {1.0, 0.25, 0.06};
@@ -37,6 +37,9 @@ final class ExactRivalWaist {
     private static final int FEW = Integer.getInteger("pkc.proof.waistFew", 150);
     private static final int ROUNDS = Integer.getInteger("pkc.proof.waistRounds", 4);
     private static final double WORTH = 0.9;
+    private static final double ACTIVE = Double.parseDouble(System.getProperty("pkc.proof.waistActive", "1"));
+    private static final int LOOKS = Integer.getInteger("pkc.proof.waistLooks", 40000);
+    private static final int LEVELS = Integer.getInteger("pkc.proof.waistLevels", 3);
     private static final int LEAN = Integer.getInteger("pkc.proof.waistLean", 0);
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
 
@@ -49,6 +52,8 @@ final class ExactRivalWaist {
         int asked = Integer.MAX_VALUE;
         int silent;
         double coarse = Double.POSITIVE_INFINITY;
+        int level;
+        int at = -1;
 
         Part(List<List<ProofSearch.Entry>> kept, long used, int depth, String name, double share) {
             this.share = share;
@@ -71,6 +76,8 @@ final class ExactRivalWaist {
     private final long deadline;
     private final ArrayDeque<Part> open = new ArrayDeque<Part>();
     private int busy;
+    private double[] won;
+    private double[] asked;
     private volatile boolean over;
     private Throwable fault;
     Consumer<String> say;
@@ -96,6 +103,8 @@ final class ExactRivalWaist {
 
     int decide(List<List<ProofSearch.Entry>> layers, int threads) throws InterruptedException {
         List<List<ProofSearch.Entry>> kept = alive(layers);
+        won = new double[kept.size() + 1];
+        asked = new double[kept.size() + 1];
         divide(new Part(kept, 0L, 0, "", 1.0));
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 0; i < threads; i++) {
@@ -168,9 +177,9 @@ final class ExactRivalWaist {
         for (int round = 0; round < ROUNDS + FINE; round++) {
             if (round >= ROUNDS && fine == 0) fine = 1;
             if (fine > 0 && (fine > FINE || size > FINE_MOST)) break;
-            double coarse = coarse(size);
+            double coarse = coarse(size) / (1 << 2 * part.level);
             finest = Math.min(finest, coarse);
-            ProofSearch.Result r = pass(trail, coarse, size > FEW ? SETS : MORE_SETS, fine);
+            ProofSearch.Result r = pass(trail, coarse, part.level > 0 ? 4 : size > FEW ? SETS : MORE_SETS, fine);
             if (r == null) {
                 over = true;
                 return;
@@ -182,7 +191,7 @@ final class ExactRivalWaist {
             kept = alive(r.layers);
             trail = trail(kept);
             int now = new Part(kept, 0L, 0, "", 1.0).size();
-            boolean worth = now < WORTH * size || coarse != before && round > 0 || coarse(now) < coarse;
+            boolean worth = now < WORTH * size || coarse != before && round > 0 || coarse(now) < coarse(size);
             before = coarse;
             size = now;
             if (fine > 0 || !worth) fine++;
@@ -203,10 +212,12 @@ final class ExactRivalWaist {
             next.asked = part.asked;
             next.coarse = Math.min(part.coarse, finest);
             next.silent = part.silent + 1;
+            next.level = part.level;
+            next.at = part.at;
             divide(next);
             return;
         }
-        int answer = walk.decide(trail, kept, (long) ((last ? LAST : size <= SMALL ? LONG : WALK) * 1.0e9));
+        int answer = walk.decide(trail, kept, (long) ((last ? LAST * (1 << 2 * part.level) : size <= SMALL ? LONG : WALK) * 1.0e9));
         if (answer == ExactRun.Decide.UNKNOWN && size <= TREE_MOST && TREE > 0.0 && !late()) {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
             if (say != null && part.depth >= LOUD) tree.say = say;
@@ -232,6 +243,16 @@ final class ExactRivalWaist {
             over = true;
             return;
         }
+        if (last && part.level < LEVELS) {
+            Part again = new Part(kept, 0L, part.depth, part.name + " again", part.share);
+            again.level = part.level + 1;
+            tell(part, "put back", size, begin);
+            synchronized (this) {
+                open.addLast(again);
+                notifyAll();
+            }
+            return;
+        }
         if (last) {
             synchronized (this) {
                 parts++;
@@ -248,10 +269,23 @@ final class ExactRivalWaist {
         Part next = new Part(kept, used, part.depth, part.name, part.share);
         next.asked = size;
         next.coarse = Math.min(part.coarse, finest);
+        next.level = part.level;
+        next.at = part.at;
         divide(next);
     }
 
+    private synchronized void told(Part part, boolean closed) {
+        if (part.at < 0) return;
+        asked[part.at]++;
+        if (closed) won[part.at]++;
+    }
+
+    private synchronized double hope(int tick) {
+        return 1.0 + ACTIVE * (1.0 - (won[tick] + 1.0) / (asked[tick] + 2.0));
+    }
+
     private synchronized void done(Part part, boolean sets, int size, long begin) {
+        told(part, true);
         parts++;
         if (sets) bySets++;
         else byWalk++;
@@ -398,6 +432,7 @@ final class ExactRivalWaist {
     }
 
     private void divide(Part part) {
+        told(part, false);
         List<Integer> ticks = narrow(part.kept, part.used);
         List<Part> made = new ArrayList<Part>();
         if (ticks.isEmpty()) made.add(part);
@@ -406,12 +441,12 @@ final class ExactRivalWaist {
             int at = ticks.get(0);
             List<BitSet> through = null;
             double least = Double.POSITIVE_INFINITY;
-            for (int k = 0; k < Math.min(TICKS, ticks.size()); k++) {
+            for (int k = 0; k < Math.min(Math.max(TICKS, LOOKS / ways.all.size()), ticks.size()); k++) {
                 int t = ticks.get(k);
                 if (k > 0 && part.kept.get(t).size() > WIDEST) continue;
                 List<BitSet> own = new ArrayList<BitSet>();
                 for (ProofSearch.Entry e : part.kept.get(t)) own.add(ways.through(e));
-                double cost = branching(own, ways.all.size());
+                double cost = branching(own, ways.all.size()) * hope(t);
                 if (cost >= least) continue;
                 least = cost;
                 at = t;
@@ -422,6 +457,8 @@ final class ExactRivalWaist {
                 own.asked = part.asked;
                 own.silent = part.silent;
                 own.coarse = part.coarse;
+                own.level = part.level;
+                own.at = at;
                 made.add(own);
             }
             List<List<ProofSearch.Entry>> early = new ArrayList<List<ProofSearch.Entry>>(part.kept);
