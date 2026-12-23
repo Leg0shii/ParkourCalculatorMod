@@ -115,6 +115,9 @@ final class RouteOrder {
     private static final double LOW_ROOF = 0.5;
     private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0.003"));
     private static final int DUCKED = 3;
+    private static final boolean ENTERS = !"false".equals(System.getProperty("pkc.order.enters"));
+    private static final int ENTER = PlanMap.NONE - 1;
+    private static final int ENTERED = 2;
     private static final int JUMPED = 12;
     private static final int BEHIND = 2;
     private static final double QUICK_SECONDS = Double.parseDouble(System.getProperty("pkc.order.quickSeconds", "3"));
@@ -636,6 +639,10 @@ final class RouteOrder {
         RouteChainMap.Node node = way.isEmpty() ? from.node : way.get(0).to;
         Step along = again(node);
         jumps(from, to, way, before, along, DUCKS && along.ticks <= DUCKED ? DUCKS_MOST : JUMPS_MOST, now, all);
+        if (ENTERS && along.ticks <= DUCKED) {
+            way.add(new Step(node, ENTERED, ENTER));
+            jumps(from, to, way, before + ENTERED, along, DUCKS ? DUCKS_MOST : JUMPS_MOST, now, all);
+        }
     }
 
     private void jumps(RouteOrderLabel from, RouteOrderLabel to, List<Step> first, int ticks, Step along, int most, List<Integer> now, Map<List<Object>, Swap> all) {
@@ -785,7 +792,7 @@ final class RouteOrder {
         RouteOrderLabel best = null;
         boolean self = at.surface == step.to.surface && step.ladder < 0;
         for (RouteOrderLabel to : flown(at, step, run, self ? JUMPED + EXTRA : step.ticks + (step.ladder >= 0 ? CLIMBS_ON : EXTRA), ends)) {
-            if (!self || step.to != at.node || to.tick - to.leaves() >= step.ticks) {
+            if (step.ladder == ENTER ? to.tick - to.leaves() == ENTERED : !self || step.to != at.node || to.tick - to.leaves() >= step.ticks) {
                 best = best == null || to.tick < best.tick ? to : best;
             }
         }
@@ -813,7 +820,7 @@ final class RouteOrder {
         Leaving leaving = new Leaving(at);
         leaving.all = true;
         leaving.aim = step.to.surface;
-        leaving.over = step.ladder;
+        leaving.over = Math.max(PlanMap.NONE, step.ladder);
         leaving.within = limit;
         leaving.run = run;
         leaving.fly(leaving.after(run));
