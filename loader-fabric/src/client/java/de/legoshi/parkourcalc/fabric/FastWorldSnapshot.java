@@ -36,7 +36,7 @@ final class FastWorldSnapshot {
         if (level == null) return null;
         Runnable restore = patches == null ? null : BlockOverridePlacer.place(level, patches);
         try {
-            FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ).play(MovementRules.V26_3);
+            FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ).play(rules());
             Map<BlockState, BlockKind> seen = new IdentityHashMap<>();
             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
             for (int y = minY; y <= maxY; y++) {
@@ -51,6 +51,16 @@ final class FastWorldSnapshot {
         } finally {
             if (restore != null) restore.run();
         }
+    }
+
+    private static MovementRules rules() {
+        //? if >=26.1 {
+        return MovementRules.V26_3;
+        //?} else if >=1.21.2 {
+        /*return MovementRules.V1_21_3;
+        *///?} else {
+        /*return MovementRules.V1_20_4;
+        *///?}
     }
 
     private static BlockKind kind(Level level, BlockPos pos, BlockState state, Map<BlockState, BlockKind> seen) {
