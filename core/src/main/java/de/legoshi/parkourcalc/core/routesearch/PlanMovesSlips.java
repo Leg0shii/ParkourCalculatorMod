@@ -6,7 +6,44 @@ final class PlanMovesSlips {
 
     private static final int LONGEST = Integer.getInteger("pkc.plan.slipTicks", 4);
 
+    private static final boolean ROUND = PlanMovesRare.on("slipsRound");
+    private static final double HAIR = 1.0e-7;
+    private static final double SAME = 0.01;
+
     private PlanMovesSlips() {
+    }
+
+    static boolean flies(PlanReach.Climb held, int tick) {
+        return ROUND && held.slips() && tick >= held.slack - 1 && tick < held.turn - 1;
+    }
+
+    static boolean rounds(WindowContact contact) {
+        PlanLadder face = contact.grip;
+        PlanLadder next = contact.beside;
+        if (!ROUND || contact.slipTo < 0 || !contact.climbedTo || face == null || next == null || !face.narrow() || (face.normalX != 0) == (next.normalX != 0)) {
+            return false;
+        }
+        double[] side = face.tangent();
+        return Math.abs((next.normalX + next.normalZ < 0 ? side[1] : side[0]) - next.wall) < SAME;
+    }
+
+    static boolean round(WindowContact contact, int tick, FastPlayer p, double push, double[] way) {
+        if (tick < contact.slipAt || tick >= contact.slipTo || !rounds(contact)) {
+            return false;
+        }
+        PlanLadder next = contact.beside;
+        boolean alongX = next.normalX != 0;
+        int out = -(next.normalX + next.normalZ);
+        double motion = alongX ? p.motionX : p.motionZ;
+        double kept = Math.abs(motion) < WindowRollout.INERTIA ? 0.0 : motion;
+        double need = (out * (next.wall - (alongX ? p.posX : p.posZ) - kept) + HAIR) / push;
+        double most = 1.0 - WindowRollout.LEAST_PRESS;
+        double along = Math.max(-most, Math.min(most, Math.max(need, out * (alongX ? way[0] : way[1]))));
+        double across = Math.sqrt(1.0 - along * along);
+        across = (alongX ? way[1] : way[0]) < 0.0 ? -across : across;
+        way[0] = alongX ? out * along : across;
+        way[1] = alongX ? across : out * along;
+        return true;
     }
 
     static boolean slipped(WindowContact contact, int tick) {

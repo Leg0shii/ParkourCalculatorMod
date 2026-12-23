@@ -316,7 +316,7 @@ final class PlanTree implements PlanReach.Landings {
         List<Long> way = new ArrayList<Long>();
         way.add(key);
         PlanReach.Climb climb = grabs.size() < SLACK_GRABS && !path.isEmpty() ? path.get(0).leg.climb : null;
-        way.add(climb == null ? 0L : climb.slack);
+        way.add(climb == null ? 0L : climb.then < 0 ? climb.slack : climb.slack + 1000L * climb.thenTurn + 1000000L * (climb.then + 1));
         if (shares && mostRepeats < Integer.MAX_VALUE) {
             way.add(-1L - PlanSpread.repeats(stood, path));
         }

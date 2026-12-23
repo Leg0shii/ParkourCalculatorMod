@@ -47,7 +47,7 @@ class PlanDeadEnds {
         for (PlanTree.Landing landing : path) {
             for (PlanReach.Climb climb : new PlanReach.Climb[]{landing.leg.climb, landing.leg.grab}) {
                 if (climb != null) {
-                    out.addAll(Arrays.<Object>asList(climb.ladder, climb.enter, climb.presses, climb.kicks, climb.touch, climb.release, climb.beside, climb.turn, climb.slack));
+                    out.addAll(Arrays.<Object>asList(climb.ladder, climb.enter, climb.presses, climb.kicks, climb.touch, climb.release, climb.beside, climb.turn, climb.slack, climb.then, climb.thenTurn));
                 }
             }
         }
@@ -74,7 +74,7 @@ class PlanDeadEnds {
             out[n++] = landing.leg.roof;
             out[n++] = landing.leg.grab == null ? PlanMap.NONE : landing.leg.grab.ladder;
             out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.release;
-            out[n++] = landing.leg.climb == null ? PlanMap.NONE : landing.leg.climb.turn;
+            out[n++] = landing.leg.climb == null ? (Object) PlanMap.NONE : landing.leg.climb.then < 0 ? (Object) landing.leg.climb.turn : Arrays.asList(landing.leg.climb.turn, landing.leg.climb.then, landing.leg.climb.thenTurn);
             out[n++] = landing.leg.sneaked == 0L && !PlanMovesPlunges.plunges(landing.leg) ? (Object) landing.leg.brushed : Arrays.asList(landing.leg.brushed, landing.leg.sneaked, landing.leg.rung);
             if (landing.tick > tick + 1) {
                 break;

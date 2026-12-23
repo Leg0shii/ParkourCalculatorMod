@@ -552,7 +552,7 @@ final class RouteOrderFlight {
     }
 
     static int on(PlanReach.Climb climb, int tick) {
-        return climb.turn >= 0 && tick >= climb.turn ? climb.beside : climb.ladder;
+        return climb.then >= 0 && tick >= climb.thenTurn ? climb.then : climb.turn >= 0 && tick >= climb.turn ? climb.beside : climb.ladder;
     }
 
     private static double[] before(PlanLadder ladder) {

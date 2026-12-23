@@ -117,8 +117,10 @@ final class WindowContact implements Cloneable {
     PlanLadder kicked;
     PlanLadder grip;
     PlanLadder beside;
+    PlanLadder then;
     PlanLadder[] sides;
     int turn = Integer.MAX_VALUE;
+    int thenTurn = Integer.MAX_VALUE;
     FastWorld drained;
     FastWorld flooded;
     double bumpHeight = Double.NaN;
@@ -165,6 +167,10 @@ final class WindowContact implements Cloneable {
 
     boolean sneaks(int tick) {
         return tick < Long.SIZE && (sneaked >> tick & 1L) != 0L;
+    }
+
+    PlanLadder faceAt(int tick) {
+        return then != null && tick >= thenTurn ? then : beside != null && tick >= turn ? beside : grip;
     }
 
     PlanLadder fallsPast(FastPlayer p) {

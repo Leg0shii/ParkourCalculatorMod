@@ -535,7 +535,7 @@ final class PlanSolver {
 
 
     private void repeat(PlanCandidate c, PlanOdds odds) {
-        if (!REPEATS || c.start == null || c.miss < SCREEN || !odds.worth(c.miss)) {
+        if (!REPEATS || c.start == null || c.miss < (c.then != null ? UNSURE : SCREEN) || c.then == null && !odds.worth(c.miss)) {
             return;
         }
         double before = c.miss;
@@ -588,10 +588,16 @@ final class PlanSolver {
     }
 
     private static PlanLadder face(PlanCandidate c, int tick) {
+        if (c.then != null && tick >= c.held.thenTurn - WindowRollout.SOONER) {
+            return c.then;
+        }
         return STEERS_TURNS && c.held.beside >= 0 && tick >= c.held.turn - WindowRollout.SOONER ? c.beside : c.ladder;
     }
 
     private static int holdsUntil(PlanCandidate c, int tick, int end) {
+        if (c.then != null && tick >= c.held.turn && tick < c.held.thenTurn) {
+            return Math.min(c.held.thenTurn, end);
+        }
         return STEERS_TURNS && c.held.beside >= 0 && tick < c.held.turn ? Math.min(c.held.turn, end) : end;
     }
 
@@ -600,18 +606,19 @@ final class PlanSolver {
         rollout.begin(c.plan);
         for (int t = 0; t < c.ticks; t++) {
             FastPlayer p = rollout.player();
-            boolean holds = t < c.held.release;
+            boolean flies = PlanMovesSlips.flies(c.held, t);
+            boolean holds = t < c.held.release && !flies;
             PlanLadder face = face(c, t);
             boolean alongZ = face.normalX != 0;
             double[] side = face.tangent();
-            int ahead = Math.min(STEER_AHEAD, (holds ? holdsUntil(c, t, c.held.release) : c.ticks) - t);
+            int ahead = Math.min(STEER_AHEAD, (flies ? c.held.turn : holds ? holdsUntil(c, t, c.held.release) : c.ticks) - t);
             double coast = 0.0;
             double gain = 0.0;
             for (int k = 0; k < ahead; k++) {
                 coast = 1.0 + PlanReach.DRAG * coast;
                 gain += PlanReach.AIR_PUSH * coast;
             }
-            double[] at = c.trail[t + ahead];
+            double[] at = PlanMovesTwice.aim(c, t, ahead, flies, c.trail[t + ahead]);
             double x = at[0];
             double z = at[1];
             if (holds) {
@@ -640,13 +647,14 @@ final class PlanSolver {
         rollout.begin(c.plan);
         for (int t = 0; t < c.ticks; t++) {
             FastPlayer p = rollout.player();
-            boolean holds = t < c.held.release;
+            boolean flies = PlanMovesSlips.flies(c.held, t);
+            boolean holds = t < c.held.release && !flies;
             PlanLadder face = face(c, t);
             boolean alongZ = face.normalX != 0;
             double[] side = face.tangent();
-            int ahead = Math.min(look, (holds ? holdsUntil(c, t, firstEnd) : c.ticks) - t);
+            int ahead = Math.min(look, (flies ? c.held.turn : holds ? holdsUntil(c, t, firstEnd) : c.ticks) - t);
             double coast = coast(p.onGround ? GROUND_DRAG : PlanReach.DRAG, ahead);
-            double[] at = trail[t + ahead];
+            double[] at = PlanMovesTwice.aim(c, t, ahead, flies, trail[t + ahead]);
             double dx = at[0] - p.posX - coast * p.motionX;
             double dz = at[1] - p.posZ - coast * p.motionZ;
             if (holds) {
@@ -687,6 +695,9 @@ final class PlanSolver {
         if (c.held.beside >= 0) {
             PlanLadder beside = c.beside;
             Arrays.fill(headings, Math.min(c.ticks, c.held.turn), Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-beside.normalX, beside.normalZ)));
+        }
+        if (c.then != null) {
+            Arrays.fill(headings, Math.min(c.ticks, c.held.thenTurn), Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-c.then.normalX, c.then.normalZ)));
         }
         return headings;
     }
