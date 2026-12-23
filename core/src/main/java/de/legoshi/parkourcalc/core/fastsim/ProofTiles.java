@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,7 @@ final class ProofTiles {
     private static final int TOUCH = 3;
 
     private static final double SAME_LINE = 1.0e-9;
+    static final double FITTED = Double.parseDouble(System.getProperty("pkc.proof.fitted", "0"));
     private static final boolean UNTOUCHED = !"false".equals(System.getProperty("pkc.proof.untouched"));
 
     static final class Tile {
@@ -174,10 +176,19 @@ final class ProofTiles {
     private final double[] levels;
     private final Map<State, Partition> known = new ConcurrentHashMap<State, Partition>();
     private final Map<String, Partition> shapes = new ConcurrentHashMap<String, Partition>();
-    private final AtomicInteger count = new AtomicInteger();
+    private final AtomicInteger count;
+    private final ProofTiles base;
+    private final Map<String, List<List<double[]>>> beside = new HashMap<String, List<List<double[]>>>();
+    int fitted;
 
     ProofTiles(ProofTiles from, double limit) {
+        this(from, limit, null);
+    }
+
+    ProofTiles(ProofTiles from, double limit, List<List<ProofSearch.Entry>> kept) {
         this.limit = limit;
+        base = kept == null ? null : from;
+        count = kept == null ? new AtomicInteger() : from.count;
         leap = from.leap;
         worlds = from.worlds;
         game = from.game;
@@ -188,10 +199,25 @@ final class ProofTiles {
         levels = from.levels;
         boxes = from.boxes;
         changing = from.changing;
+        if (kept != null) for (List<ProofSearch.Entry> layer : kept) neighbours(layer);
+    }
+
+    private void neighbours(List<ProofSearch.Entry> layer) {
+        Map<String, List<double[]>> here = new HashMap<String, List<double[]>>();
+        for (ProofSearch.Entry e : layer) {
+            Tile t = e.node.tile;
+            if (t == null || !e.alive) continue;
+            ProofSet set = e.node.set;
+            here.computeIfAbsent(shape(e.node.y, e.node.vy, e.node.ground), k -> new ArrayList<double[]>()).add(new double[] {
+                    Math.max(t.x0, -set.support(-1, 0, 0)), Math.min(t.x1, set.support(1, 0, 0)), Math.max(t.z0, -set.support(0, -1, 0)), Math.min(t.z1, set.support(0, 1, 0)), t.x0, t.x1, t.z0, t.z1});
+        }
+        for (Map.Entry<String, List<double[]>> e : here.entrySet()) if (e.getValue().size() > 1) beside.computeIfAbsent(e.getKey(), k -> new ArrayList<List<double[]>>()).add(e.getValue());
     }
 
     ProofTiles(List<FastWorld> worlds, int[] low, int[] high) {
         limit = LIMIT;
+        base = null;
+        count = new AtomicInteger();
         this.worlds = worlds;
         game = ExactBlocksGame.of(worlds.get(0));
         centre = BlockKind.LADDER | BlockKind.SLIME | (game.hatchLadders ? BlockKind.HATCH : 0) | (game.bouncyBeds ? BlockKind.BED : 0);
@@ -326,18 +352,36 @@ final class ProofTiles {
         State state = new State(y, vy, ground);
         Partition found = known.get(state);
         if (found != null) return found;
-        double least = ground ? y - 1.0 : y + Math.min(vy, 0.0);
-        double most = y + HEIGHT + (ground ? leap : Math.max(vy, 0.0));
-        String shape = ground + " " + floor(y) + " " + upper(levels, least) + " " + upper(levels, y + EDGE) + " " + lower(levels, y + HEIGHT - EDGE) + " " + lower(levels, most);
+        String shape = shape(y, vy, ground);
+        List<List<double[]>> near = beside.get(shape);
+        if (base != null && near == null) {
+            found = base.of(y, vy, ground);
+            known.put(state, found);
+            return found;
+        }
         synchronized (this) {
             found = shapes.get(shape);
             if (found == null) {
-                found = build(y, least, most, ground);
+                found = build(y, least(y, vy, ground), most(y, vy, ground), ground, near);
+                if (found == null) found = base.of(y, vy, ground);
+                else if (near != null) fitted++;
                 shapes.put(shape, found);
             }
         }
         known.put(state, found);
         return found;
+    }
+
+    private static double least(double y, double vy, boolean ground) {
+        return ground ? y - 1.0 : y + Math.min(vy, 0.0);
+    }
+
+    private double most(double y, double vy, boolean ground) {
+        return y + HEIGHT + (ground ? leap : Math.max(vy, 0.0));
+    }
+
+    private String shape(double y, double vy, boolean ground) {
+        return ground + " " + floor(y) + " " + upper(levels, least(y, vy, ground)) + " " + upper(levels, y + EDGE) + " " + lower(levels, y + HEIGHT - EDGE) + " " + lower(levels, most(y, vy, ground));
     }
 
     boolean level(double y) {
@@ -366,7 +410,7 @@ final class ProofTiles {
         return shapes.size();
     }
 
-    private Partition build(double feet, double least, double most, boolean ground) {
+    private Partition build(double feet, double least, double most, boolean ground, List<List<double[]>> near) {
         double head = feet + HEIGHT;
         TreeSet<Double> linesX = new TreeSet<Double>();
         TreeSet<Double> linesZ = new TreeSet<Double>();
@@ -437,6 +481,14 @@ final class ProofTiles {
         }
         Tile[] tiles = new Tile[nx * nz];
         int id = 0;
+        if (near != null) {
+            List<int[]> wanted = joined(near, atX, atZ, floors, ceilings, codes);
+            if (wanted.isEmpty()) return null;
+            for (int[] w : wanted) {
+                Tile t = new Tile(id++, start(atX, w[0]), end(atX, w[1]), start(atZ, w[2]), end(atZ, w[3]));
+                for (int g = w[0]; g <= w[1]; g++) for (int e = w[2]; e <= w[3]; e++) tiles[g * nz + e] = t;
+            }
+        }
         for (int a = 0; a < nx; a++) {
             for (int c = 0; c < nz; c++) {
                 int k = a * nz + c;
@@ -455,6 +507,65 @@ final class ProofTiles {
             }
         }
         return new Partition(count.getAndIncrement(), atX, atZ, tiles);
+    }
+
+    private static int[] cells(double[] at, double from, double to, double low, double high) {
+        int first = Double.isInfinite(low) ? 0 : upper(at, low + CONTACT);
+        int last = Double.isInfinite(high) ? at.length : upper(at, high - CONTACT);
+        int a = Math.min(last, Math.max(first, upper(at, from + CONTACT)));
+        return new int[] {a, Math.min(last, Math.max(a, upper(at, to - CONTACT)))};
+    }
+
+    private List<int[]> joined(List<List<double[]>> near, double[] atX, double[] atZ, double[] floors, double[] ceilings, int[] codes) {
+        List<int[]> out = new ArrayList<int[]>();
+        for (List<double[]> layer : near) {
+            List<int[]> own = new ArrayList<int[]>();
+            for (double[] p : layer) {
+                int[] a = cells(atX, p[0], p[1], p[4], p[5]);
+                int[] c = cells(atZ, p[2], p[3], p[6], p[7]);
+                own.add(new int[] {a[0], a[1], c[0], c[1]});
+            }
+            for (int i = 0; i < own.size(); i++) {
+                for (int k = 0; k < i; k++) {
+                    int[] all = around(own.get(i), own.get(k));
+                    if (even(all, atX, atZ, floors, ceilings, codes)) add(out, all, atX, atZ, floors, ceilings, codes);
+                }
+            }
+        }
+        return out;
+    }
+
+    private void add(List<int[]> out, int[] range, double[] atX, double[] atZ, double[] floors, double[] ceilings, int[] codes) {
+        int[] all = range;
+        for (boolean grew = true; grew; ) {
+            grew = false;
+            for (int[] had : out) {
+                if (inside(had, all) || had[0] > all[1] || all[0] > had[1] || had[2] > all[3] || all[2] > had[3]) continue;
+                all = around(all, had);
+                if (!even(all, atX, atZ, floors, ceilings, codes)) return;
+                grew = true;
+            }
+        }
+        final int[] whole = all;
+        out.removeIf(o -> inside(o, whole));
+        out.add(whole);
+    }
+
+    private static boolean inside(int[] a, int[] b) {
+        return a[0] >= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] <= b[3];
+    }
+
+    private static int[] around(int[] a, int[] b) {
+        return new int[] {Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3])};
+    }
+
+    private boolean even(int[] r, double[] atX, double[] atZ, double[] floors, double[] ceilings, int[] codes) {
+        double most = Math.min(limit, FITTED);
+        if (!(end(atX, r[1]) - start(atX, r[0]) <= most && end(atZ, r[3]) - start(atZ, r[2]) <= most)) return false;
+        int nz = atZ.length + 1;
+        int first = r[0] * nz + r[2];
+        for (int a = r[0]; a <= r[1]; a++) for (int c = r[2]; c <= r[3]; c++) if (!same(floors, ceilings, codes, first, a * nz + c)) return false;
+        return true;
     }
 
     private static boolean same(double[] floors, double[] ceilings, int[] codes, int a, int b) {

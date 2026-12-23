@@ -38,6 +38,7 @@ final class ExactRun {
         }
     }
 
+    private static final int FIT_MOST = Integer.getInteger("pkc.proof.fitMost", 20000);
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.proof.rough", "2"));
     private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "auto").split(",");
     private static final double WET_SPEEDS = 0.03;
@@ -388,6 +389,10 @@ final class ExactRun {
                 watch.layer(t, alive);
             }
             tell("KEPT %s", trail.kept);
+            if (BACK && ProofTiles.FITTED > 0.0 && !pass.rough() && trail.size() <= FIT_MOST) {
+                tell("CELLS joined %d", tiles.fitted);
+                tiles = problem.fit(rules.tiles, r.layers);
+            }
             if (race != null) race.offer(trail, r.layers);
             boolean late = pass.parted;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
