@@ -19,6 +19,8 @@ final class ExactRivalWaist {
     private static final double QUICK = Double.parseDouble(System.getProperty("pkc.proof.waistQuick", "1"));
     private static final int ASKS = Integer.getInteger("pkc.proof.waistAsks", 0);
     private static final int TREE_SOON = Integer.getInteger("pkc.proof.waistTreeSoon", TREE_MOST);
+    private static final double TREE_FIRST = Double.parseDouble(System.getProperty("pkc.proof.waistTreeFirst", "" + TREE));
+    private static final int TURNS = Integer.getInteger("pkc.proof.waistTurns", 1);
     private static final double COARSE = Double.parseDouble(System.getProperty("pkc.proof.waistCoarse", "1"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.proof.waistNear", "0.01"));
     private static final int SETS = Integer.getInteger("pkc.proof.waistSets", 1);
@@ -194,22 +196,33 @@ final class ExactRivalWaist {
             if (!worth) break;
         }
         List<ExactLand.Move> way = null;
-        ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
-        walk.threads = 1;
-        if (say != null && part.depth >= LOUD) walk.say = say;
         boolean last = waist(kept, part.used) < 0;
-        int answer = walk.decide(trail, kept, (long) ((last ? LAST : WALK) * 1.0e9));
-        if (answer == ExactRun.Decide.UNKNOWN && size <= (last ? TREE_MOST : TREE_SOON) && TREE > 0.0 && !late()) {
-            ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
+        int answer = ExactRun.Decide.UNKNOWN;
+        for (int turn = last ? 1 : TURNS; turn <= TURNS && answer == ExactRun.Decide.UNKNOWN && !late(); turn++) {
+            double share = Math.pow(0.2, TURNS - turn);
+            ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
+            walk.threads = 1;
+            if (say != null && part.depth >= LOUD) walk.say = say;
+            answer = walk.decide(trail, kept, (long) ((last ? LAST * share : WALK) * 1.0e9));
+            way = walk.found;
+            if (answer != ExactRun.Decide.UNKNOWN || size > (last ? TREE_MOST : TREE_SOON) || TREE <= 0.0 || late()) continue;
+            long time = (long) ((last ? TREE * share : TREE_FIRST) * 1.0e9);
+            ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, time);
+            tree.threads = 1;
             if (say != null && part.depth >= LOUD) tree.say = say;
-            answer = tree.decide(trail, kept, (long) (TREE * 1.0e9));
-            if (answer == ExactRun.Decide.REFUSED) byTree++;
+            answer = tree.decide(trail, kept, time);
+            if (answer == ExactRun.Decide.REFUSED) {
+                synchronized (this) {
+                    byTree++;
+                }
+            }
             way = tree.found;
             kept = alive(kept);
+            trail = trail(kept);
         }
         if (answer == ExactRun.Decide.FOUND && truth == null) {
             synchronized (this) {
-                if (found == null) found = new ArrayList<ExactLand.Move>(way == null ? walk.found : way);
+                if (found == null) found = new ArrayList<ExactLand.Move>(way);
                 over = true;
             }
             return;
