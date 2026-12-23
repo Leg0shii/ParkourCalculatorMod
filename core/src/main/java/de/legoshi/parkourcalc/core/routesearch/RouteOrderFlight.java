@@ -93,8 +93,6 @@ final class RouteOrderFlight {
     private static final double FAR = 0.5;
     private static final double SAME_CATCH = 0.0101;
     private static final double GIVE_UP = 0.0225;
-    private static final int LEANT = Integer.getInteger("pkc.order.leans", 3);
-    private static final int LEANT_MOST = Integer.getInteger("pkc.order.leansMost", 8);
     private static final double LESS = 0.8;
     private static final double PRESSED = 1.0e-6;
     private static final double TOUCHES = 1.0e-5;
@@ -2078,56 +2076,6 @@ final class RouteOrderFlight {
                             out.put(new RouteOrderLabel.Bump(t - to.leaves(), side, face(wall, side)), to);
                         }
                     }
-                }
-            }
-        }
-        return out;
-    }
-
-    RouteOrderLabel leaned(RouteOrderLabel end, List<double[]> goal, BooleanSupplier stopped) {
-        presses = false;
-        hard = false;
-        RouteOrderLabel best = end;
-        for (int round = 0; round < LEANT && best.miss > SURELY && !stopped.getAsBoolean(); round++) {
-            RouteOrderLabel from = touched(best, Collections.<Object, RouteOrderLabel>emptyMap());
-            solve(from, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
-            RouteOrderLabel next = best;
-            for (Map.Entry<Object, RouteOrderLabel> lean : leans().entrySet()) {
-                if (stopped.getAsBoolean()) {
-                    break;
-                }
-                RouteOrderLabel now = touched(from, Collections.singletonMap(lean.getKey(), lean.getValue()));
-                solve(now, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
-                next = now.miss < next.miss ? now : next;
-                if (next.miss <= SURELY) {
-                    break;
-                }
-            }
-            if (next.miss >= LESS * best.miss) {
-                break;
-            }
-            best = next;
-        }
-        return best == end ? end : whole(best, goal);
-    }
-
-    private Map<Object, RouteOrderLabel> leans() {
-        List<double[]> loads = new ArrayList<double[]>();
-        for (int t = 1; t < n; t++) {
-            for (int side = 0; side < RouteOrderDual.SIDES; side++) {
-                double[] b = walls[side][t];
-                if (b != null && !halted(side < 2, t) && relax.price(t, side) > PRESSED && b[4] < high[t] + BODY - SAME && b[5] > low[t] + SAME) {
-                    loads.add(new double[]{relax.price(t, side), t, side});
-                }
-            }
-        }
-        loads.sort((a, b) -> Double.compare(b[0], a[0]));
-        Map<Object, RouteOrderLabel> out = new LinkedHashMap<Object, RouteOrderLabel>();
-        for (double[] load : loads.subList(0, Math.min(LEANT_MOST, loads.size()))) {
-            int t = (int) load[1] + offset;
-            for (RouteOrderLabel to : chain) {
-                if (t >= to.before.tick && t < to.tick) {
-                    out.put(new RouteOrderLabel.Bump(t - to.leaves(), (int) load[2], face(walls[(int) load[2]][(int) load[1]], (int) load[2])), to);
                 }
             }
         }

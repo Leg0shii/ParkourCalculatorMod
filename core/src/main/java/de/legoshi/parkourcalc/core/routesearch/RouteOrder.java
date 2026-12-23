@@ -95,8 +95,6 @@ final class RouteOrder {
     private static final boolean STRIPS = !"false".equals(System.getProperty("pkc.order.strips"));
     private static final int LETS = Integer.getInteger("pkc.order.lets", 4);
     private static final boolean SPRINGS = !"false".equals(System.getProperty("pkc.order.springs"));
-    private static final double LEANS_SECONDS = Double.parseDouble(System.getProperty("pkc.order.leansSeconds", "0.0"));
-    private static final double LEANS_FROM = 0.01;
     private static final int SPRINGS_LATER = Integer.getInteger("pkc.order.springsLater", 1);
     private static final int OTHERS = Integer.getInteger("pkc.order.others", 3);
     private static final int JUMPS_OVER = 5;
@@ -1517,7 +1515,6 @@ final class RouteOrder {
         AtomicInteger next = new AtomicInteger();
         AtomicInteger least = new AtomicInteger(Integer.MAX_VALUE - ABOVE);
         long frees = System.nanoTime() + (long) (FREES_SECONDS * 1.0e9);
-        long leans = System.nanoTime() + (long) (LEANS_SECONDS * 1.0e9);
         run(crew, all.size(), piece -> {
             int i = turns.get(next.getAndIncrement());
             if (config.stopped.getAsBoolean() || quick && all.get(i).tick > least.get() + ABOVE) {
@@ -1555,13 +1552,6 @@ final class RouteOrder {
                     stiff.add(Math.round(Math.sqrt(made.miss) * GRAINS));
                 }
                 made = bent;
-            }
-            if (quick && LEANS_SECONDS > 0.0 && made != null && made.miss > SOLVED && made.miss < LEANS_FROM && System.nanoTime() < leans) {
-                RouteOrderLabel leaned = flight.leaned(made, goalRects(), () -> config.stopped.getAsBoolean() || least.get() <= all.get(i).tick || System.nanoTime() >= leans);
-                if (config.note != null) {
-                    config.note.accept(String.format(Locale.ROOT, "LEANED %d %.4f to %.4f", made.tick, Math.sqrt(made.miss), Math.sqrt(leaned.miss)));
-                }
-                made = leaned;
             }
             all.set(i, made);
             if (TELLS) {
