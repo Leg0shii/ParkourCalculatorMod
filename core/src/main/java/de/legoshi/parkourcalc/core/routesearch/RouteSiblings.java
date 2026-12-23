@@ -63,7 +63,7 @@ final class RouteSiblings {
     private static final double CALM_ENOUGH = 45.0;
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.siblingRough", "300"));
     private static final double WILD = 900.0;
-    private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 3L);
+    private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 6L);
     private static final double GAIN = 0.97;
     private static final long KIND_NANOS = 4_000_000_000L;
     private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
@@ -353,7 +353,7 @@ final class RouteSiblings {
 
     private long left() {
         long now = System.nanoTime();
-        long extra = config.extraNanos <= 0L ? 0L : wild() ? config.extraNanos : newKind != 0L && rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
+        long extra = config.extraNanos <= 0L ? 0L : wild() || newKind == 0L && rough() ? config.extraNanos : rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
         return end + Math.max(0L, extra) - now;
     }
 
