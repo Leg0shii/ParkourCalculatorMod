@@ -21,6 +21,7 @@ public final class ExactLandPieces {
     private static final int DICE = Integer.getInteger("pkc.pieces.dice", 0);
     private static final double TALLEST = 1.3;
     private static final int LEAST = 6;
+    private static final int LESS = Integer.getInteger("pkc.pieces.less", 1);
 
     private ExactLandPieces() {
     }
@@ -34,7 +35,7 @@ public final class ExactLandPieces {
         FastWorld[] times = p.timeline == null ? null : Arrays.copyOfRange(p.timeline, Math.min(from, p.timeline.length - 1), p.timeline.length);
         FastWorld world = times == null ? p.world : times[0];
         List<FastPlayer> rest = path.subList(from, path.size());
-        ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, 1, stop);
+        ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, LESS, stop);
         ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
         if (LAZY) decide.walk.orders = worker -> rail.along(KIND);
