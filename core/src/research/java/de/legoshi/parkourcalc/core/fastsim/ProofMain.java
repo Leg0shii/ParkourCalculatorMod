@@ -180,7 +180,13 @@ public final class ProofMain {
     public static void main(String[] args) throws Exception {
         int target = Integer.parseInt(args[0]);
         RouteBenchSuite.Problem p = load();
-        int horizon = Integer.getInteger("pkc.proof.horizon", target - 1);
+        int climb = Integer.getInteger("pkc.proof.climb", 0);
+        for (int more = 0; more <= climb; more++) if (!ask(p, target + more, Integer.getInteger("pkc.proof.horizon", target - 1) + more)) return;
+    }
+
+    private static ExactLearn below;
+
+    private static boolean ask(RouteBenchSuite.Problem p, int target, int horizon) throws Exception {
         ExactCase c = problem(p, horizon);
         FastPlayer start = c.start;
         ProofSearch.Goal goal = c.goal;
@@ -203,10 +209,10 @@ public final class ProofMain {
         if (path != null) least(c, path, path.size() - 1);
         if (path != null && Boolean.getBoolean("pkc.proof.show")) for (int i = 0; i < path.size(); i++) System.out.println("WALK " + i + " " + path.get(i).describe());
         if (Boolean.getBoolean("pkc.proof.edge")) say("EDGE unseen '%s'", c.unseen());
-        if (Boolean.getBoolean("pkc.proof.boundOnly")) return;
+        if (Boolean.getBoolean("pkc.proof.boundOnly")) return false;
         if (Boolean.getBoolean("pkc.proof.tube")) {
             follow(c, null, nanos);
-            return;
+            return false;
         }
         Follow watch = new Follow(path, arrives, Boolean.getBoolean("pkc.proof.layers"));
         ExactRun run = new ExactRun(c);
@@ -220,6 +226,7 @@ public final class ProofMain {
             learn.judge = judge;
             System.out.println("HUNT known route followed to tick " + judge.follow(path));
         };
+        if (decide != null) decide.below(below);
         run.decide = decide;
         ExactReport report = run.run(nanos);
         if (report.refused == horizon) say("EDGE unseen '%s'", c.unseen());
@@ -239,6 +246,8 @@ public final class ProofMain {
         say("RESULT %s T %d %s passes %d nodes %d made %d seconds %.2f setup %.2f unsupported %s%s%s", p.label, target, verdict, report.passes, report.nodes, report.made,
                 report.seconds, c.seconds, report.unsupported, report.leftRegion ? " left region" : "",
                 path == null ? "" : watch.lost < 0 ? " reference kept in " + watch.seen + " layers" : " REFERENCE LOST at " + watch.lost);
+        if (decide != null) below = decide.last();
+        return report.refused == horizon;
     }
 
     private static void follow(ExactCase c, ProofTrail trail, long nanos) {
