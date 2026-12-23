@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleBinaryOperator;
@@ -189,8 +190,8 @@ final class RouteChainKick {
     private int[] clearSize;
     private boolean[] clear;
     private double[][] solid;
-    private final Map<Long, double[]> takeoffs = new HashMap<Long, double[]>();
-    private final Map<Long, double[]> estimates = new HashMap<Long, double[]>();
+    private Map<Long, double[]> takeoffs = new ConcurrentHashMap<Long, double[]>();
+    private Map<Long, double[]> estimates = new ConcurrentHashMap<Long, double[]>();
     private double[] only;
     private double wetLow;
     private double wetHigh;
@@ -1843,6 +1844,8 @@ final class RouteChainKick {
                 helper.exact = true;
                 helper.again();
             }
+            helper.takeoffs = takeoffs;
+            helper.estimates = estimates;
         }
         helper.quick = quick;
         helper.phase = phase;
