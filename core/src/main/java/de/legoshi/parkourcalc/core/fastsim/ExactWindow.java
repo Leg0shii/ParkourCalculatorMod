@@ -107,7 +107,7 @@ final class ExactWindow {
     }
 
     void ask(int from, int to, int less, long nanos) throws Exception {
-        long until = System.nanoTime() + nanos;
+        ExactSpan span = new ExactSpan(nanos, walkers == 1);
         int joint = near && thin == 0.0 ? joint(to, less) : 0;
         known = null;
         reach = joint > 0 ? joint : path.size() - 1;
@@ -120,10 +120,10 @@ final class ExactWindow {
             if (answer == ExactRun.Decide.FOUND && moves.size() == joint - less) won = states(moves);
             moves = Collections.emptyList();
             if (won == null) {
-                said = said(answer, System.nanoTime() < until && !stop.getAsBoolean(), "cut");
+                said = said(answer, !span.over() && !stop.getAsBoolean(), "cut");
                 return;
             }
-            until = System.nanoTime() + nanos;
+            span = new ExactSpan(nanos, walkers == 1);
         }
         BooleanSupplier over = () -> stop.getAsBoolean() || rest != null && rest.moved();
         while (true) {
@@ -132,19 +132,19 @@ final class ExactWindow {
             int answer = ExactRun.Decide.UNKNOWN;
             if (behind) answer = ask(path, goal, from, to, less, along(won, less), nanos / 2, over);
             if (answer != ExactRun.Decide.FOUND && !(behind && over.getAsBoolean())) {
-                answer = ask(path, goal, from, to, less, null, until - System.nanoTime(), behind ? over : stop);
+                answer = ask(path, goal, from, to, less, null, span.left(), behind ? over : stop);
             }
             if (answer == ExactRun.Decide.FOUND) {
                 said = "found";
                 if (rest == null || !rest.passed(less)) return;
                 if (!behind) won = states(moves);
                 moves = Collections.emptyList();
-                until = System.nanoTime() + nanos;
+                span = new ExactSpan(nanos, walkers == 1);
                 continue;
             }
-            said = said(answer, System.nanoTime() < until && !over.getAsBoolean(), behind ? "cut behind it" : "cut");
+            said = said(answer, !span.over() && !over.getAsBoolean(), behind ? "cut behind it" : "cut");
             if (rest == null || !behind || stop.getAsBoolean() || !rest.moved()) return;
-            until = System.nanoTime() + nanos;
+            span = new ExactSpan(nanos, walkers == 1);
         }
     }
 
@@ -205,15 +205,15 @@ final class ExactWindow {
     }
 
     private int ask(List<FastPlayer> way, ProofSearch.Goal target, int from, int to, int less, List<FastPlayer> guide, long nanos, BooleanSupplier halt) throws Exception {
-        long until = System.nanoTime() + nanos;
-        BooleanSupplier over = new ExactLane.Halt(() -> halt.getAsBoolean() || System.nanoTime() > until);
+        ExactSpan span = new ExactSpan(nanos, walkers == 1);
+        BooleanSupplier over = new ExactLane.Halt(() -> halt.getAsBoolean() || span.over());
         ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over, tube || thin > 0.0 || close() ? BESIDE_IT : FREELY, known);
         known = rail.window;
         rail.guide = guide;
         long built = System.nanoTime();
         ExactCase problem = rail.whole(timeline, world, target);
         if (say != null) say.accept(String.format(Locale.ROOT, "WINDOW %d to %d ticks %d map %.2f of %.2f whole %.2f", from, to, rail.window.horizon, rail.window.mapSeconds, rail.window.seconds, (System.nanoTime() - built) / 1.0e9));
-        ExactDuel end = new ExactDuel(problem, over, nanos, decides);
+        ExactDuel end = new ExactDuel(problem, over, span.most(), decides);
         if (end.walk != null) end.walk.before = walk -> {
             walk.seeks = SEEKS;
             walk.upright = UPRIGHT;
@@ -227,7 +227,7 @@ final class ExactWindow {
             end.walk.anew = anew;
         }
         if (end.walk != null) end.walk.say = say;
-        if (end.walk != null) end.walk.hard = new ExactLane.Halt(halt);
+        if (end.walk != null) end.walk.hard = new ExactLane.Halt(() -> halt.getAsBoolean() || span.over(ExactLandDecide.GRACE));
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
         run.stopped = over;
@@ -243,7 +243,7 @@ final class ExactWindow {
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
         for (ExactRun.Pass pass : run.passes) if (!pass.paired && (!DIRECT || pass.box || !pass.rough()) && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < (DIRECT ? PASSES - 1 : PASSES))) passes.add(pass);
         run.passes = guide == null ? passes : Arrays.asList(passes.get(0), passes.get(passes.size() - 1));
-        ExactReport report = run.run(Math.max(1L, until - System.nanoTime()));
+        ExactReport report = run.run(span.most());
         moves = end.found();
         if (!moves.isEmpty()) return ExactRun.Decide.FOUND;
         return report.refused >= problem.horizon ? ExactRun.Decide.REFUSED : ExactRun.Decide.UNKNOWN;

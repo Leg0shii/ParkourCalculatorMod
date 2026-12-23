@@ -109,7 +109,7 @@ public final class ExactLane implements Runnable {
     private static final double WHOLE_SHARE = 0.9;
     private static final boolean FAR_PART = !"false".equals(System.getProperty("pkc.route.exactFarPart"));
     private static final int FAR_SHARE = Integer.getInteger("pkc.route.exactFar", 3);
-    private static final long FAR_AFTER = Long.getLong("pkc.route.exactFarAfterMs", 6_000L) * 1_000_000L;
+    private static final long STILL_NANOS = Long.getLong("pkc.route.exactStillMs", 6_000L) * 1_000_000L;
     private static final long FAR_NANOS = Long.getLong("pkc.route.exactFarMs", 12_000L) * 1_000_000L;
     private static final int NEAR_EARLY = 2;
     private static final int NEAR_MOST = 5;
@@ -557,7 +557,8 @@ public final class ExactLane implements Runnable {
             for (double wide : config.thin) thinOpen.add(new double[] {wide, 1});
         }
         thinned = best;
-        int fars = FAR_SHARE > 0 && System.nanoTime() - followed > FAR_AFTER && slack(best) && !late() && !tooBig() ? crew / FAR_SHARE : 0;
+        boolean still = System.nanoTime() - followed > STILL_NANOS;
+        int fars = FAR_SHARE > 0 && still && slack(best) && !late() && !tooBig() ? crew / FAR_SHARE : 0;
         if (fars > 0) freeSlack.follow(way.states, timeline, world, crew, new Halt(() -> over() || tooBig() || late()));
         int running = 0;
         for (Thin thin : thins) if (thin.spot != null) running++;
@@ -569,7 +570,7 @@ public final class ExactLane implements Runnable {
         crew -= running;
         int whole = 0;
         for (Thin thin : thins) if (thin.spot == null) whole++;
-        boolean turn = (freeLevel > 0 || crew >= 2 * THIN_SHARE || config.freeWide.length == 0) && !smooths();
+        boolean turn = (freeLevel > 0 || still && crew >= 2 * THIN_SHARE || config.freeWide.length == 0) && !smooths();
         for (; turn && whole < most && !thinOpen.isEmpty(); whole++) {
             double[] next = thinOpen.poll();
             begin(new Thin(way, crew, next[0], (int) next[1], Math.max(1, crew / 2 / most)));
