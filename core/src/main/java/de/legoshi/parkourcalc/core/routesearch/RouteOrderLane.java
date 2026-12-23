@@ -58,7 +58,7 @@ final class RouteOrderLane {
     private static final boolean RACES = !"false".equals(System.getProperty("pkc.order.races"));
     private static final long WAITS_NANOS = 200000000L;
     private static final double SLACK = 1.0;
-    private static final boolean RESTS = !"false".equals(System.getProperty("pkc.order.rests"));
+    private static final boolean RESTS = Boolean.getBoolean("pkc.order.rests");
     private static final int PATIENCE = Integer.getInteger("pkc.order.patience", 100);
     private static final boolean TUNES_FIRST = !"false".equals(System.getProperty("pkc.order.tunesFirst"));
     private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
