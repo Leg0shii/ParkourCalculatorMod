@@ -32,14 +32,16 @@ final class ProofTrail {
         boolean ground;
         final double[] bound;
         private final ProofSet set;
+        private final ProofTiles.Tile tile;
         int index;
         int from;
         int until = Integer.MAX_VALUE;
         private volatile ProofSet whole;
         private volatile ProofSet boxed;
 
-        Mark(double low, double high, double[] bound, ProofSet set) {
-            this.set = set;
+        Mark(double low, double high, double[] bound, ProofNode node) {
+            this.set = node.set;
+            this.tile = node.tile;
             this.low = low;
             this.high = high;
             this.bound = bound;
@@ -190,6 +192,7 @@ final class ProofTrail {
 
     private final List<Map<Speed, List<Mark>>> ticks = new ArrayList<Map<Speed, List<Mark>>>();
     private final List<List<Mark>> wide = new ArrayList<List<Mark>>();
+    boolean rounded = ExactRun.ROUNDED;
     boolean loose;
     private int horizon;
     final List<Integer> kept = new ArrayList<Integer>();
@@ -270,7 +273,7 @@ final class ProofTrail {
                 if (!e.alive) continue;
                 n++;
                 if (e.shape != null) {
-                    Mark mark = new Mark(e.low, e.high, bounds(e.node.set), e.node.set);
+                    Mark mark = new Mark(e.low, e.high, bounds(e.node.set), e.node);
                     mark.slow = e.shape.slowest();
                     mark.fast = e.shape.fastest();
                     mark.ground = e.node.ground;
@@ -284,7 +287,7 @@ final class ProofTrail {
                     list = new Shelf();
                     marks.put(key, list);
                 }
-                Mark mark = new Mark(e.low, e.high, bounds(e.node.set), e.node.set);
+                Mark mark = new Mark(e.low, e.high, bounds(e.node.set), e.node);
                 timed(mark, e);
                 list.add(mark);
             }
@@ -332,11 +335,11 @@ final class ProofTrail {
     }
 
     boolean meets(int tick, double low, double high, double vy, boolean ground, ProofSet set) {
-        return !near(tick, low, high, vy, vy, ground, set, true).isEmpty();
+        return !near(tick, low, high, vy, vy, ground, set, null, true).isEmpty();
     }
 
-    ProofSet within(int tick, double low, double high, double slow, double fast, boolean ground, ProofSet set) {
-        List<Mark> near = near(tick, low, high, slow, fast, ground, set, MOST == 0);
+    ProofSet within(int tick, double low, double high, double slow, double fast, boolean ground, ProofSet set, ProofTiles.Tile tile) {
+        List<Mark> near = near(tick, low, high, slow, fast, ground, set, tile, MOST == 0);
         if (MOST == 0) return near.isEmpty() ? null : set;
         if (near.isEmpty()) return null;
         if (near.size() > MOST) return set;
@@ -355,24 +358,24 @@ final class ProofTrail {
         return all;
     }
 
-    private List<Mark> near(int tick, double low, double high, double slow, double fast, boolean ground, ProofSet set, boolean one) {
+    private List<Mark> near(int tick, double low, double high, double slow, double fast, boolean ground, ProofSet set, ProofTiles.Tile tile, boolean one) {
         List<Mark> out = new ArrayList<Mark>(4);
         if (tick >= ticks.size()) return out;
         double[] own = null;
-        if (slow == fast && !ExactRun.ROUNDED) {
+        if (slow == fast && !rounded) {
             List<Mark> list = ticks.get(tick).get(new Speed(slow, ground));
-            if (list != null) own = near(out, list, false, tick, low, high, slow, fast, set, own, one);
+            if (list != null) own = near(out, list, false, tick, low, high, slow, fast, set, tile, own, one);
         } else {
             for (Map.Entry<Speed, List<Mark>> e : ticks.get(tick).entrySet()) {
                 double vy = Double.longBitsToDouble(e.getKey().vy);
-                if (e.getKey().ground == ground && vy >= slow - SAME && vy <= fast + SAME) own = near(out, e.getValue(), false, tick, low, high, slow, fast, set, own, one);
+                if (e.getKey().ground == ground && vy >= slow - SAME && vy <= fast + SAME) own = near(out, e.getValue(), false, tick, low, high, slow, fast, set, tile, own, one);
             }
         }
-        near(out, wide.get(tick), ground, tick, low, high, slow, fast, set, own, one);
+        near(out, wide.get(tick), ground, tick, low, high, slow, fast, set, tile, own, one);
         return out;
     }
 
-    private double[] near(List<Mark> out, List<Mark> list, boolean ground, int tick, double low, double high, double slow, double fast, ProofSet set, double[] own, boolean one) {
+    private double[] near(List<Mark> out, List<Mark> list, boolean ground, int tick, double low, double high, double slow, double fast, ProofSet set, ProofTiles.Tile tile, double[] own, boolean one) {
         if (list.size() > FEW && !one) {
             if (own == null) own = bounds(set);
             Shelf shelf = (Shelf) list;
@@ -383,7 +386,7 @@ final class ProofTrail {
                 if (-m.bound[WEST] > own[EAST] + 2.0 * LOOSE) break;
                 if (own[SOUTH] + m.bound[NORTH] < -LOOSE || own[NORTH] + m.bound[SOUTH] < -LOOSE) continue;
                 if (!timely(m, tick) || m.low > high + LOOSE || m.high < low - LOOSE || m.slow > fast + SAME || m.fast < slow - SAME || m.ground != ground) continue;
-                if (touch(own, m.bound)) out.add(m);
+                if (touch(own, m.bound) && !ProofTiles.apart(tile, m.tile)) out.add(m);
             }
             if (out.size() > had + 1) out.subList(had, out.size()).sort((a, b) -> Integer.compare(a.index, b.index));
             return own;
@@ -392,7 +395,7 @@ final class ProofTrail {
             if (one && !out.isEmpty()) return own;
             if (!timely(m, tick) || m.low > high + LOOSE || m.high < low - LOOSE || m.slow > fast + SAME || m.fast < slow - SAME || m.ground != ground) continue;
             if (own == null) own = bounds(set);
-            if (touch(own, m.bound)) out.add(m);
+            if (touch(own, m.bound) && !ProofTiles.apart(tile, m.tile)) out.add(m);
         }
         return own;
     }

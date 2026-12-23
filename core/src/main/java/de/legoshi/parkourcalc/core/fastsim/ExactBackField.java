@@ -20,6 +20,7 @@ import java.util.stream.IntStream;
 final class ExactBackField implements ExactLookAhead {
 
     static final int SIDES = 8;
+    private static final int EVERY_SIDE = (1 << SIDES) - 1;
     static final double HALF_ROOT = StrictMath.sqrt(0.5);
     private static final double[] DX = {1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT, 0, HALF_ROOT};
     private static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
@@ -67,13 +68,22 @@ final class ExactBackField implements ExactLookAhead {
     final Run[][] runs = new Run[KINDS][];
     final double[][] ends;
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
-    private static final int SPARE_TRIES = 20;
     private static final int WAY = Integer.getInteger("pkc.back.way", 10000000);
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 5000);
+    private static final int LEAST = Math.min(CHAIN, 20);
+    private static final int WORTH = Integer.getInteger("pkc.back.worth", 700);
+    private static final int TRICKLE = 20;
+    private static final int DOLE = 20;
+    private static final long FUNDS = 400000L;
+    private static final long MOST_FUNDS = 2000000L;
+    private final AtomicLong budget = new AtomicLong(FUNDS);
+    private static final int SPAN = 4096;
+    private static final boolean YIELDS = !"false".equals(System.getProperty("pkc.back.yields"));
+    private static final boolean AGAIN = !"false".equals(System.getProperty("pkc.back.again"));
+    private static final boolean STEADY = Boolean.getBoolean("pkc.back.steady");
     private final double fastest;
     private final boolean swims;
     private final double stream;
-    private final AtomicInteger spare = new AtomicInteger(SPARE_TRIES * CHAIN);
     private final List<FastWorld> worlds;
     final int[] soils;
     private final double[][] flat = new double[KINDS][];
@@ -176,11 +186,11 @@ final class ExactBackField implements ExactLookAhead {
         ends = new double[pads.length][SIDES];
         soils = new int[pads.length];
         grips = new double[pads.length][][];
-        double past = map.past();
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
             rects[i] = rect(p);
             for (int d = 0; d < SIDES; d++) ends[i][d] = Math.max(DX[d] * p.x0, DX[d] * p.x1) + Math.max(DZ[d] * p.z0, DZ[d] * p.z1);
+            double past = map.past(p);
             floors[i] = p.touch() ? rects[i].clone() : widened(rects[i], past);
             if (p.ladder) grips[i] = grips(p, past);
             if (!p.touch() && !p.goal) soils[i] = soil(p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past, p.foot, p.high);
@@ -209,7 +219,7 @@ final class ExactBackField implements ExactLookAhead {
             for (int j = 0; !p.web && !p.goal && j < pads.length; j++) {
                 ProofMap.Pad w = pads[j];
                 if (!w.web || w.low > p.high + ROOM || w.high < Math.min(p.low, p.foot) - ROOM) continue;
-                double past = map.past() + ROOM;
+                double past = map.past(p) + ROOM;
                 if (w.x0 <= p.x1 + past && w.x1 >= p.x0 - past && w.z0 <= p.z1 + past && w.z1 >= p.z0 - past) found[count++] = j;
             }
             out[i] = Arrays.copyOf(found, count);
@@ -535,6 +545,7 @@ final class ExactBackField implements ExactLookAhead {
         double[] place = rects[to];
         int m = early(q, n);
         double[] less = m < n ? p.earlyLess : p.placeLess;
+        double fast = map.fastest(from);
         for (int d = 0; d < SIDES; d++) {
             double most = Math.max(DX[d] * from.x0, DX[d] * from.x1) + Math.max(DZ[d] * from.z0, DZ[d] * from.z1);
             int row = d * COUNT;
@@ -553,13 +564,13 @@ final class ExactBackField implements ExactLookAhead {
                 for (int g = 0; g < COUNT; g++) out[row + g] = Math.max(Math.max(need, held), floor[d]);
                 continue;
             }
-            most += map.past();
+            most += map.past(from);
             for (int g = 0; g < COUNT; g++) {
                 int at = row + p.at[g];
                 double next = then[at] + p.share[g] * (then[at + 1] - then[at]);
                 double need = Math.max(place[d] - less[g], next - p.less[g]);
                 if (kind == SWIM) need -= LEADS[g] * stream;
-                if (need > most + LEADS[g] * fastest) return false;
+                if (need > most + LEADS[g] * fast) return false;
                 out[row + g] = Math.max(need, floor[d]);
             }
         }
@@ -749,20 +760,17 @@ final class ExactBackField implements ExactLookAhead {
         return at;
     }
 
-    static boolean falls(Most from, Push p, double[] need) {
+    static boolean falls(Most from, Push p, double[] need, int sides) {
         double[] rows = from.rows;
-        for (int c = COUNT - 1; c >= 0; c--) {
-            int at = p.at[c];
-            double lead = p.lead[c];
-            double share = p.share[c];
-            double over = p.over[c];
-            double more = p.more[c] + ROOM;
-            for (int d = 0, row = 0; d < SIDES; d++, row += COUNT) {
-                double least = need[row + c] - more;
-                double own = from.speeds[d];
-                if (rows[row] + lead * own < least) return true;
-                double low = rows[row + at];
-                if (low + share * (rows[row + at + 1] - low) + over * own < least) return true;
+        for (int d = 0, row = 0; d < SIDES; d++, row += COUNT) {
+            if ((sides >>> d & 1) == 0) continue;
+            double own = from.speeds[d];
+            double rest = rows[row];
+            for (int c = COUNT - 1; c >= 0; c--) {
+                double least = need[row + c] - (p.more[c] + ROOM);
+                if (rest + p.lead[c] * own < least) return true;
+                double low = rows[row + p.at[c]];
+                if (low + p.share[c] * (rows[row + p.at[c] + 1] - low) + p.over[c] * own < least) return true;
             }
         }
         return false;
@@ -773,7 +781,7 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     double past(int to) {
-        return pads[to].touch() || pads[to].goal ? ROOM : map.past();
+        return pads[to].touch() || pads[to].goal ? ROOM : map.past(pads[to]);
     }
 
     double keep(int kind, int n) {
@@ -783,7 +791,7 @@ final class ExactBackField implements ExactLookAhead {
     private Most after(Most from, int kind, int n, int to, double[] need) {
         ProofMap.Pad q = pads[to];
         Push p = pushed(kind, n, to);
-        if (falls(from, p, need)) return null;
+        if (falls(from, p, need, EVERY_SIDE)) return null;
         double[] rows = from.rows;
         for (int d = 0; d < SIDES; d++) {
             int row = d * COUNT;
@@ -883,9 +891,22 @@ final class ExactBackField implements ExactLookAhead {
             Most start = wet ? from.faster(stream) : from;
             Most slide = ladder ? held(from, null) : start;
             Most climb = ladder ? held(from, grips[i]) : start;
+            int won = told == null && AGAIN ? arrivals[i][ticks].won : -1;
+            if (won >= 0) {
+                Way w = ways[i][won / SPAN];
+                int n = won % SPAN;
+                boolean walks = w.walks(n);
+                if (--left < 0) return true;
+                Most then = after(walks ? slide : climb, kind(i, walks), n, w.to, needs[w.to][ticks - n]);
+                if (then != null && meets(then, needs[w.to][ticks - n]) && ends(then, w.to, ticks - n)) {
+                    if (left >= 0) arrivals[i][ticks].keep(from);
+                    return true;
+                }
+            }
             ExactBackReason slides = new ExactBackReason(ExactBackField.this, slide);
             ExactBackReason climbs = ladder ? new ExactBackReason(ExactBackField.this, climb) : slides;
-            for (Way w : ways[i]) {
+            for (int j = 0; j < ways[i].length; j++) {
+                Way w = ways[i][j];
                 int widest = kind(i, w.jump == 0);
                 for (int n = ticks - pads[w.to].toGoal; n >= 1; n--) {
                     n = open(slides, climbs, widest, w.to, ticks, n);
@@ -900,7 +921,7 @@ final class ExactBackField implements ExactLookAhead {
                     Most refused = null;
                     if (then != null && meets(then, need)) {
                         if (ends(then, w.to, ticks - n)) {
-                            if (left >= 0) arrivals[i][ticks].keep(from);
+                            if (left >= 0) arrivals[i][ticks].keep(from, j * SPAN + n);
                             if (told != null) told.insert(0, name(w.to, n, !walks));
                             return true;
                         }
@@ -929,7 +950,7 @@ final class ExactBackField implements ExactLookAhead {
         }
 
         private void check(Most from, int i, int ticks) {
-            if (!reason.covers(from)) throw new IllegalStateException("a reason that does not hold for its own start");
+            if (!reason.faster(1.0e-9).covers(from)) throw new IllegalStateException("a reason that does not hold for its own start");
             Most start = pads[i].pool ? reason.rising().faster(stream) : reason.rising();
             Most slide = pads[i].ladder ? held(start, null) : start;
             Most climb = pads[i].ladder ? held(start, grips[i]) : start;
@@ -947,6 +968,12 @@ final class ExactBackField implements ExactLookAhead {
     private static final class Memory {
         final AtomicReferenceArray<Most> kept = new AtomicReferenceArray<Most>(KEPT);
         final AtomicInteger next = new AtomicInteger();
+        volatile int won = -1;
+
+        void keep(Most most, int way) {
+            won = way;
+            keep(most);
+        }
 
         void keep(Most most) {
             kept.set((next.getAndIncrement() & Integer.MAX_VALUE) % KEPT, most);
@@ -1071,6 +1098,19 @@ final class ExactBackField implements ExactLookAhead {
         Memory arrived = memory(arrivedNodes, a);
         if (chain.told == null && arrived.under(first)) return true;
         if (failed.over(first) != null) return false;
+        int won = chain.told == null && AGAIN ? arrived.won : -1;
+        if (won >= 0) {
+            int i = won / SPAN;
+            int n = won % SPAN;
+            boolean jump = (masks(a, i)[1] >>> Math.min(LAST_BIT, n) & 1L) != 0;
+            double[] need = needs[i][ticksLeft - n];
+            if (--chain.left < 0) return true;
+            Most then = after(first, a.kind(jump), n, i, need);
+            if (then != null && meets(then, need) && chain.ends(then, i, ticksLeft - n)) {
+                if (chain.left >= 0) arrived.keep(first);
+                return true;
+            }
+        }
         ExactBackReason reasons = new ExactBackReason(this, first);
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
@@ -1107,7 +1147,7 @@ final class ExactBackField implements ExactLookAhead {
                 Most refused = null;
                 if (then != null && meets(then, need)) {
                     if (chain.ends(then, i, ticksLeft - n)) {
-                        if (chain.left >= 0) arrived.keep(first);
+                        if (chain.left >= 0) arrived.keep(first, i * SPAN + n);
                         if (chain.told != null) chain.told.insert(0, name(i, n, jump));
                         return true;
                     }
@@ -1146,15 +1186,15 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private boolean unlinked(Asked asked) {
-        int shallow = Math.max(1, CHAIN / 10);
-        boolean deep = spare.get() > 0;
-        int tries = deep ? CHAIN : shallow;
-        Chain chain = new Chain(tries, null);
-        boolean out = !linked(asked, chain);
-        int used = tries - chain.left;
-        if (chain.left < 0) spare.addAndGet(deep ? -CHAIN : 1);
-        else if (out && used > shallow && spare.get() < SPARE_TRIES * CHAIN) spare.addAndGet(4 * used);
-        return out;
+        long funds = budget.get();
+        int allowed = STEADY ? CHAIN : (int) Math.min(CHAIN, LEAST + Math.max(0L, funds) / DOLE);
+        Chain chain = new Chain(allowed, null);
+        boolean refused = !linked(asked, chain);
+        int spent = allowed - chain.left;
+        long change = TRICKLE - spent + (refused && spent > LEAST ? WORTH : 0);
+        if (funds + change <= MOST_FUNDS) budget.addAndGet(change);
+        if (chain.left < 0 && YIELDS) memory(arrivedNodes, asked).keep(most(asked.look));
+        return refused;
     }
 
     @Override

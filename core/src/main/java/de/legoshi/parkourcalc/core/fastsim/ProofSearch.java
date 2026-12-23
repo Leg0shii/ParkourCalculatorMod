@@ -174,6 +174,7 @@ final class ProofSearch {
     private final int horizon;
     private final int threads;
     private final int setsPerKey;
+    int[] setsAt;
     private final double near;
     private final long deadline;
     private final boolean prune;
@@ -320,19 +321,20 @@ final class ProofSearch {
         }
         ProofNode node = entry.node;
         int best = -1;
+        int most = setsAt == null ? setsPerKey : setsAt[node.tick];
         double bestGrowth = Double.POSITIVE_INFINITY;
         int alike = 0;
         for (int i = 0; i < list.size(); i++) {
             Entry other = list.get(i);
             if (entry.shape == null ? Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > most(node) : !entry.shape.near(other.shape, wide, speeds)) continue;
             alike++;
-            double growth = setsPerKey == 1 ? 0.0 : growth(probe(entry), probe(other));
+            double growth = most == 1 ? 0.0 : growth(probe(entry), probe(other));
             if (growth < bestGrowth) {
                 bestGrowth = growth;
                 best = i;
             }
         }
-        if (best < 0 || bestGrowth > near && alike < setsPerKey) {
+        if (best < 0 || bestGrowth > near && alike < most) {
             list.add(entry);
             return;
         }
@@ -580,7 +582,7 @@ final class ProofSearch {
         ProofNode node = held.node;
         ExactHeights shape = held.shape;
         double[] all = shape.speeds();
-        boolean plain = all != null && all.length == 1 && (node.ground || held.keepV == 0.0) && shape.high() - shape.low() <= wide;
+        boolean plain = all != null && all.length == 1 && held.keepV == 0.0 && shape.high() - shape.low() <= wide;
         if (plain && Math.abs(node.vy - all[0]) > 1.0e-12) node = new ProofNode(node.tick, node.y, all[0], node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile);
         take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
     }
@@ -673,7 +675,7 @@ final class ProofSearch {
         double slow = shape == null ? node.vy : shape.slowest();
         double fast = shape == null ? node.vy : shape.fastest();
         if (trail != null) {
-            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set);
+            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set, node.tile);
             if (kept == null) {
                 made.pruned++;
                 return;
@@ -723,7 +725,7 @@ final class ProofSearch {
                 expand(now.get(index), own, made);
             } else {
                 for (int mode : own.modesOf(now.get(index).node)) {
-                    own.mode = mode;
+                    own.enter(now.get(index).node, mode);
                     expand(now.get(index), own, made);
                 }
             }

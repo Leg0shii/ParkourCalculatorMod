@@ -24,7 +24,8 @@ final class ExactLandDecide implements ExactRun.Decide {
 
     private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
-    private ExactLearn last;
+    ExactLearn last;
+    ExactLearn below;
     private final BooleanSupplier stop;
     private final long most;
 
@@ -41,6 +42,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end || verdict.get() != ExactLearn.OVER;
         final ExactLearn learn = new ExactLearn(problem, trail, open);
         if (HANDED) learn.older = last;
+        learn.below = below;
         if (before != null) before.accept(learn);
         List<ExactLearn> walks = new ArrayList<ExactLearn>();
         walks.add(learn);
@@ -98,6 +100,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         order.sort((a, b) -> Long.compare(blames[b], blames[a]));
         for (int i : order.subList(0, Math.min(30, order.size()))) line.append(' ').append(i / 7).append(ExactLearn.KINDS[i % 7]).append(blames[i]);
         tell(line.toString());
+        for (String busy : learn.busiest(Integer.getInteger("pkc.learn.busiest", 0))) tell(busy);
         tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (sure ? "" : " unsure"));
         if (!found.isEmpty()) return FOUND;
         return sure && sound && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;

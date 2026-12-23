@@ -1078,6 +1078,16 @@ final class ExactChainSolver {
         out[SPEED][last + 1] = vz;
     }
 
+    double part(int r) {
+        double sum = 0.0;
+        for (int k = 0; k < rows; k++) sum += give[k] * proof[k];
+        return proof[r] / sum;
+    }
+
+    int rows() {
+        return rows;
+    }
+
     private double bound(double[] by) {
         double sum = 0.0;
         for (int r = 0; r < rows; r++) sum += give[r] * by[r];
