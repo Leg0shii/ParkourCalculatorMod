@@ -119,6 +119,7 @@ final class RouteOrder {
     private static final double SPREAD_ON = 3.0;
     private static final double SPREAD_ON_MISS = 0.02 * 0.02;
     private static final double SPREAD_CORNERED = 0.06 * 0.06;
+    static final int BEYOND = Integer.getInteger("pkc.order.beyond", 4);
     private static final int SPREAD_LONGER = 2;
     private static final int SPREAD_ALIKE = Integer.getInteger("pkc.order.spreadAlike", 6);
     private static final int SPREAD_BENDS = Integer.getInteger("pkc.order.spreadBends", 2);
@@ -735,7 +736,7 @@ final class RouteOrder {
         return flight.solve(first, hops, 0.0, 0.0, null, FAR) || first.miss <= FAR;
     }
 
-    int spread(RouteOrderLabel was, Collection<RouteOrderLabel> near) {
+    int spread(RouteOrderLabel was, Collection<RouteOrderLabel> near, int beyond) {
         List<RouteOrderLabel> known = placed(was);
         Map<String, RouteOrderLabel> orders = new HashMap<String, RouteOrderLabel>();
         for (RouteOrderLabel label : near) {
@@ -743,10 +744,10 @@ final class RouteOrder {
                 orders.merge(order(label), label, (a, b) -> b.tick < a.tick ? b : a);
             }
         }
-        List<Spread> all = orders.values().stream().map(label -> new Spread(known, label.settled().chain())).map(one -> started.getOrDefault(one.whole(), one)).filter(one -> one.last > one.first && one.end().tick + spreads.getOrDefault(one.key(), 0) < was.tick).sorted(Comparator.comparingDouble(one -> hoped(one.end()))).collect(Collectors.toList());
+        List<Spread> all = orders.values().stream().map(label -> new Spread(known, label.settled().chain())).map(one -> started.getOrDefault(one.whole(), one)).filter(one -> one.last > one.first && one.end().tick + spreads.getOrDefault(one.key(), 0) < was.tick + beyond).sorted(Comparator.comparingDouble(one -> hoped(one.end()))).collect(Collectors.toList());
         ends.clear();
         nearly.clear();
-        AtomicInteger least = new AtomicInteger(was.tick);
+        AtomicInteger least = new AtomicInteger(was.tick + beyond);
         AtomicInteger next = new AtomicInteger();
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
@@ -776,7 +777,7 @@ final class RouteOrder {
                 started.put(one.whole(), one);
             }
         }
-        started.values().removeIf(one -> one.end().tick + one.more >= was.tick);
+        started.values().removeIf(one -> one.end().tick + one.more >= was.tick + BEYOND);
         return all.size();
     }
 
