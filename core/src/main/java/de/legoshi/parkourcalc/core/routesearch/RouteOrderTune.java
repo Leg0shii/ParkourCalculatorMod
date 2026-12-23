@@ -57,6 +57,11 @@ final class RouteOrderTune {
     private static final int MOST_BEFORE = 2;
     private static final int CATCH_BEFORE = Integer.getInteger("pkc.order.catchBefore", 2);
     private static final int GRABS = 16;
+    private static final boolean TELLS_GRABS = Boolean.getBoolean("pkc.order.tellsGrabs");
+    private static final int TOLD_EACH = 12;
+    private static final int WAITS = Integer.getInteger("pkc.order.waits", 0);
+    private static final int WAIT_KINDS = 4;
+    private static final int WAIT_MORE = 3;
     private static final int RELEASES_EACH = Integer.getInteger("pkc.order.releases", 8);
     private static final int LISTED = 240;
     private static final int BEFORE = 4;
@@ -315,6 +320,11 @@ final class RouteOrderTune {
                 return best.end;
             }
             widened();
+            Plan soon = WAITS > 0 && best.end.x != null ? waited(best) : null;
+            if (soon != null) {
+                best = further(best, soon);
+                continue;
+            }
             Plan before = base;
             base = best;
             if (LATELY && before != null && best.end.x != null) {
@@ -791,6 +801,88 @@ final class RouteOrderTune {
         return ways.get(hop).size() - 1;
     }
 
+    private final Set<List<Integer>> waits = new HashSet<List<Integer>>();
+
+    private Plan waited(Plan best) {
+        long t0 = System.nanoTime();
+        int before = asked.get();
+        Plan out = null;
+        List<Integer> hangs = IntStream.range(0, hops).filter(i -> hangs(best, i) >= WAITS).boxed().sorted(Comparator.comparingInt(i -> -hangs(best, i))).collect(Collectors.toList());
+        for (int i : hangs) {
+            if (out == null && goes() && waits.add(around(best, i))) {
+                out = waited(best, i, ways.get(i).get(best.legs[i]).leg);
+            }
+        }
+        if (note != null && asked.get() > before) {
+            note.accept(String.format(Locale.ROOT, "WAITS of %d now %d with %d solves in %.2f s", total(best), out == null ? 0 : total(out), asked.get() - before, (System.nanoTime() - t0) / 1.0e9));
+        }
+        return out;
+    }
+
+    private int hangs(Plan best, int hop) {
+        PlanReach.Leg leg = ways.get(hop).get(best.legs[hop]).leg;
+        return leg == null || leg.climb == null ? 0 : leg.climb.touch - leg.climb.enter;
+    }
+
+    private Plan waited(Plan best, int hop, PlanReach.Leg was) {
+        int now = time(hop, best.legs[hop]);
+        Map<List<Object>, List<Integer>> kinds = new HashMap<List<Object>, List<Integer>>();
+        IntStream.range(0, ways.get(hop).size()).filter(leg -> climbsAs(ways.get(hop).get(leg), was) && time(hop, leg) < now - 1).boxed().sorted(Comparator.comparingInt(leg -> time(hop, leg))).forEach(leg -> {
+            PlanReach.Climb climb = ways.get(hop).get(leg).leg.climb;
+            kinds.computeIfAbsent(Arrays.<Object>asList(climb.enter, climb.presses, climb.height), k -> new ArrayList<Integer>()).add(leg);
+        });
+        List<List<Integer>> groups = kinds.values().stream().sorted(Comparator.comparingInt((List<Integer> legs) -> Math.abs(ways.get(hop).get(legs.get(0)).leg.climb.enter - was.climb.enter)).thenComparingInt(legs -> time(hop, legs.get(0)))).limit(WAIT_KINDS).collect(Collectors.toList());
+        List<int[]> ways = new ArrayList<int[]>();
+        for (int kind = 0; kind < groups.size(); kind++) {
+            for (int at = hop; at >= Math.max(0, hop - 1); at--) {
+                for (int more = at == hop ? 0 : 1; more <= WAIT_MORE; more++) {
+                    ways.add(new int[]{kind, at, more});
+                }
+            }
+        }
+        AtomicInteger least = new AtomicInteger(total(best));
+        List<Plan> lands = ways.parallelStream().map(way -> sooner(best, hop, groups.get(way[0]), way[1], way[2], least)).filter(plan -> plan != null).sorted(Comparator.comparingInt(this::total)).collect(Collectors.toList());
+        return lands.isEmpty() ? null : lands.get(0);
+    }
+
+    private static boolean climbsAs(RouteOrderLabel way, PlanReach.Leg was) {
+        return way.leg != null && way.leg.climb != null && way.leg.climb.ladder == was.climb.ladder && way.leg.exit == was.exit;
+    }
+
+    private Plan sooner(Plan best, int hop, List<Integer> legs, int at, int more, AtomicInteger least) {
+        int low = 0;
+        int high = legs.size();
+        Plan out = null;
+        while (low < high && goes()) {
+            int middle = (low + high) / 2;
+            int[] runs = best.runs.clone();
+            int[] to = best.legs.clone();
+            runs[at] += more;
+            to[hop] = legs.get(middle);
+            Plan plan = best.checked(runs, to);
+            if (plan == null) {
+                return out;
+            }
+            if (total(plan) >= least.get() || !fine(plan)) {
+                high = middle;
+                continue;
+            }
+            plan.solved();
+            if (note != null && TELLS_GRABS) {
+                PlanReach.Climb climb = ways.get(hop).get(to[hop]).leg.climb;
+                note.accept(String.format(Locale.ROOT, "WAIT hop %d run %d+%d takes %d enters %d touches %d total %d miss %.4f%s", hop, at, more, time(hop, to[hop]), climb.enter, climb.touch, total(plan), Math.sqrt(plan.miss()), plan.end.why));
+            }
+            if (plan.miss() <= most) {
+                out = plan;
+                least.accumulateAndGet(total(plan), Math::min);
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        return out;
+    }
+
     private List<Plan> climbed(Plan best) {
         if (best.end.x == null) {
             return new ArrayList<Plan>();
@@ -852,6 +944,13 @@ final class RouteOrderTune {
             }
         });
         out.removeIf(plan -> plan == null);
+        if (note != null && TELLS_GRABS) {
+            Map<Integer, Integer> told = new HashMap<Integer, Integer>();
+            grabs.stream().sorted(Comparator.comparingDouble(grab -> grab.miss)).filter(grab -> told.merge(grab.hop, 1, Integer::sum) <= TOLD_EACH).forEach(grab -> {
+                PlanReach.Climb climb = ways.get(grab.hop).get(grab.leg).leg.climb;
+                note.accept(String.format(Locale.ROOT, "GRAB hop %d now %d takes %d+%d enters %d touches %d releases %d height %s miss %.4f", grab.hop, time(grab.hop, best.legs[grab.hop]), time(grab.hop, grab.leg), grab.before, climb.enter, climb.touch, climb.release, climb.height, Math.sqrt(grab.miss)));
+            });
+        }
         if (note != null) {
             note.accept(String.format(Locale.ROOT, "CLIMBS %d of %d catches, %d near, in %.2f s", out.size(), grabs.size(), grabs.stream().filter(grab -> grab.miss < NEARLY).count(), (System.nanoTime() - t0) / 1.0e9));
         }
