@@ -757,24 +757,30 @@ final class ProofMap {
         }
         int least = LONGEST;
         for (Pad p : slides) {
-            for (int i = 0; i < count; i++) if (rest[i] + 1 < least) least = Math.min(least, rest[i] + leapt(p, open.get(i), open));
+            double low = p.foot > p.low - STEP || chained(p, open, past + walked[1]) ? p.foot : p.low;
+            List<Pad> lips = lips(p, low, open);
+            for (int i = 0; i < count; i++) if (rest[i] + 1 < least) least = Math.min(least, rest[i] + leapt(p, open.get(i), low, lips));
         }
         return Math.max(2, least);
     }
 
-    private int leapt(Pad from, Pad to, List<Pad> open) {
+    private List<Pad> lips(Pad from, double low, List<Pad> open) {
+        List<Pad> out = new ArrayList<Pad>();
+        for (Pad q : open) {
+            if (q.touch() || q.low <= low + Math.min(effects.leap, STEP) - 0.02 || q.low > from.high + STEP + EDGE) continue;
+            if (gap(from, q.x0, q.x1, q.z0, q.z1) <= past + walked[1]) out.add(q);
+        }
+        return out;
+    }
+
+    private int leapt(Pad from, Pad to, double low, List<Pad> lips) {
         double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE - from.pace.overrun;
         int need = 1;
         while (need < LONGEST && from.pace.walked[need] < gap) need++;
         if (need >= LONGEST) return LONGEST;
-        double margin = past + walked[1];
-        double low = from.foot > from.low - STEP || chained(from, open, margin) ? from.foot : from.low;
         long ways = leaps(low, from.high, to, false);
         for (Bump b : bumps(from)) ways |= flight(b, to);
-        for (Pad q : open) {
-            if (q.touch() || q.low <= low + Math.min(effects.leap, STEP) - 0.02 || q.low > from.high + STEP + EDGE) continue;
-            if (gap(from, q.x0, q.x1, q.z0, q.z1) <= margin) ways |= lands(DROP, 1, q.low, q.low, to);
-        }
+        for (Pad q : lips) ways |= lands(DROP, 1, q.low, q.low, to);
         ways &= later(need);
         return ways == 0 ? LONGEST : Long.numberOfTrailingZeros(ways);
     }
@@ -1234,18 +1240,21 @@ final class ProofMap {
         double move = Math.max(overrun, walked[1]) + EDGE;
         for (Pad p : pads) {
             if (p.touch()) continue;
+            double[] top = {p.x0, p.x1, p.z0, p.z1};
             double[] from = {p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past};
             double[] own = {from[0] - move, from[1] + move, from[2] - move, from[3] + move};
-            List<double[]> roofs = bodies(worlds, own, p.low + body - EDGE, p.low + LARGEST_FALL + STEP + BODY + EDGE, true);
+            List<double[]> roofs = bodies(worlds, own, p.low - SAG + body - EDGE, p.low + LARGEST_FALL + STEP + BODY + EDGE, true);
             if (roofs.isEmpty()) continue;
             List<double[]> walls = bodies(worlds, own, p.low + EDGE, p.low + BODY + effects.leap, false);
             List<double[]> stood = beside(worlds, own[0], own[1], own[2], own[3], p.low, p.low + body);
             List<double[]> leapt = beside(worlds, own[0], own[1], own[2], own[3], p.low + effects.leap, p.low + effects.leap + body);
             for (double[] a : roofs) {
                 boolean snags = a[4] < p.low + STEP + BODY + EDGE;
+                double[][][] near = new double[2][][];
+                double[][][] close = new double[2][][];
                 for (double[] b : walls) {
-                    if (a[5] > p.hang && slips(p, a, b, move, stood, roofs)) p.hang = a[5];
-                    if (snags && !p.snags) p.snags = slips(from, a, b, move, leapt, roofs, null);
+                    if (a[5] > p.hang && slips(top, a, b, move, stood, roofs, null, close)) p.hang = a[5];
+                    if (snags && !p.snags) p.snags = slips(from, a, b, move, leapt, roofs, null, near);
                 }
             }
         }
@@ -1258,16 +1267,19 @@ final class ProofMap {
         ExactPads around = new ExactPads(tops, stop);
         around.bound();
         List<Pad> made = new ArrayList<Pad>();
+        Map<Double, List<Pad>> lines = new HashMap<Double, List<Pad>>();
         for (Pad p : tops) {
             if (stop != null && stop.getAsBoolean()) throw new CancellationException();
             List<double[]> held = null;
             List<double[]> open = new ArrayList<double[]>();
             open.add(new double[] {p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past});
             for (int i = 0; i < open.size(); i++) {
-                for (double[] place : ledges(worlds, open.get(i), Math.min(p.low, p.foot), p.high, move, body, outside)) {
+                for (double[] place : ledges(worlds, open.get(i), Math.min(p.low, p.foot), Math.max(p.high, p.low + SAG), move, body, outside)) {
                     if (held == null) held = held(around, p);
                     trim(place, held);
-                    if (place[3] <= place[2] || inside(open, place) || twin(made, p, place)) continue;
+                    if (place[3] <= place[2] || inside(open, place)) continue;
+                    List<Pad> line = lines.computeIfAbsent(place[0], any -> new ArrayList<Pad>());
+                    if (twin(line, p, place)) continue;
                     Pad ledge = new Pad(place[0], place[1], place[2], place[3], p.low, p.high, false, p.slime);
                     ledge.near = p.near;
                     ledge.hang = p.hang;
@@ -1275,10 +1287,12 @@ final class ProofMap {
                     ledge.risen = p.risen;
                     ledge.sunk = p.foot < p.low;
                     made.add(ledge);
+                    line.add(ledge);
                     open.add(place);
                 }
             }
         }
+        made = strung(made);
         ledges = made.size();
         if (made.isEmpty()) return;
         pads.addAll(made);
@@ -1296,6 +1310,33 @@ final class ProofMap {
             if (place[0] >= q.x0 && place[1] <= q.x1 && place[2] >= q.z0 && place[3] <= q.z1) return true;
         }
         return false;
+    }
+
+    private static List<Pad> strung(List<Pad> made) {
+        Map<List<Object>, List<Pad>> lines = new LinkedHashMap<List<Object>, List<Pad>>();
+        for (Pad p : made) lines.computeIfAbsent(Arrays.<Object>asList(p.x0, p.x1, p.low, p.high, p.hang, p.slime, p.risen, p.sunk, Arrays.hashCode(p.near)), any -> new ArrayList<Pad>()).add(p);
+        List<Pad> out = new ArrayList<Pad>();
+        for (List<Pad> line : lines.values()) {
+            line.sort((a, b) -> Double.compare(a.z0, b.z0));
+            Pad last = null;
+            for (Pad p : line) {
+                if (last == null || p.z0 > last.z1 || !Arrays.equals(p.near, last.near)) {
+                    out.add(p);
+                    last = p;
+                    continue;
+                }
+                if (p.z1 <= last.z1) continue;
+                Pad joined = new Pad(last.x0, last.x1, last.z0, p.z1, p.low, p.high, false, p.slime);
+                joined.near = p.near;
+                joined.hang = p.hang;
+                joined.snags = true;
+                joined.risen = p.risen;
+                joined.sunk = p.sunk;
+                out.set(out.size() - 1, joined);
+                last = joined;
+            }
+        }
+        return out;
     }
 
     private static void widen(List<double[]> places, double[] place) {
@@ -1339,7 +1380,7 @@ final class ProofMap {
             if (q.touch() || Math.min(q.low, q.foot) > Math.min(p.low, p.foot) || q.high < p.high || p.slime && !q.slime) continue;
             if (p.hang > p.low && q.hang < p.hang || p.risen && !q.risen || p.near.length > 0 && !Arrays.equals(q.near, p.near)) continue;
             if (!q.snags && q.low != p.low) continue;
-            out.add(new double[] {q.x0 - past, q.x1 + past, q.z0 - past, q.z1 + past});
+            out.add(new double[] {q.x0 - dry.past, q.x1 + dry.past, q.z0 - dry.past, q.z1 + dry.past});
         }
         return out;
     }
@@ -1351,7 +1392,11 @@ final class ProofMap {
         if (roofs.isEmpty()) return out;
         List<double[]> walls = bodies(worlds, own, low - SAG - EDGE, high + BODY + EDGE, false);
         List<double[]> solid = outside ? beside(worlds, own[0], own[1], own[2], own[3], high, low - SAG + body) : new ArrayList<double[]>();
-        for (double[] a : roofs) for (double[] b : walls) slips(from, a, b, move, solid, roofs, out);
+        for (double[] a : roofs) {
+            if (!reaches(from, a, move)) continue;
+            double[][][] beside = new double[2][][];
+            for (double[] b : walls) slips(from, a, b, move, solid, roofs, out, beside);
+        }
         for (double[] place : out) {
             List<double[]> closed = new ArrayList<double[]>();
             for (double[] c : solid) closed.add(new double[] {c[0] + ROOMY, c[1] - ROOMY, c[2] + ROOMY, c[3] - ROOMY});
@@ -1361,11 +1406,12 @@ final class ProofMap {
         return out;
     }
 
-    private static boolean slips(Pad p, double[] a, double[] b, double move, List<double[]> solid, List<double[]> roofs) {
-        return slips(new double[] {p.x0, p.x1, p.z0, p.z1}, a, b, move, solid, roofs, null);
+    private static boolean reaches(double[] p, double[] a, double move) {
+        if (Math.min(p[3], a[3]) - Math.max(p[2], a[2]) <= EDGE) return false;
+        return p[0] <= a[0] + EDGE && p[1] >= a[0] - move || p[0] <= a[1] + move && p[1] >= a[1] - EDGE;
     }
 
-    private static boolean slips(double[] p, double[] a, double[] b, double move, List<double[]> solid, List<double[]> roofs, List<double[]> places) {
+    private static boolean slips(double[] p, double[] a, double[] b, double move, List<double[]> solid, List<double[]> roofs, List<double[]> places, double[][][] beside) {
         for (int x = 0; x < 2; x++) {
             double turn = x == 0 ? 1.0 : -1.0;
             double stop = a[x];
@@ -1373,12 +1419,14 @@ final class ProofMap {
             if (past < -EDGE || past > move) continue;
             double x0 = turn > 0 ? stop - move : stop - EDGE;
             double x1 = turn > 0 ? stop + EDGE : stop + move;
-            if (p[0] > x1 - 2 * EDGE || p[1] < x0 + 2 * EDGE) continue;
+            if (p[0] > x1 - EDGE || p[1] < x0 + EDGE) continue;
             for (int z = 0; z < 2; z++) {
                 double side = b[2 + z];
                 double z0 = Math.max(p[2], Math.max(a[2], z == 0 ? side - move : side));
                 double z1 = Math.min(p[3], Math.min(a[3], z == 0 ? side : side + move));
-                if (z1 - z0 <= EDGE || !passes(solid, roofs, a, stop + turn * EDGE, stop - turn * EDGE, z0, z1)) continue;
+                if (z1 - z0 <= EDGE) continue;
+                if (beside[x] == null) beside[x] = on(solid, roofs, a, stop + turn * EDGE, stop - turn * EDGE);
+                if (!passes(beside[x], z0, z1)) continue;
                 if (places == null) return true;
                 double[] place = {stop - EDGE, stop + EDGE, z == 0 ? side - EDGE : z0 - move, z == 0 ? z1 + move : side + EDGE};
                 widen(places, place);
@@ -1387,11 +1435,15 @@ final class ProofMap {
         return false;
     }
 
-    private static boolean passes(List<double[]> solid, List<double[]> roofs, double[] a, double after, double before, double z0, double z1) {
+    private static double[][] on(List<double[]> solid, List<double[]> roofs, double[] a, double after, double before) {
         List<double[]> on = new ArrayList<double[]>();
         for (double[] c : solid) if (c[0] + ROOMY < after && c[1] - ROOMY > after || c[0] + ROOMY < before && c[1] - ROOMY > before) on.add(c);
         for (double[] c : roofs) if (c[6] > 0 && c[4] <= a[4] && c[5] >= a[5] && c[0] + ROOMY < before && c[1] - ROOMY > before) on.add(c);
         on.sort((c, d) -> Double.compare(c[2], d[2]));
+        return on.toArray(new double[0][]);
+    }
+
+    private static boolean passes(double[][] on, double z0, double z1) {
         double free = z0;
         for (double[] c : on) if (c[2] + ROOMY <= free) free = Math.max(free, c[3] - ROOMY);
         return z1 - free > EDGE;
