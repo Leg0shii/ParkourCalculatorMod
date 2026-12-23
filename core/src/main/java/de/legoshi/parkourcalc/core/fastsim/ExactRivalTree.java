@@ -240,6 +240,25 @@ final class ExactRivalTree {
 
     private static final int WALKED = Integer.getInteger("pkc.rival.walked", 60);
     private static final double WALKS_EARLY = Double.parseDouble(System.getProperty("pkc.rival.walksEarly", "0.5"));
+    private static final double WALKS_FREE = Double.parseDouble(System.getProperty("pkc.rival.walksFree", "3"));
+    private static final double WALKS_SHARE = Double.parseDouble(System.getProperty("pkc.rival.walksShare", "0.05"));
+    private static final double WALKS_EARN = Double.parseDouble(System.getProperty("pkc.rival.walksEarn", "3"));
+    private double early;
+    private int earned;
+
+    private synchronized boolean earns() {
+        return early < WALKS_FREE + WALKS_SHARE * seconds() + WALKS_EARN * earned;
+    }
+
+    private List<Leaf> early(Leaf leaf) {
+        long since = System.nanoTime();
+        List<Leaf> gone = walked(leaf, WALKS_EARLY);
+        synchronized (this) {
+            early += (System.nanoTime() - since) / 1.0e9;
+            if (gone != null) earned++;
+        }
+        return gone;
+    }
 
     private List<Leaf> walked(Leaf leaf, double most) {
         BitSet open = kept(leaf.field);
@@ -1183,9 +1202,9 @@ final class ExactRivalTree {
             boolean firm = level == 0 && cone.check() < REFUSED;
             return refuse(leaf, why(leaf, firm));
         }
-        if (level == 0 && walker != null && front == null && f.openEdges() <= WALKED && f.openEdges() <= 0.6 * leaf.asked) {
+        if (level == 0 && walker != null && front == null && f.openEdges() <= WALKED && f.openEdges() <= 0.6 * leaf.asked && earns()) {
             leaf.asked = f.openEdges();
-            List<Leaf> gone = walked(leaf, WALKS_EARLY);
+            List<Leaf> gone = early(leaf);
             if (found) return null;
             if (gone != null) return gone;
         }
