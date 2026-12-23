@@ -635,7 +635,7 @@ final class RouteChainKick {
         return free(worlds[0], px, py, pz);
     }
 
-    private static boolean free(FastWorld world, double px, double py, double pz) {
+    static boolean free(FastWorld world, double px, double py, double pz) {
         double half = MovementRules.HALF_WIDTH;
         for (int x = (int) Math.floor(px - half); x <= Math.floor(px + half); x++) {
             for (int y = (int) Math.floor(py) - 1; y <= Math.floor(py + MovementRules.HEIGHT); y++) {
