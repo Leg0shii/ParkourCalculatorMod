@@ -53,6 +53,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
         tree.say = say;
         tree.stop = stop;
         tree.lander = this::land;
+        if (!rival.unsure) tree.walker = (kept, seconds) -> walk(problem, rival.entries, kept, trail, seconds, stop, found);
         tree.probing = probing;
         tell("RIVAL graph places %d ways %d open %d %d unsure %s crept %d grazed %d of %d seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, rival.crept, rival.grazed, rival.asked, (System.nanoTime() - begin) / 1.0e9);
         tree.truth = truth;
@@ -98,6 +99,19 @@ final class ExactRivalDecide implements ExactRun.Decide {
     @Override
     public boolean thinned() {
         return thinned;
+    }
+
+    static int walk(ExactCase problem, List<ProofSearch.Entry> entries, java.util.BitSet kept, ProofTrail trail, double seconds, BooleanSupplier stop, List<ExactLand.Move> found) throws Exception {
+        List<List<ProofSearch.Entry>> layers = new ArrayList<List<ProofSearch.Entry>>();
+        for (int t = 0; t <= problem.horizon; t++) layers.add(new ArrayList<ProofSearch.Entry>());
+        for (int i = kept.nextSetBit(0); i >= 0 && i < entries.size(); i = kept.nextSetBit(i + 1)) layers.get(entries.get(i).node.tick).add(entries.get(i));
+        ExactLandDecide walk = new ExactLandDecide(problem, stop, (long) (1.0e9 * seconds));
+        walk.threads = 1;
+        int end = walk.decide(trail, layers, (long) (1.0e9 * seconds));
+        if (end == FOUND) synchronized (found) {
+            if (found.isEmpty()) found.addAll(walk.found);
+        }
+        return end == FOUND ? ExactRivalTree.LANDS : end == REFUSED ? ExactRivalTree.GONE : 0;
     }
 
     boolean land(List<double[]> states, List<ExactRivalPlace> places) {
