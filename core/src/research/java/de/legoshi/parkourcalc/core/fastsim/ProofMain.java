@@ -87,7 +87,7 @@ public final class ProofMain {
         if (to != null) goal = new ProofSearch.Goal(to[1], to[2], to[3], to[4], to[0], ExactCase.GOAL_TOLERANCE);
         double[] from = numbers("pkc.gate.start");
         if (from != null) {
-            if (!"tree".equals(System.getProperty("pkc.proof.decide")) && !"false".equals(System.getProperty("pkc.proof.decide"))) throw new IllegalArgumentException("a block top as start needs pkc.proof.decide=tree");
+            if (!java.util.Arrays.asList("tree", "walk", "false").contains(System.getProperty("pkc.proof.decide"))) throw new IllegalArgumentException("a block top as start needs pkc.proof.decide=tree, walk or false");
             if (from.length != 3 && from.length != 4 && from.length != 6 && from.length != 21) throw new IllegalArgumentException("one speed, 16 of them or two ticks");
             ExactStart.top = from.length > 5 ? new ExactStart(from[0], from[1], from[2], from[3], from[4], Arrays.copyOfRange(from, 5, from.length))
                     : from.length == 4 ? new ExactStart(from[0], from[3], ExactGateChain.rises(System.getProperty("pkc.gate.sets"), (int) from[1], (int) from[2]).get(from[3]))
@@ -318,6 +318,16 @@ public final class ProofMain {
             run.gate = new ExactGate(goal);
             run.gate.banned = new ProofSearch.Goal(ban[1], ban[2], ban[3], ban[4], ban[0], ExactCase.GOAL_TOLERANCE);
         }
+        for (String text : System.getProperty("pkc.gate.pins", "").split(";")) {
+            if (text.isEmpty()) continue;
+            String[] at = text.split(",");
+            if (run.gate == null) run.gate = new ExactGate(goal);
+            run.gate.pins.put(Integer.parseInt(at[0]), new ProofSearch.Goal(Double.parseDouble(at[2]), Double.parseDouble(at[3]), Double.parseDouble(at[4]), Double.parseDouble(at[5]), Double.parseDouble(at[1]), ExactCase.GOAL_TOLERANCE));
+        }
+        if (Boolean.getBoolean("pkc.gate.exact")) {
+            if (run.gate == null) run.gate = new ExactGate(goal);
+            run.gate.only = horizon;
+        }
         double[] pin = numbers("pkc.gate.pin");
         if (pin != null) {
             if (run.gate == null) run.gate = new ExactGate(goal);
@@ -330,7 +340,7 @@ public final class ProofMain {
         if (Boolean.getBoolean("pkc.proof.follow") && run.trail != null && report.open != null) {
             follow(c, run.trail, (long) (Double.parseDouble(System.getProperty("pkc.tube.seconds", "30")) * 1e9));
         }
-        if (run.last.goal != null) {
+        if (run.last != null && run.last.goal != null) {
             ProofRules rules = c.rules();
             List<String> chain = new ArrayList<String>();
             for (ProofSearch.Entry e = run.last.goal; e != null; e = e.parent) chain.add(0, ProofSearch.describe(e, rules));
@@ -338,7 +348,7 @@ public final class ProofMain {
         }
         String verdict = report.found ? "LANDED in " + (run.landed != null ? run.landed : decide.found()).size() : report.refused >= target - 1 ? "PROVED" : report.refused >= 0 ? "nothing up to " + horizon
                 : report.open != null ? "OPEN goal possible at " + report.open.ticks() + (report.stopped ? " in the last full pass" : "")
-                : report.stopped ? "OPEN time out in layer " + run.last.reachedLayers : "UNSUPPORTED nothing up to " + horizon;
+                : run.last == null ? "OPEN parts left" : report.stopped ? "OPEN time out in layer " + run.last.reachedLayers : "UNSUPPORTED nothing up to " + horizon;
         say("RESULT %s T %d %s passes %d nodes %d made %d seconds %.2f setup %.2f unsupported %s%s%s", p.label, target, verdict, report.passes, report.nodes, report.made,
                 report.seconds, c.seconds, report.unsupported, report.leftRegion ? " left region" : "",
                 path == null ? "" : watch.lost < 0 ? " reference kept in " + watch.seen + " layers" : " REFERENCE LOST at " + watch.lost);

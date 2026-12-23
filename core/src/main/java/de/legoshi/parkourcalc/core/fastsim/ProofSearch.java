@@ -76,6 +76,10 @@ final class ProofSearch {
             this.shape = shape;
         }
 
+        boolean level() {
+            return shape == null && high - low < LEVEL;
+        }
+
         double slow() {
             return shape == null ? node.vy : shape.slowest();
         }
@@ -155,6 +159,7 @@ final class ProofSearch {
     private static final double LEAD = 50.0;
     private static final double DROP = 3.92;
     private static final double GRAZE = 1.0e-9;
+    private static final double LEVEL = 1.0e-6;
     private static final double SPARE = Double.parseDouble(System.getProperty("pkc.proof.spare", "0.25"));
     private static final int SHARDS = 64;
     private static final int CHUNK = 16;
@@ -175,6 +180,7 @@ final class ProofSearch {
     private final int threads;
     private final int setsPerKey;
     int[] setsAt;
+    int[] levelSetsAt;
     private final double near;
     private final long deadline;
     private final boolean prune;
@@ -321,7 +327,7 @@ final class ProofSearch {
         }
         ProofNode node = entry.node;
         int best = -1;
-        int most = setsAt == null ? setsPerKey : setsAt[node.tick];
+        int most = setsAt == null ? setsPerKey : levelSetsAt != null && entry.level() ? levelSetsAt[node.tick] : setsAt[node.tick];
         double bestGrowth = Double.POSITIVE_INFINITY;
         int alike = 0;
         for (int i = 0; i < list.size(); i++) {
@@ -667,7 +673,7 @@ final class ProofSearch {
             node = gate.pin(node, from, to);
             if (node == null || gate.bans(node, from, to)) return;
         }
-        if (goal.possible(node, from, to)) {
+        if (goal.possible(node, from, to) && (gate == null || gate.due(node.tick))) {
             if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
             parent.hit = true;
             parent.alive = true;

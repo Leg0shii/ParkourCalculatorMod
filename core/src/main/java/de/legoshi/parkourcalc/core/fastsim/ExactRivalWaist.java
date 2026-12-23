@@ -19,7 +19,7 @@ final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
     private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "2"));
-    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 100);
+    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 500);
     private static final int THINS = Integer.getInteger("pkc.proof.waistThins", 2);
     private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 80);
     private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
@@ -53,6 +53,7 @@ final class ExactRivalWaist {
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
 
     private static final boolean HANDS = !"false".equals(System.getProperty("pkc.proof.waistHands"));
+    private static final int LINES = Integer.getInteger("pkc.proof.waistLines", 0);
     private static final int SHOW = Integer.getInteger("pkc.proof.waistShow", 0);
 
     private final ExactCase problem;
@@ -73,6 +74,7 @@ final class ExactRivalWaist {
     private volatile boolean partly;
     private Throwable fault;
     ExactLearn learned;
+    ExactGate gate;
     Consumer<String> say;
     List<ExactLand.Move> found;
     Predicate<List<List<ProofSearch.Entry>>> truth;
@@ -127,7 +129,7 @@ final class ExactRivalWaist {
     }
 
     private static File file(ExactCase problem) {
-        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null ? null : new File(PARTS);
+        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null && !problem.modes.repeats() ? null : new File(PARTS);
     }
 
     static boolean stored(ExactCase problem) {
@@ -161,10 +163,6 @@ final class ExactRivalWaist {
     private void store(File file) {
         List<ExactRivalParts.Part> left = new ArrayList<ExactRivalParts.Part>(open);
         left.addAll(hard);
-        if (!ExactRivalParts.fits(left)) {
-            if (say != null) say.accept("WAIST parts with joined heights are not stored");
-            return;
-        }
         history.add(ExactRivalParts.program());
         try {
             ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history).save(file, question(), shape());
@@ -209,7 +207,7 @@ final class ExactRivalWaist {
             }
             boolean settled = false;
             try {
-                settled = look(TRIP && ExactRivalParts.fits(Collections.singletonList(part)) ? ExactRivalParts.again(part, question(), shape()) : part);
+                settled = look(TRIP ? ExactRivalParts.again(part, question(), shape()) : part);
             } catch (Throwable e) {
                 synchronized (this) {
                     fault = e;
@@ -355,6 +353,7 @@ final class ExactRivalWaist {
             split++;
         }
         tell(part, "split", size, begin);
+        if (LINES > part.depth && say != null) line(part, kept);
         ExactRivalParts.Part next = new ExactRivalParts.Part(kept, used, part.depth, part.name, part.share);
         next.asked = size;
         next.same = same;
@@ -405,6 +404,23 @@ final class ExactRivalWaist {
         }
     }
 
+    private void line(ExactRivalParts.Part part, List<List<ProofSearch.Entry>> kept) {
+        Ways ways = new Ways(kept);
+        ProofSearch.Entry at = kept.get(kept.size() - 1).get(0);
+        ArrayDeque<ProofSearch.Entry> line = new ArrayDeque<ProofSearch.Entry>();
+        while (at != null) {
+            line.push(at);
+            int[] from = ways.in[ways.ids.get(at)];
+            at = from.length == 0 ? null : ways.all.get(from[from.length / 2]);
+        }
+        int t = 0;
+        for (ProofSearch.Entry e : line) {
+            ProofSet set = e.node.set;
+            say.accept(String.format(Locale.ROOT, "LINE%s %d of %d y %.4f vy %.4f ground %b kind %d x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", part.name, t, kept.get(t).size(), e.node.y, e.node.vy, e.node.ground, e.node.gait, -set.support(-1, 0, 0), set.support(1, 0, 0), -set.support(0, -1, 0), set.support(0, 1, 0), -set.supportSpeed(-1, 0), set.supportSpeed(1, 0), -set.supportSpeed(0, -1), set.supportSpeed(0, 1)));
+            t++;
+        }
+    }
+
     private static double coarse(int size) {
         return size > FINER[0] ? COARSE[0] : size > FINER[1] ? COARSE[1] : COARSE[2];
     }
@@ -421,6 +437,7 @@ final class ExactRivalWaist {
     private ProofSearch.Result pass(ProofTrail trail, double coarse, int sets, int fine) throws Exception {
         ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, fine == 0 ? sets : FINE_SETS, NEAR / Math.pow(4.0, fine), true, deadline - System.nanoTime(), null);
         search.map = problem.map;
+        search.gate = ExactGate.pinned(gate);
         search.liquids = problem.liquids;
         search.ahead = ahead.toArray(new ExactLookAhead[0]);
         search.trail = trail;

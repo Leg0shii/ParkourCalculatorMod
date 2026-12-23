@@ -97,7 +97,10 @@ final class PlanTree implements PlanReach.Landings {
     PlanKept kept;
     int lastSpring = PlanMap.NONE;
     Predicate<PlanReach.Climb> only;
+    boolean rare;
     int lastCatch = Integer.MAX_VALUE;
+    boolean first;
+    PlanLadder left;
     private long asked;
 
     PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
@@ -206,12 +209,14 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     private void descend(int surface, int landed, PlanCells cells, double bounce) {
-        if (plans.size() >= mostPlans || grabs.size() >= mostPlans * GRABS_PER_PLAN || reach.work() > budget || stopped.getAsBoolean()) {
+        if (plans.size() >= mostPlans || grabs.size() >= mostPlans * GRABS_PER_PLAN || reach.work() > budget || over()) {
             cut = true;
             broken++;
             return;
         }
         long key = surface * (long) TICK_SPAN + landed + Math.round(bounce * BOUNCE_SCALE) * BOUNCE_SPAN + (guide == null && kept == null ? 0L : path.size() * GUIDE_SPAN);
+        boolean plain = rare && !PlanMovesRare.uses(map, path);
+        key = plain ? ~key : key;
         List<PlanCells> never = barren == null ? null : barren.computeIfAbsent(key + target - 2L * landed, k -> new CopyOnWriteArrayList<PlanCells>());
         if (never != null && covers(never, cells)) {
             return;
@@ -237,8 +242,12 @@ final class PlanTree implements PlanReach.Landings {
         PlanCells now = cells;
         BitSet allowed = leaves == null ? null : leaves.from(path.size(), landed);
         for (int t = landed; t <= target && now != null; t++) {
+            if (t == target && bounce < 0.0 && t == landed) {
+                break;
+            }
             if (t == target) {
                 PlanCells end = map.goals[surface] && (kept == null || kept.ends(path)) && (alive == null || alive.aim.goals()) && (guide == null || guide.ends(path.size())) ? reach.within(now, map.goalCells) : null;
+                end = plain ? null : end;
                 if (end != null && deadEnds.covers(path, landed, target)) {
                     refused++;
                 } else if (end != null) {
@@ -258,7 +267,7 @@ final class PlanTree implements PlanReach.Landings {
                 reach.bounce(surface, t, now, bounce, target);
                 break;
             }
-            if ((alive == null || alive.leaves(surface, t)) && (kept == null || kept.leaves(path, t)) && (leaves == null || allowed.get(t))) {
+            if (PlanMovesHovers.leaves(bounce, t - landed) && (alive == null || alive.leaves(surface, t)) && (kept == null || kept.leaves(path, t)) && (leaves == null || allowed.get(t))) {
                 if (coarse && Arrays.binarySearch(WAITS, t - landed) < 0) {
                     cut = true;
                 } else {
@@ -305,9 +314,13 @@ final class PlanTree implements PlanReach.Landings {
         return way;
     }
 
+    private boolean returns(int contact) {
+        return left != null && !path.isEmpty() && contact <= PlanOrders.ladder(0) && PlanOrders.ladderOf(contact) < map.ladders.length && left.sameColumn(map.ladders[PlanOrders.ladderOf(contact)]);
+    }
+
     @Override
     public boolean wants(int contact, int tick) {
-        return tick <= lastCatch && (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
+        return tick <= lastCatch && !returns(contact) && (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
     }
 
     @Override
@@ -317,7 +330,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean over() {
-        if (stopped.getAsBoolean()) {
+        if (stopped.getAsBoolean() || first && !(plans.isEmpty() && grabs.isEmpty())) {
             cut = true;
             return true;
         }
@@ -378,6 +391,9 @@ final class PlanTree implements PlanReach.Landings {
         boolean again = trunks != null && shutAt == path.size() && shutLeg != null && shutLeg.leave == leg.leave && shutLeg.exit == leg.exit && Double.compare(shutLeg.roof, leg.roof) == 0 && shutLeg.grab.ladder == climb.ladder && shutLeg.grab.enter == climb.enter;
         if (again && climb.touch - climb.enter >= 2) {
             refused++;
+            return false;
+        }
+        if (rare && !PlanMovesRare.uses(map, climb) && !PlanMovesRare.uses(map, leg) && !PlanMovesRare.uses(map, path)) {
             return false;
         }
         touched++;
