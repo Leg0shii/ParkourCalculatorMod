@@ -113,7 +113,7 @@ public final class ProofMain {
             FastPlayer q = path.get(tick);
             boolean height = false;
             for (ProofSearch.Entry e : entries) {
-                if (e.shape == null ? q.posY < e.low || q.posY > e.high || Math.abs(e.node.vy - q.motionY) > (ExactRun.ROUNDED ? 1.0e-9 : 0.0) : !e.shape.holds(q.posY, q.motionY, 1.0e-9)) continue;
+                if (e.shape == null ? q.posY < e.low || q.posY > e.high || Math.abs(e.node.vy - q.motionY) > (1.0e-9) : !e.shape.holds(q.posY, q.motionY, 1.0e-9)) continue;
                 if (e.node.ground != q.onGround || !e.node.carries(q)) continue;
                 height = true;
                 if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-7)) return;
@@ -180,11 +180,70 @@ public final class ProofMain {
     public static void main(String[] args) throws Exception {
         int target = Integer.parseInt(args[0]);
         RouteBenchSuite.Problem p = load();
-        int horizon = Integer.getInteger("pkc.proof.horizon", target - 1);
+        if (Boolean.getBoolean("pkc.proof.cold")) {
+            cold(p);
+            return;
+        }
+        int climb = Integer.getInteger("pkc.proof.climb", 0);
+        for (int more = 0; more <= climb; more++) if (!ask(p, target + more, Integer.getInteger("pkc.proof.horizon", target - 1) + more, (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9))) return;
+    }
+
+    private static ExactLearn below;
+    private static int landed;
+    private static int possible;
+    private static ExactBackField field;
+    private static final int SHARED = Integer.getInteger("pkc.proof.shared", 0);
+    private static String edge = "";
+
+    private static void cold(RouteBenchSuite.Problem p) throws Exception {
+        long begin = System.nanoTime();
+        double most = Double.parseDouble(System.getProperty("pkc.proof.coldSeconds", "100"));
+        int refused = ExactCase.NEVER;
+        edge = "";
+        for (int far = 15; refused >= far; far += 15) {
+            ExactCase c = problem(p, far);
+            refused = c.least() - 1;
+            if (edge.isEmpty()) edge = c.unseen();
+        }
+        int best = 0;
+        int step = 3;
+        int failed = ExactCase.NEVER;
+        double usual = 0.0;
+        double first = 0.0;
+        double one = Double.parseDouble(System.getProperty("pkc.proof.seconds", "18"));
+        while ((System.nanoTime() - begin) / 1e9 < most && (best == 0 || refused < best - 1)) {
+            int half = failed == ExactCase.NEVER ? refused + step : (refused + failed) / 2;
+            int horizon = best > 0 && failed >= best ? best - 1 : Math.max(refused + 1, best > 0 ? half : Math.min(refused + step, half));
+            boolean look = horizon > refused + 1;
+            long since = System.nanoTime();
+            double left = most - (since - begin) / 1e9;
+            landed = 0;
+            possible = 0;
+            boolean gone = ask(p, horizon + 1, horizon, (long) (Math.min(left, look ? 2.0 + 3.0 * usual : one) * 1e9));
+            double seconds = (System.nanoTime() - since) / 1e9;
+            if (gone) {
+                refused = horizon;
+                usual = seconds;
+                step = seconds < 0.5 ? Math.min(12, 2 * step) : seconds < 2.0 ? 3 : seconds < 5.0 ? 2 : 1;
+                continue;
+            }
+            refused = Math.max(refused, possible - 1);
+            if (landed > 0) {
+                best = landed;
+                if (first == 0.0) first = (System.nanoTime() - begin) / 1e9;
+            } else if (!look) {
+                break;
+            } else {
+                failed = Math.min(failed, horizon);
+            }
+        }
+        say("COLD %s %s length %d refused %d first %.1f seconds %.1f edge '%s'", p.label, best > 0 && refused == best - 1 ? "SOLVED" : best > 0 ? "found" : "open", best, refused, first, (System.nanoTime() - begin) / 1e9, edge);
+    }
+
+    private static boolean ask(RouteBenchSuite.Problem p, int target, int horizon, long nanos) throws Exception {
         ExactCase c = problem(p, horizon);
         FastPlayer start = c.start;
         ProofSearch.Goal goal = c.goal;
-        long nanos = (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9);
         if (System.getProperty("pkc.proof.slice") != null) slice(c.worlds.get(0), System.getProperty("pkc.proof.slice").split(","));
         if (c.map != null) {
             say("MAP pads %d useful %d slime %d least %d seconds %.1f", c.map.size(), c.map.useful().length, c.map.slimes(), c.least(), c.mapSeconds);
@@ -203,15 +262,19 @@ public final class ProofMain {
         if (path != null) least(c, path, path.size() - 1);
         if (path != null && Boolean.getBoolean("pkc.proof.show")) for (int i = 0; i < path.size(); i++) System.out.println("WALK " + i + " " + path.get(i).describe());
         if (Boolean.getBoolean("pkc.proof.edge")) say("EDGE unseen '%s'", c.unseen());
-        if (Boolean.getBoolean("pkc.proof.boundOnly")) return;
+        if (Boolean.getBoolean("pkc.proof.boundOnly")) return false;
         if (Boolean.getBoolean("pkc.proof.tube")) {
             follow(c, null, nanos);
-            return;
+            return false;
         }
         Follow watch = new Follow(path, arrives, Boolean.getBoolean("pkc.proof.layers"));
         ExactRun run = new ExactRun(c);
         run.watch = watch;
         run.say = System.out::println;
+        if (SHARED > 0 && c.map != null) {
+            if (field == null || field.horizon < horizon) field = new ExactBackField(problem(p, horizon + SHARED));
+            run.field = field;
+        }
         ExactDuel decide = "false".equals(System.getProperty("pkc.proof.decide")) ? null : new ExactDuel(c, () -> false, nanos, System.getProperty("pkc.proof.decide", ExactDuel.CHAIN));
         if (decide != null && decide.walk != null) decide.walk.say = System.out::println;
         if (decide != null && decide.tree != null) decide.tree.say = System.out::println;
@@ -220,6 +283,7 @@ public final class ProofMain {
             learn.judge = judge;
             System.out.println("HUNT known route followed to tick " + judge.follow(path));
         };
+        if (decide != null) decide.below(below);
         run.decide = decide;
         ExactReport report = run.run(nanos);
         if (report.refused == horizon) say("EDGE unseen '%s'", c.unseen());
@@ -239,6 +303,11 @@ public final class ProofMain {
         say("RESULT %s T %d %s passes %d nodes %d made %d seconds %.2f setup %.2f unsupported %s%s%s", p.label, target, verdict, report.passes, report.nodes, report.made,
                 report.seconds, c.seconds, report.unsupported, report.leftRegion ? " left region" : "",
                 path == null ? "" : watch.lost < 0 ? " reference kept in " + watch.seen + " layers" : " REFERENCE LOST at " + watch.lost);
+        if (decide != null) below = decide.last();
+        if (report.found) landed = decide.found().size();
+        if (report.open != null && !report.unsupported && !report.leftRegion) possible = report.open.ticks();
+        if ((report.refused == horizon || possible > 0) && edge.isEmpty()) edge = c.unseen();
+        return report.refused == horizon;
     }
 
     private static void follow(ExactCase c, ProofTrail trail, long nanos) {

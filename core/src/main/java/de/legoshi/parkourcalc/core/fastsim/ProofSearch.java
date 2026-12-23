@@ -581,7 +581,7 @@ final class ProofSearch {
         ProofNode node = held.node;
         ExactHeights shape = held.shape;
         double[] all = shape.speeds();
-        boolean plain = all != null && all.length == 1 && (node.ground || held.keepV == 0.0) && shape.high() - shape.low() <= wide;
+        boolean plain = all != null && all.length == 1 && held.keepV == 0.0 && shape.high() - shape.low() <= wide;
         if (plain && Math.abs(node.vy - all[0]) > 1.0e-12) node = new ProofNode(node.tick, node.y, all[0], node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile);
         take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
     }
