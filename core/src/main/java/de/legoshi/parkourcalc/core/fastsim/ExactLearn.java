@@ -1300,7 +1300,7 @@ final class ExactLearn {
                         m.webbed = webbed;
                         kinds.computeIfAbsent("goal " + m.group(), k -> new ArrayList<Move>()).add(m);
                     }
-                    if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
+                    if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain, next.tile) == null) return;
                     Spot to = held(spot(bare), bare, step);
                     if (to == null) return;
                     Move m = new Move(n, box, tile, bare, step, null, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
