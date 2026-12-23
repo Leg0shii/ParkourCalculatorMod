@@ -58,7 +58,7 @@ final class RouteChainMap {
         final List<RouteChain.Stop> stops = new ArrayList<RouteChain.Stop>();
         final Map<List<Object>, Integer> further = new HashMap<List<Object>, Integer>();
 
-        private Node(int id, int surface, int ladder, double height, PlanCells cells, double x, double z) {
+        Node(int id, int surface, int ladder, double height, PlanCells cells, double x, double z) {
             this.cells = cells;
             this.x = x;
             this.z = z;
