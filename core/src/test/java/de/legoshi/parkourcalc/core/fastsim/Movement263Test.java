@@ -87,7 +87,9 @@ public class Movement263Test {
         assertTrue(rules.carriedPosition && rules.longAxisFirst);
         assertSame(rules, MovementRules.forVersion("26.3"));
         assertSame(rules, MovementRules.forVersion("26.2"));
-        assertNull(MovementRules.forVersion("1.21.3"));
+        assertTrue(MovementRules.forVersion("1.21.3").movement(empty(1)) instanceof Movement1213);
+        assertTrue(MovementRules.forVersion("1.20.4").movement(empty(1)) instanceof Movement1204);
+        assertNull(MovementRules.forVersion("1.16.5"));
         assertNull(MovementRules.forVersion(null));
         assertFalse(MovementRules.V1_8_9.joinedCut || MovementRules.V1_12_2.joinedCut);
     }
