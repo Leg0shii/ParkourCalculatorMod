@@ -89,6 +89,7 @@ public final class ExactLongTree {
         Part first;
         Part any;
         int reach;
+        int turn = 1;
         final List<Late> late = new ArrayList<Late>();
 
         int own() {
@@ -333,7 +334,7 @@ public final class ExactLongTree {
     private void refine(Part p) {
         p.refined = true;
         int from = p.first.value();
-        int limit = Math.min(most, Math.max(from + 2, Math.min(p.without.value() - p.any.value(), from + LATE)));
+        int limit = Math.min(most, Math.max(from + 2, Math.min(p.without.value() - p.any.value(), from + LATE * p.turn)));
         ExactGate gate = ask(p.first, limit, 2 * ASK);
         if (gate == null) {
             p.refined = p.first.exact <= limit;
@@ -367,6 +368,7 @@ public final class ExactLongTree {
             say("SET %d of part %d from tick %d: %s", sets, p.id, tick, ExactGateChain.describe(all));
             late.add(new Late(tick, part(own, p.to, p.bans, p.any.limit)));
         }
+        p.late.clear();
         p.late.addAll(late);
         p.reach = limit;
         say("LATE %d by %d now %d", p.id, limit, p.value());
@@ -409,7 +411,13 @@ public final class ExactLongTree {
             least = here;
             hold = l.part;
         }
-        return work(hold) || work(p.first);
+        if (work(hold)) return true;
+        if (hold == p.any && p.turn < 4) {
+            p.turn++;
+            refine(p);
+            return true;
+        }
+        return work(p.first);
     }
 
     public static void main(String[] args) throws Exception {
