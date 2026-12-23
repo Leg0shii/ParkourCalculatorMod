@@ -120,7 +120,6 @@ public final class RouteChainSeams {
     private static final double RETURN_PLACE = 0.2;
     private static final double RETURN_MOTION = 0.08;
     private static final boolean CROSS = "true".equals(System.getProperty("pkc.route.cross"));
-    private static final boolean ORDERS = !"false".equals(System.getProperty("pkc.route.orders"));
     private static final double CROSS_SHARE = 0.15;
     private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.poolShare", "0"));
     private static final double RETURN_FAR = 1.2;
@@ -457,7 +456,7 @@ public final class RouteChainSeams {
     }
 
     public boolean slice() {
-        if (ORDERS && ordered()) {
+        if (orders.on() && ordered()) {
             return true;
         }
         if (WHOLE && solveWhole(false)) {
@@ -609,7 +608,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return ORDERS && orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
+        return orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {

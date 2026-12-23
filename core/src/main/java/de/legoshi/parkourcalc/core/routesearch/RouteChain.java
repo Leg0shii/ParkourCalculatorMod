@@ -65,6 +65,7 @@ public final class RouteChain {
         public int openWhenFound = 2;
         public int newest = Integer.getInteger("pkc.route.chainNewest", 2);
         public BooleanSupplier crowded = () -> false;
+        RouteChainCrew crew = new RouteChainCrew();
         public BooleanSupplier cancelled = () -> false;
         public BiConsumer<int[], float[]> onRoute;
     }
@@ -127,6 +128,9 @@ public final class RouteChain {
     private static final double FAR = 1000.0;
     private static final double BLAME = 25.0;
     private static final int EARLY_TRIES = 4;
+    private static final int NAPS = 25;
+    private static final long NAP_MILLIS = 4L;
+    private static final long TOLD_NANOS = 3_000_000L;
 
     static final class Stop {
         final Stop before;
@@ -334,6 +338,7 @@ public final class RouteChain {
                 kick = RouteChainSwim.kick(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : new Landing(map.whole(to)), tier);
                 if (kick != null) {
                     kick.twice = !config.guessed || from.before != null;
+                    kick.crew = config.crew;
                 }
                 tier++;
             }
@@ -442,6 +447,7 @@ public final class RouteChain {
     private int swam;
     private RouteChainFirst first;
     private RouteChainWater water;
+    private final Leg help = new Leg(null, null, 0, 0.0);
     private int head;
     private boolean rested;
     private final List<Stop> roots = new ArrayList<Stop>();
@@ -545,21 +551,19 @@ public final class RouteChain {
 
     private long rest() {
         long t0 = System.nanoTime();
-        try {
-            Thread.sleep(REST_MILLIS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return IDLE_NANOS;
-        }
-        return System.nanoTime() - t0;
+        config.crew.help(REST_MILLIS);
+        return Thread.currentThread().isInterrupted() ? IDLE_NANOS : System.nanoTime() - t0;
     }
 
-    private synchronized void swumBetter(int[] keys, float[] yaws) {
-        int before = limit;
-        shorten(keys, yaws);
-        if (limit < before && config.onRoute != null) {
-            config.onRoute.accept(result.keys.clone(), result.yaws.clone());
+    private void swumBetter(int[] keys, float[] yaws) {
+        synchronized (this) {
+            int before = limit;
+            shorten(keys, yaws);
+            if (limit < before) {
+                finds(result.keys, result.yaws);
+            }
         }
+        tellFinds();
     }
 
     private boolean swum() {
@@ -638,6 +642,10 @@ public final class RouteChain {
                     continue;
                 }
                 Leg leg = take();
+                if (leg == help) {
+                    config.crew.help(0L);
+                    continue;
+                }
                 if (leg != null) {
                     long t0 = System.nanoTime();
                     try {
@@ -790,6 +798,10 @@ public final class RouteChain {
         return config.cancelled.getAsBoolean() || config.firstOnly && result.found();
     }
 
+    RouteChainCrew crew() {
+        return config.crew;
+    }
+
     FastWorld worldAt(int tick) {
         return timeline == null ? world : timeline[Math.min(tick, timeline.length - 1)];
     }
@@ -852,11 +864,23 @@ public final class RouteChain {
                 walking &= busy > 0;
                 return null;
             }
+            config.crew.resting(1);
             try {
-                wait(100L);
+                for (int nap = 0; nap < NAPS; nap++) {
+                    if (config.crew.waits()) {
+                        return help;
+                    }
+                    long t0 = System.nanoTime();
+                    wait(NAP_MILLIS);
+                    if (System.nanoTime() - t0 < TOLD_NANOS) {
+                        break;
+                    }
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return null;
+            } finally {
+                config.crew.resting(-1);
             }
         }
         return null;

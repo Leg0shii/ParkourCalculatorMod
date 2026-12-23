@@ -13,6 +13,8 @@ import java.util.function.IntFunction;
 final class RouteChainOrders {
 
     private static final int LEAST = 20;
+    private static final int CREW = 14;
+    private static final String ASKED = System.getProperty("pkc.route.orders");
     private static final int BEHIND = Integer.getInteger("pkc.route.ordersBehind", 6);
     private static final int THREADS = Integer.getInteger("pkc.route.ordersThreads", 0);
 
@@ -23,6 +25,7 @@ final class RouteChainOrders {
     private final RouteGoal goal;
     private final BooleanSupplier over;
     private final int threads;
+    private final boolean on;
     private final BiConsumer<int[], float[]> found;
     private final long began = System.nanoTime();
     private final StringBuilder note = new StringBuilder();
@@ -39,8 +42,13 @@ final class RouteChainOrders {
         this.origin = origin;
         this.goal = goal;
         this.over = over;
+        this.on = ASKED == null ? threads >= CREW : !"false".equals(ASKED);
         this.threads = THREADS > 0 ? THREADS : Math.max(1, threads / 7);
         this.found = found;
+    }
+
+    boolean on() {
+        return on;
     }
 
     synchronized boolean due(int ticks) {

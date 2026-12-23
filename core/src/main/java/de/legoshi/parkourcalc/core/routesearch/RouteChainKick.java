@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -21,6 +22,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleBinaryOperator;
 import java.util.function.IntFunction;
@@ -99,6 +101,7 @@ final class RouteChainKick {
     private static final double PLACE_TICKS = 4.0;
     private static final double SPEED_TICKS = 10.0;
     private static final int FEW = 8;
+    private static final int PART = 16;
     private static final int SIDES = 4;
     private static final double[] FAN = {-9.0, -3.0, 3.0, 9.0};
     private static final int STAGES = 5;
@@ -148,6 +151,8 @@ final class RouteChainKick {
     private float[] guideYaws;
     private Node guided;
     private boolean exact;
+    RouteChainCrew crew;
+    private final ArrayDeque<RouteChainKick> helpers = new ArrayDeque<RouteChainKick>();
     private double first;
     private double bottom;
     private int[] clearFrom;
@@ -1350,11 +1355,7 @@ final class RouteChainKick {
         until = most;
     }
 
-    private boolean exactly(int most) {
-        if (!quick || !twice || exact || work >= SECOND_WORK || !chained()) {
-            return false;
-        }
-        exact = true;
+    private void again() {
         pools.clear();
         kicks.clear();
         posts.clear();
@@ -1363,57 +1364,145 @@ final class RouteChainKick {
         bands.clear();
         ladders.clear();
         walls = NONE;
-        hoped = NEVER;
         look();
+    }
+
+    private boolean exactly(int most) {
+        if (!quick || !twice || exact || work >= SECOND_WORK || !chained()) {
+            return false;
+        }
+        exact = true;
+        hoped = NEVER;
+        again();
         start(most);
         tick = -1;
         return true;
+    }
+
+    private void expand(List<Node> nodes, Map<Long, Node> next, List<Node> ends) {
+        Node child = new Node();
+        aimed[0] = 0.0;
+        aimed[1] = 0.0;
+        entry[0] = 0.0;
+        entry[1] = 0.0;
+        movement.world(worlds[Math.min(tick, worlds.length - 1)]);
+        for (Node node : nodes) {
+            FastPlayer p = node.player;
+            boolean wet = wet(p.posX, p.posY, p.posZ, 0.0);
+            boolean jumps = p.onGround && p.jumpTicks <= 1;
+            boolean narrow = quick && tick > 0 && !node.bathed && !node.kicked && !node.held;
+            double turn = (tick * 137.508 + phase) % (360.0 / turns);
+            for (int i = -3; i < turns + SIDES + FAN.length; i++) {
+                double heading = i >= turns + SIDES ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) + FAN[i - turns - SIDES] : i >= turns ? (i - turns) * 360.0 / SIDES : i >= 0 ? turn + i * 360.0 / turns
+                        : i == -1 ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) : i == -2 ? Math.toDegrees(StrictMath.atan2(p.motionX, -p.motionZ)) : 0.0;
+                float yaw = (float) (heading + 45.0);
+                if (i == -3) {
+                    step(node, child, 0, p.yaw, next, ends);
+                    if (wet) {
+                        step(node, child, FastMovement.JUMP, p.yaw, next, ends);
+                    }
+                    continue;
+                }
+                if (narrow && i >= 0 && i < turns && i % (turns / FEW) != 0) {
+                    continue;
+                }
+                if (wet || jumps) {
+                    step(node, child, BOTH | FastMovement.JUMP, yaw, next, ends);
+                }
+                if (jumps) {
+                    step(node, child, FORWARD | FastMovement.JUMP, (float) heading, next, ends);
+                }
+                if (!wet && !narrow || i >= turns || i % (turns / FEW) == 0) {
+                    step(node, child, BOTH, yaw, next, ends);
+                }
+            }
+        }
+    }
+
+    private RouteChainKick helper() {
+        RouteChainKick helper;
+        synchronized (helpers) {
+            helper = helpers.pollLast();
+        }
+        if (helper == null || helper.exact != exact) {
+            helper = new RouteChainKick(worlds, from, goal, cap, turns);
+            if (exact) {
+                helper.exact = true;
+                helper.again();
+            }
+        }
+        helper.quick = quick;
+        helper.phase = phase;
+        helper.tick = tick;
+        return helper;
+    }
+
+    private List<Node> part(int part) {
+        return layer.subList(part * PART, Math.min(layer.size(), (part + 1) * PART));
+    }
+
+    private RouteChainCrew.Hand hand(RouteChainKick by, List<Map<Long, Node>> found, List<List<Node>> done, AtomicLong more) {
+        return new RouteChainCrew.Hand() {
+            @Override
+            public void take(int part) {
+                long before = by.work;
+                by.expand(part(part), found.get(part), done.get(part));
+                if (by != RouteChainKick.this) {
+                    more.addAndGet(by.work - before);
+                }
+            }
+
+            @Override
+            public void rest() {
+                if (by != RouteChainKick.this) {
+                    synchronized (helpers) {
+                        helpers.addLast(by);
+                    }
+                }
+            }
+        };
+    }
+
+    private void expand(Map<Long, Node> next, List<Node> ends) {
+        int parts = (layer.size() + PART - 1) / PART;
+        List<Map<Long, Node>> found = new ArrayList<Map<Long, Node>>();
+        List<List<Node>> done = new ArrayList<List<Node>>();
+        for (int i = 0; i < parts; i++) {
+            found.add(new LinkedHashMap<Long, Node>());
+            done.add(new ArrayList<Node>());
+        }
+        if (parts > 1 && crew != null && crew.rests()) {
+            AtomicLong more = new AtomicLong();
+            crew.all(parts, hand(this, found, done, more), () -> hand(helper(), found, done, more));
+            work += more.get();
+        } else {
+            for (int i = 0; i < parts; i++) {
+                expand(part(i), found.get(i), done.get(i));
+            }
+        }
+        for (int i = 0; i < parts; i++) {
+            for (Map.Entry<Long, Node> e : found.get(i).entrySet()) {
+                Node known = next.get(e.getKey());
+                if (known == null || e.getValue().left < known.left) {
+                    next.put(e.getKey(), e.getValue());
+                }
+            }
+            ends.addAll(done.get(i));
+        }
     }
 
     int search(int most, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
         if (layer == null) {
             start(most);
         }
-        Node child = new Node();
         for (; !over && !stopped.getAsBoolean(); tick++) {
             if (tick >= until || layer.isEmpty()) {
                 over = ashore > 0 || !exactly(most);
                 continue;
             }
-            movement.world(worlds[Math.min(tick, worlds.length - 1)]);
             Map<Long, Node> next = new HashMap<Long, Node>();
             List<Node> ends = new ArrayList<Node>();
-            for (Node node : layer) {
-                FastPlayer p = node.player;
-                boolean wet = wet(p.posX, p.posY, p.posZ, 0.0);
-                boolean jumps = p.onGround && p.jumpTicks <= 1;
-                boolean narrow = quick && tick > 0 && !node.bathed && !node.kicked && !node.held;
-                double turn = (tick * 137.508 + phase) % (360.0 / turns);
-                for (int i = -3; i < turns + SIDES + FAN.length; i++) {
-                    double heading = i >= turns + SIDES ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) + FAN[i - turns - SIDES] : i >= turns ? (i - turns) * 360.0 / SIDES : i >= 0 ? turn + i * 360.0 / turns
-                            : i == -1 ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) : i == -2 ? Math.toDegrees(StrictMath.atan2(p.motionX, -p.motionZ)) : 0.0;
-                    float yaw = (float) (heading + 45.0);
-                    if (i == -3) {
-                        step(node, child, 0, p.yaw, next, ends);
-                        if (wet) {
-                            step(node, child, FastMovement.JUMP, p.yaw, next, ends);
-                        }
-                        continue;
-                    }
-                    if (narrow && i >= 0 && i < turns && i % (turns / FEW) != 0) {
-                        continue;
-                    }
-                    if (wet || jumps) {
-                        step(node, child, BOTH | FastMovement.JUMP, yaw, next, ends);
-                    }
-                    if (jumps) {
-                        step(node, child, FORWARD | FastMovement.JUMP, (float) heading, next, ends);
-                    }
-                    if (!wet && !narrow || i >= turns || i % (turns / FEW) == 0) {
-                        step(node, child, BOTH, yaw, next, ends);
-                    }
-                }
-            }
+            expand(next, ends);
             if (!ends.isEmpty()) {
                 Set<List<Long>> told = new HashSet<List<Long>>();
                 for (Node end : ends) {

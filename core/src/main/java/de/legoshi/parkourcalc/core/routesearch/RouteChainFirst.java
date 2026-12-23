@@ -171,6 +171,7 @@ final class RouteChainFirst {
                 own.threads = config.threads;
                 own.open = OPEN;
                 own.crowded = config.crowded;
+                own.crew = config.crew;
                 own.firstOnly = true;
                 own.guessed = true;
                 own.cancelled = main::finished;
@@ -402,12 +403,8 @@ final class RouteChainFirst {
         return spent;
     }
 
-    private static void rest() {
-        try {
-            Thread.sleep(REST_MILLIS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+    private void rest() {
+        config.crew.help(REST_MILLIS);
     }
 
     private void release() {
