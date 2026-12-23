@@ -56,7 +56,9 @@ final class RouteOrderLane {
         search.ends.add(end);
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {
-            land(crew, start, rects, real.length - 1);
+            if (wide) {
+                land(crew, start, rects, real.length - 1);
+            }
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
                 search.solved = label -> land(start, rects, label, was - 1);

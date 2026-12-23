@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 final class RouteOrderTune {
 
@@ -39,6 +40,8 @@ final class RouteOrderTune {
     private final List<List<RouteOrderLabel>> ways = new ArrayList<List<RouteOrderLabel>>();
     Function<RouteOrderLabel, List<RouteOrderLabel>> others = label -> Collections.<RouteOrderLabel>emptyList();
     private RouteOrderLabel start;
+    private List<RouteOrderLabel> first;
+    private boolean wide;
     private int hops;
     private final AtomicInteger asked = new AtomicInteger();
     int tried;
@@ -116,17 +119,13 @@ final class RouteOrderTune {
         hops = chain.size();
         known.clear();
         ways.clear();
+        first = chain;
+        wide = false;
         int[] runs = new int[hops];
         for (int i = 0; i < hops; i++) {
             RouteOrderLabel to = chain.get(i);
             runs[i] = to.run;
-            List<RouteOrderLabel> all = new ArrayList<RouteOrderLabel>(Collections.singletonList(to));
-            for (RouteOrderLabel way : others.apply(to)) {
-                if (Math.abs(way.tick - way.leaves() - to.tick + to.leaves()) <= NEAR) {
-                    all.add(way);
-                }
-            }
-            ways.add(all);
+            ways.add(new ArrayList<RouteOrderLabel>(Collections.singletonList(to)));
         }
         Plan best = new Plan(runs, new int[hops]).solved();
         double was = best.miss();
@@ -140,10 +139,11 @@ final class RouteOrderTune {
         int idle = 0;
         for (int more = 0; more < spare && idle < IDLE && best.miss() > most && goes(); more++) {
             double before = best.miss();
+            widened();
             List<Plan> next = solved(moved(best, false));
             Plan base = best;
             if (note != null) {
-                note.accept("ADDS to " + best.end.tick + Arrays.toString(best.runs) + ": " + next.stream().limit(8).map(plan -> java.util.stream.IntStream.range(0, hops).filter(i -> plan.runs[i] != base.runs[i]).mapToObj(i -> "r" + i).collect(Collectors.joining()) + String.format(Locale.ROOT, " %.4f%s", Math.sqrt(plan.miss()), plan.end.why.substring(0, Math.min(90, plan.end.why.length())))).collect(Collectors.joining("; ")));
+                note.accept("ADDS to " + best.end.tick + Arrays.toString(best.runs) + ": " + next.stream().limit(8).map(plan -> IntStream.range(0, hops).filter(i -> plan.runs[i] != base.runs[i]).mapToObj(i -> "r" + i).collect(Collectors.joining()) + String.format(Locale.ROOT, " %.4f%s", Math.sqrt(plan.miss()), plan.end.why.substring(0, Math.min(90, plan.end.why.length())))).collect(Collectors.joining("; ")));
             }
             if (next.isEmpty()) {
                 return best.end;
@@ -162,15 +162,15 @@ final class RouteOrderTune {
             found.accept(best.end);
             best = adopted(best);
             Plan next = null;
-            List<Plan> fewer = moved(best, true);
             Plan from = best;
-            List<Plan> starts = solved(fewer.stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()));
+            List<Plan> starts = solved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()));
             Plan quick = together(best, starts);
             if (quick != null) {
                 best = quick;
                 continue;
             }
-            starts = solved(fewer);
+            widened();
+            starts = solved(moved(best, true));
             if (note != null) {
                 note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
             }
@@ -205,6 +205,21 @@ final class RouteOrderTune {
         }
         known.clear();
         return plan;
+    }
+
+    private void widened() {
+        if (wide || !goes()) {
+            return;
+        }
+        wide = true;
+        IntStream.range(0, hops).parallel().forEach(i -> {
+            RouteOrderLabel to = first.get(i);
+            for (RouteOrderLabel way : goes() ? others.apply(to) : Collections.<RouteOrderLabel>emptyList()) {
+                if (Math.abs(way.tick - way.leaves() - to.tick + to.leaves()) <= NEAR) {
+                    ways.get(i).add(way);
+                }
+            }
+        });
     }
 
     private Plan together(Plan from, List<Plan> starts) {
@@ -260,6 +275,9 @@ final class RouteOrderTune {
 
     private Plan settled(Plan from) {
         Plan best = from;
+        if (best.miss() > most) {
+            widened();
+        }
         for (int move = 0; move < MOVES && best.miss() > most && goes(); move++) {
             List<Plan> all = new ArrayList<Plan>();
             for (int i = 0; i < hops; i++) {

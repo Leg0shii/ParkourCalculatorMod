@@ -34,7 +34,6 @@ final class RouteOrderExact {
     private static final int AHEAD = 14;
     private static final double ENOUGH = 2.5e-11;
     private static final double LOST_WAY = 4.0e-4;
-    private static final double BUMPED = 1.0e-4;
 
     private final RouteOrderFlight flight;
     private final boolean tells;
@@ -118,8 +117,9 @@ final class RouteOrderExact {
             boolean must = flight.jumps(k);
             FastPlayer best = null;
             double least = Double.MAX_VALUE;
+            double cheapest = Double.MAX_VALUE;
             String refused = "";
-            for (int way = 0; way < WAYS.length && least > ENOUGH; way++) {
+            for (int way = 0; way < WAYS.length && cheapest > ENOUGH; way++) {
                 boolean goes = way == 0 ? must || much > HALF : way != 1 || !must && much <= HALF;
                 if (way >= SLANTED && !(must && much > HALF) || must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
                     continue;
@@ -155,8 +155,10 @@ final class RouteOrderExact {
                 }
                 double over = flight.over(k + 1, p);
                 flight.passed(k + 1, p);
-                double miss = over + (k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK)) + (p.collidedHorizontally && !halts ? BUMPED : 0.0);
-                if (miss < least) {
+                double miss = over + (k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK));
+                double cost = miss + (p.collidedHorizontally && !halts ? LOST_WAY : 0.0);
+                if (cost < cheapest) {
+                    cheapest = cost;
                     least = miss;
                     best = p;
                     keys[k] = press;
