@@ -1362,6 +1362,7 @@ final class RouteOrder {
 
     private static final boolean CLIMB_FOLLOWS = !"false".equals(System.getProperty("pkc.order.climbFollows"));
 
+    private static final boolean ROWS_REACH = !"false".equals(System.getProperty("pkc.order.rowsReach"));
     private static final int[] SHIFTS = {1, -1, 2};
     private static final double SHIFT_MISS = Double.parseDouble(System.getProperty("pkc.order.shiftMiss", "0.6"));
 
@@ -3246,7 +3247,7 @@ final class RouteOrder {
         private boolean near(PlanReach.Climb climb, PlanReach.Leg leg) {
             double[] x = from.x;
             double[] z = from.z;
-            if (x == null || z == null || from.surface < 0) {
+            if (x == null || z == null || from.surface < 0 || ROWS_REACH && aim >= 0 && from.before != null && from.before.surface == from.surface) {
                 return true;
             }
             PlanLadder ladder = map.ladders[climb.ladder];
