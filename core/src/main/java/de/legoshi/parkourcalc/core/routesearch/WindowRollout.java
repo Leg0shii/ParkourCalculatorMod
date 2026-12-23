@@ -126,6 +126,7 @@ final class WindowRollout {
     private int knownMost;
     private int known;
     private int repeated;
+    int fresh;
     private boolean following;
 
     WindowRollout(FastPlayer origin, WindowScene scene) {
@@ -196,6 +197,7 @@ final class WindowRollout {
 
     void begin(WindowPlan plan) {
         knownPlan = null;
+        fresh = 0;
         following = false;
         states[0].copyFrom(origin);
         player.copyFrom(origin);
@@ -225,6 +227,7 @@ final class WindowRollout {
 
     void resume(Mark mark) {
         knownPlan = null;
+        fresh = 0;
         following = false;
         player.copyFrom(mark.player);
         at = mark.at;
@@ -263,6 +266,7 @@ final class WindowRollout {
     private boolean run(WindowPlan plan, double[] headings) {
         int same = same(plan, headings);
         repeated = Math.max(0, same);
+        fresh = Math.min(fresh, repeated);
         if (same < 0) {
             begin(plan);
             track.keep(0, player, at, ground, left, hanging, airborne);

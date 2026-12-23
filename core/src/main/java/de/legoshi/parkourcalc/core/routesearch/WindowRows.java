@@ -19,6 +19,7 @@ final class WindowRows {
     private static final int LEFT = 0;
     private static final int CLIMBS = 1;
     private static final int FREE = 2;
+    private static final boolean BOUNDED = !"false".equals(System.getProperty("pkc.plan.boundedRows"));
     private static final int CAPACITY = 4000;
     private static final int OBSTACLES = 400;
     private static final int CANDIDATES = 300;
@@ -139,6 +140,10 @@ final class WindowRows {
     private double highest;
     private double nearX;
     private double nearZ;
+    private final int[] upTo = new int[WindowRollout.MAX_TICKS + 2];
+    private int keptBase = -1;
+    private int keptLength;
+    private int keptTicks;
 
     WindowRows(WindowScene scene, WindowRollout rollout, Target target) {
         this.scene = scene;
@@ -147,15 +152,17 @@ final class WindowRows {
     }
 
     double cost() {
-        double sum = 0.0;
-        for (int i = 0; i < count; i++) {
+        return adds(0.0, 0);
+    }
+
+    private double adds(double sum, int from) {
+        for (int i = from; i < count; i++) {
             if (value[i] > 0.0) {
                 sum += value[i] * value[i];
             }
         }
         return sum;
     }
-
 
     double worst() {
         double most = 0.0;
@@ -193,6 +200,43 @@ final class WindowRows {
     }
 
     void collect(WindowPlan plan) {
+        collectBase();
+        keptBase = count;
+        keptLength = rollout.length;
+        int most = Math.min(until, rollout.length);
+        for (int t = 1; t <= most; t++) {
+            collectTick(plan, t);
+            upTo[t] = count;
+        }
+        keptTicks = most;
+        rollout.fresh = Integer.MAX_VALUE;
+    }
+
+    double collectUnder(WindowPlan plan, double limit) {
+        if (!BOUNDED || chosen != null || sides.passed != null) {
+            collect(plan);
+            return cost();
+        }
+        collectBase();
+        int from = count == keptBase && rollout.length == keptLength ? Math.max(0, Math.min(keptTicks, rollout.fresh - 2)) : 0;
+        keptBase = count;
+        keptLength = rollout.length;
+        keptTicks = from;
+        rollout.fresh = Integer.MAX_VALUE;
+        count = from == 0 ? count : upTo[from];
+        double sum = adds(0.0, 0);
+        int most = Math.min(until, rollout.length);
+        for (int t = from + 1; t <= most && sum <= limit; t++) {
+            int before = count;
+            collectTick(plan, t);
+            upTo[t] = count;
+            keptTicks = t;
+            sum = adds(sum, before);
+        }
+        return sum;
+    }
+
+    private void collectBase() {
         count = 0;
         for (Gate g : gates) {
             if (g.tick >= 1 && g.tick < Math.min(rollout.length, until)) {
@@ -213,9 +257,6 @@ final class WindowRows {
         }
         if (ahead != null) {
             getAhead(rollout.length);
-        }
-        for (int t = 1; t <= Math.min(until, rollout.length); t++) {
-            collectTick(plan, t);
         }
     }
 
