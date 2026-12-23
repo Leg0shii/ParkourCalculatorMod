@@ -80,6 +80,7 @@ final class RouteOrderTune {
     private static final int LESS = 3;
     private static final int ASIDE = 1;
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.order.joins"));
+    private static final boolean STREAKS = !"false".equals(System.getProperty("pkc.order.streaks"));
     private static final boolean LATELY = !"false".equals(System.getProperty("pkc.order.lately"));
     private static final boolean CLIMBS_FIRST = !"false".equals(System.getProperty("pkc.order.climbsFirst"));
 
@@ -298,17 +299,18 @@ final class RouteOrderTune {
         List<Plan> ranked = null;
         Plan rankedOf = null;
         Plan base = null;
+        boolean streak = false;
         while (goes()) {
             best = adopted(checked(best, false));
             Plan next = null;
             Plan from = best;
-            List<Plan> starts = improved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()), Double.POSITIVE_INFINITY);
+            List<Plan> starts = streak ? new ArrayList<Plan>() : improved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()), Double.POSITIVE_INFINITY);
             Plan quick = together(best, starts);
             if (quick != null) {
                 best = further(best, quick);
                 continue;
             }
-            Plan sure = checked(best, true);
+            Plan sure = streak ? best : checked(best, true);
             if (sure != best) {
                 best = sure;
                 continue;
@@ -320,7 +322,7 @@ final class RouteOrderTune {
                 return best.end;
             }
             widened();
-            Plan soon = WAITS > 0 && best.end.x != null ? waited(best) : null;
+            Plan soon = !streak && WAITS > 0 && best.end.x != null ? waited(best) : null;
             if (soon != null) {
                 best = further(best, soon);
                 continue;
@@ -342,9 +344,14 @@ final class RouteOrderTune {
                     }
                     if (less != null) {
                         best = further(best, less);
+                        streak = STREAKS;
                         continue;
                     }
                 }
+            }
+            if (streak) {
+                streak = false;
+                continue;
             }
             long t0 = System.nanoTime();
             boolean again = ranked != null && same(best, rankedOf);

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.lang.reflect.Array;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -7,6 +8,7 @@ final class RouteOrderDual {
 
     static final int SIDES = 4;
     static final int STEP = 4;
+    static final int SLOTS = 9;
     private static final int KINDS = 8;
     private static final double OPEN = 1.0e9;
     static final double STIFF = 1000.0;
@@ -47,6 +49,7 @@ final class RouteOrderDual {
     final double[] keepX;
     final double[] keepZ;
     private final double[] haltZ;
+    private final Object[][] slots = new Object[SLOTS][];
     final double[] leanX;
     final double[] leanZ;
     private final double[] setX;
@@ -200,8 +203,24 @@ final class RouteOrderDual {
         Arrays.fill(rowOf, 0, KINDS * (n + 1), -1);
     }
 
-    Object[] saved() {
-        return new Object[]{rows, Arrays.copyOf(tick, rows), Arrays.copyOf(side, rows), Arrays.copyOf(moves, rows), Arrays.copyOf(limit, rows), Arrays.copyOf(price, rows), Arrays.copyOf(bound, KINDS * (n + 1)), Arrays.copyOf(rowOf, KINDS * (n + 1))};
+    Object[] saved(int slot) {
+        Object[] out = slots[slot] == null ? new Object[8] : slots[slot];
+        slots[slot] = out;
+        out[0] = rows;
+        out[1] = kept(out[1], tick, rows);
+        out[2] = kept(out[2], side, rows);
+        out[3] = kept(out[3], moves, rows);
+        out[4] = kept(out[4], limit, rows);
+        out[5] = kept(out[5], price, rows);
+        out[6] = kept(out[6], bound, KINDS * (n + 1));
+        out[7] = kept(out[7], rowOf, KINDS * (n + 1));
+        return out;
+    }
+
+    static Object kept(Object old, Object now, int count) {
+        Object out = old != null && Array.getLength(old) >= count ? old : Array.newInstance(now.getClass().getComponentType(), Math.min(Array.getLength(now), count + count / 2));
+        System.arraycopy(now, 0, out, 0, count);
+        return out;
     }
 
     void back(Object[] state) {

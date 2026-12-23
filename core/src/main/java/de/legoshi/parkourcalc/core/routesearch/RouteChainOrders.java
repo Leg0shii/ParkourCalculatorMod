@@ -13,10 +13,12 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -96,6 +98,20 @@ final class RouteChainOrders {
         }
     }
 
+    private static final class Dive {
+        final RouteOrderDives.Fall fall;
+        final int[] keys;
+        final float[] yaws;
+        final FastPlayer[] states;
+
+        private Dive(RouteOrderDives.Fall fall, int[] keys, float[] yaws, FastPlayer[] states) {
+            this.fall = fall;
+            this.keys = keys;
+            this.yaws = yaws;
+            this.states = states;
+        }
+    }
+
     private static final class Order {
         Way way;
         int asked = Integer.MAX_VALUE;
@@ -137,6 +153,8 @@ final class RouteChainOrders {
     private final StringBuilder note = new StringBuilder();
     private final Map<List<Integer>, Order> orders = new HashMap<List<Integer>, Order>();
     private final List<Way> waiting = new ArrayList<Way>();
+    private final List<Dive> dives = new ArrayList<Dive>();
+    private final Set<List<Integer>> dived = new HashSet<List<Integer>>();
     private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
     private Map<Long, Integer> taught = new ConcurrentHashMap<Long, Integer>();
@@ -194,6 +212,11 @@ final class RouteChainOrders {
         shortest = Math.min(shortest, ticks);
         if (searches == 0 || ticks >= shortest + reach(true)) {
             return;
+        }
+        for (RouteOrderDives.Fall fall : RouteOrderDives.ON ? RouteOrderDives.falls(states) : Collections.<RouteOrderDives.Fall>emptyList()) {
+            if (dived.add(fall.key)) {
+                dives.add(new Dive(fall, keys, yaws, states));
+            }
         }
         for (int[] dry : BETWEEN ? dry(states) : Collections.singletonList(new int[]{ashore(states), ticks})) {
             Way way = new Way(keys, yaws, states, dry[0], dry[1]);
@@ -334,12 +357,56 @@ final class RouteChainOrders {
         return RouteChainLean.ON && now - advanced > Math.max(DRY * SECOND, DRY_SHARE * (now - began));
     }
 
+    private boolean dived() {
+        Dive dive;
+        synchronized (this) {
+            if (dives.isEmpty() || running >= most() || over.getAsBoolean()) {
+                return false;
+            }
+            dive = dives.remove(dives.size() - 1);
+            running++;
+            calls++;
+        }
+        long t0 = System.nanoTime();
+        try {
+            RouteOrderDives search = new RouteOrderDives(worlds, goal, dive.keys, dive.yaws, dive.states, over);
+            int[] now = {dive.keys.length};
+            search.search(dive.fall, (keys, yaws) -> {
+                now[0] = keys.length;
+                found.accept(keys, yaws);
+            });
+            synchronized (this) {
+                note.append(String.format(Locale.ROOT, " fall %d to %d", dive.keys.length, now[0]));
+                if (TRACE) {
+                    trace(String.format(Locale.ROOT, "FALL from %d caught %d until %d, %d catches, %d to %d in %.2f s", dive.fall.from, dive.fall.caught, dive.fall.until, search.catches, dive.keys.length, now[0], (System.nanoTime() - t0) / 1.0e9));
+                }
+            }
+        } catch (RuntimeException e) {
+            synchronized (this) {
+                note.append(" fall stopped by ").append(told(e));
+                if (TRACE) {
+                    trace("STOPPED by " + told(e));
+                }
+                faults++;
+            }
+        } finally {
+            synchronized (this) {
+                running--;
+                spent += System.nanoTime() - t0;
+            }
+        }
+        return true;
+    }
+
     boolean step() {
         return step(!RouteChainLean.ON);
     }
 
     boolean step(boolean widely) {
         if (rests()) {
+            return true;
+        }
+        if (dived()) {
             return true;
         }
         Order order;
