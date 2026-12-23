@@ -101,6 +101,7 @@ final class RouteOrder {
     private static final int LOOSER = Integer.getInteger("pkc.order.looser", 30);
     private static final double LARGE = 4.0;
     private static final int LARGER = 2;
+    private static final int BARREN = Integer.getInteger("pkc.order.barren", 4);
     private static final boolean SELF = !"false".equals(System.getProperty("pkc.order.self"));
     private static final double LOW_ROOF = 0.5;
     private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0.003"));
@@ -502,7 +503,7 @@ final class RouteOrder {
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
             run(crew, config.threads, i -> {
-                for (Swap swap = next(queue); swap != null && (asked.get() < most || swap.gain >= LARGE && asked.get() < LARGER * most) && !config.stopped.getAsBoolean(); swap = next(queue)) {
+                for (Swap swap = next(queue); swap != null && (asked.get() < most || swap.gain >= LARGE && asked.get() < LARGER * most || landings.isEmpty() && asked.get() < BARREN * most) && !config.stopped.getAsBoolean(); swap = next(queue)) {
                     onwards(swap, flown, asked);
                     if (swap.at == null) {
                         continue;
