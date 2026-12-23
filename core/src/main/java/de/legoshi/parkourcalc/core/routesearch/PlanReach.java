@@ -196,6 +196,9 @@ final class PlanReach {
             return false;
         }
 
+        default void plunging(boolean on) {
+        }
+
         default void catches(PlanAcross.Catches caught, int tick, int limit) {
         }
 
@@ -253,7 +256,7 @@ final class PlanReach {
 
 
     final PlanMap map;
-    private final Landings landings;
+    final Landings landings;
     private final boolean linked;
     private final int words;
     private final long[] scratch;
@@ -866,6 +869,7 @@ final class PlanReach {
             PlanCells inside = within(cells, pool.outer);
             if (inside != null) {
                 swim(leg, i, inside, reached(i, inside), t, y, vy, limit);
+                PlanMovesPlunges.fall(this, leg, i, inside, t, y, vy, limit);
                 left = without(left, pool.inner);
             }
         }
@@ -1213,7 +1217,7 @@ final class PlanReach {
         }
     }
 
-    private PlanCells drifted(PlanCells cells, double y, double nextY) {
+    PlanCells drifted(PlanCells cells, double y, double nextY) {
         if (cells == null) {
             return null;
         }

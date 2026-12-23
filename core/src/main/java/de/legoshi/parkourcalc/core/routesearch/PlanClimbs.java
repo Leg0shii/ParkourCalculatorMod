@@ -230,6 +230,24 @@ final class PlanClimbs {
                     }
                 }
             }
+            return whole == null ? out : byPlunge(surface, out);
+        }
+
+        private int[] byPlunge(int surface, int[] dry) {
+            Map<Node, long[]> at = plunges.get(surface);
+            int[] out = dry;
+            if (at != null) {
+                for (Map.Entry<Node, long[]> e : at.entrySet()) {
+                    Node node = e.getKey();
+                    for (int ticks = Math.min(left, PlanTicks.MOST - 1); node.id < whole.ticks.length && ticks > 0; ticks--) {
+                        if (PlanTicks.has(e.getValue(), ticks) && PlanTicks.has(whole.ticks[node.id], left - ticks)) {
+                            out = out == null ? new int[ladders.length] : out;
+                            out[node.ladder] = Math.max(out[node.ladder], ticks);
+                            break;
+                        }
+                    }
+                }
+            }
             return out;
         }
     }
@@ -265,6 +283,7 @@ final class PlanClimbs {
     private final Map<Long, Node> nodes = new ConcurrentHashMap<Long, Node>();
     private final List<Node> all = new ArrayList<Node>();
     private final Map<Integer, Map<Node, long[]>> grabs = new HashMap<Integer, Map<Node, long[]>>();
+    private final Map<Integer, Map<Node, long[]>> plunges = new HashMap<Integer, Map<Node, long[]>>();
     private final Map<PlanCells[][], Latest> reaches = Collections.synchronizedMap(new WeakHashMap<PlanCells[][], Latest>());
     private volatile int size;
     private volatile int settled;
@@ -354,6 +373,9 @@ final class PlanClimbs {
         try {
             if (leg.from >= 0) {
                 add(grabs.computeIfAbsent(leg.from, k -> new LinkedHashMap<Node, long[]>()), node(climb), climb.touch - leg.leave);
+                if (PlanMovesPlunges.plunges(leg)) {
+                    add(plunges.computeIfAbsent(leg.from, k -> new LinkedHashMap<Node, long[]>()), node(climb), climb.touch - leg.leave);
+                }
             }
         } finally {
             lock.writeLock().unlock();
@@ -366,6 +388,18 @@ final class PlanClimbs {
             if (surface >= 0) {
                 size += PlanTicks.join(grabs.computeIfAbsent(surface, k -> new LinkedHashMap<Node, long[]>()).computeIfAbsent(node, k -> PlanTicks.none()), ticks);
             }
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    void plunged(int surface, Node node, long[] ticks) {
+        if (surface < 0 || PlanTicks.first(ticks) < 0) {
+            return;
+        }
+        lock.writeLock().lock();
+        try {
+            size += PlanTicks.join(plunges.computeIfAbsent(surface, k -> new LinkedHashMap<Node, long[]>()).computeIfAbsent(node, k -> PlanTicks.none()), ticks);
         } finally {
             lock.writeLock().unlock();
         }

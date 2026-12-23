@@ -32,6 +32,7 @@ final class PlanSift implements PlanReach.Landings {
     private final BitSet kept = new BitSet();
     private final Deque<Integer> open = new ArrayDeque<Integer>();
     private final PlanWants wants;
+    private boolean plunging;
     private int from = PlanMap.NONE;
     private int tick;
 
@@ -162,17 +163,22 @@ final class PlanSift implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return wants.contact(contact, tick);
+        return (plunging ? alive.wantsBeyond() : wants).contact(contact, tick);
     }
 
     @Override
     public double lowest(int tick) {
-        return wants.lowest(tick);
+        return plunging ? alive.wantsBeyond().lowest(tick) : alive.beyond == null ? wants.lowest(tick) : Math.min(wants.lowest(tick), PlanMovesPlunges.lowest(map, alive.wantsBeyond(), tick));
     }
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return alive.expects(climb);
+        return plunging ? alive.expectsBeyond(climb) : alive.expects(climb);
+    }
+
+    @Override
+    public void plunging(boolean on) {
+        plunging = on && alive.beyond != null && alive.aim.ladders();
     }
 
     @Override
