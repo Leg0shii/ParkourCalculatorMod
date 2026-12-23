@@ -22,6 +22,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.jar.JarEntry;
@@ -31,7 +32,7 @@ import java.util.zip.GZIPOutputStream;
 
 final class ExactRivalParts {
 
-    private static final int VERSION = 5;
+    private static final int VERSION = 6;
     private static final int BESIDE = 3;
 
     static final class Part {
@@ -176,6 +177,13 @@ final class ExactRivalParts {
             out.writeBoolean(rounded);
             out.writeInt(history.size());
             for (String line : history) out.writeUTF(line);
+            IdentityHashMap<ProofSearch.Entry, Integer> ids = new IdentityHashMap<ProofSearch.Entry, Integer>();
+            List<ProofSearch.Entry> places = new ArrayList<ProofSearch.Entry>();
+            for (Part p : open) for (List<ProofSearch.Entry> layer : p.kept) for (ProofSearch.Entry e : layer) {
+                if (ids.putIfAbsent(e, places.size()) == null) places.add(e);
+            }
+            out.writeInt(places.size());
+            for (ProofSearch.Entry e : places) write(out, e, shape);
             out.writeInt(open.size());
             for (Part p : open) {
                 out.writeLong(p.used);
@@ -191,7 +199,7 @@ final class ExactRivalParts {
                 out.writeInt(p.kept.size());
                 for (List<ProofSearch.Entry> layer : p.kept) {
                     out.writeInt(layer.size());
-                    for (ProofSearch.Entry e : layer) write(out, e, shape);
+                    for (ProofSearch.Entry e : layer) out.writeInt(ids.get(e));
                 }
             }
         }
@@ -244,6 +252,8 @@ final class ExactRivalParts {
             out.rounded = in.readBoolean();
             int lines = in.readInt();
             for (int i = 0; i < lines; i++) out.history.add(in.readUTF());
+            ProofSearch.Entry[] places = new ProofSearch.Entry[in.readInt()];
+            for (int i = 0; i < places.length; i++) places[i] = read(in, shape);
             int parts = in.readInt();
             for (int i = 0; i < parts; i++) {
                 long used = in.readLong();
@@ -261,7 +271,7 @@ final class ExactRivalParts {
                 for (int t = 0; t < layers; t++) {
                     int size = in.readInt();
                     List<ProofSearch.Entry> layer = new ArrayList<ProofSearch.Entry>();
-                    for (int k = 0; k < size; k++) layer.add(read(in, shape));
+                    for (int k = 0; k < size; k++) layer.add(places[in.readInt()]);
                     kept.add(layer);
                 }
                 Part part = new Part(kept, used, depth, name, share);
