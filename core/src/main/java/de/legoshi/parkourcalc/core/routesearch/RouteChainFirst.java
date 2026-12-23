@@ -106,6 +106,8 @@ final class RouteChainFirst {
     private static final int BESIDE_WAY = 12;
     private static final double SPEED = 0.2;
     private static final double RUNNING = 0.26;
+    private static final double BACK = 3.0;
+    private static final boolean ARRIVES = !"false".equals(System.getProperty("pkc.route.chainArrives"));
     private static final int WET_THREADS = Integer.getInteger("pkc.route.chainWetThreads", 8);
     private static final double RESTING = -0.0784000015258789;
     private static final double HEIGHT = 1.0e-6;
@@ -177,11 +179,20 @@ final class RouteChainFirst {
                 own.cancelled = main::finished;
                 own.onRoute = (keys, yaws) -> found(at, keys, yaws);
                 RouteChain chain = new RouteChain(main.worldAt(head.since), main.later(head.since), head.root, goal, own);
-                chain.startAt(map, head.node, head.root, standing(main.worldAt(0), origin, head.node, map, swims(head.node) ? RUNNING : SPEED), this, at, head.since);
+                chain.startAt(map, head.node, head.root, swims(head.node) ? arriving(main.worldAt(0), origin, head.node, map) : standing(main.worldAt(0), origin, head.node, map, SPEED), this, at, head.since);
                 head.chain = chain;
             }
             return head.chain;
         }
+    }
+
+    private static FastPlayer arriving(FastWorld world, FastPlayer origin, RouteChainMap.Node node, RouteChainMap map) {
+        FastPlayer p = standing(world, origin, node, map, RUNNING);
+        if (ARRIVES && node.cells != null) {
+            double[] behind = map.map.nearest(node.cells, null, p.posX - BACK * p.motionX / RUNNING, p.posZ - BACK * p.motionZ / RUNNING);
+            Movement189.on(world).setPosition(p, behind[0], node.height, behind[1]);
+        }
+        return p;
     }
 
     private static RouteChainMap.Node anchor(List<RouteChainMap.Node> way, double all, double share, double step, Set<RouteChainMap.Node> used, boolean wet) {

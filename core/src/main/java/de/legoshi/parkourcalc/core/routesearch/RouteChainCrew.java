@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -8,10 +10,16 @@ final class RouteChainCrew {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainCrew"));
 
+    private static final boolean ONE = !"false".equals(System.getProperty("pkc.route.chainOneKick"));
     private static final int MOST_HELPERS = 7;
+    private static final int THREADS_PER_KICK = 4;
+    private static final int LEVELS = 3;
+    private static final long ASKED_NANOS = 1_000_000_000L;
     private static final long NAP_MILLIS = 2L;
 
     private final ArrayDeque<Job> jobs = new ArrayDeque<Job>();
+    private final Map<Integer, Integer> sought = new HashMap<Integer, Integer>();
+    private final Map<Integer, long[]> asked = new HashMap<Integer, long[]>();
     private final AtomicInteger resting = new AtomicInteger();
     private final AtomicInteger kicking = new AtomicInteger();
     private final AtomicInteger helped = new AtomicInteger();
@@ -53,8 +61,33 @@ final class RouteChainCrew {
         return ON && resting.get() > 0;
     }
 
-    void kicking(int more) {
+    void kicking(int surface, int more) {
         kicking.addAndGet(more);
+        synchronized (sought) {
+            sought.merge(surface, more, Integer::sum);
+        }
+    }
+
+    boolean full(int surface, int level, int threads) {
+        synchronized (sought) {
+            boolean full = ONE && sought.getOrDefault(surface, 0) >= Math.max(1, threads / THREADS_PER_KICK);
+            if (full && !behind(surface, level)) {
+                asked.computeIfAbsent(surface, k -> new long[LEVELS])[level] = System.nanoTime();
+            }
+            return full || behind(surface, level);
+        }
+    }
+
+    boolean behind(int surface, int level) {
+        synchronized (sought) {
+            long[] at = asked.get(surface);
+            for (int before = 0; at != null && before < level; before++) {
+                if (at[before] != 0L && System.nanoTime() - at[before] < ASKED_NANOS) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     boolean needs(int threads) {

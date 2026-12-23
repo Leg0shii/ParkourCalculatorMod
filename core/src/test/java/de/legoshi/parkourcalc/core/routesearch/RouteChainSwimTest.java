@@ -8,6 +8,8 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.Collections;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -75,6 +77,41 @@ public class RouteChainSwimTest {
         assertEquals(goal[1] + 1.0, p.posY, 0.0);
         assertEquals(goal[0] + 0.5, p.posX, 0.8);
         assertEquals(goal[2] + 0.5, p.posZ, 0.8);
+    }
+
+    @Test
+    public void waterInTheMiddleOfAnImaginedDryJumpIsStillOffered() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -20; x < 30; x++) {
+            for (int z = -20; z < 20; z++) {
+                for (int y = -10; y < 30; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        world.set(0, 0, 0, STONE);
+        world.set(1, 0, 0, STONE);
+        world.set(4, 0, 0, STONE);
+        world.set(3, 1, 1, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        RouteChainMap map = map(world, start);
+        assertTrue(map.swimsTo(map.under(start)).isEmpty());
+        world.set(3, 1, 0, WATER);
+        map = map(world, start);
+        boolean offered = false;
+        for (RouteChainMap.Node to : map.swimsTo(map.under(start)).keySet()) {
+            offered |= to.stands() && Math.abs(to.x - 4.5) < 1.0 && Math.abs(to.height - 1.0) < 1.0e-6;
+        }
+        assertTrue(offered);
+    }
+
+    private static RouteChainMap map(FastWorld world, FastPlayer start) {
+        AABB goal = new Top(new int[]{4, 0, 0}).region();
+        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
+        map.aim(goal);
+        return map;
     }
 
     private static RouteChain.Result search(FastWorld world, FastPlayer start) {

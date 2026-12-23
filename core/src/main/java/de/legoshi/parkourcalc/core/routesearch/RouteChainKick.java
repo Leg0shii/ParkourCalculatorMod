@@ -102,6 +102,7 @@ final class RouteChainKick {
     private static final double SPEED_TICKS = 10.0;
     private static final int FEW = 8;
     private static final int PART = 16;
+    private static final int MOST_TAKEOFFS = 200_000;
     private static final double PLACES = 50.0;
     private static final double HEIGHTS = 16.0;
     private static final double SPEED_GRID = 100.0;
@@ -1071,6 +1072,9 @@ final class RouteChainKick {
         if (known == null) {
             double ticks = leaves(atX / PLACES, y, atZ / PLACES, toX / SPEED_GRID, toZ / SPEED_GRID, wide / SPARES, fast / GAINS);
             known = new double[]{ticks, aimed[0], aimed[1]};
+            if (takeoffs.size() >= MOST_TAKEOFFS) {
+                takeoffs.clear();
+            }
             takeoffs.put(key, known);
         }
         aimed[0] = known[1];
