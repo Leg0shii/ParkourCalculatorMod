@@ -72,6 +72,42 @@ public final class ExactLandPieces {
         return out;
     }
 
+    static List<String> pair(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int[] at, int wide, double tube, double seconds, String[] answer) throws Exception {
+        long since = System.nanoTime();
+        BooleanSupplier stop = new ExactLane.Halt(() -> System.nanoTime() - since > seconds * 1e9);
+        int from = Math.max(0, at[0] - BEFORE);
+        int[][] free = new int[at.length][];
+        for (int k = 0; k < at.length; k++) {
+            int to = Math.min(path.size() - 1, at[k] + wide);
+            while (to < path.size() - 1 && !path.get(to).onGround) to++;
+            free[k] = new int[] {at[k] - from, to - from};
+        }
+        FastWorld[] times = p.timeline == null ? null : Arrays.copyOfRange(p.timeline, Math.min(from, p.timeline.length - 1), p.timeline.length);
+        FastWorld world = times == null ? p.world : times[0];
+        List<FastPlayer> rest = path.subList(from, path.size());
+        ExactRail rail = new ExactRail(times, world, rest, free[0][0], free[at.length - 1][1], LESS, stop);
+        ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
+        ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
+        decide.walk.anew = ANEW;
+        ExactLearn.Order along = ExactLandNear.along(Collections.singletonList(rest), c.horizon);
+        decide.walk.orders = lap -> lap == 0 ? along : turned(rail.along((KIND + lap - 1) % ExactRail.KINDS), (lap - 1) / ExactRail.KINDS);
+        if (LOUD) decide.walk.say = System.out::println;
+        ExactRun run = new ExactRun(c);
+        run.threads = 1;
+        run.stopped = stop;
+        run.decide = decide;
+        run.ahead.add(new ExactLandNear(Collections.singletonList(rest), c.horizon, EARLY, tube, Math.min(TALLEST, tube)));
+        run.ahead.add(new ExactHeld(rest, free, LESS, tube));
+        if (LOUD) run.say = System.out::println;
+        ExactReport r = run.run((long) (seconds * 1e9));
+        boolean found = !decide.found().isEmpty();
+        answer[0] = found ? "FOUND" : r.refused >= c.horizon ? "no" : stop.getAsBoolean() ? "cut" : "open";
+        if (!found) return null;
+        List<String> out = new ArrayList<String>(rows.subList(0, from));
+        for (ExactLand.Move m : decide.found()) out.add(m.keys + " " + m.yaw);
+        return out;
+    }
+
     public static void main(String[] args) throws Exception {
         String[] sizes = args[1].split(",");
         double each = Double.parseDouble(args[2]);

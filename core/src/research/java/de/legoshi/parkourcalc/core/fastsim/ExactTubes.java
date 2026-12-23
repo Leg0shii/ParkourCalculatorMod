@@ -43,14 +43,16 @@ public final class ExactTubes {
     private final Path out;
     private final double[] tubes;
     private final int[] wides;
+    private final boolean[] pairs;
     private final double each;
     private final long end;
     private int busy;
 
-    private ExactTubes(Path out, int[] wides, double[] tubes, double each, double total) throws Exception {
+    private ExactTubes(Path out, int[] wides, boolean[] pairs, double[] tubes, double each, double total) throws Exception {
         this.out = out;
         this.tubes = tubes;
         this.wides = wides;
+        this.pairs = pairs;
         this.each = each;
         end = System.nanoTime() + (long) (total * 1e9);
         Files.createDirectories(out);
@@ -139,6 +141,26 @@ public final class ExactTubes {
         List<FastPlayer> path = null;
         for (int k = 0; k < tubes.length; k++) {
             int step = Math.max(1, wides[k] / 2);
+            if (pairs[k]) {
+                for (int at = 0; at < job.rows.size() - wides[k]; at += step) {
+                    for (int other = at + wides[k] + step; other < job.rows.size() - LEAST; other += step) {
+                        String key = String.format(Locale.ROOT, "%s 2x%dx%.2f %d+%d of %d %08x", job.name, wides[k], tubes[k], at, other, job.rows.size(), job.rows.hashCode());
+                        if (known(key)) continue;
+                        double left = (end - System.nanoTime()) / 1e9;
+                        if (left < Math.min(10.0, each)) return null;
+                        if (p == null) {
+                            p = load(job.world);
+                            path = way(p, job.rows);
+                        }
+                        String[] said = new String[1];
+                        long since = System.nanoTime();
+                        List<String> rows = ExactLandPieces.pair(p, path, job.rows, new int[] {at, other}, wides[k], tubes[k], Math.min(each, left), said);
+                        Job next = heard(job, p, key, rows, said[0], since, left);
+                        if (next != null) return next;
+                    }
+                }
+                continue;
+            }
             for (int at = 0; at == 0 || at < job.rows.size() - LEAST && wides[k] < job.rows.size(); at += step) {
                 String key = key(job, k, at);
                 if (known(key)) continue;
@@ -151,23 +173,28 @@ public final class ExactTubes {
                 long since = System.nanoTime();
                 String[] said = new String[1];
                 List<String> rows = ExactLandPieces.ask(p, path, job.rows, at, wides[k], tubes[k], Math.min(each, left), said);
-                String took = String.format(Locale.ROOT, " %.0fs", (System.nanoTime() - since) / 1e9);
-                if (rows == null) {
-                    if (!"cut".equals(said[0]) || left >= each) tell(key, said[0] + took, job.base);
-                    continue;
-                }
-                List<FastPlayer> found = way(p, rows);
-                FastPlayer last = found.get(found.size() - 1);
-                ProofSearch.Goal goal = ProofMain.problem(p, 1).goal;
-                boolean lands = goal.possible(new ProofNode(0, last.posY, 0.0, last.onGround, 0, 0, ProofSet.point(last.posX, last.posZ, 0.0, 0.0)), last.posY, last.posY);
-                tell(key, (lands ? "SHORTER " + rows.size() : "replay failed") + took, job.base);
-                if (!lands) continue;
-                Job next = new Job(job.name, job.world, rows, job.base);
-                shorter(next, rows.size());
-                return next;
+                Job next = heard(job, p, key, rows, said[0], since, left);
+                if (next != null) return next;
             }
         }
         return null;
+    }
+
+    private Job heard(Job job, RouteBenchSuite.Problem p, String key, List<String> rows, String said, long since, double left) throws Exception {
+        String took = String.format(Locale.ROOT, " %.0fs", (System.nanoTime() - since) / 1e9);
+        if (rows == null) {
+            if (!"cut".equals(said) || left >= each) tell(key, said + took, job.base);
+            return null;
+        }
+        List<FastPlayer> found = way(p, rows);
+        FastPlayer last = found.get(found.size() - 1);
+        ProofSearch.Goal goal = ProofMain.problem(p, 1).goal;
+        boolean lands = goal.possible(new ProofNode(0, last.posY, 0.0, last.onGround, 0, 0, ProofSet.point(last.posX, last.posZ, 0.0, 0.0)), last.posY, last.posY);
+        tell(key, (lands ? "SHORTER " + rows.size() : "replay failed") + took, job.base);
+        if (!lands) return null;
+        Job next = new Job(job.name, job.world, rows, job.base);
+        shorter(next, rows.size());
+        return next;
     }
 
     private static List<FastPlayer> way(RouteBenchSuite.Problem p, List<String> rows) throws Exception {
@@ -203,11 +230,14 @@ public final class ExactTubes {
         String[] sizes = args[1].split(",");
         double[] tubes = new double[sizes.length];
         int[] wides = new int[sizes.length];
+        boolean[] pairs = new boolean[sizes.length];
         for (int i = 0; i < tubes.length; i++) {
+            pairs[i] = sizes[i].startsWith("2x");
+            if (pairs[i]) sizes[i] = sizes[i].substring(2);
             wides[i] = Integer.parseInt(sizes[i].split("x")[0]);
             tubes[i] = Double.parseDouble(sizes[i].split("x")[1]);
         }
-        ExactTubes all = new ExactTubes(Paths.get(args[5]), wides, tubes, Double.parseDouble(args[2]), Double.parseDouble(args[3]));
+        ExactTubes all = new ExactTubes(Paths.get(args[5]), wides, pairs, tubes, Double.parseDouble(args[2]), Double.parseDouble(args[3]));
         Path list = Paths.get(args[0]).toAbsolutePath();
         Map<String, String[]> worlds = new HashMap<String, String[]>();
         for (String line : Files.readAllLines(list, StandardCharsets.UTF_8)) {
