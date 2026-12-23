@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 final class RouteChainCrew {
@@ -22,6 +23,7 @@ final class RouteChainCrew {
     private final Map<Integer, Integer> sought = new HashMap<Integer, Integer>();
     private final Map<Integer, long[]> asked = new HashMap<Integer, long[]>();
     private final AtomicInteger resting = new AtomicInteger();
+    private final AtomicLong idled = new AtomicLong();
     private final AtomicInteger kicking = new AtomicInteger();
     private final AtomicInteger helped = new AtomicInteger();
     private final AtomicInteger climbing = new AtomicInteger();
@@ -49,6 +51,14 @@ final class RouteChainCrew {
 
     void resting(int more) {
         resting.addAndGet(more);
+    }
+
+    void idled(long nanos) {
+        idled.addAndGet(nanos);
+    }
+
+    long idled() {
+        return idled.get();
     }
 
     synchronized boolean waits() {
@@ -161,7 +171,8 @@ final class RouteChainCrew {
 
     boolean help(long millis) {
         Job job = null;
-        long until = System.nanoTime() + millis * 1_000_000L;
+        long began = System.nanoTime();
+        long until = began + millis * 1_000_000L;
         resting.incrementAndGet();
         try {
             synchronized (this) {
@@ -187,6 +198,7 @@ final class RouteChainCrew {
             return false;
         } finally {
             resting.decrementAndGet();
+            idled(System.nanoTime() - began);
         }
         try {
             work(job, job.hands.get());

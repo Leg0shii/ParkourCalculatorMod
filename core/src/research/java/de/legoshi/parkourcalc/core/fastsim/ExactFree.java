@@ -22,6 +22,7 @@ public final class ExactFree {
     private static final boolean NEAR = !"false".equals(System.getProperty("pkc.free.near"));
     private static final int THREADS = Integer.getInteger("pkc.free.threads", 1);
     private static final int ROUND = Integer.getInteger("pkc.free.round", 0);
+    private static final int ROOM = Integer.getInteger("pkc.free.room", 6);
     private static final int LESS = Integer.getInteger("pkc.free.less", 1);
     private static final double THIN = Double.parseDouble(System.getProperty("pkc.free.thin", "0"));
     private static final boolean ALL = Boolean.getBoolean("pkc.free.all");
@@ -37,7 +38,7 @@ public final class ExactFree {
         final List<FastPlayer> path;
         final int at;
         final int to;
-        final int from;
+        int from;
         final int round;
         final int wide;
         final int less;
@@ -59,14 +60,17 @@ public final class ExactFree {
             this.done = done;
             to = ExactWindow.end(path, at, wide);
             from = Math.max(0, at - (round > 0 ? AGAIN_BEFORE : BEFORE));
-            this.less = less <= 1 ? less : Math.max(1, Math.min(less, (to - at) / 6));
+            this.less = less <= 1 ? less : Math.max(1, Math.min(less, (to - at) / ROOM));
         }
 
         @Override
         public void run() {
             long since = System.nanoTime();
             try {
-                ask(since);
+                if (ask(since) && from < at) {
+                    from = at;
+                    ask(System.nanoTime());
+                }
             } catch (CancellationException e) {
                 said = "cut in the setup";
             } catch (Throwable e) {
@@ -75,7 +79,7 @@ public final class ExactFree {
             took = (System.nanoTime() - since) / 1e9;
         }
 
-        private void ask(long since) throws Exception {
+        private boolean ask(long since) throws Exception {
             BooleanSupplier stop = new ExactLane.Halt(done::get);
             FastWorld[] times = p.timeline == null ? null : Arrays.copyOfRange(p.timeline, Math.min(from, p.timeline.length - 1), p.timeline.length);
             FastWorld world = times == null ? p.world : times[0];
@@ -98,6 +102,7 @@ public final class ExactFree {
             moves = window.moves;
             said = moves.isEmpty() ? window.said : "FOUND";
             if (!moves.isEmpty()) done.set(true);
+            return window.tight && moves.isEmpty();
         }
     }
 

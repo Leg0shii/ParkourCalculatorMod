@@ -38,7 +38,7 @@ final class RouteOrderLabel {
     final PlanCells cells;
     final double bounce;
     final boolean ends;
-    double[] x;
+    volatile double[] x;
     double[] z;
     double moveX;
     double moveZ;
@@ -106,6 +106,20 @@ final class RouteOrderLabel {
         out.hangs = true;
         out.turns = turns;
         return out;
+    }
+
+    RouteOrderLabel freed(int from, int to) {
+        List<RouteOrderLabel> chain = chain();
+        RouteOrderLabel at = chain.get(0).before;
+        for (int i = 0; i < chain.size(); i++) {
+            RouteOrderLabel hop = chain.get(i);
+            RouteOrderLabel next = new RouteOrderLabel(at, hop.surface, hop.tick, hop.run, hop.leg, hop.cells, hop.bounce, hop.ends).like(hop);
+            next.turns = i >= from && i < to ? Collections.<Turn>emptyList() : hop.turns;
+            next.node = hop.node;
+            next.left = hop.left;
+            at = next;
+        }
+        return at;
     }
 
     RouteOrderLabel settled() {

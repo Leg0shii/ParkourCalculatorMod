@@ -39,6 +39,7 @@ final class RouteOrderLane {
     private static final int SOON = Integer.getInteger("pkc.order.soon", 3);
     private static final double SOON_MISS = 0.06;
     private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.order.spreads"));
+    private static final boolean DEEP_LOOPS = !"false".equals(System.getProperty("pkc.order.deepLoops"));
     private static final boolean DEEP = !"false".equals(System.getProperty("pkc.order.deep"));
     private static final int BEYOND_ROUNDS = Integer.getInteger("pkc.order.beyondRounds", 4);
     private static final int BEYOND_EACH = 4;
@@ -178,6 +179,7 @@ final class RouteOrderLane {
                         if (RouteOrder.BEYOND > 0 && (DEEP || !near.isEmpty() || !search.apart.isEmpty()) && !stopped.getAsBoolean()) {
                             search.deep(DEEP);
                             RouteOrderLabel sooner = DEEP ? closer(start, rects, end) : end;
+                            sooner = DEEP && sooner == end && !stopped.getAsBoolean() ? looser(start, rects, end) : sooner;
                             if (sooner != end) {
                                 search.deep(false);
                                 end = sooner;
@@ -273,6 +275,16 @@ final class RouteOrderLane {
             }
         }
         return out;
+    }
+
+    private RouteOrderLabel looser(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
+        if (!CUTS || !DEEP_LOOPS) {
+            return was;
+        }
+        search.anew();
+        search.loops(was);
+        near.putAll(search.nearly);
+        return landed(start, rects, was, "DEAR LOOPS");
     }
 
     private RouteOrderLabel closer(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
