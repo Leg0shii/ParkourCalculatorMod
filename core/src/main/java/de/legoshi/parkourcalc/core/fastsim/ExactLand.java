@@ -158,6 +158,8 @@ final class ExactLand {
                     cone.row(g + 1, axis, true, -1.0, step.clamp);
                 }
                 double keep = step.keep[axis];
+                if (!step.unknown && step.ahead[2 * axis] > -1.0e8) cone.ahead(g + 1, axis, keep, -1.0, -step.ahead[2 * axis]);
+                if (!step.unknown && step.ahead[2 * axis + 1] < 1.0e8) cone.ahead(g + 1, axis, keep, 1.0, step.ahead[2 * axis + 1]);
                 int rest = now.rests[axis][t + 1];
                 if (!step.crept && rest == ExactLandWay.RESTS) {
                     cone.row(g + 1, axis, true, 1.0, SLOW / keep);
@@ -343,6 +345,8 @@ final class ExactLand {
             double at = axis == 0 ? q.posX : q.posZ;
             if (!step.free(axis) && (Math.abs(at - step.stop[axis]) > SAME || (axis == 0 ? q.motionX : q.motionZ) != 0.0)) return false;
             if (at < step.after[2 * axis] - SAME || at > step.after[2 * axis + 1] + SAME) return false;
+            double then = at + (axis == 0 ? q.motionX : q.motionZ);
+            if (!step.unknown && (then < step.ahead[2 * axis] - SAME || then > step.ahead[2 * axis + 1] + SAME)) return false;
             if (at < places[t][2 * axis] - SAME || at > places[t][2 * axis + 1] + SAME) return false;
         }
         if (!step.unknown && (node.gait & ProofNode.CONTACT) != (ProofNode.gait(q) & ProofNode.CONTACT)) return false;

@@ -415,7 +415,7 @@ final class ExactRivalWaist {
         int t = 0;
         for (ProofSearch.Entry e : line) {
             ProofSet set = e.node.set;
-            say.accept(String.format(Locale.ROOT, "LINE%s %d of %d y %.4f vy %.4f ground %b kind %d x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", part.name, t, kept.get(t).size(), e.node.y, e.node.vy, e.node.ground, e.node.gait, -set.support(-1, 0, 0), set.support(1, 0, 0), -set.support(0, -1, 0), set.support(0, 1, 0), -set.supportSpeed(-1, 0), set.supportSpeed(1, 0), -set.supportSpeed(0, -1), set.supportSpeed(0, 1)));
+            say.accept(String.format(Locale.ROOT, "LINE%s %d of %d y %.5f..%.5f vy %.4f..%.4f ground %b kind %d x %.3f..%.3f z %.3f..%.3f vx %.3f..%.3f vz %.3f..%.3f", part.name, t, kept.get(t).size(), e.low, e.high, e.shape == null ? e.node.vy : e.shape.slowest(), e.shape == null ? e.node.vy : e.shape.fastest(), e.node.ground, e.node.gait, -set.support(-1, 0, 0), set.support(1, 0, 0), -set.support(0, -1, 0), set.support(0, 1, 0), -set.supportSpeed(-1, 0), set.supportSpeed(1, 0), -set.supportSpeed(0, -1), set.supportSpeed(0, 1)));
             t++;
         }
     }
