@@ -57,6 +57,10 @@ final class ExactCase implements Cloneable {
     }
 
     ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop, IntSupplier above) {
+        this(allTimes, world, start, goal, horizon, mapped, modes, stop, above, null);
+    }
+
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop, IntSupplier above, double[] frame) {
         this.modes = modes;
         long begin = System.nanoTime();
         this.world = world;
@@ -87,7 +91,7 @@ final class ExactCase implements Cloneable {
         beyond = !elsewhere.isEmpty() ? elsewhere : over && !under ? "above" : "";
         leavesWorld = !beyond.isEmpty();
         margin = margin(length, Math.max(0.0, gapX - half), Math.max(0.0, gapZ - half)) + half;
-        double[] wide = around(margin, low, high);
+        double[] wide = clip(around(margin, low, high), frame);
         long before = System.nanoTime();
         map = mapped ? new ProofMap(worlds, wide, goal, start, stop) : null;
         if (map != null) {
@@ -106,7 +110,7 @@ final class ExactCase implements Cloneable {
         if (map != null) map.ready();
         if (modes != null) modes.between(map, start, map != null ? map.fastest : Math.max(speed, effects.iceSpeed));
         double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
+        region = clip(around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0), frame);
         if (under) region[4] = Math.min(region[4], any.maxY() - 1.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
@@ -319,6 +323,15 @@ final class ExactCase implements Cloneable {
         return new double[] {
                 Math.min(start.posX, goal.minX) - margin, low, Math.min(start.posZ, goal.minZ) - margin,
                 Math.max(start.posX, goal.maxX) + margin, high, Math.max(start.posZ, goal.maxZ) + margin};
+    }
+
+    private static double[] clip(double[] box, double[] frame) {
+        if (frame == null) return box;
+        for (int k = 0; k < 3; k++) {
+            box[k] = Math.max(box[k], frame[k]);
+            box[k + 3] = Math.min(box[k + 3], frame[k + 3]);
+        }
+        return box;
     }
 
     static double margin(double length, double gapX, double gapZ) {

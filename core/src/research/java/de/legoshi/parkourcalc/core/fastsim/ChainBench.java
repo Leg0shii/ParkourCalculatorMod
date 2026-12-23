@@ -15,6 +15,8 @@ final class ChainBench {
     static RouteBenchSuite.Result run(final RouteBenchSuite.Problem p, final long budget) {
         final RouteBenchSuite.Result res = new RouteBenchSuite.Result();
         FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        start.follows = !"false".equals(System.getProperty("pkc.chain.follows"));
+        start.facing = start.yaw;
         start.speed = 0;
         start.slowness = 0;
         start.jumpBoost = 0;
@@ -25,6 +27,7 @@ final class ChainBench {
         final long t0 = System.nanoTime();
         final StringBuilder steps = new StringBuilder();
         RouteChain.Config c = new RouteChain.Config();
+        c.crowded = () -> Boolean.getBoolean("pkc.chain.crowded");
         c.threads = Integer.getInteger("pkc.probe.threads", 2);
         c.windowWork = Long.getLong("pkc.chain.window", c.windowWork);
         c.greed = Double.parseDouble(System.getProperty("pkc.chain.greed", "" + c.greed));
@@ -34,7 +37,12 @@ final class ChainBench {
         final double cpu = Double.parseDouble(System.getProperty("pkc.chain.cpu", "0"));
         final double cpuBefore = cpu();
         c.cancelled = () -> cpu > 0.0 ? cpu() - cpuBefore > cpu : System.nanoTime() - t0 > budget;
+        final int[] told = {Integer.MAX_VALUE};
         c.onRoute = (keys, yaws) -> {
+            if (keys.length >= told[0]) {
+                return;
+            }
+            told[0] = keys.length;
             double at = (System.nanoTime() - t0) / 1e9;
             res.first = res.found ? res.first : at;
             res.found = true;
@@ -44,7 +52,7 @@ final class ChainBench {
             steps.append(String.format(Locale.ROOT, " turns %b in %.2f s", turns, (System.nanoTime() - t1) / 1e9));
             steps.append(String.format(Locale.ROOT, " [%d at %.1f s, cpu %.1f s]", keys.length, at, cpu() - cpuBefore));
             if (System.getProperty("pkc.chain.out") != null) {
-                SwapBench.save(java.nio.file.Paths.get(System.getProperty("pkc.chain.out").replace("{label}", p.label) + "." + keys.length), keys, yaws);
+                SwapBench.save(java.nio.file.Paths.get(System.getProperty("pkc.chain.out").replace("{label}", p.label) + "." + keys.length), keys, start.follows ? FacingTurn.followed(start.yaw, yaws) : yaws);
             }
         };
         final int[][] shortKeys = new int[1][];
@@ -61,9 +69,9 @@ final class ChainBench {
                 steps.append(String.format(Locale.ROOT, " %d at %.1f s", keys.length, (System.nanoTime() - t0) / 1e9));
             };
             final RouteChainSeams seams = new RouteChainSeams(w0, p.timeline, start, p.goal, sc);
-            final java.util.function.BiConsumer<int[], float[]> told = c.onRoute;
+            final java.util.function.BiConsumer<int[], float[]> before = c.onRoute;
             c.onRoute = (keys, yaws) -> {
-                told.accept(keys, yaws);
+                before.accept(keys, yaws);
                 if (seams.add(keys, yaws)) {
                     shortKeys[0] = keys;
                     shortYaws[0] = yaws;
@@ -73,6 +81,43 @@ final class ChainBench {
                     Thread.yield();
                 }
             };
+        }
+        if (System.getProperty("pkc.chain.cross") != null) {
+            final double[] box = {p.goal.region().min.x, p.goal.region().max.x, p.goal.region().min.z, p.goal.region().max.z, p.goal.region().min.y};
+            de.legoshi.parkourcalc.core.routesearch.RouteCross cross = new de.legoshi.parkourcalc.core.routesearch.RouteCross(
+                    t -> p.timeline == null ? p.world : p.timeline[Math.min(t, p.timeline.length - 1)], start,
+                    way -> way.ends(box), () -> System.nanoTime() - t0 > budget);
+            try {
+                for (String file : System.getProperty("pkc.chain.cross").split(",")) {
+                    java.util.List<String> text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(file), java.nio.charset.StandardCharsets.UTF_8);
+                    int[] keys = new int[text.size()];
+                    float[] yaws = new float[text.size()];
+                    for (int i = 0; i < keys.length; i++) {
+                        String[] q = text.get(i).trim().split(" ");
+                        keys[i] = Character.isDigit(q[0].charAt(0)) ? Integer.parseInt(q[0]) : SwapBench.keys(text.get(i).substring(0, text.get(i).indexOf(' ')));
+                        yaws[i] = Float.parseFloat(q[q.length - 1]);
+                    }
+                    if (file.contains(".head")) {
+                        cross.head(keys, yaws);
+                    }
+                    boolean shorter = !file.contains(".head") && cross.add(keys, yaws);
+                    System.out.println("CROSS " + file + " " + keys.length + " " + shorter);
+                }
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+            int before = Integer.MAX_VALUE;
+            do {
+                if (cross.best() != null && cross.best().ticks() < before) {
+                    before = cross.best().ticks();
+                    System.out.println(String.format(Locale.ROOT, "CROSS best %d at %.1f s, %s", before, (System.nanoTime() - t0) / 1e9, cross.note()));
+                    if (System.getProperty("pkc.chain.out") != null) {
+                        SwapBench.save(java.nio.file.Paths.get(System.getProperty("pkc.chain.out") + "." + before), cross.best().keys, cross.best().yaws);
+                    }
+                }
+            } while (cross.step());
+            System.out.println("CROSS end " + cross.note());
+            return res;
         }
         if (System.getProperty("pkc.chain.turns") != null) {
             for (String file : System.getProperty("pkc.chain.turns").split(",")) {

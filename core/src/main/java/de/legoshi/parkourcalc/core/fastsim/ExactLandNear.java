@@ -49,6 +49,11 @@ final class ExactLandNear implements ExactLookAhead {
     }
 
     @Override
+    public boolean swims() {
+        return true;
+    }
+
+    @Override
     public boolean dead(ProofNode node, int ticksLeft) {
         double x0 = -node.set.support(-1, 0, 0);
         double x1 = node.set.support(1, 0, 0);

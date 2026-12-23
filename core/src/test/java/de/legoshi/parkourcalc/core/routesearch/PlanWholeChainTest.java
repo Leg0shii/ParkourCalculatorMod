@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import static org.junit.Assert.assertEquals;
@@ -98,6 +99,41 @@ public class PlanWholeChainTest {
             tight += least > 1.0e-6 && floor > 0.99 * least ? 1 : 0;
         }
         assertTrue(tight + " tight of " + missed, missed > PATHS / 2 && tight > 0.8 * missed);
+    }
+
+    @Test
+    public void theGainOfAStopIsHowFastTheMissFallsWithTheCarry() {
+        Random random = new Random(14L);
+        int gains = 0;
+        for (int k = 0; k < PATHS; k++) {
+            PlanWholePath path = new PlanWholePath(random, 5 + random.nextInt(36), false);
+            path.windows(0.5, 0.05, 0.0);
+            PlanWholeChain chain = path.chain;
+            Arrays.fill(chain.freeX, 0.0);
+            Arrays.fill(chain.freeZ, 0.0);
+            System.arraycopy(path.thrustX, 0, chain.thrustX, 0, path.n);
+            System.arraycopy(path.thrustZ, 0, chain.thrustZ, 0, path.n);
+            chain.follow();
+            double[][] gain = new double[2][path.n];
+            chain.stopGains(gain[0], gain[1]);
+            for (int axis = 0; axis < 2; axis++) {
+                double[] carry = axis == 0 ? chain.carryX : chain.carryZ;
+                int t = 1 + random.nextInt(path.n - 1);
+                double was = carry[t];
+                carry[t] = was * (1.0 + 1.0e-6);
+                chain.follow();
+                double more = chain.miss();
+                carry[t] = was * (1.0 - 1.0e-6);
+                chain.follow();
+                double less = chain.miss();
+                carry[t] = was;
+                double kept = axis == 0 ? chain.keepX[t - 1] : chain.keepZ[t - 1];
+                double slope = kept == 0.0 ? 0.0 : (more - less) / 2.0e-6;
+                assertEquals("path " + k + " axis " + axis + " tick " + t, slope, gain[axis][t], 1.0e-4 * Math.abs(slope) + 1.0e-6);
+                gains += Math.abs(slope) > 1.0e-3 ? 1 : 0;
+            }
+        }
+        assertTrue("only " + gains, gains > PATHS / 2);
     }
 
     @Test

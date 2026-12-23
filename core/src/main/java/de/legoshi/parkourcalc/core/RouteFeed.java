@@ -22,6 +22,7 @@ final class RouteFeed {
     private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 1500L) * 1_000_000L;
 
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
+    private static final int FULL_BESIDE = Integer.getInteger("pkc.route.calmFullShare", 2);
     private static final long SETTLE_NANOS = Long.getLong("pkc.route.settleMs", 6000L) * 1_000_000L;
     private static final long LAST_NANOS = Long.getLong("pkc.route.lastCalmMs", 1500L) * 1_000_000L;
     private static final long LONGER_NANOS = Long.getLong("pkc.route.longerWaitMs", 7000L) * 1_000_000L;
@@ -101,6 +102,7 @@ final class RouteFeed {
     private List<InputRow> kept;
     private String keptSource = "";
     private CalmerLength.Result longer;
+    private List<InputRow> slower;
 
     RouteFeed(IntFunction<WaveRoute> calmers, Rate rate, Stage stage, int threads, int ceiling, long began) {
         this.calmers = calmers;
@@ -159,6 +161,7 @@ final class RouteFeed {
     private synchronized boolean taken(List<InputRow> rows, String from) {
         if (rows == null || rows.isEmpty() || rows.size() >= ceiling || stops > 1) return false;
         if (ticks > 0 && rows.size() >= ticks) return false;
+        if (calmest != null && calmest.size() == rows.size() + 1) slower = calmest;
         best = rows;
         calmest = rows;
         source = from;
@@ -381,10 +384,16 @@ final class RouteFeed {
     }
 
     void alone() {
-        alone = true;
         synchronized (this) {
+            alone = true;
+            widen();
             notifyAll();
         }
+    }
+
+    private void widen() {
+        WaveRoute w = running;
+        if (alone && w != null) w.widen(threads);
     }
 
     void finish() {
@@ -392,6 +401,7 @@ final class RouteFeed {
         synchronized (this) {
             closing = true;
             alone = true;
+            widen();
             w = worker;
             notifyAll();
         }
@@ -454,10 +464,11 @@ final class RouteFeed {
                     from = source;
                     stopped = stops;
                 }
-                WaveRoute w = calmers.apply(alone || stopped > 0 ? threads : Math.max(1, threads / BESIDE));
+                WaveRoute w = calmers.apply(alone || stopped > 0 ? threads : Math.max(1, threads / (next == FULL ? FULL_BESIDE : BESIDE)));
                 synchronized (this) {
                     if (best != rows || stops != stopped) continue;
                     running = w;
+                    widen();
                     calming = next;
                     cut = false;
                 }
@@ -516,6 +527,10 @@ final class RouteFeed {
         return offer(sized(w, rows), rows, from);
     }
 
+    private synchronized List<InputRow> slower(List<InputRow> rows) {
+        return slower != null && slower.size() == rows.size() + 1 ? slower : null;
+    }
+
     synchronized CalmerLength.Result longer() {
         return longer;
     }
@@ -532,6 +547,7 @@ final class RouteFeed {
             if (next == FIRST) w.quickCap = FIRST_LOOK_CAP;
             w.onCalmed = () -> early[0] |= offered(w, rows, from);
             if (next == FULL && calmedRows == rows) w.continues(calmed);
+            w.slower = slower(rows);
             w.calm(rows, next < FULL);
             calmed = next == FULL ? null : w;
             calmedRows = rows;

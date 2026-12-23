@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,6 +28,7 @@ final class PlanLift {
     private static final double FASTEST_FALL = 4.0;
     private static final double CLIMB = 2.0;
     private static final int MOST_PERCHES = 120;
+    private static final double LIFTED_REACH = 4.0;
 
     final int floor;
     final int onto;
@@ -41,7 +43,7 @@ final class PlanLift {
     boolean fits(PlanSurface[] surfaces, double y, double nextY) {
         double low = surfaces[floor].height;
         double high = surfaces[onto].height;
-        return low <= y - SAME && low >= nextY - HAIR && (held ? Math.abs(high - y) < SAME : high > y + SAME && high <= y + PlanReach.STEP);
+        return low <= (held ? y - SAME : PlanMovesHopLifts.highest(y, SAME)) && low >= nextY - HAIR && (held ? Math.abs(high - y) < SAME : high > y + SAME && high <= y + PlanReach.STEP);
     }
 
     static PlanCells forward(PlanReach reach, PlanLift lift, PlanCells cells, double y, double distance, double speed) {
@@ -62,14 +64,16 @@ final class PlanLift {
 
     static PlanLift[] collect(PlanSurface[] surfaces, PlanStop stop) {
         List<PlanLift> out = new ArrayList<PlanLift>();
+        double highest = PlanMovesHeights.highest(surfaces);
         for (int i = 0; i < surfaces.length; i++) {
             stop.check();
+            double most = PlanMovesHeights.lift(highest, surfaces[i].height);
             for (int k = 0; k < surfaces.length; k++) {
                 double up = surfaces[k].height - surfaces[i].height;
                 if (surfaces[i].perch || surfaces[i].bouncy || up <= SAME) {
                     continue;
                 }
-                if (surfaces[k].perch ? surfaces[k].floors.get(i) : up <= 2.0 * PlanReach.STEP && near(surfaces[i].rects, surfaces[k].rects)) {
+                if (surfaces[k].perch ? surfaces[k].floors.get(i) : up <= most && near(surfaces[i].rects, surfaces[k].rects)) {
                     out.add(new PlanLift(i, k, surfaces[k].perch));
                 }
             }
@@ -93,7 +97,7 @@ final class PlanLift {
         final double top;
         final double[] over;
         final double[] before;
-        final double[] past;
+        final Rect past;
         private int clear;
 
         Corner(double[] block, boolean east, boolean south) {
@@ -104,7 +108,7 @@ final class PlanLift {
             top = block[5];
             over = rect(x, inX, z, inZ);
             before = rect(x, east ? x + NEAR : x - NEAR, z, inZ);
-            past = rect(x, inX, z, south ? z + NEAR : z - NEAR);
+            past = new Rect(rect(x, inX, z, south ? z + NEAR : z - NEAR));
         }
 
         private static double[] rect(double x, double otherX, double z, double otherZ) {
@@ -113,9 +117,9 @@ final class PlanLift {
 
         boolean opens(Grid grid, double y) {
             if (clear == 0) {
-                clear = open(grid, over, top, top) && open(grid, before, top, top) && open(grid, past, top, top) ? 1 : -1;
+                clear = open(grid, over, top, top) && open(grid, before, top, top) && open(grid, past.of, top, top) ? 1 : -1;
             }
-            return clear > 0 && open(grid, before, y, top) && open(grid, past, y, top);
+            return clear > 0 && open(grid, before, y, top) && open(grid, past.of, y, top);
         }
     }
 
@@ -136,6 +140,26 @@ final class PlanLift {
         return false;
     }
 
+    private static final class Rect {
+        final double[] of;
+        private final int hash;
+
+        Rect(double[] of) {
+            this.of = of;
+            this.hash = Arrays.hashCode(of);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o == this || o instanceof Rect && Arrays.equals(of, ((Rect) o).of);
+        }
+    }
+
     private static final class Side {
         final double[] rect;
         final BitSet floors = new BitSet();
@@ -147,20 +171,25 @@ final class PlanLift {
 
     private static final class Sides {
         final double height;
-        final Map<List<Double>, Side> byRect = new LinkedHashMap<List<Double>, Side>();
+        final Map<Rect, Side> byRect = new LinkedHashMap<Rect, Side>();
 
         Sides(double height) {
             this.height = height;
         }
 
-        void add(double[] rect, int floor) {
-            byRect.computeIfAbsent(Arrays.asList(rect[0], rect[1], rect[2], rect[3]), k -> new Side(rect)).floors.set(floor);
+        void add(Rect rect, int floor) {
+            byRect.computeIfAbsent(rect, k -> new Side(k.of)).floors.set(floor);
         }
 
         void addAll(Sides others) {
-            for (Side side : others.byRect.values()) {
-                byRect.computeIfAbsent(Arrays.asList(side.rect[0], side.rect[1], side.rect[2], side.rect[3]), k -> new Side(side.rect)).floors.or(side.floors);
+            others.byRect.forEach((rect, side) -> byRect.computeIfAbsent(rect, k -> new Side(k.of)).floors.or(side.floors));
+        }
+
+        static Sides joined(List<Sides> all) {
+            for (Sides more : all.subList(1, all.size())) {
+                all.get(0).addAll(more);
             }
+            return all.get(0);
         }
 
         List<double[]> rects() {
@@ -193,16 +222,25 @@ final class PlanLift {
         }
     }
 
-    static List<PlanSurface> perches(List<PlanSurface> surfaces, double[][] blocks, double[] start, double[] goal, double jump) {
+    static List<PlanSurface> perches(List<PlanSurface> surfaces, double[][] blocks, double[] start, double[] goal, double jump, List<PlanMovesRests> falls) {
         double lowest = Double.MAX_VALUE;
         TreeMap<Double, List<double[]>> open = new TreeMap<Double, List<double[]>>();
         for (PlanSurface s : surfaces) {
             lowest = Math.min(lowest, s.height);
             open.computeIfAbsent(s.height, k -> new ArrayList<double[]>()).addAll(s.rects);
         }
-        TreeMap<Long, Sides> found = new TreeMap<Long, Sides>();
+        TreeMap<Long, List<Sides>> found = new TreeMap<Long, List<Sides>>();
         TreeSet<Long> seen = new TreeSet<Long>();
         Floors floors = new Floors(surfaces, blocks);
+        double bottom = lowest;
+        for (PlanMovesRests fall : falls) {
+            fall.steps(bottom, (rects, reach, y, nextY) -> {
+                Sides sides = rest(floors, rects, reach, y, nextY, true);
+                if (!sides.byRect.isEmpty()) {
+                    found.computeIfAbsent(Math.round(y / SAME), k -> new ArrayList<Sides>()).add(sides);
+                }
+            });
+        }
         for (int round = 0; round < ROUNDS; round++) {
             List<Map.Entry<Double, List<double[]>>> froms = new ArrayList<Map.Entry<Double, List<double[]>>>(open.entrySet());
             double[] deepest = {lowest};
@@ -211,23 +249,80 @@ final class PlanLift {
             for (int i = 0; i < froms.size(); i++) {
                 seen.add(Math.round(froms.get(i).getKey() / SAME));
                 for (Sides sides : rested.get(i)) {
-                    found.computeIfAbsent(Math.round(sides.height / SAME), k -> new Sides(sides.height)).addAll(sides);
+                    found.computeIfAbsent(Math.round(sides.height / SAME), k -> new ArrayList<Sides>()).add(sides);
                 }
             }
             open.clear();
-            for (Map.Entry<Long, Sides> e : found.entrySet()) {
+            for (Map.Entry<Long, List<Sides>> e : round + 1 < ROUNDS ? found.entrySet() : Collections.<Map.Entry<Long, List<Sides>>>emptySet()) {
+                Sides joined = Sides.joined(e.getValue());
+                e.setValue(new ArrayList<Sides>(Collections.singletonList(joined)));
                 if (!seen.contains(e.getKey())) {
-                    open.put(e.getValue().height, e.getValue().rects());
+                    open.put(joined.height, joined.rects());
                 }
             }
         }
-        List<PlanSurface> out = new ArrayList<PlanSurface>();
-        for (Sides sides : found.values()) {
-            out.addAll(sides.perches());
-        }
-        double[] detours = out.stream().mapToDouble(s -> detour(s, start, goal)).toArray();
         int most = Math.max(MOST_PERCHES, 2 * surfaces.size());
+        List<List<Sides>> levels = new ArrayList<List<Sides>>(found.values());
+        double[] least = each(levels.size()).mapToDouble(i -> levels.get(i).stream().mapToDouble(s -> detour(s.rects(), levels.get(i).get(0).height, start, goal)).min().orElse(Double.MAX_VALUE)).toArray();
+        double[] sorted = least.clone();
+        Arrays.sort(sorted);
+        double far = sorted.length > most ? sorted[most - 1] : Double.MAX_VALUE;
+        List<PlanSurface> out = each(levels.size()).filter(i -> least[i] <= far).mapToObj(i -> Sides.joined(levels.get(i)).perches()).collect(Collectors.toList())
+                .stream().flatMap(List::stream).collect(Collectors.toList());
+        double[] detours = each(out.size()).mapToDouble(i -> detour(out.get(i).rects, out.get(i).height, start, goal)).toArray();
         return IntStream.range(0, detours.length).boxed().sorted(Comparator.comparingDouble(i -> detours[i])).limit(most).map(out::get).collect(Collectors.toList());
+    }
+
+    static List<PlanSurface> between(List<PlanSurface> surfaces, BitSet reached, double[][] blocks, double jump) {
+        double lowest = surfaces.stream().mapToDouble(s -> s.height).min().orElse(0.0);
+        TreeMap<Double, List<double[]>> open = new TreeMap<Double, List<double[]>>();
+        List<double[]> rects = new ArrayList<double[]>();
+        List<Integer> owners = new ArrayList<Integer>();
+        for (int i = 0; i < surfaces.size(); i++) {
+            if (reached.get(i)) {
+                open.computeIfAbsent(surfaces.get(i).height, k -> new ArrayList<double[]>()).addAll(surfaces.get(i).rects);
+            }
+            for (double[] rect : surfaces.get(i).rects) {
+                rects.add(rect);
+                owners.add(i);
+            }
+        }
+        Grid tops = new Grid(rects.toArray(new double[0][]));
+        double up = 0.0;
+        for (double vy = jump; vy > 0.0; vy = PlanReach.settled(PlanReach.falling(vy))) {
+            up += vy;
+        }
+        double rise = up;
+        Floors floors = new Floors(surfaces, blocks);
+        List<Map.Entry<Double, List<double[]>>> froms = new ArrayList<Map.Entry<Double, List<double[]>>>(open.entrySet());
+        TreeMap<Long, List<Sides>> found = new TreeMap<Long, List<Sides>>();
+        for (List<Sides> rested : each(froms.size()).mapToObj(i -> rests(floors, froms.get(i), lowest, jump, false)).collect(Collectors.toList())) {
+            for (Sides sides : rested) {
+                found.computeIfAbsent(Math.round(sides.height / SAME), k -> new ArrayList<Sides>()).add(sides);
+            }
+        }
+        List<List<Sides>> levels = new ArrayList<List<Sides>>(found.values());
+        return each(levels.size()).mapToObj(i -> {
+            Sides lifting = Sides.joined(levels.get(i));
+            lifting.byRect.keySet().removeIf(rect -> !lifts(surfaces, owners, reached, tops, rect.of, lifting.height, rise));
+            return lifting.perches();
+        }).collect(Collectors.toList()).stream().flatMap(List::stream).collect(Collectors.toList());
+    }
+
+    private static boolean lifts(List<PlanSurface> surfaces, List<Integer> owners, BitSet reached, Grid tops, double[] side, double height, double rise) {
+        List<double[]> at = Collections.singletonList(side);
+        double under = -Double.MAX_VALUE;
+        for (int i : tops.near(at, 0.0)) {
+            double top = surfaces.get(owners.get(i)).height;
+            under = top <= height ? Math.max(under, top) : under;
+        }
+        for (int i : tops.near(at, LIFTED_REACH)) {
+            double top = surfaces.get(owners.get(i)).height;
+            if (!reached.get(owners.get(i)) && top > under + rise && top <= height + rise) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static IntStream each(int count) {
@@ -305,7 +400,8 @@ final class PlanLift {
         final Grid grid;
         private final double[] heights;
         private final int[] byHeight;
-        private final double[][][] beside;
+        private final int[][] beside;
+        private final Rect[] sides;
         private final Corner[][] along;
 
         Floors(List<PlanSurface> from, double[][] blocks) {
@@ -313,17 +409,20 @@ final class PlanLift {
             grid = new Grid(blocks);
             byHeight = IntStream.range(0, surfaces.length).filter(i -> !surfaces[i].bouncy).boxed().sorted(Comparator.comparingDouble(i -> surfaces[i].height)).mapToInt(i -> i).toArray();
             heights = Arrays.stream(byHeight).mapToDouble(i -> surfaces[i].height).toArray();
-            beside = new double[surfaces.length][][];
+            beside = new int[surfaces.length][];
+            sides = new Rect[blocks.length];
             along = new Corner[surfaces.length][];
             Corner[] made = new Corner[4 * blocks.length];
-            for (int i : byHeight) {
+            each(byHeight.length).map(i -> byHeight[i]).forEach(i -> {
                 PlanSurface floor = surfaces[i];
                 int[] near = grid.near(floor.rects, NEAR);
-                beside[i] = Arrays.stream(near).mapToObj(k -> blocks[k])
-                        .filter(b -> b[5] > floor.height + SAME && b[4] < floor.height + WindowScene.BODY).toArray(double[][]::new);
+                beside[i] = Arrays.stream(near).filter(k -> blocks[k][5] > floor.height + SAME && blocks[k][4] < floor.height + WindowScene.BODY).toArray();
+                for (int k : beside[i]) {
+                    sides[k] = sides[k] == null ? new Rect(Arrays.copyOf(blocks[k], 4)) : sides[k];
+                }
                 along[i] = Arrays.stream(near).filter(k -> blocks[k][5] > floor.height && blocks[k][5] <= floor.height + FASTEST_FALL + PlanReach.STEP)
                         .flatMap(k -> IntStream.range(4 * k, 4 * k + 4)).mapToObj(k -> corner(made, blocks, k)).filter(c -> near(floor.rects, c.before, 0.0)).toArray(Corner[]::new);
-            }
+            });
         }
 
         private static Corner corner(Corner[] made, double[][] blocks, int index) {
@@ -370,20 +469,21 @@ final class PlanLift {
         return out;
     }
 
-    private static double detour(PlanSurface perch, double[] start, double[] goal) {
+    private static double detour(List<double[]> rects, double height, double[] start, double[] goal) {
         double best = Double.MAX_VALUE;
-        for (double[] r : perch.rects) {
+        for (double[] r : rects) {
             best = Math.min(best, WindowScene.distance(r, start[0], start[2]) + WindowScene.distance(r, goal[0], goal[2]));
         }
-        return best + CLIMB * (Math.max(0.0, perch.height - start[1]) + Math.max(0.0, goal[1] - perch.height));
+        return best + CLIMB * (Math.max(0.0, height - start[1]) + Math.max(0.0, goal[1] - height));
     }
 
     private static Sides rest(Floors floors, List<double[]> from, double reach, double y, double nextY, boolean corners) {
         Sides sides = new Sides(y);
         for (int i : floors.between(nextY, y - SAME)) {
-            for (double[] b : floors.beside[i]) {
+            for (int k : floors.beside[i]) {
+                double[] b = floors.grid.rects[k];
                 if (b[5] <= y - SAME && near(from, b, reach)) {
-                    sides.add(new double[]{b[0], b[1], b[2], b[3]}, i);
+                    sides.add(floors.sides[k], i);
                 }
             }
             for (Corner c : corners ? floors.along[i] : new Corner[0]) {
