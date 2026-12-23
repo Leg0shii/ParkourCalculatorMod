@@ -47,6 +47,7 @@ final class EvenTurnsFit {
     boolean styled;
     int first;
     double from;
+    double came;
     double[] sliceYaw;
     int[] sliceKeys;
     double[][] slicePlace;
@@ -198,7 +199,7 @@ final class EvenTurnsFit {
             slicePlace[0][first + t + 1] = trace[t + 1].posX;
             slicePlace[1][first + t + 1] = trace[t + 1].posZ;
         }
-        return STYLE * RouteStyle.cost(from, old[0].turnRate, sliceYaw, sliceKeys, slicePlace);
+        return STYLE * RouteStyle.cost(from, came, sliceYaw, sliceKeys, slicePlace);
     }
 
     double score(int n, double before, int keysBefore, double after, int keysAfter) {

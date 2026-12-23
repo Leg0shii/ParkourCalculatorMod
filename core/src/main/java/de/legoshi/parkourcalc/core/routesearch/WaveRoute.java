@@ -1114,7 +1114,7 @@ public final class WaveRoute {
         int[] keys = new int[rows.size()];
         float[] yaws = new float[rows.size()];
         played(rows, keys, yaws);
-        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (STILL ? RouteStill.price(origin().yaw, yaws) : 0.0);
+        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (!STILL ? 0.0 : RouteStyle.ON ? RouteStill.dust(origin().yaw, yaws) : RouteStill.price(origin().yaw, yaws));
     }
 
     public float[] stilled(int[] keys, float[] yaws, long nanos) {
@@ -1252,14 +1252,14 @@ public final class WaveRoute {
     private static final long LEAN_PLAN = Long.getLong("pkc.route.leanPlanMs", 2000L) * 1_000_000L;
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
-    private static final long LEAN_EVEN = Long.getLong("pkc.route.leanEvenMs", 2500L) * 1_000_000L;
+    private static final long LEAN_EVEN = Long.getLong("pkc.route.leanEvenMs", 1000L) * 1_000_000L;
     private static final long LEAN_LONGER = Long.getLong("pkc.route.leanLongerMs", 4000L) * 1_000_000L;
     private static final long LEAN_QUIET = Long.getLong("pkc.route.leanQuietMs", 1600L) * 1_000_000L;
 
     private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
-    private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 6000L) * 1_000_000L;
+    private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
-    private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.2"));
+    private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
     private static final int LEAN_CREW = Integer.getInteger("pkc.route.leanCrew", 4);
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;

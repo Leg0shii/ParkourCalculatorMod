@@ -252,7 +252,7 @@ public final class RouteChainCalm {
     }
 
     private double rate(Route on) {
-        return RouteStyle.ON ? PlanCalm.STYLE * RouteStyle.cost(origin, on.yaws, on.keys, on.states) : PlanCalm.rate(origin.yaw, on.yaws, on.states);
+        return RouteStyle.ON ? PlanCalm.STYLE * RouteStyle.whole(origin, on.yaws, on.keys, on.states) : PlanCalm.rate(origin.yaw, on.yaws, on.states);
     }
 
     private static Route mixed(Route head, int until, Route tail, int from) {
