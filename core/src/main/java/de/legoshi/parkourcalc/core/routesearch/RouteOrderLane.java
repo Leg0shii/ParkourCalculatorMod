@@ -76,6 +76,9 @@ final class RouteOrderLane {
                     if (note != null) {
                         note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined " + search.wholes + " solved, shortest " + search.shortest());
                     }
+                    if (note != null) {
+                        search.nearly.values().forEach(near -> note.accept("NEARLY " + near.tick + " " + Math.sqrt(near.miss) + search.ticks(near) + search.order(near)));
+                    }
                     if (search.ends.isEmpty()) {
                         search.tune();
                     }

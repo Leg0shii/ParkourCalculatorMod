@@ -17,6 +17,7 @@ import java.util.function.BooleanSupplier;
 final class RouteOrderFlight {
 
     static final double AHEAD = 4.9;
+    private static final double COARSE = 0.0101;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
     private static final double LOOSE = 100.0;
@@ -284,6 +285,9 @@ final class RouteOrderFlight {
             for (; k < end; k++) {
                 sneaks[k] = false;
                 bars[k] = false;
+                if (k == touch && k > left && Math.abs(y[k] - caught) < COARSE) {
+                    caught = y[k];
+                }
                 double move = PlanReach.settled(vy);
                 double grown = move;
                 move = leg.brushes(k - left + leg.leave) ? -PlanReach.SLIDE : move;
@@ -338,7 +342,7 @@ final class RouteOrderFlight {
             }
             if (to.hangs) {
                 PlanLadder ladder = map.ladders[climb.ladder];
-                y[end] = caught;
+                y[end] = end > left && Math.abs(y[end] - caught) < COARSE ? y[end] : caught;
                 stands.set(end, Collections.singletonList(beyond(ladder)));
                 relax.halt(ladder.normalX != 0, end, ladder.wall, ladder.normalX + ladder.normalZ);
                 continue;

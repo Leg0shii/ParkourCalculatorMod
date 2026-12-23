@@ -26,6 +26,11 @@ final class RouteOrderTune {
     private static final int NEAR = 1;
     private static final int IDLE = 3;
     private static final int CORNERED = 12;
+    private static final int LOOKED = 60;
+    private static final int BEFORE = 4;
+    private static final int AFTER = 3;
+    private static final double FAR = 1.0;
+    private static final double SHIFTED = 0.05;
     private static final int BEST = Integer.getInteger("pkc.order.best", 24);
     private static final boolean WORTHS = BEST > 0;
     private static final double WORTH = 0.9;
@@ -170,7 +175,7 @@ final class RouteOrderTune {
                 continue;
             }
             widened();
-            starts = solved(moved(best, true));
+            starts = solved(promising(best, moved(best, true)));
             if (note != null) {
                 note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
             }
@@ -212,6 +217,7 @@ final class RouteOrderTune {
             return;
         }
         wide = true;
+        long t0 = System.nanoTime();
         IntStream.range(0, hops).parallel().forEach(i -> {
             RouteOrderLabel to = first.get(i);
             for (RouteOrderLabel way : goes() ? others.apply(to) : Collections.<RouteOrderLabel>emptyList()) {
@@ -220,6 +226,9 @@ final class RouteOrderTune {
                 }
             }
         });
+        if (note != null) {
+            note.accept(String.format(Locale.ROOT, "WAYS %d of %d hops in %.2f s", ways.stream().mapToInt(List::size).sum(), hops, (System.nanoTime() - t0) / 1.0e9));
+        }
     }
 
     private Plan together(Plan from, List<Plan> starts) {
@@ -315,6 +324,50 @@ final class RouteOrderTune {
         return out;
     }
 
+    private RouteOrderLabel built(int[] runs, int[] legs, int until, int anchor, RouteOrderLabel solved) {
+        RouteOrderLabel at = start;
+        for (int i = 0; i < until; i++) {
+            RouteOrderLabel to = ways.get(i).get(legs[i]);
+            RouteOrderLabel next = new RouteOrderLabel(at, to.surface, at.tick + runs[i] + time(i, legs[i]), runs[i], to.leg, to.cells, to.bounce, to.ends).like(to);
+            next.node = to.node;
+            next.left = to.left;
+            at = next;
+            if (i == anchor) {
+                at.x = solved.x;
+                at.z = solved.z;
+                at.drag = PlanReach.DRAG;
+            }
+        }
+        return at;
+    }
+
+    private List<Plan> promising(Plan from, List<Plan> all) {
+        if (all.size() <= LOOKED || from.end.x == null) {
+            return all;
+        }
+        Map<Plan, Double> worth = new ConcurrentHashMap<Plan, Double>();
+        all.parallelStream().forEach(plan -> {
+            int changed = 0;
+            while (changed < hops - 1 && plan.legs[changed] == from.legs[changed]) {
+                changed++;
+            }
+            int until = Math.min(hops, changed + 1 + AFTER);
+            int anchor = Math.max(-1, changed - BEFORE);
+            RouteOrderLabel to = built(plan.runs, plan.legs, until, anchor, from.end);
+            RouteOrderFlight used = flights.poll();
+            RouteOrderFlight flight = used == null ? fresh.get() : used;
+            if (goes()) {
+                flight.solve(to, until - 1 - anchor, 0.0, 0.0, until == hops ? goal : null, FAR);
+            } else {
+                to.miss = FAR;
+            }
+            flights.add(flight);
+            double away = to.x == null || until == hops ? 0.0 : Math.hypot(to.x[to.tick] - from.end.x[to.tick + 1], to.z[to.tick] - from.end.z[to.tick + 1]);
+            worth.put(plan, to.miss + SHIFTED * away * away);
+        });
+        return all.stream().sorted(Comparator.comparingDouble(worth::get)).limit(LOOKED).collect(Collectors.toList());
+    }
+
     private RouteOrderLabel at(int[] runs, int[] legs) {
         List<Integer> key = new ArrayList<Integer>();
         Arrays.stream(runs).forEach(key::add);
@@ -324,14 +377,7 @@ final class RouteOrderTune {
             return made;
         }
         asked.incrementAndGet();
-        RouteOrderLabel at = start;
-        for (int i = 0; i < hops; i++) {
-            RouteOrderLabel to = ways.get(i).get(legs[i]);
-            RouteOrderLabel next = new RouteOrderLabel(at, to.surface, at.tick + runs[i] + time(i, legs[i]), runs[i], to.leg, to.cells, to.bounce, to.ends).like(to);
-            next.node = to.node;
-            next.left = to.left;
-            at = next;
-        }
+        RouteOrderLabel at = built(runs, legs, hops, -1, null);
         RouteOrderFlight used = flights.poll();
         RouteOrderFlight flight = used == null ? fresh.get() : used;
         at = flight.whole(at, goal);

@@ -356,6 +356,7 @@ final class RouteOrder {
         Leaving leaving = new Leaving(to.before);
         leaving.all = true;
         leaving.run = to.run;
+        leaving.like = to;
         leaving.fly(to.before.cells);
         for (RouteOrderLabel way : leaving.out) {
             if (way.surface == to.surface && way.ends == to.ends && way.bounce == to.bounce) {
@@ -1018,13 +1019,14 @@ final class RouteOrder {
         private double[][] real;
         private boolean loose;
         private List<Object> drop;
+        private RouteOrderLabel like;
 
         private Leaving(RouteOrderLabel from) {
             this.from = from;
         }
 
         private int limit() {
-            return Math.min(LONGEST, config.target - from.tick - run);
+            return like != null ? like.tick - like.leaves() + 1 : Math.min(LONGEST, config.target - from.tick - run);
         }
 
         void go() {
@@ -1066,7 +1068,7 @@ final class RouteOrder {
 
         @Override
         public boolean wants(int contact, int tick) {
-            return contact < 0 || real != null || from.tick + run + tick + least[contact] <= config.target;
+            return contact < 0 || real != null || like != null && contact == like.surface || like == null && from.tick + run + tick + least[contact] <= config.target;
         }
 
         @Override
@@ -1077,7 +1079,7 @@ final class RouteOrder {
             }
             int ladder = RouteOrderFlight.on(climb, climb.release);
             int at = from.tick + run + tick;
-            if (real == null && at + rest(ladder, height) > config.target || !all && (late(dropped, key(ladder, height), at) || drops.merge(Arrays.<Object>asList(from.surface, from.tick + run + climb.touch, climb.height, key(ladder, height)), at, Math::min) + TOUCHES <= at)) {
+            if (like != null && tick >= limit() || real == null && at + rest(ladder, height) > config.target || !all && (late(dropped, key(ladder, height), at) || drops.merge(Arrays.<Object>asList(from.surface, from.tick + run + climb.touch, climb.height, key(ladder, height)), at, Math::min) + TOUCHES <= at)) {
                 return true;
             }
             if (!loose && !really(at, height)) {
@@ -1120,7 +1122,7 @@ final class RouteOrder {
 
         @Override
         public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
-            if (leg.climb != null || map.ladders[climb.ladder].wet()) {
+            if (leg.climb != null || map.ladders[climb.ladder].wet() || like != null && (like.leg.climb == null || climb.touch >= limit())) {
                 return false;
             }
             int at = from.tick + run + climb.touch;
@@ -1132,6 +1134,9 @@ final class RouteOrder {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            if (like != null && (surface != like.surface || tick > limit())) {
+                return;
+            }
             if (odd("corner", leg.floor <= PlanHop.LEG && leg.floor != PlanVault.LEG)) {
                 return;
             }
