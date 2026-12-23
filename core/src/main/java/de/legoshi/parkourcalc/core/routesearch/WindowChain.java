@@ -15,6 +15,7 @@ final class WindowChain {
     final double[] freeZ = new double[MOST];
     final boolean[] pinnedX = new boolean[MOST];
     final boolean[] pinnedZ = new boolean[MOST];
+    boolean capped;
 
     private final WindowRollout rollout;
     private final WindowRows rows;
@@ -268,6 +269,9 @@ final class WindowChain {
     }
 
     boolean ruledOut(double margin) {
+        if (capped) {
+            return false;
+        }
         double[] pullX = new double[size + 1];
         double[] pullZ = new double[size + 1];
         double total = 0.0;

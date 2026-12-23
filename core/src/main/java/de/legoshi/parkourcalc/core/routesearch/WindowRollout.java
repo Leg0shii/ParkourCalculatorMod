@@ -722,6 +722,7 @@ final class WindowRollout {
     }
 
     void chain(List<WindowRows.Gate> gates, WindowChain chain) {
+        chain.capped = false;
         double dragX = 0.0;
         double dragZ = 0.0;
         for (int i = 0; i < length; i++) {
@@ -739,6 +740,7 @@ final class WindowRollout {
             boolean slides = SLIDES_HOLD && (b.medium & Movement189.MEDIUM_LADDER) != 0;
             boolean setX = hitX || slides && Math.abs(dx) >= SLIDE;
             boolean setZ = hitZ || slides && Math.abs(dz) >= SLIDE;
+            chain.capped |= setX && !hitX || setZ && !hitZ;
             chain.pinnedX[i] = hitX;
             chain.pinnedZ[i] = hitZ;
             chain.freeX[i] = setX ? 0.0 : 1.0;
