@@ -1257,8 +1257,8 @@ final class ProofMap {
                 double[][][] near = new double[2][][];
                 double[][][] close = new double[2][][];
                 for (double[] b : walls) {
-                    if (a[5] > p.hang && slips(top, a, b, move, stood, roofs, null, close, body)) p.hang = a[5];
-                    if (snags && !p.snags) p.snags = slips(from, a, b, move, leapt, roofs, null, near, body);
+                    if (a[5] > p.hang && slips(top, a, b, move, stood, roofs, null, close, body, true)) p.hang = a[5];
+                    if (snags && !p.snags) p.snags = slips(from, a, b, move, leapt, roofs, null, near, body, true);
                 }
             }
         }
@@ -1278,7 +1278,7 @@ final class ProofMap {
             List<double[]> open = new ArrayList<double[]>();
             open.add(new double[] {p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past, Math.min(p.low, p.foot), Math.max(p.high, p.low + SAG)});
             for (int i = 0; i < open.size(); i++) {
-                for (double[] place : ledges(worlds, open.get(i), move, body, outside)) {
+                for (double[] place : ledges(worlds, open.get(i), move, body, outside, begun(open.get(i)))) {
                     boolean slimy = slimy(worlds, place, Math.min(p.low, p.foot) - SAG, p.high + SAG + SPRING);
                     boolean risen = p.risen && slimy;
                     double high = p.risen && !slimy && p.near.length == 0 && p.hang <= p.low ? Math.min(p.high, p.low + SAG) : p.high;
@@ -1452,7 +1452,12 @@ final class ProofMap {
         return out;
     }
 
-    private static List<double[]> ledges(List<FastWorld> worlds, double[] from, double move, double body, boolean outside) {
+    private boolean begun(double[] from) {
+        double[] own = ExactStart.top == null ? new double[] {begin.posX, begin.posX, begin.posZ, begin.posZ} : ExactStart.top.area();
+        return own[1] >= from[0] - EDGE && own[0] <= from[1] + EDGE && own[3] >= from[2] - EDGE && own[2] <= from[3] + EDGE;
+    }
+
+    private static List<double[]> ledges(List<FastWorld> worlds, double[] from, double move, double body, boolean outside, boolean begun) {
         double low = from[4];
         double high = from[5];
         List<double[]> out = new ArrayList<double[]>();
@@ -1474,7 +1479,7 @@ final class ProofMap {
             }
             double[][][] beside = new double[2][][];
             List<double[]> made = new ArrayList<double[]>();
-            for (double[] b : walls) slips(from, a, b, move, solid, roofs, made, beside, body);
+            for (double[] b : walls) slips(from, a, b, move, solid, roofs, made, beside, body, begun);
             for (double[] place : made) {
                 trim(place, closed, 0.0);
                 if (place[3] > place[2]) widen(out, place);
@@ -1488,7 +1493,7 @@ final class ProofMap {
         return p[0] <= a[0] + EDGE && p[1] >= a[0] - move || p[0] <= a[1] + move && p[1] >= a[1] - EDGE;
     }
 
-    private static boolean slips(double[] p, double[] a, double[] b, double move, List<double[]> solid, List<double[]> roofs, List<double[]> places, double[][][] beside, double body) {
+    private static boolean slips(double[] p, double[] a, double[] b, double move, List<double[]> solid, List<double[]> roofs, List<double[]> places, double[][][] beside, double body, boolean begun) {
         double low = places == null ? 0.0 : Math.max(p[4], Math.max(a[4] - STEP, b[4]) - BODY - 2 * EDGE);
         double high = places == null ? 0.0 : Math.min(p[5], Math.min(a[4] - body, b[5]) + SAG + 2 * EDGE);
         if (low > high) return false;
@@ -1508,7 +1513,7 @@ final class ProofMap {
                 if (beside[x] == null) beside[x] = on(solid, roofs, a, stop + turn * EDGE, stop - turn * EDGE);
                 if (!passes(beside[x], z0, z1)) continue;
                 if (places == null) return true;
-                if (flush(solid, b, x, z0, z1)) continue;
+                if (!begun && flush(solid, b, x, z0, z1)) continue;
                 double[] place = {stop - EDGE, stop + EDGE, z == 0 ? side - EDGE : z0 - move, z == 0 ? z1 + move : side + EDGE, p[4], high};
                 widen(places, place);
             }
