@@ -24,6 +24,7 @@ final class RouteChainLane {
     private static final boolean FOLLOWS = !"false".equals(System.getProperty("pkc.route.chainFollows"));
     private static final boolean NOTES = Boolean.getBoolean("pkc.chain.note");
     private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 14);
+    private static final int RESTS_BELOW = Integer.getInteger("pkc.route.chainRestsBelow", THREADS);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
@@ -144,7 +145,7 @@ final class RouteChainLane {
 
     boolean leads() {
         long since = leadsSince;
-        if (!FIRST || since == 0L || workers > THREADS || idles) {
+        if (!FIRST || since == 0L || workers > RESTS_BELOW || idles) {
             return false;
         }
         long took = System.nanoTime() - since;
