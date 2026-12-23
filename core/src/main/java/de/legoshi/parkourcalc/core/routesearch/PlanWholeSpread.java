@@ -59,6 +59,7 @@ final class PlanWholeSpread implements PlanReach.Landings {
         for (int t = 0; t <= limit && !stopped.getAsBoolean(); t++) {
             pass(t);
         }
+        reach.rest();
     }
 
     static PlanCells[][] joined(PlanCells[][] remaining) {
@@ -120,6 +121,11 @@ final class PlanWholeSpread implements PlanReach.Landings {
             long[] ticks = climbs.arrivals(ends(), ladder, height);
             return ticks == null ? PlanTicks.none() : PlanTicks.since(PlanTicks.first(ticks));
         });
+    }
+
+    @Override
+    public boolean sharesTouch() {
+        return true;
     }
 
     @Override

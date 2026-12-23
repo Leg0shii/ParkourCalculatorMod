@@ -138,6 +138,10 @@ final class PlanAcross {
         return reach.work();
     }
 
+    void idle() {
+        reach.idle();
+    }
+
     Hover hover(int ladder, PlanCells inside) {
         Hover fresh = new Hover(ladder, inside, reach.within(inside, map.strips[ladder]) != null);
         Hover known = map.hovers().putIfAbsent(fresh, fresh);

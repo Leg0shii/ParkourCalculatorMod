@@ -32,6 +32,7 @@ final class WindowChain {
     private boolean[] active = new boolean[0];
     private int[] index = new int[0];
     private final double[] right = new double[MOST];
+    private final double[] step = new double[MOST];
     private final double[] inverse = new double[MOST];
     private final double[] lower = new double[MOST * MOST];
     int count;
@@ -192,7 +193,6 @@ final class WindowChain {
         for (int k = 0; k < count; k++) {
             active[k] = value[k] > 0.0;
         }
-        double[] step = new double[size];
         for (int round = 0; round < ACTIVE_ROUNDS; round++) {
             int most = 0;
             for (int k = 0; k < count; k++) {
@@ -200,7 +200,7 @@ final class WindowChain {
                     index[most++] = k;
                 }
             }
-            Arrays.fill(step, 0.0);
+            Arrays.fill(step, 0, size, 0.0);
             if (most > size) {
                 primal(step, most, damping);
             } else if (most > 0) {

@@ -715,6 +715,13 @@ final class PlanWholeReach {
         if (limit > FAR || size == 0) {
             return;
         }
+        boolean inside = true;
+        for (int i = 0; i < size && inside; i++) {
+            inside = x * from[2 * i] + v * from[2 * i + 1] - limit <= 0.0;
+        }
+        if (inside) {
+            return;
+        }
         int out = 0;
         double lastX = from[2 * size - 2];
         double lastV = from[2 * size - 1];

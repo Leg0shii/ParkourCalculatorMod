@@ -16,8 +16,8 @@ final class ExactLandCone {
     private static final double NOISE = 1.0e-6;
     private static final int MOST_STEPS = 60;
     private static final int STUCK = 4;
-    private static final int STATE = 4;
-    private static final int GAINS = 8;
+    static final int STATE = 4;
+    static final int GAINS = 8;
 
     final int n;
     final double[] radius;
@@ -49,6 +49,7 @@ final class ExactLandCone {
 
     private final double[][] place;
     private final double[][] move;
+    private final ExactLandWork work;
     private final double[] keepX;
     private final double[] keepZ;
     private final double[] pushX;
@@ -95,20 +96,23 @@ final class ExactLandCone {
     private int held;
     private double first;
     private double firstPrice;
-    private int[] own = new int[64];
-    private int[] slot = new int[64];
-    private double[] side = new double[64];
-    private double[] fore = new double[64];
-    private double[] base = new double[64];
-    private double[] slack = new double[64];
-    private double[] price = new double[64];
-    private double[] bestPrice = new double[64];
-    private double[] ratio = new double[64];
-    private double[] slackStep = new double[64];
-    private double[] priceStep = new double[64];
-    private double[] wish = new double[64];
+    private boolean aims;
+    private double mostNow;
+    private int[] own;
+    private int[] slot;
+    private double[] side;
+    private double[] fore;
+    private double[] base;
+    private double[] slack;
+    private double[] price;
+    private double[] bestPrice;
+    private double[] ratio;
+    private double[] slackStep;
+    private double[] priceStep;
+    private double[] wish;
 
-    ExactLandCone(int ticks) {
+    ExactLandCone(int ticks, ExactLandWork work) {
+        this.work = work;
         n = ticks;
         radius = new double[n];
         keep = new double[2][n];
@@ -124,48 +128,65 @@ final class ExactLandCone {
         centre = new double[2][n];
         place = new double[2][n + 1];
         move = new double[2][n + 1];
-        keepX = new double[n];
-        keepZ = new double[n];
-        pushX = new double[n];
-        pushZ = new double[n];
-        bestX = new double[n];
-        bestZ = new double[n];
-        pullX = new double[n];
-        pullZ = new double[n];
-        pullOut = new double[n];
-        stepX = new double[n];
-        stepZ = new double[n];
-        turnX = new double[n];
-        turnZ = new double[n];
-        sideX = new double[n];
-        sideZ = new double[n];
-        sideOut = new double[n];
-        bendX = new double[n];
-        bendZ = new double[n];
-        bendOut = new double[n];
-        diskXX = new double[n];
-        diskXZ = new double[n];
-        diskZZ = new double[n];
-        diskX = new double[n];
-        diskZ = new double[n];
-        whole = new double[n];
-        wholeX = new double[n];
-        wholeZ = new double[n];
-        wholeScale = new double[n];
-        gain = new double[GAINS * n];
-        backXX = new double[n];
-        backXZ = new double[n];
-        backZZ = new double[n];
-        leadX = new double[n];
-        leadZ = new double[n];
-        state = new double[STATE * (n + 1)];
-        change = new double[STATE * (n + 1)];
-        swing = new double[STATE * (n + 1)];
-        stiff = new double[STATE * (n + 1)];
-        tilt = new double[STATE * (n + 1)];
-        cross = new double[STATE * (n + 1)];
-        load = new double[STATE * (n + 1)];
-        holder = new int[2 * STATE * (n + 1)];
+        work.ticks(n);
+        keepX = work.keepX;
+        keepZ = work.keepZ;
+        pushX = work.pushX;
+        pushZ = work.pushZ;
+        bestX = work.bestX;
+        bestZ = work.bestZ;
+        pullX = work.pullX;
+        pullZ = work.pullZ;
+        pullOut = work.pullOut;
+        stepX = work.stepX;
+        stepZ = work.stepZ;
+        turnX = work.turnX;
+        turnZ = work.turnZ;
+        sideX = work.sideX;
+        sideZ = work.sideZ;
+        sideOut = work.sideOut;
+        bendX = work.bendX;
+        bendZ = work.bendZ;
+        bendOut = work.bendOut;
+        diskXX = work.diskXX;
+        diskXZ = work.diskXZ;
+        diskZZ = work.diskZZ;
+        diskX = work.diskX;
+        diskZ = work.diskZ;
+        whole = work.whole;
+        wholeX = work.wholeX;
+        wholeZ = work.wholeZ;
+        wholeScale = work.wholeScale;
+        gain = work.gain;
+        backXX = work.backXX;
+        backXZ = work.backXZ;
+        backZZ = work.backZZ;
+        leadX = work.leadX;
+        leadZ = work.leadZ;
+        state = work.state;
+        change = work.change;
+        swing = work.swing;
+        stiff = work.stiff;
+        tilt = work.tilt;
+        cross = work.cross;
+        load = work.load;
+        holder = work.holder;
+        takesRows();
+    }
+
+    private void takesRows() {
+        own = work.own;
+        slot = work.slot;
+        side = work.side;
+        fore = work.fore;
+        base = work.base;
+        slack = work.slack;
+        price = work.price;
+        bestPrice = work.bestPrice;
+        ratio = work.ratio;
+        slackStep = work.slackStep;
+        priceStep = work.priceStep;
+        wish = work.wish;
     }
 
     void begin() {
@@ -223,21 +244,10 @@ final class ExactLandCone {
 
     private void gather() {
         if (slot.length < rows) {
-            int size = limit.length;
-            own = new int[size];
-            slot = new int[size];
-            side = new double[size];
-            fore = new double[size];
-            base = new double[size];
-            slack = new double[size];
-            price = new double[size];
-            bestPrice = new double[size];
-            ratio = new double[size];
-            slackStep = new double[size];
-            priceStep = new double[size];
-            wish = new double[size];
+            work.rows(limit.length);
+            takesRows();
         }
-        Arrays.fill(holder, -1);
+        Arrays.fill(holder, 0, 2 * STATE * (n + 1), -1);
         held = 0;
         for (int k = 0; k < rows; k++) {
             int at = STATE * tick[k] + 2 * axis[k] + (onMove[k] ? 1 : 0);
@@ -306,7 +316,7 @@ final class ExactLandCone {
     }
 
     private void pull(double[] prices) {
-        Arrays.fill(load, 0.0);
+        Arrays.fill(load, 0, STATE * (n + 1), 0.0);
         for (int k = 0; k < held; k++) {
             load[slot[k]] += side[k] * prices[k];
             if (fore[k] != 0.0) load[slot[k] + 1] += fore[k] * side[k] * prices[k];
@@ -346,12 +356,10 @@ final class ExactLandCone {
         Arrays.fill(thrust[1], 0.0);
         walk(thrust, place, move);
         gather();
-        boolean aims = false;
-        double swayed = 0.0;
-        for (int g = 0; g < n; g++) {
-            aims |= aim[0][g] != 0.0 || aim[1][g] != 0.0;
-            swayed += radius[g] * Math.sqrt(aim[0][g] * aim[0][g] + aim[1][g] * aim[1][g]);
-        }
+        Arrays.fill(bestX, 0, n, 0.0);
+        Arrays.fill(bestZ, 0, n, 0.0);
+        Arrays.fill(bestPrice, 0, held, 0.0);
+        double swayed = sways();
         begins();
         double now = first;
         double topSlack = mostRoom - now;
@@ -361,25 +369,13 @@ final class ExactLandCone {
         int stuck = 0;
         gaveUp = false;
         for (int round = 0; ; round++) {
-            double high = topPrice * mostRoom;
-            double sum = topPrice;
-            double most = mostRoom;
-            for (int k = 0; k < held; k++) {
-                high += price[k] * base[k];
-                sum += price[k];
-                most = Math.min(most, base[k] - side[k] * along(state, k));
-            }
-            high /= sum;
-            double low = most;
             double gap = product(topSlack, topPrice);
-            for (int g = 0; g < n; g++) {
-                high += radius[g] * Math.sqrt(pullX[g] * pullX[g] + pullZ[g] * pullZ[g]);
-                low += aim[0][g] * pushX[g] + aim[1][g] * pushZ[g];
-            }
+            double high = highest(topPrice);
+            double low = lowest();
             double wide = bestHigh - bestLow;
             if (low > bestLow) {
                 bestLow = low;
-                room = most;
+                room = mostNow;
                 System.arraycopy(pushX, 0, bestX, 0, n);
                 System.arraycopy(pushZ, 0, bestZ, 0, n);
             }
@@ -396,111 +392,26 @@ final class ExactLandCone {
             double even = gap / (held + n + 1);
             scale();
             double topRatio = topPrice / topSlack;
-            double sway = topRatio;
-            Arrays.fill(stiff, 0.0);
-            Arrays.fill(tilt, 0.0);
-            Arrays.fill(cross, 0.0);
-            for (int k = 0; k < held; k++) {
-                double d = price[k] / slack[k];
-                ratio[k] = d;
-                stiff[slot[k]] += side[k] * side[k] * d;
-                tilt[slot[k]] += side[k] * d;
-                if (fore[k] != 0.0) {
-                    stiff[slot[k] + 1] += fore[k] * fore[k] * d;
-                    cross[slot[k]] += fore[k] * d;
-                    tilt[slot[k] + 1] += fore[k] * side[k] * d;
-                }
-                sway += d;
-            }
+            double sway = ratios(topRatio);
             factor();
             solves(tilt, null, null, turnX, turnZ);
             respond(turnX, turnZ, swing);
-            for (int at = STATE; at < swing.length; at++) {
-                sway += tilt[at] * swing[at];
-            }
-            double lift = 1.0;
-            if (aims) {
-                for (int g = 0; g < n; g++) {
-                    bendX[g] = -aim[0][g];
-                    bendZ[g] = -aim[1][g];
-                }
-                Arrays.fill(load, 0.0);
-                solves(load, bendX, bendZ, stepX, stepZ);
-                respond(stepX, stepZ, change);
-                for (int at = STATE; at < change.length; at++) {
-                    lift -= tilt[at] * change[at];
-                }
-            }
-            double byRoom = lift / sway;
-            for (int g = 0; g < n; g++) {
-                stepX[g] = (aims ? stepX[g] : 0.0) + byRoom * turnX[g];
-                stepZ[g] = (aims ? stepZ[g] : 0.0) + byRoom * turnZ[g];
-            }
-            for (int at = STATE; at < change.length; at++) {
-                change[at] = (aims ? change[at] : 0.0) + byRoom * swing[at];
-            }
-            for (int k = 0; k < held; k++) {
-                double by = -side[k] * along(change, k) - byRoom;
-                slackStep[k] = by;
-                priceStep[k] = -price[k] - ratio[k] * by;
-            }
+            sway = adds(sway, 1.0, swing);
+            double byRoom = guess(sway);
+            slackSteps(byRoom, false);
             double topBy = -byRoom;
             double topPriceBy = -topPrice - topRatio * topBy;
-            for (int g = 0; g < n; g++) {
-                sideOut[g] = -pullOut[g] - diskX[g] * stepX[g] - diskZ[g] * stepZ[g];
-                sideX[g] = -pullX[g] - diskXX[g] * stepX[g] - diskXZ[g] * stepZ[g];
-                sideZ[g] = -pullZ[g] - diskXZ[g] * stepX[g] - diskZZ[g] * stepZ[g];
-            }
+            sides(false);
             double partIn = Math.min(1.0, reachIn(topSlack, topBy));
             double partOut = Math.min(1.0, reachOut(topPrice, topPriceBy));
-            double after = (topSlack + partIn * topBy) * (topPrice + partOut * topPriceBy);
-            for (int k = 0; k < held; k++) {
-                after += (slack[k] + partIn * slackStep[k]) * (price[k] + partOut * priceStep[k]);
-            }
-            for (int g = 0; g < n; g++) {
-                after += radius[g] * (pullOut[g] + partOut * sideOut[g])
-                        + (pushX[g] + partIn * stepX[g]) * (pullX[g] + partOut * sideX[g])
-                        + (pushZ[g] + partIn * stepZ[g]) * (pullZ[g] + partOut * sideZ[g]);
-            }
-            double share = Math.max(0.0, after / gap);
+            double share = Math.max(0.0, after(partIn, partOut, (topSlack + partIn * topBy) * (topPrice + partOut * topPriceBy)) / gap);
             double goal = even * share * share;
             double close = SHORT_OF + (NEARLY - SHORT_OF) * Math.min(partIn, partOut);
             double topWish = (goal - topBy * topPriceBy) / topSlack;
-            lift = 1.0 - topWish;
-            Arrays.fill(load, 0.0);
-            for (int k = 0; k < held; k++) {
-                double e = (goal - slackStep[k] * priceStep[k]) / slack[k];
-                wish[k] = e;
-                lift -= e;
-                load[slot[k]] += side[k] * e;
-                if (fore[k] != 0.0) load[slot[k] + 1] += fore[k] * side[k] * e;
-            }
+            double lift = wishes(goal, 1.0 - topWish);
             correct(goal);
-            for (int g = 0; g < n; g++) {
-                leadX[g] = -aim[0][g] - bendX[g];
-                leadZ[g] = -aim[1][g] - bendZ[g];
-            }
-            solves(load, leadX, leadZ, stepX, stepZ);
-            respond(stepX, stepZ, change);
-            for (int at = STATE; at < change.length; at++) {
-                lift -= tilt[at] * change[at];
-            }
-            byRoom = lift / sway;
-            for (int g = 0; g < n; g++) {
-                stepX[g] += byRoom * turnX[g];
-                stepZ[g] += byRoom * turnZ[g];
-                sideOut[g] = -pullOut[g] + bendOut[g] - diskX[g] * stepX[g] - diskZ[g] * stepZ[g];
-                sideX[g] = -pullX[g] + bendX[g] - diskXX[g] * stepX[g] - diskXZ[g] * stepZ[g];
-                sideZ[g] = -pullZ[g] + bendZ[g] - diskXZ[g] * stepX[g] - diskZZ[g] * stepZ[g];
-            }
-            for (int at = STATE; at < change.length; at++) {
-                change[at] += byRoom * swing[at];
-            }
-            for (int k = 0; k < held; k++) {
-                double by = -side[k] * along(change, k) - byRoom;
-                slackStep[k] = by;
-                priceStep[k] = -price[k] + wish[k] - ratio[k] * by;
-            }
+            byRoom = corrected(lift, sway);
+            slackSteps(byRoom, true);
             topBy = -byRoom;
             topPriceBy = -topPrice + topWish - topRatio * topBy;
             partIn = Math.min(1.0, close * reachIn(topSlack, topBy));
@@ -511,24 +422,15 @@ final class ExactLandCone {
             now += partIn * byRoom;
             topSlack = mostRoom - now;
             topPrice += partOut * topPriceBy;
-            for (int g = 0; g < n; g++) {
-                pushX[g] += partIn * stepX[g];
-                pushZ[g] += partIn * stepZ[g];
-                pullOut[g] += partOut * sideOut[g];
-            }
-            respond(pushX, pushZ, state);
-            for (int k = 0; k < held; k++) {
-                slack[k] = Math.max(1.0e-16, base[k] - now - side[k] * along(state, k));
-                price[k] += partOut * priceStep[k];
-            }
+            advance(partIn, partOut, now);
             pull(price);
-            even = CENTRED * product(topSlack, topPrice) / (held + n + 1);
-            for (int g = 0; g < n; g++) {
-                double left = radius[g] * radius[g] - pushX[g] * pushX[g] - pushZ[g] * pushZ[g];
-                double size = pullX[g] * pullX[g] + pullZ[g] * pullZ[g];
-                pullOut[g] = Math.max(pullOut[g], Math.sqrt(size + even * even / left) * (1.0 + 1.0e-14));
-            }
+            keepIn(CENTRED * product(topSlack, topPrice) / (held + n + 1));
         }
+        ends(bestHigh);
+        return room;
+    }
+
+    private void ends(double high) {
         System.arraycopy(bestX, 0, thrust[0], 0, n);
         System.arraycopy(bestZ, 0, thrust[1], 0, n);
         walk(thrust, place, move);
@@ -537,9 +439,178 @@ final class ExactLandCone {
                 thrust[a][g] += centre[a][g];
             }
         }
-        bound = bestHigh;
+        bound = high;
         weigh();
-        return room;
+    }
+
+    private double sways() {
+        aims = false;
+        double swayed = 0.0;
+        for (int g = 0; g < n; g++) {
+            aims |= aim[0][g] != 0.0 || aim[1][g] != 0.0;
+            swayed += radius[g] * Math.sqrt(aim[0][g] * aim[0][g] + aim[1][g] * aim[1][g]);
+        }
+        return swayed;
+    }
+
+    private double highest(double topPrice) {
+        double high = topPrice * mostRoom;
+        double sum = topPrice;
+        double most = mostRoom;
+        for (int k = 0; k < held; k++) {
+            high += price[k] * base[k];
+            sum += price[k];
+            most = Math.min(most, base[k] - side[k] * along(state, k));
+        }
+        high /= sum;
+        mostNow = most;
+        for (int g = 0; g < n; g++) {
+            high += radius[g] * Math.sqrt(pullX[g] * pullX[g] + pullZ[g] * pullZ[g]);
+        }
+        return high;
+    }
+
+    private double lowest() {
+        double low = mostNow;
+        for (int g = 0; g < n; g++) {
+            low += aim[0][g] * pushX[g] + aim[1][g] * pushZ[g];
+        }
+        return low;
+    }
+
+    private double ratios(double topRatio) {
+        double sway = topRatio;
+        Arrays.fill(stiff, 0, STATE * (n + 1), 0.0);
+        Arrays.fill(tilt, 0, STATE * (n + 1), 0.0);
+        Arrays.fill(cross, 0, STATE * (n + 1), 0.0);
+        for (int k = 0; k < held; k++) {
+            double d = price[k] / slack[k];
+            ratio[k] = d;
+            stiff[slot[k]] += side[k] * side[k] * d;
+            tilt[slot[k]] += side[k] * d;
+            if (fore[k] != 0.0) {
+                stiff[slot[k] + 1] += fore[k] * fore[k] * d;
+                cross[slot[k]] += fore[k] * d;
+                tilt[slot[k] + 1] += fore[k] * side[k] * d;
+            }
+            sway += d;
+        }
+        return sway;
+    }
+
+    private double adds(double sum, double sign, double[] by) {
+        for (int at = STATE; at < STATE * (n + 1); at++) {
+            sum += sign * (tilt[at] * by[at]);
+        }
+        return sum;
+    }
+
+    private double guess(double sway) {
+        double lift = 1.0;
+        if (aims) {
+            for (int g = 0; g < n; g++) {
+                bendX[g] = -aim[0][g];
+                bendZ[g] = -aim[1][g];
+            }
+            Arrays.fill(load, 0, STATE * (n + 1), 0.0);
+            solves(load, bendX, bendZ, stepX, stepZ);
+            respond(stepX, stepZ, change);
+            lift = adds(lift, -1.0, change);
+        } else {
+            Arrays.fill(stepX, 0, n, 0.0);
+            Arrays.fill(stepZ, 0, n, 0.0);
+            Arrays.fill(change, 0, STATE * (n + 1), 0.0);
+        }
+        double byRoom = lift / sway;
+        turns(byRoom);
+        return byRoom;
+    }
+
+    private void turns(double byRoom) {
+        for (int g = 0; g < n; g++) {
+            stepX[g] += byRoom * turnX[g];
+            stepZ[g] += byRoom * turnZ[g];
+        }
+        for (int at = STATE; at < STATE * (n + 1); at++) {
+            change[at] += byRoom * swing[at];
+        }
+    }
+
+    private double corrected(double lift, double sway) {
+        for (int g = 0; g < n; g++) {
+            leadX[g] = -aim[0][g] - bendX[g];
+            leadZ[g] = -aim[1][g] - bendZ[g];
+        }
+        solves(load, leadX, leadZ, stepX, stepZ);
+        respond(stepX, stepZ, change);
+        double byRoom = adds(lift, -1.0, change) / sway;
+        turns(byRoom);
+        sides(true);
+        return byRoom;
+    }
+
+    private void slackSteps(double byRoom, boolean wished) {
+        for (int k = 0; k < held; k++) {
+            double by = -side[k] * along(change, k) - byRoom;
+            slackStep[k] = by;
+            priceStep[k] = (wished ? -price[k] + wish[k] : -price[k]) - ratio[k] * by;
+        }
+    }
+
+    private void sides(boolean bent) {
+        for (int g = 0; g < n; g++) {
+            double o = bent ? -pullOut[g] + bendOut[g] : -pullOut[g];
+            double x = bent ? -pullX[g] + bendX[g] : -pullX[g];
+            double z = bent ? -pullZ[g] + bendZ[g] : -pullZ[g];
+            sideOut[g] = o - diskX[g] * stepX[g] - diskZ[g] * stepZ[g];
+            sideX[g] = x - diskXX[g] * stepX[g] - diskXZ[g] * stepZ[g];
+            sideZ[g] = z - diskXZ[g] * stepX[g] - diskZZ[g] * stepZ[g];
+        }
+    }
+
+    private double after(double partIn, double partOut, double after) {
+        for (int k = 0; k < held; k++) {
+            after += (slack[k] + partIn * slackStep[k]) * (price[k] + partOut * priceStep[k]);
+        }
+        for (int g = 0; g < n; g++) {
+            after += radius[g] * (pullOut[g] + partOut * sideOut[g])
+                    + (pushX[g] + partIn * stepX[g]) * (pullX[g] + partOut * sideX[g])
+                    + (pushZ[g] + partIn * stepZ[g]) * (pullZ[g] + partOut * sideZ[g]);
+        }
+        return after;
+    }
+
+    private double wishes(double goal, double lift) {
+        Arrays.fill(load, 0, STATE * (n + 1), 0.0);
+        for (int k = 0; k < held; k++) {
+            double e = (goal - slackStep[k] * priceStep[k]) / slack[k];
+            wish[k] = e;
+            lift -= e;
+            load[slot[k]] += side[k] * e;
+            if (fore[k] != 0.0) load[slot[k] + 1] += fore[k] * side[k] * e;
+        }
+        return lift;
+    }
+
+    private void advance(double partIn, double partOut, double now) {
+        for (int g = 0; g < n; g++) {
+            pushX[g] += partIn * stepX[g];
+            pushZ[g] += partIn * stepZ[g];
+            pullOut[g] += partOut * sideOut[g];
+        }
+        respond(pushX, pushZ, state);
+        for (int k = 0; k < held; k++) {
+            slack[k] = Math.max(1.0e-16, base[k] - now - side[k] * along(state, k));
+            price[k] += partOut * priceStep[k];
+        }
+    }
+
+    private void keepIn(double even) {
+        for (int g = 0; g < n; g++) {
+            double left = radius[g] * radius[g] - pushX[g] * pushX[g] - pushZ[g] * pushZ[g];
+            double size = pullX[g] * pullX[g] + pullZ[g] * pullZ[g];
+            pullOut[g] = Math.max(pullOut[g], Math.sqrt(size + even * even / left) * (1.0 + 1.0e-14));
+        }
     }
 
     private double along(double[] by, int k) {
@@ -569,7 +640,7 @@ final class ExactLandCone {
     }
 
     private void begins() {
-        Arrays.fill(state, 0.0);
+        Arrays.fill(state, 0, STATE * (n + 1), 0.0);
         opens();
         pull(price);
         for (int g = 0; g < n; g++) {

@@ -25,13 +25,11 @@ final class PlanWays {
         boolean late;
     }
 
-    private final Map<List<Object>, Way> ways = new LinkedHashMap<List<Object>, Way>();
+    private final Map<PlanKey, Way> ways = new LinkedHashMap<PlanKey, Way>();
     private final Map<PlanDraft, Way> taken = new HashMap<PlanDraft, Way>();
 
     synchronized void add(PlanDraft draft, PlanLadder ladder) {
-        List<Object> key = PlanDeadEnds.way(draft);
-        key.add(ladder.x);
-        key.add(ladder.z);
+        PlanKey key = PlanDeadEnds.way(draft).with(ladder.x).with(ladder.z);
         ways.computeIfAbsent(key, k -> new Way()).waiting.add(draft);
     }
 
