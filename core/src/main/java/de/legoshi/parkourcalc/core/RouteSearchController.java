@@ -120,6 +120,8 @@ public final class RouteSearchController {
     private static final long SPENT_QUIET_NANOS = Long.getLong("pkc.route.spentQuietMs", 8000L) * 1_000_000L;
     private static final long CHAIN_QUIET_NANOS_PER_TICK = Long.getLong("pkc.route.chainQuietMs", 75L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.quietShare", "1.5"));
+    private static final boolean RIVAL_FULL = Boolean.getBoolean("pkc.route.rivalFull");
+    private static final double RIVAL_FROM = Double.parseDouble(System.getProperty("pkc.route.rivalFrom", "1.0"));
     private static final long RIVAL_NANOS = Long.getLong("pkc.route.rivalMs", 2500L) * 1_000_000L;
     private static final long RETRY_HOP_SIMS = Long.getLong("pkc.route.retryHopSims", 300_000L);
     private static final long RETRY_BEAM_SIMS = Long.getLong("pkc.route.retryBeamSims", 600_000L);
@@ -4874,6 +4876,7 @@ public final class RouteSearchController {
             WaveRoute w = waveOn(template);
             Calmed shown = new Calmed(Collections.singletonList(feed.calmest()), w.turns(feed.calmest()), "");
             note.append("live ").append(shown);
+            if (shown.worth < RIVAL_FROM) return;
             Calmed best = shown;
             long end = began + RIVAL_NANOS;
             for (Rival r : field) {
@@ -4887,6 +4890,7 @@ public final class RouteSearchController {
             }
             if (rival == null || portfolioStopped) return;
             feed.offerFewer(best.choices, rival.rows, rival.source);
+            if (!RIVAL_FULL) return;
             Calmed full = calmed(template, rival.rows, 0L, false);
             note.append(" | full ").append(full);
             if (full != null) feed.offerFewer(full.choices, rival.rows, rival.source);
