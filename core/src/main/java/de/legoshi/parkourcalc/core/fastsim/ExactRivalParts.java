@@ -88,17 +88,17 @@ final class ExactRivalParts {
                 start.append(f.getName()).append('=').append(f.get(problem.start)).append(' ');
             }
             ProofSearch.Goal g = problem.goal;
-            return start + "to " + g.minX + " " + g.maxX + " " + g.minZ + " " + g.maxZ + " " + g.y + " " + g.tolerance + " in " + problem.horizon + " region " + Arrays.toString(problem.region) + " worlds " + problem.worlds.size() + " " + blocks(problem, problem.region);
+            return start + "to " + g.minX + " " + g.maxX + " " + g.minZ + " " + g.maxZ + " " + g.y + " " + g.tolerance + " in " + problem.horizon + " region " + Arrays.toString(problem.region) + " worlds " + problem.worlds.size() + " " + blocks(problem, problem.region, problem.horizon);
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(e);
         }
     }
 
-    private static String blocks(ExactCase problem, double[] region) {
+    private static String blocks(ExactCase problem, double[] region, int ticks) {
         try {
             MessageDigest sum = MessageDigest.getInstance("SHA-1");
             for (FastWorld w : problem.worlds) for (String line : around(w, region)) put(sum, line);
-            if (problem.timeline != null) for (FastWorld w : problem.timeline) put(sum, "" + problem.worlds.indexOf(w));
+            if (problem.timeline != null) for (int t = 0; t < Math.min(problem.timeline.length, ticks + 1); t++) put(sum, "" + problem.worlds.indexOf(problem.timeline[t]));
             return text(sum);
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
@@ -199,7 +199,8 @@ final class ExactRivalParts {
         String[] sides = stored.substring(stored.indexOf(" region [") + 9, stored.indexOf("] worlds ")).split(", ");
         double[] region = new double[sides.length];
         for (int i = 0; i < region.length; i++) region[i] = Double.parseDouble(sides[i]);
-        if (!stored.startsWith(start) || !stored.endsWith(" " + blocks(problem, region))) throw new IOException("the lead " + from + " belongs to another start or other blocks: " + stored + " here " + question);
+        int ticks = Integer.parseInt(stored.substring(stored.lastIndexOf(" in ", stored.indexOf(" region [")) + 4, stored.indexOf(" region [")));
+        if (ticks > problem.horizon || !stored.startsWith(start) || !stored.endsWith(" " + blocks(problem, region, ticks))) throw new IOException("the lead " + from + " belongs to another start or other blocks: " + stored + " here " + question);
         ExactRivalParts all = load(from, stored, shape);
         ProofTrail out = new ProofTrail(all.open.get(0).kept, true);
         out.rounded = all.rounded;
