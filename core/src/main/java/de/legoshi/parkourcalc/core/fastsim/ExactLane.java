@@ -613,10 +613,10 @@ public final class ExactLane implements Runnable {
         private final int less;
         private final int walkers;
         private final ExactSlack.Spot spot;
-        private final Rest rest;
+        private volatile Rest rest;
         private final int at;
         private final int to;
-        private final int from;
+        private int from;
         private volatile boolean ended;
         private volatile boolean waited;
         private List<ExactLand.Move> moves = Collections.emptyList();
@@ -657,25 +657,34 @@ public final class ExactLane implements Runnable {
             long since = System.nanoTime();
             int best = way.ticks();
             try {
-                BooleanSupplier stop = new Halt(() -> ended || over() || tooBig() || late() || (spot != null && FREE_ON ? rest.lost() : ticks() <= best - less) || waits());
-                FastWorld[] later = later(from);
-                ExactWindow window = new ExactWindow(later, later == null ? world : later[0], way.states.subList(from, best + 1), target(), stop);
-                window.thin = wide;
-                if (spot != null) window.round = 1;
-                if (spot != null) window.near = FAR_PART;
-                window.walkers = walkers;
-                window.decides = config.decides;
-                window.watch = new Load(crowd);
-                if (FREE_ON && spot != null) window.renew(rest);
-                window.ask(at - from, to - from, less, spot != null ? FAR_NANOS : less > 1 && crowd < 2 * THIN_SHARE ? config.thinNanos / 2L : config.thinNanos);
-                moves = window.moves;
-                said = window.said;
+                if (look(best) && from < at) {
+                    from = at;
+                    rest = new Rest(way, from);
+                    look(best);
+                }
             } catch (CancellationException e) {
                 said = "cut in the setup";
             } catch (Throwable e) {
                 failed = e;
             }
             seconds = (System.nanoTime() - since) / 1.0e9;
+        }
+
+        private boolean look(int best) throws Exception {
+            BooleanSupplier stop = new Halt(() -> ended || over() || tooBig() || late() || (spot != null && FREE_ON ? rest.lost() : ticks() <= best - less) || waits());
+            FastWorld[] later = later(from);
+            ExactWindow window = new ExactWindow(later, later == null ? world : later[0], way.states.subList(from, best + 1), target(), stop);
+            window.thin = wide;
+            if (spot != null) window.round = 1;
+            if (spot != null) window.near = FAR_PART;
+            window.walkers = walkers;
+            window.decides = config.decides;
+            window.watch = new Load(crowd);
+            if (FREE_ON && spot != null) window.renew(rest);
+            window.ask(at - from, to - from, less, spot != null ? FAR_NANOS : less > 1 && crowd < 2 * THIN_SHARE ? config.thinNanos / 2L : config.thinNanos);
+            moves = window.moves;
+            said = window.said;
+            return window.tight && moves.isEmpty();
         }
 
         private boolean waits() {
@@ -950,7 +959,7 @@ public final class ExactLane implements Runnable {
         private final Way way;
         private final int at;
         private final int to;
-        private final int from;
+        private int from;
         private final int round;
         private final int wide;
         private final int less;
@@ -966,7 +975,7 @@ public final class ExactLane implements Runnable {
         private boolean taken;
         private boolean lost;
         private boolean shifted;
-        private final Rest rest;
+        private volatile Rest rest;
 
         private Free(Way way, int at, int wide, int round, int less, int crowd, AtomicBoolean done) {
             this.way = way;
@@ -1002,6 +1011,14 @@ public final class ExactLane implements Runnable {
         private void ask(long since) throws Exception {
             int best = way.ticks();
             nanos = ExactWindow.nanos(config.freeNanos, round, ExactWindow.tube(wide) && ExactWindow.climbs(way.states, at, to));
+            if (!look(best, nanos - (System.nanoTime() - since)) || from == at) return;
+            from = at;
+            rest = new Rest(way, from);
+            look(best, nanos);
+            if (said.startsWith("no")) said = ExactWindow.CLOSE;
+        }
+
+        private boolean look(int best, long nanos) throws Exception {
             BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || rest.lost() || aside && smooths());
             FastWorld[] later = later(from);
             FastWorld there = later == null ? world : later[0];
@@ -1011,13 +1028,14 @@ public final class ExactLane implements Runnable {
             window.decides = config.decides;
             window.watch = new Load(crowd);
             if (FREE_ON) window.renew(rest);
-            window.ask(at - from, to - from, less, nanos - (System.nanoTime() - since));
+            window.ask(at - from, to - from, less, nanos);
             moves = window.moves;
             said = window.said;
             reach = from + window.reach;
             lost = rest.lost();
             shifted = rest.start() < from;
             taken = !moves.isEmpty() && rest.hand(moves);
+            return window.tight && moves.isEmpty() && !lost;
         }
     }
 
