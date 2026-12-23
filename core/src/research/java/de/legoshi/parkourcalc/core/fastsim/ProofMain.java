@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -82,7 +83,34 @@ public final class ProofMain {
         FastPlayer start = ((FastSimulator.State) p.start).player.copy();
         AABB box = p.goal.region();
         ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, ExactCase.GOAL_TOLERANCE);
+        double[] to = numbers("pkc.gate.goal");
+        if (to != null) goal = new ProofSearch.Goal(to[1], to[2], to[3], to[4], to[0], ExactCase.GOAL_TOLERANCE);
+        double[] from = numbers("pkc.gate.start");
+        if (from != null) {
+            if (!"tree".equals(System.getProperty("pkc.proof.decide")) && !"false".equals(System.getProperty("pkc.proof.decide"))) throw new IllegalArgumentException("a block top as start needs pkc.proof.decide=tree");
+            if (from.length != 3 && from.length != 4 && from.length != 6 && from.length != 21) throw new IllegalArgumentException("one speed, 16 of them or two ticks");
+            ExactStart.top = from.length > 5 ? new ExactStart(from[0], from[1], from[2], from[3], from[4], Arrays.copyOfRange(from, 5, from.length))
+                    : from.length == 4 ? new ExactStart(from[0], from[3], ExactGateChain.rises(System.getProperty("pkc.gate.sets"), (int) from[1], (int) from[2]).get(from[3]))
+                    : new ExactStart(from[0], ExactGateChain.joined(System.getProperty("pkc.gate.sets"), (int) from[1], (int) from[2]));
+            FastWorld world = p.timeline == null ? p.world : p.timeline[0];
+            int whole = Integer.getInteger("pkc.gate.whole", 400);
+            for (int i = 0; p.timeline != null && i <= Math.min(whole, p.timeline.length - 1); i++) {
+                if (p.timeline[i] != world) throw new IllegalArgumentException("a block changes at tick " + i + " of the whole route, the part has no fixed time");
+            }
+            if (!ExactStart.top.plain(world)) throw new IllegalArgumentException("this block top can not be a start");
+            ExactStart.top.stand(start);
+            return new ExactCase(null, world, start, goal, horizon, !"false".equals(System.getProperty("pkc.proof.map")));
+        }
         return new ExactCase(p.timeline, p.world, start, goal, horizon, !"false".equals(System.getProperty("pkc.proof.map")));
+    }
+
+    private static double[] numbers(String name) {
+        String text = System.getProperty(name);
+        if (text == null) return null;
+        String[] parts = text.split(",");
+        double[] out = new double[parts.length];
+        for (int i = 0; i < out.length; i++) out[i] = Double.parseDouble(parts[i]);
+        return out;
     }
 
     private static void say(String format, Object... values) {
@@ -285,6 +313,23 @@ public final class ProofMain {
         };
         if (decide != null) decide.below(below);
         run.decide = decide;
+        double[] ban = numbers("pkc.gate.ban");
+        if (ban != null) {
+            run.gate = new ExactGate(goal);
+            run.gate.banned = new ProofSearch.Goal(ban[1], ban[2], ban[3], ban[4], ban[0], ExactCase.GOAL_TOLERANCE);
+        }
+        for (String text : System.getProperty("pkc.gate.pins", "").split(";")) {
+            if (text.isEmpty()) continue;
+            String[] at = text.split(",");
+            if (run.gate == null) run.gate = new ExactGate(goal);
+            run.gate.pins.put(Integer.parseInt(at[0]), new ProofSearch.Goal(Double.parseDouble(at[2]), Double.parseDouble(at[3]), Double.parseDouble(at[4]), Double.parseDouble(at[5]), Double.parseDouble(at[1]), ExactCase.GOAL_TOLERANCE));
+        }
+        double[] pin = numbers("pkc.gate.pin");
+        if (pin != null) {
+            if (run.gate == null) run.gate = new ExactGate(goal);
+            run.gate.pinTick = (int) pin[0];
+            run.gate.pinned = new ProofSearch.Goal(pin[2], pin[3], pin[4], pin[5], pin[1], ExactCase.GOAL_TOLERANCE);
+        }
         ExactReport report = run.run(nanos);
         if (report.refused == horizon) say("EDGE unseen '%s'", c.unseen());
         if (decide != null) for (ExactLand.Move m : run.landed != null ? run.landed : decide.found()) System.out.println("ROW " + m.keys + " " + m.yaw);
