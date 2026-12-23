@@ -177,6 +177,9 @@ final class RouteOrderTune {
     int patience = Integer.MAX_VALUE;
     private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
+    private final Set<String> swings = new HashSet<String>();
+    private static final int SWINGS = Integer.getInteger("pkc.order.swings", 48);
+    private static final int SWUNG_OVER = 2;
 
     private boolean goes() {
         return asked.get() <= limit && !stopped.getAsBoolean();
@@ -379,6 +382,22 @@ final class RouteOrderTune {
             if (all != null) {
                 best = further(best, all);
                 continue;
+            }
+            if (SWINGS > 0) {
+                long begins = System.nanoTime();
+                List<Plan> swung = improved(swung(best), Double.POSITIVE_INFINITY);
+                all = given(swung, best, together(best, swung));
+                if (all == null && !swung.isEmpty() && swung.get(0).miss() < NEARLY) {
+                    Plan bends = settled(swung.get(0));
+                    all = bends.miss() <= most ? bends : null;
+                }
+                if (note != null && !swung.isEmpty()) {
+                    note.accept(String.format(Locale.ROOT, "SWINGS %d in %.2f s, best %.4f, now %d", swung.size(), (System.nanoTime() - begins) / 1.0e9, Math.sqrt(swung.get(0).miss()), all == null ? 0 : total(all)));
+                }
+                if (all != null) {
+                    best = further(best, all);
+                    continue;
+                }
             }
             Plan now = best;
             List<Plan> close = starts.stream().filter(plan -> plan.miss() > most && plan.miss() < CLOSE && total(plan) < total(now) - 1 && bent.add(Arrays.toString(plan.runs) + Arrays.toString(plan.legs))).sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(plan.miss()))).limit(CLOSE_EACH).collect(Collectors.toList());
@@ -941,6 +960,29 @@ final class RouteOrderTune {
             note.accept(String.format(Locale.ROOT, "EARNED %d plans, %d of %d near, best %s, in %.2f s", out.size(), all.stream().filter(earned -> earned.miss < NEARLY).count(), all.size(), all.stream().sorted(Comparator.comparingDouble(earned -> earned.miss)).limit(4).map(earned -> total(earned.plan) + String.format(Locale.ROOT, " %.3f hop %d", Math.sqrt(earned.miss), earned.hop)).collect(Collectors.toList()), (System.nanoTime() - t0) / 1.0e9));
         }
         return out;
+    }
+
+    private List<Plan> swung(Plan from) {
+        List<Plan> out = new ArrayList<Plan>();
+        for (int i = 0; i + 1 < hops; i++) {
+            for (int j = i + 1; j < Math.min(hops, i + 1 + SWUNG_OVER); j++) {
+                int free = from.runs[i] + from.runs[j];
+                for (int a = 0; a < free; a++) {
+                    int[] runs = from.runs.clone();
+                    runs[i] = a;
+                    runs[j] = free - 1 - a;
+                    Plan plan = Math.abs(a - from.runs[i]) < 2 || Math.abs(runs[j] - from.runs[j]) < 2 ? null : from.checked(runs, from.legs.clone());
+                    if (plan != null && swings.add(Arrays.toString(plan.runs) + Arrays.toString(plan.legs))) {
+                        out.add(plan);
+                    }
+                }
+            }
+        }
+        double[] worths = from.end.worths;
+        if (worths != null) {
+            out.sort(Comparator.comparingDouble(plan -> gain(plan, from, worths)));
+        }
+        return out.subList(0, Math.min(SWINGS, out.size()));
     }
 
     private Plan settled(Plan from) {
