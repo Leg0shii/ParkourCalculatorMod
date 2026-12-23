@@ -97,8 +97,8 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
     }
 
     @Override
-    public double[][] places(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
-        return sight == null ? new double[][] {{minX, maxX, minZ, maxZ}} : sight.places(minX, minY, minZ, maxX, maxY, maxZ);
+    public double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
+        return sight == null ? new double[][] {{minX, maxX, minZ, maxZ}} : sight.places(minX, minFeet, minZ, maxX, maxFeet, maxZ);
     }
 
     boolean looks() {

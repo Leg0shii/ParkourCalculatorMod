@@ -1798,7 +1798,7 @@ final class ExactLearn {
         double[] v = new double[6];
         double[] w = new double[6];
         int n = 0;
-        if (least < -SLOW) {
+        if (least <= -SLOW) {
             v[n] = least;
             w[n++] = least;
             v[n] = -SLOW;
@@ -1808,7 +1808,7 @@ final class ExactLearn {
         w[n++] = 0.0;
         v[n] = Math.min(most, SLOW);
         w[n++] = 0.0;
-        if (most > SLOW) {
+        if (most >= SLOW) {
             v[n] = SLOW;
             w[n++] = SLOW;
             v[n] = most;
