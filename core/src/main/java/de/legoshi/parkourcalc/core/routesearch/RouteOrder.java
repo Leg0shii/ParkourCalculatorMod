@@ -126,6 +126,7 @@ final class RouteOrder {
     private static final int SPREAD_AFTER = Integer.getInteger("pkc.order.spreadAfter", 3);
     private static final int SPREAD_BEAM = Integer.getInteger("pkc.order.spreadBeam", 5);
     private static final double SPREAD_SECONDS = 1.5;
+    private static final double SPREAD_DEEP = Double.parseDouble(System.getProperty("pkc.order.spreadDeep", "3"));
     private static final int SPREAD_CHECKS = Integer.getInteger("pkc.order.spreadChecks", 2);
     private static final int SPREAD_LEAD = Integer.getInteger("pkc.order.spreadLead", 6);
     private static final long SPREAD_TURN = Long.getLong("pkc.order.spreadTurn", 200L) * 1000000L;
@@ -182,6 +183,9 @@ final class RouteOrder {
             flew = null;
             started.clear();
             spreads.clear();
+            broken.clear();
+            refuted.clear();
+            learned.values().removeIf(ticks -> ticks >= NEVER);
         }
     }
 
@@ -892,7 +896,7 @@ final class RouteOrder {
             from = from.before;
             hops = Math.max(hops, i + 1);
         }
-        return flight.solve(first, hops, 0.0, 0.0, null, FAR) || first.miss <= FAR;
+        return flight.solve(first, hops, 0.0, 0.0, null, FAR) || first.miss <= FAR || deep && flight.grown(first, hops, null) <= FAR;
     }
 
     final Map<String, RouteOrderLabel> apart = new ConcurrentHashMap<String, RouteOrderLabel>();
@@ -912,7 +916,7 @@ final class RouteOrder {
         AtomicInteger next = new AtomicInteger();
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
-            long until = System.nanoTime() + (long) (SPREAD_SECONDS * 1.0e9);
+            long until = System.nanoTime() + (long) ((deep ? SPREAD_DEEP : SPREAD_SECONDS) * 1.0e9);
             for (List<Spread> open = all; !open.isEmpty() && System.nanoTime() < until && !config.stopped.getAsBoolean(); ) {
                 List<Spread> now = open;
                 next.set(0);
@@ -1181,7 +1185,7 @@ final class RouteOrder {
                 }
             }
             over = lands != null || beam.isEmpty() || idle >= SPREAD_IDLE || wholes >= SPREAD_WHOLES;
-            boolean corners = before <= Math.min(SPREAD_CORNERED, cornered);
+            boolean corners = (over || !deep) && before <= Math.min(SPREAD_CORNERED, cornered);
             cornered = corners ? SPREAD_AGAIN * before : cornered;
             long ends = System.nanoTime() + (long) (SPREAD_LAST * 1.0e9);
             for (int i = 0; lands == null && i < Math.min(SPREAD_BENDS, beam.size()) && corners && !config.stopped.getAsBoolean(); i++) {
