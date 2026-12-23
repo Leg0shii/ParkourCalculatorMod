@@ -47,6 +47,7 @@ final class WindowRows {
     private static final boolean LIDS = !"false".equals(System.getProperty("pkc.whole.lids"));
     private static final double EDGE_STEP_INSET = 0.01;
     private static final boolean STEPS_FREE = !"false".equals(System.getProperty("pkc.plan.stepsFree"));
+    private static final double STEPS_NEAR = Double.parseDouble(System.getProperty("pkc.plan.stepsNear", "0.02"));
     private static final boolean STEPS_FARTHEST = !"false".equals(System.getProperty("pkc.plan.stepsFarthest"));
 
     static final class Gate {
@@ -518,7 +519,7 @@ final class WindowRows {
         WindowContact from = plan.contact(rollout.standsOn[t]);
         WindowContact to = rollout.stepsTo[t] >= 0 ? plan.contact(rollout.stepsTo[t]) : from;
         return !rollout.realWalls && p.onGround && !offBefore(plan, t) && !fartherNext(plan, t) && to.height - from.height <= PlanMovesHeights.STEP_FROM_EDGE
-                && !inside(support, p.posX, p.posZ, margin + EDGE) && (STEPS_FREE && heldNext(t) || inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET));
+                && !inside(support, p.posX, p.posZ, margin + EDGE) && inside(to.rects, q.posX, q.posZ, STEPS_FREE && heldNext(t) ? -STEPS_NEAR : EDGE_STEP_INSET);
     }
 
     private boolean heldNext(int t) {
