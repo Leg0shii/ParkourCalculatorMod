@@ -371,7 +371,7 @@ final class PlanLadder {
     }
 
     double[] strip() {
-        return strip(tangent());
+        return strip(PlanMovesCorners.pressesBefore(this) ? PlanMovesCorners.reaches(this) : tangent());
     }
 
     private double[] strip(double[] t) {

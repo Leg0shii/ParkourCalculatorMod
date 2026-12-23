@@ -772,6 +772,7 @@ public final class WaveRoute {
         long most = SECTION_NANOS > 0L && keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
         config.nanos = Math.max(most / 2, most - AGAIN_NANOS);
         config.extraNanos = SIBLING_EXTRA_NANOS;
+        config.crew = this::crew;
         config.cancelled = () -> cancelled;
         config.ways = planned == null || !SHARES_WAYS ? null : planned.waysFor(world, worlds, origin(), goal, keys.length);
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
@@ -923,14 +924,14 @@ public final class WaveRoute {
         }
         PlanForward known = lately;
         lately = null;
-        if (!seeksCalmerLength || cancelled) {
+        if (!seeksCalmerLength) {
             return;
         }
         double[] shortest = turns(shown);
         if (CalmerLength.calm(shortest)) {
             return;
         }
-        if (slowerCalm()) {
+        if (cancelled || slowerCalm()) {
             offer(new CalmerLength(world, worlds, origin(), goal, this::planCalm, new CalmerLength.Config()), null, shown, shortest);
             return;
         }

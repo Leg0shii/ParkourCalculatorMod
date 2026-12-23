@@ -7,6 +7,8 @@ final class PlanMovesRungs {
     private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.rungs"));
     private static final boolean ANYWHERE = "true".equals(System.getProperty("pkc.plan.rungsAnywhere"));
 
+    private static final boolean BESIDE = !"false".equals(System.getProperty("pkc.plan.rungsBeside"));
+
     private PlanMovesRungs() {
     }
 
@@ -14,7 +16,15 @@ final class PlanMovesRungs {
         if (tick >= Long.SIZE || leg.climb != null) {
             return false;
         }
-        return leg.from < 0 ? map.held == null : ON && (ANYWHERE || pinched(map.ground, ladder, WindowScene.floor(height)));
+        return leg.from < 0 ? map.held == null : listed(map) && (ANYWHERE || pinched(map.ground, ladder, WindowScene.floor(height)));
+    }
+
+    private static boolean listed(PlanMap map) {
+        return ON && (!BESIDE || ANYWHERE || map.rare);
+    }
+
+    static boolean passes(PlanReach.Leg leg) {
+        return BESIDE && leg.from >= 0 && leg.climb == null && leg.brushed != 0L;
     }
 
     static boolean brushed(PlanDraft draft) {
@@ -27,7 +37,7 @@ final class PlanMovesRungs {
     }
 
     static boolean repeats(PlanMap map, PlanReach.Leg leg, PlanLadder ladder) {
-        return ON && !ANYWHERE && leg.from >= 0 && leg.climb == null && leg.rung >= 0 && map.ladders[leg.rung].sameColumn(ladder);
+        return listed(map) && !ANYWHERE && leg.from >= 0 && leg.climb == null && leg.rung >= 0 && map.ladders[leg.rung].sameColumn(ladder);
     }
 
     private static boolean pinched(FastWorld world, PlanLadder ladder, int feet) {

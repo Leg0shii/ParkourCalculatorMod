@@ -61,6 +61,7 @@ final class RouteOrderLabel {
     List<List<double[]>> prices;
     double[][] leaps;
     double miss = Double.POSITIVE_INFINITY;
+    double cut = Double.POSITIVE_INFINITY;
     double[] ahead;
     double left;
     RouteChainMap.Node node;
