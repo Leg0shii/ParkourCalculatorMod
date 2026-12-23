@@ -104,8 +104,9 @@ final class RouteOrderLane {
         config.stopped = stopped;
         config.threads = threads;
         config.note = config.note == null ? note : config.note;
-        search = new RouteOrder(map, region, config);
-        search.from = same(start, map.map.origin) ? map.map.origin : start;
+        PlanMap begun = same(start, map.map.origin) ? map.map : RouteOrder.begun(map.map, start);
+        search = new RouteOrder(map, begun, region, config);
+        search.from = same(start, map.map.origin) || begun != map.map ? begun.origin : start;
         search.scene.worlds = worlds;
         RouteOrderLabel end = search.trace(real);
         if (end == null || !end.ends) {

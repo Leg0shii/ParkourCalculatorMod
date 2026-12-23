@@ -2413,7 +2413,7 @@ final class RouteOrderFlight {
         return at;
     }
 
-    private static double face(double[] b, int side) {
+    static double face(double[] b, int side) {
         return side == 0 ? b[1] : side == 1 ? b[0] : side == 2 ? b[3] : b[2];
     }
 

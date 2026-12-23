@@ -46,6 +46,9 @@ final class RouteOrderCorners {
                 corners.adds(load[0], load[2] == 1 ? RouteOrderFlight.LATE : RouteOrderFlight.SLOWS + load[2] - 2, out);
                 continue;
             }
+            if (BRAKES) {
+                corners.brakes(label.rows, load[0], load[1], out);
+            }
             for (int shift : most < label.loads.length ? NEXT : SHIFTS) {
                 for (int way = 0; way < 2; way++) {
                     corners.move(load[0], load[1], shift, way == 0, made, out);
@@ -53,6 +56,29 @@ final class RouteOrderCorners {
             }
         }
         return out;
+    }
+
+    private static final boolean BRAKES = !"false".equals(System.getProperty("pkc.order.brakes"));
+
+    private void brakes(List<List<RouteOrderLabel.Turn>> rows, int tick, int side, List<RouteOrderLabel> out) {
+        RouteOrderLabel at = chain.get(0).before;
+        boolean brakes = false;
+        for (int i = 0; i < chain.size(); i++) {
+            RouteOrderLabel to = chain.get(i);
+            RouteOrderLabel next = copy(at, to);
+            next.turns = to.turns;
+            int t = tick - to.leaves();
+            double[] block = rows == null || t <= 0 || tick > to.tick ? null : rows.get(i).stream().filter(turn -> turn.tick == t && turn.side == side).map(turn -> turn.block).findFirst().orElse(null);
+            if (block != null && to.bumps.stream().noneMatch(bump -> bump.tick == t && bump.side < 2 == side < 2)) {
+                next.bumps = new ArrayList<RouteOrderLabel.Bump>(to.bumps);
+                next.bumps.add(new RouteOrderLabel.Bump(t, side, RouteOrderFlight.face(block, side)));
+                brakes = true;
+            }
+            at = next;
+        }
+        if (brakes) {
+            out.add(at);
+        }
     }
 
     private void adds(int tick, int side, List<RouteOrderLabel> out) {
