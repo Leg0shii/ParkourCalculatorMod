@@ -31,7 +31,7 @@ public final class StyleBench {
             movement.world(timeline == null || timeline.length == 0 ? world : timeline[Math.min(i, timeline.length - 1)]);
             movement.tick(played[i + 1], keys[i]);
         }
-        return RouteStyle.cost(start.yaw, yaws, keys, played);
+        return RouteStyle.cost(start, yaws, keys, played);
     }
 
     public static double wiggles(float from, float[] yaws) {
