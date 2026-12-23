@@ -36,6 +36,7 @@ final class RouteOrderFlight {
     private static final double FINEST = 2.0e-5;
     private static final double STRAIGHTER = 0.95;
     private static final int QUICKLY = 2;
+    private static final boolean KEEPS = !"false".equals(System.getProperty("pkc.order.keepsCrossing"));
     private static final double CLEARLY = 0.25;
     private static final int HOME = 8;
     static final int LATE = 9;
@@ -1900,6 +1901,8 @@ final class RouteOrderFlight {
                 Integer known = told ? null : turns.get(corner(b, -t));
                 known = known != null && known >= 2 && t - 1 <= done ? null : known;
                 first = known == null ? first : known >= 2;
+                alongX = KEEPS && known != null && known < 2 ? known : alongX;
+                alongZ = KEEPS && known != null && known >= 2 ? known : alongZ;
                 if (FITTING && !told && shut(first ? t - 1 : t, first ? alongZ : alongX, b) && (first || t - 1 > done) && !shut(first ? t : t - 1, first ? alongX : alongZ, b)) {
                     first = !first;
                     known = null;
