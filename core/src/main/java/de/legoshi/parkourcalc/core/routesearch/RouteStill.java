@@ -508,7 +508,7 @@ final class RouteStill {
 
     private static double soft(double v, double sharp) {
         double a = Math.abs(v);
-        return a - sharp * Math.log1p(a / sharp);
+        return a - sharp * Math.log(1.0 + a / sharp);
     }
 
     private double merit(double[] yaw, PlanCalmModel.Path along, double sharp) {

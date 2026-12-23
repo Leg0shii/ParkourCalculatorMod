@@ -208,6 +208,7 @@ public final class EvenTurns {
         int e = Math.min(to, m + EvenTurnsFit.AROUND);
         fit.first = a - s;
         fit.from = before(s);
+        fit.came = s == 0 ? old[0].turnRate : turn(s - 1);
         fit.sliceYaw = new double[e - s];
         fit.sliceKeys = new int[e - s];
         fit.slicePlace = new double[2][e - s + 1];
@@ -219,7 +220,7 @@ public final class EvenTurns {
             fit.slicePlace[0][i - s] = now[i].posX;
             fit.slicePlace[1][i - s] = now[i].posZ;
         }
-        return EvenTurnsFit.STYLE * RouteStyle.cost(fit.from, old[0].turnRate, fit.sliceYaw, fit.sliceKeys, fit.slicePlace);
+        return EvenTurnsFit.STYLE * RouteStyle.cost(fit.from, fit.came, fit.sliceYaw, fit.sliceKeys, fit.slicePlace);
     }
 
     private double cost(int a, int m) {
