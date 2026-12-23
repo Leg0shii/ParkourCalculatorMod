@@ -146,6 +146,7 @@ final class PlanOrderTree implements PlanReach.Landings {
     private final PlanCells[][] remaining;
     private final PlanAlive alive;
     private final PlanWants wants;
+    private boolean plunging;
     private final int target;
     private final int mostOrders;
     private final long mostWork;
@@ -341,17 +342,22 @@ final class PlanOrderTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return wants.contact(contact, tick);
+        return (plunging ? alive.wantsBeyond() : wants).contact(contact, tick);
     }
 
     @Override
     public double lowest(int tick) {
-        return wants.lowest(tick);
+        return plunging ? alive.wantsBeyond().lowest(tick) : alive.beyond == null ? wants.lowest(tick) : Math.min(wants.lowest(tick), PlanMovesPlunges.lowest(map, alive.wantsBeyond(), tick));
     }
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return alive.expects(climb) && catches.arrives(climb, target - climb.touch);
+        return (plunging ? alive.expectsBeyond(climb) : alive.expects(climb)) && catches.arrives(climb, target - climb.touch);
+    }
+
+    @Override
+    public void plunging(boolean on) {
+        plunging = on && alive.beyond != null && alive.aim.ladders();
     }
 
     @Override
