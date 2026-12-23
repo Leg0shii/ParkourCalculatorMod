@@ -322,6 +322,34 @@ public final class RouteJointProbe {
         return "[" + out.append(last).append(run) + "]";
     }
 
+    private static RouteJointPlan again(RouteJointPool pool, RouteJointPool.Row part, int a, int b) {
+        RouteJointPlan p = pool.plan(part, 0);
+        p.window(a, b);
+        p.settle(1.0e-12);
+        return p;
+    }
+
+    private static void descend(RouteJointPool pool, RouteJointPool.Row part, int a, int b, RouteJointPlan now, String pad, int depth) {
+        for (RouteJointPlan.Choice d : now.doubts(3)) {
+            RouteJointPlan p = pool.plan(part, 0);
+            p.window(a, b);
+            p.from(now, d);
+            p.settle(1.0e-12);
+            StringBuilder clash = new StringBuilder();
+            for (int t = p.first; t <= p.n; t++) {
+                for (int k = 2 * t; k <= 2 * t + 1; k++) {
+                    if (p.chain.low[k] > p.chain.high[k]) {
+                        clash.append(String.format(Locale.ROOT, " CL t%d%s %.5f>%.5f", t, k % 2 == 0 ? "x" : "z", p.chain.low[k], p.chain.high[k]));
+                    }
+                }
+            }
+            System.out.println(pad + "TRY " + d.name() + String.format(Locale.ROOT, " worth %.1e cost %.2e", d.price, p.cost) + p.where(6) + clash);
+            if (depth < 2 && p.cost > 1.0e-10) {
+                descend(pool, part, a, b, p, pad + "  ", depth + 1);
+            }
+        }
+    }
+
     public static void truth(FastWorld world, FastWorld[] worlds, FastPlayer start, RouteGoal goal, List<int[]> keys, List<float[]> yaws, List<Boolean> arrives) {
         RouteJointRows rows = new RouteJointRows(world, worlds, start, goal, () -> false);
         RouteJointPool pool = rows.pool;
@@ -333,9 +361,10 @@ public final class RouteJointProbe {
             }
         }
         double[] hopeless = {0.02, 0.02, 0.02, 0.02};
-        int[] same = {0, 2, 3, 6};
+        int[] same = {0, 2, 3, Integer.getInteger("pkc.truth.same", 6)};
         java.util.Set<String> shown = new java.util.HashSet<String>();
-        for (int v = 0; v < hopeless.length; v++) {
+        boolean every = Boolean.getBoolean("pkc.truth.all");
+        for (int v = every ? hopeless.length - 1 : 0; v < hopeless.length; v++) {
             RouteJointPool.hopeless = hopeless[v];
             RouteJointPool.doubtMost = same[v];
             pool.exact(true);
@@ -343,10 +372,10 @@ public final class RouteJointProbe {
             int asked = 0;
             StringBuilder missed = new StringBuilder();
             int wrong = 0;
-            for (int r = 0; r < all.size(); r += 3) {
+            for (int r = 0; r < all.size(); r += every ? 1 : 3) {
                 RouteJointPool.Row row = all.get(r);
-                for (int width = 1; width <= 3; width++) {
-                    for (int a = 1; a + width <= row.counts.length; a += 2) {
+                for (int width = 1; width <= (every ? 4 : 3); width++) {
+                    for (int a = 1; a + width <= row.counts.length; a += every ? 1 : 2) {
                         asked++;
                         if (!pool.holds(row, a, a + width - 1)) {
                             wrong++;
@@ -354,6 +383,61 @@ public final class RouteJointProbe {
                             if (shown.add(key) && shown.size() < 12) {
                                 System.out.println("WRONG r" + r + " a" + a + " w" + width + " cost " + pool.lastCost + " legs " + row.legs[a - 1].id + ":" + row.legs[a - 1].steps.length + " " + row.counts[a - 1] + " " + row.legs[a].id + ":" + row.legs[a].steps.length + " " + row.counts[a] + " " + row.legs[a + 1].id + ":" + row.legs[a + 1].steps.length + pool.lastPlan.where(12) + pool.lastPlan.inside(3));
                                 int first = pool.lastPlan.first;
+                                RouteJointChain c = pool.lastPlan.chain;
+                                for (int t = first; t <= pool.lastPlan.n; t++) {
+                                    for (int k = 2 * t; k <= 2 * t + 1; k++) {
+                                        if (c.low[k] > c.high[k]) {
+                                            RouteJointScript.Step s = pool.lastPlan.steps[Math.min(t, pool.lastPlan.steps.length - 1)];
+                                            System.out.println(String.format(Locale.ROOT, "    CLASH t%d %s low %.5f high %.5f y %.3f>%.3f floor %.3f jump %b stands %b rises %b bumps %b slips %b stop %b %b", t, k % 2 == 0 ? "x" : "z", c.low[k], c.high[k], s.from, s.to, s.floor, s.jump, s.stands, s.rises, s.bumps, s.slips, s.stopX, s.stopZ));
+                                            double[] real = pool.lastPlan.script.path[t];
+                                            RouteJointPlan like = pool.whole(row, false);
+                                            System.out.println("      now " + pool.lastPlan.x[t] + " " + pool.lastPlan.z[t] + " cost whole " + like.cost + " path " + java.util.Arrays.toString(real));
+                                            for (double[] b : pool.lastPlan.script.tops(s, real[0], real[1], t)) {
+                                                System.out.println("      top " + java.util.Arrays.toString(b));
+                                            }
+                                            for (double[] b : pool.lastPlan.script.sweep(s, real[0], real[1], t)) {
+                                                System.out.println("      wall " + java.util.Arrays.toString(b));
+                                            }
+                                        }
+                                    }
+                                }
+                                for (RouteJointPlan.Choice d : pool.lastPlan.doubts(12)) {
+                                    System.out.println("    DOUBT " + d.name() + String.format(Locale.ROOT, " price %.2e", d.price));
+                                }
+                                System.out.println("    banned " + pool.lastPlan.banned.size());
+                                for (int t = pool.lastPlan.n - 5; t <= pool.lastPlan.n; t++) {
+                                    double[] real = pool.lastPlan.script.path[t];
+                                    System.out.println(String.format(Locale.ROOT, "    end t%d plan %.4f %.4f real %.4f %.4f", t, pool.lastPlan.x[t], pool.lastPlan.z[t], real[0], real[1]));
+                                }
+                                if (every) {
+                                    int back = Math.max(0, a - 1);
+                                    RouteJointPool.Row part = row.part(back, Math.min(row.legs.length - 1, a + width + 1));
+                                    RouteJointPlan anew = pool.plan(part, 0);
+                                    anew.window(a - back, a + width - 1 - back);
+                                    anew.settle(1.0e-12);
+                                    descend(pool, part, a - back, a + width - 1 - back, anew, "      ", 0);
+                                    RouteJointPlan full = pool.whole(row, false);
+                                    int off = 0;
+                                    for (int i = 0; i < back; i++) {
+                                        off += row.legs[i].steps.length + row.counts[i] - 1;
+                                    }
+                                    RouteJointPlan late = null;
+                                    for (RouteJointPlan.Choice d : again(pool, part, a - back, a + width - 1 - back).doubts(3)) {
+                                        RouteJointPlan p = pool.plan(part, 0);
+                                        p.window(a - back, a + width - 1 - back);
+                                        p.from(anew, d);
+                                        p.settle(1.0e-12);
+                                        late = d.name().contains("k5") ? p : late;
+                                    }
+                                    for (int t = anew.first; late != null && t <= anew.n; t++) {
+                                        int u = t + off;
+                                        System.out.println(String.format(Locale.ROOT, "    CMP t%d full %.5f %.5f cut %b %b | plan %.5f %.5f cut %b %b box %.5f %.5f %.5f %.5f y %.3f>%.3f / %.3f>%.3f stop %b %b / %b %b r %.4f %.4f", t, full.x[u], full.z[u], full.cutX[u], full.cutZ[u], late.x[t], late.z[t], t < late.n && late.cutX[t], t < late.n && late.cutZ[t], late.chain.low[2 * t], late.chain.high[2 * t], late.chain.low[2 * t + 1], late.chain.high[2 * t + 1],
+                                                full.steps[u].from, full.steps[u].to, t < late.steps.length ? late.steps[t].from : 0, t < late.steps.length ? late.steps[t].to : 0, full.steps[u].stopX, full.steps[u].stopZ, t < late.steps.length && late.steps[t].stopX, t < late.steps.length && late.steps[t].stopZ, full.chain.radius[u], late.chain.radius[t]));
+                                    }
+                                }
+                                for (RouteJointPlan.Choice d : pool.lastPlan.banned) {
+                                    System.out.println("      BAN " + d.name());
+                                }
                                 for (int t = first; t < Math.min(pool.lastPlan.n + 1, first + 7); t++) {
                                     RouteJointScript.Step s = pool.lastPlan.steps[t];
                                     System.out.println(String.format(Locale.ROOT, "    t%d y %.3f>%.3f g %b j %b l %b c %b n %b stop %b %b r %.4f at %.4f %.4f", t, s.from, s.to, s.grounded, s.jump, s.ladder, s.climbs, s.sneaks, s.stopX, s.stopZ, s.radius, pool.lastPlan.x[t], pool.lastPlan.z[t]));
