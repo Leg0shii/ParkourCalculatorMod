@@ -239,6 +239,7 @@ final class PlanReach {
     private static final boolean LETS_GO_LATER = !"false".equals(System.getProperty("pkc.plan.letsGoLater"));
     private static final int EARLY_RELEASES = LETS_GO_LATER ? 6 : 3;
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.plan.turns"));
+    private static final boolean START_STANDS = !"false".equals(System.getProperty("pkc.plan.startStands"));
     private static final boolean SLIPS = !"false".equals(System.getProperty("pkc.plan.slips"));
     static final int TURN_STEP = 2;
     private static final boolean CROSSES = !"false".equals(System.getProperty("pkc.plan.crosses"));
@@ -645,7 +646,7 @@ final class PlanReach {
         double height = map.surfaces[surface].height;
         double push = map.effects.push(map.surfaces[surface].slipperiness);
         fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, map.effects.jump, push + SPRINT_JUMP, limit);
-        PlanCells edge = map.surfaces[surface].perch ? cells : without(cells, map.solid[surface]);
+        PlanCells edge = map.surfaces[surface].perch ? cells : START_STANDS && tick == 0 && surface == map.start && map.standsFirmly() ? null : without(cells, map.solid[surface]);
         if (edge != null) {
             fly(new Leg(surface, tick, WindowContact.Exit.WALK), edge, tick, height, RESTING, push, limit);
         }

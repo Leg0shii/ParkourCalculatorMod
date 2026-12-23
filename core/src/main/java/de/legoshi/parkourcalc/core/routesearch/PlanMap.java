@@ -24,6 +24,7 @@ import java.util.stream.IntStream;
 final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
+    private static final double FIRMLY = 1.0e-6;
     private static final boolean START_KICKS = !"false".equals(System.getProperty("pkc.plan.startKicks"));
     private static final PlanLift[] NO_LIFTS = new PlanLift[0];
     static final int NONE = -1;
@@ -836,6 +837,17 @@ final class PlanMap implements Cloneable {
             return anywhere.copy();
         }
         return at(origin);
+    }
+
+    boolean standsFirmly() {
+        for (int i = 0; anywhere == null && timed == null && origin.onGround && i < surfaces.length; i++) {
+            for (double[] r : surfaces[i].perch || Math.abs(surfaces[i].height - origin.posY) > SAME ? Collections.<double[]>emptyList() : surfaces[i].rects) {
+                if (origin.posX > r[0] + FIRMLY && origin.posX < r[1] - FIRMLY && origin.posZ > r[2] + FIRMLY && origin.posZ < r[3] - FIRMLY) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     PlanCells at(FastPlayer origin) {
