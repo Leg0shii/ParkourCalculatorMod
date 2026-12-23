@@ -359,7 +359,7 @@ final class ExactWaterBodies {
             if (goes(useful, new Way(body, place, speed, Math.min(swim.above, LATEST), -1, 0.0D, swim, swim.above, top, false), low, high, ground, ticks, more)) return true;
         }
         if (swim.below <= ticks) {
-            if (goes(useful, new Way(body, place, speed, Math.min(swim.below, LATEST), -1, 0.0D, swim, swim.below, top, body.pads.size() == 1), low, high, ground, ticks, more)) return true;
+            if (goes(useful, new Way(body, place, speed, Math.min(swim.below, LATEST), -1, 0.0D, swim, swim.below, top, body.pads.size() == 1 && swim.staysUnder()), low, high, ground, ticks, more)) return true;
         }
         for (int side = 0; side < 4; side++) {
             if (core.shut[side] || leaves[side] > ticks) continue;
@@ -419,6 +419,10 @@ final class ExactWaterBodies {
                 ups[n] = Math.max(0.0D, hops ? Math.max(ExactWater.HOP + flow, swum) : swum);
                 downs[n] = Math.min(downs[n - 1] * 0.8D - ExactWater.SINK, n > side || n >= above || n >= below ? (downs[n - 1] - 0.08D) * 0.98D : 0.0D) - flow;
             }
+        }
+
+        boolean staysUnder() {
+            return downs[below - 1] * 0.8D - ExactWater.SINK - flow > -1.0D + OVER;
         }
 
         Rise inside() {
