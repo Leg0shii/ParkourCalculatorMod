@@ -24,6 +24,7 @@ final class ExactDuel implements ExactRun.Decide {
     private volatile BooleanSupplier walking;
     private final ExactCase problem;
     private ExactLandDecide aside;
+    private ExactLearn below;
 
     ExactDuel(ExactCase problem, BooleanSupplier stop, long nanos, String mode) {
         this.problem = problem;
@@ -60,7 +61,20 @@ final class ExactDuel implements ExactRun.Decide {
         aside = new ExactLandDecide(problem, over, nanos);
         aside.say = walk.say;
         aside.before = walk.before;
+        aside.below = below;
         return aside;
+    }
+
+    void below(ExactLearn shorter) {
+        below = shorter;
+        if (walk != null) walk.below = shorter;
+    }
+
+    ExactLearn last() {
+        ExactLearn own = aside != null && aside.last != null ? aside.last : walk == null ? null : walk.last;
+        if (own == null) return below;
+        for (ExactLearn l = own; l != null; l = l.older) l.below = null;
+        return own;
     }
 
     List<ExactLand.Move> found() {

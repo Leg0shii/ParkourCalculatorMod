@@ -1014,6 +1014,7 @@ final class ExactLearn {
     private final Map<Integer, Arc> cutArcs = new HashMap<Integer, Arc>();
     private final Map<Integer, Arc> betweenArcs = new HashMap<Integer, Arc>();
     ExactLearn older;
+    ExactLearn below;
     private long heirs;
     private long lent;
     private long vain;
