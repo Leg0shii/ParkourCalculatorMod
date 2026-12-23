@@ -38,6 +38,7 @@ final class PlanCorners {
     private static final double STANDING = Double.parseDouble(System.getProperty("pkc.route.cornerStanding", "0.1"));
     private static final double WIDE = 2.0e-2;
     private static final double SLOWLY = Double.parseDouble(System.getProperty("pkc.route.cornerSlowly", "0.5"));
+    private static final double RARE_RANK = Double.parseDouble(System.getProperty("pkc.route.rareRank", "2"));
     private static final double HOP_RANK = Double.parseDouble(System.getProperty("pkc.route.ladderHopRank", "8"));
     private static final double HOP_DEEPER = Double.parseDouble(System.getProperty("pkc.route.ladderHopDeeper", "12"));
     private static final double HOPPING = Double.parseDouble(System.getProperty("pkc.route.ladderHopShare", "0.5"));
@@ -347,7 +348,9 @@ final class PlanCorners {
         if (fresh(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)), draft.ticks)) {
             PlanCandidate asked = new PlanCandidate(plan, draft, root.map);
             asked.miss = miss;
-            asks.add(new Ask(this, root, asked, draft.path, root.offset + draft.ticks, orders++, false));
+            Ask ask = new Ask(this, root, asked, draft.path, root.offset + draft.ticks, orders++, false);
+            ask.rank += root.rare ? RARE_RANK : 0.0;
+            asks.add(ask);
         }
     }
 

@@ -76,7 +76,7 @@ public final class ExactWorldsPress {
         ExactReport report = run.run((long) (seconds * 1e9));
         if (decide != null && !decide.found().isEmpty()) replayed(problem, decide.found());
         else if (run.landed != null && !run.landed.isEmpty()) replayed(problem, run.landed);
-        String verdict = report.refused >= problem.horizon ? "REFUSED" : report.stopped ? "STOPPED" : report.open == null ? "UNSUPPORTED" : "OPEN at " + report.open.ticks();
+        String verdict = report.refused >= problem.horizon ? "REFUSED" : report.stopped ? "STOPPED" : report.open == null ? report.unsupported || report.leftRegion ? "UNSUPPORTED" : "OPEN parts left" : "OPEN at " + report.open.ticks();
         say("%s horizon %d %s passes %d nodes %d worlds %d seconds %.2f", name, problem.horizon, verdict, report.passes, report.nodes, problem.worlds.size(), (System.nanoTime() - before) / 1e9);
         return verdict.equals("REFUSED") ? null : run;
     }

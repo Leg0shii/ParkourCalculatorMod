@@ -15,6 +15,7 @@ import java.util.function.BooleanSupplier;
 
 final class PlanForward implements PlanReach.Landings {
 
+    private static final int MOST_ALOFT = Integer.getInteger("pkc.plan.mostAloft", 60_000);
     private static final double BOUNCES = PlanReach.BOUNCES;
     private static final boolean TOGETHER = !"false".equals(System.getProperty("pkc.route.fallsTogether"));
     private static final int AHEAD = 8;
@@ -458,6 +459,11 @@ final class PlanForward implements PlanReach.Landings {
         }
         for (int t = from + 1; t < to; t++) {
             now.addAll(flights.set(t, new ArrayList<PlanReach.Flight>()));
+        }
+        while (now.size() > MOST_ALOFT && map.rare && map.sneaks > 0) {
+            map.sneaks /= 2;
+            now.removeIf(flight -> Long.bitCount(flight.leg.sneaked) > map.sneaks);
+            broken = true;
         }
         walk(now.size(), (walk, i) -> walk.fly(now.get(i), to));
         for (PlanReach.Flight flight : now) {
