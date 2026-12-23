@@ -25,6 +25,8 @@ final class ExactCase {
     final ProofLiquids liquids;
     final double[] region;
     final double[] heights;
+    private static final double DEEPER = 12.0;
+
     final double margin;
     private static final double MOST_DISTANT = 250000.0;
     final boolean leavesWorld;
@@ -105,7 +107,9 @@ final class ExactCase {
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
         double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
+        double floor = Math.floor(bottom) - 2.0;
+        if (map != null) floor = Math.min(floor, Math.max(Math.floor(low), floor - DEEPER));
+        region = around(margin, floor, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
         if (under) region[4] = Math.min(region[4], any.maxY() - 1.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
