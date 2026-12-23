@@ -27,6 +27,7 @@ final class ExactRivalWaist {
     private static final int SETS = Integer.getInteger("pkc.proof.waistSets", 1);
     private static final int ROUNDS = Integer.getInteger("pkc.proof.waistRounds", 4);
     private static final double WORTH = 0.9;
+    private static final int LEAN = Integer.getInteger("pkc.proof.waistLean", 0);
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
 
     private static final class Part {
@@ -220,12 +221,22 @@ final class ExactRivalWaist {
         if (say != null) say.accept(String.format(Locale.ROOT, "PART %.5f closed%s from %d places, %d left, %s, seconds %.2f", closed, part.name, part.size(), size, what, (System.nanoTime() - begin) / 1e9));
     }
 
+    private int[] lean(ProofTrail trail) {
+        int[] out = new int[problem.horizon + 2];
+        for (int t = 0; t < out.length; t++) {
+            int places = t < trail.kept.size() ? trail.kept.get(t) : 0;
+            out[t] = Math.max(SETS, places == 0 ? SETS : Math.min(64, LEAN / places));
+        }
+        return out;
+    }
+
     private ProofSearch.Result pass(ProofTrail trail, int fine) throws Exception {
         ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, fine == 0 ? SETS : FINE_SETS, NEAR / Math.pow(4.0, fine), true, deadline - System.nanoTime(), null);
         search.map = problem.map;
         search.liquids = problem.liquids;
         search.ahead = ahead.toArray(new ExactLookAhead[0]);
         search.trail = trail;
+        search.setsAt = LEAN <= 0 ? null : lean(trail);
         search.stop = this::late;
         search.tiles = problem.rules().tiles;
         search.wide = ProofReach.WIDEST * COARSE / Math.pow(4.0, fine);
