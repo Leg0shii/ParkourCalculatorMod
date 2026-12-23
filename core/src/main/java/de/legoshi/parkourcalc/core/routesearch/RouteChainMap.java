@@ -1451,6 +1451,9 @@ final class RouteChainMap {
     }
 
     String name(Node node) {
+        if (node == null) {
+            return "nowhere";
+        }
         if (node.stands()) {
             return String.format(Locale.ROOT, node.bounce > JUMP ? "(%.1f %.2f %.1f springs %.2f of %.2f)" : "(%.1f %.2f %.1f)", node.x, node.height, node.z, node.needs, node.bounce);
         }

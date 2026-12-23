@@ -25,6 +25,7 @@ final class RouteOrderExact {
     private static final double DRIFTS = 5.0e-4;
     private static final double SLACK = 0.05;
     private static final double[] ROOMS = {5.0e-4, 1.0e-4, 2.0e-5};
+    private static final int[] TRIES = {0, 2, 4, 1, 3, 5};
     private static final double HOPELESS = 1.0e-4;
     private static final double MISS = 1.0e-7;
     private static final double[] WAYS = {0.0, 0.0, 1.0, -1.0, 0.5, -0.5, 0.0, 0.0, 0.0};
@@ -57,9 +58,10 @@ final class RouteOrderExact {
     private double off;
     private String note = "";
     int reached;
-    int most = 2 * ROOMS.length;
     private int ended;
     private boolean strayed;
+    int[] tries = TRIES;
+    boolean ends;
     BooleanSupplier stopped = () -> false;
     IntPredicate quits = tick -> false;
 
@@ -69,6 +71,10 @@ final class RouteOrderExact {
         this.worlds = worlds;
         this.goal = goal;
         this.goalRects = Collections.singletonList(shrunk(goalRects.get(0)));
+    }
+
+    static int[][] shares(int threads) {
+        return threads < 2 ? new int[][]{TRIES} : threads < 3 ? new int[][]{{0, 4, 1}, {2, 3, 5}} : new int[][]{{0, 1}, {2, 3}, {4, 5}};
     }
 
     PlanSearch.Given land(FastPlayer from, int begins, RouteOrderLabel start, List<RouteOrderLabel> chain) {
@@ -90,7 +96,8 @@ final class RouteOrderExact {
         StringBuilder text = new StringBuilder();
         int same = 0;
         int before = -1;
-        for (int i = 0; i < most && same < ENDS && !stopped.getAsBoolean(); i++) {
+        for (int k = 0; k < tries.length && same < ENDS && !stopped.getAsBoolean(); k++) {
+            int i = tries[k];
             double room = ROOMS[i / 2];
             double wish = (1.0 - i % 2) / far;
             flight.exactly(room);
@@ -98,7 +105,7 @@ final class RouteOrderExact {
             boolean solves = flight.solve(last, Integer.MAX_VALUE, wish * wishX, wish * wishZ, goalRects, SLACK);
             text.append(String.format(Locale.ROOT, " | %d for %d, room %.5f wish %b miss %.6f", last.tick, due, room, wish > 0.0, Math.sqrt(last.miss)));
             boolean clean = solves && last.miss <= 0.25 * room * room;
-            if (!clean && (i < most - 1 || most < 2 * ROOMS.length || last.miss > HOPELESS)) {
+            if (!clean && (i < 2 * ROOMS.length - 1 || last.miss > HOPELESS)) {
                 text.append(" [" + flight.broken() + "]");
                 reached = Math.max(reached, flight.brokenAt());
                 continue;
@@ -113,6 +120,7 @@ final class RouteOrderExact {
                 return steered;
             }
             if (strayed || quits.test(ended)) {
+                ends = !stopped.getAsBoolean();
                 break;
             }
             same = ended == before ? same + 1 : 0;

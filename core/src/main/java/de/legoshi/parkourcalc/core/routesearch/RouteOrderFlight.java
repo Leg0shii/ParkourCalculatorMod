@@ -374,9 +374,9 @@ final class RouteOrderFlight {
                 continue;
             }
             lands[end - 1] = true;
-            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : leg.exit == WindowContact.Exit.STEP ? null : map.surfaces[to.surface].rects);
+            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
-                stands.set(end, map.surfaces[to.surface].rects);
+                stands.set(end, tops(to));
                 low[end - 1] = leg.floor >= 0 ? Math.min(y[end - 1], map.surfaces[leg.floor].height) : Math.max(y[end - 1], y[end]);
             }
             if (to.bounce > 0.0) {
@@ -386,6 +386,10 @@ final class RouteOrderFlight {
                 stands.set(ducks, stands.get(ducks) == null ? scene.under(leg.roof) : both(stands.get(ducks), scene.under(leg.roof)));
             }
         }
+    }
+
+    private List<double[]> tops(RouteOrderLabel to) {
+        return to.top == null ? map.surfaces[to.surface].rects : Collections.singletonList(to.top);
     }
 
     static boolean roofs(PlanReach.Leg leg, double from, double motion, PlanMap map) {
