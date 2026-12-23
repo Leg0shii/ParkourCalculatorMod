@@ -12,17 +12,45 @@ final class ExactStart {
     final double middleX;
     final double middleZ;
     final double y;
+    private final double quickest;
+    private final ProofSet held;
 
-    ExactStart(double y, double minX, double maxX, double minZ, double maxZ, double speed) {
+    ExactStart(double y, double minX, double maxX, double minZ, double maxZ, double... speeds) {
         this.y = y;
         middleX = 0.5 * (minX + maxX);
         middleZ = 0.5 * (minZ + maxZ);
         places = new double[] {minX, minZ, maxX, minZ, maxX, maxZ, minX, maxZ};
-        double corner = speed / StrictMath.cos(Math.PI / CORNERS) + 1.0e-9;
+        double step = 2 * Math.PI / CORNERS;
+        double most = 0.0;
         for (int i = 0; i < CORNERS; i++) {
-            moves[2 * i] = corner * StrictMath.cos(2 * i * Math.PI / CORNERS);
-            moves[2 * i + 1] = corner * StrictMath.sin(2 * i * Math.PI / CORNERS);
+            double here = speeds[i % speeds.length] + 1.0e-9;
+            double next = speeds[(i + 1) % speeds.length] + 1.0e-9;
+            double along = (next - here * StrictMath.cos(step)) / StrictMath.sin(step);
+            moves[2 * i] = here * StrictMath.cos(i * step) - along * StrictMath.sin(i * step);
+            moves[2 * i + 1] = here * StrictMath.sin(i * step) + along * StrictMath.cos(i * step);
+            most = Math.max(most, Math.hypot(moves[2 * i], moves[2 * i + 1]));
         }
+        quickest = most;
+        held = null;
+    }
+
+    ExactStart(double y, ProofSet set) {
+        this.y = y;
+        double minX = -set.support(-1, 0, 0);
+        double maxX = set.support(1, 0, 0);
+        double minZ = -set.support(0, -1, 0);
+        double maxZ = set.support(0, 1, 0);
+        middleX = 0.5 * (minX + maxX);
+        middleZ = 0.5 * (minZ + maxZ);
+        places = new double[] {minX, minZ, maxX, minZ, maxX, maxZ, minX, maxZ};
+        double speedX = Math.max(set.supportSpeed(1, 0), set.supportSpeed(-1, 0));
+        double speedZ = Math.max(set.supportSpeed(0, 1), set.supportSpeed(0, -1));
+        double most = Math.hypot(speedX, speedZ);
+        double step = 2 * Math.PI / CORNERS;
+        double around = 0.0;
+        for (int i = 0; i < CORNERS; i++) around = Math.max(around, set.supportSpeed(StrictMath.cos(i * step), StrictMath.sin(i * step)));
+        quickest = Math.min(most, around / StrictMath.cos(step / 2)) + 1.0e-9;
+        held = set;
     }
 
     void stand(FastPlayer player) {
@@ -60,7 +88,7 @@ final class ExactStart {
     }
 
     static double speed(FastPlayer start) {
-        return top == null ? Math.hypot(start.motionX, start.motionZ) : top.moves[0];
+        return top == null ? Math.hypot(start.motionX, start.motionZ) : top.quickest;
     }
 
     static double half() {
@@ -68,10 +96,12 @@ final class ExactStart {
     }
 
     static ProofSet set(FastPlayer start) {
-        return top == null ? ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ) : ProofSet.hull(top.places, top.moves, 1.0);
+        return top == null ? ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ) 
+                : top.held != null ? top.held.copy() : ProofSet.hull(top.places, top.moves, 1.0);
     }
 
     static ProofSet set(ExactSetShape shape, boolean box) {
+        if (top.held != null) return box ? ProofBox.around(top.held) : top.held.in(shape).copy();
         return box ? ProofBox.hull(top.places, top.moves, 1.0) : ProofSet.hull(shape, top.places, top.moves, 1.0);
     }
 }

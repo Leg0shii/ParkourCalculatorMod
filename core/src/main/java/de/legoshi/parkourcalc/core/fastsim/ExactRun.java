@@ -77,6 +77,7 @@ final class ExactRun {
     Decide decide;
     ProofSearch.Watch watch;
     double[][] cuts;
+    ExactGate gate;
     Consumer<String> say;
     BooleanSupplier stopped;
     ProofSearch.Result last;
@@ -252,6 +253,7 @@ final class ExactRun {
                     pass.sets, pass.near, prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
             search.cuts = cuts;
+            search.gate = gate;
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
@@ -263,7 +265,7 @@ final class ExactRun {
             search.frame = problem.region;
             search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
-            search.through = i + 1 < turns || cell != null || decide != null;
+            search.through = gate != null || i + 1 < turns || cell != null || decide != null;
             search.speeds = number(SPEEDS, i);
             search.rough = pass.rough();
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
