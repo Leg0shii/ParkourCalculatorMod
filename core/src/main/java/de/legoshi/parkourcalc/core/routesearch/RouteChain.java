@@ -324,6 +324,7 @@ public final class RouteChain {
 
         void close() {
             turns.clear();
+            names.clear();
             plates.clear();
             mapped = null;
             opened = false;
@@ -589,6 +590,7 @@ public final class RouteChain {
                     }
                 } else if (search.idle()) {
                     turns.remove(search);
+                    names.remove(search);
                     RouteChainGrab grab = plates.remove(search);
                     grab(grab == null ? null : grab.after(search));
                 }
