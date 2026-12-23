@@ -25,6 +25,7 @@ public final class ExactLongTree {
     private static final int CLASSES = Integer.getInteger("pkc.tree.classes", 2);
     private static final boolean TOLD = Boolean.getBoolean("pkc.tree.told");
     private static final int SMALL = Integer.getInteger("pkc.tree.small", 1000);
+    private static final int ALONE = Integer.getInteger("pkc.tree.alone", 2);
     private static final int LATE = Integer.getInteger("pkc.tree.late", 10);
 
     private final FastWorld world;
@@ -535,7 +536,7 @@ public final class ExactLongTree {
         for (int round = 0; round < ROUNDS && System.nanoTime() < deadline; round++) {
             List<double[]> bans = new ArrayList<double[]>(p.bans);
             for (Stop s : clear) bans.add(s.top);
-            without = part(p.from, p.to, bans, Math.min(most, p.own() + Math.max(8, p.own() / 4)));
+            without = part(p.from, p.to, bans, clear.size() <= ALONE ? p.from == null && p.to == null ? most : Math.min(most, 2 * p.own() + 20) : Math.min(most, p.own() + Math.max(8, p.own() / 4)));
             without.exact = Math.max(without.exact, p.own());
             if (without.over) break;
             List<Stop> next = new ArrayList<Stop>(without.band);
