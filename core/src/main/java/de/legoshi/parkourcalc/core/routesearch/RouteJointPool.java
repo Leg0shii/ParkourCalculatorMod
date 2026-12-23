@@ -47,6 +47,8 @@ final class RouteJointPool {
     private static final double SAME_PLACE = 2.5;
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.jointRuns"));
     private static final int LEAST_HOP = 9;
+    private static final boolean BLINDLY = !"false".equals(System.getProperty("pkc.route.jointBlind"));
+    private static final double BLIND_SURE = 1.0e-4;
     private static final boolean ONCE = !"false".equals(System.getProperty("pkc.route.jointOnce"));
     private static final boolean LEAPS = !"false".equals(System.getProperty("pkc.route.jointLeaps"));
     private static final boolean HALVES = !"false".equals(System.getProperty("pkc.route.jointHalves"));
@@ -1217,6 +1219,26 @@ final class RouteJointPool {
         return p;
     }
 
+    final AtomicLong blindly = new AtomicLong();
+    final AtomicLong blind = new AtomicLong();
+    final AtomicLong blindNanos = new AtomicLong();
+
+    private RouteJointPlan surely(Row part, Consumer<RouteJointPlan> shape, double cost) {
+        if (!BLINDLY || cost < BLIND_SURE || thin) {
+            return null;
+        }
+        long began = System.nanoTime();
+        RouteJointPlan p = plan(part, 0);
+        shape.accept(p);
+        p.blind = true;
+        p.settle(BLIND_SURE);
+        boolean refuses = p.lost() == 0 && p.cost > BLIND_SURE;
+        blindly.incrementAndGet();
+        blind.addAndGet(refuses ? 1L : 0L);
+        blindNanos.addAndGet(System.nanoTime() - began);
+        return refuses ? p : null;
+    }
+
     private RouteJointPlan best(Row part, Consumer<RouteJointPlan> shape, List<RouteJointPlan.Choice> told, boolean patient) {
         RouteJointPlan best = null;
         int shapes = 1;
@@ -1230,6 +1252,10 @@ final class RouteJointPool {
                 return p;
             }
             best = best == null || p.cost < best.cost ? p : best;
+            RouteJointPlan sure = lean == 0 ? surely(part, shape, p.cost) : null;
+            if (sure != null) {
+                return sure;
+            }
             if (best.cost > leaning) {
                 break;
             }
