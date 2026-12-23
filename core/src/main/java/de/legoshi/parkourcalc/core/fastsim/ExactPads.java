@@ -117,20 +117,35 @@ final class ExactPads {
     }
 
     int[] spread(int[] first, int[] atLeast, int most, Hop hop) {
+        int[] last = new int[first.length];
+        Arrays.fill(last, most);
+        return spread(first, atLeast, last, most, hop);
+    }
+
+    int[] spread(int[] first, int[] atLeast, int[] last, int most, Hop hop) {
         int[] value = first.clone();
         boolean[] done = new boolean[pads.length];
         int count = buckets.size();
         List<List<Integer>> waiting = new ArrayList<List<Integer>>();
         for (int t = 0; t <= most; t++) waiting.add(null);
         for (Bucket b : buckets) b.open = b.pads.size();
-        for (int i = 0; i < pads.length; i++) wait(waiting, i, value[i], 0, most);
+        for (int i = 0; i < pads.length; i++) {
+            if (value[i] > last[i]) value[i] = ProofMap.NEVER;
+            done[i] = atLeast[i] > last[i] || last[i] < 0;
+            if (done[i]) {
+                value[i] = ProofMap.NEVER;
+                of[i].open--;
+            } else {
+                wait(waiting, i, value[i], 0, most);
+            }
+        }
         Map<Bucket, Integer> index = new HashMap<Bucket, Integer>();
         for (int k = 0; k < count; k++) index.put(buckets.get(k), k);
         int[][][] rings = new int[count][][];
         List<int[]> waves = new ArrayList<int[]>();
         List<List<Integer>> settled = new ArrayList<List<Integer>>();
         for (int t = 0; t <= most; t++) {
-            if (TOGETHER) together(t, most, waves, settled, rings, value, atLeast, done, waiting, hop);
+            if (TOGETHER) together(t, most, waves, settled, rings, value, atLeast, last, done, waiting, hop);
             else for (int w = 0; w < waves.size(); w++) {
                 int k = waves.get(w)[0];
                 int since = waves.get(w)[1];
@@ -143,7 +158,7 @@ final class ExactPads {
                         check();
                         for (int i : open.pads) {
                             if (done[i]) continue;
-                            int limit = Math.min(most, value[i] - 1) - since;
+                            int limit = Math.min(last[i], value[i] - 1) - since;
                             if (limit < 1 || atLeast[i] >= value[i]) continue;
                             int n = hop.ticks(known, i, limit);
                             if (n > limit) continue;
@@ -171,7 +186,7 @@ final class ExactPads {
         return value;
     }
 
-    private void together(int t, final int most, final List<int[]> waves, final List<List<Integer>> settled, int[][][] rings, final int[] value, final int[] atLeast, final boolean[] done, List<List<Integer>> waiting, final Hop hop) {
+    private void together(int t, final int most, final List<int[]> waves, final List<List<Integer>> settled, int[][][] rings, final int[] value, final int[] atLeast, final int[] last, final boolean[] done, List<List<Integer>> waiting, final Hop hop) {
         final Map<Integer, List<Integer>> from = new TreeMap<Integer, List<Integer>>();
         for (int w = 0; w < waves.size(); w++) {
             int[][] ring = rings[waves.get(w)[0]];
@@ -188,7 +203,7 @@ final class ExactPads {
                     check();
                     for (int i : buckets.get(open[k]).pads) {
                         if (done[i]) continue;
-                        int limit = Math.min(most, value[i] - 1) - since;
+                        int limit = Math.min(last[i], value[i] - 1) - since;
                         if (limit < 1 || atLeast[i] >= value[i]) continue;
                         int n = hop.ticks(known, i, limit);
                         if (n <= limit) value[i] = Math.max(atLeast[i], since + n);
