@@ -26,6 +26,7 @@ final class ExactWindow {
     static final String CLOSE = "cut close by";
     private static final double TUBE = 0.8;
     private static final double[] TUBES = tubes(System.getProperty("pkc.rail.tubes", "0.05,0.4,0.8").split(","));
+    private static final int SOONER = Integer.getInteger("pkc.rail.sooner", 0);
     private static final double BESIDE_IT = 2.0;
     private static final double FREELY = 6.0;
 
@@ -169,7 +170,7 @@ final class ExactWindow {
         if (end.walk != null && lazy()) {
             end.walk.orders = lap -> rail.along((round + lap) % ExactRail.KINDS, lap / ExactRail.KINDS);
             end.walk.threads = walkers;
-            end.walk.anew = anew;
+            end.walk.anew = SOONER > 0 ? Math.min(anew, nanos / SOONER) : anew;
         }
         if (end.walk != null) end.walk.say = say;
         ExactRun run = new ExactRun(problem);
