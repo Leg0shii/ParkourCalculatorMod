@@ -231,7 +231,7 @@ final class ExactRun {
     }
 
     static List<Pass> passes() {
-        return passes(System.getProperty("pkc.proof.sets", PARTED ? "b1,1,1,1,1,s1,s1" : "b1,1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", PARTED ? "0.02,0.02,0.02,0.02,0.01,0.004" : "0.02,0.02,0.02,0.01,0.005,0.004,0.004"),
+        return passes(System.getProperty("pkc.proof.sets", PARTED ? "b1,1,1,1,1,s1" : "b1,1,1,1,1,4,p4"), System.getProperty("pkc.proof.near", PARTED ? "0.02,0.02,0.02,0.02,0.01,0.004" : "0.02,0.02,0.02,0.01,0.005,0.004,0.004"),
                 System.getProperty("pkc.proof.coarse", PARTED ? "3,3,1,1,0.25,0.06" : "3,3,1,0.25,0.06"), System.getProperty("pkc.proof.tiles", "2,2,2,2,1"), System.getProperty("pkc.proof.shapes", SHAPES));
     }
 
@@ -397,8 +397,8 @@ final class ExactRun {
             tell("KEPT %s", trail.kept);
             if (race != null) race.offer(trail, r.layers);
             boolean late = pass.parted;
-            boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
-            if (late && same != pass) again = AGAIN;
+            boolean shrunk = late && same != pass && !PARTED || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
+            if (late && same != pass && !PARTED) again = AGAIN;
             before = trail.size();
             same = pass;
             if (again > 0 && shrunk && i > 0 && i < passes.size()) {
