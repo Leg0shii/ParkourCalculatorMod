@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 final class PlanMovesSneaks {
 
     private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.ladderSneaks"));
-    private static final int LONGEST = 3;
+    private static final int LONGEST = Integer.getInteger("pkc.plan.longestSneak", 6);
     private static final double SNEAKING = 0.416 * PlanReach.AIR_PUSH;
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.sneaksOver", "1.3"));
 
