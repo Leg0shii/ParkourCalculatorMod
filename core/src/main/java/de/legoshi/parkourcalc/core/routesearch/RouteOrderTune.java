@@ -59,7 +59,7 @@ final class RouteOrderTune {
     private static final int GRABS = 16;
     private static final boolean TELLS_GRABS = Boolean.getBoolean("pkc.order.tellsGrabs");
     private static final int TOLD_EACH = 12;
-    private static final int WAITS = Integer.getInteger("pkc.order.waits", 3);
+    private static final int WAITS = Integer.getInteger("pkc.order.waits", 0);
     private static final int WAIT_KINDS = 4;
     private static final int WAIT_MORE = 3;
     private static final int RELEASES_EACH = Integer.getInteger("pkc.order.releases", 8);

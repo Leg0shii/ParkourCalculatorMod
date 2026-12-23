@@ -215,6 +215,11 @@ final class RouteOrder {
     private static final boolean BENDS_LAST = !"false".equals(System.getProperty("pkc.order.bendsLast"));
     private static final boolean COMBINES = !"false".equals(System.getProperty("pkc.order.combines"));
     private static final int COMBINED_MOST = 8;
+    private static final boolean STARTS = !"false".equals(System.getProperty("pkc.order.starts"));
+    private static final int REGRABS = Integer.getInteger("pkc.order.regrabs", 0);
+    private static final int REGRABS_EACH = 4;
+    private static final int REGRABS_RUN = 3;
+    private static final int REGRABS_WHOLE = 8;
     private static final boolean PAIRS = !"false".equals(System.getProperty("pkc.order.pairs"));
     private static final double BENDS = Math.pow(Double.parseDouble(System.getProperty("pkc.order.bends", "0.06")), 2);
     private static final double GRAINS = 1.0e5;
@@ -661,6 +666,9 @@ final class RouteOrder {
         if (start.surface >= 0) {
             start.node = start.node == null ? chain.on(start.surface, start.x[0], start.z[0]) : start.node;
             known.add(0, start);
+        } else if (STARTS && from == map.origin) {
+            start.node = chain.start;
+            known.add(0, start);
         }
         if (end != flew) {
             futile.clear();
@@ -829,7 +837,7 @@ final class RouteOrder {
 
     private void listed(List<RouteOrderLabel> known, int i, Map<List<Object>, Swap> all) {
         RouteOrderLabel from = known.get(i);
-        if (from.surface < 0 || from.bounce > 0.0 && !SPRINGS || from.node == null || config.stopped.getAsBoolean()) {
+        if (from.surface < 0 && from.before != null || from.bounce > 0.0 && !SPRINGS || from.node == null || config.stopped.getAsBoolean()) {
             return;
         }
         List<Integer> now = new ArrayList<Integer>();
@@ -857,7 +865,7 @@ final class RouteOrder {
                 }
             }
         }
-        if (JUMPS) {
+        if (JUMPS && from.surface >= 0) {
             jumps(known, i, all);
         }
     }
@@ -2349,6 +2357,9 @@ final class RouteOrder {
     private Change change(RouteOrderLabel label, int next, int run, int saves) {
         List<RouteOrderLabel> middle = new ArrayList<RouteOrderLabel>();
         for (RouteOrderLabel at = label; at != null; at = at.before) {
+            if (at.before == null) {
+                return new Change(-1, middle, next, run, saves, true);
+            }
             for (int k = 0; k < next - 1; k++) {
                 if (route.get(k).tick == at.tick && route.get(k).surface == at.surface) {
                     return new Change(k, middle, next, run, saves, true);
@@ -2390,7 +2401,7 @@ final class RouteOrder {
             }
             hop = change.next + 1;
             at = hooked(at, known.get(change.next), change.run, !change.straight);
-            int from = known.get(change.first).tick;
+            int from = change.first < 0 ? 0 : known.get(change.first).tick;
             int to = known.get(change.next).leaves();
             for (; old <= from; old++) {
                 path.add(stood(end, old));
@@ -2486,6 +2497,7 @@ final class RouteOrder {
         int end = route.get(route.size() - 1).tick;
         AtomicInteger next = new AtomicInteger();
         AtomicInteger least = new AtomicInteger(end);
+        List<Pair> missed = Collections.synchronizedList(new ArrayList<Pair>());
         List<RouteOrderLabel> all = Collections.synchronizedList(new ArrayList<RouteOrderLabel>());
         run(crew, pairs.size(), piece -> {
             Pair pair = pairs.get(next.getAndIncrement());
@@ -2502,6 +2514,7 @@ final class RouteOrder {
                 }
                 boolean fits = made != null && made.miss <= SOLVED;
                 if (!fits && more == pair.spare) {
+                    missed.add(pair);
                     break;
                 }
                 if (fits) {
@@ -2522,6 +2535,9 @@ final class RouteOrder {
             flights.add(flight);
         });
         joins += pairs.size();
+        if (REGRABS > 0) {
+            regrabbed(crew, missed, all, least);
+        }
         List<RouteOrderLabel> near = all.stream().filter(this::bends).sorted(Comparator.comparingInt(label -> label.tick)).collect(Collectors.toList());
         AtomicInteger bend = new AtomicInteger();
         run(crew, near.size(), piece -> {
@@ -2540,6 +2556,101 @@ final class RouteOrder {
         });
         wholes += all.size();
         all.forEach(this::ended);
+    }
+
+    private static int hangs(RouteOrderLabel hop, int least) {
+        return hop.leg == null || hop.leg.climb == null ? 0 : hop.leg.climb.touch - hop.leg.climb.enter - least;
+    }
+
+    private void regrabbed(ForkJoinPool crew, List<Pair> misses, List<RouteOrderLabel> all, AtomicInteger least) {
+        Map<Integer, List<Pair>> byNext = new HashMap<Integer, List<Pair>>();
+        misses.stream().filter(pair -> route.get(pair.next).leg.climb != null && hangs(route.get(pair.next), REGRABS) >= 0).sorted(Comparator.comparingInt(pair -> pair.label.tick)).forEach(pair -> byNext.computeIfAbsent(pair.next, k -> new ArrayList<Pair>()).add(pair));
+        List<Pair> tried = new ArrayList<Pair>();
+        for (List<Pair> list : byNext.values()) {
+            tried.addAll(list.subList(0, Math.min(REGRABS_EACH, list.size())));
+        }
+        if (tried.isEmpty() || config.stopped.getAsBoolean()) {
+            return;
+        }
+        long t0 = System.nanoTime();
+        List<RouteOrderLabel> ways = Collections.synchronizedList(new ArrayList<RouteOrderLabel>());
+        Map<RouteOrderLabel, Pair> of = new ConcurrentHashMap<RouteOrderLabel, Pair>();
+        List<int[]> pieces = new ArrayList<int[]>();
+        for (int i = 0; i < tried.size(); i++) {
+            for (int run = 0; run <= Math.min(REGRABS_RUN, tried.get(i).saves); run++) {
+                pieces.add(new int[]{i, run});
+            }
+        }
+        run(crew, pieces.size(), i -> {
+            Pair pair = tried.get(pieces.get(i)[0]);
+            for (RouteOrderLabel way : regrabs(pair.label, route.get(pair.next), pieces.get(i)[1])) {
+                of.put(way, pair);
+                ways.add(way);
+            }
+        });
+        List<RouteOrderLabel> sorted = new ArrayList<RouteOrderLabel>(ways);
+        sorted.sort(Comparator.comparingInt(way -> way.tick - route.get(of.get(way).next).tick));
+        List<RouteOrderLabel> soon = sorted.subList(0, Math.min(REGRABS_WHOLE, sorted.size()));
+        AtomicInteger next = new AtomicInteger();
+        run(crew, soon.size(), piece -> {
+            RouteOrderLabel way = soon.get(next.getAndIncrement());
+            Pair pair = of.get(way);
+            int saves = route.get(pair.next).tick - way.tick;
+            if (config.stopped.getAsBoolean() || saves <= 0 || route.get(route.size() - 1).tick - saves >= least.get()) {
+                return;
+            }
+            RouteOrderFlight used = flights.poll();
+            RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
+            RouteOrderLabel made = flight.whole(pair.next + 1 < route.size() ? onto(way, route, pair.next + 1, route.get(pair.next + 1).run) : way, goalRects());
+            if (made.miss <= SOLVED) {
+                least.accumulateAndGet(made.tick, Math::min);
+                Change change = pair.next + 1 < route.size() ? change(way, pair.next + 1, route.get(pair.next + 1).run, saves) : null;
+                if (change != null) {
+                    changes.add(change);
+                }
+            }
+            all.add(made);
+            flights.add(flight);
+        });
+        if (config.note != null) {
+            config.note.accept(String.format(Locale.ROOT, "REGRABBED %d pairs, %d ways catch, whole %s in %.2f s", tried.size(), sorted.size(), all.stream().filter(label -> label.tick <= least.get()).map(label -> String.format(Locale.ROOT, "%d %.4f", label.tick, Math.sqrt(label.miss))).collect(Collectors.toList()), (System.nanoTime() - t0) / 1.0e9));
+        }
+    }
+
+    private List<RouteOrderLabel> regrabs(RouteOrderLabel from, RouteOrderLabel hop, int run) {
+        Map<List<Object>, List<RouteOrderLabel>> kinds = new LinkedHashMap<List<Object>, List<RouteOrderLabel>>();
+        for (RouteOrderLabel way : others(hooked(from, hop, run, true))) {
+            if (way.run == run && way.leg.climb != null && way.leg.climb.ladder == hop.leg.climb.ladder && way.tick < hop.tick) {
+                way.node = hop.node;
+                way.left = hop.left;
+                kinds.computeIfAbsent(Arrays.<Object>asList(way.leg.climb.enter, way.leg.climb.presses, way.leg.climb.height, way.leg.exit), k -> new ArrayList<RouteOrderLabel>()).add(way);
+            }
+        }
+        RouteOrderFlight used = flights.poll();
+        RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
+        flight.hard = false;
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
+        for (List<RouteOrderLabel> kind : kinds.values()) {
+            kind.sort(Comparator.comparingInt(way -> way.tick));
+            int low = 0;
+            int high = kind.size();
+            RouteOrderLabel lands = null;
+            while (low < high && !config.stopped.getAsBoolean()) {
+                int middle = (low + high) / 2;
+                RouteOrderLabel way = kind.get(middle);
+                if (flight.solve(way, recent(way, BEFORE + AFTER, FITS_TICKS), 0.0, 0.0, null, config.miss)) {
+                    lands = way;
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
+            }
+            if (lands != null) {
+                out.add(lands);
+            }
+        }
+        flights.add(flight);
+        return out;
     }
 
     private RouteOrderLabel cut(RouteOrderFlight flight, Pair pair, int more) {
