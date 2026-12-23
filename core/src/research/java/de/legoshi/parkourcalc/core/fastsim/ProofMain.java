@@ -88,8 +88,9 @@ public final class ProofMain {
         double[] from = numbers("pkc.gate.start");
         if (from != null) {
             if (!"tree".equals(System.getProperty("pkc.proof.decide")) && !"false".equals(System.getProperty("pkc.proof.decide"))) throw new IllegalArgumentException("a block top as start needs pkc.proof.decide=tree");
-            if (from.length != 3 && from.length != 6 && from.length != 21) throw new IllegalArgumentException("one speed, 16 of them or two ticks");
+            if (from.length != 3 && from.length != 4 && from.length != 6 && from.length != 21) throw new IllegalArgumentException("one speed, 16 of them or two ticks");
             ExactStart.top = from.length > 5 ? new ExactStart(from[0], from[1], from[2], from[3], from[4], Arrays.copyOfRange(from, 5, from.length))
+                    : from.length == 4 ? new ExactStart(from[0], from[3], ExactGateChain.rises(System.getProperty("pkc.gate.sets"), (int) from[1], (int) from[2]).get(from[3]))
                     : new ExactStart(from[0], ExactGateChain.joined(System.getProperty("pkc.gate.sets"), (int) from[1], (int) from[2]));
             FastWorld world = p.timeline == null ? p.world : p.timeline[0];
             int whole = Integer.getInteger("pkc.gate.whole", 400);
