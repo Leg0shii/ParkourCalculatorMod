@@ -860,23 +860,18 @@ final class ProofSearch {
     }
 
     Result run(ProofNode start) throws Exception {
-        return run(new Entry(start, null, 0, start.y, start.y));
-    }
-
-    Result run(Entry first) throws Exception {
-        ProofNode start = first.node;
         Result result = new Result();
         long begin = System.nanoTime();
         List<Entry> layer = new ArrayList<Entry>();
+        Entry first = new Entry(start, null, 0, start.y, start.y);
         layer.add(first);
-        for (int tick = 0; through && tick < start.tick; tick++) result.layers.add(new ArrayList<Entry>());
-        if (goal.possible(start, first.low, first.high)) {
-            result.goalTick = start.tick;
+        if (goal.possible(start, start.y, start.y)) {
+            result.goalTick = 0;
             result.goal = first;
         }
         List<ProofRules> workers = workers();
         try (ExactCrew crew = new ExactCrew(threads)) {
-            for (int tick = start.tick; tick < horizon && (through || result.goalTick < 0) && !layer.isEmpty(); tick++) {
+            for (int tick = 0; tick < horizon && (through || result.goalTick < 0) && !layer.isEmpty(); tick++) {
                 result.perLayer.add(layer.size());
                 result.nodes += layer.size();
                 if (through) result.layers.add(layer);
