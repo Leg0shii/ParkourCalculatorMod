@@ -78,6 +78,8 @@ final class RouteOrder {
     private static final int BEFORE = 5;
     private static final int AFTER = 3;
     private static final int MOST_BESIDE = 60;
+    private static final int SCREEN = Integer.getInteger("pkc.order.screen", 2);
+    private static final double SCREENED = 1.0e-2;
     private static final double BESIDE = 1.0e-3;
     private static final double SAME_AHEAD = 0.02;
 
@@ -465,6 +467,10 @@ final class RouteOrder {
                 }
                 asked++;
                 List<double[]> rects = to.ends ? goalRects() : null;
+                if (loose && !flight.solve(to, SCREEN, 0.0, 0.0, rects, SOLVED) && to.miss > SCREENED) {
+                    near = near == null || to.miss < near.miss ? to : near;
+                    continue;
+                }
                 boolean solves = (loose || !to.ends) && flight.solve(to, RECENT, 0.0, 0.0, rects, loose ? SOLVED : config.miss);
                 if (solves && !to.ends || (!loose || solves || to.miss < BESIDE) && flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, rects, loose ? SOLVED : config.miss)) {
                     next = to;
