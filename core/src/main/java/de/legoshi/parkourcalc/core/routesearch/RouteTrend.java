@@ -353,7 +353,7 @@ public final class RouteTrend {
 
     static double score(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played) {
         if (RouteStyle.ON) {
-            return RouteStyle.cost(origin, yaws, keys, played);
+            return RouteStyle.whole(origin, yaws, keys, played);
         }
         double[] wrapped = new double[yaws.length];
         double[][] place = new double[2][yaws.length + 1];
@@ -704,7 +704,7 @@ public final class RouteTrend {
         }
 
         private double own() {
-            return RouteStyle.ON ? RouteStyle.cost(origin.yaw, origin.turnRate, yaw, keys(), path.place) : score(origin.yaw, yaw, path.place);
+            return RouteStyle.ON ? RouteStyle.whole(origin.yaw, origin.turnRate, yaw, keys(), path.place) : score(origin.yaw, yaw, path.place);
         }
 
         private double against(int t, double turn) {
