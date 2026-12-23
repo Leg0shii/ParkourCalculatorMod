@@ -198,6 +198,7 @@ final class ExactRivalParts {
         for (int i = 0; i < region.length; i++) region[i] = Double.parseDouble(sides[i]);
         int ticks = Integer.parseInt(stored.substring(stored.lastIndexOf(" in ", stored.indexOf(" region [")) + 4, stored.indexOf(" region [")));
         if (ticks > problem.horizon || !stored.startsWith(start) || !stored.endsWith(" " + blocks(problem, region, ticks))) throw new IOException("the lead " + from + " belongs to another start or other blocks: " + stored + " here " + question);
+        if (problem.modes != null) throw new IOException("a lead knows no buttons");
         ExactRivalParts all = load(from, stored, shape, null);
         ProofTrail out = new ProofTrail(all.open.get(0).kept, true);
         out.rounded = all.rounded;

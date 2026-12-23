@@ -141,7 +141,7 @@ public final class ProofMain {
             FastPlayer q = path.get(tick);
             boolean height = false;
             for (ProofSearch.Entry e : entries) {
-                if (e.shape == null ? q.posY < e.low || q.posY > e.high || Math.abs(e.node.vy - q.motionY) > (1.0e-9) : !e.shape.holds(q.posY, q.motionY, 1.0e-9)) continue;
+                if (e.shape == null ? q.posY < e.low - 1.0e-9 || q.posY > e.high + 1.0e-9 || Math.abs(e.node.vy - q.motionY) > (1.0e-9) : !e.shape.holds(q.posY, q.motionY, 1.0e-9)) continue;
                 if (e.node.ground != q.onGround || !e.node.carries(q)) continue;
                 height = true;
                 if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-7)) return;
