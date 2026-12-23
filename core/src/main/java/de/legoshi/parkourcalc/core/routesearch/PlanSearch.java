@@ -544,7 +544,27 @@ public final class PlanSearch {
                 crewUntil = Math.max(crewUntil, config.waterWork);
             }
         }
+        if (!swims && gap.isEmpty() && config.mapped == null && firstPossibleTick >= limit) {
+            soonerByWater();
+        }
         return gap;
+    }
+
+    private void soonerByWater() {
+        if (RouteBound.leastByWater(worldAt(0), origin, goal.region()) >= limit) {
+            return;
+        }
+        PlanMap dry = map;
+        PlanForward walks = forward;
+        int least = firstPossibleTick;
+        if (plan(true).isEmpty() && firstPossibleTick < limit) {
+            mostWork = Math.max(mostWork, config.waterWork);
+            crewUntil = Math.max(crewUntil, config.waterWork);
+            return;
+        }
+        map = dry;
+        forward = walks;
+        firstPossibleTick = least;
     }
 
     static PlanForward mapped(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, Config config) {
@@ -592,7 +612,7 @@ public final class PlanSearch {
         if (map == null) {
             return "stopped";
         }
-        if (swims && !map.kicks()) {
+        if (swims && !PlanMovesPlunges.may(map)) {
             return NO_WAY;
         }
         if (origin.onGround && map.start < 0) {
@@ -960,7 +980,7 @@ public final class PlanSearch {
                     return;
                 }
                 PlanMap wet = drawn(true);
-                if (wet == null || !wet.kicks()) {
+                if (!PlanMovesPlunges.may(wet)) {
                     return;
                 }
                 PlanForward swims = new PlanForward(wet, limit - 1, PlanSearch.this::abandoned, crew);
@@ -1837,6 +1857,7 @@ public final class PlanSearch {
             if (fresh) {
                 out = new PlanAlive(level.aim, root.map, level.aim.ladders() ? root.remaining(ticks) : root.ways.forward.remainingWithoutLadders(ticks), ticks, root.ways.forward.climbs, late(level), root.offset == 0, this::abandoned);
                 out.until = level.target;
+                out.beyond = root.wades ? root.ways.forward.remaining(ticks) : null;
                 known.put(key, out);
             }
         }
@@ -1855,6 +1876,7 @@ public final class PlanSearch {
         PlanTree tree = new PlanTree(root.map, alive == null ? root.remaining(ticks) : alive.mask(), root.ways.forward.remainingWithoutLadders(ticks), ticks, root.ways.forward.climbs, root.deadEnds, root.grabs.upTo(ticks), root::refuses, leaps ? PlanLeaps.PLANS : config.mostPlans << round,
                 leaps ? PlanLeaps.WORK : root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round, () -> level.target >= limit || abandoned());
         tree.until = level.target;
+        tree.beyond = root.wades ? root.ways.forward.remaining(ticks) : null;
         tree.alive = alive;
         tree.late = alive == null ? late(level) : alive.late;
         tree.guide = root.guide;
@@ -2465,7 +2487,7 @@ public final class PlanSearch {
         next.lead = root.rare ? PlanLeads.NONE : leading.of(wall, !leads);
         next.strange = root.rare;
         next.offer = next.guide == null ? null : root.offer;
-        next.wades = root.wades && !wall.wet();
+        next.wades = root.wades && !wall.wet() && !PlanMovesPlunges.plunged(candidate.path);
         if (root.rare) {
             rare(next);
         } else if (!wall.wet()) {

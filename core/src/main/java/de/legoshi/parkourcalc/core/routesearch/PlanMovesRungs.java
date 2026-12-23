@@ -13,7 +13,7 @@ final class PlanMovesRungs {
     }
 
     static boolean asks(PlanMap map, PlanReach.Leg leg, int tick, PlanLadder ladder, double height) {
-        if (tick >= Long.SIZE || leg.climb != null) {
+        if (tick >= Long.SIZE || leg.climb != null || PlanMovesPlunges.plunges(leg)) {
             return false;
         }
         return leg.from < 0 ? map.held == null : listed(map) && (ANYWHERE || pinched(map.ground, ladder, WindowScene.floor(height)));
