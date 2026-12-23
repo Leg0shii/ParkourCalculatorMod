@@ -17,6 +17,8 @@ final class ExactRivalWaist {
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.proof.waistNear", "0.01"));
     private static final int SETS = Integer.getInteger("pkc.proof.waistSets", 1);
     private static final int ROUNDS = Integer.getInteger("pkc.proof.waistRounds", 4);
+    private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
+    private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 300);
     private static final double WORTH = 0.9;
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
 
@@ -55,6 +57,7 @@ final class ExactRivalWaist {
     int parts;
     int bySets;
     int byWalk;
+    int byTree;
     int split;
     int deepest;
 
@@ -78,7 +81,7 @@ final class ExactRivalWaist {
         }
         for (Thread worker : crew) worker.join();
         if (fault != null) throw new IllegalStateException(fault);
-        if (say != null) say.accept(String.format(Locale.ROOT, "WAIST parts %d refused by sets %d by the walk %d split %d deepest %d left %d", parts, bySets, byWalk, split, deepest, open.size()));
+        if (say != null) say.accept(String.format(Locale.ROOT, "WAIST parts %d refused by sets %d by the walk %d by the tree %d split %d deepest %d left %d", parts, bySets, byWalk, byTree, split, deepest, open.size()));
         if (truth != null && !over) wrong = "WAIST REFUSED A REAL PATH, by sets " + bySets + " by the walk " + byWalk;
         if (found != null) return ExactRun.Decide.FOUND;
         return over ? ExactRun.Decide.UNKNOWN : ExactRun.Decide.REFUSED;
@@ -134,7 +137,7 @@ final class ExactRivalWaist {
                 return;
             }
             if (r.goal == null || !ExactRun.pulled(new ExactBack(problem.rules(), problem.goal), r.layers, false)) {
-                done(part, true, size, begin);
+                done(part, "refused by sets", size, begin);
                 return;
             }
             kept = alive(r.layers);
@@ -157,8 +160,34 @@ final class ExactRivalWaist {
             return;
         }
         if (answer == ExactRun.Decide.REFUSED) {
-            done(part, false, size, begin);
+            done(part, "refused by the walk", size, begin);
             return;
+        }
+        if (late()) {
+            over = true;
+            return;
+        }
+        if (TREE > 0 && size <= TREE_MOST) {
+            ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
+            tree.threads = 1;
+            if (say != null && part.depth >= LOUD) tree.say = say;
+            answer = tree.decide(trail, kept, (long) (TREE * 1.0e9));
+            if (answer == ExactRun.Decide.FOUND && truth == null) {
+                synchronized (this) {
+                    if (found == null) found = new ArrayList<ExactLand.Move>(tree.found);
+                    over = true;
+                }
+                return;
+            }
+            if (answer == ExactRun.Decide.REFUSED) {
+                synchronized (this) {
+                    byTree++;
+                }
+                done(part, "refused by the tree", size, begin);
+                return;
+            }
+            kept = alive(kept);
+            rest = new Part(kept, part.used, part.depth, part.name);
         }
         if (late() || waist(kept, part.used) < 0) {
             over = true;
@@ -172,12 +201,12 @@ final class ExactRivalWaist {
         divide(rest);
     }
 
-    private synchronized void done(Part part, boolean sets, int size, long begin) {
+    private synchronized void done(Part part, String how, int size, long begin) {
         parts++;
-        if (sets) bySets++;
-        else byWalk++;
+        if (how.endsWith("sets")) bySets++;
+        else if (how.endsWith("walk")) byWalk++;
         deepest = Math.max(deepest, part.depth);
-        tell(part, sets ? "refused by sets" : "refused by the walk", size, begin);
+        tell(part, how, size, begin);
     }
 
     private void tell(Part part, String what, int size, long begin) {

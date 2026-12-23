@@ -275,8 +275,10 @@ final class ExactRivalField {
         int many = 1;
         int lead = -1;
         for (int n = 0; n < nodes; n++) {
-            if (!nodeOpen[n] || tick[n] < first) continue;
-            if (tick[n] == first && !end[n]) {
+            if (!nodeOpen[n]) continue;
+            if (end[n] && tick[n] <= first) return null;
+            if (tick[n] < first) continue;
+            if (tick[n] == first) {
                 at[n] = 0;
                 if (lead < 0) lead = n;
             } else {

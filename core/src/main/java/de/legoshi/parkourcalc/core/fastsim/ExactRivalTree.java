@@ -135,7 +135,10 @@ final class ExactRivalTree {
     private int[] front;
     private static final double FRONTS = Double.parseDouble(System.getProperty("pkc.rival.fronts", "0.4"));
     private static final int MOST_FRONT = Integer.getInteger("pkc.rival.frontMost", 300);
-    private static final boolean LATER = !"false".equals(System.getProperty("pkc.rival.later"));
+    private static final double TAILS = Double.parseDouble(System.getProperty("pkc.rival.tails", "0"));
+    private static final int TAIL = Integer.getInteger("pkc.rival.tail", 8);
+    private static final int TAIL_MOST = Integer.getInteger("pkc.rival.tailMost", 3000);
+    private static final boolean LATER = Boolean.getBoolean("pkc.rival.later");
     private static final boolean BACKS = !"false".equals(System.getProperty("pkc.rival.backs"));
     private static final int FRONT = Integer.getInteger("pkc.rival.front", 8);
     private static final double LATE = Double.parseDouble(System.getProperty("pkc.rival.late", "0.01"));
@@ -383,6 +386,10 @@ final class ExactRivalTree {
         thin = f;
         if (done || f.openEdges() == 0) root.closed = true;
         if (root.closed || found) return;
+        if (TAILS > 0 && tails(f, threads)) {
+            root.closed = true;
+            return;
+        }
         if (probing) {
             root.closed = f.openEdges() == 0;
             return;
@@ -433,6 +440,27 @@ final class ExactRivalTree {
             if (own.seconds() > left || window[side][0] == first && window[side][1] == last) over[side] = true;
             if (side == 0) window[0][1] = Math.min(last, window[0][1] + FRONT);
             else window[1][0] = Math.max(first, window[1][0] - FRONT);
+        }
+        return false;
+    }
+
+    private boolean tails(ExactRivalField f, int threads) throws InterruptedException {
+        int last = 0;
+        for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
+        double all = TAILS * (deadline - System.nanoTime()) / 1.0e9;
+        long until = System.nanoTime() + (long) (1.0e9 * all);
+        for (int first = last - TAIL; first > f.tick[0] && System.nanoTime() < until && !over(); first -= 2) {
+            ExactRivalField part = f.later(first);
+            if (part == null || part.openEdges() == 0 || part.openEdges() > TAIL_MOST) continue;
+            ExactRivalTree own = new ExactRivalTree(places, Math.min(all / 4, (until - System.nanoTime()) / 1.0e9));
+            own.front = new int[] {first, last};
+            own.stop = stop;
+            own.say = say;
+            own.root = new Step(null, null, true);
+            own.grow(new Leaf(part, own.root), threads);
+            faults += own.faults;
+            tell("TAIL from tick %d places %d ways %d %s busy%s", first, part.openNodes(), part.openEdges(), own.state(), own.busiest());
+            if (own.refused()) return true;
         }
         return false;
     }
@@ -1120,7 +1148,8 @@ final class ExactRivalTree {
         if (f.openEdges() == 0) return true;
         if (blame == null) return false;
         if (blame.first > f.tick[0]) f = f.later(blame.first);
-        if (f == null || f.openEdges() == 0) return true;
+        if (f == null) return false;
+        if (f.openEdges() == 0) return true;
         for (int n = 1; n < f.nodes; n++) {
             double[] own = blame.weights[f.origin[n]] != null ? blame.weights[f.origin[n]] : f.tick[n] < TICKS ? blame.layer[f.tick[n]] : null;
             if (own != null && !f.end[n]) System.arraycopy(own, 0, f.weight, ExactRivalField.DIM * n, ExactRivalField.DIM);
