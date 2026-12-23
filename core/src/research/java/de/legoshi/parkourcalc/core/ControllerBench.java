@@ -225,12 +225,13 @@ public final class ControllerBench {
             c.poll();
         }
         if (c.pathChoice() != null) swaps(rig, c);
-        boolean valid = last > 0 && rig.lands(c.insertedAt(), last) && rig.sameAfterSaving(c.insertedAt(), last);
+        boolean lands = last > 0 && rig.lands(c.insertedAt(), last);
+        boolean valid = lands && rig.sameAfterSaving(c.insertedAt(), last);
         System.out.println(String.format(Locale.ROOT, "CTL %s %s threads %d | first %s | final %s | total %.1f s%s, real %.1f s | %s%s", name, how, threads,
                 last == 0 ? "none" : String.format(Locale.ROOT, "%.2f s %d ticks", firstAt, firstTicks),
                 last == 0 ? "none" : String.format(Locale.ROOT, "%d ticks at %.1f s", last, finalAt), total, stopped ? " (stopped)" : "",
                 (System.currentTimeMillis() - real0) / 1e3,
-                last == 0 ? "FAILED " + c.failure() : valid ? "replay ok" : "REPLAY FAILED " + rig.doubt(c.insertedAt(), last),
+                last == 0 ? "FAILED " + c.failure() : valid ? "replay ok" : (lands ? "REPLAY FAILED after saving " : "REPLAY FAILED ") + rig.doubt(c.insertedAt(), last),
                 c.retryTick() > 0 ? " | from retry tick " + c.retryTick() : ""));
         for (Map.Entry<Integer, List<InputRow>> e : kept.entrySet()) {
             Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + "." + e.getKey()), rig.absolute(keptAt, e.getValue()).getBytes(StandardCharsets.UTF_8));
@@ -532,7 +533,7 @@ public final class ControllerBench {
             parity = replay(tas, end);
             real = resuming(model);
             access = new WorldAccess(base, world, model);
-            controller = new RouteSearchController(inputs, state, real, access, this::checkpoint, () -> { }, t -> { });
+            controller = new RouteSearchController(inputs, state, real, access, this::checkpoint, () -> { }, this::forget);
             controller.setFastThreads(threads);
             if (Boolean.getBoolean("pkc.ctl.press")) controller.setPressesButtons(() -> true, row -> 10f);
             String opening = System.getProperty("pkc.ctl.from");
@@ -638,7 +639,7 @@ public final class ControllerBench {
         }
 
         String absolute(int at, List<InputRow> rows) {
-            model.restoreCheckpoint(checkpoints.get(at));
+            model.restoreCheckpoint(checkpoint(at));
             StringBuilder out = new StringBuilder();
             for (int i = 0; i < rows.size(); i++) {
                 model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(at + i));
@@ -703,7 +704,7 @@ public final class ControllerBench {
         }
 
         private boolean replays(int at, int ticks) {
-            Checkpoint cp = checkpoints.get(at);
+            Checkpoint cp = checkpoint(at);
             if (cp == null) return false;
             model.restoreCheckpoint(cp);
             for (int i = 0; i < ticks; i++) {

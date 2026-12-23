@@ -89,6 +89,8 @@ final class PlanCalmModel {
     private final int[] keys;
     private final float[] yaws;
     private final double[] goal;
+    int viaTick;
+    double[] via;
     private final FastWorld world;
     final double inertia;
     private final FastWorld[] worlds;
@@ -749,6 +751,9 @@ final class PlanCalmModel {
         }
         for (int i = 0; i < 2; i++) {
             within(i, n, goal[2 * i], goal[2 * i + 1]);
+            if (via != null) {
+                within(i, viaTick, via[2 * i], via[2 * i + 1]);
+            }
             if (joins && hit[i][n - 1] == 0) {
                 double move = (motion(trace[n], i) - kick[i][n - 1]) / drag[n - 1];
                 row(MOVE, n - 1, i, 1, -move - JOINED);
@@ -1304,6 +1309,10 @@ final class PlanCalmModel {
         double g = gain * sign[k] * Math.PI / 180.0;
         line[t] = axis[k] == 0 ? -g * path.thrust[1][t] : g * path.thrust[0][t];
         pull[t] = -g * path.thrust[axis[k]][t] * Math.PI / 180.0;
+    }
+
+    boolean passesVia(FastPlayer[] played) {
+        return via == null || within(via, played[viaTick].posX, played[viaTick].posZ);
     }
 
     int breaks(FastPlayer[] played) {

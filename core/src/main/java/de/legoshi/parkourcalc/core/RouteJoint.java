@@ -1,0 +1,241 @@
+package de.legoshi.parkourcalc.core;
+
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
+import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+final class RouteJoint {
+
+    static final boolean ON = !"false".equals(System.getProperty("pkc.route.joint"));
+    static final int MOST_LEAD = Integer.getInteger("pkc.route.jointLead", 30);
+    static final int MOST_TICKS = Integer.getInteger("pkc.route.jointTicks", 120);
+    private static final long NANOS = Long.getLong("pkc.route.jointMs", 6000L) * 1_000_000L;
+    private static final int ROUGH_TICKS = 3;
+    private static final double WORTH_IT = 0.8;
+    private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.jointRough", "30"));
+
+    static final class Written {
+        private final List<InputRow> route;
+
+        Written(List<InputRow> rows) {
+            route = new ArrayList<InputRow>(rows.size());
+            for (InputRow row : rows) route.add(row.copy());
+        }
+
+        int untouchedBefore(List<InputRow> rows, int end) {
+            int count = 0;
+            while (count < route.size() && count < end && same(rows.get(end - 1 - count), route.get(route.size() - 1 - count))) count++;
+            return count;
+        }
+
+        private static boolean same(InputRow a, InputRow b) {
+            for (InputRow.Key key : InputRow.Key.ALL) if (a.isKeyActive(key) != b.isKeyActive(key)) return false;
+            return Objects.equals(a.getYaw(), b.getYaw()) && a.isYawLocked() == b.isYawLocked() && Objects.equals(a.getPitch(), b.getPitch())
+                    && a.getHotbarSlot() == b.getHotbarSlot() && a.sameEffects(b) && !a.isTeleportEnabled();
+        }
+    }
+
+    static final class Smooth {
+        final List<InputRow> rows;
+        final double[] turns;
+
+        private Smooth(List<InputRow> rows, double[] turns) {
+            this.rows = rows;
+            this.turns = turns;
+        }
+    }
+
+    final int first;
+    final int lead;
+    private final MinecraftAccess mc;
+    private final Simulator simulator;
+    private final Checkpoint start;
+    private final RouteSearch.Patches patches;
+    private final ConstraintGoal between;
+    private final ConstraintGoal goal;
+    private final List<InputRow> rows;
+    private final List<InputRow> longer;
+    private final int threads;
+    private final Thread thread;
+    private volatile WaveRoute calming;
+    private volatile boolean cancelled;
+    private volatile Smooth calm;
+    private volatile Smooth calmLonger;
+    private volatile String note = "";
+
+    RouteJoint(MinecraftAccess mc, Simulator simulator, Checkpoint start, int first, int lead, List<InputRow> rows,
+               List<InputRow> longer, RouteSearch.Patches patches, ConstraintGoal between, ConstraintGoal goal, int threads) {
+        this.mc = mc;
+        this.simulator = simulator;
+        this.start = start;
+        this.first = first;
+        this.lead = lead;
+        this.rows = rows;
+        this.longer = longer;
+        this.patches = patches;
+        this.between = between;
+        this.goal = goal;
+        this.threads = threads;
+        thread = new Thread(this::run, "pkc-route-joint");
+        thread.setDaemon(true);
+    }
+
+    static int lead(Written written, List<InputRow> all, int end) {
+        if (written == null || end >= all.size()) return 0;
+        int most = Math.min(MOST_LEAD, written.untouchedBefore(all, end));
+        InputRow next = all.get(end);
+        for (int i = 0; i < most; i++) {
+            InputRow row = all.get(end - 1 - i);
+            boolean looks = row.getPitch() != null && row.getPitch() != 0f;
+            if (looks || row.isYawLocked() || row.isKeyActive(InputRow.Key.LEFT_CLICK) || row.isKeyActive(InputRow.Key.RIGHT_CLICK)
+                    || !row.sameEffects(next)) return i;
+        }
+        return most;
+    }
+
+    static boolean rough(List<InputRow> rows) {
+        for (int i = 0; i < Math.min(ROUGH_TICKS, rows.size()); i++) {
+            Float turn = rows.get(i).getYaw();
+            if (turn != null && Math.abs(turn) > ROUGH) return true;
+        }
+        return false;
+    }
+
+    void begin() {
+        thread.start();
+    }
+
+    boolean running() {
+        return thread.isAlive();
+    }
+
+    void cancel() {
+        cancelled = true;
+        WaveRoute w = calming;
+        if (w != null) w.cancel();
+    }
+
+    Smooth calm() {
+        return cancelled ? null : calm;
+    }
+
+    Smooth longer() {
+        return cancelled ? null : calmLonger;
+    }
+
+    String note() {
+        return note;
+    }
+
+    private void run() {
+        try {
+            int most = longer == null ? rows.size() : Math.max(rows.size(), longer.size());
+            FastRoute fast = mc.runOnServerThread(() -> FastRoute.build(mc, simulator, start, around(), patches, first, most));
+            if (fast == null) return;
+            FastWorld[] timeline = fast.timeline(patches, first, most);
+            Smooth shortest = smooth(fast, timeline, rows, false);
+            if (shortest == null) return;
+            if (longer != null) calmLonger = smooth(fast, timeline, longer, true);
+            calm = shortest;
+        } catch (RuntimeException failed) {
+            note = "failed: " + failed;
+        }
+    }
+
+    private Smooth smooth(FastRoute fast, FastWorld[] timeline, List<InputRow> from, boolean keepsOld) {
+        long begin = System.nanoTime();
+        WaveRoute wave = new WaveRoute(timeline != null ? timeline[0] : fast.world, fast.start, goal, null, from.get(0))
+                .timeline(timeline).threads(threads).via(lead, between.region());
+        wave.seeksCalmerLength = false;
+        if (cancelled) return null;
+        if (!wave.lands(from)) {
+            note += "these rows do not land here; ";
+            return null;
+        }
+        double[] now = wave.turns(from);
+        calming = wave;
+        Thread clock = clock(wave);
+        if (!cancelled) wave.calm(from);
+        clock.interrupt();
+        List<InputRow> best = null;
+        double[] least = now;
+        int off = 0;
+        for (List<InputRow> choice : wave.calmChoices) {
+            if (choice.size() != from.size()) continue;
+            double[] turns = wave.turns(choice);
+            if (turns[3] >= least[3] || turns[2] > now[2]) continue;
+            if (mc.runOnServerThread(() -> holds(fast, choice))) {
+                best = choice;
+                least = turns;
+            } else {
+                off++;
+            }
+        }
+        note += String.format(Locale.ROOT, "%d with %d before in %.1f s, largest %.0f to %.0f, sum %.0f to %.0f, worth %.1f to %.1f, %d choices, %d refused; ",
+                from.size(), lead, (System.nanoTime() - begin) / 1e9, now[2], least[2], now[1], least[1], now[3], least[3],
+                wave.calmChoices.size(), off);
+        if (best != null && worthIt(now, least)) return new Smooth(best, least);
+        return keepsOld ? new Smooth(from, now) : null;
+    }
+
+    static boolean worthIt(double[] now, double[] fresh) {
+        return fresh[3] <= WORTH_IT * now[3];
+    }
+
+    private static Thread clock(WaveRoute wave) {
+        Thread clock = new Thread(() -> {
+            try {
+                Thread.sleep(NANOS / 1_000_000L);
+            } catch (InterruptedException done) {
+                return;
+            }
+            wave.cancel();
+        }, "pkc-route-joint-clock");
+        clock.setDaemon(true);
+        clock.start();
+        return clock;
+    }
+
+    private AABB around() {
+        AABB a = goal.region();
+        AABB b = between.region();
+        return new AABB(new Vec3dCore(Math.min(a.min.x, b.min.x), Math.min(a.min.y, b.min.y), Math.min(a.min.z, b.min.z)),
+                new Vec3dCore(Math.max(a.max.x, b.max.x), Math.max(a.max.y, b.max.y), Math.max(a.max.z, b.max.z)));
+    }
+
+    private boolean holds(FastRoute fast, List<InputRow> choice) {
+        String missed = fast.verify(simulator, start, choice, patches, first, goal);
+        if (missed != null) {
+            note += missed + "; ";
+            return false;
+        }
+        try {
+            simulator.restoreCheckpoint(start);
+            for (int i = 0; i < lead; i++) {
+                simulator.setBlockPatches(patches.at(first + i));
+                simulator.applyInput(choice.get(i));
+                simulator.tick();
+            }
+            RouteProbe at = RouteProbe.read(simulator);
+            if (!between.reached(at)) note += String.format(Locale.ROOT, "refused at %.4f %.4f %.4f ground %b; ", at.position.x, at.position.y, at.position.z, at.onGround);
+            return between.reached(at);
+        } finally {
+            simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
+        }
+    }
+}
