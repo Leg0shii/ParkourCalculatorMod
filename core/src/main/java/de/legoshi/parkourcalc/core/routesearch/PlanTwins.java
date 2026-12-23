@@ -30,7 +30,7 @@ final class PlanTwins {
         if (c.grab == null || !map.ladders[c.grab.ladder].wet() || c.start == null) {
             return null;
         }
-        List<Object> out = new ArrayList<Object>(PlanDeadEnds.way(c.draft));
+        List<Object> out = PlanDeadEnds.way(c.draft);
         PlanReach.Climb grab = c.grab;
         PlanReach.Climb climb = c.path.get(c.path.size() - 1).leg.climb;
         out.addAll(Arrays.<Object>asList(grab.ladder, grab.touch, grab.kicks, grab.beside, grab.turn, grab.slack, c.miss, c.walls));
