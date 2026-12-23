@@ -49,6 +49,7 @@ public final class ExactWorldsLook {
                     low[axis] = 2.0 + 9.0 * random.nextDouble();
                     high[axis] = low[axis] + (random.nextInt(3) == 0 ? 0.5 : 0.05) * random.nextDouble();
                 }
+                if (random.nextInt(3) > 0) high[1] = low[1];
                 double[][] places = sight.places(low[0], low[1] - 1.62, low[2], high[0], high[1] - 1.62, high[2]);
                 boolean open = places.length > 0;
                 if (open) seen++;
