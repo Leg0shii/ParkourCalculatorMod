@@ -81,6 +81,7 @@ final class RouteChainKick {
     private static final double BEHIND = 8.0;
     private static final double SPARE = 2.0;
     private static final int WIDE = 2;
+    private static final boolean WADES = !"false".equals(System.getProperty("pkc.route.chainWades"));
     private static final int TALL = 2;
     private static final double DRIFTS = 14.0;
     private static final double DRIFTS_DRY = 8.0;
@@ -344,6 +345,7 @@ final class RouteChainKick {
         List<Spot> known = new ArrayList<Spot>();
         for (Spot kick : kicks) {
             if (kick.rise != null) {
+                kick.soonest();
                 known.add(kick);
             }
         }
@@ -356,6 +358,7 @@ final class RouteChainKick {
             }
             for (Spot kick : found) {
                 kick.rise = kick.chained;
+                kick.soonest();
             }
             known.addAll(found);
         }
@@ -375,7 +378,7 @@ final class RouteChainKick {
 
     private float[] onward(Spot kick, Spot next, Spot other, int ticks, int later, int longer, double lift) {
         return tables.computeIfAbsent(Arrays.<Object>asList(next.rise, other == null ? null : other.rise, ticks, later, longer, lift, kick.pool[2], kick.pool[3]),
-                k -> table((y, vy) -> Math.min(later + flight(y, vy, ticks, next), other == null ? NEVER : longer + flight(y, vy, ticks, other)), lift, kick.pool[2], kick.pool[3]));
+                k -> table((y, vy) -> Math.min(flight(y, vy, ticks, next, later), other == null ? NEVER : flight(y, vy, ticks, other, longer)), lift, kick.pool[2], kick.pool[3]));
     }
 
     private boolean onward(Spot kick, List<Spot> known) {
@@ -391,7 +394,7 @@ final class RouteChainKick {
                 continue;
             }
             int flight = flown(off(other.pool, x, z), CROSSING);
-            double all = flight + Math.round((apart - off(other.pool, x, z)) / SWIMMING) + other.after((other.pool[2] + other.pool[3]) / 2, 0.0);
+            double all = flight + other.waded((other.pool[2] + other.pool[3]) / 2, 0.0, Math.round((apart - off(other.pool, x, z)) / SWIMMING));
             if (flight < AHEAD && all < least) {
                 least = all;
                 to = other;
@@ -410,7 +413,7 @@ final class RouteChainKick {
         least = NEVER;
         for (Spot other : known) {
             double apart = off(other.rect, x, z) - off(other.pool, x, z);
-            double all = apart / SWIMMING + other.after((other.pool[2] + other.pool[3]) / 2, 0.0);
+            double all = other.waded((other.pool[2] + other.pool[3]) / 2, 0.0, apart / SWIMMING);
             if (other.pool == next.pool && other.lift == -NEVER != (next.lift == -NEVER) && all < least) {
                 least = all;
                 second = other;
@@ -461,6 +464,7 @@ final class RouteChainKick {
         double outX;
         double outZ;
         double least = NEVER;
+        double soonest = NEVER;
         float[] rise;
         float[] chained;
         IntFunction<float[]> flown;
@@ -481,11 +485,16 @@ final class RouteChainKick {
             return lift == -NEVER ? NEVER : lift;
         }
 
-        void least() {
-            least = after;
+        void soonest() {
+            soonest = after;
             for (int i = 0; rise != null && i < rise.length; i++) {
-                least = i == 0 ? rise[i] : Math.min(least, rise[i]);
+                soonest = i == 0 ? rise[i] : Math.min(soonest, rise[i]);
             }
+        }
+
+        void least() {
+            soonest();
+            least = soonest;
             least -= rise != null && rise == chained ? QUICKER : 0.0;
         }
 
@@ -534,6 +543,10 @@ final class RouteChainKick {
                 paced[ticks] = flown.apply(ticks);
             }
             return read(paced[ticks], low, y, vy) + EVEN * Math.max(0.0, CROSSING - pace);
+        }
+
+        double waded(double y, double vy, double wading) {
+            return WADES ? Math.max(after(y, vy), wading + soonest) : wading + after(y, vy);
         }
 
         double after(double y, double vy) {
@@ -810,10 +823,10 @@ final class RouteChainKick {
         return NEVER;
     }
 
-    private static double flight(double y, double vy, int least, Spot next) {
+    private static double flight(double y, double vy, int least, Spot next, int wading) {
         for (int n = 0; n < AHEAD && y > next.pool[2]; n++) {
             if (n >= least && y < next.pool[3]) {
-                return n + next.after(y, vy);
+                return n + next.waded(y, vy, wading);
             }
             y += vy;
             vy = (vy - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;

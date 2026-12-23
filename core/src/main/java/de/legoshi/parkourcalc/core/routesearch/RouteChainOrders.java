@@ -274,6 +274,7 @@ final class RouteChainOrders {
             }
             found.accept(keys, yaws);
         };
+        lane.states = Arrays.copyOfRange(from.states, from.begins, from.states.length);
         lane.better(from.begins == 0 ? origin.copy() : from.states[from.begins].copy(), from.places());
     }
 
