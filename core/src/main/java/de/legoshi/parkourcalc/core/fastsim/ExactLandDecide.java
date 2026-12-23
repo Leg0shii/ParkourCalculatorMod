@@ -21,6 +21,8 @@ final class ExactLandDecide implements ExactRun.Decide {
     long failed;
     private static final boolean ALIKE = Boolean.getBoolean("pkc.learn.alike");
     long anew;
+    BooleanSupplier hard;
+    private static final long GRACE = Long.getLong("pkc.land.graceMs", 1500L) * 1000000L;
     int threads = Integer.getInteger("pkc.learn.threads", 1);
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 
@@ -42,6 +44,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         final long end = System.nanoTime() + Math.min(nanos, most);
         final AtomicInteger verdict = new AtomicInteger(ExactLearn.OVER);
         final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end || verdict.get() != ExactLearn.OVER;
+        final BooleanSupplier late = hard == null ? over : () -> hard.getAsBoolean() || System.nanoTime() > end + GRACE || verdict.get() != ExactLearn.OVER;
         final ExactLearn learn = new ExactLearn(problem, trail, open);
         if (HANDED) learn.older = last;
         if (before != null) before.accept(learn);
@@ -59,7 +62,7 @@ final class ExactLandDecide implements ExactRun.Decide {
                 for (int lap = 0; ; lap++) {
                     final ExactLearn now = walk;
                     now.stop = over;
-                    now.lander = way -> lands(now, way, over);
+                    now.lander = way -> lands(now, way, late);
                     long left = end - System.nanoTime();
                     int answer = now.run(anew > 0L ? Math.min(left, anew << Math.min(20, lap / LAPS)) : left);
                     if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);

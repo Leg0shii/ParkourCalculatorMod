@@ -172,6 +172,7 @@ final class ExactWindow {
             end.walk.anew = anew;
         }
         if (end.walk != null) end.walk.say = say;
+        if (end.walk != null) end.walk.hard = stop;
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
         run.stopped = over;
