@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -84,6 +85,8 @@ final class RouteOrderFlight {
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.order.rough", "0.003"));
     private static final boolean LEAST = !"false".equals(System.getProperty("pkc.order.least"));
     private static final double SAME_SPEED = 2.0e-5;
+    static final boolean RESTORES = !"false".equals(System.getProperty("pkc.order.restores"));
+    private static final boolean CLAMPS_NOW = !"false".equals(System.getProperty("pkc.order.clampsNow"));
     private static final boolean WARM = !"false".equals(System.getProperty("pkc.order.warm"));
     private static final double TURNS_FROM = 1.0;
     private static final int EARLIER = 1;
@@ -106,7 +109,13 @@ final class RouteOrderFlight {
     static final class Scene {
         boolean tells;
         final PlanMap map;
+        private static final int MOST_CELLS = 1 << 20;
         private final Map<Long, List<double[]>> near = new HashMap<Long, List<double[]>>();
+        private int gridX;
+        private int gridZ;
+        private int gridWide;
+        private int gridDeep;
+        private List<double[]>[] grid;
 
         private final Map<PlanLadder, double[]> columns = new ConcurrentHashMap<PlanLadder, double[]>();
         private final Map<Integer, List<double[]>> middles = new ConcurrentHashMap<Integer, List<double[]>>();
@@ -121,6 +130,30 @@ final class RouteOrderFlight {
                     }
                 }
             }
+            grid();
+        }
+
+        @SuppressWarnings("unchecked")
+        private void grid() {
+            int fromX = Integer.MAX_VALUE;
+            int fromZ = Integer.MAX_VALUE;
+            int toX = Integer.MIN_VALUE;
+            int toZ = Integer.MIN_VALUE;
+            for (long key : near.keySet()) {
+                fromX = Math.min(fromX, (int) (key >> 32));
+                toX = Math.max(toX, (int) (key >> 32));
+                fromZ = Math.min(fromZ, (int) key);
+                toZ = Math.max(toZ, (int) key);
+            }
+            if (near.isEmpty() || (toX - (long) fromX + 1) * (toZ - (long) fromZ + 1) > MOST_CELLS) {
+                return;
+            }
+            gridX = fromX;
+            gridZ = fromZ;
+            gridWide = toX - fromX + 1;
+            gridDeep = toZ - fromZ + 1;
+            grid = new List[gridWide * gridDeep];
+            near.forEach((key, blocks) -> grid[((int) (key >> 32) - gridX) * gridDeep + (int) (long) key - gridZ] = blocks);
         }
 
         private static long key(double x, double z) {
@@ -178,7 +211,13 @@ final class RouteOrderFlight {
         }
 
         List<double[]> at(double x, double z) {
-            return near.getOrDefault(key(x, z), new ArrayList<double[]>());
+            if (grid != null) {
+                int cellX = (int) Math.floor(x) - gridX;
+                int cellZ = (int) Math.floor(z) - gridZ;
+                List<double[]> blocks = cellX < 0 || cellX >= gridWide || cellZ < 0 || cellZ >= gridDeep ? null : grid[cellX * gridDeep + cellZ];
+                return blocks == null ? Collections.<double[]>emptyList() : blocks;
+            }
+            return near.getOrDefault(key(x, z), Collections.<double[]>emptyList());
         }
 
         boolean solid(double x, double z, double low, double high) {
@@ -819,12 +858,21 @@ final class RouteOrderFlight {
     private static double gap(double[] a, double[] b) {
         double x = Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1]));
         double z = Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3]));
-        return Math.hypot(x, z);
+        return Math.sqrt(x * x + z * z);
     }
 
     private static boolean holds(List<double[]> rects, double[] one) {
         for (double[] rect : rects) {
             if (Arrays.equals(rect, one)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean met(List<double[]> met, double[] b) {
+        for (double[] other : met) {
+            if (same(other, b)) {
                 return true;
             }
         }
@@ -853,7 +901,7 @@ final class RouteOrderFlight {
             if (lates.containsKey(t)) {
                 out.get(leg).add(new RouteOrderLabel.Turn(t + offset - chain.get(leg).leaves(), lates.get(t), LATE));
             }
-            Set<List<Object>> met = new HashSet<List<Object>>();
+            List<double[]> met = new ArrayList<double[]>();
             for (int dx = -AROUND; dx <= AROUND; dx++) {
                 for (int dz = -AROUND; dz <= AROUND; dz++) {
                     double[] rung = slips[t] ? scene.rung(relax.placeX[t] + dx, relax.placeZ[t] + dz, y[t]) : null;
@@ -862,9 +910,10 @@ final class RouteOrderFlight {
                         all.add(rung);
                     }
                     for (double[] b : all) {
-                        if (b[4] >= high[t] + BODY - SAME || b[5] <= low[t] + SAME || !met.add(corner(b, t))) {
+                        if (b[4] >= high[t] + BODY - SAME || b[5] <= low[t] + SAME || met(met, b)) {
                             continue;
                         }
+                        met.add(b);
                         int best = 0;
                         for (int side = 1; side < RouteOrderDual.SIDES; side++) {
                             best = clear(b, side, side < 2 ? relax.placeX[t] : relax.placeZ[t]) > clear(b, best, best < 2 ? relax.placeX[t] : relax.placeZ[t]) ? side : best;
@@ -1435,6 +1484,7 @@ final class RouteOrderFlight {
         double[] wasX = Arrays.copyOf(relax.leanX, n);
         double[] wasZ = Arrays.copyOf(relax.leanZ, n);
         double now = miss;
+        Object[] state = RESTORES ? state() : null;
         int side = 1;
         boolean part = false;
         for (int round = 0; round < WHOLE_ROUNDS; round++) {
@@ -1469,6 +1519,10 @@ final class RouteOrderFlight {
         }
         if (now <= Math.max(fits, miss)) {
             return now;
+        }
+        if (state != null) {
+            back(state);
+            return miss;
         }
         System.arraycopy(wasX, 0, relax.leanX, 0, n);
         System.arraycopy(wasZ, 0, relax.leanZ, 0, n);
@@ -1516,6 +1570,27 @@ final class RouteOrderFlight {
         glides();
     }
 
+    Object[] state() {
+        return new Object[]{relax.saved(), relax.placeX.clone(), relax.placeZ.clone(), relax.thrustX.clone(), relax.thrustZ.clone(), relax.stillX.clone(), relax.stillZ.clone(), relax.keepX.clone(), relax.keepZ.clone(), walls[0].clone(), walls[1].clone(), walls[2].clone(), walls[3].clone(), new HashMap<List<Object>, Integer>(sides), new HashMap<Integer, Integer>(speeds), relax.leanX.clone(), relax.leanZ.clone(), relax.lost, trails.clone()};
+    }
+
+    @SuppressWarnings("unchecked")
+    void back(Object[] state) {
+        relax.back((Object[]) state[0]);
+        Object[] now = {null, relax.placeX, relax.placeZ, relax.thrustX, relax.thrustZ, relax.stillX, relax.stillZ, relax.keepX, relax.keepZ, walls[0], walls[1], walls[2], walls[3]};
+        for (int i = 1; i < now.length; i++) {
+            System.arraycopy(state[i], 0, now[i], 0, Array.getLength(now[i]));
+        }
+        sides.clear();
+        sides.putAll((Map<List<Object>, Integer>) state[now.length]);
+        speeds.clear();
+        speeds.putAll((Map<Integer, Integer>) state[now.length + 1]);
+        System.arraycopy(state[now.length + 2], 0, relax.leanX, 0, relax.leanX.length);
+        System.arraycopy(state[now.length + 3], 0, relax.leanZ, 0, relax.leanZ.length);
+        relax.lost = (Boolean) state[now.length + 4];
+        System.arraycopy(state[now.length + 5], 0, trails, 0, trails.length);
+    }
+
     void gives(double miss) {
         enough = miss;
         relax.hopeless = 2.0 * miss;
@@ -1533,6 +1608,7 @@ final class RouteOrderFlight {
         }
         boolean lost = relax.lost;
         Object[] known = relax.saved();
+        Object[] state = RESTORES ? state() : null;
         relax.open();
         sides.clear();
         Arrays.fill(trails, null);
@@ -1540,6 +1616,10 @@ final class RouteOrderFlight {
         double anew = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
         if (anew < miss || lost && relax.lost) {
             return anew;
+        }
+        if (state != null) {
+            back(state);
+            return miss;
         }
         relax.back(known);
         double again = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
@@ -1571,13 +1651,15 @@ final class RouteOrderFlight {
     }
 
     private void keep(RouteOrderLabel label, RouteOrderLabel known, int from) {
-        label.x = Arrays.copyOf(known.x, label.tick + 1);
-        label.z = Arrays.copyOf(known.z, label.tick + 1);
-        System.arraycopy(relax.placeX, 0, label.x, from, n + 1);
-        System.arraycopy(relax.placeZ, 0, label.z, from, n + 1);
+        double[] x = Arrays.copyOf(known.x, label.tick + 1);
+        double[] z = Arrays.copyOf(known.z, label.tick + 1);
+        System.arraycopy(relax.placeX, 0, x, from, n + 1);
+        System.arraycopy(relax.placeZ, 0, z, from, n + 1);
         label.drag = relax.drag[n - 1];
         label.moveX = relax.drag[n - 1] * (relax.placeX[n] - relax.placeX[n - 1]);
         label.moveZ = relax.drag[n - 1] * (relax.placeZ[n] - relax.placeZ[n - 1]);
+        label.z = z;
+        label.x = x;
     }
 
     private static int landing(double[][] known) {
@@ -1745,6 +1827,7 @@ final class RouteOrderFlight {
     private boolean rows() {
         boolean more = false;
         worst = 0.0;
+        more |= CLAMPS_NOW && done > 0 && done < n && holds[done] && hangs(done) && slowed(done);
         for (int t = done + 1; t <= n; t++) {
             double x = relax.placeX[t];
             double z = relax.placeZ[t];
@@ -1863,7 +1946,9 @@ final class RouteOrderFlight {
     }
 
     private static double off(double[] r, double x, double z) {
-        return Math.hypot(Math.max(0.0, Math.max(r[0] - x, x - r[1])), Math.max(0.0, Math.max(r[2] - z, z - r[3])));
+        double alongX = Math.max(0.0, Math.max(r[0] - x, x - r[1]));
+        double alongZ = Math.max(0.0, Math.max(r[2] - z, z - r[3]));
+        return Math.sqrt(alongX * alongX + alongZ * alongZ);
     }
 
     private double[] home(int t, double[] nearest) {
