@@ -34,7 +34,7 @@ final class RouteOrderDives {
     private static final int MOST_FINISHES = 3;
     private static final double HEIGHTS = 10.0;
     private static final long FINISH_WORK = 2_000_000L;
-    private static final long FINISH_NANOS = 1_500_000_000L;
+    private static final long FINISH_NANOS = 2_500_000_000L;
     private static final double CLIMB = 0.1176;
     private static final double NEAR = 0.3;
 
