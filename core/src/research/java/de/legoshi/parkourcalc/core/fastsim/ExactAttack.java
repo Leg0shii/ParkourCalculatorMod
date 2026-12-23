@@ -312,7 +312,7 @@ public final class ExactAttack {
         FastPlayer a = path.get(held);
         FastPlayer q = path.get(held + 1);
         ProofSet point = ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ);
-        System.out.println("DEBUG width " + (c.modes == null ? 0 : c.modes.width) + " trail holds it " + (held + 1 >= c.horizon ? "end" : trail.within(held + 1, q.posY, q.posY, q.motionY, q.motionY, q.onGround, point)));
+        System.out.println("DEBUG width " + (c.modes == null ? 0 : c.modes.width) + " trail holds it " + (held + 1 >= c.horizon ? "end" : trail.within(held + 1, q.posY, q.posY, q.motionY, q.motionY, q.onGround, point, null)));
         for (int t = held; t <= held + 1 && t < learn.layers.size(); t++) {
             FastPlayer p = path.get(t);
             for (ProofSearch.Entry e : learn.layers.get(t)) {

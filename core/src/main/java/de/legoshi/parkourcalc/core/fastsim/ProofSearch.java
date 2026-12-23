@@ -670,7 +670,7 @@ final class ProofSearch {
         double slow = shape == null ? node.vy : shape.slowest();
         double fast = shape == null ? node.vy : shape.fastest();
         if (trail != null) {
-            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set);
+            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set, node.tile);
             if (kept == null) {
                 made.pruned++;
                 return;

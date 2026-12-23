@@ -129,6 +129,7 @@ final class ExactRivalTree {
     private int[] front;
     private static final double FRONTS = Double.parseDouble(System.getProperty("pkc.rival.fronts", "0.4"));
     private static final int MOST_FRONT = Integer.getInteger("pkc.rival.frontMost", 300);
+    private static final boolean BACKS = !"false".equals(System.getProperty("pkc.rival.backs"));
     private static final int FRONT = Integer.getInteger("pkc.rival.front", 8);
     private static final double LATE = Double.parseDouble(System.getProperty("pkc.rival.late", "0.01"));
     private static final int BROAD = Integer.getInteger("pkc.rival.broad", 900);
@@ -259,24 +260,35 @@ final class ExactRivalTree {
         for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
         int coarse = join.width(f, ExactRivalJoin.LEVELS - 1) > NARROW ? ExactRivalJoin.ROUGH : ExactRivalJoin.LEVELS - 1;
         long until = System.nanoTime() + (long) (share * (deadline - System.nanoTime()));
-        for (int high = first + FRONT; high < last + FRONT && !over(); high += FRONT) {
+        int[][] window = {{first, Math.min(first + FRONT, last)}, {BACKS ? Math.max(first, last - FRONT) : first, last}};
+        boolean[] over = {false, !BACKS};
+        while (!over() && !(over[0] && over[1])) {
+            ExactRivalField[] part = new ExactRivalField[2];
+            for (int side = 0; side < 2; side++) {
+                if (over[side]) continue;
+                part[side] = join.front(f, coarse, window[side][0], window[side][1], 0);
+                if (part[side].openNodes() > MOST_FRONT / 2) part[side] = join.front(f, coarse, window[side][0], window[side][1], 1);
+                over[side] = part[side].openNodes() > MOST_FRONT;
+            }
+            if (over[0] && over[1]) return false;
+            int side = over[0] || !over[1] && part[1].openNodes() < part[0].openNodes() ? 1 : 0;
             double left = 0.6 * (until - System.nanoTime()) / 1.0e9;
             if (left < 0.3) return false;
             ExactRivalTree own = new ExactRivalTree(places, left);
-            own.front = new int[] {first, Math.min(high, last)};
+            own.front = window[side].clone();
             own.stop = stop;
             own.truth = truth;
             own.say = say;
             own.root = new Step(null, null, true);
-            Leaf leaf = new Leaf(join.front(f, coarse, first, own.front[1], 0), own.root);
-            if (leaf.field.openNodes() > MOST_FRONT / 2) leaf.field = join.front(f, coarse, first, own.front[1], 1);
-            if (leaf.field.openNodes() > MOST_FRONT) return false;
+            Leaf leaf = new Leaf(part[side], own.root);
             leaf.level = 0;
             own.grow(leaf, threads);
             faults += own.faults;
-            tell("FRONT to tick %d places %d ways %d %s busy%s", own.front[1], leaf.field.openNodes(), leaf.field.openEdges(), own.state(), own.busiest());
+            tell("%s tick %d places %d ways %d %s busy%s", side == 0 ? "FRONT to" : "BACK from", window[side][1 - side], leaf.field.openNodes(), leaf.field.openEdges(), own.state(), own.busiest());
             if (own.refused()) return true;
-            if (own.seconds() > left) return false;
+            if (own.seconds() > left || window[side][0] == first && window[side][1] == last) over[side] = true;
+            if (side == 0) window[0][1] = Math.min(last, window[0][1] + FRONT);
+            else window[1][0] = Math.max(first, window[1][0] - FRONT);
         }
         return false;
     }
