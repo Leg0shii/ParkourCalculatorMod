@@ -16,13 +16,14 @@ public final class ExactLandPieces {
     private static final int EARLY = Integer.getInteger("pkc.pieces.early", 2);
     private static final int KIND = Integer.getInteger("pkc.pieces.kind", ExactRail.NEAREST);
     private static final boolean LOUD = Boolean.getBoolean("pkc.pieces.say");
+    private static final boolean LAZY = !"false".equals(System.getProperty("pkc.pieces.lazy"));
     private static final double TALLEST = 1.3;
     private static final int LEAST = 6;
 
     private ExactLandPieces() {
     }
 
-    private static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds) throws Exception {
+    static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds, String[] answer) throws Exception {
         long since = System.nanoTime();
         BooleanSupplier stop = new ExactLane.Halt(() -> System.nanoTime() - since > seconds * 1e9);
         int to = Math.min(path.size() - 1, at + wide);
@@ -34,7 +35,8 @@ public final class ExactLandPieces {
         ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, 1, stop);
         ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
-        decide.walk.before = walk -> rail.lead(walk, KIND, stop);
+        if (LAZY) decide.walk.orders = worker -> rail.along(KIND);
+        else decide.walk.before = walk -> rail.lead(walk, KIND, stop);
         if (LOUD) decide.walk.say = System.out::println;
         ExactRun run = new ExactRun(c);
         run.threads = 1;
@@ -46,7 +48,8 @@ public final class ExactLandPieces {
         ExactReport r = run.run((long) (seconds * 1e9));
         boolean found = !decide.found().isEmpty();
         String said = found ? "FOUND" : r.refused >= c.horizon ? "no" : stop.getAsBoolean() ? "cut" : "open";
-        System.out.println(String.format(Locale.ROOT, "PIECE %dx%.1f %d to %d of %d: %s %.1fs", wide, tube, at, to, path.size() - 1, said, (System.nanoTime() - since) / 1e9));
+        if (answer != null) answer[0] = said;
+        else System.out.println(String.format(Locale.ROOT, "PIECE %dx%.2f %d to %d of %d: %s %.1fs", wide, tube, at, to, path.size() - 1, said, (System.nanoTime() - since) / 1e9));
         if (!found) return null;
         List<String> out = new ArrayList<String>(rows.subList(0, from));
         for (ExactLand.Move m : decide.found()) out.add(m.keys + " " + m.yaw);
@@ -73,7 +76,7 @@ public final class ExactLandPieces {
             while (at < Math.min(last, path.size() - 1 - LEAST) && System.nanoTime() - begin < total * 1e9) {
                 List<String> all = null;
                 try {
-                    all = ask(p, path, rows, at, wide, tube, Math.min(each, total - (System.nanoTime() - begin) / 1e9));
+                    all = ask(p, path, rows, at, wide, tube, Math.min(each, total - (System.nanoTime() - begin) / 1e9), null);
                 } catch (Exception e) {
                     System.out.println("PIECE " + at + " FAILED " + e);
                 }
