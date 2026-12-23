@@ -84,7 +84,6 @@ public final class PlanSearch {
         boolean shiftedOpen;
         PlanGuide guide;
         public int extraTicks = 24;
-        public boolean farWaits = PlanNearby.ALWAYS;
         public int mostPlans = 3000;
         public long listWork = 400_000L;
         public int firstAttempts = 16;
@@ -2088,7 +2087,7 @@ public final class PlanSearch {
                     }
                     return;
                 }
-                if (config.farWaits && !config.siblings && !level.again && !level.leaps() && level.root.nearby.far(draft)) {
+                if (!config.siblings && !level.again && !level.leaps() && level.root.nearby.far(draft)) {
                     hopsUnseen(level, draft);
                     synchronized (level) {
                         level.beyond.add(draft);

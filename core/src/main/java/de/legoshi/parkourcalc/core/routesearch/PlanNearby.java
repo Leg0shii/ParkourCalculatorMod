@@ -8,7 +8,6 @@ import java.util.concurrent.ConcurrentHashMap;
 final class PlanNearby {
 
     static final int RANK = Integer.getInteger("pkc.plan.nearbyRank", 8);
-    static final boolean ALWAYS = Boolean.getBoolean("pkc.plan.nearbyAlways");
     static final double LOST = 1.0;
     private static final double LONGER = 0.15;
     private static final double SHORTER = 0.03;

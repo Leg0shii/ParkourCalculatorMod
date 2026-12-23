@@ -1037,7 +1037,6 @@ final class RouteChainBeam {
         int to = a.to(j);
         int begins = a.keys.length;
         PlanSearch.Config c = new PlanSearch.Config();
-        c.farWaits = true;
         c.threads = 1;
         c.maxWork = Long.MAX_VALUE;
         boolean old = a.old() && (rest == null || rest == a.rest);

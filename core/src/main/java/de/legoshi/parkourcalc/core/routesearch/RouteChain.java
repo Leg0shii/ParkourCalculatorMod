@@ -312,7 +312,6 @@ public final class RouteChain {
 
         private PlanSearch search(int target, int spare) {
             PlanSearch.Config c = new PlanSearch.Config();
-            c.farWaits = true;
             c.threads = 1;
             c.maxTicks = target;
             c.leastTicks = target;
