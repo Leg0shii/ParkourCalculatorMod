@@ -32,6 +32,7 @@ final class ExactCase {
     private Boolean enclosed;
     private Boolean farOff;
     private static final int MOST_COLUMNS = 3000;
+    private static final double ICE = 0.8918;
     final String beyond;
     private static final double HEAD = 0.85;
     private final ExactBlocksEffects effects;
@@ -339,9 +340,17 @@ final class ExactCase {
         FastWorld any = worlds.get(0);
         double speed = ExactStart.speed(start);
         double[] dry = ways(over("stone", 0.6F), speed);
-        double[] late = ways(over("stone", 0.6F), Math.max(speed, effects.iceSpeed));
-        double[] left = late.clone();
-        for (int n = 1; n <= horizon; n++) left[n] = late[1] + late[n - 1];
+        double top = Math.max(speed, frozen() ? effects.iceSpeed : effects.slimeSpeed);
+        double[] slid = ways(over("stone", 0.6F), top);
+        double[] left = slid.clone();
+        for (int n = 1; n <= horizon; n++) left[n] = slid[1] + slid[n - 1];
+        double[] late = new double[horizon + 1];
+        double quick = top;
+        for (int m = 0; m <= horizon; m++) {
+            double[] own = ways(over("stone", 0.6F), Math.min(quick, Math.max(speed, effects.iceSpeed)));
+            for (int n = m + 1; n <= horizon; n++) late[n] = Math.max(late[n], own[n - m]);
+            quick = (quick + effects.jumpPush) * ICE;
+        }
         int many = columns.size();
         int[] from = new int[many];
         int[] home = new int[many];
@@ -368,6 +377,15 @@ final class ExactCase {
             if (there + back <= horizon) return false;
         }
         return true;
+    }
+
+    private boolean frozen() {
+        for (FastWorld w : worlds) {
+            for (int x = w.minX(); x <= w.maxX(); x++) {
+                for (int z = w.minZ(); z <= w.maxZ(); z++) if (slides(w, x, z, w.minY(), w.maxY(), true)) return true;
+            }
+        }
+        return false;
     }
 
     private static void spread(List<int[]> columns, double[] left, int[] time) {
