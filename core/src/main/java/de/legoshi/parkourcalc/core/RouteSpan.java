@@ -174,6 +174,11 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         return hasPendingGoal() ? lastRow() : nextGoal();
     }
 
+    @Override
+    public boolean wantsBlock(int row) {
+        return mode == RouteWindow.Mode.EXTEND && goalConstraints(row).isEmpty();
+    }
+
     private boolean keepsSelection(Set<Integer> selectedRows) {
         if (selectedRows.isEmpty()) return false;
         return mode != RouteWindow.Mode.EXTEND || selectedRows.size() > 1 || !selectedRows.contains(lastRow())

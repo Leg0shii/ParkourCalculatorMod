@@ -834,6 +834,7 @@ public final class ControllerBench {
 
         @Override
         public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
+            if (Boolean.getBoolean("pkc.ctl.noFast")) return null;
             snapshotCells.addAndGet((long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1));
             FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1);
             for (int y = Math.max(y0, base.minY()); y <= Math.min(y1, base.maxY()); y++) {

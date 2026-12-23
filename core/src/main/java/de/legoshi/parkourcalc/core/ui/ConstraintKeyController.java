@@ -34,6 +34,10 @@ public final class ConstraintKeyController {
 
     public interface GoalRow {
         int rowForMark(Set<Integer> selectedRows);
+
+        default boolean wantsBlock(int row) {
+            return false;
+        }
     }
 
     public ConstraintKeyController(MinecraftAccess mc, AngleSolverState state, SelectionManager selection,
@@ -106,13 +110,20 @@ public final class ConstraintKeyController {
             return;
         }
 
+        GoalBlock block = goal >= 0 && cobweb == null ? goalBlock(goal, enter || merge, look) : null;
+        if (block != null) {
+            face = Face.POS_Y;
+            hit = block.spot;
+        }
+
         if (face == Face.POS_Y) {
             if (remove) {
                 state.clearFootprint(tick);
             } else {
                 if (hit == null) return;
-                AABB support = supportBox(bx, by, bz, hit);
-                List<AABB> obstacles = mc.getCollisionBoxes(bx - 1, by, bz - 1, bx + 1, by + 2, bz + 1);
+                AABB support = block != null ? block.support : supportBox(bx, by, bz, hit);
+                List<AABB> obstacles = block != null ? GoalBlock.obstacles(mc, block.x, block.y, block.z)
+                        : mc.getCollisionBoxes(bx - 1, by, bz - 1, bx + 1, by + 2, bz + 1);
                 double[] r = ConstraintDeriver.deriveFootprint(support, hit.x, hit.z, obstacles, modernCollision,
                         mc.getPlayerYaw());
                 if (merge) {
@@ -201,6 +212,13 @@ public final class ConstraintKeyController {
         }
         if (best != null) return ConstraintDeriver.mergeCoplanarSupport(best, boxes);
         return new AABB(new Vec3dCore(bx, by, bz), new Vec3dCore(bx + 1.0, by + 1.0, bz + 1.0));
+    }
+
+    private GoalBlock goalBlock(int row, boolean limits, BlockHit look) {
+        boolean side = ConstraintDeriver.isSide(look.face);
+        if (side && (limits || !goalRow.wantsBlock(row))) return null;
+        if (!side && !mc.getBlockCollisionBoxes(look.x, look.y, look.z).isEmpty()) return null;
+        return GoalBlock.at(mc, look.x, look.y, look.z, look.face, look.hitVec);
     }
 
     private double[] pressurePlateFootprint(int bx, int bz, double[] interaction) {
