@@ -19,6 +19,7 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +43,7 @@ final class FastRoute {
     long snapshotNanos;
     private final List<List<BlockPatch>> lists = new ArrayList<List<BlockPatch>>();
     private final List<FastWorld> overlays = new ArrayList<FastWorld>();
+    private final Map<Integer, FastWorld> merged = new HashMap<Integer, FastWorld>();
     private int[] cells = new int[0];
 
     private FastRoute(FastWorld world) {
@@ -160,20 +162,25 @@ final class FastRoute {
         if (overlays.isEmpty()) {
             return null;
         }
-        FastWorld[] merged = new FastWorld[lists.size()];
         FastWorld[] out = new FastWorld[rows + 1];
         FastWorld last = null;
         for (int i = 0; i <= rows; i++) {
             int at = lists.indexOf(patches.at(startRow + i));
             if (at >= 0) {
-                if (merged[at] == null) {
-                    merged[at] = merge(overlays.get(at));
-                }
-                last = merged[at];
+                last = merged(at);
             } else if (last == null) {
-                last = merge(overlays.get(0));
+                last = merged(0);
             }
             out[i] = last;
+        }
+        return out;
+    }
+
+    private synchronized FastWorld merged(int at) {
+        FastWorld out = merged.get(at);
+        if (out == null) {
+            out = merge(overlays.get(at));
+            merged.put(at, out);
         }
         return out;
     }
