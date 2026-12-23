@@ -92,7 +92,7 @@ final class PlanMap implements Cloneable {
     private final AtomicReferenceArray<AtomicReferenceArray<long[]>> open;
     private PlanFalls.Ground[] falls = new PlanFalls.Ground[1];
 
-    static final boolean ROUGH = !"false".equals(System.getProperty("pkc.plan.rough"));
+    static final boolean ROUGH = "true".equals(System.getProperty("pkc.plan.rough"));
     private static final double SAME_HANG = 1.0e4;
     private static final long MOTIONS = 1L << 24;
     private Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();

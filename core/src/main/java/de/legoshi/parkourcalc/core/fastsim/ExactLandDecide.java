@@ -3,8 +3,10 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 
 final class ExactLandDecide implements ExactRun.Decide {
 
@@ -16,8 +18,15 @@ final class ExactLandDecide implements ExactRun.Decide {
     Consumer<String> say;
     Consumer<ExactLearn> before;
     long failed;
+    private static final boolean ALIKE = Boolean.getBoolean("pkc.learn.alike");
+    long anew;
+    int threads = Integer.getInteger("pkc.learn.threads", 1);
+    IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 
+    private static final int LAPS = 3;
+    private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
+    private ExactLearn last;
     private final BooleanSupplier stop;
     private final long most;
 
@@ -30,26 +39,103 @@ final class ExactLandDecide implements ExactRun.Decide {
     @Override
     public int decide(ProofTrail trail, List<List<ProofSearch.Entry>> open, long nanos) throws Exception {
         final long end = System.nanoTime() + Math.min(nanos, most);
-        final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end;
-        ExactLearn learn = new ExactLearn(problem, trail, open);
-        learn.lander = way -> {
-            hold(learn, way);
-            List<ExactLand.Move> moves = land(way, over);
-            if (moves == null) {
-                if (say != null && SHOW) show(learn, way);
-                return false;
-            }
-            found.addAll(moves);
-            return true;
-        };
-        learn.stop = over;
+        final AtomicInteger verdict = new AtomicInteger(ExactLearn.OVER);
+        final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end || verdict.get() != ExactLearn.OVER;
+        final ExactLearn learn = new ExactLearn(problem, trail, open);
+        if (HANDED) learn.older = last;
         if (before != null) before.accept(learn);
-        int answer = learn.run(end - System.nanoTime());
-        failed = learn.failed;
-        tell(learn.state());
-        tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (learn.unsure ? " unsure" : ""));
+        List<ExactLearn> walks = new ArrayList<ExactLearn>();
+        walks.add(learn);
+        for (int i = 1; i < threads; i++) walks.add(new ExactLearn(learn));
+        for (int i = learn.order == null ? 0 : 1; i < walks.size(); i++) walks.get(i).order = orders.apply(i);
+        List<Thread> others = new ArrayList<Thread>();
+        for (int i = 0; i < threads; i++) {
+            final int worker = i;
+            final ExactLearn first = walks.get(i);
+            Runnable job = () -> {
+                ExactLearn walk = first;
+                for (int lap = 0; ; lap++) {
+                    final ExactLearn now = walk;
+                    now.stop = over;
+                    now.lander = way -> lands(now, way, over);
+                    long left = end - System.nanoTime();
+                    int answer = now.run(anew > 0L ? Math.min(left, anew << Math.min(20, lap / LAPS)) : left);
+                    if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
+                    if (anew <= 0L || over.getAsBoolean() || System.nanoTime() < now.deadline) return;
+                    walk = new ExactLearn(learn);
+                    walk.order = orders.apply(worker + (lap + 1) * threads);
+                    synchronized (walks) {
+                        walks.add(walk);
+                    }
+                }
+            };
+            if (threads == 1) job.run();
+            else others.add(new Thread(job, "route learn " + others.size()));
+        }
+        final Throwable[] broken = {null};
+        for (Thread t : others) {
+            t.setDaemon(true);
+            t.setUncaughtExceptionHandler((thread, error) -> broken[0] = error);
+            t.start();
+        }
+        for (Thread t : others) t.join();
+        if (broken[0] != null) throw new IllegalStateException(broken[0]);
+        int answer = verdict.get();
+        boolean sure = true;
+        boolean sound = true;
+        for (ExactLearn walk : walks) {
+            failed += walk.failed;
+            sure &= !walk.unsure;
+            sound &= walk.sound();
+            tell(walk.state());
+        }
+        if (sound) last = learn;
+        StringBuilder line = new StringBuilder("HUNT visits and least miss per tick");
+        long[] visits = new long[problem.horizon + 1];
+        for (ExactLearn.Spot spot : learn.spots.values()) if (spot != null) visits[spot.tick] += spot.visits;
+        for (int t = 0; t <= problem.horizon; t++) {
+            double miss = Double.POSITIVE_INFINITY;
+            long shots = 0;
+            for (ExactLearn walk : walks) {
+                miss = Math.min(miss, walk.misses[t]);
+                shots += walk.shots[t];
+            }
+            if (visits[t] > 0 || shots > 0) line.append(String.format(Locale.ROOT, " %d:%d%s", t, visits[t], shots > 0 ? "/" + shots + "/" + String.format(Locale.ROOT, "%.4f", miss) : ""));
+        }
+        tell(line.toString());
+        line = new StringBuilder("HUNT choices blamed, tick kind times");
+        final long[] blames = new long[7 * problem.horizon + 7];
+        List<Integer> order = new ArrayList<Integer>();
+        for (int i = 0; i < blames.length; i++) {
+            for (ExactLearn walk : walks) blames[i] += walk.blames[i];
+            if (blames[i] > 0) order.add(i);
+        }
+        order.sort((a, b) -> Long.compare(blames[b], blames[a]));
+        for (int i : order.subList(0, Math.min(30, order.size()))) line.append(' ').append(i / 7).append(ExactLearn.KINDS[i % 7]).append(blames[i]);
+        tell(line.toString());
+        tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (sure ? "" : " unsure"));
         if (!found.isEmpty()) return FOUND;
-        return learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
+        return sure && sound && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
+    }
+
+    private boolean lands(ExactLearn learn, ExactLandWay way, BooleanSupplier over) {
+        hold(learn, way);
+        List<ExactLand.Move> moves = land(way, over);
+        if (moves == null) {
+            if (say != null && SHOW) show(learn, way);
+            return false;
+        }
+        synchronized (found) {
+            if (found.isEmpty()) found.addAll(moves);
+        }
+        return true;
+    }
+
+    static ExactLearn.Order shuffled(final long seed) {
+        return (from, edge) -> {
+            long mix = (System.identityHashCode(edge) + seed) * 0x9E3779B97F4A7C15L;
+            return (mix >>> 11) / (double) (1L << 53);
+        };
     }
 
     private static void hold(ExactLearn learn, ExactLandWay way) {
@@ -57,7 +143,7 @@ final class ExactLandDecide implements ExactRun.Decide {
             ExactLandStep step = way.steps.get(t);
             if (!step.crept || step.unknown) continue;
             for (int axis = 0; axis < 2; axis++) {
-                if (!step.free(axis)) continue;
+                if (!step.free(axis) || !learn.solver.crept[2 * t + axis]) continue;
                 double wanted = learn.solver.value[ExactChainSolver.MOVE][2 * t + axis];
                 double move = learn.solver.value[ExactChainSolver.CREEP][2 * t + axis];
                 if (Math.abs(wanted - move) > HELD) way.hold(t, axis, move, wanted);
@@ -71,12 +157,26 @@ final class ExactLandDecide implements ExactRun.Decide {
         rules.liquids = problem.liquids;
         ExactLand land = new ExactLand(rules, problem.start, problem.goal, way);
         land.stop = over;
+        long since = System.nanoTime();
         double room = land.settled(problem.start, 0);
-        List<ExactLand.Move> out = room < HOPELESS || over.getAsBoolean() ? null : land.land(LEAST);
-        if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.why() : ""));
+        long settled = System.nanoTime();
+        int solves = land.solves;
+        boolean hopeless = room < HOPELESS || over.getAsBoolean();
+        List<ExactLand.Move> out = hopeless || !QUICK ? null : land.quick(LEAST);
+        int quick = land.reached;
+        if (say != null) tell(String.format(Locale.ROOT, "LANDING room %.6f settled %d solves %.3f s, quick %s back %d times reached %d, %d solves %.3f s%s", room, solves, (settled - since) / 1.0e9, out != null, land.backs, quick, land.solves - solves, (System.nanoTime() - settled) / 1.0e9, land.stuck));
+        solves = land.solves;
+        settled = System.nanoTime();
+        if (out == null && !hopeless) {
+            out = land.land(LEAST);
+            if (say != null) tell(String.format(Locale.ROOT, "LANDING wide %s reached %d, %d solves %.3f s", out != null, land.reached, land.solves - solves, (System.nanoTime() - settled) / 1.0e9));
+        }
+        way.reached = Math.max(quick, land.reached);
+        if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.stuck + land.why() : ""));
         return out;
     }
 
+    private static final boolean QUICK = !"false".equals(System.getProperty("pkc.land.quick"));
     private static final boolean SHOW = Boolean.getBoolean("pkc.land.show");
 
     private void show(ExactLearn learn, ExactLandWay way) {

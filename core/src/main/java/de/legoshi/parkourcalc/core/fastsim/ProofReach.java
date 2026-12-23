@@ -443,7 +443,7 @@ final class ProofReach {
         emit(y, REST, ground, loose, held, out);
         if (rows(bounceRows, y - 0.20000000298023224D, loose)) {
             emit(y, (Math.abs(speed) - 0.08D) * 0.9800000190734863D, ground, loose, held, out);
-            if (beds) emit(y, (Math.abs(speed) * MovementRules.BED_BOUNCE - 0.08D) * 0.9800000190734863D, ground, loose, held, out);
+            if (beds && speed < 0.0D) emit(y, (Math.abs(speed) * MovementRules.BED_BOUNCE - 0.08D) * 0.9800000190734863D, ground, loose, held, out);
         }
     }
 
