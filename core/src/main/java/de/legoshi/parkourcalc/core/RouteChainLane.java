@@ -37,6 +37,8 @@ final class RouteChainLane {
     private static final double LOOKS_FROM = 25.0;
     private static final double SURELY_LONG = 80.0;
     private static final int LOOKERS = 3;
+    private static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainFirst"));
+    private static final long FIRST_NANOS = Long.getLong("pkc.route.chainFirstMs", 25000L) * 1_000_000L;
 
     private final FastWorld base;
     private final FastWorld[] timeline;
@@ -51,6 +53,7 @@ final class RouteChainLane {
     private final StringBuffer gains = new StringBuffer();
     private volatile int shortest = Integer.MAX_VALUE;
     private volatile int lent;
+    private volatile long leadsSince;
 
     RouteChainLane(FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, WaveRoute build, int workers,
                    IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
@@ -112,6 +115,7 @@ final class RouteChainLane {
             lender.start();
         }
         RouteChain.Result r;
+        leadsSince = sure ? System.nanoTime() : 0L;
         try {
             r = chain[0].run();
             if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
@@ -119,6 +123,7 @@ final class RouteChainLane {
                 r = chain[0].run();
             }
         } finally {
+            leadsSince = 0L;
             over.set(true);
         }
         if (NOTES) {
@@ -126,6 +131,11 @@ final class RouteChainLane {
         }
         return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs%s]", r.left, r.windows, lent, gains, r.work / 1e6,
                 (System.nanoTime() - t0) / 1e9, r.dry ? ", nothing left to try" : wanted.getAsBoolean() ? "" : ", stopped");
+    }
+
+    boolean leads() {
+        long since = leadsSince;
+        return FIRST && since != 0L && workers <= THREADS && System.nanoTime() - since < FIRST_NANOS;
     }
 
     private boolean waited(long from, long nanos) {

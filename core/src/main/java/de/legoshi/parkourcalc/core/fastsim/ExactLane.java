@@ -70,6 +70,7 @@ public final class ExactLane implements Runnable {
         public BooleanSupplier quiet = () -> false;
         public BooleanSupplier calming = () -> false;
         public BooleanSupplier memoryFull = () -> false;
+        public BooleanSupplier rests = () -> false;
         public Runnable changed = () -> { };
         public Door door;
         public boolean presses;
@@ -246,6 +247,10 @@ public final class ExactLane implements Runnable {
         }
         while (true) {
             check();
+            if (config.rests.getAsBoolean()) {
+                Thread.sleep(POLL_MILLIS);
+                continue;
+            }
             int best = ticks();
             if (best > 0 && !steady(route.get())) throw new IllegalStateException("movement effects change on the way");
             if (best > 0 && refused >= best - 1) {

@@ -67,6 +67,7 @@ public final class RouteChain {
         public int open = 8;
         public int openWhenFound = 2;
         public int newest = Integer.getInteger("pkc.route.chainNewest", 2);
+        public int fresh = Integer.getInteger("pkc.route.chainFresh", 0);
         public BooleanSupplier crowded = () -> false;
         RouteChainCrew crew = new RouteChainCrew();
         public BooleanSupplier cancelled = () -> false;
@@ -529,6 +530,8 @@ public final class RouteChain {
     private double furthest = Double.POSITIVE_INFINITY;
     private long moved;
     private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
+    private final Set<List<Object>> begun = new HashSet<List<Object>>();
+    private int freshTurn;
     private final Map<List<Object>, Integer> failed = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> blocked = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> climbs = new ConcurrentHashMap<List<Object>, Integer>();
@@ -981,6 +984,9 @@ public final class RouteChain {
             if (leg != null) {
                 busy++;
                 leg.busy = true;
+                if (!leg.looks && !leg.further && !leg.joint && !leg.mends) {
+                    begun.add(key(leg.from, leg.to));
+                }
                 return leg;
             }
             boolean held = held();
@@ -1165,6 +1171,46 @@ public final class RouteChain {
         return best;
     }
 
+    private Leg fresh() {
+        Leg best = null;
+        for (Leg leg : legs) {
+            boolean asks = !leg.busy && !leg.done && !leg.waits() && !leg.looks && !leg.further && !leg.joint && !leg.runs && !leg.swims && leg.landed == Integer.MAX_VALUE && leg.spent() == 0L;
+            if (asks && !leg.hopeless() && !begun.contains(key(leg.from, leg.to)) && (best == null || leg.effort() < best.effort())) {
+                best = leg;
+            }
+        }
+        double least = best == null ? Double.POSITIVE_INFINITY : best.effort();
+        Stop from = null;
+        RouteChainMap.Reached to = null;
+        for (Stop stop : stops) {
+            if (stop.ahead == null || !usable(stop)) {
+                continue;
+            }
+            for (RouteChainMap.Reached at : stop.ahead) {
+                if (at.swims || tried(stop, at) || begun.contains(key(stop, at.node)) || value(stop, at) == Double.POSITIVE_INFINITY) {
+                    continue;
+                }
+                double effort = effort(stop, at.node, at.tick, 0L);
+                if (effort < least) {
+                    least = effort;
+                    from = stop;
+                    to = at;
+                }
+            }
+        }
+        if (from == null) {
+            return best;
+        }
+        if (GRABS && !from.climbed) {
+            from.climbed = true;
+            climb(from);
+        }
+        Leg leg = leg(from, to);
+        from.tries++;
+        legs.add(leg);
+        return ready(leg);
+    }
+
     private Leg newest() {
         Stop best = null;
         for (Stop stop : stops) {
@@ -1306,6 +1352,10 @@ public final class RouteChain {
         if (newest != null) {
             return newest;
         }
+        Leg fresh = settled() || config.fresh <= 0 || ++freshTurn % config.fresh != 0 ? null : fresh();
+        if (fresh != null) {
+            return fresh;
+        }
         Leg record = settled() ? null : record();
         if (record != null) {
             return record;
@@ -1399,9 +1449,10 @@ public final class RouteChain {
                 best = at;
             }
         }
-        if (best == null) {
-            return null;
-        }
+        return best == null ? null : leg(from, best);
+    }
+
+    private Leg leg(Stop from, RouteChainMap.Reached best) {
         (best.beside ? from.bathed : from.tried).add(best.node);
         Leg leg = new Leg(from, best.node, best.tick, best.hops);
         leg.swims = best.swims;
