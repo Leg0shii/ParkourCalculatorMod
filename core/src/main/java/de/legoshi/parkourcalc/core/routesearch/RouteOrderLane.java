@@ -108,6 +108,14 @@ final class RouteOrderLane {
                         note.accept("CHEAPLY " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                     }
                     if (search.shortest() >= was && !stopped.getAsBoolean()) {
+                        config.brief = true;
+                        search.tune();
+                        config.brief = false;
+                        if (note != null) {
+                            note.accept("BRIEFLY " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
+                        }
+                    }
+                    if (search.shortest() >= was && !stopped.getAsBoolean()) {
                         level(start, rects, end, was, 0);
                     }
                     if (search.shortest() >= was && !stopped.getAsBoolean()) {
