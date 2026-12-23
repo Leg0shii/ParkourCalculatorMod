@@ -25,6 +25,10 @@ final class ExactWorldsSight {
     private static final int DEEPER = 60;
     private static final int MOST_LOOKS = 3000;
     private static final double FINEST = CELL / 32.0;
+    private static final double MARGIN = 2.0e-5;
+    private static final int SHUT = 5;
+    private static final int HALVES = 10;
+    private static final boolean TRUE_EDGE = !"false".equals(System.getProperty("pkc.press.trueEdge"));
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.press.sharp"));
     private static final double[] NONE = {};
     private static final int MOST_CELLS = 60000;
@@ -34,6 +38,7 @@ final class ExactWorldsSight {
     private final double[] eyes;
     private final double[] target;
     private final double[][] walls;
+    private final double[][] rims;
     private final Map<Double, Map<Long, double[]>> sharp = new ConcurrentHashMap<Double, Map<Long, double[]>>();
     private final Map<Long, Boolean> known = new ConcurrentHashMap<Long, Boolean>();
 
@@ -41,6 +46,7 @@ final class ExactWorldsSight {
         eyes = worlds.iterator().next().rules() == MovementRules.V26_3 ? LATER_EYES : EYES;
         target = target(worlds, button);
         walls = walls(worlds, button);
+        rims = rims(walls, target);
     }
 
     double[] target() {
@@ -170,7 +176,129 @@ final class ExactWorldsSight {
 
     private double[] sharp(int x, int z, double feet) {
         double[] out = parted(null, x * CELL, z * CELL, CELL, feet);
-        return out == null ? NONE : out;
+        return out == null ? NONE : TRUE_EDGE ? cut(out, feet) : out;
+    }
+
+    private double[] cut(double[] whole, double feet) {
+        if (area(whole) >= CELL * CELL) return whole;
+        double[] out = whole;
+        for (double[] rim : rims) {
+            for (int side = -1; side <= 1 && out.length > 0; side += 2) out = cut(out, side * rim[0], side * rim[1], side * rim[2] + MARGIN, feet);
+        }
+        for (int i = 0; i < 4 && out.length > 0; i++) {
+            double x = i < 2 ? 2 * i - 1 : 0.0;
+            double z = i < 2 ? 0.0 : 2 * i - 5;
+            double top = i < 2 ? x * out[i] : z * out[i];
+            double shift = 2.0 * FINEST;
+            for (int half = 0; half < HALVES && out.length > 0; half++) {
+                double[] next = cut(out, x, z, top - shift, feet);
+                if (next != out) {
+                    out = next;
+                    top -= shift;
+                }
+                shift *= 0.5;
+            }
+        }
+        return out;
+    }
+
+    private double[] cut(double[] place, double x, double z, double most, double feet) {
+        double[] over = side(place, -x, -z, -most);
+        if (over.length == 0 || !shut(over, feet)) return place;
+        return side(place, x, z, most);
+    }
+
+    private static double[] side(double[] place, double x, double z, double most) {
+        int n = place.length / 2 - 2;
+        double[] points = new double[4 + 4 * n];
+        int size = 4;
+        for (int i = 0; i < n; i++) {
+            int next = (i + 1) % n;
+            double x0 = place[4 + 2 * i];
+            double z0 = place[5 + 2 * i];
+            double x1 = place[4 + 2 * next];
+            double z1 = place[5 + 2 * next];
+            double a = x * x0 + z * z0 - most;
+            double b = x * x1 + z * z1 - most;
+            if (a <= 0.0) {
+                points[size++] = x0;
+                points[size++] = z0;
+            }
+            if (a < 0.0 && b > 0.0 || a > 0.0 && b < 0.0) {
+                double share = a / (a - b);
+                points[size++] = x0 + share * (x1 - x0);
+                points[size++] = z0 + share * (z1 - z0);
+            }
+        }
+        return size < 10 ? NONE : hull(Arrays.copyOf(points, size));
+    }
+
+    private boolean shut(double[] place, double feet) {
+        for (double height : eyes) if (!shut(place, feet + height, target, SHUT)) return false;
+        return true;
+    }
+
+    private boolean shut(double[] place, double eye, double[] aim, int left) {
+        for (double[] wall : walls) if (hides(wall, place, eye, aim)) return true;
+        if (left == 0) return false;
+        int axis = 0;
+        for (int i = 1; i < 3; i++) if (aim[i + 3] - aim[i] > aim[axis + 3] - aim[axis]) axis = i;
+        double[] lower = aim.clone();
+        double[] upper = aim.clone();
+        lower[axis + 3] = 0.5 * (aim[axis] + aim[axis + 3]);
+        upper[axis] = lower[axis + 3];
+        return shut(place, eye, lower, left - 1) && shut(place, eye, upper, left - 1);
+    }
+
+    private static boolean hides(double[] wall, double[] place, double eye, double[] aim) {
+        double[] from = new double[3];
+        double[] to = new double[3];
+        for (int i = 4; i < place.length; i += 2) {
+            from[0] = place[i];
+            from[2] = place[i + 1];
+            for (int side = -1; side <= 1; side += 2) {
+                from[1] = eye + side * SURE;
+                for (int corner = 0; corner < 8; corner++) {
+                    for (int axis = 0; axis < 3; axis++) to[axis] = aim[(corner >> axis & 1) == 0 ? axis : axis + 3];
+                    if (!through(wall, from, to)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean through(double[] wall, double[] from, double[] to) {
+        double in = 0.0;
+        double out = 1.0;
+        for (int axis = 0; axis < 3; axis++) {
+            double low = wall[axis] + SURE - from[axis];
+            double high = wall[axis + 3] - SURE - from[axis];
+            double way = to[axis] - from[axis];
+            if (Math.abs(way) < FLAT) {
+                if (low >= 0.0 || high <= 0.0) return false;
+                continue;
+            }
+            in = Math.max(in, Math.min(low / way, high / way));
+            out = Math.min(out, Math.max(low / way, high / way));
+        }
+        return in < out;
+    }
+
+    private static double[][] rims(double[][] walls, double[] target) {
+        Map<String, double[]> out = new LinkedHashMap<String, double[]>();
+        for (double[] wall : walls) {
+            for (int i = 0; i < 16; i++) {
+                double x = wall[(i & 1) == 0 ? 0 : 3];
+                double z = wall[(i & 2) == 0 ? 2 : 5];
+                double toX = target[(i & 4) == 0 ? 0 : 3] - x;
+                double toZ = target[(i & 8) == 0 ? 2 : 5] - z;
+                double size = Math.hypot(toX, toZ);
+                if (size < SLANT) continue;
+                double[] rim = {-toZ / size, toX / size, (-toZ * x + toX * z) / size};
+                out.put(Arrays.toString(new double[] {x, z, toX, toZ}), rim);
+            }
+        }
+        return out.values().toArray(new double[0][]);
     }
 
     private double[] parted(double[] found, double x, double z, double side, double feet) {
