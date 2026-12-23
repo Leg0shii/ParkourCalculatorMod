@@ -17,7 +17,9 @@ final class RouteChainOrders {
     private static final int REACH = Integer.getInteger("pkc.route.ordersReach", 8);
     private static final int OVERTAKEN = Integer.getInteger("pkc.route.ordersOvertaken", 3);
     private static final int SEARCHES = Integer.getInteger("pkc.route.ordersThreads", 0);
-    private static final int WIDE = Integer.getInteger("pkc.route.ordersWide", 3);
+    private static final int WIDE = Integer.getInteger("pkc.route.ordersWide", 2);
+    private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ordersPatience", "12"));
+    private static final int FRUITLESS = Integer.getInteger("pkc.route.ordersFruitless", 3);
     private static final int THREADS_EACH = 7;
     private static final int FEW_THREADS = 3;
     private static final int MOST_ORDERS = 200;
@@ -49,6 +51,8 @@ final class RouteChainOrders {
     private volatile int shortest = Integer.MAX_VALUE;
     private int calls;
     private long spent;
+    private int fruitless;
+    private int fruitlessAt;
 
     RouteChainOrders(IntFunction<FastWorld> worlds, FastPlayer origin, RouteGoal goal, int threads, BooleanSupplier over, BiConsumer<int[], float[]> found) {
         this.worlds = worlds;
@@ -129,7 +133,7 @@ final class RouteChainOrders {
         boolean wide = false;
         double[][] places;
         synchronized (this) {
-            if (map == null || broken || running >= searches || over.getAsBoolean()) {
+            if (map == null || broken || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= searches || over.getAsBoolean()) {
                 return false;
             }
             order = next(false);
@@ -157,6 +161,9 @@ final class RouteChainOrders {
         } finally {
             synchronized (this) {
                 running -= wide ? searches : 1;
+                boolean gained = now[0] < places.length - 1;
+                fruitless = gained ? 0 : fruitless + 1;
+                fruitlessAt = shortest;
                 order.runs = false;
                 order.asked = Math.min(order.asked, now[0]);
                 order.widely = wide ? Math.min(order.widely, now[0]) : order.widely;
@@ -167,7 +174,9 @@ final class RouteChainOrders {
     }
 
     private void search(Order order, double[][] places, boolean wide, int[] now) {
-        RouteOrderLane lane = new RouteOrderLane(worlds, goal, map, wide ? searches : 1, () -> over.getAsBoolean() || overtaken(order, now));
+        long since = System.nanoTime();
+        RouteOrderLane lane = new RouteOrderLane(worlds, goal, map, wide ? searches : 1, () -> over.getAsBoolean() || overtaken(order, now)
+                || !wide && now[0] == places.length - 1 && System.nanoTime() - since > PATIENCE * 1.0e9);
         lane.wide = wide;
         lane.found = way -> {
             synchronized (this) {

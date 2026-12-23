@@ -396,6 +396,9 @@ final class RouteOrder {
             int most = 0;
             String other = "";
             for (RouteOrderLabel to : leaving.out) {
+                if (config.stopped.getAsBoolean()) {
+                    return at.before == null ? null : at;
+                }
                 int due = loose ? landing(real, to.leaves()) : to.tick;
                 boolean stands = due < real.length && due >= to.tick && due <= to.tick + EARLIER && (to.ends || Math.abs(real[due][1] - map.surfaces[to.surface].height) < PlanReach.SAME);
                 for (int t = at.tick; stands && at.surface >= 0 && at.bounce <= 0.0 && t <= to.leaves(); t++) {
