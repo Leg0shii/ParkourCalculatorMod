@@ -254,7 +254,7 @@ final class ExactRun {
                     continue;
                 }
             }
-            if (decide != null && end && !pass.rough()) {
+            if (decide != null && end) {
                 decided(report, r, deadline - System.nanoTime(), false);
                 break;
             }
