@@ -6,9 +6,11 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
@@ -80,6 +82,7 @@ final class RouteSiblings {
     private static final double TIRED = 1.08;
     private static final long SECOND = Long.getLong("pkc.route.siblingSecond", 5L);
     private static final double SECOND_WORTH = Double.parseDouble(System.getProperty("pkc.route.siblingSecondWorth", "0.8"));
+    private static final double NEW_KIND_WORTH = Double.parseDouble(System.getProperty("pkc.route.siblingKindWorth", "0.6"));
     private static final double HEIGHTS = 100.0;
     private static final int SEEDS_APART = 1000;
     private static final long LONGER_AGAIN = Long.getLong("pkc.route.longerAgain", 3L);
@@ -99,6 +102,7 @@ final class RouteSiblings {
     private final List<Route> stubborn = new ArrayList<Route>();
     private final List<Thread> crew = new ArrayList<Thread>();
     private final Map<List<Integer>, Integer> kinds = new HashMap<List<Integer>, Integer>();
+    private final Set<List<Integer>> studied = new HashSet<List<Integer>>();
     private volatile long fresh;
     private volatile long first;
     private volatile boolean settled;
@@ -503,6 +507,10 @@ final class RouteSiblings {
         }
     }
 
+    private double hope(Route route) {
+        return route.hope() * (longer || studied.contains(route.kind) ? 1.0 : NEW_KIND_WORTH);
+    }
+
     private synchronized Route next() {
         Route out = null;
         for (Route route : waiting) {
@@ -519,7 +527,10 @@ final class RouteSiblings {
             out = stubborn.remove(0);
         } else {
             for (Route route : looked) {
-                out = route.hope() < (out == null ? Double.MAX_VALUE : out.hope()) ? route : out;
+                out = hope(route) < (out == null ? Double.MAX_VALUE : hope(out)) ? route : out;
+            }
+            if (out != null) {
+                studied.add(out.kind);
             }
         }
         if (out != null) {
