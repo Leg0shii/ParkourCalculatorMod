@@ -14,10 +14,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 final class RouteOrderFlight {
 
     static final double AHEAD = 4.9;
+    private static final boolean REACHES = !"false".equals(System.getProperty("pkc.order.reaches"));
+    private static final int REACH_TICKS = 4;
+    private static final double REACH = 0.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
     private static final double LOOSE = 100.0;
@@ -687,6 +691,9 @@ final class RouteOrderFlight {
             List<double[]> raised = lifted ? both(goal, map.surfaces[last.surface].rects) : goal;
             stands.set(n, raised.isEmpty() ? goal : raised);
         }
+        if (REACHES) {
+            reachable();
+        }
         low[n] = y[n];
         high[n] = y[n];
         for (int k = 0; k < n; k++) {
@@ -785,6 +792,43 @@ final class RouteOrderFlight {
                 leapt[k] = way;
             }
         }
+    }
+
+    private void reachable() {
+        for (int pass = 0; pass < 2; pass++) {
+            boolean back = pass == 1;
+            int last = -1;
+            for (int i = 0; i <= n; i++) {
+                int t = back ? n - i : i;
+                if (stands.get(t) == null) {
+                    continue;
+                }
+                if (last >= 0 && stands.get(t) != stands.get(last) && Math.abs(t - last) <= REACH_TICKS && stands.get(t).size() > 1) {
+                    double far = Math.abs(t - last) * map.effects.fastest(REACH);
+                    List<double[]> from = stands.get(last);
+                    List<double[]> near = stands.get(t).stream().filter(rect -> from.stream().anyMatch(other -> gap(rect, other) <= far)).collect(Collectors.toList());
+                    if (!near.isEmpty() && near.size() < stands.get(t).size()) {
+                        stands.set(t, near);
+                    }
+                }
+                last = t;
+            }
+        }
+    }
+
+    private static double gap(double[] a, double[] b) {
+        double x = Math.max(0.0, Math.max(a[0] - b[1], b[0] - a[1]));
+        double z = Math.max(0.0, Math.max(a[2] - b[3], b[2] - a[3]));
+        return Math.hypot(x, z);
+    }
+
+    private static boolean holds(List<double[]> rects, double[] one) {
+        for (double[] rect : rects) {
+            if (Arrays.equals(rect, one)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<List<RouteOrderLabel.Turn>> every() {
@@ -1827,7 +1871,7 @@ final class RouteOrderFlight {
         if (real != null && offset + t < real.length && Math.abs(real[offset + t][1] - y[t]) <= ALIKE) {
             known = home(stands.get(t), real[offset + t][0], real[offset + t][2]);
         }
-        return known == null ? nearest : known;
+        return known == null || REACHES && !holds(stands.get(t), known) ? nearest : known;
     }
 
     private static double[] home(List<double[]> rects, double x, double z) {

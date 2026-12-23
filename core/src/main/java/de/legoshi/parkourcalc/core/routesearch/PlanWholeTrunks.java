@@ -18,6 +18,8 @@ import java.util.function.Supplier;
 
 final class PlanWholeTrunks {
 
+    static final boolean ROOT_FIRST = !"false".equals(System.getProperty("pkc.whole.rootFirst"));
+
     private static final class Visit {
         final int depth;
         final List<Object> key;
@@ -41,6 +43,7 @@ final class PlanWholeTrunks {
     private Set<List<Object>> doubtful = ConcurrentHashMap.newKeySet();
     private int[] like;
     int[] faces;
+    boolean rootFirst = ROOT_FIRST;
     private int start;
     private PlanWholeTails tails;
     private FastPlayer from;
@@ -63,6 +66,7 @@ final class PlanWholeTrunks {
     PlanWholeTrunks later(PlanWholeTails tails, FastPlayer from) {
         PlanWholeTrunks out = new PlanWholeTrunks(solver, possible, stopped);
         out.like = like;
+        out.rootFirst = rootFirst;
         out.faces = faces;
         out.start = PlanMap.NONE;
         out.tails = tails;
@@ -84,6 +88,7 @@ final class PlanWholeTrunks {
     PlanWholeTrunks beside(PlanWholeSolver solver, BooleanSupplier stopped) {
         PlanWholeTrunks out = new PlanWholeTrunks(solver, possible, stopped);
         out.like = like;
+        out.rootFirst = rootFirst;
         out.start = start;
         out.refused = refused;
         out.stays = stays;
@@ -303,6 +308,15 @@ final class PlanWholeTrunks {
         alone.add(way);
         if (!solver.begin(alone)) {
             return false;
+        }
+        if (near != null && rootFirst) {
+            double miss = solver.atRoot(before + until, possible);
+            if (!Double.isNaN(miss)) {
+                if (miss <= possible) {
+                    hints.put(all, solver.hint());
+                }
+                return miss <= possible;
+            }
         }
         boolean out = near != null && solver.fits(before + until, possible, near);
         if (!out) {
