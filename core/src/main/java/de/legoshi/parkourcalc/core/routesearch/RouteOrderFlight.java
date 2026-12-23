@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -87,6 +88,8 @@ final class RouteOrderFlight {
     private static final double GIVE_UP = 0.0225;
     private static final double LESS = 0.8;
     private static final double PRESSED = 1.0e-6;
+    private static final double TOUCHES = 1.0e-5;
+    private static final int MOST_TOUCHES = 24;
     private static final int SWEEPS = 60;
     private static final double CELL = 0.501 / PlanMap.PER_BLOCK;
     private static final double STRIDE = 0.55;
@@ -712,6 +715,15 @@ final class RouteOrderFlight {
                     continue;
                 }
                 turns.put(corner(turn.block, turn.side < RouteOrderDual.SIDES ? tick : -tick), turn.side % RouteOrderDual.SIDES);
+            }
+        }
+        for (RouteOrderLabel to : chain) {
+            for (int[] stop : to.stops) {
+                int tick = to.leaves() - from + stop[0];
+                if (tick > 1 && tick < n && !halted(stop[1] == 1, tick)) {
+                    relax.still(stop[1] == 1, tick, true);
+                    speeds.put(2 * tick + stop[1], 0);
+                }
             }
         }
         late();
@@ -1845,6 +1857,75 @@ final class RouteOrderFlight {
             }
         }
         return best;
+    }
+
+    RouteOrderLabel touching(RouteOrderLabel label, double[][] known, List<double[]> goal, double most) {
+        if (once(label, Integer.MAX_VALUE, 0.0, 0.0, goal, most)) {
+            return label;
+        }
+        Map<Object, RouteOrderLabel> touches = touches(label.chain(), known);
+        RouteOrderLabel all = touched(label, touches);
+        if (touches.isEmpty() || solve(all, Integer.MAX_VALUE, 0.0, 0.0, goal, most)) {
+            return touches.isEmpty() ? null : all;
+        }
+        double miss = label.miss;
+        Map<Object, RouteOrderLabel> taken = new LinkedHashMap<Object, RouteOrderLabel>();
+        List<Object> late = new ArrayList<Object>(touches.keySet());
+        for (int i = late.size() - 1; i >= 0 && late.size() - i <= MOST_TOUCHES; i--) {
+            taken.put(late.get(i), touches.get(late.get(i)));
+            RouteOrderLabel now = touched(label, taken);
+            if (solve(now, Integer.MAX_VALUE, 0.0, 0.0, goal, most)) {
+                return now;
+            }
+            if (now.miss < LESS * miss) {
+                miss = now.miss;
+            } else {
+                taken.remove(late.get(i));
+            }
+        }
+        return null;
+    }
+
+    private Map<Object, RouteOrderLabel> touches(List<RouteOrderLabel> hops, double[][] known) {
+        Map<Object, RouteOrderLabel> out = new LinkedHashMap<Object, RouteOrderLabel>();
+        for (RouteOrderLabel to : hops) {
+            for (int t = Math.max(2, to.before.tick); t < to.tick && t < known.length; t++) {
+                for (int axis = 0; axis < 2; axis++) {
+                    boolean free = !halted(axis == 1, t - offset) && !halted(axis == 1, t - offset - 1);
+                    double came = free ? Math.abs(relax.drag[t - offset - 1] * (known[t][2 - 2 * axis] - known[t - 1][2 - 2 * axis])) : 0.0;
+                    if (came > TOUCHES && came < STILL) {
+                        out.put(new int[]{t - to.leaves(), axis}, to);
+                    }
+                }
+                for (int side = 0; side < RouteOrderDual.SIDES && t > to.before.tick; side++) {
+                    double[] b = walls[side][t - offset];
+                    if (b != null && !halted(side < 2, t - offset) && Math.abs(known[t][side < 2 ? 0 : 2] - face(b, side)) < TOUCHES) {
+                        out.put(new RouteOrderLabel.Bump(t - to.leaves(), side, face(b, side)), to);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static RouteOrderLabel touched(RouteOrderLabel label, Map<Object, RouteOrderLabel> touches) {
+        RouteOrderLabel at = label.chain().get(0).before;
+        for (RouteOrderLabel to : label.chain()) {
+            RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
+            next.bumps = new ArrayList<RouteOrderLabel.Bump>(to.bumps);
+            next.stops = new ArrayList<int[]>(to.stops);
+            next.node = to.node;
+            next.left = to.left;
+            for (Map.Entry<Object, RouteOrderLabel> touch : touches.entrySet()) {
+                if (touch.getValue() == to && touch.getKey() instanceof int[]) {
+                    next.stops.add((int[]) touch.getKey());
+                } else if (touch.getValue() == to) {
+                    next.bumps.add((RouteOrderLabel.Bump) touch.getKey());
+                }
+            }
+            at = next;
+        }
+        return at;
     }
 
     private static double face(double[] b, int side) {

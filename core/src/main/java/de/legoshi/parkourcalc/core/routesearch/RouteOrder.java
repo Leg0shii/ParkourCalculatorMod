@@ -3,11 +3,13 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -131,6 +133,8 @@ final class RouteOrder {
     private static final int RECENT = 6;
     private static final int FLOWN_TICKS = Integer.getInteger("pkc.order.flown", 36);
     private static final int RECENT_TICKS = Integer.getInteger("pkc.order.recent", 60);
+    private static final double TOUCHING = 0.01;
+    private static final int MOST_BACK = Integer.getInteger("pkc.order.goesBack", 60);
     private static final double JOINS = 0.25;
     private static final int SPREAD_BEFORE = Integer.getInteger("pkc.order.spreadBefore", 3);
     private static final int SPREAD_AFTER = Integer.getInteger("pkc.order.spreadAfter", 3);
@@ -1596,6 +1600,9 @@ final class RouteOrder {
         flight.real = real;
         flight.exactly(REAL_ROOM);
         RouteOrderLabel at = from;
+        RouteOrderLabel furthest = null;
+        Deque<RouteOrderLabel> others = new ArrayDeque<RouteOrderLabel>();
+        int back = 0;
         while (true) {
             if (part && at.tick + LATER >= real.length) {
                 return at.before == null ? null : at;
@@ -1631,9 +1638,10 @@ final class RouteOrder {
             int asked = 0;
             int most = 0;
             String other = "";
+            List<RouteOrderLabel> rest = new ArrayList<RouteOrderLabel>();
             for (int pass = 0; pass < (loose ? 2 : 1) && next == null; pass++) {
                 asked = 0;
-                for (RouteOrderLabel to : leaving.out) {
+                for (RouteOrderLabel to : loose || MOST_BACK == 0 ? leaving.out : turned(leaving.out)) {
                     if (config.stopped.getAsBoolean()) {
                         return at.before == null ? null : at;
                     }
@@ -1657,6 +1665,9 @@ final class RouteOrder {
                             over |= real[under][0] > r[0] - SAME_REAL && real[under][0] < r[1] + SAME_REAL && real[under][2] > r[2] - SAME_REAL && real[under][2] < r[3] + SAME_REAL;
                         }
                         stands = over;
+                    }
+                    if (stands && !loose && next != null && next.ends == to.ends) {
+                        rest.add(to);
                     }
                     if (!stands || loose && (asked > MOST_BESIDE || next != null) || next != null && !loose && (next.ends || !to.ends)) {
                         continue;
@@ -1697,6 +1708,41 @@ final class RouteOrder {
                     }
                 }
             }
+            if (next == null && !loose && MOST_BACK > 0 && near != null && near.miss < TOUCHING) {
+                next = flight.touching(near, real, near.ends ? goalRects() : null, config.miss);
+            }
+            if (next == null && !loose) {
+                furthest = furthest == null || at.tick > furthest.tick ? at : furthest;
+                RouteOrderLabel instead = null;
+                while (instead == null && !others.isEmpty() && back < MOST_BACK && !config.stopped.getAsBoolean()) {
+                    RouteOrderLabel to = others.pop();
+                    flight.laid(to, RECENT);
+                    if (flight.alike(real) == Integer.MAX_VALUE) {
+                        back++;
+                        instead = flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, to.ends ? goalRects() : null, config.miss) ? to : null;
+                    }
+                }
+                if (instead != null) {
+                    if (config.note != null) {
+                        config.note.accept("TRACE goes back to" + ticks(instead) + ", " + back + " asked");
+                    }
+                    if (instead.ends) {
+                        return instead;
+                    }
+                    instead.node = tile(instead.surface, instead.x[instead.tick], instead.z[instead.tick]);
+                    instead.left = instead.node.left;
+                    at = instead;
+                    continue;
+                }
+                if (furthest != at) {
+                    at = furthest;
+                    others.clear();
+                    back = MOST_BACK;
+                    furthest = null;
+                    continue;
+                }
+                back = 0;
+            }
             if (next == null && part) {
                 return at.before == null ? null : at;
             }
@@ -1723,6 +1769,12 @@ final class RouteOrder {
                 real = sooner(real, landing(real, next.leaves()), next.tick);
                 flight.real = real;
                 loose = false;
+                others.clear();
+                furthest = null;
+                back = 0;
+            }
+            for (int i = rest.size() - 1; i >= 0; i--) {
+                others.push(rest.get(i));
             }
             if (next.ends) {
                 return next;
@@ -1731,6 +1783,31 @@ final class RouteOrder {
             next.left = next.node.left;
             at = next;
         }
+    }
+
+    private List<RouteOrderLabel> turned(List<RouteOrderLabel> listed) {
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>(listed);
+        Set<List<Object>> known = new HashSet<List<Object>>();
+        for (RouteOrderLabel to : listed) {
+            PlanReach.Climb climb = to.leg.climb;
+            if (climb == null || climb.slips() || climb.release == PlanReach.NEVER || map.ladders[climb.ladder].wet()) {
+                continue;
+            }
+            known.add(turn(to, climb.beside, climb.turn));
+            for (int i = 0; i < map.ladders.length; i++) {
+                for (int turn = climb.touch + 1; i != climb.ladder && map.ladders[i].besides(map.ladders[climb.ladder]) && turn <= climb.release; turn++) {
+                    if (known.add(turn(to, i, turn))) {
+                        out.add(new RouteOrderLabel(to.before, to.surface, to.tick, to.run, to.leg.on(climb.turning(i, turn)), to.cells, to.bounce, to.ends).like(to));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<Object> turn(RouteOrderLabel to, int beside, int turn) {
+        PlanReach.Climb climb = to.leg.climb;
+        return Arrays.<Object>asList(to.surface, to.tick, to.run, to.leg.exit, to.leg.roof, climb.ladder, beside, climb.enter, climb.presses, climb.touch, climb.height, climb.release, turn);
     }
 
     private void lost(RouteOrderLabel at, double[][] real, Leaving leaving, int most, String other, int asked, RouteOrderLabel near, String why) {
