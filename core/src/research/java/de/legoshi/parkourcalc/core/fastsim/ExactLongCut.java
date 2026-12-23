@@ -96,9 +96,9 @@ final class ExactLongCut {
         double gap = Math.hypot(x, z);
         if (a.from + Math.max(1.0, gap / 0.7) + b.to > limit) return false;
         double up = b.low - a.high;
-        if (a.bounce) return up < 9.0 && gap < 0.8 + 0.42 * Math.max(26, ticks(Math.min(up, 1.2)));
+        if (a.bounce) return up < 10.5 && gap < 0.8 + 0.42 * Math.max(26, ticks(Math.min(up, 1.2)));
         int t = ticks(up);
-        return t > 0 && gap < 0.6 + 0.33 * t;
+        return t > 0 && gap < 0.6 + 0.43 * t;
     }
 
     private void link(int a, int b, int most) {

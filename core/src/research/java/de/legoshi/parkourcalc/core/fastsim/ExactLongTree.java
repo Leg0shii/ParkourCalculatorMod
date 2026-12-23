@@ -480,8 +480,11 @@ public final class ExactLongTree {
             without = part(p.from, p.to, bans, Math.min(most, p.own() + Math.max(8, p.own() / 4)));
             without.exact = Math.max(without.exact, p.own());
             if (without.over) break;
-            List<Stop> next = new ArrayList<Stop>();
-            middle(p, without.way, next);
+            List<Stop> next = new ArrayList<Stop>(without.band);
+            if (next.isEmpty() || clear.size() + next.size() > WIDE) {
+                next.clear();
+                middle(p, without.way, next);
+            }
             boolean more = false;
             for (Stop s : next) more |= join(p, clear, s);
             if (more) continue;
