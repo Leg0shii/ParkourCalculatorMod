@@ -791,7 +791,7 @@ final class ExactLearn {
     private static final int MOST_CLAIMS = Integer.getInteger("pkc.learn.claims", 400);
     private static final int TAIL = Integer.getInteger("pkc.learn.tail", 0);
     private static final int LATE = Integer.getInteger("pkc.learn.loose", 0);
-    private static final int PATIENT = Integer.getInteger("pkc.learn.patient", 12);
+    private static final int PATIENT = Integer.getInteger("pkc.learn.patient", 60);
     private static final double DEEP = Double.parseDouble(System.getProperty("pkc.learn.deep", "0.0"));
     private int groups;
     private long mixed;
@@ -836,6 +836,7 @@ final class ExactLearn {
     private double[] firm = new double[0];
     private int firmTo;
     private double[] ready;
+    private int readyFrom;
     private long lates;
     private long lately;
     private long quicks;
@@ -1198,24 +1199,36 @@ final class ExactLearn {
 
     private boolean late(int length) {
         Edge last = path[length - 1];
-        int from = length - (LATE << Math.min(9, last.turns / PATIENT));
+        int from = length - (Math.min(4 * LATE, LATE << Math.min(9, last.turns / PATIENT)));
         if (LATE <= 0 || from < 2 || !levels.isEmpty()) return false;
         lates++;
+        if (!apart(length, from, null, null)) return false;
+        lately++;
+        last.turns++;
+        return true;
+    }
+
+    private boolean apart(int length, int from, double[] old, double[] row) {
         Spot had = origin;
         origin = path[from - 1].to;
         base = from;
         off = from - 1;
-        boolean dead = solve(length);
+        boolean dead = old == null ? solve(length) : lent(length, old, row);
         double[] why = dead ? reason(length) : null;
         origin = had;
         base = 0;
         off = 0;
         if (!dead) return false;
-        lately++;
-        last.turns++;
         for (int t = 0; t < from; t++) why[5 * t + 4] = miss;
         ready = why;
+        readyFrom = from;
         return true;
+    }
+
+    private boolean lent(int length, double[] old, double[] row) {
+        solver.recall();
+        solver.lend(length - 1 - off, old, row);
+        return stands(length);
     }
 
     private boolean meets(int t) {
@@ -1748,7 +1761,7 @@ final class ExactLearn {
         take(t, e);
         boolean ask = e.to == null || base > 0 || (t + 1) % skip == 0 || CHOICES && choice(t == 0 ? start : path[t - 1].to);
         solver.deep = e.to == null ? 0.0 : DEEP;
-        boolean none = ask && (e.to == null ? solve(t + 1) : none(t + 1));
+        boolean none = ask && (e.to == null ? base == 0 && late(t + 1) || solve(t + 1) : none(t + 1));
         solver.deep = 0.0;
         if (none) {
             refused++;
@@ -1963,13 +1976,12 @@ final class ExactLearn {
             picks.add(p.row);
             boolean dead = false;
             if (fresh) {
-                solver.recall();
-                solver.lend(t - off, done.get(done.size() - 1), p.row);
-                dead = stands(t + 1);
+                double[] old = done.get(done.size() - 1);
+                dead = ready == null ? lent(t + 1, old, p.row) : apart(t + 1, readyFrom, old, p.row);
                 if (dead) lent++;
             }
             if (!dead) dead = none(t + 1);
-            fresh = dead && ready == null;
+            fresh = dead;
             if (dead) {
                 Reason why = leaf(t + 1);
                 group.parts.add(why);
