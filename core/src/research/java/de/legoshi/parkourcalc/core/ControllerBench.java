@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.ButtonRay;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
@@ -76,6 +77,7 @@ public final class ControllerBench {
         int presses = Integer.getInteger("pkc.ctl.presses", 2);
         boolean warmup = Boolean.getBoolean("pkc.ctl.warmup");
         String only = System.getProperty("pkc.suite.only", "");
+        GameLoad.start();
         for (String line : Files.readAllLines(Paths.get(System.getProperty("pkc.suite.segments")), StandardCharsets.UTF_8)) {
             if (line.trim().isEmpty()) continue;
             String[] f = line.trim().split("\\s+");
@@ -560,8 +562,21 @@ public final class ControllerBench {
         private void end() {
             if (Boolean.getBoolean("pkc.ctl.span")) controller.addNextEnd();
             else controller.addEnd();
-            state.setFootprint(controller.endIndex(), Double.parseDouble(goal[3]), Double.parseDouble(goal[4]),
-                    Double.parseDouble(goal[5]), Double.parseDouble(goal[6]), Double.parseDouble(goal[7]));
+            double[] box = new double[4];
+            boolean open = false;
+            for (int i = 0; i < 4; i++) {
+                box[i] = Double.parseDouble(goal[3 + i]);
+                open |= Double.isInfinite(box[i]);
+            }
+            if (!open) {
+                state.setFootprint(controller.endIndex(), box[0], box[1], box[2], box[3], Double.parseDouble(goal[7]));
+                return;
+            }
+            for (int i = 0; i < 4; i++) {
+                if (Double.isInfinite(box[i])) continue;
+                state.putScalarReplacingDirection(controller.endIndex(), Constraint.scalar(i < 2 ? Constraint.Field.X : Constraint.Field.Z,
+                        i % 2 == 0 ? Constraint.Op.GE : Constraint.Op.LE, box[i]));
+            }
         }
 
         void undo() {
@@ -819,6 +834,7 @@ public final class ControllerBench {
 
         @Override
         public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
+            if (Boolean.getBoolean("pkc.ctl.noFast")) return null;
             snapshotCells.addAndGet((long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1));
             FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1);
             for (int y = Math.max(y0, base.minY()); y <= Math.min(y1, base.maxY()); y++) {
