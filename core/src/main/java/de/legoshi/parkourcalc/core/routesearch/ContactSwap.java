@@ -103,6 +103,7 @@ public final class ContactSwap {
     private final AtomicLong nanosUsed = new AtomicLong();
     private volatile boolean resting;
     private final List<Thread> crew = new ArrayList<Thread>();
+    private ThreadGroup home;
     private int most = 1;
     private boolean over;
     private int busy;
@@ -138,6 +139,7 @@ public final class ContactSwap {
         best = play(keys, yaws);
         if (best != null) {
             lines.add(new Line(best));
+            home = Thread.currentThread().getThreadGroup();
             threads(config.threads);
             work(0);
             for (Thread t = helper(); t != null; t = helper()) {
@@ -224,7 +226,7 @@ public final class ContactSwap {
         most = Math.max(1, wanted);
         while (!over && crew.size() < most - 1) {
             int index = crew.size() + 1;
-            Thread t = new Thread(() -> work(index), "pkc-route-swap-" + index);
+            Thread t = new Thread(home, () -> work(index), "pkc-route-swap-" + index);
             t.setDaemon(true);
             crew.add(t);
             t.start();

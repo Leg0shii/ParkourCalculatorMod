@@ -64,6 +64,7 @@ public final class RouteChain {
         public double room = 0.1;
         public double closer = 0.3;
         public boolean firstOnly;
+        public double dry = RouteChainOrders.PATIENT;
         public boolean onlyGiven = Boolean.getBoolean("pkc.chain.onlyGiven");
         public boolean guessed;
         public int heads = -1;
@@ -97,6 +98,7 @@ public final class RouteChain {
     private static final long CORNER_WAIT = 1_500_000_000L;
     private static final int MOST_CLIMBS = 3;
     private static final long IDLE_NANOS = 3_000_000_000L;
+    private static final long GIVEN_IDLE_NANOS = 200_000_000L;
     private static final long REST_MILLIS = 20L;
     private static final double WORK_PER_NANO = 4.0e-4;
     private static final int MOST_TICKS = 100;
@@ -739,6 +741,8 @@ public final class RouteChain {
     private final long began = System.nanoTime();
     private RouteChainMap map;
     private volatile int limit = Integer.MAX_VALUE;
+    private static final long NOT_DRY = -1L;
+    private volatile long dryAt = NOT_DRY;
     private volatile boolean walking;
     private int ownLimit;
     private long walkingUntil;
@@ -799,6 +803,7 @@ public final class RouteChain {
         sewing.cancelled = this::over;
         sewing.full = () -> config.crowded.getAsBoolean();
         sewing.threads = config.threads;
+        sewing.patience = config.dry;
         sewing.onRoute = this::shortened;
         this.seams = new RouteChainSeams(world, timeline, origin, goal, sewing);
     }
@@ -812,6 +817,7 @@ public final class RouteChain {
             result.keys = keys.clone();
             result.yaws = yaws.clone();
             note("SEAMS " + keys.length);
+            dryAt = NOT_DRY;
             finds(keys, yaws);
         }
         tellFinds();
@@ -857,6 +863,7 @@ public final class RouteChain {
             result.keys = Arrays.copyOf(keys, limit);
             result.yaws = Arrays.copyOf(yaws, limit);
             note("GIVEN " + limit);
+            dryAt = NOT_DRY;
             handOver(first);
             notifyAll();
         }
@@ -883,6 +890,19 @@ public final class RouteChain {
         for (Stop stop : first ? stops : new ArrayList<Stop>()) {
             seams.reached(stop.player, keys(stop), yaws(stop), stop.node.left);
         }
+    }
+
+    private boolean legs() {
+        return !RouteChainLean.ON || !result.found() || walking || dryAt >= 0L && !tiredLegs();
+    }
+
+    private boolean tiredLegs() {
+        long since = dryAt;
+        return RouteChainLean.ON && result.found() && since >= 0L && chaining.get() - since > RouteChainLean.LEG_NANOS;
+    }
+
+    private void sewn(boolean more) {
+        dryAt = more ? tiredLegs() ? dryAt : NOT_DRY : dryAt < 0L ? chaining.get() : dryAt;
     }
 
     private long rest() {
@@ -976,14 +996,14 @@ public final class RouteChain {
             if (first != null) {
                 first.work();
             }
-            while (idle < IDLE_NANOS) {
+            while (idle < (config.onlyGiven || tiredLegs() ? GIVEN_IDLE_NANOS : IDLE_NANOS)) {
                 if (first != null && !finished() && first.join()) {
                     continue;
                 }
                 if (RouteChainCrew.ALONE && !over() && config.crew.serve(config.threads, SERVE_MILLIS)) {
                     continue;
                 }
-                Leg leg = take();
+                Leg leg = legs() ? take() : null;
                 if (leg == help) {
                     config.crew.help(0L);
                     continue;
@@ -1007,6 +1027,7 @@ public final class RouteChain {
                     long t0 = System.nanoTime();
                     boolean sewn = seams.slice();
                     seaming.addAndGet(System.nanoTime() - t0);
+                    sewn(sewn || seams.working());
                     long rested = sewn ? 0L : rest();
                     idle = sewn || seams.working() ? 0L : idle + rested;
                 }

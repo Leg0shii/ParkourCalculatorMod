@@ -25,6 +25,9 @@ public final class RowsPlan {
     private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.improveChain"));
     private static final int CHAIN_TICKS = Integer.getInteger("pkc.route.improveChainTicks", 45);
 
+    private static final double DRY_EACH = 0.05;
+    private static final double MOST_DRY = 6.0;
+
     private final FastWorld world;
     private final FastWorld[] timeline;
     private final FastPlayer start;
@@ -101,6 +104,7 @@ public final class RowsPlan {
         RouteChain.Config c = new RouteChain.Config();
         c.threads = config.threads;
         c.onlyGiven = true;
+        c.dry = Math.min(MOST_DRY, DRY_EACH * keys.length);
         final RouteChain[] chain = new RouteChain[1];
         c.cancelled = () -> {
             int now = config.shortest.getAsInt();
