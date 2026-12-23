@@ -42,7 +42,7 @@ public final class ExactLane implements Runnable {
         public int alone = 1;
         public long nanos = Long.getLong("pkc.route.exactMs", 60_000L) * 1_000_000L;
         public long firstNanos = Long.getLong("pkc.route.exactFirstMs", 1_500L) * 1_000_000L;
-        public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / 8);
+        public long bytes = Math.min(250_000_000L, Runtime.getRuntime().maxMemory() / 8);
         public long hungerMostNanos = Long.getLong("pkc.route.exactHungerForMs", 12_000L) * 1_000_000L;
         public long hungerNanos = Long.getLong("pkc.route.exactHungerMs", 4_000L) * 1_000_000L;
         public int most = Integer.getInteger("pkc.route.exactMost", 120);

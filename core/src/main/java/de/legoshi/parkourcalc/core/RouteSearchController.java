@@ -155,7 +155,7 @@ public final class RouteSearchController {
     private static final int FAST_BEAM = 3000;
     private static final int FAST_WIDER = 3;
     private static final long ARCHIVE_BYTES_PER_ENTRY = 700L;
-    private static final long ARCHIVE_MOST_BYTES = 1_500_000_000L;
+    private static final long ARCHIVE_MOST_BYTES = 600_000_000L;
     private static final long HEAP_POLL_NANOS = 500_000_000L;
     private static final double HEAP_EXACT_SHARE = 0.7;
     private static final long EXACT_QUIET_NANOS = 300_000_000L;
@@ -3521,7 +3521,7 @@ public final class RouteSearchController {
     public void onWorldChange() {
         onDocumentReplaced();
         ahead.close();
-        endWarmup();
+        if (warmupStarted) endWarmup();
         fast = null;
         field = null;
         searchStart = null;

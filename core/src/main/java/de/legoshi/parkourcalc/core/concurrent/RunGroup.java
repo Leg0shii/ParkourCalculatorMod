@@ -59,10 +59,18 @@ public final class RunGroup {
     }
 
     public Thread thread(String name, Runnable body) {
-        Thread t = new Thread(members, body, name);
+        Thread t = new Thread(members, () -> untilHalted(body), name);
         t.setDaemon(true);
         t.setPriority(members.getMaxPriority());
         return t;
+    }
+
+    private static void untilHalted(Runnable body) {
+        try {
+            body.run();
+        } catch (CancellationException e) {
+            if (!inHalted()) throw e;
+        }
     }
 
     public void halt() {

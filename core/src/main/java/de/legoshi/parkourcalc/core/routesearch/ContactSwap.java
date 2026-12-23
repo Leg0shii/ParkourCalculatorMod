@@ -41,7 +41,7 @@ public final class ContactSwap {
         public double diveRank = Double.parseDouble(System.getProperty("pkc.route.swapDiveRank", "2"));
         public double lastRank = Double.parseDouble(System.getProperty("pkc.route.swapLastRank", "0.3"));
         public long lastAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapLastAfter", "6")));
-        public long mostHeld = Long.getLong("pkc.route.swapHeld", Runtime.getRuntime().maxMemory() / 4L / HELD_BYTES);
+        public long mostHeld = Long.getLong("pkc.route.swapHeld", Math.min(HELD_MOST_BYTES, Runtime.getRuntime().maxMemory() / 4L) / HELD_BYTES);
         public int keeps = Integer.getInteger("pkc.route.swapKeeps", 2);
         public double twinRank = Double.parseDouble(System.getProperty("pkc.route.swapTwinRank", "4"));
         public double keepShare = Double.parseDouble(System.getProperty("pkc.route.swapKeepShare", "0.75"));
@@ -77,6 +77,7 @@ public final class ContactSwap {
     private static final int MOST_BROKEN = 20;
     private static final int SHORTEST = 4;
     private static final long HELD_BYTES = 1800L;
+    private static final long HELD_MOST_BYTES = 500_000_000L;
     private static final int FIRST_JOINT = 2;
     private static final int LEAD_HOPS = 3;
     private static final int LEAD_LEVELS = 3;
