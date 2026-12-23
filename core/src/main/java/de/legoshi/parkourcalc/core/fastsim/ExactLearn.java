@@ -285,10 +285,9 @@ final class ExactLearn {
 
         double[] beyond(double[] state) {
             if (moves.length == 0) return null;
-            if (slopes == null) slopes = slopes();
             double most = SURE;
             double[] best = null;
-            for (double[] row : slopes) {
+            for (double[] row : slopes()) {
                 double over = at(row, state);
                 if (over <= most) continue;
                 most = over;
@@ -297,7 +296,15 @@ final class ExactLearn {
             return best;
         }
 
-        private double[][] slopes() {
+        boolean owns(double[] row) {
+            for (double[] side : sides) if (side == row) return true;
+            double[][] sloped = slopes;
+            if (sloped != null) for (double[] slope : sloped) if (slope == row) return true;
+            return false;
+        }
+
+        private synchronized double[][] slopes() {
+            if (slopes != null) return slopes;
             ProofSet whole = place();
             ExactSetShape shape = whole.shape;
             List<double[]> out = new ArrayList<double[]>();
@@ -313,7 +320,8 @@ final class ExactLearn {
                     out.add(new double[] {by * x / size, by * z / size, lead * x / size, lead * z / size, (-far - SAME) / size});
                 }
             }
-            return out.toArray(new double[0][]);
+            slopes = out.toArray(new double[0][]);
+            return slopes;
         }
 
         static void hull(double[] into, double[] from) {
@@ -1997,7 +2005,7 @@ final class ExactLearn {
     private void clear() {
         for (int i = levels.size() - 1; i >= 0; i--) {
             Split s = levels.get(i);
-            if (s.kind == HALVES) used.get(s.index).removeAll(Arrays.asList(s.now.sides));
+            if (s.kind == HALVES) used.get(s.index).removeIf(s.now::owns);
             s.open();
         }
         levels.clear();
@@ -2532,7 +2540,7 @@ final class ExactLearn {
     private boolean eased(int t, double[] cut) {
         for (Split s : levels) {
             if (!s.eased || s.kind != HALVES || s.index != t) continue;
-            for (double[] side : s.now.sides) if (side == cut) return true;
+            if (s.now.owns(cut)) return true;
         }
         return false;
     }
@@ -2638,7 +2646,7 @@ final class ExactLearn {
                 end = choose(length, own);
             }
             if (end != DEAD) return end;
-            if (s.kind == HALVES) used.get(s.index).removeAll(Arrays.asList(s.now.sides));
+            if (s.kind == HALVES) used.get(s.index).removeIf(s.now::owns);
             if (!blame.get(level)) {
                 skipped++;
                 if (own.parts.size() > 1) own.parts.subList(0, own.parts.size() - 1).clear();
