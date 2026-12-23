@@ -229,6 +229,7 @@ public final class RouteSearchController {
     private static final long IMPROVE_AFTER_WAVE_NANOS = 25_000_000_000L;
     private static final long TRIM_STAGE_NANOS = 10_000_000_000L;
     private static final long TRIM_STALL_NANOS = 4_000_000_000L;
+    private static final boolean IMPROVE_CALMS = Boolean.getBoolean("pkc.route.improveCalms");
     private static final long TRIM_PLAN_NANOS = Long.getLong("pkc.route.trimPlanMs", 15_000L) * 1_000_000L;
     private static final long TRIM_SWAP_NANOS = 3_000_000_000L;
     private static final double TRIM_REACH = 0.1;
@@ -449,6 +450,7 @@ public final class RouteSearchController {
     private int trimLast;
     private int trimFrom;
     private volatile int trimBest;
+    private volatile boolean calmsOwn;
     private RouteProbe trimEnd;
     private long trimStarted;
     private volatile long firstFoundNanos;
@@ -1218,6 +1220,7 @@ public final class RouteSearchController {
         trimLast = last;
         trimFrom = last - first + 1;
         trimBest = 0;
+        calmsOwn = false;
         elapsedNanos = 0;
         expanded = 0;
         depth = 0;
@@ -5267,7 +5270,7 @@ public final class RouteSearchController {
         RouteFeed.Candidate c = taken();
         if (c == null || (portfolioStopped && !userStopped)) return;
         int current = liveTicks > 0 ? liveTicks : trimFrom;
-        if (c.same ? c.plain.size() > current : c.plain.size() >= current) return;
+        if (calmsOwn && liveTicks == 0 ? !calmerOwn(c) : c.same ? c.plain.size() > current : c.plain.size() >= current) return;
         if (tasSignature() != rowsSignature) return;
         List<InputRow> rows = verified(c);
         if (rows == null) return;
@@ -5679,8 +5682,16 @@ public final class RouteSearchController {
                 workerError = failure(t);
             }
         } finally {
+            if (IMPROVE_CALMS && feed.ticks() == 0 && workerError == null && !portfolioStopped) {
+                calmsOwn = true;
+                feed.calms(human, "yours");
+            }
             if (feed.ticks() > 0) feed.finish();
         }
+    }
+
+    private boolean calmerOwn(RouteFeed.Candidate c) {
+        return calmsOwn && liveTicks == 0 && c.same && c.plain.size() == trimFrom && (rowsBack == null || backFit != null);
     }
 
     private static Throwable failure(Throwable t) {

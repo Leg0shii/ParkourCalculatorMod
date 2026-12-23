@@ -161,7 +161,15 @@ final class RouteFeed {
     }
 
     boolean found(List<InputRow> rows, String from) {
-        if (!taken(rows, from)) return false;
+        return found(rows, from, false);
+    }
+
+    boolean calms(List<InputRow> rows, String from) {
+        return found(rows, from, true);
+    }
+
+    private boolean found(List<InputRow> rows, String from, boolean own) {
+        if (!taken(rows, from, own)) return false;
         double raw = rate.of(rows) + SAME_RATE;
         synchronized (this) {
             if (calmest == rows && Double.isNaN(shownRate)) shownRate = raw;
@@ -169,8 +177,8 @@ final class RouteFeed {
         return true;
     }
 
-    private synchronized boolean taken(List<InputRow> rows, String from) {
-        if (rows == null || rows.isEmpty() || rows.size() >= ceiling || stops > 1) return false;
+    private synchronized boolean taken(List<InputRow> rows, String from, boolean own) {
+        if (rows == null || rows.isEmpty() || !own && rows.size() >= ceiling || stops > 1) return false;
         if (ticks > 0 && rows.size() >= ticks) return false;
         if (calmest != null && calmest.size() == rows.size() + 1) slower = calmest;
         best = rows;
@@ -185,6 +193,7 @@ final class RouteFeed {
         gains.add(new Gain(rows.size(), from, gainedAt));
         pending = new Candidate(Collections.<List<InputRow>>emptyList(), rows, false);
         pending.source = from;
+        if (own) pending = null;
         ticks = rows.size();
         cut();
         if (worker == null) {

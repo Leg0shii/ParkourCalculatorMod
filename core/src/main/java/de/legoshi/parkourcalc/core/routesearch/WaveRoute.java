@@ -792,12 +792,12 @@ public final class WaveRoute {
         config.extraNanos = SIBLING_EXTRA_NANOS;
         config.crew = this::crew;
         if (slim) {
-            config.nanos = shared(LEAN_SIBLINGS);
-            config.extraNanos = shared(LEAN_ROUGH);
-            config.quietNanos = shared(LEAN_QUIET);
-            config.roundNanos = shared(LEAN_ROUND);
-            config.dryNanos = shared(LEAN_ROUND);
-            config.roughNanos = shared(LEAN_ROUGH_QUIET);
+            config.nanos = atMost(LEAN_SIBLINGS);
+            config.extraNanos = atMost(LEAN_ROUGH);
+            config.quietNanos = atMost(LEAN_QUIET);
+            config.roundNanos = atMost(LEAN_ROUND);
+            config.dryNanos = atMost(LEAN_ROUND);
+            config.roughNanos = atMost(LEAN_ROUGH_QUIET);
             config.touchesLast = LEAN_TOUCHES_LAST;
             config.rough = RouteStyle.ON ? PlanCalm.STYLE * LEAN_ROUGH_TICK * length : config.rough;
         }
@@ -1253,9 +1253,11 @@ public final class WaveRoute {
     private static final long LEAN_PLAN = Long.getLong("pkc.route.leanPlanMs", 2000L) * 1_000_000L;
     private static final double LEAN_LEAST = Double.parseDouble(System.getProperty("pkc.route.leanLeast", "1.0"));
     private static final boolean LEAN_TOUCHES_LAST = Boolean.parseBoolean(System.getProperty("pkc.route.leanTouchesLast", "true"));
+    private static final long LEAN_FLICK = Long.getLong("pkc.route.leanFlickMs", 16_000L) * 1_000_000L;
     private static final long LEAN_QUICK = Long.getLong("pkc.route.leanQuickMs", 1000L) * 1_000_000L;
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
+    private static final double LEAN_EVEN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanEvenTick", "1.0"));
     private static final long LEAN_EVEN = Long.getLong("pkc.route.leanEvenMs", 1000L) * 1_000_000L;
     private static final long LEAN_LONGER = Long.getLong("pkc.route.leanLongerMs", 4000L) * 1_000_000L;
     private static final long LEAN_QUIET = Long.getLong("pkc.route.leanQuietMs", 1600L) * 1_000_000L;
@@ -1264,12 +1266,17 @@ public final class WaveRoute {
     private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
     private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
+    private static final double LEAN_LATE = Double.parseDouble(System.getProperty("pkc.route.leanLate", "1.25"));
     private static final int LEAN_CREW = Integer.getInteger("pkc.route.leanCrew", 4);
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
     private boolean slim;
     private int length;
+
+    private long atMost(long coreNanos) {
+        return Math.min(shared(coreNanos), (long) (coreNanos * Math.max(LEAN_LEAST, length / LEAN_TICKS) * LEAN_LATE / LEAN_CREW));
+    }
 
     private long shared(long coreNanos) {
         return (long) (coreNanos * Math.max(LEAN_LEAST, length / LEAN_TICKS) / Math.max(1, crew()));
@@ -1359,8 +1366,8 @@ public final class WaveRoute {
                 PlanCalm.Result next = from > 0 ? null : before;
                 next = next == null ? plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, planNanos, false, from, crew(), note) : next;
                 step("plan");
-                if (!quick && !slim && FLICK_NANOS > 0L && !cancelled && PlanCalm.largest(origin.yaw, next == null ? yaws : next.yaws) > PlanCalm.FLICK) {
-                    PlanCalm.Result calmer = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, FLICK_NANOS, false, from + 1, crew(), note, true);
+                if (!quick && (slim ? LEAN_FLICK > 0L && next == null : FLICK_NANOS > 0L) && !cancelled && PlanCalm.largest(origin.yaw, next == null ? yaws : next.yaws) > PlanCalm.FLICK) {
+                    PlanCalm.Result calmer = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, slim ? shared(LEAN_FLICK) : FLICK_NANOS, false, from + 1, crew(), note, true);
                     next = calmer != null && (next == null || calmer.cost < next.cost) ? calmer : next;
                 }
                 step("flick");
@@ -1457,7 +1464,9 @@ public final class WaveRoute {
                     yawSteps.add(nowYaws);
                 }
             }
-            float[] calmer = evenTurns(nowKeys = nowKeys.clone(), nowYaws, lastNanos > 0L ? lastNanos / 4 : quick ? shared(LEAN_EVEN / 4) : shared(LEAN_EVEN));
+            boolean evens = quick || lastNanos > 0L || windows || TREND_NANOS <= 0L
+                    || RouteTrend.worth(world, worlds, origin, nowKeys, nowYaws) >= LEAN_EVEN_TICK * keys.length;
+            float[] calmer = !evens ? null : evenTurns(nowKeys = nowKeys.clone(), nowYaws, lastNanos > 0L ? lastNanos / 4 : quick ? shared(LEAN_EVEN / 4) : shared(LEAN_EVEN));
             step("even", RouteTrend.worth(world, worlds, origin, nowKeys, calmer == null ? nowYaws : calmer));
             if (calmer != null) {
                 nowYaws = calmer;
