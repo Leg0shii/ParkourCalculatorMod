@@ -116,6 +116,9 @@ final class RouteOrderLane {
                             end = next;
                             continue;
                         }
+                        search.nearly.clear();
+                        search.ends.clear();
+                        search.ends.add(end);
                     }
                 }
                 if (!around && search.shortest() >= was && !stopped.getAsBoolean()) {
@@ -191,12 +194,6 @@ final class RouteOrderLane {
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
             }
-            if (out == was && SPREADS && !near.isEmpty() && !stopped.getAsBoolean()) {
-                long t0 = System.nanoTime();
-                int count = search.spread(was, near.values());
-                double took = (System.nanoTime() - t0) / 1.0e9;
-                out = landed(start, rects, was, String.format(Locale.ROOT, "SPREADS %d, %.1f s,", count, took));
-            }
             if (out == was) {
                 return out;
             }
@@ -205,10 +202,24 @@ final class RouteOrderLane {
     }
 
     private RouteOrderLabel closer(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
-        int count = search.swaps(was, CLOSER * SWAPS, 0.0);
-        near.putAll(search.nearly);
-        RouteOrderLabel out = landed(start, rects, was, "CLOSE SWAPS " + count);
+        RouteOrderLabel out = spread(start, rects, was);
+        if (out == was && !stopped.getAsBoolean()) {
+            int count = search.swaps(was, CLOSER * SWAPS, 0.0);
+            near.putAll(search.nearly);
+            out = landed(start, rects, was, "CLOSE SWAPS " + count);
+            out = out == was ? spread(start, rects, was) : out;
+        }
         return out == was ? early(start, rects, was, 0) : out;
+    }
+
+    private RouteOrderLabel spread(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
+        if (!SPREADS || near.isEmpty() || stopped.getAsBoolean()) {
+            return was;
+        }
+        long t0 = System.nanoTime();
+        int count = search.spread(was, near.values());
+        double took = (System.nanoTime() - t0) / 1.0e9;
+        return landed(start, rects, was, String.format(Locale.ROOT, "SPREADS %d, %.1f s,", count, took));
     }
 
     private RouteOrderLabel early(FastPlayer start, List<double[]> rects, RouteOrderLabel was, int worth) {
