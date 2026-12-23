@@ -164,6 +164,7 @@ final class RouteOrder {
     private static final int SPREAD_BENT = 10;
     private static final int SPREAD_WAYS = Integer.getInteger("pkc.order.spreadWays", 2);
     private static final int SPREAD_IDLE = 4;
+    private static final int SPREAD_TRADES = Integer.getInteger("pkc.order.spreadTrades", 6);
     private static final int SPREAD_WHOLES = 6;
     private static final double SPREAD_GAINS = 0.95;
     private static final double SPREAD_STALE = Double.parseDouble(System.getProperty("pkc.order.spreadStale", "1"));
@@ -1186,6 +1187,7 @@ final class RouteOrder {
         private RouteOrderLabel lands;
         private int idle;
         private int stuck;
+        private int traded;
         private boolean wider;
         private double cornered = Double.POSITIVE_INFINITY;
         private int more;
@@ -1268,6 +1270,21 @@ final class RouteOrder {
             return out;
         }
 
+        private List<int[]> trades(int[] now) {
+            List<int[]> out = new ArrayList<int[]>();
+            for (int hop = first; hop < last; hop++) {
+                for (int less = first; less <= to && waits(hop); less++) {
+                    if (less != hop && now[less] > 0) {
+                        int[] then = now.clone();
+                        then[hop]++;
+                        then[less]--;
+                        out.add(then);
+                    }
+                }
+            }
+            return out;
+        }
+
         private List<Object> key() {
             List<Object> out = new ArrayList<Object>();
             for (int k = from; k <= to; k++) {
@@ -1316,8 +1333,12 @@ final class RouteOrder {
             over = true;
             beam = beam == null ? new ArrayList<int[]>(Collections.singletonList(runs)) : beam;
             wholes = 0;
+            boolean trades = false;
             long on = System.nanoTime() + (long) (SPREAD_ON * 1.0e9);
-            for (; lands == null && System.nanoTime() < (idle == 0 && before < SPREAD_ON_MISS ? on : until) && idle < SPREAD_IDLE && wholes < SPREAD_WHOLES; more++) {
+            for (; lands == null && System.nanoTime() < (idle == 0 && before < SPREAD_ON_MISS ? on : until) && idle < SPREAD_IDLE && wholes < SPREAD_WHOLES; more += trades ? 0 : 1) {
+                trades = more > 0 && traded < SPREAD_TRADES && end().tick + more == least.get();
+                traded += trades ? 1 : 0;
+                int tick = end().tick + more - (trades ? 1 : 0);
                 Map<int[], Double> misses = new HashMap<int[], Double>();
                 double cut = SPREAD_FAR;
                 if (more > 0 && !wider) {
@@ -1325,12 +1346,12 @@ final class RouteOrder {
                     widened();
                 }
                 for (int[] now : beam) {
-                    for (int[] then : more == 0 ? both(now) : moves(now)) {
+                    for (int[] then : more == 0 ? both(now) : trades ? trades(now) : moves(now)) {
                         if (!asked.add(IntStream.of(then).boxed().collect(Collectors.toList()))) {
                             continue;
                         }
                         RouteOrderLabel label = made(then, to, bent.get(now));
-                        if (config.stopped.getAsBoolean() || end().tick + more >= least.get()) {
+                        if (config.stopped.getAsBoolean() || tick >= least.get()) {
                             asked.remove(IntStream.of(then).boxed().collect(Collectors.toList()));
                             misses.keySet().forEach(other -> asked.remove(IntStream.of(other).boxed().collect(Collectors.toList())));
                             if (TELLS) {
@@ -1389,7 +1410,7 @@ final class RouteOrder {
                 beam.sort(Comparator.comparingDouble(misses::get));
                 double miss = misses.get(beam.get(0));
                 if (TELLS) {
-                    config.note.accept(String.format(Locale.ROOT, "SPREAD %d +%d miss %.4f", end().tick, more, Math.sqrt(miss)));
+                    config.note.accept(String.format(Locale.ROOT, "SPREAD %d +%d%s miss %.4f", end().tick, more, trades ? " trades" : "", Math.sqrt(miss)));
                 }
                 stuck = miss < SPREAD_GAINS * before ? 0 : stuck + 1;
                 idle = beam.stream().anyMatch(now -> stale.get(now) == 0) ? 0 : idle + 1;
