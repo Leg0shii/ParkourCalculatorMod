@@ -133,29 +133,32 @@ final class RouteOrderLane {
         RouteOrderLabel out = end;
         while (!stopped.getAsBoolean()) {
             RouteOrderLabel was = out;
+            Map<String, RouteOrderLabel> near = new HashMap<String, RouteOrderLabel>();
             if (CUTS) {
                 search.loops(was);
+                near.putAll(search.nearly);
                 out = landed(start, rects, was, "LOOPS");
             }
             if (out == was && windows != null && windows.size() > 0 && !stopped.getAsBoolean()) {
                 List<List<RouteOrderLabel>> chains = windows.chains(search, real, traced, was.chain(), WINDOWS, stopped);
                 search.meets(was, chains);
+                near.putAll(search.nearly);
                 out = landed(start, rects, was, "WINDOWS " + chains.size() + " of " + windows.size());
             }
             if (out == was && SWAPS > 0 && !stopped.getAsBoolean()) {
                 long t0 = System.nanoTime();
                 int count = search.swaps(was, SWAPS);
                 double took = (System.nanoTime() - t0) / 1.0e9;
-                Map<String, RouteOrderLabel> near = new HashMap<String, RouteOrderLabel>(search.nearly);
+                near.putAll(search.nearly);
                 out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
-                near.values().removeIf(label -> search.hoped(label) > was.tick - WORTH);
-                if (out == was && !near.isEmpty() && !stopped.getAsBoolean()) {
-                    steers(start, rects, was.tick - 1);
-                    config.once = true;
-                    repaired(near, was.tick);
-                    config.once = false;
-                    out = landed(start, rects, was, "REPAIRED " + near.size());
-                }
+            }
+            near.values().removeIf(label -> search.hoped(label) > was.tick - WORTH);
+            if (out == was && SWAPS > 0 && !near.isEmpty() && !stopped.getAsBoolean()) {
+                steers(start, rects, was.tick - 1);
+                config.once = true;
+                repaired(near, was.tick);
+                config.once = false;
+                out = landed(start, rects, was, "REPAIRED " + near.size());
             }
             if (out == was) {
                 return out;
