@@ -58,6 +58,7 @@ final class ExactLand {
     final double[][] places;
     Choice now;
     int choices;
+    private boolean settled;
 
     static final class Choice {
         final int[][] rests;
@@ -232,9 +233,9 @@ final class ExactLand {
 
     private void slide(Choice c, FastPlayer p, int from) {
         boolean better = true;
-        while (better && c.room < 0.0) {
+        while (better && c.room < -CLOSE) {
             better = false;
-            for (int t = from; t < radius.length && c.room < 0.0; t++) {
+            for (int t = from; t < radius.length && c.room < -CLOSE; t++) {
                 if (way.steps.get(t).clamp >= ExactLandStep.FAR) continue;
                 for (int axis = 0; axis < 2; axis++) {
                     if (!way.steps.get(t).free(axis)) continue;
@@ -242,6 +243,8 @@ final class ExactLand {
                     for (int side = -1; side <= 1; side++) {
                         if (side == was) continue;
                         double before = c.room;
+                        double[] aimX = c.aimX.clone();
+                        double[] aimZ = c.aimZ.clone();
                         way.slides[axis][t] = side;
                         solve(c, p, from);
                         if (c.room > before + 1.0e-7) {
@@ -250,6 +253,8 @@ final class ExactLand {
                         } else {
                             way.slides[axis][t] = was;
                             c.room = before;
+                            System.arraycopy(aimX, 0, c.aimX, 0, aimX.length);
+                            System.arraycopy(aimZ, 0, c.aimZ, 0, aimZ.length);
                         }
                     }
                 }
@@ -288,6 +293,7 @@ final class ExactLand {
             }
         }
         now = best;
+        settled = from == 0;
         return room(p, from, -1.0);
     }
 
@@ -465,7 +471,8 @@ final class ExactLand {
     List<Move> land(double least) {
         List<Move> layer = new ArrayList<Move>();
         Move first = new Move(start.copy(), null, 0, start.yaw);
-        first.room = settled(first.at, 0);
+        first.room = settled ? room(first.at, 0, -1.0) : settled(first.at, 0);
+        settled = true;
         layer.add(first);
         int n = way.ticks();
         for (int t = 0; t < n; t++) {
@@ -478,8 +485,8 @@ final class ExactLand {
                 double[] wanted = {pushX[0], pushZ[0]};
                 double vx = Math.abs(m.at.motionX) < SLOW ? 0.0 : m.at.motionX;
                 double vz = Math.abs(m.at.motionZ) < SLOW ? 0.0 : m.at.motionZ;
-                boolean freeX = way.steps.get(t).free(0);
-                boolean freeZ = way.steps.get(t).free(1);
+                boolean freeX = way.steps.get(t).free(0) && way.slides[0][t] == 0;
+                boolean freeZ = way.steps.get(t).free(1) && way.slides[1][t] == 0;
                 for (Move q : tries(m, t)) {
                     if (t + 1 == n) {
                         if (lands(q.at)) return chain(q);
