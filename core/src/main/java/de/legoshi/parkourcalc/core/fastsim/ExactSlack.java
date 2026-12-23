@@ -23,7 +23,7 @@ final class ExactSlack {
     static final class Spot {
         int from;
         int to;
-        double ratio;
+        double ratio = 1.0;
         double left = 1.0;
         int less = LESS;
         int wide = NARROW;
@@ -38,6 +38,7 @@ final class ExactSlack {
 
     private final List<Spot> spots = new ArrayList<Spot>();
     private List<FastPlayer> route = Collections.emptyList();
+    long patience = PATIENCE_NANOS;
 
     void follow(List<FastPlayer> way, FastWorld[] timeline, FastWorld world, int hands, BooleanSupplier stop) throws InterruptedException {
         if (way == route && spots.stream().allMatch(s -> s.measured)) return;
@@ -68,8 +69,8 @@ final class ExactSlack {
         }
         List<Spot> asked = new ArrayList<Spot>(open);
         for (Spot s : kept) if (!s.measured) asked.add(s);
-        long until = System.nanoTime() + PATIENCE_NANOS;
-        BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > until;
+        long since = System.nanoTime();
+        BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() - since > patience;
         AtomicInteger next = new AtomicInteger();
         Runnable work = () -> {
             for (int i = next.getAndIncrement(); i < asked.size() && !over.getAsBoolean(); i = next.getAndIncrement()) measure(asked.get(i), way, timeline, world, over);
