@@ -33,6 +33,7 @@ final class ExactGate {
         out.allowed.putAll(from.allowed);
         out.only = from.only;
         out.banned = from.banned;
+        out.barred = from.barred;
         return out;
     }
 
