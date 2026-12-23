@@ -179,6 +179,12 @@ public final class RouteChainSeams {
     private final double wholeShare;
     private final RouteChainOrders orders;
     private final boolean ordered;
+    private final RouteChainLedger ledger = new RouteChainLedger();
+    private final RouteChainCut cut;
+    private final RouteChainLean lean;
+    private final AtomicLong cutting = new AtomicLong();
+    private static final double CUT_SHARE = Double.parseDouble(System.getProperty("pkc.cut.share", "0.6"));
+    private static final double CUT_BESIDE = Double.parseDouble(System.getProperty("pkc.cut.beside", "0"));
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -187,11 +193,53 @@ public final class RouteChainSeams {
         this.goal = goal;
         this.reach = WaveRoute.reach(goal);
         this.config = config;
+        cut = RouteChainCut.ON ? cutter() : null;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
         this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
-        this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS : !"false".equals(ORDERS);
-        this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), this::tell);
+        this.lean = RouteChainLean.ON ? new RouteChainLean(config.threads, ledger) : null;
+        this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS || lean != null : !"false".equals(ORDERS);
+        this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), (keys, yaws) -> ledger.as(RouteChainLedger.Part.ORDERS, () -> tell(keys, yaws)));
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
+    }
+
+    private RouteChainCut cutter() {
+        double[] rect = goalRect();
+        return new RouteChainCut(world, this::later, rect, config.cancelled, new RouteChainCut.Door() {
+            @Override
+            public boolean joins(int[] keys, float[] yaws, FastPlayer at, int onto, int[] overKeys, float[] overYaws, FastPlayer[] over) {
+                return joinsMore(new Route(overKeys, overYaws, over), at, keys, yaws, onto);
+            }
+
+            @Override
+            public boolean found(int[] keys, float[] yaws) {
+                return tell(keys, yaws);
+            }
+
+            @Override
+            public void arrives(int[] keys, float[] yaws) {
+                offers.hop(keys, yaws);
+            }
+
+            @Override
+            public double left(FastPlayer at) {
+                RouteChainMap known = chart;
+                RouteChainMap.Node node = known == null ? null : known.under(at);
+                return node == null ? Double.NaN : node.bare;
+            }
+        });
+    }
+
+    private boolean cuts() {
+        if (cut == null || cutting.get() > (orders.reads() ? CUT_BESIDE : CUT_SHARE) * sliced.get()) {
+            return false;
+        }
+        long began = System.nanoTime();
+        boolean ran = ledger.run(RouteChainLedger.Part.CUT, cut::slice);
+        if (ran) {
+            cutting.addAndGet(System.nanoTime() - began);
+            sliced.addAndGet(System.nanoTime() - began);
+        }
+        return ran;
     }
 
     private static final class Route {
@@ -257,6 +305,10 @@ public final class RouteChainSeams {
         note("cross " + cross.note());
         note(whole.note());
         note(orders.note());
+        note(ledger.note());
+        if (cut != null) {
+            note(cut.note());
+        }
         note(String.format(Locale.ROOT, "strides %.1f s, windows %.1f s", strode.get() / 1.0e9, hunted.get() / 1.0e9));
         return note.toString();
     }
@@ -284,7 +336,11 @@ public final class RouteChainSeams {
         Route other = best;
         boolean shorter = best == null || route.ticks() < best.ticks();
         if (shorter) {
+            ledger.won(ticks(), route.ticks());
             best = route;
+            if (cut != null && route.ticks() >= config.leastWalk) {
+                cut.route(route.keys, route.yaws, route.states);
+            }
             for (Hunt h : hunts) {
                 h.lost = true;
             }
@@ -453,10 +509,48 @@ public final class RouteChainSeams {
     }
 
     public boolean slice() {
-        if (ordered && orders.step()) {
+        if (lean == null) {
+            return anyPart();
+        }
+        if (!lean.enters()) {
+            return lean.gains();
+        }
+        boolean ran = false;
+        try {
+            ran = leanPart();
+            return ran;
+        } finally {
+            lean.leaves(ran);
+        }
+    }
+
+    private boolean leanPart() {
+        if (ledger.run(RouteChainLedger.Part.ORDERS, orders::step)) {
             return true;
         }
-        if (WHOLE && solveWhole(false)) {
+        if (orders.busy() && !orders.stuck()) {
+            return lean.waits();
+        }
+        if (cuts() || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
+            return true;
+        }
+        if (BEAM && lean.may(RouteChainLedger.Part.BEAM)) {
+            RouteChainBeam wide = beam();
+            if (wide != null && ledger.run(RouteChainLedger.Part.BEAM, wide::slice)) {
+                return true;
+            }
+        }
+        return lean.may(RouteChainLedger.Part.NARROW) && ledger.run(RouteChainLedger.Part.NARROW, this::narrow)
+                || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
+                || orders.busy() && lean.waits()
+                || lean.may(RouteChainLedger.Part.ORDERS) && ledger.run(RouteChainLedger.Part.ORDERS, () -> orders.step(true));
+    }
+
+    private boolean anyPart() {
+        if (ordered && ledger.run(RouteChainLedger.Part.ORDERS, orders::step)) {
+            return true;
+        }
+        if (cuts() || WHOLE && solveWhole(false)) {
             return true;
         }
         long began = System.nanoTime();
@@ -472,7 +566,7 @@ public final class RouteChainSeams {
         }
         if (BEAM && beamed.get() <= SHARE * sliced.get()) {
             RouteChainBeam wide = beam();
-            boolean ran = wide != null && wide.slice();
+            boolean ran = wide != null && ledger.run(RouteChainLedger.Part.BEAM, wide::slice);
             if (ran) {
                 long spent = System.nanoTime() - began;
                 beamed.addAndGet(spent);
@@ -480,7 +574,7 @@ public final class RouteChainSeams {
                 return true;
             }
         }
-        boolean more = !BEAM && walks() || narrow();
+        boolean more = !BEAM && walks() || ledger.run(RouteChainLedger.Part.NARROW, this::narrow);
         sliced.addAndGet(System.nanoTime() - began);
         return more || WHOLE && solveWhole(true);
     }
@@ -492,7 +586,7 @@ public final class RouteChainSeams {
         }
         long began = System.nanoTime();
         try {
-            boolean ran = whole.slice(this::tell);
+            boolean ran = ledger.run(RouteChainLedger.Part.WHOLE, () -> whole.slice((keys, yaws) -> ledger.as(RouteChainLedger.Part.WHOLE, () -> tell(keys, yaws))));
             wholeFrom = ran ? now : wholeFrom;
             return ran;
         } catch (RuntimeException e) {
@@ -611,7 +705,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
+        return cut != null && cut.busy() || orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {
@@ -796,7 +890,11 @@ public final class RouteChainSeams {
     private void adopt(Hunt by, Route shorter, int saved) {
         int end = by.to;
         int start = by.from;
+        ledger.won(best.ticks(), shorter.ticks());
         best = shorter;
+        if (cut != null) {
+            cut.route(shorter.keys, shorter.yaws, shorter.states);
+        }
         for (Hunt h : hunts) {
             if (h.from <= start && h.to >= end) {
                 h.to -= saved;

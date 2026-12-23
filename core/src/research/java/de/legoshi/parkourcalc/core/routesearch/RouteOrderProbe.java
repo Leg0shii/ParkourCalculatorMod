@@ -23,6 +23,10 @@ public final class RouteOrderProbe {
     }
 
     public static void run(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal) throws IOException {
+        if (Integer.getInteger("pkc.order.from") != null) {
+            part(world, timeline, start);
+            return;
+        }
         long t0 = System.nanoTime();
         RouteChainMap map = RouteChainMap.withPerches(world, timeline, start, Collections.singletonList(goal.region()), 4, () -> false);
         map.aim(goal.region());
@@ -58,6 +62,96 @@ public final class RouteOrderProbe {
                 route(map, world, timeline, start, file);
             }
         }
+    }
+
+    private static double cpu() {
+        return ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime() / 1.0e9;
+    }
+
+    private static void improve(String how, FastWorld world, FastWorld[] later, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws) {
+        long t0 = System.nanoTime();
+        double cpu = cpu();
+        double seconds = Integer.getInteger("pkc.order.seconds", 40);
+        int threads = Integer.getInteger("pkc.probe.threads", 2);
+        StringBuffer gains = new StringBuffer();
+        int[] best = {keys.length};
+        java.util.function.BiConsumer<int[], float[]> found = (k, y) -> {
+            if (k.length < best[0]) {
+                best[0] = k.length;
+                gains.append(String.format(Locale.ROOT, " %d at %.1f s, %.1f core s", k.length, (System.nanoTime() - t0) / 1.0e9, cpu() - cpu));
+            }
+        };
+        if (how.equals("chain")) {
+            RouteChain.Config c = new RouteChain.Config();
+            c.threads = threads;
+            c.onlyGiven = true;
+            c.cancelled = () -> System.nanoTime() - t0 > seconds * 1.0e9;
+            c.onRoute = found;
+            RouteChain chain = new RouteChain(world, later, start, goal, c);
+            chain.shorten(keys, yaws);
+            chain.run();
+        } else {
+            PlanSearch.Config c = new PlanSearch.Config();
+            c.threads = threads;
+            c.maxWork = 60_000_000L;
+            c.maxTicks = Math.min(keys.length - 1, 110);
+            c.extraTicks = Math.max(c.extraTicks, c.maxTicks);
+            c.proves = true;
+            c.siftsGuided = false;
+            c.given.add(new PlanSearch.Given(keys, yaws));
+            c.cancelled = () -> System.nanoTime() - t0 > seconds * 1.0e9;
+            c.onRoute = found;
+            new PlanSearch(world, later, start, goal, c).run();
+        }
+        System.out.println(String.format(Locale.ROOT, "IMPROVE %s %d to %d, ends at %.1f s, %.1f core s:%s", how, keys.length, best[0], (System.nanoTime() - t0) / 1.0e9, cpu() - cpu, gains));
+    }
+
+    private static void part(FastWorld world, FastWorld[] timeline, FastPlayer start) throws IOException {
+        PlanSearch.Given real = read(System.getProperty("pkc.order.follow"));
+        FastPlayer[] all = play(world, timeline, start, real.keys, real.yaws);
+        int from = Integer.getInteger("pkc.order.from");
+        int to = Integer.getInteger("pkc.order.to");
+        double side = Double.parseDouble(System.getProperty("pkc.order.side", "0.15"));
+        FastPlayer end = all[to];
+        RouteGoal goal = new RouteChainSeams.Landing(new de.legoshi.parkourcalc.core.sim.AABB(new de.legoshi.parkourcalc.core.sim.Vec3dCore(end.posX - side, end.posY, end.posZ - side), new de.legoshi.parkourcalc.core.sim.Vec3dCore(end.posX + side, end.posY, end.posZ + side)));
+        FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
+        FastPlayer[] states = Arrays.copyOfRange(all, from, to + 1);
+        FastWorld now = later == null ? world : later[0];
+        String how = System.getProperty("pkc.order.improve");
+        if (how != null) {
+            for (String each : how.split(",")) {
+                improve(each, now, later, states[0], goal, Arrays.copyOfRange(real.keys, from, to), Arrays.copyOfRange(real.yaws, from, to));
+            }
+            return;
+        }
+        long t0 = System.nanoTime();
+        RouteChainMap map = RouteChainMap.withPerches(now, later, states[0], Collections.singletonList(goal.region()), 1, () -> false);
+        map.aim(goal.region());
+        System.out.println(String.format(Locale.ROOT, "MAP %s left %.0f of %d in %.1f s", map, map.start.left, to - from, (System.nanoTime() - t0) / 1.0e9));
+        System.out.println("PART start " + map.map.start + " under " + map.map.surfaceUnder(states[0]) + " motion " + states[0].motionY + " ground " + states[0].onGround + " origin same " + (map.map.origin == states[0]) + (map.map.start < 0 ? "" : " bouncy " + map.map.surfaces[map.map.start].bouncy));
+        long t1 = System.nanoTime();
+        long until = t1 + Integer.getInteger("pkc.order.seconds", 100) * 1_000_000_000L;
+        RouteOrderLane lane = new RouteOrderLane(t -> later == null ? now : later[Math.min(t, later.length - 1)], goal, map, Integer.getInteger("pkc.order.threads", 1), () -> System.nanoTime() > until);
+        lane.config.note = text -> System.out.println(String.format(Locale.ROOT, "  [%.1f] ", (System.nanoTime() - t1) / 1.0e9) + text);
+        lane.note = text -> System.out.println(String.format(Locale.ROOT, "LANE [%.1f] ", (System.nanoTime() - t1) / 1.0e9) + text);
+        lane.wide = !"false".equals(System.getProperty("pkc.order.wide"));
+        lane.states = states;
+        double[][] places = new double[states.length][];
+        for (int t = 0; t < states.length; t++) {
+            places[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
+        }
+        lane.found = way -> {
+            FastPlayer[] walked = play(now, later, states[0], way.keys, way.yaws);
+            FastPlayer q = walked[walked.length - 1];
+            int[] keys = Arrays.copyOf(real.keys, from + way.keys.length);
+            float[] yaws = Arrays.copyOf(real.yaws, keys.length);
+            System.arraycopy(way.keys, 0, keys, from, way.keys.length);
+            System.arraycopy(way.yaws, 0, yaws, from, way.yaws.length);
+            de.legoshi.parkourcalc.core.fastsim.RowsJoin.Result back = de.legoshi.parkourcalc.core.fastsim.RowsJoin.join(t -> timeline == null ? world : timeline[Math.min(t, timeline.length - 1)], all, real.keys, real.yaws, q, keys.length, to, all.length - 1);
+            System.out.println(String.format(Locale.ROOT, "LANDED %d at %.1f s, off %.3f %.3f speed %.3f %.3f of %.3f %.3f %s", way.keys.length, (System.nanoTime() - t1) / 1.0e9, q.posX - end.posX, q.posZ - end.posZ, q.motionX, q.motionZ, end.motionX, end.motionZ, back.keys != null ? "JOINS" : "no join"));
+        };
+        PlanSearch.Given best = lane.better(states[0], places);
+        System.out.println(String.format(Locale.ROOT, "LANE best %d of %d in %.1f s, solves %d tuned %d, not modelled %s", best == null ? 0 : best.keys.length, to - from, (System.nanoTime() - t1) / 1.0e9, lane.search.solves(), lane.search.tuned, lane.search.skipped));
     }
 
     private static void lane(RouteChainMap map, RouteGoal goal, FastWorld world, FastWorld[] timeline, FastPlayer start) throws IOException {
