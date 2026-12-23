@@ -402,15 +402,7 @@ public final class ExactLane implements Runnable {
         int crew = crew();
         if (thins(way, crew)) return true;
         int span = Math.max(1, best - FREE_LEAST);
-        if (freeLap >= span) {
-            freeLevel++;
-            freeLap = 0;
-            freeHit = -1;
-        }
-        while (freeLevel < config.freeWide.length && config.freeWide[freeLevel] >= best) freeLevel++;
-        boolean again = freeLevel >= config.freeWide.length;
-        if (again && freeCut.isEmpty()) return thinks(way);
-        int level = again ? 0 : config.freeWide[freeLevel];
+        if (level(best, span) >= config.freeWide.length && freeCut.isEmpty()) return thinks(way);
         asked = best - 1;
         full = false;
         List<Free> open = Collections.synchronizedList(new ArrayList<Free>());
@@ -421,7 +413,7 @@ public final class ExactLane implements Runnable {
         long until = System.nanoTime() + (hands > 1 ? FREE_LAPS : 1) * ExactWindow.nanos(config.freeNanos, 0);
         Thread chief = Thread.currentThread();
         Runnable worker = () -> {
-            for (Free next = next(way, level, span, crew, done, open, until); next != null; next = next(way, level, span, crew, done, open, until)) {
+            for (Free next = next(way, span, crew, done, open, until); next != null; next = next(way, span, crew, done, open, until)) {
                 next.aside = Thread.currentThread() != chief;
                 next.run();
                 if (next.aside && smooths()) return;
@@ -486,7 +478,7 @@ public final class ExactLane implements Runnable {
             for (double wide : config.thin) thinOpen.add(new double[] {wide, 1});
         }
         thinned = best;
-        boolean turn = (freeLevel > 0 || config.freeWide.length == 0) && !smooths();
+        boolean turn = (freeLevel > 0 || crew >= 2 * THIN_SHARE || config.freeWide.length == 0) && !smooths();
         while (turn && thins.size() < most && !thinOpen.isEmpty()) {
             double[] next = thinOpen.poll();
             Thin thin = new Thin(way, crew, next[0], (int) next[1], Math.max(1, crew / 2 / most));
@@ -571,22 +563,42 @@ public final class ExactLane implements Runnable {
         }
     }
 
-    private Free next(Way way, int level, int span, int crew, AtomicBoolean done, List<Free> open, long until) {
+    private int level(int best, int span) {
+        if (freeLap >= span) {
+            freeLevel++;
+            freeLap = 0;
+            freeHit = -1;
+        }
+        while (freeLevel < config.freeWide.length && config.freeWide[freeLevel] >= best) freeLevel++;
+        return freeLevel;
+    }
+
+    private Free next(Way way, int span, int crew, AtomicBoolean done, List<Free> open, long until) {
         synchronized (open) {
             if (done.get() || over() || ticks() != way.ticks() || !open.isEmpty() && System.nanoTime() > until) return null;
             Free free = null;
-            if (level > 0 && freeBold > 1 && freeHit >= 0 && freeHit < span) free = new Free(way, freeHit, level, 0, freeBold, crew, done);
+            int bold = freeBold;
             freeBold = 1;
-            while (free == null && (level > 0 ? freeLap < span : !freeCut.isEmpty())) {
-                int[] cut = level > 0 ? null : freeCut.poll();
-                int at = cut != null ? cut[0] : (freeStart + freeLap) % span;
-                int wide = cut != null ? cut[2] : level;
-                int round = cut != null ? cut[1] : freeAsked.answer(at, wide);
-                if (cut == null) freeLap += Math.min(span - at, freeAsked.next(at, wide) - at);
-                if (cut != null || round == ExactAsked.NEW) free = new Free(way, at, wide, round, 1, crew, done);
+            while (free == null) {
+                int level = level(way.ticks(), span);
+                if (level >= config.freeWide.length) {
+                    int[] cut = freeCut.poll();
+                    if (cut == null) return null;
+                    free = new Free(way, cut[0], cut[2], cut[1], 1, crew, done);
+                    break;
+                }
+                int wide = config.freeWide[level];
+                if (bold > 1 && freeHit >= 0 && freeHit < span) {
+                    free = new Free(way, freeHit, wide, 0, bold, crew, done);
+                    break;
+                }
+                int at = (freeStart + freeLap) % span;
+                int round = freeAsked.answer(at, wide);
+                freeLap += Math.min(span - at, freeAsked.next(at, wide) - at);
+                if (round == ExactAsked.NEW) free = new Free(way, at, wide, round, 1, crew, done);
                 else if (round < ExactWindow.ROUNDS) freeCut.add(new int[] {at, round, wide});
             }
-            if (free != null) open.add(free);
+            open.add(free);
             return free;
         }
     }
