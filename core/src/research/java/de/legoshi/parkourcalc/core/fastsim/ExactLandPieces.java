@@ -25,6 +25,10 @@ public final class ExactLandPieces {
     }
 
     static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds, String[] answer) throws Exception {
+        return ask(p, path, rows, at, wide, tube, seconds, answer, KIND);
+    }
+
+    static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds, String[] answer, int kind) throws Exception {
         long since = System.nanoTime();
         BooleanSupplier stop = new ExactLane.Halt(() -> System.nanoTime() - since > seconds * 1e9);
         int to = Math.min(path.size() - 1, at + wide);
@@ -36,8 +40,8 @@ public final class ExactLandPieces {
         ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, LESS, stop);
         ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
-        if (LAZY) decide.walk.orders = worker -> rail.along(KIND);
-        else decide.walk.before = walk -> rail.lead(walk, KIND, stop);
+        if (LAZY) decide.walk.orders = worker -> rail.along(kind);
+        else decide.walk.before = walk -> rail.lead(walk, kind, stop);
         if (LOUD) decide.walk.say = System.out::println;
         ExactRun run = new ExactRun(c);
         run.threads = 1;

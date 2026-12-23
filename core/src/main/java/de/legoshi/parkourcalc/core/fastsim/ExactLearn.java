@@ -40,7 +40,7 @@ final class ExactLearn {
     private static final int STILL = Integer.MIN_VALUE;
     private static final double PULLS = 0.05;
     private static final double CLOSE = 1.0e-7;
-    private static final double STRONG = 0.01;
+    private static final double STRONG = Double.parseDouble(System.getProperty("pkc.learn.strong", "0.01"));
     private static final double WEAK = 2.0e-4;
     private static final double STRIDE = 0.2;
     private static final double ABOUT = 2.0e-4;

@@ -11,7 +11,7 @@ public final class ExactLandRoam {
 
     private static final double[] TUBES = {0.05, 0.15, 0.4, 1.0, 2.0, 3.5};
     private static final double WIDER = 2.0;
-    private static final double LONGER = 3.0;
+    private static final double LONGER = 2.0;
     private static final double SHORTEST = 3.0;
     private static final int EDGE = 24;
 
@@ -20,6 +20,7 @@ public final class ExactLandRoam {
         int at;
         int tube;
         double seconds = SHORTEST;
+        int cuts;
         boolean busy;
 
         Arm(int at, int wide) {
@@ -94,7 +95,7 @@ public final class ExactLandRoam {
                 String[] answer = {"failed"};
                 List<String> all = null;
                 try {
-                    all = ExactLandPieces.ask(problem, from, keys, at, arm.wide, tube, seconds, answer);
+                    all = ExactLandPieces.ask(problem, from, keys, at, arm.wide, tube, seconds, answer, arm.cuts % ExactRail.KINDS);
                 } catch (Exception e) {
                     answer[0] = "failed " + e;
                 }
@@ -136,9 +137,11 @@ public final class ExactLandRoam {
             } else if (way != null && asked != version) {
                 arm.again();
             } else if (answer.equals("cut") || answer.startsWith("f") || answer.startsWith("F")) {
+                arm.cuts++;
                 arm.seconds = Math.max(arm.seconds, took) * LONGER;
             } else {
                 arm.tube++;
+                arm.cuts = 0;
                 arm.seconds = Math.max(SHORTEST, took * WIDER);
             }
             notifyAll();
