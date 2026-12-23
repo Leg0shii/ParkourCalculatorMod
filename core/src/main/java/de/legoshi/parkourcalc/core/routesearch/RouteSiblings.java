@@ -22,6 +22,7 @@ final class RouteSiblings {
         int threads = 1;
         long nanos;
         long steadyNanos = STEADY_NANOS;
+        long extraNanos;
         BooleanSupplier cancelled = () -> false;
     }
 
@@ -57,7 +58,9 @@ final class RouteSiblings {
     private static final int LONG = Integer.getInteger("pkc.route.stretchFrom", 45);
     private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 0L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
+    private static final double ROUGH = 300.0;
     private static final double GAIN = 0.97;
+    private static final long KIND_NANOS = 2_500_000_000L;
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
     private static final int MOST_WAITING = 512;
@@ -85,6 +88,7 @@ final class RouteSiblings {
     private volatile long fresh;
     private volatile long first;
     private volatile boolean settled;
+    private volatile long newKind;
     private volatile long quietNanos = QUIET_NANOS;
     private volatile BooleanSupplier roundOver = () -> false;
     private volatile long gained = System.nanoTime();
@@ -142,7 +146,7 @@ final class RouteSiblings {
         }
         PlanCalm.Result from = known;
         round(known == null ? own : new Route(known.keys, known.yaws), ROUND_NANOS, null);
-        for (int next = 0; !over() && !quiet() && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1) || from != best); ) {
+        for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
             PlanCalm.Result now = best;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
                 from = now;
@@ -274,6 +278,11 @@ final class RouteSiblings {
         return kinds.size();
     }
 
+    private boolean rough() {
+        PlanCalm.Result now = best;
+        return !longer && now != null && now.cost > ROUGH;
+    }
+
     private void hire(int threads, Route own) {
         for (int i = 0; i < threads; i++) {
             Thread t = new Thread(() -> work(own), "pkc-route-sibling-" + crew.size());
@@ -288,7 +297,13 @@ final class RouteSiblings {
     }
 
     private boolean over() {
-        return settled || config.cancelled.getAsBoolean() || System.nanoTime() > end;
+        return settled || config.cancelled.getAsBoolean() || left() < 0L;
+    }
+
+    private long left() {
+        long now = System.nanoTime();
+        long extra = config.extraNanos > 0L && newKind != 0L && rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
+        return end + Math.max(0L, extra) - now;
     }
 
     private void round(Route from, long nanos, int[] catches) {
@@ -304,7 +319,7 @@ final class RouteSiblings {
                 ready.compareAndSet(0L, now);
             }
             long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(NOTHING_NANOS, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
-            return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS;
+            return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS && (catches == null || !rough());
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {
@@ -365,6 +380,7 @@ final class RouteSiblings {
             }
             if (!kinds.containsKey(route.kind)) {
                 kinds.put(route.kind, 0);
+                newKind = System.nanoTime();
             } else if (!alike) {
                 for (double[] other : paths) {
                     if (WaveRoute.gap(route.path, other) < APART) {
@@ -428,7 +444,7 @@ final class RouteSiblings {
                 look.warmth = route.looks % 2 == 0 ? PlanCalm.WARM : look.warmth;
             }
             look.threads = longer ? Math.max(1, crew.size() / apart()) : 1;
-            look.nanos = Math.min(look.nanos, Math.max(1L, end - System.nanoTime()));
+            look.nanos = Math.min(look.nanos, Math.max(1L, left()));
             boolean warm = !fresh && route.looks % 2 == 0;
             PlanCalm.Result calm;
             try {

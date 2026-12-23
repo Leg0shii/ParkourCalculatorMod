@@ -28,7 +28,8 @@ public class PlanMovesWorldsTest {
     @Parameterized.Parameters(name = "{0}")
     public static Object[] names() {
         return new Object[]{"step-over-a-lower-block", "step-from-beyond-the-edge", "step-in-the-first-tick", "narrow-floors", "step-after-a-fall", "start-without-fall-speed",
-                "walk-onto-another-grip", "sneak-onto-slime"};
+                "walk-onto-another-grip", "sneak-onto-slime", "wall-while-landing", "hang-beside-a-floor", "hang-while-passing-a-ladder", "start-on-the-line-of-a-roof", "jump-past-a-roof-and-step-up", "over-a-gap-in-the-floor",
+                "two-steps-from-beyond-the-edge"};
     }
 
     @Parameterized.Parameter
@@ -92,6 +93,7 @@ public class PlanMovesWorldsTest {
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, goal[4]));
         PlanSearch.Config config = new PlanSearch.Config();
         config.maxWork = WORK;
+        config.proves = true;
         PlanSearch.Result r = new PlanSearch(world, null, start.copy(), new ConstraintGoal(box, goal[4]), config).run();
         assertTrue(r.note, r.found);
         assertTrue("ticks " + r.ticks + " instead of " + known + ", " + r.note, r.ticks <= known);

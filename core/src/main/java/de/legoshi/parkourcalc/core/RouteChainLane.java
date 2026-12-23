@@ -83,6 +83,9 @@ final class RouteChainLane {
             return enough() || best == 0 && System.nanoTime() - t0 > EMPTY_NANOS;
         };
         c.onRoute = (keys, found) -> {
+            if (keys.length >= shortest) {
+                return;
+            }
             float[] yaws = FOLLOWS ? FacingTurn.followed(start.yaw, found) : found;
             List<InputRow> rows = build.rows(keys, yaws);
             boolean lands = rows != null && build.lands(rows);

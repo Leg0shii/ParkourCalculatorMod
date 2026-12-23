@@ -654,6 +654,7 @@ public final class WaveRoute {
     private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
     private static final long SECTION_NANOS = Long.getLong("pkc.route.sectionMs", 6000L) * 1_000_000L;
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
+    private static final long SIBLING_EXTRA_NANOS = Long.getLong("pkc.route.siblingExtraMs", 5000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile String evenNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
@@ -760,6 +761,7 @@ public final class WaveRoute {
         config.threads = Math.max(1, threads);
         long most = SECTION_NANOS > 0L && keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
         config.nanos = Math.max(most / 2, most - AGAIN_NANOS);
+        config.extraNanos = SIBLING_EXTRA_NANOS;
         config.cancelled = () -> cancelled;
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();
@@ -1167,9 +1169,6 @@ public final class WaveRoute {
             plan = windowCalm(idleKeys, yaws, quick, note);
         } else if (PLAN_CALM && !cancelled) {
             PlanCalm.Result before = quick ? null : known(origin, keys.length);
-            if (LONGER_BESIDE && !quick && seeksCalmerLength && shelf != null && !CalmerLength.calm(shelf.least()) && flicks(origin, before == null ? yaws : before.yaws)) {
-                beside = new LongerBeside(before, idleKeys, yaws);
-            }
             boolean sought = quick || SIBLING_NANOS <= 0L;
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
                 boolean own = from == 0 || plan != null;
@@ -1183,7 +1182,6 @@ public final class WaveRoute {
                     next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
                 }
                 plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
-                regain(all);
                 if (!sought && !cancelled) {
                     sought = true;
                     PlanCalm.Result calmer = calmest(idleKeys, yaws, plan, note);
@@ -1232,8 +1230,7 @@ public final class WaveRoute {
         if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
             plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, threads, note), planNanos / 2, ROUNDS, 0, note);
         }
-        regain(all);
-        if (beside == null && LONGER_BESIDE && !quick && !windows && plan != null && threads > 1 && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least())) {
+        if (LONGER_BESIDE && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least())) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
         if (!quick && !windows && plan != null) {
