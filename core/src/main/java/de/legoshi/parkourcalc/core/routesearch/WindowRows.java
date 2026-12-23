@@ -29,6 +29,7 @@ final class WindowRows {
     private static final double HAIR = 1.0e-9;
     private static final double STUCK = 1.0e-10;
     private static final boolean STEP_CORNERS = !"false".equals(System.getProperty("pkc.plan.stepCorners"));
+    private static final boolean ROOF_CORNERS = !"false".equals(System.getProperty("pkc.plan.roofCorners"));
     private static final boolean TOUCH_BLOCKS = !"false".equals(System.getProperty("pkc.plan.touchBlocks"));
     private static final boolean STUCK_ROWS = !"false".equals(System.getProperty("pkc.plan.stuckRows"));
     private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.plan.aside"));
@@ -447,7 +448,7 @@ final class WindowRows {
         }
         int before = count;
         boolean hops = rollout.hops[t - 1] != null;
-        addBox(t, p, support, region, end ? 0.0 : EDGE, stepped || hops, !hops && (STEP_CORNERS || !stepped));
+        addBox(t, p, support, region, end ? 0.0 : EDGE, stepped || hops, hops ? underRoof(t) : STEP_CORNERS || !stepped);
         if (swims && t <= flown.release && (chosen == null || !chosen.open)) {
             pressing(flown.kicked, p, before);
         }
@@ -921,7 +922,7 @@ final class WindowRows {
         double low = lowest;
         double high = highest;
         FastWorld world = scene.at(offset + Math.min(t, rollout.length - 1));
-        double lifted = walksOver(world, t) || STEP_CORNERS && t > 0 && rollout.stepsTo[t - 1] >= 0 ? STEP : 0.0;
+        double lifted = walksOver(world, t) || STEP_CORNERS && t > 0 && rollout.stepsTo[t - 1] >= 0 || underRoof(t) ? STEP : 0.0;
         int west = WindowScene.floor(p.posX - REACH);
         int east = WindowScene.floor(p.posX + REACH);
         int north = WindowScene.floor(p.posZ - REACH);
@@ -972,6 +973,10 @@ final class WindowRows {
         known.atFeet = Arrays.copyOf(atFeet, obstacleCount);
         obstacles = known.rects;
         atFeet = known.atFeet;
+    }
+
+    private boolean underRoof(int t) {
+        return ROOF_CORNERS && t > 0 && rollout.hops[t - 1] != null && rollout.hops[t - 1].roof != null;
     }
 
     private boolean walksOver(FastWorld world, int t) {
