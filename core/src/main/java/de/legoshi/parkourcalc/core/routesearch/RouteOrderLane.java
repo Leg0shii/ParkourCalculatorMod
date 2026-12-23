@@ -270,10 +270,16 @@ final class RouteOrderLane {
             }
             if (out == was && SWAPS > 0 && !stopped.getAsBoolean()) {
                 long t0 = System.nanoTime();
+                RouteOrderLabel[] closer = {was};
+                search.closes = fresh -> {
+                    closer[0] = fitted(start, rects, was, fresh, CLOSELY, CLOSE_SECONDS, "CLOSE NOW");
+                    return closer[0] != was;
+                };
                 int count = search.swaps(was, SWAPS, SLACK);
+                search.closes = null;
                 double took = (System.nanoTime() - t0) / 1.0e9;
                 near.putAll(search.nearly);
-                out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
+                out = closer[0] != was ? closer[0] : landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
                 out = out == was && CLOSE_LATE ? fitted(start, rects, was, near.values(), CLOSELY, CLOSE_SECONDS, "CLOSE") : out;
                 boolean close = near.values().stream().anyMatch(label -> label.tick <= was.tick - SOON && label.miss < SOON_MISS * SOON_MISS);
                 out = out == was && SOON > 0 && close ? spread(start, rects, was) : out;

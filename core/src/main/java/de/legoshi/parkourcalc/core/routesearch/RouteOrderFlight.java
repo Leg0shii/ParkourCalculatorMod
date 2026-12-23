@@ -113,7 +113,10 @@ final class RouteOrderFlight {
         private final Map<Near, List<double[]>> nears = new ConcurrentHashMap<Near, List<double[]>>();
 
         private List<double[]> near(List<double[]> from, List<double[]> to, int ticks) {
-            if (from.size() <= 1) {
+            if (from.isEmpty()) {
+                return Collections.<double[]>emptyList();
+            }
+            if (from.size() == 1) {
                 return nearby(from, to, ticks);
             }
             Near key = new Near(from, to, ticks);
@@ -132,10 +135,16 @@ final class RouteOrderFlight {
         private List<double[]> nearby(List<double[]> from, List<double[]> to, int ticks) {
             double far = ticks * map.effects.fastest(REACH);
             List<double[]> out = new ArrayList<double[]>();
+            double[] last = from.get(0);
             for (double[] rect : to) {
+                if (gap(rect, last) <= far) {
+                    out.add(rect);
+                    continue;
+                }
                 for (double[] other : from) {
                     if (gap(rect, other) <= far) {
                         out.add(rect);
+                        last = other;
                         break;
                     }
                 }
@@ -297,8 +306,8 @@ final class RouteOrderFlight {
     private final Map<Integer, double[]> lates = new HashMap<Integer, double[]>();
     private final boolean[] bars;
     private final double[][] leapt;
-    private final Map<List<Object>, Integer> sides = new HashMap<List<Object>, Integer>();
-    private final Map<List<Object>, Integer> turns = new HashMap<List<Object>, Integer>();
+    private final Map<Corner, Integer> sides = new HashMap<Corner, Integer>();
+    private final Map<Corner, Integer> turns = new HashMap<Corner, Integer>();
     private final Map<Integer, Integer> speeds = new HashMap<Integer, Integer>();
     private int n;
     private double worst;
@@ -946,7 +955,7 @@ final class RouteOrderFlight {
 
     private static boolean met(List<double[]> met, double[] b) {
         for (double[] other : met) {
-            if (same(other, b)) {
+            if (other == b || same(other, b)) {
                 return true;
             }
         }
@@ -979,11 +988,9 @@ final class RouteOrderFlight {
             for (int dx = -AROUND; dx <= AROUND; dx++) {
                 for (int dz = -AROUND; dz <= AROUND; dz++) {
                     double[] rung = slips[t] ? scene.rung(relax.placeX[t] + dx, relax.placeZ[t] + dz, y[t]) : null;
-                    List<double[]> all = new ArrayList<double[]>(scene.at(relax.placeX[t] + dx, relax.placeZ[t] + dz));
-                    if (rung != null) {
-                        all.add(rung);
-                    }
-                    for (double[] b : all) {
+                    List<double[]> all = scene.at(relax.placeX[t] + dx, relax.placeZ[t] + dz);
+                    for (int i = 0; i < all.size() + (rung == null ? 0 : 1); i++) {
+                        double[] b = i < all.size() ? all.get(i) : rung;
                         if (b[4] >= high[t] + BODY - SAME || b[5] <= low[t] + SAME || met(met, b)) {
                             continue;
                         }
@@ -1654,7 +1661,7 @@ final class RouteOrderFlight {
     }
 
     Object[] state() {
-        return new Object[]{relax.saved(), relax.placeX.clone(), relax.placeZ.clone(), relax.thrustX.clone(), relax.thrustZ.clone(), relax.stillX.clone(), relax.stillZ.clone(), relax.keepX.clone(), relax.keepZ.clone(), walls[0].clone(), walls[1].clone(), walls[2].clone(), walls[3].clone(), new HashMap<List<Object>, Integer>(sides), new HashMap<Integer, Integer>(speeds), relax.leanX.clone(), relax.leanZ.clone(), relax.lost, trails.clone()};
+        return new Object[]{relax.saved(), relax.placeX.clone(), relax.placeZ.clone(), relax.thrustX.clone(), relax.thrustZ.clone(), relax.stillX.clone(), relax.stillZ.clone(), relax.keepX.clone(), relax.keepZ.clone(), walls[0].clone(), walls[1].clone(), walls[2].clone(), walls[3].clone(), new HashMap<Corner, Integer>(sides), new HashMap<Integer, Integer>(speeds), relax.leanX.clone(), relax.leanZ.clone(), relax.lost, trails.clone()};
     }
 
     @SuppressWarnings("unchecked")
@@ -1665,7 +1672,7 @@ final class RouteOrderFlight {
             System.arraycopy(state[i], 0, now[i], 0, Array.getLength(now[i]));
         }
         sides.clear();
-        sides.putAll((Map<List<Object>, Integer>) state[now.length]);
+        sides.putAll((Map<Corner, Integer>) state[now.length]);
         speeds.clear();
         speeds.putAll((Map<Integer, Integer>) state[now.length + 1]);
         System.arraycopy(state[now.length + 2], 0, relax.leanX, 0, relax.leanX.length);
@@ -2305,8 +2312,31 @@ final class RouteOrderFlight {
         return order[at];
     }
 
-    private static List<Object> corner(double[] b, int tick) {
-        return Arrays.<Object>asList(tick, b[0], b[1], b[2], b[3]);
+    private static Corner corner(double[] b, int tick) {
+        return new Corner(b, tick);
+    }
+
+    private static final class Corner {
+        private final int tick;
+        private final double[] block;
+        private final int hash;
+
+        private Corner(double[] block, int tick) {
+            this.tick = tick;
+            this.block = block;
+            long mixed = 31L * (31L * (31L * Double.doubleToLongBits(block[0]) + Double.doubleToLongBits(block[1])) + Double.doubleToLongBits(block[2])) + Double.doubleToLongBits(block[3]);
+            this.hash = (int) ((mixed ^ mixed >>> 32) * 0x9E3779B9L >>> 7) + tick * 0x61C88647;
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Corner && ((Corner) o).tick == tick && (((Corner) o).block == block || same(((Corner) o).block, block));
+        }
     }
 
     private static boolean same(double[] a, double[] b) {
@@ -2394,15 +2424,14 @@ final class RouteOrderFlight {
     }
 
     private boolean out(int tick, double[] b, double x, double z) {
-        List<Object> key = corner(b, hop[Math.min(tick, n - 1)]);
         Integer side = real == null ? turns.get(corner(b, tick)) : really(tick, b);
         side = side == null ? following(tick, b) : side;
         int held = real == null && HELD ? held(tick, b) : -1;
         side = held >= 0 ? (Integer) held : side == null ? (Integer) along(tick, b, false) : side;
-        side = side < 0 ? sides.get(key) : side;
+        side = side < 0 ? sides.get(corner(b, hop[Math.min(tick, n - 1)])) : side;
         if (side == null) {
             side = side(tick, b);
-            sides.put(key, side);
+            sides.put(corner(b, hop[Math.min(tick, n - 1)]), side);
         }
         if (FITTING && real == null && shut(tick, side, b)) {
             side = open(tick, side, b, x, z);
