@@ -114,7 +114,7 @@ final class RouteChainOrders {
     private final List<Way> waiting = new ArrayList<Way>();
     private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
-    private Map<List<Object>, Integer> taught = new ConcurrentHashMap<List<Object>, Integer>();
+    private Map<Long, Integer> taught = new ConcurrentHashMap<Long, Integer>();
     private static final int FAULTS = Integer.getInteger("pkc.route.ordersFaults", 8);
     private static final boolean TEACHES = !"false".equals(System.getProperty("pkc.route.ordersTaught"));
     private int running;
@@ -156,7 +156,7 @@ final class RouteChainOrders {
 
     synchronized void on(RouteChainMap known) {
         map = known;
-        taught = new ConcurrentHashMap<List<Object>, Integer>();
+        taught = new ConcurrentHashMap<Long, Integer>();
         for (Way way : waiting) {
             add(way);
         }

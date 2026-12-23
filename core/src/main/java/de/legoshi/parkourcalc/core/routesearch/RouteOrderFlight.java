@@ -109,6 +109,40 @@ final class RouteOrderFlight {
     private static final double STRAIGHT = 0.98;
 
     static final class Scene {
+        private static final int NEARS_MOST = 20000;
+        private final Map<Near, List<double[]>> nears = new ConcurrentHashMap<Near, List<double[]>>();
+
+        private List<double[]> near(List<double[]> from, List<double[]> to, int ticks) {
+            if (from.size() <= 1) {
+                return nearby(from, to, ticks);
+            }
+            Near key = new Near(from, to, ticks);
+            List<double[]> known = nears.get(key);
+            if (known == null) {
+                if (nears.size() > NEARS_MOST) {
+                    nears.clear();
+                }
+                known = nearby(from, to, ticks);
+                List<double[]> other = nears.putIfAbsent(key, known);
+                known = other == null ? known : other;
+            }
+            return known;
+        }
+
+        private List<double[]> nearby(List<double[]> from, List<double[]> to, int ticks) {
+            double far = ticks * map.effects.fastest(REACH);
+            List<double[]> out = new ArrayList<double[]>();
+            for (double[] rect : to) {
+                for (double[] other : from) {
+                    if (gap(rect, other) <= far) {
+                        out.add(rect);
+                        break;
+                    }
+                }
+            }
+            return out;
+        }
+
         boolean tells;
         final PlanMap map;
         private static final int MOST_CELLS = 1 << 20;
@@ -853,6 +887,28 @@ final class RouteOrderFlight {
         }
     }
 
+    private static final class Near {
+        private final List<double[]> from;
+        private final List<double[]> to;
+        private final int ticks;
+
+        private Near(List<double[]> from, List<double[]> to, int ticks) {
+            this.from = from;
+            this.to = to;
+            this.ticks = ticks;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * System.identityHashCode(from) + System.identityHashCode(to)) + ticks;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Near && ((Near) o).from == from && ((Near) o).to == to && ((Near) o).ticks == ticks;
+        }
+    }
+
     private void reachable() {
         for (int pass = 0; pass < 2; pass++) {
             boolean back = pass == 1;
@@ -863,9 +919,7 @@ final class RouteOrderFlight {
                     continue;
                 }
                 if (last >= 0 && stands.get(t) != stands.get(last) && Math.abs(t - last) <= REACH_TICKS && stands.get(t).size() > 1) {
-                    double far = Math.abs(t - last) * map.effects.fastest(REACH);
-                    List<double[]> from = stands.get(last);
-                    List<double[]> near = stands.get(t).stream().filter(rect -> from.stream().anyMatch(other -> gap(rect, other) <= far)).collect(Collectors.toList());
+                    List<double[]> near = scene.near(stands.get(last), stands.get(t), Math.abs(t - last));
                     if (!near.isEmpty() && near.size() < stands.get(t).size()) {
                         stands.set(t, near);
                     }
