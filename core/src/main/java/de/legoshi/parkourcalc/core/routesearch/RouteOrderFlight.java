@@ -62,6 +62,8 @@ final class RouteOrderFlight {
     private static final double HEAVIER = 3.0;
     private static final double FIRM = 0.93;
     private static final boolean FITTING = !"false".equals(System.getProperty("pkc.order.fitting"));
+    private static final boolean HELD = !"false".equals(System.getProperty("pkc.order.held"));
+    private static final double PRESSES = 0.01;
     private static final double WALKED = 0.3;
     private static final double LEANS = 1.0;
     private static final double STILL_ROOM = 2.0e-4;
@@ -1587,7 +1589,7 @@ final class RouteOrderFlight {
         double x = relax.placeX[t];
         double z = relax.placeZ[t - 1];
         for (double[] b : scene.at(x, z)) {
-            if (inside(b, x, z) && !inside(b, x, relax.placeZ[t]) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
+            if (inside(b, x, z) && !(HELD && pressed(t - 1, b)) && !inside(b, x, relax.placeZ[t]) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
                 boolean told = real != null && offset + t < real.length && Math.abs(real[offset + t][1] - y[t]) <= ALIKE;
                 int alongX = taken(b, t, 0, (told ? real[offset + t][0] : relax.placeX[t - 1]) < 0.5 * (b[0] + b[1]) ? 1 : 0, told);
                 int alongZ = taken(b, t, 2, (told ? real[offset + t - 1][2] : relax.placeZ[t]) < 0.5 * (b[2] + b[3]) ? 3 : 2, told);
@@ -1601,7 +1603,7 @@ final class RouteOrderFlight {
                 Integer known = told ? null : turns.get(corner(b, -t));
                 known = known != null && known >= 2 && t - 1 <= done ? null : known;
                 first = known == null ? first : known >= 2;
-                if (FITTING && shut(first ? t - 1 : t, first ? alongZ : alongX, b) && (first || t - 1 > done) && !shut(first ? t : t - 1, first ? alongX : alongZ, b)) {
+                if (FITTING && !told && shut(first ? t - 1 : t, first ? alongZ : alongX, b) && (first || t - 1 > done) && !shut(first ? t : t - 1, first ? alongX : alongZ, b)) {
                     first = !first;
                     known = null;
                 }
@@ -1943,16 +1945,32 @@ final class RouteOrderFlight {
         return best;
     }
 
+    private boolean pressed(int tick, double[] b) {
+        return halted(false, tick) && Math.min(Math.abs(relax.halt(false, tick) - face(b, 2)), Math.abs(relax.halt(false, tick) - face(b, 3))) < PRESSES;
+    }
+
+    private int held(int tick, double[] b) {
+        for (int t = Math.max(1, tick - 1); t <= Math.min(n, tick + 1); t++) {
+            for (int side = 0; side < RouteOrderDual.SIDES; side++) {
+                if (t != tick && halted(side < 2, t) && Math.abs(relax.halt(side < 2, t) - face(b, side)) < PRESSES) {
+                    return side;
+                }
+            }
+        }
+        return -1;
+    }
+
     private boolean out(int tick, double[] b, double x, double z) {
         List<Object> key = corner(b, hop[Math.min(tick, n - 1)]);
         Integer side = real == null ? turns.get(corner(b, tick)) : really(tick, b);
-        side = side == null ? (Integer) along(tick, b, false) : side;
+        int held = real == null && HELD ? held(tick, b) : -1;
+        side = held >= 0 ? (Integer) held : side == null ? (Integer) along(tick, b, false) : side;
         side = side < 0 ? sides.get(key) : side;
         if (side == null) {
             side = side(tick, b);
             sides.put(key, side);
         }
-        if (FITTING && shut(tick, side, b)) {
+        if (FITTING && real == null && shut(tick, side, b)) {
             side = open(tick, side, b, x, z);
         }
         double face = face(b, side);

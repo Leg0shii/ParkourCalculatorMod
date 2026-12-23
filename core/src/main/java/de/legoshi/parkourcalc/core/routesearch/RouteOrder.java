@@ -44,6 +44,7 @@ final class RouteOrder {
         int enough = 6;
         int tuned = 24;
         boolean once;
+        boolean brief;
         int hard = 8;
         double miss = 1.0e-5;
         int threads = 1;
@@ -675,6 +676,7 @@ final class RouteOrder {
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
             tune.stopped = () -> config.stopped.getAsBoolean() || config.once && (!more.isEmpty() || System.nanoTime() > until);
             tune.note = config.note;
+            tune.brief = config.brief;
             tune.limit = config.once ? QUICKLY : tune.limit;
             tune.others = this::others;
             tune.steers = (label, must) -> {
@@ -775,56 +777,70 @@ final class RouteOrder {
             int asked = 0;
             int most = 0;
             String other = "";
-            for (RouteOrderLabel to : leaving.out) {
-                if (config.stopped.getAsBoolean()) {
-                    return at.before == null ? null : at;
-                }
-                int due = loose ? landing(real, to.leaves()) : to.tick;
-                boolean stands = due < real.length && due + (loose ? LATER : 0) >= to.tick && due <= to.tick + EARLIER && (to.ends || Math.abs(real[due][1] - map.surfaces[to.surface].height) < PlanReach.SAME);
-                for (int t = at.tick; stands && at.surface >= 0 && at.bounce <= 0.0 && t <= to.leaves(); t++) {
-                    stands = Math.abs(real[t][1] - map.surfaces[at.surface].height) < PlanReach.SAME;
-                }
-                for (int t = to.leaves() + 1; stands && !loose && t < to.tick; t++) {
-                    stands = real[t][3] == 0.0;
-                }
-                if (stands && !to.ends && due + 1 < real.length) {
-                    double rise = real[due + 1][1] - real[due][1];
-                    boolean goesOn = due + 2 < real.length && Math.abs(real[due + 2][1] - real[due + 1][1] - PlanReach.falling(rise)) < SAME_REAL;
-                    stands = to.bounce > 0.0 == (goesOn && rise > SAME_REAL && Math.abs(rise - map.effects.jump) > SAME_REAL);
-                }
-                if (stands && !to.ends) {
-                    boolean over = false;
-                    int under = to.steps() ? due : due - 1;
-                    for (double[] r : map.surfaces[to.surface].rects) {
-                        over |= real[under][0] > r[0] - SAME_REAL && real[under][0] < r[1] + SAME_REAL && real[under][2] > r[2] - SAME_REAL && real[under][2] < r[3] + SAME_REAL;
+            for (int pass = 0; pass < (loose ? 2 : 1) && next == null; pass++) {
+                asked = 0;
+                for (RouteOrderLabel to : leaving.out) {
+                    if (config.stopped.getAsBoolean()) {
+                        return at.before == null ? null : at;
                     }
-                    stands = over;
-                }
-                if (!stands || loose && (asked > MOST_BESIDE || next != null) || next != null && !loose && (next.ends || !to.ends)) {
-                    continue;
-                }
-                flight.laid(to, RECENT);
-                int same = loose ? Integer.MAX_VALUE : flight.alike(real);
-                if (same != Integer.MAX_VALUE) {
-                    if (same > most) {
-                        most = same;
-                        other = ticks(to) + flight.heights(at.tick);
+                    int due = loose ? landing(real, to.leaves()) : to.tick;
+                    boolean stands = due < real.length && due + (loose ? LATER : 0) >= to.tick && due <= to.tick + EARLIER && (to.ends || Math.abs(real[due][1] - map.surfaces[to.surface].height) < PlanReach.SAME);
+                    for (int t = at.tick; stands && at.surface >= 0 && at.bounce <= 0.0 && t <= to.leaves(); t++) {
+                        stands = Math.abs(real[t][1] - map.surfaces[at.surface].height) < PlanReach.SAME;
                     }
-                    continue;
-                }
-                asked++;
-                List<double[]> rects = to.ends ? goalRects() : null;
-                if (loose && !flight.solve(to, SCREEN, 0.0, 0.0, rects, SOLVED) && to.miss > SCREENED) {
-                    near = near == null || to.miss < near.miss ? to : near;
-                    continue;
-                }
-                boolean solves = (loose || !to.ends) && flight.solve(to, RECENT, 0.0, 0.0, rects, loose ? SOLVED : config.miss);
-                if (solves && !to.ends || (!loose || solves || to.miss < BESIDE) && flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, rects, loose ? SOLVED : config.miss)) {
-                    next = to;
-                } else if (near == null || to.miss < near.miss) {
-                    near = to;
-                    lacking = flight.lacking;
-                    why = config.note == null ? "" : flight.broken() + " real " + flight.against(real);
+                    for (int t = to.leaves() + 1; stands && !loose && t < to.tick; t++) {
+                        stands = real[t][3] == 0.0;
+                    }
+                    if (stands && !to.ends && due + 1 < real.length) {
+                        double rise = real[due + 1][1] - real[due][1];
+                        boolean goesOn = due + 2 < real.length && Math.abs(real[due + 2][1] - real[due + 1][1] - PlanReach.falling(rise)) < SAME_REAL;
+                        stands = to.bounce > 0.0 == (goesOn && rise > SAME_REAL && Math.abs(rise - map.effects.jump) > SAME_REAL);
+                    }
+                    if (stands && !to.ends) {
+                        boolean over = false;
+                        int under = to.steps() ? due : due - 1;
+                        for (double[] r : map.surfaces[to.surface].rects) {
+                            over |= real[under][0] > r[0] - SAME_REAL && real[under][0] < r[1] + SAME_REAL && real[under][2] > r[2] - SAME_REAL && real[under][2] < r[3] + SAME_REAL;
+                        }
+                        stands = over;
+                    }
+                    if (!stands || loose && (asked > MOST_BESIDE || next != null) || next != null && !loose && (next.ends || !to.ends)) {
+                        continue;
+                    }
+                    flight.laid(to, RECENT);
+                    int same = loose ? Integer.MAX_VALUE : flight.alike(real);
+                    if (same != Integer.MAX_VALUE) {
+                        if (same > most) {
+                            most = same;
+                            other = ticks(to) + flight.heights(at.tick);
+                        }
+                        continue;
+                    }
+                    asked++;
+                    List<double[]> rects = to.ends ? goalRects() : null;
+                    if (loose) {
+                        flight.screen(to, SCREEN, rects, SCREENED);
+                        flight.hard = true;
+                    }
+                    if (loose && pass == 0 && to.miss <= SCREENED) {
+                        flight.screen(to, RECENT, rects, SOLVED);
+                        flight.hard = true;
+                        if (to.miss > SOLVED) {
+                            continue;
+                        }
+                    }
+                    if (loose && to.miss > SCREENED) {
+                        near = near == null || to.miss < near.miss ? to : near;
+                        continue;
+                    }
+                    boolean solves = (loose || !to.ends) && flight.solve(to, RECENT, 0.0, 0.0, rects, loose ? SOLVED : config.miss);
+                    if (solves && !to.ends || (!loose || solves || to.miss < BESIDE) && flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, rects, loose ? SOLVED : config.miss)) {
+                        next = to;
+                    } else if (near == null || to.miss < near.miss) {
+                        near = to;
+                        lacking = flight.lacking;
+                        why = config.note == null ? "" : flight.broken() + " real " + flight.against(real);
+                    }
                 }
             }
             if (next == null && part) {

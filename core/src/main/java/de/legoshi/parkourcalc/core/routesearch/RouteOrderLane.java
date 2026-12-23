@@ -33,6 +33,7 @@ final class RouteOrderLane {
     private static final int WORTH = 2;
     private static final int CLOSER = 2;
     private static final double SLACK = 1.0;
+    private static final boolean TUNES_FIRST = !"false".equals(System.getProperty("pkc.order.tunesFirst"));
     private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
     private static final boolean CUTS = !"false".equals(System.getProperty("pkc.order.loops"));
 
@@ -87,18 +88,28 @@ final class RouteOrderLane {
             if (wide) {
                 land(crew, start, rects, real.length - 1);
             }
+            RouteOrderLabel stuck = null;
+            RouteOrderLabel done = null;
             while (end != null && !stopped.getAsBoolean()) {
-                end = without(start, rects, end, real);
+                end = without(start, rects, end, real, !TUNES_FIRST);
                 int was = end.tick;
                 steers(start, rects, was - 1);
                 search.nearly.clear();
                 search.ends.clear();
                 search.ends.add(end);
-                if (!Boolean.getBoolean("pkc.order.around")) {
+                if (!Boolean.getBoolean("pkc.order.around") && (!TUNES_FIRST || end == stuck || end != done)) {
+                    config.brief = TUNES_FIRST && end != stuck;
                     search.tune();
+                    config.brief = false;
                 }
                 if (note != null) {
                     note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
+                }
+                if (search.shortest() >= was && TUNES_FIRST && end != stuck && !stopped.getAsBoolean()) {
+                    RouteOrderLabel next = without(start, rects, end, real, true);
+                    stuck = next == end ? end : stuck;
+                    end = next;
+                    continue;
                 }
                 if (search.shortest() >= was && SWAPS > 0 && !stopped.getAsBoolean()) {
                     int count = search.swaps(end, CLOSER * SWAPS, 0.0);
@@ -130,6 +141,7 @@ final class RouteOrderLane {
                 for (RouteOrderLabel next : search.ends) {
                     end = next.tick < was && (end == null || next.tick < end.tick) ? next : end;
                 }
+                done = end;
             }
         } finally {
             crew.shutdown();
@@ -144,13 +156,13 @@ final class RouteOrderLane {
     private final Map<String, RouteOrderLabel> near = new HashMap<String, RouteOrderLabel>();
     private final Set<String> repaired = new HashSet<String>();
 
-    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real) {
+    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real, boolean swaps) {
         RouteOrderLabel out = end;
         while (!stopped.getAsBoolean()) {
             RouteOrderLabel was = out;
             near.clear();
             search.anew();
-            if (CUTS) {
+            if (CUTS && swaps) {
                 search.loops(was);
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, "LOOPS");
@@ -161,7 +173,7 @@ final class RouteOrderLane {
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, "WINDOWS " + chains.size() + " of " + windows.size());
             }
-            if (out == was && SWAPS > 0 && !stopped.getAsBoolean()) {
+            if (out == was && swaps && SWAPS > 0 && !stopped.getAsBoolean()) {
                 long t0 = System.nanoTime();
                 int count = search.swaps(was, SWAPS, SLACK);
                 double took = (System.nanoTime() - t0) / 1.0e9;
@@ -170,7 +182,7 @@ final class RouteOrderLane {
             }
             Map<String, RouteOrderLabel> soon = new HashMap<String, RouteOrderLabel>(near);
             soon.values().removeIf(label -> search.hoped(label) > was.tick - WORTH || repaired.contains(search.order(label)));
-            if (out == was && SWAPS > 0 && !soon.isEmpty() && !stopped.getAsBoolean()) {
+            if (out == was && swaps && SWAPS > 0 && !soon.isEmpty() && !stopped.getAsBoolean()) {
                 steers(start, rects, was.tick - 1);
                 config.once = true;
                 repaired(soon, was.tick);

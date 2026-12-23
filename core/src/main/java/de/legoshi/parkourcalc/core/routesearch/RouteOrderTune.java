@@ -53,8 +53,9 @@ final class RouteOrderTune {
     private static final int LOOKED_EACH = 6;
     private static final int HEIGHTS_EACH = 2;
     private static final int MOST_BEFORE = 2;
+    private static final int CATCH_BEFORE = Integer.getInteger("pkc.order.catchBefore", 2);
     private static final int GRABS = 16;
-    private static final int RELEASES_EACH = 3;
+    private static final int RELEASES_EACH = Integer.getInteger("pkc.order.releases", 8);
     private static final int LISTED = 240;
     private static final int BEFORE = 4;
     private static final int AFTER = 3;
@@ -65,6 +66,8 @@ final class RouteOrderTune {
     private static final boolean WORTHS = BEST > 0;
     private static final double WORTH = 0.9;
     private static final double NEARLY = 0.03 * 0.03;
+    private static final double CLOSE = 0.02 * 0.02;
+    private static final int CLOSE_EACH = 4;
 
     private final ConcurrentLinkedQueue<RouteOrderFlight> flights = new ConcurrentLinkedQueue<RouteOrderFlight>();
     private final Supplier<RouteOrderFlight> fresh;
@@ -154,6 +157,8 @@ final class RouteOrderTune {
     }
 
     int limit = MOST_TRIED;
+    boolean brief;
+    private final Set<String> bent = new HashSet<String>();
 
     private boolean goes() {
         return asked.get() <= limit && !stopped.getAsBoolean();
@@ -312,6 +317,16 @@ final class RouteOrderTune {
             if (all != null) {
                 best = further(best, all);
                 continue;
+            }
+            Plan now = best;
+            List<Plan> close = starts.stream().filter(plan -> plan.miss() > most && plan.miss() < CLOSE && total(plan) < total(now) - 1 && bent.add(Arrays.toString(plan.runs) + Arrays.toString(plan.legs))).sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(plan.miss()))).limit(CLOSE_EACH).collect(Collectors.toList());
+            all = close.isEmpty() ? null : together(best, cornered(close));
+            if (all != null) {
+                best = further(best, all);
+                continue;
+            }
+            if (brief) {
+                return best.end;
             }
             List<Plan> shifted = new ArrayList<Plan>();
             for (int i = 0; SHIFTS_FIRST && i < Math.min(STARTS, starts.size()) && (next == null || next.miss() > most) && goes(); i++) {
@@ -667,7 +682,7 @@ final class RouteOrderTune {
             }
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight own = used == null ? fresh.get() : used;
-            int anchor = Math.max(-1, grab.hop - BEFORE);
+            int anchor = Math.max(-1, grab.hop - CATCH_BEFORE);
             Plan plan = best.later(grab.hop, grab.leg, grab.before);
             if (plan != null) {
                 for (int free = 0; free < 2 && grab.miss >= NEARLY; free++) {
@@ -838,6 +853,7 @@ final class RouteOrderTune {
         }
         Map<Plan, Double> worth = new ConcurrentHashMap<Plan, Double>();
         near = Collections.emptyMap();
+        Set<Plan> rounds = ConcurrentHashMap.newKeySet();
         all.parallelStream().forEach(plan -> {
             int changed = changed(plan, from);
             int until = Math.min(hops, changed + 1 + AFTER);
@@ -845,15 +861,37 @@ final class RouteOrderTune {
             RouteOrderLabel to = built(plan.runs, plan.legs, until, anchor, from.end);
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? fresh.get() : used;
+            RouteOrderLabel way = ways.get(changed).get(plan.legs[changed]);
             if (goes()) {
                 flight.screen(to, until - 1 - anchor, until == hops ? goal : null, FURTHEST);
             } else {
                 to.miss = FAR;
             }
+            if (goes() && to.miss > FURTHEST && !way.free && way.leg != null && way.leg.climb != null && plan.legs[changed] != from.legs[changed]) {
+                RouteOrderLabel round = built(plan.runs, plan.legs, until, anchor, from.end);
+                RouteOrderLabel at = round;
+                for (int i = until - 1; i > changed; i--) {
+                    at = at.before;
+                }
+                at.turns = Collections.<RouteOrderLabel.Turn>emptyList();
+                flight.screen(round, until - 1 - anchor, until == hops ? goal : null, FURTHEST);
+                if (round.miss < to.miss) {
+                    to = round;
+                    rounds.add(plan);
+                }
+            }
             flights.add(flight);
             double away = to.x == null || until == hops ? 0.0 : Math.hypot(to.x[to.tick] - from.end.x[to.tick + 1], to.z[to.tick] - from.end.z[to.tick + 1]);
             worth.put(plan, to.miss + SHIFTED * away * away);
         });
+        for (Plan plan : rounds) {
+            int hop = changed(plan, from);
+            int[] legs = plan.legs.clone();
+            legs[hop] = freed(hop, legs[hop]);
+            Plan to = new Plan(plan.runs, legs);
+            worth.put(to, worth.remove(plan));
+            all.set(all.indexOf(plan), to);
+        }
         near = all.stream().filter(plan -> total(plan) < total(from) - 1).collect(Collectors.toMap(plan -> plan, worth::get));
         List<Plan> looked = all;
         return Stream.concat(looked.stream().sorted(Comparator.comparingDouble(worth::get)).limit(LOOKED / 2), looked.stream().sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(worth.get(plan)))).limit(LOOKED / 2)).distinct().collect(Collectors.toList());
