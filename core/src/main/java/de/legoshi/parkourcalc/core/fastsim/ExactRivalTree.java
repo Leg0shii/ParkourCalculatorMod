@@ -919,9 +919,9 @@ final class ExactRivalTree {
             synchronized (this) {
                 while (open.isEmpty() && busy > 0 && !halt) {
                     try {
-                        wait();
+                        wait(200);
                     } catch (InterruptedException e) {
-                        return;
+                        halt = true;
                     }
                 }
                 if (halt || open.isEmpty()) {
@@ -940,16 +940,17 @@ final class ExactRivalTree {
             List<Leaf> more = null;
             try {
                 more = settle(leaf);
-            } catch (RuntimeException e) {
-                tell("ERROR %s at %s", e, java.util.Arrays.toString(java.util.Arrays.copyOf(e.getStackTrace(), 4)));
+            } catch (Throwable e) {
                 halt = true;
-            }
-            synchronized (this) {
-                busy--;
-                if (more == null || over()) halt = true;
-                else if (more.isEmpty()) closed += leaf.part;
-                else open.addAll(more);
-                notifyAll();
+                tell("ERROR %s at %s", e, java.util.Arrays.toString(java.util.Arrays.copyOf(e.getStackTrace(), 4)));
+            } finally {
+                synchronized (this) {
+                    busy--;
+                    if (more == null || over()) halt = true;
+                    else if (more.isEmpty()) closed += leaf.part;
+                    else open.addAll(more);
+                    notifyAll();
+                }
             }
         }
     }
