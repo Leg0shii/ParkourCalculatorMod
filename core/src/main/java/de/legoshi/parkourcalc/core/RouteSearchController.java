@@ -135,12 +135,14 @@ public final class RouteSearchController {
             "calm:8,plan:8,swap-lane:4,splice-lane:3,window-lane:2,chain:4,unloop:4,squeeze-lane:1,exact:2,front-beam:0.5,front-retry:0.5,staged:0.5,search:1");
     private static final Map<String, Double> SHARES_QUIET = shares("pkc.route.sharesQuiet",
             "calm:6,plan:6,swap-lane:4,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
+    private static final Map<String, Double> SHARES_LONG = shares("pkc.route.sharesLong",
+            "chain:10,calm:1,plan:1,swap-lane:0.5,splice-lane:0.5,window-lane:0.5,unloop:1,squeeze-lane:0.3,exact:0.2,front-beam:0.2,front-retry:0.2,staged:0.3,search:1");
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 2500L) * 1_000_000L;
     private static final String NARROW_FRONT = "100:";
     private static final int LIMIT = limit(Runtime.getRuntime().availableProcessors());
     private static final int FIRST_LIMIT = Integer.getInteger("pkc.route.firstLimit", Math.max(1, Math.min(4, LIMIT)));
     private static final int SEARCH_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.searchLimit", Math.max(LIMIT, Math.min(8, Runtime.getRuntime().availableProcessors() - 1)));
-    private static final long FIRST_LIMIT_NANOS = Long.getLong("pkc.route.firstLimitMs", 1500L) * 1_000_000L;
+    private static final long FIRST_LIMIT_NANOS = Long.getLong("pkc.route.firstLimitMs", 750L) * 1_000_000L;
     private static final int LANE_THREADS = Integer.getInteger("pkc.route.laneThreads", 4);
     private static final long SIDE_QUIET_NANOS = Long.getLong("pkc.route.sideQuietMs", 1000L) * 1_000_000L;
     private static final int CALM_LIMIT = Integer.getInteger("pkc.route.calmLimit", 4);
@@ -3693,7 +3695,7 @@ public final class RouteSearchController {
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean fresh = none && System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS;
         own.limit(fresh ? FIRST_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : rare ? Math.max(Math.min(2, LIMIT), LIMIT / Math.max(1, TURNS)) : none ? SEARCH_LIMIT : LIMIT);
-        Map<String, Double> shares = none ? SHARES_BEFORE : rare ? SHARES_QUIET : SHARES_AFTER;
+        Map<String, Double> shares = none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? SHARES_QUIET : SHARES_AFTER;
         if (shares == shared) return;
         shared = shares;
         for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
