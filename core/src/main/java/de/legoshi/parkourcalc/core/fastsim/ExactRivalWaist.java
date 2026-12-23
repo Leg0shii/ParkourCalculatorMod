@@ -30,6 +30,7 @@ final class ExactRivalWaist {
     private static final int TREE_SOON = Integer.getInteger("pkc.proof.waistTreeSoon", TREE_MOST);
     private static final double TREE_FIRST = Double.parseDouble(System.getProperty("pkc.proof.waistTreeFirst", "" + TREE));
     private static final String PARTS = System.getProperty("pkc.proof.waistParts", "");
+    private static final boolean TRIP = Boolean.getBoolean("pkc.proof.waistTrip");
     private static final int TURNS = Integer.getInteger("pkc.proof.waistTurns", 1);
     private static final double COARSE = Double.parseDouble(System.getProperty("pkc.proof.waistCoarse", "1"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.proof.waistNear", "0.01"));
@@ -162,7 +163,7 @@ final class ExactRivalWaist {
             }
             boolean settled = false;
             try {
-                settled = look(part);
+                settled = look(TRIP && ExactRivalParts.fits(Collections.singletonList(part)) ? ExactRivalParts.again(part, question(), shape()) : part);
             } catch (Throwable e) {
                 synchronized (this) {
                     fault = e;

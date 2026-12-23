@@ -2,13 +2,18 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -57,7 +62,18 @@ final class ExactRivalParts {
 
     void save(File to, String question, ExactSetShape shape) throws IOException {
         File next = new File(to.getPath() + ".next");
-        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(Files.newOutputStream(next.toPath()))))) {
+        write(Files.newOutputStream(next.toPath()), question, shape);
+        Files.move(next.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    static Part again(Part part, String question, ExactSetShape shape) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        of(Collections.singletonList(part), 0.0, 0, 0).write(bytes, question, shape);
+        return read(new ByteArrayInputStream(bytes.toByteArray()), "memory", question, shape).open.get(0);
+    }
+
+    private void write(OutputStream to, String question, ExactSetShape shape) throws IOException {
+        try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(to)))) {
             out.writeInt(VERSION);
             out.writeUTF(question);
             out.writeInt(shape.angles);
@@ -79,7 +95,6 @@ final class ExactRivalParts {
                 }
             }
         }
-        Files.move(next.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
     private static void write(DataOutputStream out, ProofSearch.Entry e, ExactSetShape shape) throws IOException {
@@ -109,8 +124,12 @@ final class ExactRivalParts {
     }
 
     static ExactRivalParts load(File from, String question, ExactSetShape shape) throws IOException {
+        return read(Files.newInputStream(from.toPath()), from.getPath(), question, shape);
+    }
+
+    private static ExactRivalParts read(InputStream bytes, String from, String question, ExactSetShape shape) throws IOException {
         ExactRivalParts out = new ExactRivalParts();
-        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(from.toPath()))))) {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(bytes)))) {
             if (in.readInt() != VERSION) throw new IOException("other version of the parts file " + from);
             String asked = in.readUTF();
             if (!asked.equals(question)) throw new IOException("the parts file " + from + " belongs to another question: " + asked + " here " + question);
