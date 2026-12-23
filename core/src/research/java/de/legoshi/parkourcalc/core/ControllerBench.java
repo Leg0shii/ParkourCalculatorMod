@@ -246,6 +246,9 @@ public final class ControllerBench {
         System.out.println("  path to " + (first == null ? "the end" : "the first route") + ": " + f.path());
         System.out.println(table(f, end));
         if (Boolean.getBoolean("pkc.ctl.log")) System.out.println("  " + c.runLine());
+        long settle = System.currentTimeMillis() + 1000L * Integer.getInteger("pkc.ctl.exactWait", 0);
+        while (c.checksLength() && System.currentTimeMillis() < settle) Thread.sleep(20L);
+        if (!"false".equals(System.getProperty("pkc.route.exact"))) System.out.println("  exact after the run: " + c.exactNote());
     }
 
     private static void swaps(Rig rig, RouteSearchController c) {

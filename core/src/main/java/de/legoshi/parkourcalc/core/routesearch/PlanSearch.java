@@ -14,6 +14,8 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -105,6 +107,7 @@ public final class PlanSearch {
         public int sameWays = Integer.getInteger("pkc.route.sameWays", 5);
         Given near;
         int nearCatch;
+        int expected;
         int nearFrom;
         int nearTo = NEAR_TICKS;
         public BiConsumer<int[], float[]> onRoute;
@@ -114,15 +117,25 @@ public final class PlanSearch {
         final int[] keys;
         final float[] yaws;
         final FastPlayer from;
+        final Given then;
 
         public Given(int[] keys, float[] yaws) {
             this(keys, yaws, null);
         }
 
         public Given(int[] keys, float[] yaws, FastPlayer from) {
+            this(keys, yaws, from, null);
+        }
+
+        private Given(int[] keys, float[] yaws, FastPlayer from, Given then) {
             this.keys = keys;
             this.yaws = yaws;
             this.from = from;
+            this.then = then;
+        }
+
+        Given then(Given next) {
+            return new Given(keys, yaws, from, next);
         }
     }
 
@@ -154,6 +167,9 @@ public final class PlanSearch {
     private static final int MOST_ORDER_RANK = 8;
     private static final double MOST_SPARE = 0.95;
     private static final int LEAST_SPARE = 20;
+    private static final boolean FEWER_HOPS = !"false".equals(System.getProperty("pkc.route.fewerHops"));
+    private static final boolean SKIPS = !"false".equals(System.getProperty("pkc.route.skips"));
+    private static final int MOST_SKIPPED = 7;
     private static final int GRABS_AT_ONCE = 16;
     private static final int CLIMB_RANK = 4;
     private static final boolean WAYS = !"false".equals(System.getProperty("pkc.route.ways"));
@@ -227,6 +243,8 @@ public final class PlanSearch {
     private final PlanStartOdds odds = new PlanStartOdds();
     private final PlanEarlier earlier = new PlanEarlier();
     private final PlanLeads leading = new PlanLeads();
+    private static final int AROUND_EXPECTED = 6;
+    private static final int EXPECTED_RANK = 8;
     private static final int EARLIER = Integer.getInteger("pkc.route.earlier", 4);
     private final AtomicInteger put = new AtomicInteger();
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
@@ -858,16 +876,42 @@ public final class PlanSearch {
         }
     }
 
+    private List<int[]> contacts(Given given) {
+        return PlanOrders.contacts(map, world, this::worldAt, given.from, given.from.onGround ? map.surfaceUnder(given.from) : PlanMap.NONE, given.keys, given.yaws);
+    }
+
     private void follow(Given given) {
-        List<int[]> contacts = PlanOrders.contacts(map, world, this::worldAt, given.from == null ? origin : given.from, given.keys, given.yaws);
+        List<int[]> contacts = given.from == null || config.expected == 0 ? PlanOrders.contacts(map, world, this::worldAt, given.from == null ? origin : given.from, given.keys, given.yaws) : contacts(given);
         List<Integer> order = PlanOrders.order(contacts);
+        for (Given next = given.then; next != null; next = next.then) {
+            order.addAll(PlanOrders.order(contacts(next)));
+        }
         if (config.tally != null) {
             config.tally.given(contacts, map);
         }
+        follow(order);
+        if (config.expected > 0 && FEWER_HOPS) {
+            Set<List<Integer>> fewer = new LinkedHashSet<List<Integer>>();
+            for (int i = 0; i < order.size(); i++) {
+                boolean again = order.get(i) >= 0 && order.get(i) == (i == 0 ? map.start : order.get(i - 1).intValue());
+                if (again || SKIPS && i + 1 < order.size() && order.size() <= MOST_SKIPPED) {
+                    List<Integer> without = new ArrayList<Integer>(order);
+                    without.remove(i);
+                    fewer.add(without);
+                }
+            }
+            fewer.forEach(this::follow);
+        }
+    }
+
+    private void follow(List<Integer> order) {
         PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
         root.alive = first.alive;
-        for (int target = Math.max(config.leastTicks, Math.max(1, firstPossibleTick)); target < limit && (config.siblings || target <= firstPossibleTick + extra()); target++) {
-            add(listing(new PlanLevel(root, target, 0, lane(order)), 0));
+        int from = Math.max(config.leastTicks, Math.max(1, firstPossibleTick));
+        int to = Math.max(firstPossibleTick + extra(), config.expected + AROUND_EXPECTED);
+        for (int target = from; target < limit && (config.siblings || target <= to); target++) {
+            int sooner = target == config.expected ? Math.min(0, from + EXPECTED_RANK - target) : 0;
+            add(listing(new PlanLevel(root, target, sooner, lane(order)), 0));
         }
     }
 
@@ -1796,6 +1840,7 @@ public final class PlanSearch {
     private void again(PlanLevel level, int round) {
         again(level, round, level.far, PlanTimings.RANK);
         again(level, round, level.slow, SLOW_RANK);
+        again(level, round, level.beyond, PlanNearby.RANK);
     }
 
     private void again(PlanLevel level, int round, List<PlanDraft> waiting, int rank) {
@@ -1849,6 +1894,15 @@ public final class PlanSearch {
                     }
                     return;
                 }
+                if (!level.again && !level.leaps() && level.root.nearby.far(draft)) {
+                    synchronized (level) {
+                        level.beyond.add(draft);
+                        if (--level.left == 0) {
+                            screened(level, round);
+                        }
+                    }
+                    return;
+                }
                 boolean stretches = stretches(level, draft);
                 PlanLeaps.Screened known = stretches ? level.root.leaps.screened(level.target, draft) : null;
                 boolean dead = known != null || level.root.deadEnds.covers(draft.path, 0, draft.ticks) || late(level.root, draft.grab);
@@ -1866,6 +1920,7 @@ public final class PlanSearch {
                 boolean passes = candidate != null && (known != null || solver.screen(candidate));
                 if (candidate != null && known == null) {
                     timings.screened(candidate.miss);
+                    level.root.nearby.screened(draft, candidate.miss);
                 }
                 boolean pulls = known != null ? known.pulled != null : candidate != null && candidate.pull != null && candidate.miss < FAR_PULL;
                 double miss = known != null ? known.miss : candidate == null ? Double.MAX_VALUE : candidate.miss;
@@ -1902,7 +1957,7 @@ public final class PlanSearch {
                     offLadder.askOffLadder(plan, draft, level.root);
                 }
                 if (catching && plan != null && level.target < limit) {
-                    catches.ask(plan, draft, level.root.map, level.target);
+                    catches.ask(plan, draft, level.root.map, level.target, candidate == null ? PlanNearby.LOST : candidate.miss);
                 }
                 if (config.ways && draft.grab != null) {
                     level.ways.screened(draft, miss);

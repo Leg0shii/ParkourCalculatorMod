@@ -19,9 +19,11 @@ final class ExactLandDecide implements ExactRun.Decide {
     Consumer<ExactLearn> before;
     long failed;
     private static final boolean ALIKE = Boolean.getBoolean("pkc.learn.alike");
+    long anew;
     int threads = Integer.getInteger("pkc.learn.threads", 1);
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 
+    private static final int LAPS = 3;
     private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
     ExactLearn last;
@@ -49,14 +51,27 @@ final class ExactLandDecide implements ExactRun.Decide {
         for (int i = 1; i < threads; i++) walks.add(new ExactLearn(learn));
         for (int i = learn.order == null ? 0 : 1; i < walks.size(); i++) walks.get(i).order = orders.apply(i);
         List<Thread> others = new ArrayList<Thread>();
-        for (final ExactLearn walk : walks) {
-            walk.stop = over;
-            walk.lander = way -> ExactStart.top == null && lands(walk, way, over);
+        for (int i = 0; i < threads; i++) {
+            final int worker = i;
+            final ExactLearn first = walks.get(i);
             Runnable job = () -> {
-                int answer = walk.run(end - System.nanoTime());
-                if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
+                ExactLearn walk = first;
+                for (int lap = 0; ; lap++) {
+                    final ExactLearn now = walk;
+                    now.stop = over;
+                    now.lander = way -> ExactStart.top == null && lands(now, way, over);
+                    long left = end - System.nanoTime();
+                    int answer = now.run(anew > 0L ? Math.min(left, anew << Math.min(20, lap / LAPS)) : left);
+                    if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
+                    if (anew <= 0L || over.getAsBoolean()) return;
+                    walk = new ExactLearn(learn);
+                    walk.order = orders.apply(worker + (lap + 1) * threads);
+                    synchronized (walks) {
+                        walks.add(walk);
+                    }
+                }
             };
-            if (walks.size() == 1) job.run();
+            if (threads == 1) job.run();
             else others.add(new Thread(job, "route learn " + others.size()));
         }
         final Throwable[] broken = {null};
@@ -147,13 +162,26 @@ final class ExactLandDecide implements ExactRun.Decide {
         rules.liquids = problem.liquids;
         ExactLand land = new ExactLand(rules, problem.start, problem.goal, way);
         land.stop = over;
+        long since = System.nanoTime();
         double room = land.settled(problem.start, 0);
-        List<ExactLand.Move> out = room < HOPELESS || over.getAsBoolean() ? null : land.land(LEAST);
-        way.reached = land.reached;
+        long settled = System.nanoTime();
+        int solves = land.solves;
+        boolean hopeless = room < HOPELESS || over.getAsBoolean();
+        List<ExactLand.Move> out = hopeless || !QUICK ? null : land.quick(LEAST);
+        int quick = land.reached;
+        if (say != null) tell(String.format(Locale.ROOT, "LANDING room %.6f settled %d solves %.3f s, quick %s back %d times reached %d, %d solves %.3f s%s", room, solves, (settled - since) / 1.0e9, out != null, land.backs, quick, land.solves - solves, (System.nanoTime() - settled) / 1.0e9, land.stuck));
+        solves = land.solves;
+        settled = System.nanoTime();
+        if (out == null && !hopeless) {
+            out = land.land(LEAST);
+            if (say != null) tell(String.format(Locale.ROOT, "LANDING wide %s reached %d, %d solves %.3f s", out != null, land.reached, land.solves - solves, (System.nanoTime() - settled) / 1.0e9));
+        }
+        way.reached = Math.max(quick, land.reached);
         if (say != null) tell(String.format(Locale.ROOT, "HUNT way of %d ticks room %.7f choices %d landed %s reached %d last room %.7f", way.ticks(), room, land.choices, out != null, land.reached, land.bestRoom) + (out == null ? loose(way) + land.stuck + land.why() : ""));
         return out;
     }
 
+    private static final boolean QUICK = !"false".equals(System.getProperty("pkc.land.quick"));
     private static final boolean SHOW = Boolean.getBoolean("pkc.land.show");
 
     private void show(ExactLearn learn, ExactLandWay way) {
