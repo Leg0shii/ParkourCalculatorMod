@@ -287,7 +287,7 @@ public final class ProofMain {
         run.decide = decide;
         ExactReport report = run.run(nanos);
         if (report.refused == horizon) say("EDGE unseen '%s'", c.unseen());
-        if (decide != null) for (ExactLand.Move m : decide.found()) System.out.println("ROW " + m.keys + " " + m.yaw);
+        if (decide != null) for (ExactLand.Move m : run.landed != null ? run.landed : decide.found()) System.out.println("ROW " + m.keys + " " + m.yaw);
         if (Boolean.getBoolean("pkc.proof.follow") && run.trail != null && report.open != null) {
             follow(c, run.trail, (long) (Double.parseDouble(System.getProperty("pkc.tube.seconds", "30")) * 1e9));
         }
@@ -297,7 +297,7 @@ public final class ProofMain {
             for (ProofSearch.Entry e = run.last.goal; e != null; e = e.parent) chain.add(0, ProofSearch.describe(e, rules));
             for (String line : chain) System.out.println(line);
         }
-        String verdict = report.found ? "LANDED in " + decide.found().size() : report.refused >= target - 1 ? "PROVED" : report.refused >= 0 ? "nothing up to " + horizon
+        String verdict = report.found ? "LANDED in " + (run.landed != null ? run.landed : decide.found()).size() : report.refused >= target - 1 ? "PROVED" : report.refused >= 0 ? "nothing up to " + horizon
                 : report.open != null ? "OPEN goal possible at " + report.open.ticks() + (report.stopped ? " in the last full pass" : "")
                 : report.stopped ? "OPEN time out in layer " + run.last.reachedLayers : "UNSUPPORTED nothing up to " + horizon;
         say("RESULT %s T %d %s passes %d nodes %d made %d seconds %.2f setup %.2f unsupported %s%s%s", p.label, target, verdict, report.passes, report.nodes, report.made,
