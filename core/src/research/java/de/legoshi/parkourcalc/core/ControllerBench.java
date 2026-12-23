@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.fastsim.RouteBenchSuite;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
@@ -71,6 +72,8 @@ public final class ControllerBench {
         String tasPath = System.getProperty("pkc.probe.tas");
         SaveFile tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(tasPath)), StandardCharsets.UTF_8));
         FastWorld base = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
+        MovementRules rules = MovementRules.forVersion(System.getProperty("pkc.ctl.rules", "1.8.9"));
+        base.play(rules);
         List<FastParityRun.OverrideRow> overrides = FastParityRun.loadOverrides(System.getProperty("pkc.probe.overrides"));
         double seconds = Double.parseDouble(System.getProperty("pkc.suite.seconds", "60"));
         int threads = Integer.getInteger("pkc.probe.threads", 2);
@@ -534,7 +537,7 @@ public final class ControllerBench {
                 inputs.getBlockOverrides().add(new BlockOverride(r.startTick, r.endTick, r.x, r.y, r.z, r.block, r.before));
             }
             for (int i = 0; i < end; i++) inputs.getRows().add(RouteBenchSuite.row(tas.rows.get(i)));
-            model = new FastSimulator(new Movement189(world));
+            model = new FastSimulator(Movement189.on(world));
             model.setPatchHandler(new Patcher(world));
             parity = replay(tas, end);
             real = resuming(model);
@@ -836,7 +839,7 @@ public final class ControllerBench {
         public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
             if (Boolean.getBoolean("pkc.ctl.noFast")) return null;
             snapshotCells.addAndGet((long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1));
-            FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1);
+            FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1).play(base.rules());
             for (int y = Math.max(y0, base.minY()); y <= Math.min(y1, base.maxY()); y++) {
                 for (int z = Math.max(z0, base.minZ()); z <= Math.min(z1, base.maxZ()); z++) {
                     for (int x = Math.max(x0, base.minX()); x <= Math.min(x1, base.maxX()); x++) {
