@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import de.legoshi.parkourcalc.core.routesearch.RouteStyle;
+
 import java.util.Arrays;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
@@ -42,6 +44,7 @@ public final class EvenTurns {
     private final int to;
     private final Random random;
     private final Guard guard;
+    private final boolean styled;
     private int[] bestKeys;
     private float[] bestYaws;
     private double bestScore;
@@ -52,7 +55,7 @@ public final class EvenTurns {
         boolean holds(FastPlayer[] states, float[] yaws);
     }
 
-    private EvenTurns(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long seed, Guard guard) {
+    private EvenTurns(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long seed, Guard guard, boolean styled) {
         this.guard = guard;
         this.worlds = worlds;
         this.keys = keys.clone();
@@ -76,6 +79,7 @@ public final class EvenTurns {
         }
         fit = new EvenTurnsFit(worlds, aims);
         fit.goal = goal != null && goal.reached(old[to]) ? goal : null;
+        this.styled = styled;
         bestScore = cost(0, to);
         bestKeys = keys.clone();
         bestYaws = yaws.clone();
@@ -86,7 +90,7 @@ public final class EvenTurns {
         for (int i = 0; i < timeline.length; i++) {
             timeline[i] = worlds == null || worlds.length == 0 ? world : worlds[Math.min(i, worlds.length - 1)];
         }
-        Result out = calm(timeline, origin, keys, yaws, goal, nanos, threads, cancelled);
+        Result out = calm(timeline, origin, keys, yaws, goal, nanos, threads, cancelled, null, RouteStyle.ON);
         return out.calmer ? out : null;
     }
 
@@ -95,6 +99,10 @@ public final class EvenTurns {
     }
 
     public static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop, Guard guard) {
+        return calm(worlds, from, keys, yaws, goal, nanos, threads, stop, guard, false);
+    }
+
+    private static Result calm(FastWorld[] worlds, FastPlayer from, int[] keys, float[] yaws, WaveSearch.Goal goal, long nanos, int threads, BooleanSupplier stop, Guard guard, boolean styled) {
         long until = System.nanoTime() + nanos;
         Result out = new Result();
         out.keys = keys;
@@ -104,7 +112,7 @@ public final class EvenTurns {
         }
         EvenTurns[] crew = new EvenTurns[Math.max(1, threads)];
         for (int i = 0; i < crew.length; i++) {
-            crew[i] = new EvenTurns(worlds, from, keys, yaws, goal, 7L + i, guard);
+            crew[i] = new EvenTurns(worlds, from, keys, yaws, goal, 7L + i, guard, styled);
         }
         out.before = crew[0].bestScore;
         out.after = out.before;
@@ -195,7 +203,29 @@ public final class EvenTurns {
         return out;
     }
 
+    private double slice(int a, int m) {
+        int s = Math.max(0, a - EvenTurnsFit.AROUND);
+        int e = Math.min(to, m + EvenTurnsFit.AROUND);
+        fit.first = a - s;
+        fit.from = before(s);
+        fit.sliceYaw = new double[e - s];
+        fit.sliceKeys = new int[e - s];
+        fit.slicePlace = new double[2][e - s + 1];
+        for (int i = s; i <= e; i++) {
+            if (i < e) {
+                fit.sliceYaw[i - s] = yaws[i];
+                fit.sliceKeys[i - s] = keys[i];
+            }
+            fit.slicePlace[0][i - s] = now[i].posX;
+            fit.slicePlace[1][i - s] = now[i].posZ;
+        }
+        return EvenTurnsFit.STYLE * RouteStyle.cost(fit.from, old[0].turnRate, fit.sliceYaw, fit.sliceKeys, fit.slicePlace);
+    }
+
     private double cost(int a, int m) {
+        if (styled) {
+            return slice(a, m);
+        }
         double sum = EvenTurnsFit.watch(turns(a - EvenTurnsFit.AROUND, m + EvenTurnsFit.AROUND));
         for (int i = a; i <= Math.min(m, to - 1); i++) {
             sum += EvenTurnsFit.price(turn(i)) + EvenTurnsFit.even(turn(i - 1), turn(i)) + EvenTurnsFit.swap(held(i), keys[i]);
@@ -247,6 +277,10 @@ public final class EvenTurns {
             last = fit.yaw[t];
         }
         fit.open = m == to;
+        fit.styled = styled;
+        if (styled) {
+            slice(a, m);
+        }
         fit.lead = turn(a - 1);
         fit.trail = turn(m + 1);
         fit.head = turns(a - EvenTurnsFit.AROUND, a - 1);
