@@ -52,7 +52,7 @@ final class PlanForward implements PlanReach.Landings {
     private long extraWork;
     private volatile long doneWork;
     private static final boolean ECHO = !"false".equals(System.getProperty("pkc.plan.echo"));
-    private static final double SPEEDS = 100.0;
+    private static final double SPEEDS = 2000.0;
     private static final double SPILLS = 4.0;
     private static final double LAGS = 20.0;
     private final Launch[] lately;
