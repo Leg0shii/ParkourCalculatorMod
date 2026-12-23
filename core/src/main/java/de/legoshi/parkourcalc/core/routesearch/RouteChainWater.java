@@ -172,7 +172,9 @@ final class RouteChainWater {
         if (surface < 0 || end < keys.length && to == null) {
             return null;
         }
-        Hop hop = new Hop(surface, Math.max(0, landing(from)), from, end, end == keys.length ? goal : new RouteChain.Landing(map.whole(to)));
+        RouteChainMap.Node on = map.on(surface, states[from].posX, states[from].posZ);
+        RouteGoal there = end == keys.length ? goal : on == null ? new RouteChain.Landing(map.whole(to)) : chain.springy(on, to);
+        Hop hop = new Hop(surface, Math.max(0, landing(from)), from, end, there);
         hop.start = states[from].copy();
         hop.end = states[end].copy();
         return hop;

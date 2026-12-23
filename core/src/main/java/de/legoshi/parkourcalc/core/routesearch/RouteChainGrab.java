@@ -106,13 +106,17 @@ final class RouteChainGrab {
     }
 
     PlanSearch search(FastPlayer from, int least, BooleanSupplier stopped, Caught caught) {
+        return search(from, least, from.onGround, stopped, caught);
+    }
+
+    PlanSearch search(FastPlayer from, int least, boolean lands, BooleanSupplier stopped, Caught caught) {
         Map<FastWorld, FastWorld> stepped = new IdentityHashMap<FastWorld, FastWorld>();
         FastWorld[] later = new FastWorld[worlds.length];
         for (int i = 0; i < worlds.length; i++) {
             later[i] = stepped.computeIfAbsent(worlds[i], this::stepped);
         }
         PlanSearch.Config c = new PlanSearch.Config();
-        c.maxTicks = least + (from.onGround ? SPARE : CLIMBS);
+        c.maxTicks = least + (lands ? SPARE : CLIMBS);
         c.cancelled = stopped;
         c.slices = true;
         c.threads = 1;
