@@ -48,6 +48,7 @@ public final class PlanSearch {
     private static final int NEAR_TICKS = Integer.getInteger("pkc.route.nearTicks", 0);
     private static final String NO_WAY = "no way in the map";
     private static final int[] DEEPER = {0, 0, 8};
+    private static final boolean OTHER_MAPS = !"false".equals(System.getProperty("pkc.plan.otherMaps"));
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -885,9 +886,13 @@ public final class PlanSearch {
         crewAndLead();
     }
 
+    private PlanLevel opening(PlanRoot root) {
+        return OTHER_MAPS ? new PlanLevel(root, 1, least - 1, BY_LADDER) : new PlanLevel(root, least, 0, BY_LADDER);
+    }
+
     private Task springing() {
         PlanRoot shore = new PlanRoot(origin, new int[0], new float[0], new PlanMapped(map, forward, true, this::abandoned), map, null, new ArrayList<Integer>());
-        return new Task(Stage.MAP, new PlanLevel(shore, least, 0, BY_LADDER), 0) {
+        return new Task(Stage.MAP, opening(shore), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 PlanMap deep = drawn(false, true, false);
@@ -915,7 +920,7 @@ public final class PlanSearch {
 
     private Task strange() {
         PlanRoot shore = rare(new PlanRoot(origin, new int[0], new float[0], new PlanMapped(map, forward, true, this::abandoned), map, null, new ArrayList<Integer>()));
-        return new Task(Stage.MAP, new PlanLevel(shore, least, 0, BY_LADDER), 0) {
+        return new Task(Stage.MAP, opening(shore), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 PlanMap odd = drawn(false, false, true);
@@ -930,7 +935,7 @@ public final class PlanSearch {
     }
 
     private Task growing(final PlanRoot root) {
-        return new Task(Stage.MAP, new PlanLevel(root, least, 0, BY_LADDER), 0) {
+        return new Task(Stage.MAP, opening(root), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 PlanForward past = root.ways.forward;
@@ -996,7 +1001,7 @@ public final class PlanSearch {
 
     private Task wading() {
         PlanRoot shore = new PlanRoot(origin, new int[0], new float[0], new PlanMapped(map, forward, true, this::abandoned), map, null, new ArrayList<Integer>());
-        return new Task(Stage.MAP, new PlanLevel(shore, least, 0, BY_LADDER), 0) {
+        return new Task(Stage.MAP, opening(shore), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 if (RouteBound.leastByWater(worldAt(0), origin, goal.region()) >= limit) {
