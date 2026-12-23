@@ -413,7 +413,7 @@ public final class ExactLongTree {
         boolean none = sure && report.refused >= limit;
         if (none) p.exact = Math.max(p.exact, limit + 1);
         else if (sure) p.exact = Math.max(p.exact, Math.min(first[0], limit));
-        say("ASK %d limit %d at least %d %s passes %d nodes %d in %.1f s", p.id, limit, p.exact, none ? "refused" : !sure ? "NO BOUND" : report.stopped ? "stopped" : "open", report.passes, report.nodes, (System.nanoTime() - since) / 1e9);
+        say("ASK %d from %s to %s bans %d limit %d at least %d %s edge '%s' passes %d nodes %d in %.1f s", p.id, told(p.from), told(p.to), p.bans.size(), limit, p.exact, none ? "refused" : !sure ? "NO BOUND" : report.stopped ? "stopped" : "open", sides, report.passes, report.nodes, (System.nanoTime() - since) / 1e9);
         return none || !sure ? null : run.gate;
     }
 
@@ -689,14 +689,29 @@ public final class ExactLongTree {
             end = new double[5];
             for (int i = 0; i < 5; i++) end[i] = Double.parseDouble(to.split(",")[i]);
         }
+        String from = System.getProperty("pkc.tree.from");
+        double[] begin = null;
+        if (from != null) {
+            begin = new double[5];
+            for (int i = 0; i < 5; i++) begin[i] = Double.parseDouble(from.split(",")[i]);
+        }
         if (Boolean.getBoolean("pkc.tree.once")) {
             Part one = new Part();
             one.id = 1;
             one.to = end;
             one.bans = bans;
             one.limit = most;
+            one.from = begin == null ? null : new From(begin, null, "any " + told(begin), tree.fastest(begin));
             tree.ask(one, most, Double.parseDouble(System.getProperty("pkc.long.seconds", "150")));
             return;
+        }
+        if (Boolean.parseBoolean(System.getProperty("pkc.tree.shared", "true"))) {
+            long since = System.nanoTime();
+            ProofMap.FACTS.clear();
+            ExactStart.top = null;
+            ProofMap.shared = null;
+            ProofMap.shared = new ExactCase(null, tree.world, start.copy(), goal, most, true).map.heights(most);
+            say("HEIGHTS for every part up to tick %d in %.1f s, highest %.2f", most, (System.nanoTime() - since) / 1e9, ProofMap.shared.highest);
         }
         Part root = tree.part(null, end, bans, Math.min(most, Integer.getInteger("pkc.tree.first", most)));
         int shown = 0;

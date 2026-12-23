@@ -68,6 +68,7 @@ final class ProofMap {
         int fromStart = NEVER;
         Bump[] bumps;
         int kind;
+        int spot = -1;
 
         Pad(double x0, double x1, double z0, double z1, double low, double high, boolean ladder, boolean slime) {
             this.x0 = x0;
@@ -749,7 +750,7 @@ final class ProofMap {
             }
             p.high = Math.min(highest, most);
         }
-        ExactPads around = new ExactPads(pads, stop);
+        ExactPads around = grid != null ? grid : new ExactPads(pads, stop);
         boolean more = true;
         while (more) {
             more = false;
@@ -1181,11 +1182,19 @@ final class ProofMap {
         lowStart = start.y;
         double apex = apex(start);
         this.apex = apex;
+        int rounds = 6;
         if (FEED && fedFor != horizon) {
-            feed(horizon, start);
+            Heights known = shared;
+            if (known != null && known.horizon >= horizon) {
+                known.give(pads);
+                highest = Math.min(highest, Math.max(known.highest, apex + 0.01));
+                rounds = 2;
+            } else {
+                feed(horizon, start);
+            }
             fedFor = horizon;
         }
-        for (int round = 0; round < 6; round++) {
+        for (int round = 0; round < rounds; round++) {
             for (Pad p : pads) {
                 p.fromStart = NEVER;
                 if (!p.goal) p.toGoal = NEVER;
@@ -1203,6 +1212,39 @@ final class ProofMap {
         }
     }
 
+    static volatile Heights shared;
+
+    static final class Heights {
+        final int horizon;
+        final double highest;
+        private final Map<Double, List<double[]>> known = new HashMap<Double, List<double[]>>();
+
+        Heights(ProofMap map, int horizon) {
+            this.horizon = horizon;
+            highest = map.highest;
+            for (Pad p : map.pads) {
+                if (!p.touch()) known.computeIfAbsent(p.low, any -> new ArrayList<double[]>()).add(new double[] {p.x0, p.x1, p.z0, p.z1, p.fed});
+            }
+        }
+
+        private void give(List<Pad> pads) {
+            for (Pad p : pads) {
+                double most = Double.NEGATIVE_INFINITY;
+                List<double[]> same = known.get(p.low);
+                if (!p.touch() && same != null) for (double[] k : same) {
+                    if (k[0] <= p.x1 && p.x0 <= k[1] && k[2] <= p.z1 && p.z0 <= k[3]) most = Math.max(most, k[4]);
+                }
+                p.fed = most == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : most;
+            }
+        }
+    }
+
+    Heights heights(int horizon) {
+        return new Heights(this, horizon);
+    }
+
+    private boolean feeding;
+
     private void feed(int horizon, ProofNode start) {
         double before = highest;
         highest = apex + 0.01;
@@ -1214,22 +1256,30 @@ final class ProofMap {
                 p.toGoal = 0;
             }
             grid.bound();
+            feeding = true;
             forward(horizon, start);
-            double[] tops = new double[useful.length];
-            double most = highest;
-            for (int i = 0; i < tops.length; i++) {
-                tops[i] = top(useful[i]);
-                most = Math.max(most, tops[i] + 0.01);
+            feeding = false;
+            final double[] all = new double[useful.length];
+            Integer[] order = new Integer[all.length];
+            for (int i = 0; i < all.length; i++) {
+                all[i] = top(useful[i]);
+                order[i] = i;
             }
+            Arrays.sort(order, (a, b) -> Double.compare(all[b], all[a]));
+            double most = highest;
+            if (all.length > 0) most = Math.max(most, all[order[0]] + 0.01);
             boolean moved = most > highest + 1.0e-3;
             highest = most;
             for (Pad p : pads) {
                 if (p.touch()) continue;
                 double best = p.fed;
-                for (int i = 0; i < tops.length; i++) {
-                    if (tops[i] <= best) continue;
-                    int n = Math.min(LONGEST, 34 + sinks(tops[i] - p.low + 4.0));
-                    if (gap(p, useful[i].x0, useful[i].x1, useful[i].z0, useful[i].z1) <= walked[n] + 2 * overrun) best = tops[i] + 0.01;
+                for (int i : order) {
+                    if (all[i] + 0.01 <= best) break;
+                    int n = Math.min(LONGEST, 34 + sinks(all[i] - p.low + 4.0));
+                    if (gap(p, useful[i].x0, useful[i].x1, useful[i].z0, useful[i].z1) <= walked[n] + 2 * overrun) {
+                        best = all[i] + 0.01;
+                        break;
+                    }
                 }
                 if (best > p.fed) {
                     p.fed = best;
@@ -1306,7 +1356,7 @@ final class ProofMap {
         kept.sort((a, b) -> Integer.compare(a.toGoal, b.toGoal));
         useful = kept.toArray(new Pad[0]);
         windows.clear();
-        drops();
+        if (!feeding) drops();
         pools = 0;
         for (Pad p : useful) if (p.pool) pools++;
     }

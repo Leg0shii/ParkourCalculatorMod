@@ -39,6 +39,9 @@ final class ExactPads {
     private final List<Bucket> buckets = new ArrayList<Bucket>();
     private final BooleanSupplier stop;
     private int asked;
+    private final Map<Bucket, List<Bucket>> beside = new HashMap<Bucket, List<Bucket>>();
+    private double wide = -1.0;
+    private short[][] far;
 
     ExactPads(List<ProofMap.Pad> all, BooleanSupplier stop) {
         this.stop = stop;
@@ -47,6 +50,7 @@ final class ExactPads {
         Map<Long, Bucket> found = new HashMap<Long, Bucket>();
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
+            p.spot = i;
             long x = (long) Math.floor((p.x0 + p.x1) / 2.0 / SIDE);
             long y = (long) Math.floor(p.low / TALL);
             long z = (long) Math.floor((p.z0 + p.z1) / 2.0 / SIDE);
@@ -88,10 +92,27 @@ final class ExactPads {
     List<ProofMap.Pad> around(ProofMap.Pad p, double away, double low, double high) {
         check();
         List<ProofMap.Pad> out = new ArrayList<ProofMap.Pad>();
-        for (Bucket b : buckets) {
+        for (Bucket b : beside(p, away)) {
             if (b.box[1] > high || b.box[4] < low || p.x0 - b.box[3] > away || b.box[0] - p.x1 > away || p.z0 - b.box[5] > away || b.box[2] - p.z1 > away) continue;
             for (int i : b.pads) out.add(pads[i]);
         }
+        return out;
+    }
+
+    private List<Bucket> beside(ProofMap.Pad p, double away) {
+        if (p.spot < 0 || p.spot >= pads.length || pads[p.spot] != p) return buckets;
+        if (away > wide) {
+            beside.clear();
+            wide = away;
+        }
+        Bucket own = of[p.spot];
+        List<Bucket> out = beside.get(own);
+        if (out != null) return out;
+        out = new ArrayList<Bucket>();
+        for (Bucket b : buckets) {
+            if (own.box[0] - b.box[3] <= wide && b.box[0] - own.box[3] <= wide && own.box[2] - b.box[5] <= wide && b.box[2] - own.box[5] <= wide) out.add(b);
+        }
+        beside.put(own, out);
         return out;
     }
 
@@ -141,7 +162,7 @@ final class ExactPads {
                 now.computeIfAbsent(index.get(of[i]), any -> new ArrayList<Integer>()).add(i);
             }
             for (Map.Entry<Integer, List<Integer>> e : now.entrySet()) {
-                if (rings[e.getKey()] == null) rings[e.getKey()] = rings(buckets.get(e.getKey()), most, hop);
+                if (rings[e.getKey()] == null) rings[e.getKey()] = rings(e.getKey(), most, hop);
                 waves.add(new int[] {e.getKey(), t});
                 settled.add(e.getValue());
             }
@@ -185,16 +206,30 @@ final class ExactPads {
         waiting.get(at).add(pad);
     }
 
-    private int[][] rings(Bucket known, int most, Hop hop) {
-        check();
-        List<List<Integer>> out = new ArrayList<List<Integer>>();
-        for (int o = 0; o < buckets.size(); o++) {
+    private short[] far(int from, Hop hop) {
+        if (far == null) far = new short[buckets.size()][];
+        if (far[from] != null) return far[from];
+        Bucket known = buckets.get(from);
+        short[] out = new short[buckets.size()];
+        for (int o = 0; o < out.length; o++) {
             Bucket open = buckets.get(o);
-            if (!hop.rises(known.box[1], known.box[4], open.box[1], open.box[4], known.springs || open.springs)) continue;
             double dx = Math.max(0.0, Math.max(known.box[0] - open.box[3], open.box[0] - known.box[3]));
             double dz = Math.max(0.0, Math.max(known.box[2] - open.box[5], open.box[2] - known.box[5]));
-            int n = Math.max(1, hop.least(Math.sqrt(dx * dx + dz * dz)));
+            out[o] = (short) Math.min(Short.MAX_VALUE, Math.max(1, hop.least(Math.sqrt(dx * dx + dz * dz))));
+        }
+        return far[from] = out;
+    }
+
+    private int[][] rings(int from, int most, Hop hop) {
+        check();
+        Bucket known = buckets.get(from);
+        short[] far = far(from, hop);
+        List<List<Integer>> out = new ArrayList<List<Integer>>();
+        for (int o = 0; o < far.length; o++) {
+            int n = far[o];
             if (n > most) continue;
+            Bucket open = buckets.get(o);
+            if (!hop.rises(known.box[1], known.box[4], open.box[1], open.box[4], known.springs || open.springs)) continue;
             while (out.size() <= n) out.add(null);
             if (out.get(n) == null) out.set(n, new ArrayList<Integer>());
             out.get(n).add(o);
