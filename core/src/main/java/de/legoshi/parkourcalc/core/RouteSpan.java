@@ -168,7 +168,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     @Override
     public int rowForMark(Set<Integer> selectedRows) {
-        if (!shown() || search.isRunning() || inputData.size() == 0) return NONE;
+        if (!shown() || search.isRunning()) return NONE;
         if (keepsSelection(selectedRows)) return NONE;
         if (mode != RouteWindow.Mode.EXTEND) return end();
         return hasPendingGoal() ? lastRow() : nextGoal();
@@ -190,13 +190,18 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private int nextGoal() {
         keepStart();
-        int from = isLanding(lastRow()) ? lastRow() : search.addNextEnd();
+        int from = inputData.size() == 0 ? firstRow() : isLanding(lastRow()) ? lastRow() : search.addNextEnd();
         int end = search.addNextEnd();
         if (end < 0) return NONE;
         solverState.setRouteStartTick(from);
         solverState.setRouteEndTick(end);
         changed.run();
         return end;
+    }
+
+    private int firstRow() {
+        inputData.addRowAt(0);
+        return 0;
     }
 
     private void keepStart() {
