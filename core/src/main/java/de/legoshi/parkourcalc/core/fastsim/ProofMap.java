@@ -40,6 +40,8 @@ final class ProofMap {
     private static final int ROUNDS = 80;
 
     static final List<double[]> FACTS = facts(System.getProperty("pkc.long.facts", ""));
+    private static final Pad[] DRY = new Pad[0];
+    private static final boolean WOVEN = ExactWater.ON && !"false".equals(System.getProperty("pkc.map.woven"));
 
     static final class Pad {
         final double x0;
@@ -66,6 +68,7 @@ final class ProofMap {
         boolean pool;
         boolean web;
         double[] sink;
+        Pad[] soaks = DRY;
         int toGoal = NEVER;
         int toWater = NEVER;
         int fromStart = NEVER;
@@ -204,6 +207,9 @@ final class ProofMap {
     }
 
     private static final int BITS = 63;
+    private static final double HAIR = 0.01;
+    private static final int MOST_RISES = 12;
+    private static final boolean RISES = !"false".equals(System.getProperty("pkc.map.rises"));
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
@@ -217,6 +223,7 @@ final class ProofMap {
     private static final boolean ROOM = !"false".equals(System.getProperty("pkc.proof.room"));
     private final List<Head> heads = new ArrayList<Head>();
     private final List<Head> media = new ArrayList<Head>();
+    private final List<Pad> woven = new ArrayList<Pad>();
     final ExactBlocksEffects effects;
     private final double[] jump;
     private final double[] walked = new double[LONGEST + 1];
@@ -362,6 +369,11 @@ final class ProofMap {
             if (g != null) held.add(g);
         }
         pads.addAll(held);
+        if (WOVEN && !media.isEmpty()) {
+            for (Head m : media) for (int k = 0; k < SLICES; k++) woven.add(slice(m, k));
+            pads.addAll(woven);
+            lift();
+        }
         for (double[] f : FACTS) if (f[5] >= NEVER) pads.removeIf(p -> !p.touch() && !p.goal && told(p, f));
         if (FEED) pads = bySpeed(pads);
         loosen();
@@ -1044,7 +1056,7 @@ final class ProofMap {
         trip(around);
         Map<List<Object>, Integer> kinds = new HashMap<List<Object>, Integer>();
         for (Pad p : pads) {
-            List<Object> kind = Arrays.<Object>asList(p.low, p.high, p.foot, p.trips, p.ladder, p.slime, p.swiftest, p.springs == null ? 0 : above(p), p.pool, Arrays.toString(p.near));
+            List<Object> kind = Arrays.<Object>asList(p.low, p.high, p.foot, p.trips, p.ladder, p.slime, p.swiftest, p.springs == null ? 0 : above(p), p.pool, p.web, Arrays.toString(p.near));
             Integer known = kinds.get(kind);
             if (known == null) {
                 known = kinds.size();
@@ -1057,6 +1069,19 @@ final class ProofMap {
         drops = new long[kinds.size()][];
         leapt = new long[kinds.size()][];
         bumped.clear();
+        rise = Math.max(fastestRise(), entry);
+        for (Pad p : pads) p.soaks = p.web || p.goal ? DRY : soaks(p);
+    }
+
+    private Pad[] soaks(Pad p) {
+        List<Pad> out = null;
+        for (Pad w : woven) {
+            if (w.low > p.high + EDGE || w.high < Math.min(p.low, p.foot) - EDGE) continue;
+            if (w.x0 > p.x1 + past + EDGE || w.x1 < p.x0 - past - EDGE || w.z0 > p.z1 + past + EDGE || w.z1 < p.z0 - past - EDGE) continue;
+            if (out == null) out = new ArrayList<Pad>();
+            out.add(w);
+        }
+        return out == null ? DRY : out.toArray(new Pad[0]);
     }
 
     private long flight(Pad from, Pad to) {
@@ -1262,6 +1287,19 @@ final class ProofMap {
     }
 
     private int ticks(Pad from, Pad to, int limit) {
+        int best = from.web ? free(from, to, limit) : dry(from, to, limit);
+        for (Pad w : from.soaks) best = Math.min(best, free(w, to, limit));
+        return best;
+    }
+
+    private int free(Pad web, Pad to, int limit) {
+        if (tooSlow(web, to)) return NEVER;
+        long ways = freed(web, to);
+        int n = ways == 0 ? NEVER : Long.numberOfTrailingZeros(ways);
+        return n >= limit ? NEVER : n;
+    }
+
+    private int dry(Pad from, Pad to, int limit) {
         if (limit <= 1 || !from.slime && to.low - STEP > from.high + effects.apex + EDGE || tooSlow(from, to)) return NEVER;
         if (from.pool) return swims(from, to);
         if (from.only != null) {
@@ -1448,7 +1486,7 @@ final class ProofMap {
 
         @Override
         public int least(double gap) {
-            double way = gap - EDGE - overrun;
+            double way = gap - EDGE - overrun - (woven.isEmpty() ? 0.0 : past);
             for (int n = 1; n <= LONGEST; n++) if (Math.max(Math.max(walked[n], hung[n]), waded[n]) >= way) return n;
             return NEVER;
         }
@@ -1504,8 +1542,7 @@ final class ProofMap {
 
     void limit(int horizon, ProofNode start) {
         lowStart = start.y;
-        double apex = apex(start);
-        this.apex = apex;
+        apex = apex(start);
         int rounds = 6;
         if (FEED && fedFor != horizon) {
             Heights known = shared;
@@ -1523,23 +1560,56 @@ final class ProofMap {
             fedFor = horizon;
         }
         for (int round = 0; round < rounds; round++) {
-            for (Pad p : pads) {
-                p.fromStart = NEVER;
-                if (!p.goal) p.toGoal = NEVER;
-            }
-            lift();
-            loosen();
-            around(horizon, start);
-            if (pace(horizon)) {
-                for (Pad p : pads) p.bumps = null;
-                around(horizon, start);
-            }
-            double top = apex;
-            for (Pad p : useful) top = Math.max(top, p.high + effects.apex);
-            top += 0.01;
+            round(horizon, start, null);
+            double top = topmost();
             if (top >= highest) break;
             highest = top;
         }
+        if (RISES && !FEED && slimes() > 0) rises(horizon, start);
+    }
+
+    private void rises(int horizon, ProofNode start) {
+        int[] home = new int[pads.size()];
+        for (int i = 0; i < home.length; i++) home[i] = pads.get(i).toGoal;
+        double over = highest;
+        highest = apex + HAIR;
+        for (int round = 0; round < MOST_RISES && highest < over; round++) {
+            round(horizon, start, home);
+            double top = topmost();
+            if (top <= highest) {
+                round(horizon, start, null);
+                return;
+            }
+            highest = top;
+        }
+        highest = over;
+        round(horizon, start, null);
+    }
+
+    private void round(int horizon, ProofNode start, int[] home) {
+        for (int i = 0; i < pads.size(); i++) {
+            Pad p = pads.get(i);
+            p.fromStart = NEVER;
+            if (home != null) p.toGoal = home[i];
+            else if (!p.goal) p.toGoal = NEVER;
+        }
+        lift();
+        loosen();
+        if (home != null) {
+            grid.bound();
+            forward(horizon, start);
+            return;
+        }
+        around(horizon, start);
+        if (!pace(horizon)) return;
+        for (Pad p : pads) p.bumps = null;
+        around(horizon, start);
+    }
+
+    private double topmost() {
+        double top = apex;
+        for (Pad p : useful) top = Math.max(top, p.high + (p.pool ? 2.01 : effects.apex));
+        return top + HAIR;
     }
 
     static volatile Heights shared;
@@ -1675,7 +1745,7 @@ final class ProofMap {
         double x1 = start.set.support(1, 0, 0);
         double z0 = -start.set.support(0, -1, 0);
         double z1 = start.set.support(0, 1, 0);
-        slowed(horizon, x0, x1, z0, z1);
+        if (!WOVEN) slowed(horizon, x0, x1, z0, z1);
         Window window = new Window(start.y, start.y, start.vy, start.vy, start.ground);
         window.open(this, 0);
         int[] first = new int[pads.size()];
@@ -1690,9 +1760,10 @@ final class ProofMap {
         int[] least = grid.spread(first, apart, horizon, onward());
         for (int i = 0; i < least.length; i++) pads.get(i).fromStart = least[i];
         for (double[] f : FACTS) for (Pad p : pads) if (!p.touch() && !p.goal && told(p, f)) p.fromStart = Math.max(p.fromStart, (int) f[5]);
-        soaked();
+        if (WOVEN) weave(horizon);
+        else soaked();
         List<Pad> kept = new ArrayList<Pad>();
-        for (Pad p : pads) if (p.fromStart + p.toGoal <= horizon) kept.add(p);
+        for (Pad p : pads) if (!p.web && p.fromStart + p.toGoal <= horizon) kept.add(p);
         kept.sort((a, b) -> Integer.compare(a.toGoal, b.toGoal));
         useful = kept.toArray(new Pad[0]);
         windows.clear();
@@ -1732,6 +1803,31 @@ final class ProofMap {
         }
     }
 
+    private void weave(int horizon) {
+        List<Head> wet = new ArrayList<Head>();
+        List<int[]> ways = new ArrayList<int[]>();
+        for (int i = 0; i < woven.size(); i += SLICES) {
+            int there = NEVER;
+            int back = NEVER;
+            for (Pad p : woven.subList(i, i + SLICES)) {
+                if (p.fromStart + p.toGoal > horizon) continue;
+                there = Math.min(there, p.fromStart);
+                back = Math.min(back, p.toGoal);
+            }
+            if (there == NEVER) continue;
+            wet.add(media.get(i / SLICES));
+            ways.add(new int[] {there, back});
+        }
+        webs = wet.toArray(new Head[0]);
+        webWays = ways.toArray(new int[0][]);
+    }
+
+    private static Pad slice(Head m, int k) {
+        Pad p = new Pad(m.x0, m.x1, m.z0, m.z1, m.y - BODY + (1.0 + BODY) * k / SLICES, m.y - BODY + (1.0 + BODY) * (k + 1) / SLICES, false, false);
+        p.web = true;
+        return p;
+    }
+
     private void soaked() {
         for (Pad p : pads) {
             for (int i = 0; i < webs.length; i++) {
@@ -1748,15 +1844,16 @@ final class ProofMap {
 
     Pad[] webPads(int horizon) {
         List<Pad> out = new ArrayList<Pad>();
+        if (WOVEN) {
+            for (Pad p : woven) if (p.fromStart + p.toGoal <= horizon) out.add(p);
+            return out.toArray(new Pad[0]);
+        }
         for (int i = 0; i < webs.length; i++) {
             Head m = webs[i];
             for (int k = 0; k < SLICES; k++) {
-                double low = m.y - BODY + (1.0 + BODY) * k / SLICES;
-                double high = m.y - BODY + (1.0 + BODY) * (k + 1) / SLICES;
-                Pad p = new Pad(m.x0, m.x1, m.z0, m.z1, low, high, false, false);
-                p.web = true;
+                Pad p = slice(m, k);
                 p.fromStart = webWays[i][0];
-                p.toGoal = Math.max(webWays[i][1], Math.max(rising(goal.y - goal.tolerance - high), sinking(low - goal.y - goal.tolerance)));
+                p.toGoal = Math.max(webWays[i][1], Math.max(rising(goal.y - goal.tolerance - p.high), sinking(p.low - goal.y - goal.tolerance)));
                 if (p.fromStart + p.toGoal <= horizon) out.add(p);
             }
         }

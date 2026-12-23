@@ -59,16 +59,18 @@ final class ExactRivalRun {
             ExactDuel duel = new ExactDuel(problem, () -> false, (long) (1.0e9 * seconds), mode);
             ExactRivalDecide decide = duel.tree;
             if (duel.walk != null) duel.walk.say = System.out::println;
-            decide.probing = Boolean.getBoolean("pkc.rival.probing");
-            decide.say = System.out::println;
-            if (route != null) decide.truth = states(problem, route);
+            if (decide != null) {
+                decide.probing = Boolean.getBoolean("pkc.rival.probing");
+                decide.say = System.out::println;
+                if (route != null) decide.truth = states(problem, route);
+            }
             ExactRun run = new ExactRun(problem);
             run.threads = threads;
             run.say = System.out::println;
             run.decide = ExactDuel.TREE.equals(mode) ? decide : duel;
             ExactReport report = run.run((long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.rival.all", "150"))));
-            System.out.println(String.format(Locale.ROOT, "RIVAL VERDICT %d %s certain %s", horizon, report.refused == horizon ? "REFUSED" + (decide.faults > 0 || route != null ? " WRONG" : "") : duel.found().isEmpty() ? "OPEN" : "FOUND", report.certain()));
-            if (file != null && report.refused != horizon && decide.rest != null && decide.rest.openEdges() > 0) write(file, decide.rest, decide.places);
+            System.out.println(String.format(Locale.ROOT, "RIVAL VERDICT %d %s certain %s", horizon, report.refused == horizon ? "REFUSED" + (decide != null && decide.faults > 0 || route != null ? " WRONG" : "") : duel.found().isEmpty() ? "OPEN" : "FOUND", report.certain()));
+            if (file != null && report.refused != horizon && decide != null && decide.rest != null && decide.rest.openEdges() > 0) write(file, decide.rest, decide.places);
             for (ExactLand.Move m : duel.found()) System.out.println("ROW " + m.keys + " " + m.yaw);
             return;
         }
