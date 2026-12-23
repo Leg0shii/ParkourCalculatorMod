@@ -874,7 +874,7 @@ public final class RouteSearchController {
 
     String exactNote() {
         ExactLane lane = exact;
-        return lane != null ? lane.note() : exactNote;
+        return lane == null ? exactNote : exactNote.isEmpty() ? lane.note() : exactNote + " then " + lane.note();
     }
 
     boolean checksLength() {
