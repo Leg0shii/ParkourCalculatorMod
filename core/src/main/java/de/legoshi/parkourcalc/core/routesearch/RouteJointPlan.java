@@ -677,9 +677,6 @@ final class RouteJointPlan {
         out.addAll(found.size() > MOST_CUTS ? found.subList(0, MOST_CUTS) : found);
     }
 
-    private static final double[][] OPEN = new double[0][];
-    boolean blind;
-
     void collect() {
         chain.open();
         if (why == null || why.length < 4 * n + 4) {
@@ -721,9 +718,7 @@ final class RouteJointPlan {
                 cut(before.slime);
             }
             if (before.rises && Math.abs(before.to - before.from) < TOUCH_HEIGHT) {
-                if (!blind) {
-                    trips(t, before);
-                }
+                trips(t, before);
             } else if (before.rises || UP && before.stands && before.to > before.from + TOUCH_HEIGHT) {
                 pick(script.ends(before, px, pz, t - 1), px, pz);
             }
@@ -734,8 +729,8 @@ final class RouteJointPlan {
             if (!ends && s.bumps) {
                 pick(script.lids(s, px, pz, t), px, pz);
             }
-            double[][] walls = blind ? OPEN : s != null ? script.sweep(s, px, pz, t) : script.still(before, px, pz, t - 1);
-            if (!blind && t >= first + (blank ? 3 : loose ? 2 : 1)) {
+            double[][] walls = s != null ? script.sweep(s, px, pz, t) : script.still(before, px, pz, t - 1);
+            if (t >= first + (blank ? 3 : loose ? 2 : 1)) {
                 corner(t);
             }
             for (Choice c : banned) {
@@ -751,14 +746,10 @@ final class RouteJointPlan {
                     }
                 }
             }
-            if (!ends && s.stands && blind) {
-                pick(script.tops(s, px, pz, t), px, pz);
-            } else if (!ends && s.stands) {
+            if (!ends && s.stands) {
                 stand(t, script.tops(s, px, pz, t), walls, px, pz, before);
             }
-            if (!blind) {
-                sideWalls(t, walls, px, pz, before);
-            }
+            sideWalls(t, walls, px, pz, before);
             int k = 2 * t;
             chain.low[k] = box[0] > -1.0e8 ? box[0] + margin : box[0];
             chain.high[k] = box[1] < 1.0e8 ? box[1] - margin : box[1];
@@ -827,16 +818,6 @@ final class RouteJointPlan {
         double best = -1.0e18;
         double[] held = null;
         lost += rects.length == 0 ? 1 : 0;
-        if (blind && rects.length > 0) {
-            double[] all = rects[0].clone();
-            for (double[] r : rects) {
-                for (int i = 0; i < 4; i++) {
-                    all[i] = (i & 1) == 0 ? Math.min(all[i], r[i]) : Math.max(all[i], r[i]);
-                }
-            }
-            cut(all);
-            return;
-        }
         for (double[] r : rects) {
             double a = Math.min(px - r[0], r[1] - px);
             double b = Math.min(pz - r[2], r[3] - pz);

@@ -47,8 +47,6 @@ final class RouteJointPool {
     private static final double SAME_PLACE = 2.5;
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.jointRuns"));
     private static final int LEAST_HOP = 9;
-    private static final boolean BLINDLY = !"false".equals(System.getProperty("pkc.route.jointBlind"));
-    private static final double BLIND_SURE = 1.0e-4;
     private static final boolean ONCE = !"false".equals(System.getProperty("pkc.route.jointOnce"));
     private static final boolean LEAPS = !"false".equals(System.getProperty("pkc.route.jointLeaps"));
     private static final boolean HALVES = !"false".equals(System.getProperty("pkc.route.jointHalves"));
@@ -214,6 +212,7 @@ final class RouteJointPool {
     int catchKept;
     private final Set<String> tried = new HashSet<String>();
     final AtomicLong wholeNanos = new AtomicLong();
+    final AtomicLong freshNanos = new AtomicLong();
     final AtomicLong learnNanos = new AtomicLong();
     final AtomicLong varyNanos = new AtomicLong();
     long solves;
@@ -732,6 +731,15 @@ final class RouteJointPool {
     }
 
     boolean fresh(Row row, int most, long until) {
+        long began = System.nanoTime();
+        try {
+            return places(row, most, until);
+        } finally {
+            freshNanos.addAndGet(System.nanoTime() - began);
+        }
+    }
+
+    private boolean places(Row row, int most, long until) {
         int before = known.size();
         List<double[]> tops = new ArrayList<double[]>();
         int stays = row.counts.length;
@@ -781,17 +789,27 @@ final class RouteJointPool {
         return known.size() > before;
     }
 
+    private List<RouteJointCatch.Way> hops(RouteJointScript.Step run, double height, double[] from, double[] to) {
+        List<RouteJointCatch.Way> out = new ArrayList<RouteJointCatch.Way>();
+        for (int jumps = 1; jumps >= 0; jumps--) {
+            RouteJointCatch.Way way = RouteJointHop.way(run, height, jumps == 1, from, to);
+            if (way != null) {
+                out.add(way);
+            }
+        }
+        if (roofs) {
+            RouteJointHop.ways(out, world, run, height, RouteJointHop.line(from, to), 0);
+        }
+        return out;
+    }
+
     private void passes(Leg in, Node a, double[] top, Node d, Leg out, double[] from, double[] to, int room) {
         double[] middle = {top[1], top[2]};
         RouteJointScript.Step run = RouteJointScript.ground(start, top[0], top[3], in.steps.length == 0 ? 0 : in.steps[in.steps.length - 1].tick);
-        for (int first = 0; first < 2; first++) {
-            RouteJointCatch.Way one = RouteJointHop.way(a.run, top[0], first == 0, from, middle);
-            if (one == null || one.steps.length >= room) {
-                continue;
-            }
-            for (int second = 0; second < 2; second++) {
-                RouteJointCatch.Way two = RouteJointHop.way(run, d.height, second == 0, middle, to);
-                int spare = two == null ? -1 : room - one.steps.length - two.steps.length;
+        List<RouteJointCatch.Way> seconds = hops(run, d.height, middle, to);
+        for (RouteJointCatch.Way one : hops(a.run, top[0], from, middle)) {
+            for (RouteJointCatch.Way two : seconds) {
+                int spare = room - one.steps.length - two.steps.length;
                 if (spare < 1) {
                     continue;
                 }
@@ -1219,26 +1237,6 @@ final class RouteJointPool {
         return p;
     }
 
-    final AtomicLong blindly = new AtomicLong();
-    final AtomicLong blind = new AtomicLong();
-    final AtomicLong blindNanos = new AtomicLong();
-
-    private RouteJointPlan surely(Row part, Consumer<RouteJointPlan> shape, double cost) {
-        if (!BLINDLY || cost < BLIND_SURE || thin) {
-            return null;
-        }
-        long began = System.nanoTime();
-        RouteJointPlan p = plan(part, 0);
-        shape.accept(p);
-        p.blind = true;
-        p.settle(BLIND_SURE);
-        boolean refuses = p.lost() == 0 && p.cost > BLIND_SURE;
-        blindly.incrementAndGet();
-        blind.addAndGet(refuses ? 1L : 0L);
-        blindNanos.addAndGet(System.nanoTime() - began);
-        return refuses ? p : null;
-    }
-
     private RouteJointPlan best(Row part, Consumer<RouteJointPlan> shape, List<RouteJointPlan.Choice> told, boolean patient) {
         RouteJointPlan best = null;
         int shapes = 1;
@@ -1252,10 +1250,6 @@ final class RouteJointPool {
                 return p;
             }
             best = best == null || p.cost < best.cost ? p : best;
-            RouteJointPlan sure = lean == 0 ? surely(part, shape, p.cost) : null;
-            if (sure != null) {
-                return sure;
-            }
             if (best.cost > leaning) {
                 break;
             }
