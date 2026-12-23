@@ -107,6 +107,7 @@ final class RouteChainMap {
     private static final double RUNNING = 0.36;
     private static final double RUNG = 2.0;
     private static final double HIGHER = 0.05;
+    private static final double CLOSE = 0.01;
     private static final double NEAR = 7.0;
     private static final double UNDER = 5.0;
     private static final double TILE = 30.0;
@@ -1116,6 +1117,11 @@ final class RouteChainMap {
         }
         double up = on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare)));
         return up == 0.0 ? 0.0 : up / MovementRules.FALL_DRAG + MovementRules.GRAVITY;
+    }
+
+    boolean poor(Node on, Node from, double bounce) {
+        double fall = fall(on, from);
+        return fall > 0.0 && bounce + CLOSE < (fall - MovementRules.GRAVITY) * MovementRules.FALL_DRAG;
     }
 
     List<double[]> beyond(Node on, Node from) {

@@ -129,7 +129,6 @@ public final class RouteChain {
     private static final int JOINT_TICKS = 60;
     private static final double SPEED = 0.2;
     private static final double HIGHER = 0.01;
-    private static final double SPRINGY = 0.05;
     private static final double RUN = 0.28;
     private static final double NEARER = 0.05;
     private static final int AHEAD = 45;
@@ -168,6 +167,7 @@ public final class RouteChain {
         boolean swam;
         boolean early;
         boolean aloft;
+        boolean poor;
         volatile List<RouteChainMap.Reached> ahead;
 
         Stop(Stop before, FastPlayer player, int[] keys, float[] yaws, RouteChainMap.Node node) {
@@ -1331,8 +1331,8 @@ public final class RouteChain {
         return Arrays.<Object>asList(from.node, to, poor(from), timeline == null ? 0 : Math.min(from.tick, timeline.length - 1) / SAME_WORLD);
     }
 
-    static boolean poor(Stop stop) {
-        return stop.node.needs > 0.0 && stop.player.motionY + SPRINGY < stop.node.needs;
+    private static boolean poor(Stop stop) {
+        return stop.poor;
     }
 
     private static boolean lower(Stop one, Stop than) {
@@ -1371,6 +1371,7 @@ public final class RouteChain {
             }
             RouteChainMap.Node at = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
             Stop stop = new Stop(leg.from, p, keys, yaws, at == null ? leg.to : at);
+            stop.poor = map.poor(stop.node, leg.from.node, p.motionY);
             double[] way = map.toward(leg.to, p);
             stop.rest = stop.tick + (way[2] - WindowRows.AHEAD * (way[0] * p.motionX + way[1] * p.motionZ)) / RUN;
             int nearer = 0;
@@ -1413,7 +1414,7 @@ public final class RouteChain {
             if (first != null) {
                 first.landed(head, stop);
             }
-            note(String.format(Locale.ROOT, "%s at %d lands on %s at %d (%.2f %.2f, %.2f %.2f) after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, p.posX, p.posZ, p.motionX, p.motionZ, leg.nanos / 1.0e9, leg.work / 1.0e6));
+            note(String.format(Locale.ROOT, "%s at %d lands on %s at %d (%.2f %.2f, %.2f %.2f%s) after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, p.posX, p.posZ, p.motionX, p.motionZ, stop.node.bounce > PlanReach.BOUNCE ? String.format(Locale.ROOT, ", bounces %.3f%s", p.motionY, stop.poor ? " poor" : "") : "", leg.nanos / 1.0e9, leg.work / 1.0e6));
             if (leg.to.left == 0.0 && reach.reached(p)) {
                 if (stop.tick < limit) {
                     limit = stop.tick;
@@ -1644,7 +1645,7 @@ public final class RouteChain {
     }
 
     private Stop aloft(Stop stop) {
-        if (stop.before == null || stop.node.needs <= 0.0 || poor(stop)) {
+        if (stop.before == null || stop.node.bounce <= PlanReach.BOUNCE || poor(stop)) {
             return stop;
         }
         FastWorld[] worlds = timeline == null ? new FastWorld[]{world} : later(stop.before.tick);
