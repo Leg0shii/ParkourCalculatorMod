@@ -28,6 +28,7 @@ final class PlanMap implements Cloneable {
     private static final double PERCH_REACH = 0.05;
     private static final int SIDE = 6;
     private static final int BELOW = 4;
+    private static final double START_EDGE = 1.0e-4;
     private static final int ABOVE = 4;
     private static final int BORDER = 3;
     private static final double TALLEST = 3.0;
@@ -783,10 +784,14 @@ final class PlanMap implements Cloneable {
         if (anywhere != null) {
             return anywhere.copy();
         }
-        int x = (int) Math.floor((origin.posX - cornerX) * PER_BLOCK);
-        int z = (int) Math.floor((origin.posZ - cornerZ) * PER_BLOCK);
-        PlanCells out = new PlanCells(z, z, x >> 6, x >> 6);
-        out.bits[0] = 1L << x;
+        int west = column(origin.posX, -START_EDGE);
+        int east = column(origin.posX, START_EDGE);
+        int far = row(origin.posZ, START_EDGE);
+        PlanCells out = new PlanCells(row(origin.posZ, -START_EDGE), far, west >> 6, east >> 6);
+        for (int z = out.low; z <= far; z++) {
+            out.bits[out.row(z) + (west >> 6)] |= 1L << west;
+            out.bits[out.row(z) + (east >> 6)] |= 1L << east;
+        }
         out.speed = Math.hypot(origin.motionX, origin.motionZ);
         out.spill = START_SPILL;
         out.height = origin.posY;

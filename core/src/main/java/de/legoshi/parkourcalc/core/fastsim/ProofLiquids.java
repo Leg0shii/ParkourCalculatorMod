@@ -65,6 +65,11 @@ final class ProofLiquids {
                 }
             }
         }
+        if (start.inWeb) {
+            Block block = new Block((int) Math.floor(start.posX), (int) Math.floor(start.posY), (int) Math.floor(start.posZ), Math.floor(start.posY) + 1.0, false);
+            block.back = back(block, goal, fastest, horizon);
+            blocks.add(block);
+        }
     }
 
     int size() {

@@ -630,7 +630,7 @@ public final class PlanSearch {
             besideNanos = Math.max(besideNanos, config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
             add(springing());
         }
-        if (PlanMovesRare.asked(config.proves) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && map.pools.length == 0 && map.ladders.length > 0) {
+        if (PlanMovesRare.asked(config.proves) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && map.pools.length == 0 && (map.ladders.length > 0 || PlanMovesDucks.may(map))) {
             oddNanos = config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             twins = new ArrayList<PlanRoot>();
             add(strange());
@@ -2151,7 +2151,7 @@ public final class PlanSearch {
     }
 
     private boolean turns(PlanRoot root, PlanDraft draft) {
-        return corners != null && draft != null && draft.grab == null && !PlanMovesRungs.brushed(draft) && root.offset == 0 && root.map.held == null && !root.ways.beside && root.kick == null;
+        return corners != null && draft != null && draft.grab == null && !PlanMovesRungs.brushed(draft) && root.offset == 0 && root.map.held == null && (!root.ways.beside || root.rare && root.map.surfaces.length == first.map.surfaces.length) && root.kick == null;
     }
 
     private boolean catches(PlanRoot root, PlanReach.Climb grab) {

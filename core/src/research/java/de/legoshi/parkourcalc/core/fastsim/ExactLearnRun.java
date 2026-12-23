@@ -10,15 +10,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ExactLearnRun implements ExactLearn.Judge {
 
     private static final double SLOW = ExactLearn.SLOW;
     private static final double FAR = Double.POSITIVE_INFINITY;
+    private static final double LAST_DIGITS = 1.0e-9;
 
     private final ExactLearn learn;
     int broken;
     int judged;
+    int given;
 
     ExactLearnRun(ExactLearn learn) {
         this.learn = learn;
@@ -26,10 +29,46 @@ final class ExactLearnRun implements ExactLearn.Judge {
 
     private final Map<ExactLearn.Edge, double[]> truth = new IdentityHashMap<ExactLearn.Edge, double[]>();
 
+    private final Map<ExactLearn.Edge, FastPlayer> after = new IdentityHashMap<ExactLearn.Edge, FastPlayer>();
+
+    private double[] truth(ExactLearn.Edge e) {
+        ExactLearn.Edge root = e;
+        while (root != null && !truth.containsKey(root)) root = root.parent;
+        if (root == null) return null;
+        double[] s = truth.get(root);
+        for (ExactLearn.Move m : e.all.moves) if (real(m, s, after.get(root)) && fits(e, m, s, after.get(root))) return s;
+        return null;
+    }
+
+    private static boolean fits(ExactLearn.Edge e, ExactLearn.Move m, double[] s, FastPlayer b) {
+        if (!e.arcs.isEmpty()) {
+            if (m.loose() || !m.step.free(0) || !m.step.free(1)) return false;
+            double x = b.motionX / m.step.keep[0] - (Math.abs(s[2]) < SLOW ? 0.0 : s[2]);
+            double z = b.motionZ / m.step.keep[1] - (Math.abs(s[3]) < SLOW ? 0.0 : s[3]);
+            if (!e.allows(x, z)) return false;
+        }
+        for (int axis = 0; axis < 2; axis++) {
+            double to = axis == 0 ? b.posX : b.posZ;
+            double go = to - s[axis];
+            double held = (axis == 0 ? b.motionX : b.motionZ) / m.step.keep[axis] - go;
+            int sign = e.fixed[axis];
+            int rest = e.fixed[2 + axis];
+            int slide = e.fixed[4 + axis];
+            if (sign != ExactLearn.OPEN && Math.min(sign * go, sign * held) < -1.0e-9) return false;
+            if (rest != ExactLearn.OPEN && Math.abs(s[2 + axis]) < SLOW != (rest == ExactLearn.RESTS)) return false;
+            if (slide == ExactLearn.LEFT && go > 1.0e-9 - m.step.clamp || slide == ExactLearn.RIGHT && go < m.step.clamp - 1.0e-9) return false;
+            if (slide == ExactLearn.FITS && Math.abs(go) > m.step.clamp - 1.0e-9) return false;
+        }
+        return true;
+    }
+
     int follow(List<FastPlayer> real) {
         Set<ExactLearn.Spot> here = new LinkedHashSet<ExactLearn.Spot>();
         here.add(learn.start);
+        List<Map<ExactLearn.Edge, ExactLearn.Spot>> taken = new ArrayList<Map<ExactLearn.Edge, ExactLearn.Spot>>();
         for (int t = 0; t + 1 < real.size(); t++) {
+            Map<ExactLearn.Edge, ExactLearn.Spot> now = new IdentityHashMap<ExactLearn.Edge, ExactLearn.Spot>();
+            taken.add(now);
             FastPlayer a = real.get(t);
             FastPlayer b = real.get(t + 1);
             double[] s = {a.posX, a.posZ, a.motionX, a.motionZ};
@@ -38,19 +77,55 @@ final class ExactLearnRun implements ExactLearn.Judge {
             for (ExactLearn.Spot p : here) {
                 if (p.edges == null) learn.expand(p);
                 for (ExactLearn.Edge e : p.edges) {
-                    if (e.to == null ? t + 2 < real.size() : e.to.y != b.posY || e.to.vy != b.motionY || e.to.ground != b.onGround || (e.to.gait & ~ProofNode.gait(b)) != 0) continue;
+                    if (e.to == null ? t + 2 < real.size() : Math.abs(e.to.y - b.posY) > LAST_DIGITS || Math.abs(e.to.vy - b.motionY) > LAST_DIGITS || e.to.ground != b.onGround || (e.to.gait & ProofNode.SHAPE & ~ProofNode.gait(b)) != 0) continue;
                     boolean any = false;
-                    for (ExactLearn.Move m : e.all.moves) any |= real(m, s, b);
+                    for (ExactLearn.Move m : e.all.moves) any |= real(m, s, b) && fits(e, m, s, b);
                     if (!any) continue;
                     fits = true;
                     truth.put(e, s);
+                    now.put(e, p);
+                    after.put(e, b);
                     if (e.to != null) then.add(e.to);
                 }
             }
             if (!fits) return t;
             here = then;
         }
+        forget(taken);
+        for (Map.Entry<ExactLearn.Edge, double[]> e : truth.entrySet()) inherited(e.getKey(), e.getValue());
         return real.size() - 1;
+    }
+
+    private void inherited(ExactLearn.Edge e, double[] s) {
+        if (e.parent == null) return;
+        given++;
+        boolean wrong = e.closed;
+        for (double[] cut : e.cuts) wrong |= ExactLearn.at(cut, s) > ExactLearn.SURE;
+        for (ExactLearn.Edge o = e; o != null; o = o.parent) wrong |= o.later.shut || refuses(o.later.claims, s);
+        if (!wrong) return;
+        broken++;
+        System.out.println("BROKEN inherited line refuses a real state " + Arrays.toString(s) + (e.closed ? " closed" : ""));
+    }
+
+    private static boolean refuses(List<double[][]> claims, double[] s) {
+        for (double[][] claim : claims) {
+            boolean all = true;
+            for (double[] row : claim) all &= ExactLearn.at(row, s) > ExactLearn.SURE;
+            if (all) return true;
+        }
+        return false;
+    }
+
+    private void forget(List<Map<ExactLearn.Edge, ExactLearn.Spot>> taken) {
+        Set<ExactLearn.Spot> goes = null;
+        for (int t = taken.size() - 1; t >= 0; t--) {
+            Set<ExactLearn.Spot> from = new LinkedHashSet<ExactLearn.Spot>();
+            for (Map.Entry<ExactLearn.Edge, ExactLearn.Spot> e : taken.get(t).entrySet()) {
+                if (goes == null || goes.contains(e.getKey().to)) from.add(e.getValue());
+                else truth.remove(e.getKey());
+            }
+            goes = from;
+        }
     }
 
     private static boolean real(ExactLearn.Move m, double[] s, FastPlayer b) {
@@ -65,34 +140,41 @@ final class ExactLearnRun implements ExactLearn.Judge {
             off = Math.max(off, ExactLearn.Move.outside(m.place, axis, from));
             if (!m.step.free(axis)) {
                 off = Math.max(off, Math.abs(to - m.step.stop[axis]));
+                size = Math.hypot(size, Math.max(0.0, Math.abs(to - from) - Math.signum(to - from) * v));
                 continue;
             }
             off = Math.max(off, Math.max(ExactLearn.Move.outside(m.after, axis, to), ExactLearn.Move.outside(m.step.next, axis, to)));
+            if (m.loose()) {
+                off = Math.max(off, ExactLearn.Move.outside(m.speed, axis, after));
+                continue;
+            }
             if (m.step.crept && !m.loose()) {
                 double wish = after / m.step.keep[axis];
                 size = Math.hypot(size, wish - v);
                 double go = to - from;
                 off = Math.max(off, Math.max(Math.min(0.0, wish) - go, go - Math.max(0.0, wish)));
+                off = Math.max(off, ExactLearn.Move.outside(m.step.past, axis, from + wish));
                 continue;
             }
+            off = Math.max(off, Math.abs(to - from) - m.step.clamp);
             if (Math.abs(to - from) < m.step.clamp - 1.0e-9) size = Math.hypot(size, to - from - v);
-            if (after == 0.0 && to != from) off = Math.max(off, 1.0);
+            off = Math.max(off, Math.abs(after - m.step.keep[axis] * (to - from)));
         }
         return (m.loose() ? off : Math.max(off, size - m.step.push)) <= 1.0e-6;
     }
 
     @Override
-    public void way(ExactLearn.Edge[] path, int tick, double[] reason) {
-        for (int k = tick; k >= 0 && truth.containsKey(path[k]); k--) judge(path[k], k, Collections.singletonList(reason), "way of " + (tick + 1));
+    public synchronized void way(ExactLearn.Edge[] path, int tick, double[] reason) {
+        for (int k = tick; k >= 0 && truth(path[k]) != null; k--) judge(path[k], k, Collections.singletonList(reason), "way of " + (tick + 1));
     }
 
     @Override
-    public void step(ExactLearn.Edge edge, int tick, List<double[]> reasons) {
+    public synchronized void step(ExactLearn.Edge edge, int tick, List<double[]> reasons) {
         judge(edge, tick, reasons, "step");
     }
 
     private void judge(ExactLearn.Edge e, int t, List<double[]> reasons, String what) {
-        double[] s = truth.get(e);
+        double[] s = truth(e);
         if (s == null) return;
         judged++;
         double least = FAR;
@@ -103,8 +185,8 @@ final class ExactLearnRun implements ExactLearn.Judge {
     }
 
     @Override
-    public void closed(ExactLearn.Edge edge) {
-        double[] s = truth.get(edge);
+    public synchronized void closed(ExactLearn.Edge edge) {
+        double[] s = truth(edge);
         if (s == null) return;
         broken++;
         System.out.println("BROKEN closed a step the real way takes at tick " + edgeTick(s));
@@ -112,7 +194,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
 
     private int edgeTick(double[] s) {
         int tick = -1;
-        for (ExactLearn.Spot p : learn.spots.values()) if (p != null && p.edges != null) for (ExactLearn.Edge e : p.edges) if (truth.get(e) == s) tick = p.tick;
+        for (ExactLearn.Spot p : learn.spots.values()) if (p != null && p.edges != null) for (ExactLearn.Edge e : p.edges) if (truth(e) == s) tick = p.tick;
         return tick;
     }
 
@@ -147,19 +229,36 @@ final class ExactLearnRun implements ExactLearn.Judge {
         ExactRun run = new ExactRun(c);
         run.say = System.out::println;
         final int[] out = {ExactLearn.DEAD};
+        final ExactLearn[] last = new ExactLearn[1];
         int passes = Integer.getInteger("pkc.learn.passes", 0);
         if (passes > 0) run.passes = run.passes.subList(0, passes);
         run.decide = (trail, open, nanos) -> {
             ExactLearn learn = new ExactLearn(c, trail, open);
+            if (!"false".equals(System.getProperty("pkc.learn.handed"))) learn.older = last[0];
+            last[0] = learn;
             ExactLearnRun judge = new ExactLearnRun(learn);
             learn.judge = judge;
             if (Boolean.getBoolean("pkc.learn.say")) learn.say = System.out::println;
             if (real != null) System.out.println("LEARN real way of " + (real.size() - 1) + " ticks followed up to " + judge.follow(real));
             if (Boolean.getBoolean("pkc.learn.all")) learn.lander = way -> false;
             long begin = System.nanoTime();
+            Thread[] others = new Thread[Integer.getInteger("pkc.learn.threads", 1) - 1];
+            AtomicBoolean over = new AtomicBoolean();
+            for (int i = 0; i < others.length; i++) {
+                ExactLearn other = new ExactLearn(learn);
+                other.judge = judge;
+                other.lander = learn.lander;
+                other.order = ExactLandDecide.shuffled(i + 1);
+                other.stop = over::get;
+                others[i] = new Thread(() -> other.run((long) (learnSeconds * 1e9)), "learn " + i);
+                others[i].setDaemon(true);
+                others[i].start();
+            }
             out[0] = learn.run((long) (learnSeconds * 1e9));
+            over.set(true);
+            for (Thread o : others) o.join();
             judge.report(out[0], (System.nanoTime() - begin) / 1e9);
-            if (real != null) System.out.println("LEARN broken refusals " + judge.broken + " of " + judge.judged + " that met the real way");
+            if (real != null) System.out.println("LEARN broken refusals " + judge.broken + " of " + judge.judged + " that met the real way, inherited steps on it " + judge.given);
             return learn.refused(out[0]) ? ExactRun.Decide.REFUSED : out[0] == ExactLearn.FREE ? ExactRun.Decide.FOUND : ExactRun.Decide.UNKNOWN;
         };
         ExactReport report = run.run((long) ((searchSeconds + learnSeconds) * 1e9));
