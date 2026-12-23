@@ -25,6 +25,7 @@ final class ExactChainSolver {
     private static final double BACK = 0.995;
 
     int ticks;
+    double margin;
     boolean set;
     double startX;
     double startZ;
@@ -260,8 +261,10 @@ final class ExactChainSolver {
     void between(int what, int tick, int axis, double low, double high, double looseLow, double looseHigh) {
         if (set && tick == 0 && (what == PLACE || what == SPEED)) return;
         int index = 2 * tick + axis;
-        row(what, index, 1.0, high, looseHigh);
-        row(what, index, -1.0, -low, looseLow);
+        boolean held = tick == 0 ? what == PLACE || what == SPEED : what == PLACE && !Double.isNaN(stop[index - 2]);
+        double spare = held ? 0.0 : Math.min(margin, 0.25 * (high - low));
+        row(what, index, 1.0, high - spare * looseHigh, looseHigh);
+        row(what, index, -1.0, -low - spare * looseLow, looseLow);
     }
 
     void drift(int tick, int axis, double low, double high) {

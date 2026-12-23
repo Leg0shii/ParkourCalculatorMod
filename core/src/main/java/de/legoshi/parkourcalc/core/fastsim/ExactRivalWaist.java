@@ -26,7 +26,7 @@ final class ExactRivalWaist {
     private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
     private static final double EACH = Double.parseDouble(System.getProperty("pkc.proof.waistEach", "0.006"));
     private static final int FINE_SETS = Integer.getInteger("pkc.proof.waistFineSets", 4);
-    private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "2"));
+    private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "3"));
     private static final double LONG = Double.parseDouble(System.getProperty("pkc.proof.waistLong", "12"));
     private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "20"));
     private static final String PARTS = System.getProperty("pkc.proof.waistParts", "");

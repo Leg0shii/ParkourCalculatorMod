@@ -15,6 +15,8 @@ final class ExactGate {
     int pinTick = -1;
     final TreeMap<Integer, ProofSearch.Goal> pins = new TreeMap<Integer, ProofSearch.Goal>();
     int only = -1;
+    final Map<Integer, double[]> heights = new TreeMap<Integer, double[]>();
+    final Map<Integer, double[]> allowed = new TreeMap<Integer, double[]>();
     private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
     private Map<Integer, TreeMap<Double, ProofSet>> whole;
     private boolean strange;
@@ -24,11 +26,14 @@ final class ExactGate {
     }
 
     static ExactGate pinned(ExactGate from) {
-        if (from == null || from.pins.isEmpty() && from.only < 0) return null;
+        if (from == null || from.pins.isEmpty() && from.heights.isEmpty() && from.allowed.isEmpty() && from.only < 0) return null;
         ExactGate out = new ExactGate(null);
         out.pins.putAll(from.pins);
+        out.heights.putAll(from.heights);
+        out.allowed.putAll(from.allowed);
         out.only = from.only;
         out.banned = from.banned;
+        out.barred = from.barred;
         return out;
     }
 
@@ -64,6 +69,14 @@ final class ExactGate {
     }
 
     ProofNode pin(ProofNode node, double low, double high) {
+        double[] level = heights.get(node.tick);
+        if (level != null && (high < level[0] || low > level[1])) return null;
+        double[] kept = allowed.get(node.tick);
+        if (kept != null) {
+            boolean any = false;
+            for (int i = 0; i < kept.length; i += 2) any |= high >= kept[i] && low <= kept[i + 1];
+            if (!any) return null;
+        }
         ProofSearch.Goal here = pinned != null && node.tick == pinTick ? pinned : pins.get(node.tick);
         if (here == null) return node;
         if (!on(here, node, low, high)) return null;

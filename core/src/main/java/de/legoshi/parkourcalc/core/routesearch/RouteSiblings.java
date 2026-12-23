@@ -63,6 +63,7 @@ final class RouteSiblings {
     private static final double CALM_ENOUGH = 45.0;
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.siblingRough", "300"));
     private static final double WILD = 900.0;
+    private static final int STUBBORN = Integer.getInteger("pkc.route.siblingStubborn", 3);
     private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 6L);
     private static final double GAIN = 0.97;
     private static final long KIND_NANOS = 4_000_000_000L;
@@ -95,6 +96,7 @@ final class RouteSiblings {
     private final List<double[]> paths = new ArrayList<double[]>();
     private final List<Route> waiting = new ArrayList<Route>();
     private final List<Route> looked = new ArrayList<Route>();
+    private final List<Route> stubborn = new ArrayList<Route>();
     private final List<Thread> crew = new ArrayList<Thread>();
     private final Map<List<Integer>, Integer> kinds = new HashMap<List<Integer>, Integer>();
     private volatile long fresh;
@@ -513,8 +515,9 @@ final class RouteSiblings {
             for (Route route : waiting) {
                 route.apart = Math.min(route.apart, WaveRoute.gap(route.path, out.path));
             }
+        } else if (best == null && !stubborn.isEmpty()) {
+            out = stubborn.remove(0);
         } else {
-            out = null;
             for (Route route : looked) {
                 out = route.hope() < (out == null ? Double.MAX_VALUE : out.hope()) ? route : out;
             }
@@ -545,7 +548,10 @@ final class RouteSiblings {
             boolean second = SECOND > 0L && !longer && route.looks == 1;
             look.cancelled = route.calm == null || second ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
             boolean fresh = route.calm == null;
-            if (!fresh) {
+            if (fresh && route.looks > 0) {
+                look.nanos *= Math.max(1L, SECOND) * route.looks;
+                look.seed = (long) SEEDS_APART * (route.looks + 1);
+            } else if (!fresh) {
                 look.nanos *= second ? Math.min(SECOND, deeper) : deeper;
                 look.seed = (long) SEEDS_APART * (route.looks + 1);
                 look.warmth = route.looks % 2 == 0 ? PlanCalm.WARM : look.warmth;
@@ -567,14 +573,17 @@ final class RouteSiblings {
                 touches.add(calm);
             }
             synchronized (this) {
-                calmed += fresh ? 1 : 0;
-                again += fresh ? 0 : 1;
+                calmed += route.looks == 0 ? 1 : 0;
+                again += route.looks == 0 ? 0 : 1;
                 route.looks++;
                 route.busy = false;
                 if (!calm.found && longer) {
                     calm = unturned(route);
                 }
                 if (!calm.found) {
+                    if (fresh && route.looks < STUBBORN) {
+                        stubborn.add(route);
+                    }
                     continue;
                 }
                 if (fresh) {

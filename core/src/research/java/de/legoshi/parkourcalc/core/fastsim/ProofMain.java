@@ -334,6 +334,12 @@ public final class ProofMain {
             run.gate.pinTick = (int) pin[0];
             run.gate.pinned = new ProofSearch.Goal(pin[2], pin[3], pin[4], pin[5], pin[1], ExactCase.GOAL_TOLERANCE);
         }
+        String heights = System.getProperty("pkc.gate.heights");
+        if (run.gate == null && heights != null) run.gate = new ExactGate(goal);
+        if (heights != null) for (String one : heights.split(";")) {
+            String[] v = one.split(":");
+            run.gate.heights.put(Integer.parseInt(v[0]), new double[]{Double.parseDouble(v[1]), Double.parseDouble(v[2])});
+        }
         ExactReport report = run.run(nanos);
         if (report.refused == horizon) say("EDGE unseen '%s'", c.unseen());
         if (decide != null) for (ExactLand.Move m : run.landed != null ? run.landed : decide.found()) System.out.println("ROW " + m.keys + " " + m.yaw);

@@ -21,6 +21,7 @@ final class ProofRuleStep {
     static final boolean CROUCH_ALWAYS = Boolean.getBoolean("pkc.proof.crouch");
     private static final double STEP = 0.6F;
     private static final boolean STEP_HIDES = !"false".equals(System.getProperty("pkc.proof.stephides"));
+    static final boolean EXACT_HITS = !"false".equals(System.getProperty("pkc.proof.exacthits"));
     private static final double SLACK = 1.0e-7;
     private static final double INNER = 1.0e-8;
     private static final double FASTEST = 0.6F * 0.91F * (0.6F * 0.91F) * (0.6F * 0.91F);
@@ -580,7 +581,7 @@ final class ProofRuleStep {
     }
 
     private static ProofSet barely(ProofSet set, int axis, double stop) {
-        return set.cutNext(axis, stop - SLACK, stop + SLACK);
+        return EXACT_HITS ? set.cutNext(axis, stop - SLACK, stop + SLACK) : null;
     }
 
     private boolean hides(ProofSet set, int axis, double stop, double cross, double low, double high) {
