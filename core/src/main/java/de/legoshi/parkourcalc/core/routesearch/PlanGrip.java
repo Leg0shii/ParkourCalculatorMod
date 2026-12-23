@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
@@ -61,6 +62,7 @@ final class PlanGrip {
     }
 
     private static boolean tops(BlockKind kind, double height) {
+        RunGroup.check();
         for (int q = 0; q < kind.boxCount; q++) {
             if (Math.abs(kind.boxes[q * 6 + 4] - height) < SAME_HEIGHT) {
                 return true;

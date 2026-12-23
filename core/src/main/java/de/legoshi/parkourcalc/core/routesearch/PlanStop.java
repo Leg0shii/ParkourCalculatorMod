@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 
@@ -14,6 +16,7 @@ final class PlanStop {
     }
 
     void check() {
+        RunGroup.check();
         if (stopped.getAsBoolean()) {
             throw new CancellationException();
         }

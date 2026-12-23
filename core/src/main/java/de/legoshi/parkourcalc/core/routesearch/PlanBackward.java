@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -159,6 +161,7 @@ final class PlanBackward {
     }
 
     private PlanCells standing(int surface, PlanCells[] later, PlanCells possible) {
+        RunGroup.check();
         PlanSurface s = map.surfaces[surface];
         if (s.bouncy) {
             return spare(possible.copy());

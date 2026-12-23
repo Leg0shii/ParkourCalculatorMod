@@ -7,6 +7,7 @@ import imgui.ImGui;
 import imgui.flag.ImGuiPopupFlags;
 import net.minecraft.client.gui.GuiScreen;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 import java.io.IOException;
 import java.util.function.IntPredicate;
@@ -93,6 +94,12 @@ public final class ParkourCalcGuiScreen extends GuiScreen {
             }
         }
         imguiHost.forwardChar(typedChar);
+    }
+
+    @Override
+    public void handleMouseInput() throws IOException {
+        imguiHost.forwardMouse(Mouse.getEventButton(), Mouse.getEventButtonState(), Mouse.getEventX(), Mouse.getEventY());
+        super.handleMouseInput();
     }
 
     @Override

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.BandQp;
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -548,6 +549,7 @@ final class RouteStill {
     }
 
     private double[] solve(double[] from) {
+        RunGroup.check();
         double[] yaw = from;
         if (vars == 0) {
             return yaw;

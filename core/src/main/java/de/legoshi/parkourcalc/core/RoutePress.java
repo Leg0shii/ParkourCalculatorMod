@@ -103,9 +103,8 @@ final class RoutePress {
         this.chain = new ButtonChain(world, timeline, start, goal, several);
     }
 
-    void start() {
-        thread = new Thread(this::work, "pkc-route-press");
-        thread.setDaemon(true);
+    void start(RouteCrew crew) {
+        thread = crew.thread("pkc-route-press", this::work);
         thread.start();
     }
 

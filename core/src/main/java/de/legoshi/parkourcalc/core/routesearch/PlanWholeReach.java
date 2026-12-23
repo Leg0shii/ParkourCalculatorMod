@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.Arrays;
 
 final class PlanWholeReach {
@@ -740,6 +742,7 @@ final class PlanWholeReach {
     }
 
     private void meet(double[] shape, int corners) {
+        RunGroup.check();
         if (corners < 3) {
             return;
         }

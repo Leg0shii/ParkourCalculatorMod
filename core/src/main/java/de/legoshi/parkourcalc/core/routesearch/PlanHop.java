@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -110,6 +112,7 @@ final class PlanHop {
     }
 
     private boolean covered(double[][] blocks, double floor) {
+        RunGroup.check();
         for (double[] b : blocks) {
             boolean above = b[4] < top + WindowScene.BODY - SAME && b[5] > floor + PlanReach.STEP + SAME;
             boolean behindFace = sideX > 0 ? b[0] <= face + SAME && b[1] > face + SAME : b[1] >= face - SAME && b[0] < face - SAME;

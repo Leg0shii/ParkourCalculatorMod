@@ -27,6 +27,7 @@ public final class RouteWarmup {
     private static final int CHAIN_FROM = 1;
     private static final long CHAIN_NANOS = 1_500_000_000L;
     private static final long CHAIN_AFTER_NANOS = 500_000_000L;
+    private static final int MOST_THREADS = 8;
     private static final int PLAN_PRIORITY = 3;
     private static final int NARROW_BEAM = 100;
     private static final boolean LOG = Boolean.getBoolean("pkc.route.warmupLog");
@@ -60,7 +61,7 @@ public final class RouteWarmup {
     }
 
     public static int threads() {
-        return Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+        return Math.max(1, Math.min(MOST_THREADS, Runtime.getRuntime().availableProcessors() / 2));
     }
 
     public static int run(final long budgetNanos, final int threads, final AtomicBoolean cancel) {

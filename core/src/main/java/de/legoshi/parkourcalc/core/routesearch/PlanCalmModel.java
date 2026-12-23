@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -455,6 +456,7 @@ final class PlanCalmModel {
     }
 
     private void gather(int t) {
+        RunGroup.check();
         FastPlayer a = trace[t];
         FastPlayer b = trace[t + 1];
         FastWorld w = worldAt(t);
@@ -1171,6 +1173,7 @@ final class PlanCalmModel {
     }
 
     void run(double[] yaw, int[] set, Path out, Path like, int from) {
+        RunGroup.check();
         double[] v = new double[2];
         boolean fast = sprintsAtStart;
         for (int t = 0; t < from; t++) {

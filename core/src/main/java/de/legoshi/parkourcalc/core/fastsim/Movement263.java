@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Constants;
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.Arrays;
 
@@ -272,6 +273,7 @@ public final class Movement263 extends Movement189 {
 
     @Override
     public void tick(FastPlayer p, int keys) {
+        RunGroup.check();
         if (SimTrace.ON) SimTrace.tick();
         int near = near(p);
         if (refused(p) || (near & BlockKind.LAVA) != 0 && touchesFluid(p, BlockKind.LAVA)

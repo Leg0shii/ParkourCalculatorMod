@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -576,6 +578,7 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     private void arrive(int tick) {
+        RunGroup.check();
         List<Drops> fresh = new ArrayList<Drops>();
         for (Drops from : open) {
             if (!from.told && arrived.has(from.node, tick)) {

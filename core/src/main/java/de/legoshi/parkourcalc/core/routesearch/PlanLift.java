@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 
 import java.util.ArrayList;
@@ -124,6 +125,7 @@ final class PlanLift {
     }
 
     private static boolean open(Grid grid, double[] rect, double low, double top) {
+        RunGroup.check();
         for (int i = 0; i < PROBES * PROBES; i++) {
             double x = rect[0] + (rect[1] - rect[0]) * (i % PROBES + 0.5) / PROBES;
             double z = rect[2] + (rect[3] - rect[2]) * (i / PROBES + 0.5) / PROBES;
@@ -378,6 +380,7 @@ final class PlanLift {
         }
 
         int[] near(List<double[]> to, double reach) {
+            RunGroup.check();
             BitSet out = new BitSet();
             for (double[] r : to) {
                 for (int z = WindowScene.floor(r[2] - reach); z <= WindowScene.floor(r[3] + reach); z++) {
@@ -478,6 +481,7 @@ final class PlanLift {
     }
 
     private static Sides rest(Floors floors, List<double[]> from, double reach, double y, double nextY, boolean corners) {
+        RunGroup.check();
         Sides sides = new Sides(y);
         for (int i : floors.between(nextY, y - SAME)) {
             for (int k : floors.beside[i]) {

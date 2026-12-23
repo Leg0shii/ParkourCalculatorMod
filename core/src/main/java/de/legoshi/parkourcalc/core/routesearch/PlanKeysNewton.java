@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.Arrays;
 
 final class PlanKeysNewton {
@@ -274,6 +276,7 @@ final class PlanKeysNewton {
     }
 
     private void advance(double scale) {
+        RunGroup.check();
         double[] m = move;
         double[] x = thrustX;
         double[] z = thrustZ;
@@ -362,6 +365,7 @@ final class PlanKeysNewton {
     }
 
     private void walk(double[] x, double[] z, Spots out) {
+        RunGroup.check();
         if (model.held != null || gates != null || rungs) {
             walk(x, 0, out);
             walk(z, 1, out);
@@ -504,6 +508,7 @@ final class PlanKeysNewton {
     }
 
     private int gather(double stiff) {
+        RunGroup.check();
         double[] d = turn;
         double[] r = root;
         double[] w = weighed;

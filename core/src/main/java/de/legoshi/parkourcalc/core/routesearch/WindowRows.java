@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -269,6 +270,7 @@ final class WindowRows {
     }
 
     private void collectTick(WindowPlan plan, int t) {
+        RunGroup.check();
         boolean end = t == rollout.length;
         boolean stepped = rollout.stepsTo[t - 1] >= 0;
         collectHop(t, end);

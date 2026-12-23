@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -255,6 +256,7 @@ final class RouteChainClimb {
         List<int[]> broad = moves(2);
         for (int tick = 0; tick < FAR; tick++) {
             for (int at = 0; at < queued[tick]; at++) {
+                RunGroup.check();
                 int state = queue[tick][at];
                 if (ticks[state] != tick) {
                     continue;

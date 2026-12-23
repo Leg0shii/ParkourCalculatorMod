@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -841,6 +842,7 @@ final class RouteChainKick {
         for (int sweep = 0; changed && sweep < 3 * AHEAD; sweep++) {
             changed = false;
             for (int i = LEVELS - 1; i >= 0; i--) {
+                RunGroup.check();
                 double y = low + i * FINE;
                 for (int k = 0; k < SPEEDS; k++) {
                     double vy = k * FINE - FASTEST;

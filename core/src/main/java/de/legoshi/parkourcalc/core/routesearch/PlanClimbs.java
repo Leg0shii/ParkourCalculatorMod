@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -318,6 +320,7 @@ final class PlanClimbs {
     }
 
     Node node(PlanReach.Climb climb) {
+        RunGroup.check();
         Node known = nodes.get(key(climb));
         if (known != null) {
             return known;

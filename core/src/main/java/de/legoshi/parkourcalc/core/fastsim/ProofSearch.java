@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -458,6 +460,7 @@ final class ProofSearch {
     }
 
     private void expand(Entry from, ProofRules own, Made made) {
+        RunGroup.check();
         ProofNode n = from.node;
         if (from.shape != null) {
             ProofTiles.Tile tile = own.tile(n);

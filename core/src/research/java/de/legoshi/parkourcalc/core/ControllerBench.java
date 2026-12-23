@@ -80,6 +80,10 @@ public final class ControllerBench {
             if (line.trim().isEmpty()) continue;
             String[] f = line.trim().split("\\s+");
             if (!only.isEmpty() && !only.equals(f[0])) continue;
+            if (System.getProperty("pkc.ctl.stops") != null) {
+                StopRounds.run(new Rig(tas, base, overrides, f, threads), f[0], threads);
+                continue;
+            }
             boolean same = Boolean.getBoolean("pkc.ctl.same");
             Rig rig = null;
             for (int i = 0; i < presses; i++) {
@@ -485,7 +489,7 @@ public final class ControllerBench {
         }
     }
 
-    private static final class Rig {
+    static final class Rig {
         final InputData inputs = new InputData();
         final AngleSolverState state = new AngleSolverState();
         final Map<Integer, Checkpoint> checkpoints = new TreeMap<Integer, Checkpoint>();

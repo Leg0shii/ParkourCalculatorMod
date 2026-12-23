@@ -100,6 +100,7 @@ final class RouteFeed {
     private int calming;
     private WaveRoute calmed;
     private List<InputRow> calmedRows;
+    private RouteCrew crew = new RouteCrew();
     private Thread worker;
     private Candidate pending;
     private List<InputRow> kept;
@@ -179,12 +180,16 @@ final class RouteFeed {
         ticks = rows.size();
         cut();
         if (worker == null) {
-            worker = new Thread(this::work, "pkc-route-feed");
-            worker.setDaemon(true);
+            worker = crew.thread("pkc-route-feed", this::work);
             worker.start();
         }
         notifyAll();
         return true;
+    }
+
+    RouteFeed on(RouteCrew threads) {
+        crew = threads;
+        return this;
     }
 
     RouteFeed fewer(UnaryOperator<List<InputRow>> fewerTurns) {

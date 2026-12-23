@@ -1071,11 +1071,7 @@ public final class RouteSearch {
         Node[] sorted = new Node[total];
         for (int i = 0; i < total; i++) sorted[i] = nodeOf(rows, refs[i], i);
         release(rows);
-        if (pool != null) {
-            Arrays.parallelSort(sorted, BY_SCORE);
-        } else {
-            Arrays.sort(sorted, BY_SCORE);
-        }
+        Arrays.sort(sorted, BY_SCORE);
         long s1 = System.nanoTime();
         sortNanos += s1 - s0;
         List<Node> candidates = Arrays.asList(sorted);

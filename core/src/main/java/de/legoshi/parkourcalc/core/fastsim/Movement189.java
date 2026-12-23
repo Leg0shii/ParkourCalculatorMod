@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -140,6 +141,7 @@ public class Movement189 implements FastMovement {
 
     @Override
     public void tick(FastPlayer p, int keys) {
+        RunGroup.check();
         if (SimTrace.ON) SimTrace.tick();
         if (p.follows) {
             p.yaw = FacingTurn.follow(p.facing, p.yaw);

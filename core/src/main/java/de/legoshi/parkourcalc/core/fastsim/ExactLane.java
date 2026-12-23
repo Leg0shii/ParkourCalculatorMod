@@ -78,6 +78,9 @@ public final class ExactLane implements Runnable {
         public ExactMemory memory = new ExactMemory();
     }
 
+    private static final int NOTE_MOST = 8_000;
+    private static final long HASTY_NANOS = 2_000_000L;
+    private static final int HASTY_MOST = 50;
     private static final long POLL_MILLIS = 20L;
     private static final int GLANCE_MOST = 45;
     private static final int QUICK_TICKS = 30;
@@ -247,8 +250,18 @@ public final class ExactLane implements Runnable {
             note("%d known", refused);
             say(ExactVerdict.State.ASKING, "");
         }
+        long turned = System.nanoTime();
+        int hasty = 0;
         while (true) {
             check();
+            long now = System.nanoTime();
+            hasty = now - turned < HASTY_NANOS ? hasty + 1 : 0;
+            turned = now;
+            if (hasty > HASTY_MOST) Thread.sleep(1L);
+            if (config.memoryFull.getAsBoolean() && !late()) {
+                Thread.sleep(POLL_MILLIS);
+                continue;
+            }
             if (config.rests.getAsBoolean()) {
                 Thread.sleep(POLL_MILLIS);
                 continue;
@@ -1465,6 +1478,7 @@ public final class ExactLane implements Runnable {
     }
 
     private void note(String format, Object... values) {
+        if (log.length() > NOTE_MOST) return;
         log.append(' ').append(String.format(Locale.ROOT, format, values)).append(',');
     }
 

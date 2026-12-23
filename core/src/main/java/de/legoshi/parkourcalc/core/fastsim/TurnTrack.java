@@ -422,7 +422,7 @@ public final class TurnTrack {
             for (int i = 0; i < count; i++) {
                 order[i] = (long) Float.floatToIntBits(cost[i]) << 32 | i;
             }
-            Arrays.parallelSort(order);
+            Arrays.sort(order);
             int slots = Integer.highestOneBit(count) * 4;
             long[] groupKeys = new long[slots];
             int[] groupSizes = new int[slots];

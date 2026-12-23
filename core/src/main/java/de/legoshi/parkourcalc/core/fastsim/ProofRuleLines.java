@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -104,6 +106,7 @@ final class ProofRuleLines {
         found.add(new TreeMap<Double, double[]>());
         found.add(new TreeMap<Double, double[]>());
         for (int x = low[0]; x <= high[0]; x++) {
+            RunGroup.check();
             for (int y = low[1]; y <= high[1]; y++) {
                 for (int z = low[2]; z <= high[2]; z++) {
                     List<BlockKind> kinds = kinds(worlds, x, y, z);

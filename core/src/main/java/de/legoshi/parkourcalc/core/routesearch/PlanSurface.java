@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
@@ -196,6 +197,7 @@ final class PlanSurface {
     }
 
     private static boolean standable(FastWorld world, double[] rect, double height) {
+        RunGroup.check();
         List<double[]> blocked = blocked(world, rect, height);
         if (buried(blocked, new double[]{rect[0] + 1.0e-3, last(rect[0], rect[1]), rect[2] + 1.0e-3, last(rect[2], rect[3])})) {
             return false;

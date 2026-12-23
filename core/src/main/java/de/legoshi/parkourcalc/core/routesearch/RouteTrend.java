@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.HeadingBand;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ShapeSmooth.Norm;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ShapeSmooth.Weights;
 import de.legoshi.parkourcalc.core.anglesolver.solver.WatchScore;
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -805,6 +806,7 @@ public final class RouteTrend {
         }
 
         private Look look(double[] u, PlanCalmModel.Path along, int from, int to) {
+            RunGroup.check();
             int first = Math.max(0, from - LOOK_PAD);
             int last = Math.min(n, to + LOOK_PAD);
             return new Look(HeadingBand.of(RouteTrend.path(along.place, first, last), Arrays.copyOfRange(u, first, last)), first);
@@ -846,6 +848,7 @@ public final class RouteTrend {
         }
 
         private double cost(double[] u, Weights w, Look band) {
+            RunGroup.check();
             double sum = 0.0;
             for (int t = seen(); band != null && t < Math.min(n, shut + SEEN_AFTER); t++) {
                 double off = band.excess(t, u[t]);
@@ -1082,6 +1085,7 @@ public final class RouteTrend {
         }
 
         private void choose(double[][] at, double[][] price, int[][] sets, double reverse) {
+            RunGroup.check();
             double[][] worth = new double[1][at[0].length];
             double[][] turn = new double[1][at[0].length];
             int[][][] back = new int[n][][];

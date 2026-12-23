@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -585,6 +586,7 @@ final class PlanMap implements Cloneable {
     }
 
     long[] area(double[] rect) {
+        RunGroup.check();
         long[] out = new long[size()];
         fill(out, rect, true);
         return out;

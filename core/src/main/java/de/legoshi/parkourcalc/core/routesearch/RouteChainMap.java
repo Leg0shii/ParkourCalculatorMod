@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
@@ -210,36 +211,39 @@ final class RouteChainMap {
         this.goal = places.get(places.size() - 1);
         long t0 = System.nanoTime();
         this.crew = new ForkJoinPool(Math.max(1, threads));
-        AABB area = around(origin, places);
-        PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
-        this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, PlanStop.NEVER).atAnyTick()).join();
-        this.fallen = new PlanForward.Fallen(map, LONGEST);
-        this.wet = SWIMS ? swimming() : null;
-        this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
-        long t1 = System.nanoTime();
-        this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
-        for (List<List<Node>> tiled : crew.submit(() -> PlanLift.each(map.surfaces.length).mapToObj(this::tile).collect(Collectors.toList())).join()) {
-            stands.add(new ArrayList<Node>());
-            for (List<Node> part : tiled) {
-                parts++;
-                for (Node node : part) {
-                    node.part = parts;
-                    node.id = nodes.size();
-                    stands.get(node.surface).add(add(node));
+        try {
+            AABB area = around(origin, places);
+            PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
+            this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, PlanStop.NEVER).atAnyTick()).join();
+            this.fallen = new PlanForward.Fallen(map, LONGEST);
+            this.wet = SWIMS ? swimming() : null;
+            this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
+            long t1 = System.nanoTime();
+            this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
+            for (List<List<Node>> tiled : crew.submit(() -> PlanLift.each(map.surfaces.length).mapToObj(this::tile).collect(Collectors.toList())).join()) {
+                stands.add(new ArrayList<Node>());
+                for (List<Node> part : tiled) {
+                    parts++;
+                    for (Node node : part) {
+                        node.part = parts;
+                        node.id = nodes.size();
+                        stands.get(node.surface).add(add(node));
+                    }
                 }
             }
+            long t2 = System.nanoTime();
+            int rounds = 0;
+            List<Node> ends = ends(goal);
+            List<Node> open = Collections.singletonList(start);
+            while (!open.isEmpty() && !stopped.getAsBoolean()) {
+                grow(open, stopped);
+                open = nearest(ends);
+                rounds++;
+            }
+            times = String.format(Locale.ROOT, "%.2f blocks, %.2f places, %.2f hops in %d rounds", (t1 - t0) / 1.0e9, (t2 - t1) / 1.0e9, (System.nanoTime() - t2) / 1.0e9, rounds);
+        } finally {
+            crew.shutdown();
         }
-        long t2 = System.nanoTime();
-        int rounds = 0;
-        List<Node> ends = ends(goal);
-        List<Node> open = Collections.singletonList(start);
-        while (!open.isEmpty() && !stopped.getAsBoolean()) {
-            grow(open, stopped);
-            open = nearest(ends);
-            rounds++;
-        }
-        times = String.format(Locale.ROOT, "%.2f blocks, %.2f places, %.2f hops in %d rounds", (t1 - t0) / 1.0e9, (t2 - t1) / 1.0e9, (System.nanoTime() - t2) / 1.0e9, rounds);
-        crew.shutdown();
         kicked.clear();
         wet = null;
     }
@@ -529,6 +533,7 @@ final class RouteChainMap {
     }
 
     private Node tile(int surface, PlanCells all, int[] box) {
+        RunGroup.check();
         int[] hit = {Integer.MAX_VALUE, -1, Integer.MAX_VALUE, -1};
         long count = 0L;
         long x = 0L;
@@ -799,6 +804,7 @@ final class RouteChainMap {
     }
 
     private PlanCells whole(int surface) {
+        RunGroup.check();
         double height = map.surfaces[surface].height;
         long[] free = map.free(height, height + WindowScene.BODY);
         int[] at = IntStream.range(0, free.length).filter(i -> (map.support[surface][i] & free[i]) != 0L).toArray();

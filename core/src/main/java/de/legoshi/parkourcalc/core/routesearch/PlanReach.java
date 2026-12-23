@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -581,6 +583,7 @@ final class PlanReach {
     }
 
     private long[] free(double from, double to) {
+        RunGroup.check();
         int slot = slot(from, to);
         if (frees[slot] == null || freeFrom[slot] != from || freeTo[slot] != to) {
             frees[slot] = map.free(from, to);
@@ -684,6 +687,7 @@ final class PlanReach {
     }
 
     private void step(Leg leg, PlanCells from, int to, double push, int tick) {
+        RunGroup.check();
         double height = map.surfaces[to].height;
         double distance = from.speed + push;
         PlanCells out = moved(from, distance, distance * DRAG * map.surfaces[leg.from].slipperiness, height);
@@ -752,6 +756,7 @@ final class PlanReach {
     }
 
     void step(Flight f) {
+        RunGroup.check();
         PlanCells cells = f.cells;
         f.cells = null;
         int t = f.tick;

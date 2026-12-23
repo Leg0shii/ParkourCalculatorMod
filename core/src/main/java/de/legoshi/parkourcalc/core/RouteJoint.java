@@ -79,7 +79,7 @@ final class RouteJoint {
     private volatile String note = "";
 
     RouteJoint(MinecraftAccess mc, Simulator simulator, Checkpoint start, int first, int lead, List<InputRow> rows,
-               List<InputRow> longer, RouteSearch.Patches patches, ConstraintGoal between, ConstraintGoal goal, int threads) {
+               List<InputRow> longer, RouteSearch.Patches patches, ConstraintGoal between, ConstraintGoal goal, int threads, RouteCrew crew) {
         this.mc = mc;
         this.simulator = simulator;
         this.start = start;
@@ -91,8 +91,7 @@ final class RouteJoint {
         this.between = between;
         this.goal = goal;
         this.threads = threads;
-        thread = new Thread(this::run, "pkc-route-joint");
-        thread.setDaemon(true);
+        thread = crew.thread("pkc-route-joint", this::run);
     }
 
     static int lead(Written written, List<InputRow> all, int end) {

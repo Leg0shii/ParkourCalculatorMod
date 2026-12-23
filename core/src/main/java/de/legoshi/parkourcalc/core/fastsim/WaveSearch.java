@@ -1083,7 +1083,7 @@ public final class WaveSearch {
             kept = keepPhases(next, score, keep, kept);
         } else {
             double[] sorted = score.clone();
-            Arrays.parallelSort(sorted);
+            Arrays.sort(sorted);
             double cut = sorted[config.layerCap - 1];
             kept = keepBest(score, cut, keep, kept);
         }
