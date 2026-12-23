@@ -100,9 +100,6 @@ final class RouteOrder {
     private static final boolean STRIPS = !"false".equals(System.getProperty("pkc.order.strips"));
     private static final int LETS = Integer.getInteger("pkc.order.lets", 4);
     private static final boolean SPRINGS = !"false".equals(System.getProperty("pkc.order.springs"));
-    private static final double LEANS_SECONDS = Double.parseDouble(System.getProperty("pkc.order.leansSeconds", "0.0"));
-    private static final double LEANS_QUICK = 0.3;
-    private static final double LEANS_FROM = 0.01;
     private static final int SPRINGS_LATER = Integer.getInteger("pkc.order.springsLater", 1);
     private static final int JUMPS_OVER = 5;
     private static final int JUMPS_MOST = 3;
@@ -2257,7 +2254,6 @@ final class RouteOrder {
         AtomicInteger next = new AtomicInteger();
         AtomicInteger least = new AtomicInteger(Integer.MAX_VALUE - ABOVE);
         long frees = System.nanoTime() + (long) (FREES_SECONDS * 1.0e9);
-        long leans = System.nanoTime() + (long) ((deep ? LEANS_SECONDS : Math.min(LEANS_SECONDS, LEANS_QUICK)) * 1.0e9);
         run(crew, all.size(), piece -> {
             int i = turns.get(next.getAndIncrement());
             if (config.stopped.getAsBoolean() || quick && all.get(i).tick > least.get() + ABOVE) {
@@ -2301,13 +2297,6 @@ final class RouteOrder {
                 config.note.accept(String.format(Locale.ROOT, "SHORT %d miss %.4f%s%s", made.tick, Math.sqrt(made.miss), ticks(made), flight.prices()));
             }
             flight.follows = null;
-            if (quick && LEANS_SECONDS > 0.0 && made != null && made.miss > SOLVED && made.miss < LEANS_FROM && System.nanoTime() < leans) {
-                RouteOrderLabel leaned = flight.leaned(made, goalRects(), () -> config.stopped.getAsBoolean() || least.get() <= all.get(i).tick || System.nanoTime() >= leans);
-                if (config.note != null) {
-                    config.note.accept(String.format(Locale.ROOT, "LEANED %d %.4f to %.4f", made.tick, Math.sqrt(made.miss), Math.sqrt(leaned.miss)));
-                }
-                made = leaned;
-            }
             all.set(i, made);
             if (TELLS) {
                 config.note.accept(String.format(Locale.ROOT, "JOIN %d ticks +%d: %s", turns.isEmpty() ? 0 : i, spares.get(i), made == null ? "refused" : String.format(Locale.ROOT, "%d miss %.4f", made.tick, Math.sqrt(made.miss))));
@@ -3253,7 +3242,7 @@ final class RouteOrder {
             while (off + 1 < found.length && found[off + 1][3] > 0.0 && Math.abs(found[off + 1][1] - found[off][1]) < PlanReach.SAME) {
                 off++;
             }
-            due = landing(found, off);
+            due = Math.min(found.length - 1, landing(found, off));
         }
 
         private boolean lands(int surface) {

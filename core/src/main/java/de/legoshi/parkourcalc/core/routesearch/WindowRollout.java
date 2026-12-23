@@ -15,7 +15,7 @@ final class WindowRollout {
     static final int MAX_TICKS = 140;
     static final int NONE = -1;
     static final boolean KEEPS_TURNS = !"false".equals(System.getProperty("pkc.route.keepsTurns"));
-    private static final boolean SLIDES_HOLD = "true".equals(System.getProperty("pkc.plan.slidesHold"));
+    private static final boolean SLIDES_HOLD = Boolean.getBoolean("pkc.plan.slidesHold");
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
