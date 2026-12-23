@@ -36,6 +36,9 @@ final class RouteOrderLane {
     RouteOrder.Config config = new RouteOrder.Config();
     RouteOrder search;
     double[][] known;
+    FastPlayer[] states;
+    private RouteOrderPast past;
+    private List<RouteOrderLabel> traced = Collections.<RouteOrderLabel>emptyList();
     boolean wide;
     private PlanSearch.Given best;
     private long steered;
@@ -64,6 +67,8 @@ final class RouteOrderLane {
             return null;
         }
         search.ends.add(end);
+        past = states == null || states.length != real.length ? null : new RouteOrderPast(states, worlds);
+        traced = end.settled().chain();
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {
             if (wide) {
@@ -171,6 +176,18 @@ final class RouteOrderLane {
         List<RouteOrderLabel> chain = end.settled().chain();
         RouteOrderExact exact = exact(rects);
         PlanSearch.Given way = exact.land(start, 0, chain.get(0).before, chain);
+        int failed = exact.reached;
+        for (int from = after(chain, failed); way == null && from >= 0 && !stopped.getAsBoolean(); from = after(chain, failed)) {
+            RouteOrderLabel at = chain.get(from);
+            if (note != null) {
+                note.accept("KEEPS the first " + at.tick + " of " + end.tick + " after a miss at " + failed + ": " + exact.note().replaceAll("(?s).*steering ends", "steering ends"));
+            }
+            exact = exact(rects);
+            way = exact.land(past.at(at.tick), at.tick, at, chain.subList(from + 1, chain.size()));
+            way = way == null ? null : past.before(at.tick, way);
+            failed = Math.max(at.tick + 1, at.tick + exact.reached);
+        }
+        exact.reached = failed;
         if (note != null) {
             note.accept("at once: " + exact.note() + " of" + search.ticks(end) + search.order(end));
         }
@@ -185,6 +202,20 @@ final class RouteOrderLane {
             return stopped.getAsBoolean() ? RouteOrderTune.OPEN : fails.get(name);
         }
         return RouteOrderTune.LANDS;
+    }
+
+    private int after(List<RouteOrderLabel> chain, int failed) {
+        for (int i = 0; past != null && i < Math.min(chain.size(), traced.size()) - 1; i++) {
+            RouteOrderLabel to = chain.get(i);
+            RouteOrderLabel was = traced.get(i);
+            if (to.tick != was.tick || to.surface != was.surface || to.run != was.run) {
+                return -1;
+            }
+            if (to.tick >= failed && to.surface >= 0 && past.at(to.tick).onGround && Math.abs(past.at(to.tick).posY - map.map.surfaces[to.surface].height) < PlanReach.SAME) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private void land(ForkJoinPool crew, FastPlayer start, List<double[]> rects, int most) {

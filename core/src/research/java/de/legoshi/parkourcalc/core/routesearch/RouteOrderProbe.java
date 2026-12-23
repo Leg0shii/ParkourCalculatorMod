@@ -78,6 +78,7 @@ public final class RouteOrderProbe {
         if (!follow.isEmpty()) {
             PlanSearch.Given real = read(follow);
             FastPlayer[] states = play(world, timeline, start, real.keys, real.yaws);
+            lane.states = states;
             lane.known = new double[states.length][];
             for (int t = 0; t < states.length; t++) {
                 lane.known[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};

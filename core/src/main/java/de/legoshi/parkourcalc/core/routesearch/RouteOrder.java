@@ -50,6 +50,7 @@ final class RouteOrder {
     private static final int SHOWN = Integer.getInteger("pkc.order.shown", -1);
     private static final String TOWARDS = System.getProperty("pkc.order.towards");
     private static final int LONGEST = 120;
+    private static final int RUNS_ON = 2;
     private static final int FALLS = 40;
     private static final int MOST_RUN = 64;
     private static final double HARD_FROM = 1.0;
@@ -365,7 +366,7 @@ final class RouteOrder {
         leaving.all = true;
         leaving.run = to.run;
         leaving.like = to;
-        leaving.fly(to.before.cells);
+        leaving.fly(leaving.after(to.run + RUNS_ON));
         for (RouteOrderLabel way : leaving.out) {
             if (way.surface == to.surface && way.ends == to.ends && way.bounce == to.bounce) {
                 out.add(way);
@@ -1100,6 +1101,19 @@ final class RouteOrder {
                 return;
             }
             fly(from.cells);
+        }
+
+        private PlanCells after(int ticks) {
+            PlanCells cells = from.cells;
+            boolean stays = from.surface >= 0 && from.bounce <= 0.0 && !map.surfaces[from.surface].bouncy;
+            for (int t = 0; t < ticks && stays; t++) {
+                PlanCells next = new PlanReach(map, this, false).stay(from.surface, cells);
+                if (next == null) {
+                    return cells;
+                }
+                cells = next;
+            }
+            return cells;
         }
 
         private void fly(PlanCells cells) {
