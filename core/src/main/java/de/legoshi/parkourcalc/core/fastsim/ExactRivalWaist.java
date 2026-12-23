@@ -4,8 +4,8 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -31,6 +31,7 @@ final class ExactRivalWaist {
     private static final double TREE_FIRST = Double.parseDouble(System.getProperty("pkc.proof.waistTreeFirst", "" + TREE));
     private static final String PARTS = System.getProperty("pkc.proof.waistParts", "");
     private static final boolean TRIP = Boolean.getBoolean("pkc.proof.waistTrip");
+    private static final boolean OLDER = Boolean.getBoolean("pkc.proof.waistOlder");
     private static final int TURNS = Integer.getInteger("pkc.proof.waistTurns", 1);
     private static final double COARSE = Double.parseDouble(System.getProperty("pkc.proof.waistCoarse", "1"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.proof.waistNear", "0.01"));
@@ -49,6 +50,8 @@ final class ExactRivalWaist {
     private final List<ExactRivalParts.Part> hard = new ArrayList<ExactRivalParts.Part>();
     private int before;
     private int runs;
+    private volatile String question;
+    private final List<String> history = new ArrayList<String>();
     private volatile boolean over;
     private Throwable fault;
     Consumer<String> say;
@@ -95,9 +98,8 @@ final class ExactRivalWaist {
     }
 
     private String question() {
-        FastPlayer p = problem.start;
-        ProofSearch.Goal g = problem.goal;
-        return p.posX + " " + p.posY + " " + p.posZ + " " + p.motionX + " " + p.motionY + " " + p.motionZ + " to " + g.minX + " " + g.maxX + " " + g.minZ + " " + g.maxZ + " " + g.y + " in " + problem.horizon + " region " + Arrays.toString(problem.region) + " worlds " + problem.worlds.size();
+        if (question == null) question = ExactRivalParts.question(problem);
+        return question;
     }
 
     private void resume(File file) {
@@ -106,8 +108,14 @@ final class ExactRivalWaist {
             closed = had.closed;
             before = had.refused;
             runs = had.runs;
+            history.addAll(had.history);
+            String now = ExactRivalParts.program();
+            for (String line : history) {
+                if (!OLDER && !line.equals(now)) throw new IllegalStateException("the parts in " + file + " were refused by another program or other settings: " + line);
+            }
             for (int i = had.open.size() - 1; i >= 0; i--) open.push(had.open.get(i));
             if (say != null) say.accept(String.format(Locale.ROOT, "WAIST GOES ON from %s, run %d, %d parts refused before, %d open, closed %.5f", file, runs + 1, before, open.size(), closed));
+            if (say != null) for (String line : new LinkedHashSet<String>(history)) say.accept("WAIST PROGRAM of the runs before " + line);
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
@@ -120,8 +128,9 @@ final class ExactRivalWaist {
             if (say != null) say.accept("WAIST parts with joined heights are not stored");
             return;
         }
+        history.add(ExactRivalParts.program());
         try {
-            ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1).save(file, question(), shape());
+            ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, history).save(file, question(), shape());
             if (say != null) say.accept(String.format(Locale.ROOT, "WAIST STORED %d open parts in %s after run %d", left.size(), file, runs + 1));
         } catch (IOException e) {
             throw new IllegalStateException(e);

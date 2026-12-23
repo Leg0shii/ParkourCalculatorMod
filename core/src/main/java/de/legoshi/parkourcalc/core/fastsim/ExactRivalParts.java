@@ -10,17 +10,29 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.math.BigInteger;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.TreeSet;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 final class ExactRivalParts {
 
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
+    private static final int BESIDE = 3;
 
     static final class Part {
         final List<List<ProofSearch.Entry>> kept;
@@ -43,16 +55,89 @@ final class ExactRivalParts {
     int refused;
     int runs;
 
+    final List<String> history = new ArrayList<String>();
+
     private ExactRivalParts() {
     }
 
-    static ExactRivalParts of(List<Part> open, double closed, int refused, int runs) {
+    static ExactRivalParts of(List<Part> open, double closed, int refused, int runs, List<String> history) {
         ExactRivalParts out = new ExactRivalParts();
         out.open.addAll(open);
         out.closed = closed;
         out.refused = refused;
         out.runs = runs;
+        out.history.addAll(history);
         return out;
+    }
+
+    static String question(ExactCase problem) {
+        try {
+            MessageDigest sum = MessageDigest.getInstance("SHA-1");
+            for (FastWorld w : problem.worlds) for (String line : around(w, problem.region)) put(sum, line);
+            if (problem.timeline != null) for (FastWorld w : problem.timeline) put(sum, "" + problem.worlds.indexOf(w));
+            StringBuilder start = new StringBuilder();
+            for (Field f : FastPlayer.class.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers()) || !f.getType().isPrimitive()) continue;
+                f.setAccessible(true);
+                start.append(f.getName()).append('=').append(f.get(problem.start)).append(' ');
+            }
+            ProofSearch.Goal g = problem.goal;
+            return start + "to " + g.minX + " " + g.maxX + " " + g.minZ + " " + g.maxZ + " " + g.y + " " + g.tolerance + " in " + problem.horizon + " region " + Arrays.toString(problem.region) + " worlds " + problem.worlds.size() + " " + text(sum);
+        } catch (GeneralSecurityException | IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static String program() {
+        try {
+            MessageDigest sum = MessageDigest.getInstance("SHA-1");
+            String folder = ExactRivalParts.class.getPackage().getName().replace('.', '/') + "/";
+            File from = new File(ExactRivalParts.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            if (from.isDirectory()) {
+                File[] all = new File(from, folder).listFiles((dir, name) -> name.endsWith(".class"));
+                Arrays.sort(all);
+                for (File f : all) {
+                    put(sum, f.getName());
+                    sum.update(Files.readAllBytes(f.toPath()));
+                }
+            } else {
+                try (JarFile jar = new JarFile(from)) {
+                    TreeSet<String> names = new TreeSet<String>();
+                    for (JarEntry e : Collections.list(jar.entries())) if (e.getName().startsWith(folder) && e.getName().endsWith(".class")) names.add(e.getName());
+                    for (String name : names) {
+                        put(sum, name + " " + jar.getJarEntry(name).getCrc() + " " + jar.getJarEntry(name).getSize());
+                    }
+                }
+            }
+            StringBuilder out = new StringBuilder(text(sum));
+            for (String key : new TreeSet<String>(System.getProperties().stringPropertyNames())) {
+                if (!key.startsWith("pkc.proof") && !key.startsWith("pkc.rival") && !key.startsWith("pkc.learn") && !key.startsWith("pkc.exact")) continue;
+                if (key.startsWith("pkc.proof.waist") || key.endsWith(".threads") || key.endsWith(".seconds") || key.equals("pkc.rival.all")) continue;
+                out.append(' ').append(key).append('=').append(System.getProperty(key));
+            }
+            return out.toString();
+        } catch (GeneralSecurityException | IOException | URISyntaxException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static List<String> around(FastWorld w, double[] region) {
+        int[] low = {w.minX(), w.minY(), w.minZ()};
+        int[] high = {w.maxX(), w.maxY(), w.maxZ()};
+        for (int i = 0; i < 3 && region != null; i++) {
+            low[i] = Math.max(low[i], (int) Math.floor(region[i]) - BESIDE);
+            high[i] = Math.min(high[i], (int) Math.floor(region[i + 3]) + BESIDE);
+        }
+        return w.dump(low[0], low[1], low[2], high[0], high[1], high[2]);
+    }
+
+    private static void put(MessageDigest sum, String text) {
+        sum.update(text.getBytes(StandardCharsets.UTF_8));
+        sum.update((byte) 0);
+    }
+
+    private static String text(MessageDigest sum) {
+        return String.format("%040x", new BigInteger(1, sum.digest()));
     }
 
     static boolean fits(List<Part> parts) {
@@ -68,7 +153,7 @@ final class ExactRivalParts {
 
     static Part again(Part part, String question, ExactSetShape shape) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        of(Collections.singletonList(part), 0.0, 0, 0).write(bytes, question, shape);
+        of(Collections.singletonList(part), 0.0, 0, 0, Collections.<String>emptyList()).write(bytes, question, shape);
         return read(new ByteArrayInputStream(bytes.toByteArray()), "memory", question, shape).open.get(0);
     }
 
@@ -82,6 +167,8 @@ final class ExactRivalParts {
             out.writeDouble(closed);
             out.writeInt(refused);
             out.writeInt(runs);
+            out.writeInt(history.size());
+            for (String line : history) out.writeUTF(line);
             out.writeInt(open.size());
             for (Part p : open) {
                 out.writeLong(p.used);
@@ -139,6 +226,8 @@ final class ExactRivalParts {
             out.closed = in.readDouble();
             out.refused = in.readInt();
             out.runs = in.readInt();
+            int lines = in.readInt();
+            for (int i = 0; i < lines; i++) out.history.add(in.readUTF());
             int parts = in.readInt();
             for (int i = 0; i < parts; i++) {
                 long used = in.readLong();
