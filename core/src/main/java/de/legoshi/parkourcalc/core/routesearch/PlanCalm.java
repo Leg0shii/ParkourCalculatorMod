@@ -32,6 +32,8 @@ public final class PlanCalm {
         public long seed;
         public double warmth = 25.0;
         public boolean joins;
+        public int viaTick;
+        public double[] via;
         public Predicate<Result> mend;
         public double worth;
         public double steep = Double.POSITIVE_INFINITY;
@@ -249,6 +251,8 @@ public final class PlanCalm {
         }
         model = new PlanCalmModel(world, worlds, trace, keys, yaws, goalRect);
         model.motion = config.motion;
+        model.viaTick = config.viaTick;
+        model.via = config.via;
         look = RouteLook.WORTH > 0.0 ? RouteLook.along(trace) : null;
         if (!model.gap.isEmpty()) {
             note = "not covered: " + model.gap + ", ";
@@ -1343,7 +1347,7 @@ public final class PlanCalm {
         out.keeps = at.path == null ? null : new boolean[][]{at.path.keeps[0].clone(), at.path.keeps[1].clone()};
         FastPlayer[] played = play(out.keys, out.yaws);
         boolean whole = played[n] != null && model.breaks(played) == 0;
-        out.found = whole && (goal.reached(played[n]) || config.mend != null && config.mend.test(out));
+        out.found = whole && model.passesVia(played) && (goal.reached(played[n]) || config.mend != null && config.mend.test(out));
         out.cost = out.found ? rate(origin.yaw, out.yaws, played) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
         return played;
     }

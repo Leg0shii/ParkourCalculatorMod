@@ -117,6 +117,12 @@ public final class WaveRoute {
         this.template = template;
     }
 
+    public WaveRoute via(int tick, AABB region) {
+        viaTick = tick;
+        via = new double[]{region.min.x, region.max.x, region.min.z, region.max.z};
+        return this;
+    }
+
     public WaveRoute timeline(FastWorld[] worlds) {
         this.worlds = worlds;
         standKnown = false;
@@ -666,6 +672,8 @@ public final class WaveRoute {
     private static final long SIBLING_EXTRA_NANOS = Long.getLong("pkc.route.siblingExtraMs", 5000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile String evenNote = "";
+    private int viaTick;
+    private double[] via;
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile CalmerLength.Result calmerLength;
     public volatile boolean seeksCalmerLength = CalmerLength.ON;
@@ -981,6 +989,8 @@ public final class WaveRoute {
     }
 
     private PlanCalm.Result planCalmAlone(int[] keys, float[] yaws, PlanCalm.Config config) {
+        config.viaTick = viaTick;
+        config.via = via;
         return PlanCalm.solve(world, worlds, origin(), keys, yaws, reach(), calmRect(), config);
     }
 
@@ -1221,7 +1231,7 @@ public final class WaveRoute {
             plan = windowCalm(idleKeys, yaws, quick, note);
         } else if (PLAN_CALM && !cancelled) {
             PlanCalm.Result before = quick ? null : known(origin, keys.length);
-            boolean sought = quick || SIBLING_NANOS <= 0L;
+            boolean sought = quick || SIBLING_NANOS <= 0L || via != null;
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
                 boolean own = from == 0 || plan != null;
                 PlanCalm.Result next = from > 0 ? null : before;
@@ -1312,6 +1322,7 @@ public final class WaveRoute {
         regain(all);
         if (TREND_NANOS > 0L && !cancelled) {
             RouteTrend trend = new RouteTrend(world, worlds, origin, reach, calmRect(), () -> cancelled);
+            trend.via(viaTick, via);
             trend.start(nowKeys, nowYaws);
             if (shelf != null) {
                 for (RouteShelf.Route route : shelf.best()) {

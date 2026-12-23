@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -287,5 +288,54 @@ public class PlanCalmTest {
         PlanCalm.Result calm = PlanCalm.solve(world, null, from, new int[5], new float[5], WaveRoute.reach(goal(2.0)), RECT, config);
         assertFalse(calm.found);
         assertEquals(5, calm.keys.length);
+    }
+
+    @Test
+    public void aGoalOnTheWayIsStillStoodOn() {
+        for (int x = -2; x <= 12; x++) {
+            for (int z = -4; z <= 6; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        int[] keys = new int[24];
+        float[] yaws = new float[24];
+        FastPlayer p = from.copy();
+        Movement189 movement = new Movement189(world);
+        double[] via = null;
+        for (int t = 0; t < keys.length; t++) {
+            keys[t] = RUN;
+            yaws[t] = t < 12 ? -50.0F : -130.0F;
+            p.yaw = yaws[t];
+            movement.tick(p, keys[t]);
+            if (t == 11) {
+                via = new double[]{p.posX - 0.1, p.posX + 0.1, p.posZ - 0.1, p.posZ + 0.1};
+            }
+        }
+        double[] rect = {p.posX - 0.2, p.posX + 0.2, p.posZ - 0.2, p.posZ + 0.2};
+        List<Constraint> box = new ArrayList<Constraint>();
+        box.add(Constraint.range(Constraint.Field.X, rect[0], rect[1], true, true));
+        box.add(Constraint.range(Constraint.Field.Z, rect[2], rect[3], true, true));
+        WaveSearch.Goal end = WaveRoute.reach(new ConstraintGoal(box, 1.0));
+        config.runs = 4;
+        config.nanos = 20_000_000_000L;
+        PlanCalm.Result free = PlanCalm.solve(world, null, from, keys, yaws, end, rect, config);
+        assertTrue(free.note, free.found);
+        assertFalse(standsIn(via, 12, free));
+        config.viaTick = 12;
+        config.via = via;
+        PlanCalm.Result calm = PlanCalm.solve(world, null, from, keys, yaws, end, rect, config);
+        assertTrue(calm.note, calm.found);
+        assertTrue(standsIn(via, 12, calm));
+        assertTrue(PlanCalm.rate(from.yaw, calm.yaws) < PlanCalm.rate(from.yaw, yaws));
+    }
+
+    private boolean standsIn(double[] rect, int ticks, PlanCalm.Result route) {
+        FastPlayer p = from.copy();
+        Movement189 movement = new Movement189(world);
+        for (int t = 0; t < ticks; t++) {
+            p.yaw = route.yaws[t];
+            movement.tick(p, route.keys[t]);
+        }
+        return p.posX > rect[0] && p.posX < rect[1] && p.posZ > rect[2] && p.posZ < rect[3];
     }
 }
