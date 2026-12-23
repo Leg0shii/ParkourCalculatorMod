@@ -38,7 +38,7 @@ final class RouteChainClimb {
     private static final int FAR = 100;
     private static final int MOST_CELLS = 12_000_000;
     private static final int[] PACES = {1, 2};
-    private static final double COAST = 1.0;
+    private static final double COAST = 6.0;
     private static final double BLOCKED = 1.0;
     private static final double NEAR = 3.0;
     private static final double SURE = 4.0;
@@ -54,6 +54,7 @@ final class RouteChainClimb {
     private static final int TURNS = 16;
     private static final float LEAN = 6.0F;
     private static final int KEPT = 4000;
+    private static final int SLIPS = 2;
     private static final int LONGER = 2;
     private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
     private static final int[] HELD_KEYS = {FORWARD, FORWARD | FastMovement.A | FastMovement.SNEAK};
@@ -99,8 +100,8 @@ final class RouteChainClimb {
     private final int[] steps = new int[MODES];
     private final byte[][] fields = new byte[PACES.length][];
     private long work;
-    private int[] queue = new int[1 << 16];
-    private int queued;
+    private final int[][] queue = new int[FAR][1 << 10];
+    private final int[] queued = new int[FAR];
 
     RouteChainClimb(FastWorld[] worlds, FastPlayer from, RouteGoal goal) {
         this.worlds = worlds;
@@ -199,7 +200,7 @@ final class RouteChainClimb {
     private byte[] field(int pace) {
         byte[] ticks = new byte[solid.length * MODES];
         Arrays.fill(ticks, (byte) FAR);
-        queued = 0;
+        Arrays.fill(queued, 0);
         AABB region = goal.region();
         int top = (int) Math.round((region.min.y - low) / FINE);
         for (int z = 0; z < deep; z++) {
@@ -213,57 +214,59 @@ final class RouteChainClimb {
         }
         List<int[]> narrow = moves(1);
         List<int[]> broad = moves(2);
-        for (int at = 0; at < queued; at++) {
-            int state = queue[at];
-            int mode = state % MODES;
-            int cell = state / MODES;
-            int x = cell % wide;
-            int z = cell / wide % deep;
-            int y = cell / wide / deep;
-            int now = ticks[state] + 1;
-            if (now >= FAR) {
-                break;
-            }
-            for (int[] move : (now & 1) == 0 ? broad : narrow) {
-                int px = x - move[0];
-                int pz = z - move[1];
-                if (!free(px, y, pz) || !free(x, y, pz)) {
+        for (int tick = 0; tick < FAR; tick++) {
+            for (int at = 0; at < queued[tick]; at++) {
+                int state = queue[tick][at];
+                if (ticks[state] != tick) {
                     continue;
                 }
-                boolean flies = Math.max(Math.abs(move[0]), Math.abs(move[1])) <= pace;
-                if (mode == GROUND) {
-                    if (!stands(px, y, pz)) {
+                int mode = state % MODES;
+                int cell = state / MODES;
+                int x = cell % wide;
+                int z = cell / wide % deep;
+                int y = cell / wide / deep;
+                int now = tick + 1;
+                for (int[] move : (now & 1) == 0 ? broad : narrow) {
+                    int px = x - move[0];
+                    int pz = z - move[1];
+                    if (!free(px, y, pz) || !free(x, y, pz)) {
                         continue;
                     }
-                    reach(ticks, px, y, pz, GROUND, now);
-                    for (int from = LEAP; flies && from < MODES; from++) {
-                        for (int up = 0; up <= -steps[from] && free(px, y + up, pz); up++) {
-                            reach(ticks, px, y + up, pz, from, now);
+                    boolean flies = Math.max(Math.abs(move[0]), Math.abs(move[1])) <= pace;
+                    if (mode == GROUND) {
+                        if (!stands(px, y, pz)) {
+                            continue;
                         }
-                    }
-                    held(ticks, px, y, pz, now, false);
-                } else if (mode == HELD) {
-                    held(ticks, px, y, pz, now, false);
-                    if (stands(px, y, pz)) {
                         reach(ticks, px, y, pz, GROUND, now);
-                    }
-                    for (int from = LEAP; flies && from < MODES; from++) {
-                        flown(ticks, px, y, pz, from, now);
-                    }
-                } else if (mode == LEAP + 1) {
-                    if (free(px, y - steps[LEAP], pz) && stands(px, y - steps[LEAP], pz)) {
-                        reach(ticks, px, y - steps[LEAP], pz, GROUND, now);
-                    }
-                } else if (mode != LEAP && mode != LEFT) {
-                    if (flies) {
-                        flown(ticks, px, y, pz, mode - 1, now);
-                    }
-                    if (mode == LEFT + 1) {
-                        held(ticks, px, y, pz, now, true);
-                    } else if (mode == LEAP + 7) {
-                        held(ticks, px, y, pz, now, false);
+                        for (int from = LEAP; flies && from < MODES; from++) {
+                            for (int up = 0; up <= -steps[from] && free(px, y + up, pz); up++) {
+                                reach(ticks, px, y + up, pz, from, now);
+                            }
+                        }
+                        held(ticks, px, y, pz, now, false, 0);
+                    } else if (mode == HELD) {
+                        held(ticks, px, y, pz, now, false, SLIPS);
                         if (stands(px, y, pz)) {
                             reach(ticks, px, y, pz, GROUND, now);
+                        }
+                        for (int from = LEAP; flies && from < MODES; from++) {
+                            flown(ticks, px, y, pz, from, now);
+                        }
+                    } else if (mode == LEAP + 1) {
+                        if (free(px, y - steps[LEAP], pz) && stands(px, y - steps[LEAP], pz)) {
+                            reach(ticks, px, y - steps[LEAP], pz, GROUND, now);
+                        }
+                    } else if (mode != LEAP && mode != LEFT) {
+                        if (flies) {
+                            flown(ticks, px, y, pz, mode - 1, now);
+                        }
+                        if (mode == LEFT + 1) {
+                            held(ticks, px, y, pz, now, true, 0);
+                        } else if (mode == LEAP + 7) {
+                            held(ticks, px, y, pz, now, false, 0);
+                            if (stands(px, y, pz)) {
+                                reach(ticks, px, y, pz, GROUND, now);
+                            }
                         }
                     }
                 }
@@ -284,10 +287,10 @@ final class RouteChainClimb {
         return out;
     }
 
-    private void held(byte[] ticks, int x, int y, int z, int now, boolean rises) {
+    private void held(byte[] ticks, int x, int y, int z, int now, boolean rises, int slips) {
         int up = steps[LEFT];
         if (!rises) {
-            rest(ticks, x, y, z, now);
+            rest(ticks, x, y, z, now + slips);
             for (int sunk = 1; sunk <= Math.round(SINK / FINE) && free(x, y + sunk, z); sunk++) {
                 rest(ticks, x, y + sunk, z, now);
             }
@@ -312,12 +315,12 @@ final class RouteChainClimb {
 
     private void reach(byte[] ticks, int x, int y, int z, int mode, int now) {
         int state = cell(x, y, z) * MODES + mode;
-        if (ticks[state] > now) {
+        if (now < FAR && ticks[state] > now) {
             ticks[state] = (byte) now;
-            if (queued == queue.length) {
-                queue = Arrays.copyOf(queue, 2 * queued);
+            if (queued[now] == queue[now].length) {
+                queue[now] = Arrays.copyOf(queue[now], 2 * queued[now]);
             }
-            queue[queued++] = state;
+            queue[now][queued[now]++] = state;
         }
     }
 
