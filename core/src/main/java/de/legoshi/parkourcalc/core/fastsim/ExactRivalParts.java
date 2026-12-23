@@ -88,6 +88,7 @@ final class ExactRivalParts {
                 start.append(f.getName()).append('=').append(f.get(problem.start)).append(' ');
             }
             ProofSearch.Goal g = problem.goal;
+            if (ExactStart.top != null) start.append(ExactStart.top.mark()).append(' ');
             return start + "to " + g.minX + " " + g.maxX + " " + g.minZ + " " + g.maxZ + " " + g.y + " " + g.tolerance + " in " + problem.horizon + " region " + Arrays.toString(problem.region) + " worlds " + problem.worlds.size() + " " + blocks(problem, problem.region, problem.horizon);
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(e);
