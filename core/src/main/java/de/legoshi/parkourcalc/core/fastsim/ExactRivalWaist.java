@@ -2,7 +2,10 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -16,9 +19,16 @@ final class ExactRivalWaist {
     private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "15"));
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
-    private static final double COARSE = Double.parseDouble(System.getProperty("pkc.proof.waistCoarse", "1"));
+    private static final double[] COARSE = {1.0, 0.25, 0.06};
+    private static final int[] FINER = {Integer.getInteger("pkc.proof.waistFiner", 4000), Integer.getInteger("pkc.proof.waistFinest", 400)};
+    private static final double SHRUNK = Double.parseDouble(System.getProperty("pkc.proof.waistShrunk", "0.7"));
+    private static final int SILENT = Integer.getInteger("pkc.proof.waistSilent", 3);
+    private static final int TICKS = Integer.getInteger("pkc.proof.waistTicks", 16);
+    private static final int WIDEST = Integer.getInteger("pkc.proof.waistWidest", 60);
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.proof.waistNear", "0.01"));
     private static final int SETS = Integer.getInteger("pkc.proof.waistSets", 1);
+    private static final int MORE_SETS = Integer.getInteger("pkc.proof.waistMoreSets", 1);
+    private static final int FEW = Integer.getInteger("pkc.proof.waistFew", 150);
     private static final int ROUNDS = Integer.getInteger("pkc.proof.waistRounds", 4);
     private static final double WORTH = 0.9;
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
@@ -29,6 +39,9 @@ final class ExactRivalWaist {
         final int depth;
         final String name;
         final double share;
+        int asked = Integer.MAX_VALUE;
+        int silent;
+        double coarse = Double.POSITIVE_INFINITY;
 
         Part(List<List<ProofSearch.Entry>> kept, long used, int depth, String name, double share) {
             this.share = share;
@@ -142,8 +155,12 @@ final class ExactRivalWaist {
         int size = part.size();
         ProofTrail trail = trail(part.kept);
         List<List<ProofSearch.Entry>> kept = part.kept;
+        double before = 0.0;
+        double finest = Double.POSITIVE_INFINITY;
         for (int round = 0; round < ROUNDS; round++) {
-            ProofSearch.Result r = pass(trail);
+            double coarse = coarse(size);
+            finest = Math.min(finest, coarse);
+            ProofSearch.Result r = pass(trail, coarse, size > FEW ? SETS : MORE_SETS);
             if (r == null) {
                 over = true;
                 return;
@@ -155,7 +172,8 @@ final class ExactRivalWaist {
             kept = alive(r.layers);
             trail = trail(kept);
             int now = new Part(kept, 0L, 0, "", 1.0).size();
-            boolean worth = now < WORTH * size;
+            boolean worth = now < WORTH * size || coarse != before && round > 0 || coarse(now) < coarse;
+            before = coarse;
             size = now;
             if (!worth) break;
         }
@@ -163,13 +181,29 @@ final class ExactRivalWaist {
         ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
         walk.threads = 1;
         if (say != null && part.depth >= LOUD) walk.say = say;
-        boolean last = waist(kept, part.used) < 0;
+        long used = finest < part.coarse ? 0L : part.used;
+        boolean last = narrow(kept, used).isEmpty();
+        if (!last && size > SHRUNK * part.asked && part.silent < SILENT) {
+            synchronized (this) {
+                parts++;
+                split++;
+            }
+            tell(part, "split unasked", size, begin);
+            Part next = new Part(kept, used, part.depth, part.name, part.share);
+            next.asked = part.asked;
+            next.coarse = Math.min(part.coarse, finest);
+            next.silent = part.silent + 1;
+            divide(next);
+            return;
+        }
         int answer = walk.decide(trail, kept, (long) ((last ? LAST : WALK) * 1.0e9));
         if (answer == ExactRun.Decide.UNKNOWN && size <= TREE_MOST && TREE > 0.0 && !late()) {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
             if (say != null && part.depth >= LOUD) tree.say = say;
             answer = tree.decide(trail, kept, (long) (TREE * 1.0e9));
-            if (answer == ExactRun.Decide.REFUSED) byTree++;
+            if (answer == ExactRun.Decide.REFUSED) synchronized (this) {
+                byTree++;
+            }
             way = tree.found;
             kept = alive(kept);
         }
@@ -201,7 +235,10 @@ final class ExactRivalWaist {
             split++;
         }
         tell(part, "split", size, begin);
-        divide(new Part(kept, part.used, part.depth, part.name, part.share));
+        Part next = new Part(kept, used, part.depth, part.name, part.share);
+        next.asked = size;
+        next.coarse = Math.min(part.coarse, finest);
+        divide(next);
     }
 
     private synchronized void done(Part part, boolean sets, int size, long begin) {
@@ -217,15 +254,19 @@ final class ExactRivalWaist {
         if (say != null) say.accept(String.format(Locale.ROOT, "PART %.5f closed%s from %d places, %d left, %s, seconds %.2f", closed, part.name, part.size(), size, what, (System.nanoTime() - begin) / 1e9));
     }
 
-    private ProofSearch.Result pass(ProofTrail trail) throws Exception {
-        ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, SETS, NEAR, true, deadline - System.nanoTime(), null);
+    private static double coarse(int size) {
+        return size > FINER[0] ? COARSE[0] : size > FINER[1] ? COARSE[1] : COARSE[2];
+    }
+
+    private ProofSearch.Result pass(ProofTrail trail, double coarse, int sets) throws Exception {
+        ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, sets, NEAR, true, deadline - System.nanoTime(), null);
         search.map = problem.map;
         search.liquids = problem.liquids;
         search.ahead = ahead.toArray(new ExactLookAhead[0]);
         search.trail = trail;
         search.stop = this::late;
         search.tiles = problem.rules().tiles;
-        search.wide = ProofReach.WIDEST * COARSE;
+        search.wide = ProofReach.WIDEST * coarse;
         search.frame = problem.region;
         search.through = true;
         ExactRun.Pass shape = ExactRun.passes().get(1);
@@ -243,36 +284,133 @@ final class ExactRivalWaist {
         return out;
     }
 
-    private static int waist(List<List<ProofSearch.Entry>> kept, long used) {
-        int best = -1;
-        double least = Double.POSITIVE_INFINITY;
+    private static List<Integer> narrow(List<List<ProofSearch.Entry>> kept, long used) {
+        List<Integer> out = new ArrayList<Integer>();
         for (int t = 1; t < kept.size(); t++) {
             int n = kept.get(t).size();
             if (n < 2 || t < 64 && (used >>> t & 1L) != 0L) continue;
-            double score = n / (2.0 + Math.min(t, kept.size() - t));
-            if (score >= least) continue;
-            least = score;
-            best = t;
+            out.add(t);
         }
-        return best;
+        out.sort((a, b) -> Double.compare(score(kept, a), score(kept, b)));
+        return out;
+    }
+
+    private static double score(List<List<ProofSearch.Entry>> kept, int t) {
+        return kept.get(t).size() / (2.0 + Math.min(t, kept.size() - t));
+    }
+
+    private static final class Ways {
+        final List<List<ProofSearch.Entry>> kept;
+        final IdentityHashMap<ProofSearch.Entry, Integer> ids = new IdentityHashMap<ProofSearch.Entry, Integer>();
+        final List<ProofSearch.Entry> all = new ArrayList<ProofSearch.Entry>();
+        final int[][] in;
+        final int[][] out;
+
+        Ways(List<List<ProofSearch.Entry>> kept) {
+            this.kept = kept;
+            for (List<ProofSearch.Entry> layer : kept) {
+                for (ProofSearch.Entry e : layer) {
+                    ids.put(e, all.size());
+                    all.add(e);
+                }
+            }
+            in = new int[all.size()][];
+            out = new int[all.size()][];
+            int[] many = new int[all.size()];
+            for (int i = 0; i < in.length; i++) {
+                List<ProofSearch.Entry> from = all.get(i).sources;
+                int[] own = new int[from == null ? 0 : from.size()];
+                int n = 0;
+                for (int k = 0; k < own.length; k++) {
+                    Integer id = ids.get(from.get(k));
+                    if (id == null) continue;
+                    own[n++] = id;
+                    many[id]++;
+                }
+                in[i] = Arrays.copyOf(own, n);
+            }
+            for (int i = 0; i < out.length; i++) out[i] = new int[many[i]];
+            for (int i = 0; i < in.length; i++) for (int from : in[i]) out[from][--many[from]] = i;
+        }
+
+        BitSet through(ProofSearch.Entry e) {
+            BitSet seen = new BitSet(all.size());
+            int start = ids.get(e);
+            seen.set(start);
+            int[] stack = new int[all.size() + 1];
+            for (int[][] links : new int[][][] {in, out}) {
+                int n = 0;
+                stack[n++] = start;
+                while (n > 0) {
+                    for (int other : links[stack[--n]]) {
+                        if (seen.get(other)) continue;
+                        seen.set(other);
+                        stack[n++] = other;
+                    }
+                }
+            }
+            return seen;
+        }
+
+        List<List<ProofSearch.Entry>> only(BitSet through) {
+            List<List<ProofSearch.Entry>> own = new ArrayList<List<ProofSearch.Entry>>();
+            for (List<ProofSearch.Entry> layer : kept) {
+                List<ProofSearch.Entry> some = new ArrayList<ProofSearch.Entry>();
+                for (ProofSearch.Entry e : layer) if (through.get(ids.get(e))) some.add(e);
+                own.add(some);
+            }
+            return own;
+        }
+    }
+
+    private static double branching(List<BitSet> parts, int all) {
+        double low = 0.0;
+        double high = 200.0;
+        for (int round = 0; round < 40; round++) {
+            double middle = 0.5 * (low + high);
+            double sum = 0.0;
+            for (BitSet part : parts) sum += StrictMath.pow((double) part.cardinality() / all, middle);
+            if (sum > 1.0) low = middle;
+            else high = middle;
+        }
+        return high;
     }
 
     private void divide(Part part) {
-        int at = waist(part.kept, part.used);
+        List<Integer> ticks = narrow(part.kept, part.used);
         List<Part> made = new ArrayList<Part>();
-        if (at < 0) made.add(part);
+        if (ticks.isEmpty()) made.add(part);
         else {
+            Ways ways = new Ways(part.kept);
+            int at = ticks.get(0);
+            List<BitSet> through = null;
+            double least = Double.POSITIVE_INFINITY;
+            for (int k = 0; k < Math.min(TICKS, ticks.size()); k++) {
+                int t = ticks.get(k);
+                if (k > 0 && part.kept.get(t).size() > WIDEST) continue;
+                List<BitSet> own = new ArrayList<BitSet>();
+                for (ProofSearch.Entry e : part.kept.get(t)) own.add(ways.through(e));
+                double cost = branching(own, ways.all.size());
+                if (cost >= least) continue;
+                least = cost;
+                at = t;
+                through = own;
+            }
             for (int i = 0; i < part.kept.get(at).size(); i++) {
-                List<List<ProofSearch.Entry>> own = new ArrayList<List<ProofSearch.Entry>>(part.kept);
-                own.set(at, Collections.singletonList(part.kept.get(at).get(i)));
-                made.add(new Part(own, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " t" + at + "/" + i, part.share / (part.kept.get(at).size() + 1)));
+                Part own = new Part(ways.only(through.get(i)), part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " t" + at + "/" + i, part.share / (part.kept.get(at).size() + 1));
+                own.asked = part.asked;
+                own.silent = part.silent;
+                own.coarse = part.coarse;
+                made.add(own);
             }
             List<List<ProofSearch.Entry>> early = new ArrayList<List<ProofSearch.Entry>>(part.kept);
             boolean ends = false;
             for (int t = 0; t < at; t++) for (ProofSearch.Entry e : part.kept.get(t)) ends |= e.hit;
             for (int t = at; t < early.size(); t++) early.set(t, new ArrayList<ProofSearch.Entry>());
-            if (!ends) closed += part.share / (part.kept.get(at).size() + 1);
-            else made.add(new Part(early, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " before t" + at, part.share / (part.kept.get(at).size() + 1)));
+            if (ends) made.add(new Part(early, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " before t" + at, part.share / (part.kept.get(at).size() + 1)));
+            else synchronized (this) {
+                closed += part.share / (part.kept.get(at).size() + 1);
+            }
         }
         Collections.reverse(made);
         if (truth != null) {
