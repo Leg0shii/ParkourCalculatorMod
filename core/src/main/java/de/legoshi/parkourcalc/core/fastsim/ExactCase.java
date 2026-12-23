@@ -30,8 +30,8 @@ final class ExactCase {
     private final double deepest;
     private final double highest;
     private Boolean enclosed;
-    private Boolean farOff;
     private static final int MOST_COLUMNS = 3000;
+    private static final double ICE = 0.8918;
     final String beyond;
     private static final double HEAD = 0.85;
     private final ExactBlocksEffects effects;
@@ -200,6 +200,10 @@ final class ExactCase {
     }
 
     private boolean inTime(double there, double home) {
+        return inTime(out, back, there, home);
+    }
+
+    private boolean inTime(double[] out, double[] back, double there, double home) {
         for (int n = 0; n <= horizon; n++) if (out[n] >= there && back[horizon - n] >= home) return true;
         return false;
     }
@@ -309,13 +313,7 @@ final class ExactCase {
         String sides = new ExactWorlds(timeline, world, horizon).unseen(region);
         if (sides.isEmpty() && !leavesWorld) return "";
         if (enclosed()) return "";
-        if (!sides.contains("y") && (beyond.isEmpty() || "side".equals(beyond) && highest <= worlds.get(0).maxY() - HEAD) && farOff()) return "";
         return sides.isEmpty() ? "far " + beyond : sides;
-    }
-
-    private boolean farOff() {
-        if (farOff == null) farOff = farOff(columns());
-        return farOff;
     }
 
     private List<int[]> columns() {
@@ -334,14 +332,23 @@ final class ExactCase {
         return out;
     }
 
-    private boolean farOff(List<int[]> columns) {
-        if (columns == null) return false;
-        FastWorld any = worlds.get(0);
+    private double[][] sharp() {
+        List<int[]> columns = columns();
+        if (columns == null) return null;
         double speed = ExactStart.speed(start);
+        double half = ExactStart.half();
         double[] dry = ways(over("stone", 0.6F), speed);
-        double[] late = ways(over("stone", 0.6F), Math.max(speed, effects.iceSpeed));
-        double[] left = late.clone();
-        for (int n = 1; n <= horizon; n++) left[n] = late[1] + late[n - 1];
+        double top = Math.max(speed, frozen() ? effects.iceSpeed : effects.slimeSpeed);
+        double[] slid = ways(over("stone", 0.6F), top);
+        double[] left = slid.clone();
+        for (int n = 1; n <= horizon; n++) left[n] = slid[1] + slid[n - 1];
+        double[] late = new double[horizon + 1];
+        double quick = top;
+        for (int m = 0; m <= horizon; m++) {
+            double[] own = ways(over("stone", 0.6F), Math.min(quick, Math.max(speed, effects.iceSpeed)));
+            for (int n = m + 1; n <= horizon; n++) late[n] = Math.max(late[n], own[n - m]);
+            quick = (quick + effects.jumpPush) * ICE;
+        }
         int many = columns.size();
         int[] from = new int[many];
         int[] home = new int[many];
@@ -351,23 +358,33 @@ final class ExactCase {
         }
         spread(columns, left, from);
         spread(columns, left, home);
-        double half = ExactStart.half();
-        double[][] sides = {{0, -1, any.minX() + 1.0}, {0, 1, any.maxX()}, {1, -1, any.minZ() + 1.0}, {1, 1, any.maxZ()}};
-        for (double[] side : sides) {
-            boolean alongX = side[0] == 0;
-            double begin = side[1] * (side[2] - (alongX ? start.posX : start.posZ)) - half;
-            double end = side[1] * (side[2] - (side[1] < 0 ? alongX ? goal.minX : goal.minZ : alongX ? goal.maxX : goal.maxZ));
-            int there = ticks(dry, begin);
-            int back = ticks(late, end);
-            for (int i = 0; i < many; i++) {
-                int at = columns.get(i)[alongX ? 0 : 1];
-                double gap = Math.max(0.0, side[1] * (side[2] - (side[1] < 0 ? at : at + 1.0)) - BESIDE);
-                there = Math.min(there, from[i] + ticks(left, gap));
-                back = Math.min(back, ticks(late, gap) + home[i]);
-            }
-            if (there + back <= horizon) return false;
+        double[] there = new double[horizon + 1];
+        double[] here = new double[horizon + 1];
+        for (int n = 0; n <= horizon; n++) {
+            there[n] = dry[n] + half;
+            here[n] = late[n];
         }
-        return true;
+        for (int i = 0; i < many; i++) {
+            int[] at = columns.get(i);
+            double away = Math.hypot(widest(at[0], start.posX, start.posX), widest(at[1], start.posZ, start.posZ)) + half;
+            double off = Math.hypot(widest(at[0], goal.minX, goal.maxX), widest(at[1], goal.minZ, goal.maxZ));
+            for (int n = from[i]; n <= horizon; n++) there[n] = Math.max(there[n], away + left[n - from[i]]);
+            for (int n = home[i]; n <= horizon; n++) here[n] = Math.max(here[n], off + late[n - home[i]]);
+        }
+        return new double[][] {there, here};
+    }
+
+    private static double widest(int block, double low, double high) {
+        return Math.max(Math.abs(block - BESIDE - high), Math.abs(block + 1 + BESIDE - low));
+    }
+
+    private boolean frozen() {
+        for (FastWorld w : worlds) {
+            for (int x = w.minX(); x <= w.maxX(); x++) {
+                for (int z = w.minZ(); z <= w.maxZ(); z++) if (slides(w, x, z, w.minY(), w.maxY(), true)) return true;
+            }
+        }
+        return false;
     }
 
     private static void spread(List<int[]> columns, double[] left, int[] time) {
@@ -391,9 +408,15 @@ final class ExactCase {
     private boolean enclosed() {
         if (enclosed == null) {
             enclosed = false;
+            double[][] sharp = null;
             for (double cell : ExactWorldsEdge.CELLS) {
                 double there = ExactWorldsEdge.nearest(worlds, start, out[horizon], deepest, highest, cell);
-                enclosed = !inTime(there, 0.0) || !inTime(there, ExactWorldsEdge.nearest(worlds, goal, back[horizon], deepest, highest, cell));
+                enclosed = !inTime(out, back, there, 0.0);
+                if (enclosed) break;
+                double here = ExactWorldsEdge.nearest(worlds, goal, back[horizon], deepest, highest, cell);
+                enclosed = !inTime(out, back, there, here);
+                if (!enclosed && sharp == null) sharp = sharp();
+                enclosed |= sharp != null && !inTime(sharp[0], sharp[1], there, here);
                 if (enclosed) break;
             }
         }
