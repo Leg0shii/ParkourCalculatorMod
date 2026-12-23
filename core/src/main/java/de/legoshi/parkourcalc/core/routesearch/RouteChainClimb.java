@@ -39,7 +39,7 @@ final class RouteChainClimb {
     private static final int LEFT = LEAP + FLIGHT;
     private static final int MODES = LEFT + FLIGHT;
     private static final int FAR = 100;
-    private static final int MOST_CELLS = 12_000_000;
+    private static final int MOST_CELLS = 20_000_000;
     private static final int[] PACES = {1, 2};
     private static final double COAST = 6.0;
     private static final double BLOCKED = 1.0;

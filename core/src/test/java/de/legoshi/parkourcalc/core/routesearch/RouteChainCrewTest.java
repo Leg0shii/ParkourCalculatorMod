@@ -34,8 +34,8 @@ public class RouteChainCrewTest {
     @Test
     public void manyThreadsShareOneKickSearchTowardsOneBlock() {
         RouteChainCrew crew = new RouteChainCrew();
-        assertFalse(crew.shares(4));
-        assertTrue(crew.shares(12));
+        assertFalse(crew.shares(2));
+        assertTrue(crew.shares(4));
         assertTrue(crew.seeks(7, 12, false));
         crew.kicking(7, true, 1);
         assertTrue(crew.full(7, 2, 12));

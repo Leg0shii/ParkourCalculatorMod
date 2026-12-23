@@ -469,6 +469,10 @@ public final class PlanSearch {
         mostWork = 0L;
     }
 
+    void rest(long after) {
+        mostWork = Math.min(mostWork, work.get() + after);
+    }
+
     private synchronized void call() {
         notifyAll();
     }
