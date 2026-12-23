@@ -512,7 +512,7 @@ final class RouteOrderLane {
         while (known != null && same < Math.min(chain.size(), known.chain.size()) - 1 && same(chain.get(same), known.chain.get(same))) {
             same++;
         }
-        for (int i = same - 1 - ONWARDS_BACK; ONWARDS && i >= 0; i--) {
+        for (int back = ONWARDS_BACK, i = same - 1 - back; ONWARDS && i >= 0 && !stopped.getAsBoolean(); i--) {
             RouteOrderLabel at = chain.get(i);
             FastPlayer from = known.states[at.tick];
             if (at.surface < 0 || at.bounce > 0.0 || !from.onGround || Math.abs(from.posY - map.map.surfaces[at.surface].height) >= PlanReach.SAME) {
@@ -524,7 +524,11 @@ final class RouteOrderLane {
             if (note != null) {
                 note.accept((way == null ? "ONWARDS misses" : "ONWARDS lands") + " from " + at.tick + " of " + end.tick + ": " + exact.note().replaceAll("(?s).*steering ends", "steering ends"));
             }
-            return way == null ? null : known.before(at.tick, way);
+            if (way != null) {
+                return known.before(at.tick, way);
+            }
+            i -= back;
+            back *= 2;
         }
         return null;
     }
