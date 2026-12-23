@@ -33,7 +33,7 @@ import java.util.function.Predicate;
 public final class PlanSearch {
 
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
-    private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
+    private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 1);
     private static final boolean TO_LIMIT = !"false".equals(System.getProperty("pkc.plan.toLimit"));
     private static final double EXTRA_SHARE = Double.parseDouble(System.getProperty("pkc.plan.extraShare", "1.0"));
     private static final int MOST_PULLS = Integer.getInteger("pkc.route.pulls", 6);
