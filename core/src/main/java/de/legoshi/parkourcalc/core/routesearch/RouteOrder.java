@@ -3253,7 +3253,7 @@ final class RouteOrder {
             while (off + 1 < found.length && found[off + 1][3] > 0.0 && Math.abs(found[off + 1][1] - found[off][1]) < PlanReach.SAME) {
                 off++;
             }
-            due = landing(found, off);
+            due = Math.min(found.length - 1, landing(found, off));
         }
 
         private boolean lands(int surface) {
