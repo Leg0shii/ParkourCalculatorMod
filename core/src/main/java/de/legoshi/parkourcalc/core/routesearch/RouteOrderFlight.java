@@ -29,6 +29,8 @@ final class RouteOrderFlight {
     private static final double CLOSE = 2.5e-3;
     private static final double FINEST = 2.0e-5;
     private static final double STRAIGHTER = 0.95;
+    private static final int QUICKLY = 2;
+    private static final double CLEARLY = 0.25;
     private static final int HOME = 8;
     static final int LATE = 9;
     static final int SLOWS = 10;
@@ -1192,11 +1194,11 @@ final class RouteOrderFlight {
         return all.subList(0, Math.min(CORNERS, all.size())).toArray(new int[0][]);
     }
 
-    RouteOrderLabel cornered(RouteOrderLabel from, List<double[]> goal, BooleanSupplier stopped) {
+    RouteOrderLabel cornered(RouteOrderLabel from, List<double[]> goal, boolean quick, BooleanSupplier stopped) {
         RouteOrderLabel best = from;
         for (int round = 0; round < TURNS && best.miss > SURELY && best.sides != null; round++) {
             RouteOrderLabel next = null;
-            for (RouteOrderLabel other : RouteOrderCorners.moved(best)) {
+            for (RouteOrderLabel other : RouteOrderCorners.moved(best, quick ? QUICKLY : Integer.MAX_VALUE)) {
                 if (stopped.getAsBoolean()) {
                     return best;
                 }
@@ -1204,6 +1206,9 @@ final class RouteOrderFlight {
                 next = next == null || now.miss < next.miss ? now : next;
                 if (now.miss <= SURELY) {
                     return now;
+                }
+                if (quick && now.miss < CLEARLY * best.miss) {
+                    break;
                 }
             }
             if (next == null || next.miss >= STRAIGHTER * best.miss) {
