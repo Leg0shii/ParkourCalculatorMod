@@ -260,10 +260,12 @@ public class RouteSearchSafetyTest {
     public void theSnapshotReachesPastAWallThatIsOpenOnOneSide() {
         Vec3dCore from = new Vec3dCore(0.5, 1.0, 0.5);
         double inf = Double.POSITIVE_INFINITY;
+        int side = FastRoute.WIDE_MARGIN;
+        int below = FastRoute.WIDE_BELOW;
         AABB east = new AABB(new Vec3dCore(30.0, -inf, -inf), new Vec3dCore(inf, inf, inf));
-        assertArrayEquals(new int[]{-24, -23, -24, 54, 17, 24}, FastRoute.box(from, east));
+        assertArrayEquals(new int[]{-side, 1 - below, -side, 30 + side, 17, side}, FastRoute.box(from, east));
         AABB west = new AABB(new Vec3dCore(-inf, -inf, -inf), new Vec3dCore(-30.0, inf, inf));
-        assertArrayEquals(new int[]{-54, -23, -24, 24, 17, 24}, FastRoute.box(from, west));
+        assertArrayEquals(new int[]{-30 - side, 1 - below, -side, side, 17, side}, FastRoute.box(from, west));
         assertNotNull(FastRoute.box(from, new AABB(new Vec3dCore(300.0, 1.0, 300.0), new Vec3dCore(301.0, 1.0, 301.0))));
         assertNull(FastRoute.box(from, new AABB(new Vec3dCore(0.0, 1.0e6, 0.0), new Vec3dCore(1.0, 1.0e6, 1.0))));
     }
