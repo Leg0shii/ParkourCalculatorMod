@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.concurrent.LaneLedger;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import org.junit.Test;
 
+import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -28,9 +30,9 @@ public class RouteCrewTest {
         assertEquals(Thread.MIN_PRIORITY, lane.getPriority());
         assertTrue(lane.isDaemon());
         assertEquals("lane", lane.getName());
-        Thread child = crew.make(() -> new Thread(() -> { }, "child"));
+        Thread child = crew.make("test", () -> new Thread(() -> { }, "child"));
         assertEquals(Thread.MIN_PRIORITY, child.getPriority());
-        ThreadFactory pool = crew.make(Executors::defaultThreadFactory);
+        ThreadFactory pool = crew.make("test", Executors::defaultThreadFactory);
         assertEquals(Thread.MIN_PRIORITY, pool.newThread(() -> { }).getPriority());
     }
 
@@ -54,7 +56,7 @@ public class RouteCrewTest {
         assertEquals(run.busy(4), 0, run.alive());
         RunGroup.check();
         AtomicReference<RunGroup> next = new AtomicReference<RunGroup>();
-        crew.make(() -> {
+        crew.make("test", () -> {
             RunGroup.check();
             next.set(crew.running());
             return "made";
@@ -109,7 +111,7 @@ public class RouteCrewTest {
     public void makePassesExceptionsOn() {
         IllegalStateException thrown = new IllegalStateException("no lander");
         try {
-            new RouteCrew().make(() -> {
+            new RouteCrew().make("test", () -> {
                 throw thrown;
             });
             fail("no exception");
@@ -121,35 +123,43 @@ public class RouteCrewTest {
     @Test
     public void makeKeepsTheInterruptOfItsCaller() {
         Thread.currentThread().interrupt();
-        String made = new RouteCrew().make(() -> "made");
+        String made = new RouteCrew().make("test", () -> "made");
         assertTrue(Thread.interrupted());
         assertEquals("made", made);
     }
 
     @Test
-    public void theLedgerAddsThreadSecondsPerLane() {
+    public void theLedgerCountsTheWorkOfEveryLaneAndItsChildren() throws Exception {
         RouteCrew crew = new RouteCrew();
-        assertEquals("", crew.ledger());
-        crew.enter("wave");
-        assertEquals("wave 0.0+", crew.ledger());
-        crew.leave("wave", System.nanoTime() - 20_000_000_000L, 3);
-        assertSpent(60.0, crew.ledger(), "wave ");
-        crew.enter("wave");
-        crew.leave("wave", System.nanoTime() - 10_000_000_000L, 4);
-        assertSpent(100.0, crew.ledger(), "wave ");
-        crew.enter("swap");
-        crew.enter("swap");
-        crew.leave("swap", System.nanoTime() - 5_000_000_000L, 1);
-        String[] lanes = crew.ledger().split(", ");
-        assertEquals(2, lanes.length);
-        assertSpent(100.0, lanes[0], "wave ");
-        assertTrue(lanes[1], lanes[1].endsWith("+"));
-        assertSpent(5.0, lanes[1].substring(0, lanes[1].length() - 1), "swap ");
+        assertTrue(crew.ledger(), crew.ledger().startsWith("all 0.0 s"));
+        Thread lane = crew.thread("pkc-route-swap", () -> {
+            Thread child = new Thread(() -> burn(300L), "child");
+            child.start();
+            try {
+                child.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        lane.start();
+        lane.join(PATIENCE_MILLIS);
+        crew.make("window", () -> {
+            burn(100L);
+            return null;
+        });
+        List<LaneLedger.Entry> entries = crew.running().ledger().entries();
+        assertEquals(crew.ledger(), 2, entries.size());
+        assertEquals("swap", entries.get(0).lane);
+        assertEquals("window", entries.get(1).lane);
+        assertTrue(crew.ledger(), entries.get(0).seconds() > 0.1 && entries.get(0).seconds() < 1.0);
+        assertTrue(crew.ledger(), entries.get(1).seconds() > 0.02);
+        assertTrue(crew.ledger(), entries.get(0).gigabytes() > 0.0);
     }
 
-    private static void assertSpent(double seconds, String entry, String lane) {
-        assertTrue(entry, entry.startsWith(lane));
-        double spent = Double.parseDouble(entry.substring(lane.length()));
-        assertTrue(entry, spent >= seconds && spent < seconds + 4.0);
+    private static void burn(long millis) {
+        long until = System.nanoTime() + millis * 1_000_000L;
+        long sum = 0L;
+        while (System.nanoTime() < until) sum += new byte[1024].length;
+        assertTrue(sum > 0L);
     }
 }

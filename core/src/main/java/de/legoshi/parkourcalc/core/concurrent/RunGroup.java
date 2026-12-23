@@ -2,7 +2,9 @@ package de.legoshi.parkourcalc.core.concurrent;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.LockSupport;
 
 public final class RunGroup {
@@ -14,6 +16,7 @@ public final class RunGroup {
         private volatile boolean halted;
         private volatile int turns;
         private final boolean keepsPace;
+        private final Map<String, Members> lanes = new ConcurrentHashMap<String, Members>();
 
         Members(ThreadGroup parent, String name, boolean keepsPace) {
             super(parent, name);
@@ -21,12 +24,18 @@ public final class RunGroup {
             setMaxPriority(PRIORITY);
         }
 
+        private Members lane(String name) {
+            return lanes.computeIfAbsent(name, n -> new Members(this, n, keepsPace));
+        }
+
         @Override
         public void uncaughtException(Thread thread, Throwable error) {
-            if (!(halted && error instanceof CancellationException)) super.uncaughtException(thread, error);
+            if (!(inHalted() && error instanceof CancellationException)) super.uncaughtException(thread, error);
         }
     }
 
+    private static final long LOOK_MILLIS = Long.getLong("pkc.run.ledgerMs", 50L);
+    private static final int QUIET_LOOKS = 40;
     private static final long TURN_NANOS = 10_000_000L;
     private static final List<RunGroup> ENDING = new ArrayList<RunGroup>();
     private static final List<RunGroup> SLOWED = new ArrayList<RunGroup>();
@@ -34,6 +43,9 @@ public final class RunGroup {
 
     private final Members members;
     private final Members urgent;
+    private final LaneLedger ledger = new LaneLedger();
+    private boolean looking;
+    private boolean joined;
 
     public RunGroup(String name) {
         members = new Members(outside(), name, false);
@@ -41,11 +53,11 @@ public final class RunGroup {
     }
 
     private static ThreadGroup outside() {
-        ThreadGroup group = Thread.currentThread().getThreadGroup();
-        for (ThreadGroup g = group; g != null; g = g.getParent()) {
-            if (g instanceof Members) return g.getParent();
+        ThreadGroup outside = Thread.currentThread().getThreadGroup();
+        for (ThreadGroup g = outside; g != null; g = g.getParent()) {
+            if (g instanceof Members) outside = g.getParent();
         }
-        return group;
+        return outside;
     }
 
     public static void check() {
@@ -89,19 +101,67 @@ public final class RunGroup {
         return members.halted;
     }
 
-    public Thread thread(String name, Runnable body) {
-        return thread(members, name, body);
+    public Thread thread(String lane, String name, Runnable body) {
+        return thread(members.lane(lane), name, body);
     }
 
-    public Thread urgent(String name, Runnable body) {
-        return thread(urgent, name, body);
+    public Thread urgent(String lane, String name, Runnable body) {
+        return thread(urgent.lane(lane), name, body);
     }
 
-    private Thread thread(Members members, String name, Runnable body) {
-        Thread t = new Thread(members, body, name);
+    private Thread thread(Members lane, String name, Runnable body) {
+        Thread t = new Thread(lane, () -> {
+            startLooking();
+            try {
+                body.run();
+            } finally {
+                ledger.look(Thread.currentThread(), lane.getName());
+            }
+        }, name);
         t.setDaemon(true);
-        t.setPriority(members.getMaxPriority());
+        t.setPriority(lane.getMaxPriority());
         return t;
+    }
+
+    public LaneLedger ledger() {
+        return ledger;
+    }
+
+    private void startLooking() {
+        synchronized (ledger) {
+            joined = true;
+            if (looking) return;
+            looking = true;
+        }
+        Thread t = new Thread(outside(), this::look, "pkc-run-ledger");
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY);
+        t.start();
+    }
+
+    private void look() {
+        int quiet = 0;
+        while (true) {
+            List<Thread> living = living();
+            List<String> lanes = new ArrayList<String>(living.size());
+            for (Thread t : living) lanes.add(laneOf(t));
+            ledger.look(living, lanes);
+            quiet = living.isEmpty() ? quiet + 1 : 0;
+            synchronized (ledger) {
+                if (joined) quiet = 0;
+                joined = false;
+                if (quiet > 0 && members.halted || quiet > QUIET_LOOKS) {
+                    looking = false;
+                    return;
+                }
+            }
+            LockSupport.parkNanos(LOOK_MILLIS * 1_000_000L);
+        }
+    }
+
+    private static String laneOf(Thread t) {
+        ThreadGroup g = t.getThreadGroup();
+        return g == null ? "ended" : g.getName();
     }
 
     public void halt() {
