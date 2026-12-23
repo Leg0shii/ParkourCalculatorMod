@@ -11,6 +11,8 @@ final class RouteChainCrew {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainCrew"));
 
+    static final boolean ALONE = !"false".equals(System.getProperty("pkc.route.chainAlone"));
+
     private static final boolean ONE = !"false".equals(System.getProperty("pkc.route.chainOneKick"));
     private static final int MOST_HELPERS = 7;
     private static final int THREADS_PER_KICK = 4;
@@ -80,7 +82,7 @@ final class RouteChainCrew {
     }
 
     private int most(int threads) {
-        return Math.max(1, threads / (shares(threads) ? THREADS_PER_SHARED_KICK : THREADS_PER_KICK));
+        return Math.max(1, threads / (ALONE && shares(threads) ? THREADS_PER_SHARED_KICK : THREADS_PER_KICK));
     }
 
     boolean seeks(int surface, int threads, boolean free) {

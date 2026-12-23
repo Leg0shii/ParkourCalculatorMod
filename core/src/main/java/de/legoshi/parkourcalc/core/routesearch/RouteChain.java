@@ -120,7 +120,7 @@ public final class RouteChain {
     private static final int MOST_ARRIVALS = 40;
     private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
-    private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.route.chainAside"));
+    private static final boolean ASIDE = RouteChainCrew.ALONE && !"false".equals(System.getProperty("pkc.route.chainAside"));
     static final long SERVE_MILLIS = 20L;
     private static final int PIONEERS = Integer.getInteger("pkc.route.chainPioneers", 3);
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
@@ -486,7 +486,7 @@ public final class RouteChain {
                 nanos += System.nanoTime() - t0;
                 return;
             }
-            placed = swims && config.crew.shares(config.threads) && !(kickWork > 0L && kick == null);
+            placed = RouteChainCrew.ALONE && swims && config.crew.shares(config.threads) && !(kickWork > 0L && kick == null);
             if (placed && !config.crew.seeks(to.surface, config.threads, settled())) {
                 return;
             }
@@ -793,7 +793,7 @@ public final class RouteChain {
                 if (first != null && !finished() && first.join()) {
                     continue;
                 }
-                if (!over() && config.crew.serve(config.threads, SERVE_MILLIS)) {
+                if (RouteChainCrew.ALONE && !over() && config.crew.serve(config.threads, SERVE_MILLIS)) {
                     continue;
                 }
                 Leg leg = take();
