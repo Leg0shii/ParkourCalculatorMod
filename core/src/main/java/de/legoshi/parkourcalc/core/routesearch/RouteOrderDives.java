@@ -31,7 +31,7 @@ final class RouteOrderDives {
 
     private static final boolean FINISHES = !"false".equals(System.getProperty("pkc.route.orderDiveFinishes"));
     private static final boolean ARRIVES = !"false".equals(System.getProperty("pkc.route.orderDiveArrives"));
-    private static final boolean DRY = !"false".equals(System.getProperty("pkc.route.orderDiveDry"));
+    private static final boolean DRY = "true".equals(System.getProperty("pkc.route.orderDiveDry"));
     private static final double FINE = 20.0;
     private static final double FINER = 50.0;
     private static final int PLACE = 5;
@@ -102,6 +102,10 @@ final class RouteOrderDives {
     }
 
     static List<Fall> falls(FastPlayer[] states) {
+        return falls(states, DRY);
+    }
+
+    static List<Fall> falls(FastPlayer[] states, boolean dry) {
         List<Fall> out = new ArrayList<Fall>();
         int landed = 0;
         boolean wet = false;
@@ -113,7 +117,7 @@ final class RouteOrderDives {
             }
             wet |= states[t].inWater;
             boolean caught = !states[t].inWater && climbs(states[t]) && !climbs(states[t - 1]);
-            if (caught && (wet || DRY) && t - landed <= LONGEST) {
+            if (caught && (wet || dry) && t - landed <= LONGEST) {
                 int until = t;
                 while (until < states.length - 1 && !states[until].onGround) {
                     until++;

@@ -95,7 +95,7 @@ public class RouteOrderArriveTest {
         }
 
         RouteOrderDives.Fall fall() {
-            List<RouteOrderDives.Fall> falls = RouteOrderDives.falls(states);
+            List<RouteOrderDives.Fall> falls = RouteOrderDives.falls(states, true);
             assertEquals(1, falls.size());
             return falls.get(0);
         }
