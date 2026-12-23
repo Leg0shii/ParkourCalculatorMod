@@ -1238,7 +1238,7 @@ public final class WaveRoute {
         }
     }
 
-    static final boolean LEAN = RouteStyle.ON && Boolean.parseBoolean(System.getProperty("pkc.route.calmLean", "true"));
+    static final boolean LEAN = Boolean.parseBoolean(System.getProperty("pkc.route.calmLean", "true"));
     private static final long LEAN_PLAN = Long.getLong("pkc.route.leanPlanMs", 2000L) * 1_000_000L;
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
