@@ -14,11 +14,15 @@ final class PlanWays {
     private static final int SHARE = 6;
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.waysNear", "3"));
     private static final double CLOSE = 0.01;
+    private static final double PER_TICK = Double.parseDouble(System.getProperty("pkc.plan.waysPerTick", "0.04"));
+    private static final boolean LATEST = !"false".equals(System.getProperty("pkc.plan.waysLatest"));
 
     private static final class Way {
         final Deque<PlanDraft> waiting = new ArrayDeque<PlanDraft>();
         double miss = Double.MAX_VALUE;
+        PlanDraft best;
         boolean seen;
+        boolean late;
     }
 
     private final Map<List<Object>, Way> ways = new LinkedHashMap<List<Object>, Way>();
@@ -65,36 +69,74 @@ final class PlanWays {
         for (PlanDraft draft : way.waiting) {
             out = draft.grab.touch < out.grab.touch ? draft : out;
         }
-        way.waiting.remove(out);
+        return out;
+    }
+
+    private static PlanDraft latest(Way way) {
+        PlanDraft out = way.waiting.peek();
+        for (PlanDraft draft : way.waiting) {
+            out = draft.grab.touch > out.grab.touch ? draft : out;
+        }
+        return out;
+    }
+
+    private static PlanDraft nearest(Way way, PlanDraft to) {
+        PlanDraft out = way.waiting.peek();
+        for (PlanDraft draft : way.waiting) {
+            out = apart(draft, to) < apart(out, to) ? draft : out;
+        }
         return out;
     }
 
     private void take(Way way, int most, List<PlanDraft> out) {
         for (int i = 0; i < most && !way.waiting.isEmpty(); i++) {
-            PlanDraft draft = EARLY && i % 2 == 1 ? earliest(way) : way.waiting.poll();
-            taken.put(draft, way);
-            out.add(draft);
+            give(way, EARLY && i % 2 == 1 ? LATEST && way.best != null && way.miss > CLOSE ? nearest(way, way.best) : earliest(way) : way.waiting.poll(), out);
         }
     }
 
-    synchronized void screened(PlanDraft draft, double miss) {
+    private void give(Way way, PlanDraft draft, List<PlanDraft> out) {
+        way.waiting.remove(draft);
+        taken.put(draft, way);
+        out.add(draft);
+    }
+
+    synchronized PlanDraft screened(PlanDraft draft, double miss) {
         Way way = taken.remove(draft);
         if (way != null) {
-            way.miss = Math.min(way.miss, miss);
+            if (miss < way.miss) {
+                way.best = draft;
+                way.miss = miss;
+            }
+            return latest(way, draft.grab.touch);
         }
+        return null;
+    }
+
+    synchronized PlanDraft passedOver(PlanDraft draft) {
+        Way way = taken.get(draft);
+        return way == null ? null : latest(way, draft.grab.touch);
+    }
+
+    private PlanDraft latest(Way way, int after) {
+        if (!LATEST || way.late || way.best == null || way.miss <= CLOSE || way.waiting.isEmpty()) {
+            return null;
+        }
+        PlanDraft last = latest(way);
+        if (last.grab.touch <= after || way.miss > PER_TICK * (last.grab.touch - way.best.grab.touch)) {
+            return null;
+        }
+        way.waiting.remove(last);
+        taken.put(last, way);
+        last.latest = true;
+        way.late = true;
+        return last;
     }
 
     synchronized List<PlanDraft> beside(PlanDraft draft, int most) {
         Way way = taken.get(draft);
         List<PlanDraft> out = new ArrayList<PlanDraft>();
         while (way != null && out.size() < most && !way.waiting.isEmpty()) {
-            PlanDraft next = way.waiting.peek();
-            for (PlanDraft other : way.waiting) {
-                next = apart(other, draft) < apart(next, draft) ? other : next;
-            }
-            way.waiting.remove(next);
-            taken.put(next, way);
-            out.add(next);
+            give(way, nearest(way, draft), out);
         }
         return out;
     }
