@@ -143,8 +143,10 @@ public final class RouteSearchController {
     private static final Map<String, Double> SHARES_PRESSED = shares("pkc.route.sharesPressed",
             "press:16,plan:3,exact:2,hop:1,staged:1,front-narrow:0.5,chain:0.5,search:0.5,tails:0.5,front-beam:0.3,front-retry:0.3");
     private static final Map<String, Double> SHARES_AFTER = shares("pkc.route.sharesAfter",
-            "calm:20,plan:8,press:8,swap-lane:4,splice-lane:3,window-lane:2,chain:4,unloop:4,squeeze-lane:1,exact:2,front-beam:0.5,front-narrow:0.5,front-retry:0.5,staged:0.5,search:1");
+            "calm:20,plan:8,press:8,swap-lane:5,splice-lane:3,window-lane:2,chain:4,unloop:4,squeeze-lane:1,exact:2,front-beam:0.5,front-narrow:0.5,front-retry:0.5,staged:0.5,search:1");
     private static final Map<String, Double> SHARES_QUIET = shares("pkc.route.sharesQuiet",
+            "calm:20,plan:6,press:6,swap-lane:5,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
+    private static final Map<String, Double> SHARES_LATE = shares("pkc.route.sharesLate",
             "calm:20,plan:6,press:6,swap-lane:1,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
     private static final Map<String, Double> SHARES_LONG = shares("pkc.route.sharesLong",
             "chain:10,calm:1,plan:1,swap-lane:0.5,splice-lane:0.5,window-lane:0.5,unloop:1,squeeze-lane:0.3,exact:0.2,front-beam:0.2,front-narrow:0.2,front-retry:0.2,staged:0.3,search:1");
@@ -3724,7 +3726,7 @@ public final class RouteSearchController {
         boolean pressed = none && pressedAt >= 0;
         own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT
                 : Math.min(SEARCH_LIMIT, working(rare) + (feed.calming() ? CALM_BESIDE : 0)));
-        Map<String, Double> shares = pressed ? SHARES_PRESSED : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? SHARES_QUIET : SHARES_AFTER;
+        Map<String, Double> shares = pressed ? SHARES_PRESSED : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares == shared) return;
         shared = shares;
         for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
