@@ -24,6 +24,8 @@ import java.util.function.Consumer;
 final class RouteJointPool {
 
     private static final double[] PRICES = prices(System.getProperty("pkc.route.jointPrices", "9,30"));
+    private static final boolean STEPPED = !"false".equals(System.getProperty("pkc.route.jointStepped"));
+    private static final boolean HELD = !"false".equals(System.getProperty("pkc.route.jointHeld"));
     private static final boolean SOFTER = !"false".equals(System.getProperty("pkc.route.jointSofter"));
     private static final boolean LIFTS = Boolean.getBoolean("pkc.route.jointLifts");
     private long lookSum;
@@ -717,6 +719,17 @@ final class RouteJointPool {
             if (bare != null) {
                 leg(leg.from, leg.to, bare.steps, bare.path, bare.thrust, leg.id).varied = true;
             }
+            List<RouteJointCatch.Way> holds = HELD ? RouteJointCatch.holds(leg.steps, leg.path, leg.thrust) : new ArrayList<RouteJointCatch.Way>();
+            for (Iterator<RouteJointCatch.Way> it = holds.iterator(); it.hasNext(); ) {
+                String key = sign(leg.from, leg.to, it.next().steps);
+                if (known.containsKey(key) || !tried.add(key)) {
+                    it.remove();
+                }
+            }
+            if (!holds.isEmpty()) {
+                holds.sort((p, q) -> p.steps.length - q.steps.length);
+                climbs.add(new Climbs(leg.from, leg.to, leg.id, holds));
+            }
             RouteJointScript.Step[] soft = SOFTER && leg.from != source ? RouteJointScript.soft(start, leg.steps) : null;
             if (soft != null) {
                 List<RouteJointCatch.Way> one = new ArrayList<RouteJointCatch.Way>();
@@ -1402,7 +1415,11 @@ final class RouteJointPool {
                         while (low[k] > 1 && !open(with(new Row(row.legs, low), k, low[k] - 1), a, b, width <= CAREFUL)) {
                             low[k]--;
                         }
-                        if (width <= (thin ? THIN_SURE : SURE) && high[k] < row.legs[k].to.highest && !open(with(new Row(row.legs, high), k, row.legs[k].to.highest), a, b, width <= CAREFUL)) {
+                        boolean more = width <= (thin ? THIN_SURE : SURE) && high[k] < row.legs[k].to.highest;
+                        for (int step = 1; STEPPED && more && high[k] + step < row.legs[k].to.highest; step *= 2) {
+                            more = !open(with(new Row(row.legs, high), k, high[k] + step), a, b, width <= CAREFUL);
+                        }
+                        if (more && !open(with(new Row(row.legs, high), k, row.legs[k].to.highest), a, b, width <= CAREFUL)) {
                             high[k] = row.legs[k].to.highest;
                         }
                         for (int end = row.legs[k].to.highest; LEAPS && width <= (thin ? THIN_SURE : SURE) && high[k] + 2 < end; ) {

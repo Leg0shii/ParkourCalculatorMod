@@ -186,8 +186,11 @@ public final class RouteJointSweep {
             float[] yaws = new float[keys.length];
             for (int t = 0; t < keys.length; t++) {
                 String row = rows.get(t);
-                keys[t] = SwapBench.keys(row.substring(0, row.indexOf(' ')));
+                keys[t] = Character.isDigit(row.charAt(0)) ? Integer.parseInt(row.substring(0, row.indexOf(' '))) : SwapBench.keys(row.substring(0, row.indexOf(' ')));
                 yaws[t] = Float.parseFloat(row.substring(row.indexOf(' ') + 1));
+            }
+            if (Boolean.getBoolean("pkc.joint.askStuck")) {
+                System.out.println(RouteJointProbe.stuck(pool, name + " asked", keys, yaws));
             }
             System.out.println(RouteJointProbe.lacks(pool, name + " asked", keys, yaws));
         }

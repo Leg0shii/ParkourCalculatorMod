@@ -211,9 +211,14 @@ final class RouteJointPlan {
         }
     }
 
+    private static final boolean NEXT_TOLD = Boolean.getBoolean("pkc.route.jointNextTold");
+
     void window(int a, int b) {
         int end = b + 1 < counts.length ? stayStart(b + 1) : n;
         whole = end == n;
+        if (!whole && !NEXT_TOLD) {
+            steps[end] = script.stays.get(b + 1).run;
+        }
         n = end;
         chain.n = end;
         if (a > 0) {
@@ -221,6 +226,10 @@ final class RouteJointPlan {
             if (first < 0) {
                 first = 0;
                 return;
+            }
+            for (int j = 0; script.plain != null && !NEXT_TOLD && j < script.plain[a].length; j++) {
+                steps[first + 1 + j] = script.plain[a][j];
+                chain.radius[first + 1 + j] = script.plain[a][j].radius;
             }
             loosen();
         }
