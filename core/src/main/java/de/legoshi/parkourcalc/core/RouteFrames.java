@@ -82,7 +82,7 @@ final class RouteFrames {
         long worst;
 
         void add(long nanos) {
-            counts[(int) Math.min(MOST, nanos * STEPS_PER_MILLI / 1_000_000L)]++;
+            counts[(int) Math.max(0L, Math.min(MOST, nanos * STEPS_PER_MILLI / 1_000_000L))]++;
             frames++;
             worst = Math.max(worst, nanos);
         }
