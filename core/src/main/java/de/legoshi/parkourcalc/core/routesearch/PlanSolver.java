@@ -109,6 +109,7 @@ final class PlanSolver {
     private static final int TRAIL_ROUNDS = 1;
     private static final boolean PULL_EASED = !"false".equals(System.getProperty("pkc.route.pullEased"));
     private static final int PULL_HALVES = Integer.getInteger("pkc.route.pullHalves", 3);
+    private static final boolean PULL_BRUSHES = !"false".equals(System.getProperty("pkc.plan.pullBrushes"));
     private static final boolean KEEPS = !"false".equals(System.getProperty("pkc.route.keeps"));
     private static final int[] TRAIL_LOOKS = {1, 3};
     private final PlanOdds trailed;
@@ -999,15 +1000,42 @@ final class PlanSolver {
         }
         Arrays.fill(from, keys.length, from.length, from[keys.length - 1]);
         try {
-            for (int half = 0; half <= PULL_HALVES; half++) {
-                if (gains(c, from, pushed, step / (1 << half))) {
-                    return true;
-                }
-            }
-            return false;
+            return pulled(c, from, pushed, step) || PULL_BRUSHES && brushed(c, from, pushed, step);
         } finally {
             rows.ahead = null;
         }
+    }
+
+    private boolean pulled(PlanCandidate c, double[] from, Pushed pushed, double step) {
+        for (int half = 0; half <= PULL_HALVES; half++) {
+            if (gains(c, from, pushed, step / (1 << half))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean brushed(PlanCandidate c, double[] from, Pushed pushed, double step) {
+        WindowSides.Side plate = plate(c);
+        if (plate == null) {
+            return false;
+        }
+        descent.against(plate);
+        try {
+            return pulled(c, from, pushed, step);
+        } finally {
+            descent.against(null);
+        }
+    }
+
+    private static WindowSides.Side plate(PlanCandidate c) {
+        WindowContact.Ladder ladder = c.plan.contact(c.plan.size() - 1).ladder;
+        int last = c.ticks - 1;
+        if (ladder == null || c.grab == null || last < 1) {
+            return null;
+        }
+        int edge = ladder.normalX != 0 ? ladder.normalX > 0 ? 0 : 1 : ladder.normalZ > 0 ? 2 : 3;
+        return WindowSides.joined(edge, ladder.wall, null, 1, last);
     }
 
     private boolean gains(PlanCandidate c, double[] from, Pushed pushed, double step) {

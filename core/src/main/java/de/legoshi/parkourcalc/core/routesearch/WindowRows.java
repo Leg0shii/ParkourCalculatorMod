@@ -224,7 +224,7 @@ final class WindowRows {
     private void getAhead(int t) {
         FastPlayer p = rollout.states[t];
         FastPlayer before = rollout.states[t - 1];
-        double part = AHEAD * PlanPool.DRAG;
+        double part = (ahead.length > 3 ? ahead[3] : AHEAD) * PlanPool.DRAG;
         reached = ahead[0] * (p.posX + part * (p.posX - before.posX)) + ahead[1] * (p.posZ + part * (p.posZ - before.posZ));
         add(t, -ahead[0], -ahead[1], (ahead[2] - reached) / (1.0 + part));
         lead[count - 1] = part / (1.0 + part);

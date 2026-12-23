@@ -44,6 +44,8 @@ public final class PlanSearch {
     private static final int PULL_GROWTH = Integer.getInteger("pkc.route.pullGrowth", 1);
     private static final double FAR_PULL = 1.0;
     private static final double LEAST_PULL = 1.0e-9;
+    private static final double MOST_RATE = 30.0;
+    private static final boolean PULL_RATE = !"false".equals(System.getProperty("pkc.plan.pullRate"));
     private static final int FIRST_WAYS = 40;
     private static final int NEAR_TICKS = Integer.getInteger("pkc.route.nearTicks", 0);
     private static final String NO_WAY = "no way in the map";
@@ -2746,6 +2748,7 @@ public final class PlanSearch {
             return;
         }
         final double step = Math.min(FAR_PULL, least * (1 << PULL_GROWTH * root.pulls));
+        final double rate = rate(ahead, nearest.pull);
         PlanLevel from = new PlanLevel(root.under.root, level.target, level.extra, BY_LADDER);
         add(new Task(Stage.SOLVE, from, 0) {
             @Override
@@ -2755,7 +2758,7 @@ public final class PlanSearch {
                     @Override
                     public double[] beyond(double step) {
                         replay.touch = null;
-                        return new double[]{ahead[0], ahead[1], PlanKicks.reach(ahead, root.touch.player) + step};
+                        return new double[]{ahead[0], ahead[1], PlanKicks.reach(ahead, root.touch.player, rate) + step, rate};
                     }
 
                     @Override
@@ -2768,6 +2771,15 @@ public final class PlanSearch {
                 }
             }
         });
+    }
+
+    private static double rate(double[] ahead, double[] pull) {
+        if (!PULL_RATE || pull.length < 4) {
+            return WindowRows.AHEAD;
+        }
+        double place = ahead[0] * pull[0] + ahead[1] * pull[1];
+        double speed = ahead[0] * pull[2] + ahead[1] * pull[3];
+        return Math.max(0.0, Math.min(MOST_RATE, speed / place));
     }
 
     private static double[] tangent(PlanLadder wall, double[] pull) {

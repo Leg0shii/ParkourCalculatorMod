@@ -1,0 +1,176 @@
+WITNESS brush-the-ladder-before-its-cell
+WORLD 4802 24 8471 4815 40 8482
+TIME 0
+BLOCK 4804 26 8474 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 27 8474 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 28 8473 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 28 8474 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 28 8476 minecraft:stained_glass_pane 0 0.6 0.0 0.0 0.4375 1.0 1.0 0.5625
+BLOCK 4804 32 8473 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 32 8474 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 32 8475 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 32 8476 minecraft:quartz_block 1 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 33 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 33 8476 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 34 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 35 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 36 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 26 8475 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 26 8476 minecraft:quartz_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 27 8475 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 27 8476 minecraft:quartz_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 28 8475 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 28 8476 minecraft:quartz_block 1 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 29 8473 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 29 8474 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 29 8475 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 29 8476 minecraft:quartz_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 30 8473 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 30 8474 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 30 8475 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 30 8476 minecraft:quartz_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 31 8473 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 31 8474 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 31 8475 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 31 8476 minecraft:quartz_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 32 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 32 8476 minecraft:quartz_stairs 1 0.6 0.0 0.0 0.0 1.0 0.5 1.0 0.0 0.5 0.0 0.5 1.0 1.0
+BLOCK 4805 33 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 34 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 35 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 36 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 26 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 27 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 28 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 29 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 30 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 31 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 32 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 33 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 34 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 35 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 36 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 26 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 27 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 28 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 29 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 30 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 30 8476 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK 4807 31 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 32 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 33 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 34 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 35 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 36 8475 minecraft:stained_hardened_clay 3 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 26 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 27 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 28 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 28 8476 minecraft:stained_glass_pane 4 0.6 0.4375 0.0 0.0 0.5625 1.0 0.5
+BLOCK 4808 29 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 30 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 31 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 32 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 33 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 34 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 35 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 36 8475 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 26 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 26 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 26 8475 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK 4809 27 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 27 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 28 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 28 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 29 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 29 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 30 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 30 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 31 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 31 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 32 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 32 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 33 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 33 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 34 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 34 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 35 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 35 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 36 8473 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4809 36 8474 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 26 8473 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 26 8474 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 26 8475 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 26 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 27 8473 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 27 8474 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 27 8475 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 27 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 28 8473 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 28 8474 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 28 8475 minecraft:stained_glass_pane 11 0.6 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 28 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 29 8473 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 29 8474 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 29 8475 minecraft:stained_glass_pane 11 0.6 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 29 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 30 8473 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 30 8474 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 30 8475 minecraft:stained_glass_pane 11 0.6 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 30 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 31 8473 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 31 8474 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 31 8475 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 31 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 31 8477 minecraft:stained_glass_pane 4 0.6 0.4375 0.0 0.0 0.5625 1.0 0.5
+BLOCK 4810 32 8473 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 32 8474 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 32 8475 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 32 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 33 8473 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 33 8474 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 33 8475 minecraft:stained_glass_pane 11 0.6 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 33 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 34 8473 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 34 8474 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 34 8475 minecraft:stained_glass_pane 11 0.6 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 34 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 35 8473 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 35 8474 minecraft:stained_glass_pane 11 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 35 8475 minecraft:stained_glass_pane 11 0.6 0.4375 0.0 0.0 0.5625 1.0 1.0
+BLOCK 4810 35 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 36 8473 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 36 8474 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 36 8475 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4810 36 8476 minecraft:stained_hardened_clay 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 33 8476 minecraft:stained_glass_pane 4 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625
+BLOCK 4813 26 8473 minecraft:cobblestone_wall 0 0.6 0.25 0.0 0.25 0.75 1.5 0.75
+BLOCK 4813 27 8473 minecraft:slime 0 0.8 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4813 31 8475 minecraft:birch_fence 0 0.6 0.375 0.0 0.375 0.625 1.5 0.625
+BLOCK 4813 32 8475 minecraft:cobblestone_wall 0 0.6 0.25 0.0 0.25 0.75 1.5 0.75
+BLOCK 4813 33 8475 minecraft:wool 1 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4813 34 8475 minecraft:wool 1 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+START posX=4808.344814232438 posY=29.0 posZ=8476.811842529905 minX=4808.044814220517 minY=29.0 minZ=8476.511842517984 maxX=4808.644814244359 maxY=30.799999952316284 maxZ=8477.111842541826 motionX=-0.1422423243071325 motionY=-0.0784000015258789 motionZ=0.011180921004723923 yaw=1245.8453 onGround=true collidedHorizontally=false collidedVertically=true inWater=false inWeb=false sprinting=true sneaking=false lowBox=false jumpTicks=0 jumpMovementFactor=0.025999999 fallDistance=0.0 prevSneak=false prevMoveForward=1.0 sprintToggleTimer=0 sprintingTicksLeft=585 speed=0 slowness=0 jumpBoost=0 moveForward=1.0 moveStrafe=0.0 medium=0 turnCost=0.0 turnRate=0.0 follows=false facing=0.0
+KEYS 81 1245.8453
+KEYS 69 1425.25
+KEYS 0 1425.25
+KEYS 69 1394.25
+KEYS 69 1379.25
+KEYS 69 1379.25
+KEYS 85 1379.25
+KEYS 85 1379.25
+KEYS 85 1379.25
+KEYS 85 1379.25
+KEYS 65 1358.8528
+KEYS 85 1386.2399
+KEYS 65 1386.2399
+KEYS 81 1386.243
+KEYS 81 1379.243
+KEYS 81 1379.243
+KEYS 69 1434.6265
+KEYS 69 1434.6195
+KEYS 69 1434.607
+KEYS 69 1394.244
+KEYS 69 1394.2468
+KEYS 69 1394.2468
+GOAL 4810.137499988079 4810.862500011921 8477.300000011921 8477.800000011921 32.0
+END

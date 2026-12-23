@@ -36,7 +36,11 @@ final class PlanKicks {
     }
 
     static double reach(double[] ahead, FastPlayer p) {
-        return ahead[0] * (p.posX + WindowRows.AHEAD * p.motionX) + ahead[1] * (p.posZ + WindowRows.AHEAD * p.motionZ);
+        return reach(ahead, p, WindowRows.AHEAD);
+    }
+
+    static double reach(double[] ahead, FastPlayer p, double rate) {
+        return ahead[0] * (p.posX + rate * p.motionX) + ahead[1] * (p.posZ + rate * p.motionZ);
     }
 
     synchronized boolean late(PlanLadder wall, int tick, int height) {

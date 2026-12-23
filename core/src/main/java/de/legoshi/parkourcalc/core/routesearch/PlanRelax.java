@@ -159,12 +159,16 @@ final class PlanRelax {
     private double[] pull() {
         double x = 0.0;
         double z = 0.0;
-        for (int t = 1; t <= n; t++) {
+        double momentX = 0.0;
+        double momentZ = 0.0;
+        for (int t = n; t >= 1; t--) {
             int k = SIDES * t;
             x += force(k + 1, placeX[t]) - force(k, -placeX[t]);
             z += force(k + 3, placeZ[t]) - force(k + 2, -placeZ[t]);
+            momentX = x + (t < n ? carryX[t] * momentX : 0.0);
+            momentZ = z + (t < n ? carryZ[t] * momentZ : 0.0);
         }
-        return new double[]{x, z};
+        return new double[]{x, z, momentX, momentZ};
     }
 
     private double force(int side, double at) {
