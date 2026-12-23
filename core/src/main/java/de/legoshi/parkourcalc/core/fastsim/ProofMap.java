@@ -1154,7 +1154,7 @@ final class ProofMap {
         if (footed != pads || footedCount != pads.size()) footing(around);
         footed = pads;
         footedCount = pads.size();
-        for (Pad p : pads) p.trips = !p.touch() && (p.snags || p.brushes <= p.high + jump[1] + EDGE || p.ledge <= p.high + STEP + EDGE);
+        for (Pad p : pads) p.trips = !p.touch() && (p.snags || p.foot < p.low - EDGE || p.brushes <= p.high + jump[1] + EDGE || p.ledge <= p.high + STEP + EDGE);
     }
 
     private List<Pad> footed;
