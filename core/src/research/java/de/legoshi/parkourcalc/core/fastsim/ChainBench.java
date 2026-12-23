@@ -22,7 +22,12 @@ final class ChainBench {
         start.jumpBoost = 0;
         FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
         if (Boolean.getBoolean("pkc.chain.hand")) {
-            System.out.println("HAND " + p.label + way(p, p.reference, p.target));
+            System.out.println("HAND " + p.label + way(p, p.reference, p.target > 0 ? p.target : p.reference.size()));
+        }
+        for (String file : System.getProperty("pkc.chain.list", "").split(",")) {
+            if (!file.isEmpty()) {
+                System.out.println("LIST " + file + listed(p, start, file));
+            }
         }
         final long t0 = System.nanoTime();
         final StringBuilder steps = new StringBuilder();
@@ -189,6 +194,31 @@ final class ChainBench {
             ground = at.onGround;
         }
         return way.toString();
+    }
+
+    private static String listed(RouteBenchSuite.Problem p, FastPlayer start, String file) {
+        java.util.List<String> text;
+        try {
+            text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(file), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        FastPlayer at = start.copy();
+        FastWorld first = p.timeline == null ? p.world : p.timeline[0];
+        Movement189 movement = Movement189.on(first);
+        StringBuilder way = new StringBuilder();
+        boolean ground = at.onGround;
+        for (int t = 0; t < text.size(); t++) {
+            String[] q = text.get(t).trim().split(" ");
+            at.yaw = Float.parseFloat(q[q.length - 1]);
+            movement.world(p.timeline == null ? p.world : p.timeline[Math.min(t, p.timeline.length - 1)]);
+            movement.tick(at, Character.isDigit(q[0].charAt(0)) ? Integer.parseInt(q[0]) : SwapBench.keys(text.get(t).substring(0, text.get(t).indexOf(' '))));
+            if (at.onGround != ground) {
+                way.append(String.format(Locale.ROOT, "%n  %d %s (%.2f %.2f %.2f) v %.3f %.3f = %.3f", t + 1, at.onGround ? "land" : "off ", at.posX, at.posY, at.posZ, at.motionX, at.motionZ, Math.hypot(at.motionX, at.motionZ)));
+            }
+            ground = at.onGround;
+        }
+        return way.append(String.format(Locale.ROOT, "%n  %d ends (%.2f %.2f %.2f)", text.size(), at.posX, at.posY, at.posZ)).toString();
     }
 
     private static double cpu() {
