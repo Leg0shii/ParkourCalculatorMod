@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
@@ -32,6 +33,13 @@ final class WindowDescent {
     private static final int GATE_ROUNDS = 4;
     private static final boolean RESTS = !"false".equals(System.getProperty("pkc.route.rests"));
     private static final double REST_BELOW = 0.02;
+    private static final boolean ANSWERS = !"false".equals(System.getProperty("pkc.plan.answers"));
+    private static final double ANSWER_BELOW = 0.01;
+    private static final int MOST_ANSWERS = Integer.getInteger("pkc.plan.mostAnswers", 3);
+    private static final double ANSWER_TURN = 0.5;
+    private static final boolean WEAKER_LEAPS = !"false".equals(System.getProperty("pkc.plan.weakerLeaps"));
+    private static final double AGAINST = 90.0;
+    private static final double SLANTED_TURN = 27.5;
     private static final double EVOLVE_BELOW = 0.001;
     private static final double EVOLVE_CLIMBING = 0.01;
     private static final int ALONG_ROUNDS = 20;
@@ -145,6 +153,12 @@ final class WindowDescent {
     }
 
     private boolean refine(WindowPlan plan, double[] headings, int rounds) {
+        if (ANSWERS && worst > SOLVED && worst < ANSWER_BELOW && !impossible && pays(WindowThrift.ANSWER)) {
+            long before = rollout.ticks;
+            if (counted(WindowThrift.ANSWER, before, answered(plan, headings, rounds))) {
+                return true;
+            }
+        }
         if (worst < (climbing ? EVOLVE_CLIMBING : EVOLVE_BELOW) && !impossible && pays(WindowThrift.EVOLVE)) {
             long before = rollout.ticks;
             if (counted(WindowThrift.EVOLVE, before, evolve(plan, headings))) {
@@ -498,6 +512,55 @@ final class WindowDescent {
             }
             count++;
         }
+    }
+
+    private boolean answered(WindowPlan plan, double[] headings, int rounds) {
+        double reached = worst;
+        boolean ruledOut = impossible;
+        double[] from = headings.clone();
+        byte[] eased = rollout.eased.clone();
+        for (int answer = 0; answer < MOST_ANSWERS; answer++) {
+            if (!measure(plan, from)) {
+                break;
+            }
+            rollout.chain(rows.gates, chain);
+            chain.load();
+            int tick = chain.answer(ANSWER_TURN);
+            if (tick < 0) {
+                break;
+            }
+            double[] next = from.clone();
+            if (!WEAKER_LEAPS || (rollout.keys[tick] & FastMovement.JUMP) == 0 || Math.abs(chain.answered) < AGAINST) {
+                next[tick] += chain.answered;
+            } else if (!weaker(next, tick)) {
+                break;
+            }
+            if (descend(plan, next, rounds)) {
+                System.arraycopy(next, 0, headings, 0, headings.length);
+                return true;
+            }
+            if (impossible || worst >= reached) {
+                break;
+            }
+            reached = worst;
+            from = next;
+            eased = rollout.eased.clone();
+        }
+        worst = reached;
+        impossible = ruledOut;
+        System.arraycopy(eased, 0, rollout.eased, 0, eased.length);
+        System.arraycopy(from, 0, headings, 0, headings.length);
+        return false;
+    }
+
+    private boolean weaker(double[] headings, int tick) {
+        byte how = rollout.eased[tick];
+        if (how != 0 && how != WindowRollout.SLANTED) {
+            return false;
+        }
+        rollout.eased[tick] = how == 0 ? WindowRollout.SLANTED : WindowRollout.SIDEWAYS;
+        headings[tick] += how == 0 ? -SLANTED_TURN : SLANTED_TURN;
+        return true;
     }
 
     private boolean evolve(WindowPlan plan, double[] headings) {

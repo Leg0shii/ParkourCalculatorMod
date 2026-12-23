@@ -32,7 +32,7 @@ public class PlanMovesWorldsTest {
                 "two-steps-from-beyond-the-edge", "over-a-low-slab-against-its-side", "off-a-ladder-sideways", "sneak-twice-past-a-ladder", "climb-on-a-plate-beside-the-ladder",
                 "climb-on-a-pane-over-the-ladder", "stop-at-a-wall-and-jump-along-it", "stop-at-a-wall-and-pass-its-corner", "bump-into-a-pane-beside-the-way", "hang-until-past-a-corner", "kick-out-of-the-water-onto-a-ladder",
                 "wall-on-the-floor-then-wall-in-the-jump", "stop-at-a-wall-and-jump-back", "slide-along-a-wall-onto-the-floor",
-                "brush-the-ladder-before-its-cell"};
+                "brush-the-ladder-before-its-cell", "climb-the-side-of-a-trapdoor", "jump-weaker-past-two-corners"};
     }
 
     @Parameterized.Parameter
