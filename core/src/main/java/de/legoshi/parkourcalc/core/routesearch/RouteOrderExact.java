@@ -19,6 +19,9 @@ import java.util.function.IntPredicate;
 
 final class RouteOrderExact {
 
+    private static final boolean RESTS = !"false".equals(System.getProperty("pkc.order.rests"));
+    private static final double TOUCHES = 1.0e-4;
+    private static final double STILL = 0.005;
     private static final double SAME_HEIGHT = 1.0e-3;
     private static final double WALKING = 0.021;
     private static final double GOAL_ROOM = 1.0e-3;
@@ -130,6 +133,10 @@ final class RouteOrderExact {
         return null;
     }
 
+    private boolean rests(int k, FastPlayer p) {
+        return RESTS && (!flight.halted(true, k) || Math.abs(p.posX - flight.placeX(k)) < TOUCHES && Math.abs(p.motionX) < STILL) && (!flight.halted(false, k) || Math.abs(p.posZ - flight.placeZ(k)) < TOUCHES && Math.abs(p.motionZ) < STILL);
+    }
+
     private PlanSearch.Given steer(FastPlayer from, int begins, int n, double wishX, double wishZ, double enough, StringBuilder text) {
         Movement189 movement = Movement189.on(worlds.apply(begins));
         WaveSearch.Goal reach = WaveRoute.reach(goal);
@@ -202,7 +209,7 @@ final class RouteOrderExact {
                     return new PlanSearch.Given(Arrays.copyOf(keys, k + 1), Arrays.copyOf(yaws, k + 1));
                 }
                 boolean halts = flight.halted(true, k + 1) || flight.halted(false, k + 1);
-                if (Math.abs(p.posY - flight.height(k + 1)) > SAME_HEIGHT || halts && !p.collidedHorizontally || p.collidedHorizontally && !p.onGround && flight.climbs(k + 1, p.motionY)) {
+                if (Math.abs(p.posY - flight.height(k + 1)) > SAME_HEIGHT || halts && !p.collidedHorizontally && !rests(k + 1, p) || p.collidedHorizontally && !p.onGround && flight.climbs(k + 1, p.motionY)) {
                     refused += !tells ? "" : String.format(Locale.ROOT, " way %d y %.4f for %.4f at %.4f %.4f planned %.4f %.4f halts %s hits %s", way, p.posY, flight.height(k + 1), p.posX, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), halts, p.collidedHorizontally);
                     continue;
                 }
