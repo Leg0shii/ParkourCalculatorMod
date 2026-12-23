@@ -30,6 +30,7 @@ final class PlanCandidate {
     boolean walls;
     WindowSides.Side side;
     boolean finer;
+    boolean straight;
     List<PlanPress.Start> pressed = Collections.emptyList();
     boolean blocked;
     Boolean fits;

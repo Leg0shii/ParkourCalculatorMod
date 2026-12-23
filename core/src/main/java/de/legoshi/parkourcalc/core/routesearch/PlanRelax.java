@@ -33,6 +33,9 @@ final class PlanRelax {
     private static final double PRESSED = 0.98;
     private static final int LINE_ROUNDS = 25;
     private static final int GAINS = 10;
+    private static final boolean LEAPS_STRAIGHT = !"false".equals(System.getProperty("pkc.plan.leapsStraight"));
+    private static final double WEAK = 0.995;
+    private static final int EVENED = 4;
 
     int n;
     private final double[] link = new double[6];
@@ -45,6 +48,8 @@ final class PlanRelax {
     private double[] limits = LIMITS;
     private boolean givesUp;
     boolean toGoal;
+    boolean straight;
+    boolean uneven;
     final double[] carryX;
     final double[] carryZ;
     final double[] pushX;
@@ -345,13 +350,37 @@ final class PlanRelax {
             }
             double length = Math.sqrt(bestX[j] * bestX[j] + bestZ[j] * bestZ[j]);
             double heading = Math.toDegrees(Math.atan2(-bestX[j], bestZ[j]));
-            if (length < 0.995 * radius[j]) {
+            if (length < WEAK * radius[j] && turnsAside(j, side)) {
                 heading += side * Math.toDegrees(Math.acos(length / radius[j]));
                 side = -side;
             }
             out[j] = heading;
         }
         return out;
+    }
+
+    private boolean turnsAside(int j, int side) {
+        if (!LEAPS_STRAIGHT || evens(j, side)) {
+            return true;
+        }
+        uneven = true;
+        return !straight;
+    }
+
+    private boolean evens(int j, int side) {
+        double off = across(j);
+        int to = side > 0 ? Math.min(n - 1, j + EVENED) : j - 1;
+        for (int k = side > 0 ? j + 1 : Math.max(0, j - EVENED); k <= to; k++) {
+            if (across(k) >= 0.5 * off) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private double across(int j) {
+        double length = Math.sqrt(bestX[j] * bestX[j] + bestZ[j] * bestZ[j]);
+        return length < WEAK * radius[j] ? Math.max(Math.abs(pushX[j]), Math.abs(pushZ[j])) * Math.sqrt(radius[j] * radius[j] - length * length) : 0.0;
     }
 
     private double pressing(int j) {
