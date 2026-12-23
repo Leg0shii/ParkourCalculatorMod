@@ -30,6 +30,7 @@ final class RouteJointCatch {
     private static final int LATER = 3;
     private static final int FALLS = 2;
     private static final int HOLDS = 5;
+    private static final int MORE_HOLDS = 2;
     private static final int COASTS = 5;
     private static final double SAME = 1.0e-7;
     private static final double LOWEST = 8.0;
@@ -85,6 +86,48 @@ final class RouteJointCatch {
         }
         best.sort((a, b) -> a.steps.length - b.steps.length);
         return best;
+    }
+
+    static List<Way> holds(RouteJointScript.Step[] like, double[][] path, double[][] thrust) {
+        List<Way> out = new ArrayList<Way>();
+        for (int a = 0; a < like.length; a++) {
+            if (!floats(like, a) || a > 0 && floats(like, a - 1)) {
+                continue;
+            }
+            int b = a;
+            while (floats(like, b + 1)) {
+                b++;
+            }
+            boolean caught = b + 1 < like.length && like[b + 1].sneaks;
+            for (int more = a - b - (caught ? 1 : 0); more <= MORE_HOLDS; more++) {
+                if (more == 0) {
+                    continue;
+                }
+                int n = like.length + more;
+                RouteJointScript.Step[] steps = new RouteJointScript.Step[n];
+                double[][] places = new double[n + 1][];
+                double[][] pushes = new double[n][];
+                for (int t = 0; t <= n; t++) {
+                    int k = t < a ? t : Math.max(t - more, a);
+                    places[t] = path[k];
+                    if (t == n) {
+                        continue;
+                    }
+                    pushes[t] = thrust[k];
+                    steps[t] = like[k];
+                    if (t == a && k != a || t > a && k == a) {
+                        steps[t] = like[k].copy();
+                        steps[t].radius = t == a ? like[a].radius : RouteJointScript.SNEAK_PART * MovementRules.AIR_PUSH;
+                    }
+                }
+                out.add(new Way(steps, places, pushes));
+            }
+        }
+        return out;
+    }
+
+    private static boolean floats(RouteJointScript.Step[] steps, int t) {
+        return t < steps.length && steps[t].sneaks && !steps[t].climbs;
     }
 
     static Way bare(RouteJointScript.Step[] like, double[][] path, double[][] thrust) {
@@ -219,7 +262,7 @@ final class RouteJointCatch {
         s.drag = like[wall].drag;
         s.carry = like[wall].drag;
         s.ladder = on;
-        boolean slow = last == null || last.sneaks || t > 1 && (before.get(t - 2).stopX || before.get(t - 2).stopZ);
+        boolean slow = last == null || last.sneaks || last.soft || t > 1 && (before.get(t - 2).stopX || before.get(t - 2).stopZ);
         s.radius = slow ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
         if (on) {
             s.cell = like[entry].cell;

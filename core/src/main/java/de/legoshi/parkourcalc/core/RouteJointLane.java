@@ -36,14 +36,14 @@ final class RouteJointLane {
         return !closed && (busy || !waiting.isEmpty());
     }
 
-    String note() {
-        return note;
-    }
-
     private void close() {
         closed = true;
         busy = false;
         waiting.clear();
+    }
+
+    String note() {
+        return note;
     }
 
     void run(WaveRoute build, FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, BooleanSupplier resting, BooleanSupplier stopped, Consumer<List<InputRow>> onRoute) {

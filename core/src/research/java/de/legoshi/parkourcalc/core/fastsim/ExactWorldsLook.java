@@ -49,7 +49,8 @@ public final class ExactWorldsLook {
                     low[axis] = 2.0 + 9.0 * random.nextDouble();
                     high[axis] = low[axis] + (random.nextInt(3) == 0 ? 0.5 : 0.05) * random.nextDouble();
                 }
-                double[][] places = sight.places(low[0], low[1], low[2], high[0], high[1], high[2]);
+                if (random.nextInt(3) > 0) high[1] = low[1];
+                double[][] places = sight.places(low[0], low[1] - 1.62, low[2], high[0], high[1] - 1.62, high[2]);
                 boolean open = places.length > 0;
                 if (open) seen++;
                 else hidden++;
@@ -59,8 +60,10 @@ public final class ExactWorldsLook {
                     eye.posX = low[0] + random.nextDouble() * (high[0] - low[0]);
                     eye.posY = low[1] + random.nextDouble() * (high[1] - low[1]) - 1.62;
                     eye.posZ = low[2] + random.nextDouble() * (high[2] - low[2]);
+                    eye.sneaking = random.nextInt(3) == 0;
+                    double tall = eye.sneaking ? 1.54 : 1.62;
                     double[] way = new double[3];
-                    for (int axis = 0; axis < 3; axis++) way[axis] = MIDDLE + shape[axis] + random.nextDouble() * (shape[axis + 3] - shape[axis]) - (axis == 0 ? eye.posX : axis == 1 ? eye.posY + 1.62 : eye.posZ);
+                    for (int axis = 0; axis < 3; axis++) way[axis] = MIDDLE + shape[axis] + random.nextDouble() * (shape[axis + 3] - shape[axis]) - (axis == 0 ? eye.posX : axis == 1 ? eye.posY + tall : eye.posZ);
                     float yaw = (float) Math.toDegrees(Math.atan2(-way[0], way[2]));
                     double pitch = -Math.toDegrees(Math.atan2(way[1], Math.hypot(way[0], way[2])));
                     rays++;

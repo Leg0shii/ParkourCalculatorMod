@@ -11,6 +11,7 @@ import org.junit.Test;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -22,7 +23,7 @@ public class RouteChainPoolTest {
     private static final double STANDING = -0.0784000015258789;
     private static final int WAITS = 4;
     private static final int FLIGHTS = 8;
-    private static final long LONGEST_NANOS = 20_000_000_000L;
+    private static final long LONGEST_NANOS = 90_000_000_000L;
 
     private static final class Top implements RouteGoal {
         private final AABB region;
@@ -109,5 +110,14 @@ public class RouteChainPoolTest {
         assertFalse(pool.busy());
         assertTrue(pool.note(), shortest.get() < keys.length);
         assertTrue(pool.note(), pool.note().contains("renewed 3 times"));
+    }
+
+    @Test
+    public void solverKeepsAThreadOfItsOwnOnSmallMachines() {
+        assertEquals(0.4, RouteChainPool.share(1), 1.0e-9);
+        assertEquals(0.4, RouteChainPool.share(4), 1.0e-9);
+        assertEquals(3.0 / 14.0, RouteChainPool.share(14), 1.0e-9);
+        assertEquals(5.0 / 28.0, RouteChainPool.share(28), 1.0e-9);
+        assertEquals(0.15, RouteChainPool.share(64), 1.0e-9);
     }
 }

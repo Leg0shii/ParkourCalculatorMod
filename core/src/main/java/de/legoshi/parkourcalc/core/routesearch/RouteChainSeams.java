@@ -70,6 +70,8 @@ public final class RouteChainSeams {
         public String note = "";
     }
 
+    private static final String ORDERS = System.getProperty("pkc.route.orders");
+    private static final int ORDERS_THREADS = 14;
     private static final int FIRST_JOINT = 2;
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.chainWalks"));
     private static final boolean JOINS_MORE = !"false".equals(System.getProperty("pkc.route.chainJoins"));
@@ -121,7 +123,7 @@ public final class RouteChainSeams {
     private static final double RETURN_MOTION = 0.08;
     private static final boolean CROSS = "true".equals(System.getProperty("pkc.route.cross"));
     private static final double CROSS_SHARE = 0.15;
-    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "0.15"));
+    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.poolShare", "0"));
     private static final double RETURN_FAR = 1.2;
     private static final double MOTION_WEIGHT = 5.0;
     private static final double SAME_STATE = 0.004;
@@ -174,6 +176,9 @@ public final class RouteChainSeams {
     private volatile int wholeFrom = Integer.MAX_VALUE;
     private int barren;
     private final RouteChainPool whole;
+    private final double wholeShare;
+    private final RouteChainOrders orders;
+    private final boolean ordered;
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -183,6 +188,9 @@ public final class RouteChainSeams {
         this.reach = WaveRoute.reach(goal);
         this.config = config;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
+        this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
+        this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS : !"false".equals(ORDERS);
+        this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), this::tell);
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
 
@@ -248,6 +256,7 @@ public final class RouteChainSeams {
         }
         note("cross " + cross.note());
         note(whole.note());
+        note(orders.note());
         note(String.format(Locale.ROOT, "strides %.1f s, windows %.1f s", strode.get() / 1.0e9, hunted.get() / 1.0e9));
         return note.toString();
     }
@@ -268,6 +277,9 @@ public final class RouteChainSeams {
         }
         if (WHOLE && route.ticks() >= config.leastWalk) {
             whole.add(route.keys, route.yaws, true);
+        }
+        if (ordered && route.ticks() >= config.leastWalk) {
+            orders.meet(route.keys, route.yaws, route.states);
         }
         Route other = best;
         boolean shorter = best == null || route.ticks() < best.ticks();
@@ -441,6 +453,9 @@ public final class RouteChainSeams {
     }
 
     public boolean slice() {
+        if (ordered && orders.step()) {
+            return true;
+        }
         if (WHOLE && solveWhole(false)) {
             return true;
         }
@@ -472,7 +487,7 @@ public final class RouteChainSeams {
 
     private boolean solveWhole(boolean idle) {
         int now = ticks();
-        if (!idle && now >= wholeFrom && wholed.get() > WHOLE_SHARE * sliced.get()) {
+        if (!idle && now >= wholeFrom && wholed.get() > wholeShare * sliced.get()) {
             return false;
         }
         long began = System.nanoTime();
@@ -575,6 +590,9 @@ public final class RouteChainSeams {
             if (WHOLE && route != null) {
                 whole.add(keys, yaws, true);
             }
+            if (ordered && route != null && route.ticks() >= config.leastWalk) {
+                orders.meet(route.keys, route.yaws, route.states);
+            }
             return route != null;
         }
 
@@ -590,7 +608,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return WHOLE && whole.busy() || beam != null && !beam.idle();
+        return orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {
@@ -1197,6 +1215,7 @@ public final class RouteChainSeams {
 
     synchronized void map(PlanMap known, PlanForward.Fallen fallen, RouteChainMap way) {
         chart = way;
+        orders.on(way);
         map = known;
         falls = fallen;
     }

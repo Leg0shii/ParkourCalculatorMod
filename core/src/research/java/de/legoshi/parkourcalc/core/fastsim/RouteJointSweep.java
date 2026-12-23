@@ -24,8 +24,10 @@ import java.util.function.BiConsumer;
 
 public final class RouteJointSweep {
 
+    private static final boolean STUCK = Boolean.getBoolean("pkc.joint.stuck");
     private static final boolean ONE = Boolean.getBoolean("pkc.joint.one");
 
+    private static final int INNER = Integer.getInteger("pkc.joint.inner", 0);
     private static final int ORDER = Integer.getInteger("pkc.joint.order", 0);
     private static final String ASK = System.getProperty("pkc.joint.ask");
     private static final int DRIP = Integer.getInteger("pkc.joint.drip", 0);
@@ -88,8 +90,8 @@ public final class RouteJointSweep {
         start.slowness = 0;
         start.jumpBoost = 0;
         ThreadMXBean clock = ManagementFactory.getThreadMXBean();
-        long began = clock.getCurrentThreadCpuTime();
-        RouteJointRows pool = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> clock.getCurrentThreadCpuTime() - began > most);
+        long began = INNER > 0 ? System.nanoTime() : clock.getCurrentThreadCpuTime();
+        RouteJointRows pool = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> (INNER > 0 ? System.nanoTime() : clock.getCurrentThreadCpuTime()) - began > most);
         int[] best = {Integer.MAX_VALUE};
         List<int[]> known = new ArrayList<int[]>();
         List<float[]> turns = new ArrayList<float[]>();
@@ -124,7 +126,9 @@ public final class RouteJointSweep {
             return;
         }
         BiConsumer<int[], float[]> found = (k, y) -> {
-            best[0] = Math.min(best[0], k.length);
+            synchronized (best) {
+                best[0] = Math.min(best[0], k.length);
+            }
             SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/sweep") + "/" + name + "-" + k.length), k, y);
             pool.add(k, y, true);
         };
@@ -148,9 +152,26 @@ public final class RouteJointSweep {
             }
         }
         int first = ONE ? known.get(alone).length : shortest;
+        List<Thread> helpers = new ArrayList<Thread>();
+        for (int i = 0; i < INNER; i++) {
+            Thread helper = new Thread(() -> {
+                while (pool.slice(found) || pool.busy() && System.nanoTime() - began < most) {
+                    Thread.yield();
+                }
+            });
+            helpers.add(helper);
+            helper.start();
+        }
+        for (Thread helper : helpers) {
+            helper.join();
+        }
         while (pool.slice(found)) {
             continue;
         }
+        for (int i = 0; i < known.size() && STUCK; i++) {
+            System.out.println(RouteJointProbe.stuck(pool, name, known.get(i), turns.get(i)));
+        }
+        System.out.println(RouteJointProbe.wrongs(pool, known, turns) + " " + name);
         if (ONE && best[0] > shortest) {
             for (int[] keys : known) {
                 if (keys.length == shortest) {
@@ -165,8 +186,11 @@ public final class RouteJointSweep {
             float[] yaws = new float[keys.length];
             for (int t = 0; t < keys.length; t++) {
                 String row = rows.get(t);
-                keys[t] = SwapBench.keys(row.substring(0, row.indexOf(' ')));
+                keys[t] = Character.isDigit(row.charAt(0)) ? Integer.parseInt(row.substring(0, row.indexOf(' '))) : SwapBench.keys(row.substring(0, row.indexOf(' ')));
                 yaws[t] = Float.parseFloat(row.substring(row.indexOf(' ') + 1));
+            }
+            if (Boolean.getBoolean("pkc.joint.askStuck")) {
+                System.out.println(RouteJointProbe.stuck(pool, name + " asked", keys, yaws));
             }
             System.out.println(RouteJointProbe.lacks(pool, name + " asked", keys, yaws));
         }

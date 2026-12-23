@@ -24,6 +24,7 @@ final class ExactRail implements ExactLookAhead {
     private static final double AROUND = 4.0;
     private static final double HEIGHT = 1.0e-5;
     private static final double FALL = 1.0e-3;
+    private static final boolean WINDOW = !"false".equals(System.getProperty("pkc.rail.window"));
     private static final double LINE = 1.0e-6;
     private static final int SOON = 12;
     private static final double LAST = 1.0e3;
@@ -57,7 +58,7 @@ final class ExactRail implements ExactLookAhead {
         pad = down;
         FastPlayer end = path.get(pad);
         ProofSearch.Goal there = new ProofSearch.Goal(end.posX - BESIDE, end.posX + BESIDE, end.posZ - BESIDE, end.posZ + BESIDE, end.posY, ExactCase.GOAL_TOLERANCE);
-        window = known != null ? known : new ExactCase(later, later == null ? world : later[0], path.get(from), there, pad - less - from, true, null, stop, () -> 0, frame(path.subList(from, pad + 1), there, room));
+        window = known != null ? known : !WINDOW ? null : new ExactCase(later, later == null ? world : later[0], path.get(from), there, pad - less - from, true, null, stop, () -> 0, frame(path.subList(from, pad + 1), there, room));
         for (int i = 0; i < least.length; i++) {
             double a = 2.0 * Math.PI * i / least.length;
             dirX[i] = StrictMath.cos(a);
@@ -104,6 +105,7 @@ final class ExactRail implements ExactLookAhead {
         if (tick <= from) return off(node, path.get(tick));
         if (tick >= to - less) return off(node, path.get(tick + less));
         if (guide != null && off(node, guide.get(tick))) return true;
+        if (window == null) return false;
         int left = pad - less - tick;
         if (window.liquids != null && window.liquids.possible(node, node.low, node.high, node.slow, node.fast, left)) return false;
         if (!window.map.alive(node.set, node.low, node.high, node.slow, node.fast, node.ground, left)) return true;

@@ -25,6 +25,8 @@ final class ExactCase {
     final ProofLiquids liquids;
     final double[] region;
     final double[] heights;
+    private static final double DEEPER = 12.0;
+
     final double margin;
     private static final double MOST_DISTANT = 250000.0;
     final boolean leavesWorld;
@@ -108,8 +110,11 @@ final class ExactCase {
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
+        if (modes != null) modes.between(map, start, map != null ? map.fastest : Math.max(speed, effects.iceSpeed));
         double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
-        region = clip(around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0), frame);
+        double floor = Math.floor(bottom) - 2.0;
+        if (map != null) floor = Math.min(floor, Math.max(Math.floor(low), floor - DEEPER));
+        region = clip(around(margin, floor, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0), frame);
         if (under) region[4] = Math.min(region[4], any.maxY() - 1.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
@@ -299,7 +304,7 @@ final class ExactCase {
         heights = new double[] {inside[1], inside[4], 0.0};
         liquids = null;
         region = inside;
-        deepest = inside[1];
+        deepest = Double.NEGATIVE_INFINITY;
         highest = inside[4];
         enclosed = false;
         margin = 0.0;
@@ -471,6 +476,10 @@ final class ExactCase {
             }
         }
         return enclosed;
+    }
+
+    double deepest() {
+        return deepest;
     }
 
     ProofRules rules() {
