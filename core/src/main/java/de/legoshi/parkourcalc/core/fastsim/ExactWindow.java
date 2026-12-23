@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 final class ExactWindow {
 
     static final int PASSES = 3;
+    private static final boolean JOINS = !"false".equals(System.getProperty("pkc.rail.joins"));
     private static final double LED = Double.parseDouble(System.getProperty("pkc.rail.led", "0.4"));
     private static final boolean CLIP = !"false".equals(System.getProperty("pkc.rail.clip"));
     private static final boolean DIRECT = !"false".equals(System.getProperty("pkc.rail.direct"));
@@ -53,12 +54,18 @@ final class ExactWindow {
     int reach;
     private ExactCase known;
     private Rest rest;
+    int[] keys;
+    float[] yaws;
 
     interface Rest {
 
         List<FastPlayer> follow(int joint);
 
         FastWorld[] timeline();
+
+        int[] keys();
+
+        float[] yaws();
 
         boolean moved();
 
@@ -113,11 +120,13 @@ final class ExactWindow {
         reach = joint > 0 ? joint : path.size() - 1;
         if (rest != null) rest.follow(joint);
         List<FastPlayer> won = null;
+        List<ExactLand.Move> part = Collections.emptyList();
         if (joint > 0) {
             FastPlayer q = path.get(joint);
             ProofSearch.Goal there = new ProofSearch.Goal(q.posX - JOINT, q.posX + JOINT, q.posZ - JOINT, q.posZ + JOINT, q.posY, ExactCase.GOAL_TOLERANCE);
             int answer = ask(path.subList(0, joint + 1), there, from, to, less, null, nanos, stop);
             if (answer == ExactRun.Decide.FOUND && moves.size() == joint - less) won = states(moves);
+            part = moves;
             moves = Collections.emptyList();
             if (won == null) {
                 said = said(answer, !span.over() && !stop.getAsBoolean(), "cut");
@@ -126,18 +135,28 @@ final class ExactWindow {
             span = new ExactSpan(nanos, walkers == 1);
         }
         BooleanSupplier over = () -> stop.getAsBoolean() || rest != null && rest.moved();
+        FastPlayer wonFrom = path.get(0);
+        FastPlayer fullFrom = null;
+        List<FastPlayer> full = null;
+        List<ExactLand.Move> whole = Collections.emptyList();
         while (true) {
             if (rest != null && !follow(joint)) return;
-            boolean behind = won != null;
+            boolean ready = full != null && full.size() == path.size() - less;
+            boolean behind = won != null || ready;
             int answer = ExactRun.Decide.UNKNOWN;
-            if (behind) answer = ask(path, goal, from, to, less, along(won, less), nanos / 2, over);
+            if (behind) {
+                boolean joined = ready && fullFrom != path.get(0) ? joinsFront(full, whole, less) : won != null && wonFrom == path.get(0) && joins(won, part, less);
+                answer = joined ? ExactRun.Decide.FOUND : ask(path, goal, from, to, less, ready ? full : along(won, less), nanos / 2, over);
+            }
             if (answer != ExactRun.Decide.FOUND && !(behind && over.getAsBoolean())) {
                 answer = ask(path, goal, from, to, less, null, span.left(), behind ? over : stop);
             }
             if (answer == ExactRun.Decide.FOUND) {
                 said = "found";
                 if (rest == null || !rest.passed(less)) return;
-                if (!behind) won = states(moves);
+                fullFrom = path.get(0);
+                full = states(moves);
+                whole = moves;
                 moves = Collections.emptyList();
                 span = new ExactSpan(nanos, walkers == 1);
                 continue;
@@ -146,6 +165,35 @@ final class ExactWindow {
             if (rest == null || !behind || stop.getAsBoolean() || !rest.moved()) return;
             span = new ExactSpan(nanos, walkers == 1);
         }
+    }
+
+    private boolean joinsFront(List<FastPlayer> full, List<ExactLand.Move> whole, int less) {
+        if (!JOINS || keys == null || path.size() < 3) return false;
+        int[] ownKeys = new int[whole.size()];
+        float[] ownYaws = new float[ownKeys.length];
+        for (int i = 0; i < ownKeys.length; i++) {
+            ownKeys[i] = whole.get(i).keys;
+            ownYaws[i] = whole.get(i).yaw;
+        }
+        ExactLand.Move first = new ExactLand.Move(null, null, keys[0], yaws[0]);
+        return join(full, ownKeys, ownYaws, path.get(1), 1, 1, Collections.singletonList(first), less);
+    }
+
+    private boolean join(List<FastPlayer> onto, int[] ontoKeys, float[] ontoYaws, FastPlayer at, int tick, int place, List<ExactLand.Move> before, int less) {
+        FastWorld[] later = timeline;
+        FastWorld only = world;
+        RowsJoin.Result back = RowsJoin.join(t -> later == null ? only : later[Math.min(t, later.length - 1)], onto.toArray(new FastPlayer[0]), ontoKeys, ontoYaws, at.copy(), tick, place, path.size() - 1);
+        if (say != null) say.accept("JOIN " + (back.keys != null) + " " + back.note);
+        if (back.keys == null || tick + back.keys.length > path.size() - 1 - less) return false;
+        moves = new ArrayList<ExactLand.Move>(before);
+        for (int i = 0; i < back.keys.length; i++) moves.add(new ExactLand.Move(null, null, back.keys[i], back.yaws[i]));
+        return true;
+    }
+
+    private boolean joins(List<FastPlayer> won, List<ExactLand.Move> part, int less) {
+        int at = won.size() - 1;
+        if (!JOINS || keys == null || at + less >= path.size() - 1) return false;
+        return join(path, keys, yaws, won.get(at), at, at + less, part, less);
     }
 
     private boolean follow(int joint) {
@@ -157,6 +205,8 @@ final class ExactWindow {
         if (now.get(0) != path.get(0)) known = null;
         path = now;
         timeline = rest.timeline();
+        keys = rest.keys();
+        yaws = rest.yaws();
         if (timeline != null) world = timeline[0];
         return true;
     }

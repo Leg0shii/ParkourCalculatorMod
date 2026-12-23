@@ -901,6 +901,20 @@ public final class ExactLane implements Runnable {
             return later(from - sooner);
         }
 
+        @Override
+        public synchronized int[] keys() {
+            int[] out = Arrays.copyOfRange(used.keys, start(), used.keys.length);
+            if (sooner == 0) System.arraycopy(way.keys, from, out, 0, landing - from);
+            return out;
+        }
+
+        @Override
+        public synchronized float[] yaws() {
+            float[] out = Arrays.copyOfRange(used.yaws, start(), used.yaws.length);
+            if (sooner == 0) System.arraycopy(way.yaws, from, out, 0, landing - from);
+            return out;
+        }
+
         private synchronized int start() {
             return from - sooner;
         }
