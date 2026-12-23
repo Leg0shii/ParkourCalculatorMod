@@ -20,7 +20,7 @@ final class ExactRail implements ExactLookAhead {
     private static final double BESIDE = 1.5;
     private static final double AROUND = 4.0;
     private static final double HEIGHT = 1.0e-5;
-    private static final double FALL = 1.0e-3;
+    private static final double FALL = 1.0e-3 + bundled(System.getProperty("pkc.heights.speeds", ""));
     private static final boolean WINDOW = !"false".equals(System.getProperty("pkc.rail.window"));
 
     final ExactCase window;
@@ -123,6 +123,12 @@ final class ExactRail implements ExactLookAhead {
                     + 2.0 * Math.max(0.0, edge.all.off(p.posX, p.posZ, q.posX, q.posZ)));
         }
         return least;
+    }
+
+    private static double bundled(String speeds) {
+        double most = 0.0;
+        for (String speed : speeds.split(",")) if (!speed.trim().isEmpty()) most = Math.max(most, Double.parseDouble(speed));
+        return most;
     }
 
     private static boolean off(ProofNode node, FastPlayer q) {
