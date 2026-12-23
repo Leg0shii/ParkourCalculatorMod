@@ -18,6 +18,8 @@ final class ExactPads {
 
         int least(double gap);
 
+        double[] reach();
+
         boolean rises(double knownLow, double knownHigh, double openLow, double openHigh, boolean springs);
     }
 
@@ -36,6 +38,7 @@ final class ExactPads {
 
     private final ProofMap.Pad[] pads;
     private final Bucket[] of;
+    private final double[] sides;
     private final List<Bucket> buckets = new ArrayList<Bucket>();
     private final BooleanSupplier stop;
     private int asked;
@@ -47,10 +50,15 @@ final class ExactPads {
         this.stop = stop;
         pads = all.toArray(new ProofMap.Pad[0]);
         of = new Bucket[pads.length];
+        sides = new double[4 * pads.length];
         Map<Long, Bucket> found = new HashMap<Long, Bucket>();
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
             p.spot = i;
+            sides[4 * i] = p.x0;
+            sides[4 * i + 1] = p.x1;
+            sides[4 * i + 2] = p.z0;
+            sides[4 * i + 3] = p.z1;
             long x = (long) Math.floor((p.x0 + p.x1) / 2.0 / SIDE);
             long y = (long) Math.floor(p.low / TALL);
             long z = (long) Math.floor((p.z0 + p.z1) / 2.0 / SIDE);
@@ -117,20 +125,36 @@ final class ExactPads {
     }
 
     int[] spread(int[] first, int[] atLeast, int most, Hop hop) {
+        int[] last = new int[first.length];
+        Arrays.fill(last, most);
+        return spread(first, atLeast, last, most, hop);
+    }
+
+    int[] spread(int[] first, int[] atLeast, int[] last, int most, Hop hop) {
         int[] value = first.clone();
         boolean[] done = new boolean[pads.length];
         int count = buckets.size();
         List<List<Integer>> waiting = new ArrayList<List<Integer>>();
         for (int t = 0; t <= most; t++) waiting.add(null);
         for (Bucket b : buckets) b.open = b.pads.size();
-        for (int i = 0; i < pads.length; i++) wait(waiting, i, value[i], 0, most);
+        for (int i = 0; i < pads.length; i++) {
+            if (value[i] > last[i]) value[i] = ProofMap.NEVER;
+            done[i] = atLeast[i] > last[i] || last[i] < 0;
+            if (done[i]) {
+                value[i] = ProofMap.NEVER;
+                of[i].open--;
+            } else {
+                wait(waiting, i, value[i], 0, most);
+            }
+        }
         Map<Bucket, Integer> index = new HashMap<Bucket, Integer>();
         for (int k = 0; k < count; k++) index.put(buckets.get(k), k);
         int[][][] rings = new int[count][][];
+        double[] reach = hop.reach();
         List<int[]> waves = new ArrayList<int[]>();
         List<List<Integer>> settled = new ArrayList<List<Integer>>();
         for (int t = 0; t <= most; t++) {
-            if (TOGETHER) together(t, most, waves, settled, rings, value, atLeast, done, waiting, hop);
+            if (TOGETHER) together(t, most, waves, settled, rings, value, atLeast, last, done, waiting, hop, reach);
             else for (int w = 0; w < waves.size(); w++) {
                 int k = waves.get(w)[0];
                 int since = waves.get(w)[1];
@@ -138,19 +162,7 @@ final class ExactPads {
                 if (t - since >= ring.length || ring[t - since] == null) continue;
                 for (int o : ring[t - since]) {
                     Bucket open = buckets.get(o);
-                    if (open.open == 0) continue;
-                    for (int known : settled.get(w)) {
-                        check();
-                        for (int i : open.pads) {
-                            if (done[i]) continue;
-                            int limit = Math.min(most, value[i] - 1) - since;
-                            if (limit < 1 || atLeast[i] >= value[i]) continue;
-                            int n = hop.ticks(known, i, limit);
-                            if (n > limit) continue;
-                            value[i] = Math.max(atLeast[i], since + n);
-                            wait(waiting, i, value[i], t, most);
-                        }
-                    }
+                    if (open.open > 0) meet(settled.get(w), since, open, value, atLeast, last, done, waiting, t, most, hop, reach);
                 }
             }
             if (waiting.get(t) == null) continue;
@@ -171,7 +183,7 @@ final class ExactPads {
         return value;
     }
 
-    private void together(int t, final int most, final List<int[]> waves, final List<List<Integer>> settled, int[][][] rings, final int[] value, final int[] atLeast, final boolean[] done, List<List<Integer>> waiting, final Hop hop) {
+    private void together(int t, final int most, final List<int[]> waves, final List<List<Integer>> settled, int[][][] rings, final int[] value, final int[] atLeast, final int[] last, final boolean[] done, List<List<Integer>> waiting, final Hop hop, final double[] reach) {
         final Map<Integer, List<Integer>> from = new TreeMap<Integer, List<Integer>>();
         for (int w = 0; w < waves.size(); w++) {
             int[][] ring = rings[waves.get(w)[0]];
@@ -183,20 +195,50 @@ final class ExactPads {
         final Integer[] open = from.keySet().toArray(new Integer[0]);
         IntStream.range(0, open.length).parallel().forEach(k -> {
             for (int w : from.get(open[k])) {
-                int since = waves.get(w)[1];
-                for (int known : settled.get(w)) {
-                    check();
-                    for (int i : buckets.get(open[k]).pads) {
-                        if (done[i]) continue;
-                        int limit = Math.min(most, value[i] - 1) - since;
-                        if (limit < 1 || atLeast[i] >= value[i]) continue;
-                        int n = hop.ticks(known, i, limit);
-                        if (n <= limit) value[i] = Math.max(atLeast[i], since + n);
-                    }
-                }
+                meet(settled.get(w), waves.get(w)[1], buckets.get(open[k]), value, atLeast, last, done, null, t, most, hop, reach);
             }
         });
         for (int o : open) for (int i : buckets.get(o).pads) if (value[i] != before[i]) wait(waiting, i, value[i], t, most);
+    }
+
+    private void meet(List<Integer> settled, int since, Bucket open, int[] value, int[] atLeast, int[] last, boolean[] done, List<List<Integer>> waiting, int t, int most, Hop hop, double[] reach) {
+        int[] live = new int[open.pads.size()];
+        int count = 0;
+        int longest = 0;
+        for (int i : open.pads) {
+            if (done[i] || atLeast[i] >= value[i]) continue;
+            int limit = Math.min(last[i], value[i] - 1) - since;
+            if (limit < 1) continue;
+            live[count++] = i;
+            longest = Math.max(longest, limit);
+        }
+        if (count == 0) return;
+        double wide = longest < reach.length ? reach[longest] : Double.POSITIVE_INFINITY;
+        for (int known : settled) {
+            check();
+            double x0 = sides[4 * known];
+            double x1 = sides[4 * known + 1];
+            double z0 = sides[4 * known + 2];
+            double z1 = sides[4 * known + 3];
+            if (beyond(open.box[0] - x1, x0 - open.box[3], open.box[2] - z1, z0 - open.box[5], wide)) continue;
+            for (int k = 0; k < count; k++) {
+                int i = live[k];
+                int limit = Math.min(last[i], value[i] - 1) - since;
+                if (limit < 1 || atLeast[i] >= value[i]) continue;
+                int at = 4 * i;
+                if (limit < reach.length && beyond(sides[at] - x1, x0 - sides[at + 1], sides[at + 2] - z1, z0 - sides[at + 3], reach[limit])) continue;
+                int n = hop.ticks(known, i, limit);
+                if (n > limit) continue;
+                value[i] = Math.max(atLeast[i], since + n);
+                if (waiting != null) wait(waiting, i, value[i], t, most);
+            }
+        }
+    }
+
+    private static boolean beyond(double left, double right, double back, double front, double far) {
+        double dx = Math.max(left, right);
+        double dz = Math.max(back, front);
+        return dx > far || dz > far || dx > 0.0 && dz > 0.0 && dx * dx + dz * dz > far * far;
     }
 
     private static void wait(List<List<Integer>> waiting, int pad, int value, int now, int most) {
