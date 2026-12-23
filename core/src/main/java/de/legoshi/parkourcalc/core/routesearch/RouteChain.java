@@ -1208,7 +1208,7 @@ public final class RouteChain {
     }
 
     private Leg mends() {
-        if (mend == null || settled() || ++mendTurn % 2 != 0 || !mend.asks()) {
+        if (mend == null || settled() || ++mendTurn % 4 == 0 || !mend.asks()) {
             return null;
         }
         Leg leg = new Leg(root, root.node, 0, 1.0);
@@ -1526,6 +1526,9 @@ public final class RouteChain {
             note(String.format(Locale.ROOT, "%s at %d lands on %s at %d [%.0f] (%.2f %.2f, %.2f %.2f) after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, stop.node.latest - begins, p.posX, p.posZ, p.motionX, p.motionZ, leg.nanos / 1.0e9, leg.work / 1.0e6));
             if (mend != null && begins + stop.tick > stop.node.latest && mend.late(stop.node, stop.node.latest - begins, keys(stop), yaws(stop))) {
                 note(mend.state());
+                stops.forEach(mend::reached);
+            } else if (mend != null) {
+                mend.reached(stop);
             }
             if (leg.to.left == 0.0 && reach.reached(p)) {
                 if (stop.tick < limit) {

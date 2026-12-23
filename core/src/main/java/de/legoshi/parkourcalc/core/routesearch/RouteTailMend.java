@@ -16,6 +16,7 @@ final class RouteTailMend {
 
     private static final long SLICE_NANOS = 200_000_000L;
     private static final long MOST_NANOS = Long.getLong("pkc.route.chainMendMs", 60_000L) * 1_000_000L;
+    private static final double SHARE = 0.75;
     private static final double MOST_LATE = 0.15;
 
     private final FastWorld world;
@@ -62,6 +63,7 @@ final class RouteTailMend {
         config.cancelled = () -> over.getAsBoolean() || node != at;
         config.onRoute = (k, y) -> sooner(at, k, y);
         RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(map.whole(at)), config);
+        next.map(map.map, map.fallen, map);
         node = at;
         ticks = keys.length;
         latest = by;
@@ -75,8 +77,14 @@ final class RouteTailMend {
         return true;
     }
 
+    synchronized void reached(RouteChain.Stop stop) {
+        if (node != null && stop.tick > 0 && stop.node != node && stop.node.left > node.left) {
+            seams.reached(stop.player, RouteChain.keys(stop), RouteChain.yaws(stop), stop.node.left - node.left);
+        }
+    }
+
     synchronized boolean asks() {
-        return node != null && running < Math.max(1, threads / 2);
+        return node != null && running < Math.max(1, SHARE * threads);
     }
 
     synchronized void begins() {
@@ -109,11 +117,10 @@ final class RouteTailMend {
                 return;
             }
             ticks = keys.length;
+            spent = 0L;
             if (ticks > latest) {
                 return;
             }
-            tired.put(at, ticks);
-            node = null;
         }
         FastPlayer p = origin.copy();
         Movement189 movement = Movement189.on(world);
@@ -126,6 +133,6 @@ final class RouteTailMend {
     }
 
     synchronized String state() {
-        return node == null ? "no mending" : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest);
+        return node == null ? "no mending" : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest) + ", " + spent / 1_000_000L + " ms";
     }
 }
