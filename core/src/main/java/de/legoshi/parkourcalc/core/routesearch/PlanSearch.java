@@ -33,7 +33,8 @@ import java.util.function.Predicate;
 public final class PlanSearch {
 
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
-    private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 1);
+    private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
+    private static final long LATER_WORK = Long.getLong("pkc.plan.laterWork", 2_000_000L);
     private static final int LATER_RANK = Integer.getInteger("pkc.plan.laterRank", 12);
     private static final boolean TO_LIMIT = !"false".equals(System.getProperty("pkc.plan.toLimit"));
     private static final double EXTRA_SHARE = Double.parseDouble(System.getProperty("pkc.plan.extraShare", "1.0"));
@@ -367,6 +368,8 @@ public final class PlanSearch {
     private volatile String inOrder = "";
     private final Set<List<Integer>> knownOrders = ConcurrentHashMap.newKeySet();
     private volatile Given offered;
+    private volatile boolean later;
+    private final List<Task> laterOpens = new ArrayList<Task>();
     private PlanMapped ways;
     private final PlanKicks firstKicks = new PlanKicks();
     private final PlanSpread chains = new PlanSpread();
@@ -1464,6 +1467,9 @@ public final class PlanSearch {
                 running++;
                 return helping;
             }
+            if (!later && work.get() >= LATER_WORK) {
+                goesLater();
+            }
             Task task = next();
             if (task != null) {
                 if (task.level.target < limit) {
@@ -1476,6 +1482,9 @@ public final class PlanSearch {
                     }
                     return task;
                 }
+                continue;
+            }
+            if (running == 0 && goesLater()) {
                 continue;
             }
             if (running == 0) {
@@ -1851,17 +1860,44 @@ public final class PlanSearch {
 
     private void open(final PlanRoot root, int from, int extra) {
         int usual = root.offer == null ? firstPossibleTick + sureExtra() : root.offer.ticks;
-        if (openUntil(root, from, extra, usual) || root.offer != null || extra() == sureExtra()) {
+        if (openUntil(root, from, extra, usual) || root.offer != null || !mayGoLater()) {
             return;
         }
-        final int later = Math.max(from, usual + 1);
+        final int beyond = Math.max(from, usual + 1);
         final int rank = extra < LATER_RANK ? extra + LATER_RANK : extra;
-        add(new Task(Stage.LIST, new PlanLevel(root, later, rank, BY_LADDER), 0) {
+        openLater(new Task(Stage.LIST, new PlanLevel(root, beyond, rank, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                openUntil(root, later, rank, firstPossibleTick + extra());
+                openUntil(root, beyond, rank, firstPossibleTick + extra());
             }
         });
+    }
+
+    private synchronized void openLater(Task task) {
+        if (later) {
+            add(task);
+        } else {
+            laterOpens.add(task);
+        }
+    }
+
+    private boolean mayGoLater() {
+        return TO_LIMIT && LATER_LENGTHS > 1 && nothingKnown();
+    }
+
+    private synchronized boolean goesLater() {
+        if (later) {
+            return false;
+        }
+        List<Task> waiting = new ArrayList<Task>(laterOpens);
+        laterOpens.clear();
+        if (!mayGoLater()) {
+            return false;
+        }
+        later = true;
+        goesOn();
+        waiting.forEach(this::add);
+        return true;
     }
 
     private boolean openUntil(PlanRoot root, int from, int extra, int last) {
@@ -1986,7 +2022,7 @@ public final class PlanSearch {
     }
 
     private int extra() {
-        return TO_LIMIT && nothingKnown() ? LATER_LENGTHS * usualExtra() : sureExtra();
+        return later && nothingKnown() ? LATER_LENGTHS * usualExtra() : sureExtra();
     }
 
     private int sureExtra() {
