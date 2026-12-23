@@ -82,6 +82,7 @@ final class RouteOrder {
     private static final int NEVER = 10000;
     private static final boolean CLIMBS = !"false".equals(System.getProperty("pkc.order.swapsClimb"));
     private static final int LOOSE = 4;
+    private static final double QUICK_SECONDS = Double.parseDouble(System.getProperty("pkc.order.quickSeconds", "3"));
     private static final int QUICKLY = Integer.getInteger("pkc.order.quickly", 50);
     private static final int[] STANDS = {0};
     private static final int[] RUN_UPS = {0, 1, 2, 3, 5, 7, 10};
@@ -112,6 +113,7 @@ final class RouteOrder {
     private List<RouteOrderLabel> route;
     private final Map<RouteChainMap.Node, List<Step>> steps = new HashMap<RouteChainMap.Node, List<Step>>();
     private final Map<List<Integer>, Integer> learned = new ConcurrentHashMap<List<Integer>, Integer>();
+    List<RouteOrderLabel> asked = Collections.emptyList();
     private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
     int joins;
     int wholes;
@@ -659,6 +661,8 @@ final class RouteOrder {
         List<RouteOrderLabel> sorted = new ArrayList<RouteOrderLabel>(orders.values());
         sorted.sort(Comparator.comparingDouble(this::hoped));
         List<RouteOrderLabel> all = sorted.subList(0, Math.min(config.tuned, sorted.size()));
+        asked = all;
+        long until = System.nanoTime() + (long) (QUICK_SECONDS * 1.0e9);
         RouteOrderLabel[] best = new RouteOrderLabel[all.size()];
         int[] tried = new int[all.size()];
         ConcurrentLinkedQueue<RouteOrderLabel> more = new ConcurrentLinkedQueue<RouteOrderLabel>();
@@ -668,7 +672,7 @@ final class RouteOrder {
                 return;
             }
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
-            tune.stopped = () -> config.stopped.getAsBoolean() || config.once && !more.isEmpty();
+            tune.stopped = () -> config.stopped.getAsBoolean() || config.once && (!more.isEmpty() || System.nanoTime() > until);
             tune.note = config.note;
             tune.limit = config.once ? QUICKLY : tune.limit;
             tune.others = this::others;

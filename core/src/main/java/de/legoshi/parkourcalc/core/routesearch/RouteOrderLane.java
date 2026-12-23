@@ -130,6 +130,7 @@ final class RouteOrderLane {
     }
 
     private final Map<String, RouteOrderLabel> near = new HashMap<String, RouteOrderLabel>();
+    private final Set<String> repaired = new HashSet<String>();
 
     private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real) {
         RouteOrderLabel out = end;
@@ -156,11 +157,12 @@ final class RouteOrderLane {
                 out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
             }
             Map<String, RouteOrderLabel> soon = new HashMap<String, RouteOrderLabel>(near);
-            soon.values().removeIf(label -> search.hoped(label) > was.tick - WORTH);
+            soon.values().removeIf(label -> search.hoped(label) > was.tick - WORTH || repaired.contains(search.order(label)));
             if (out == was && SWAPS > 0 && !soon.isEmpty() && !stopped.getAsBoolean()) {
                 steers(start, rects, was.tick - 1);
                 config.once = true;
                 repaired(soon, was.tick);
+                search.asked.forEach(label -> repaired.add(search.order(label)));
                 config.once = false;
                 out = landed(start, rects, was, "REPAIRED " + soon.size());
             }
