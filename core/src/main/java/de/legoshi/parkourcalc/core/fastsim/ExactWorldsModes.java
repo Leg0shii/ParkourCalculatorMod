@@ -23,7 +23,7 @@ final class ExactWorldsModes {
 
         FastWorld used(FastWorld world);
 
-        default double[][] places(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        default double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
             return new double[][] {{minX, maxX, minZ, maxZ}};
         }
     }
@@ -41,9 +41,13 @@ final class ExactWorldsModes {
     private static final double BELOW = 2.0;
     private static final double ABOVE = 2.5;
     private static final double ARM = 5.1;
-    private static final double EYE_LOW = 1.5;
+    private static final double EYE_LOW = 1.2;
     private static final double EYE_HIGH = 1.63;
     private static final double RIM = 1.31;
+    private static final double STEP = 0.61;
+    private static final double BODY = 1.9;
+    private static final double TALL = 1.6;
+    private static final boolean TIMED = !"false".equals(System.getProperty("pkc.press.timed"));
     private static final double FINE = 100.0;
     private static final double[][] NOWHERE = {};
     private static final int UNTOUCHED = 0;
@@ -66,6 +70,7 @@ final class ExactWorldsModes {
     private int horizon;
     private int[] last;
     private double[][] zones;
+    private int[] early;
     private final Map<Integer, FastWorld[]> seen = new ConcurrentHashMap<Integer, FastWorld[]>();
     private final Map<Integer, double[]> ways = new ConcurrentHashMap<Integer, double[]>();
     private final Map<Integer, FastWorld[]> lines = new ConcurrentHashMap<Integer, FastWorld[]>();
@@ -91,6 +96,15 @@ final class ExactWorldsModes {
         for (int i = 0; i < units.length; i++) units[i] = (int) size(i);
         stays = new boolean[this.presses.length];
         for (int i = 0; i < stays.length; i++) for (FastWorld w : ExactWorlds.distinct(plain, world, null, horizon + 1)) stays[i] |= this.presses[i].used(w) != w;
+    }
+
+    String describe() {
+        StringBuilder out = new StringBuilder("width ").append(width);
+        for (int i = 0; i < presses.length; i++) {
+            int[] at = presses[i].button();
+            out.append(" button ").append(at[0]).append(',').append(at[1]).append(',').append(at[2]).append(" ticks ").append(presses[i].ticks()).append(stays[i] ? " stays" : "").append(rough[i] ? " rough" : "");
+        }
+        return hands.length == 0 ? out.toString() : out.append(" hands of this run ").append(System.nanoTime()).toString();
     }
 
     String hands() {
@@ -281,11 +295,41 @@ final class ExactWorldsModes {
             back[i] = horizon - ticks(Math.hypot(x, z), fastest);
         }
         last = back;
+        early = new int[presses.length];
         zones = found;
     }
 
+    void between(ProofMap map, FastPlayer start, double fastest) {
+        if (!TIMED || map == null || zones == null) return;
+        for (int i = 0; i < presses.length; i++) {
+            double[] zone = zones[i];
+            if (zone[0] > zone[2]) continue;
+            int there = zone[4] - BODY > map.apex ? ProofMap.NEVER : ticks(gap(zone, start.posX, start.posX, start.posZ, start.posZ), fastest);
+            int home = ProofMap.NEVER;
+            for (ProofMap.Pad p : map.useful()) {
+                int way = ticks(gap(zone, p.x0, p.x1, p.z0, p.z1) - map.past(), fastest);
+                if (p.slime || zone[4] - BODY <= p.high + map.effects.apex + STEP) there = Math.min(there, p.fromStart + way);
+                if (p.low - map.effects.apex - STEP <= zone[5] + TALL) home = Math.min(home, way + p.toGoal);
+            }
+            early[i] = Math.max(0, there - 2);
+            last[i] = Math.min(last[i], horizon - home + 1);
+        }
+    }
+
+    String times() {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < presses.length; i++) out.append(' ').append(early[i]).append("..").append(last[i]);
+        return out.toString();
+    }
+
+    private static double gap(double[] zone, double minX, double maxX, double minZ, double maxZ) {
+        double x = Math.max(0.0, Math.max(zone[0] - maxX, minX - zone[2]));
+        double z = Math.max(0.0, Math.max(zone[1] - maxZ, minZ - zone[3]));
+        return Math.hypot(x, z);
+    }
+
     private double[] zone(Press press, double[] region) {
-        double[] out = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        double[] out = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
         Map<FastWorld, FastWorld> seen = new IdentityHashMap<FastWorld, FastWorld>();
         for (FastWorld shut : plain) {
             if (seen.put(shut, shut) != null) continue;
@@ -300,6 +344,8 @@ final class ExactWorldsModes {
                         out[1] = Math.min(out[1], z - RIM);
                         out[2] = Math.max(out[2], x + 1 + RIM);
                         out[3] = Math.max(out[3], z + 1 + RIM);
+                        out[4] = Math.min(out[4], y);
+                        out[5] = Math.max(out[5], y);
                     }
                 }
             }
@@ -366,7 +412,7 @@ final class ExactWorldsModes {
         }
         if (zones == null) return all(node, out);
         int[] first = new int[presses.length];
-        for (int i = 0; i < first.length; i++) first[i] = first(node, zones[i]);
+        for (int i = 0; i < first.length; i++) first[i] = Math.max(early[i], first(node, zones[i]));
         Set<Integer> kept = new LinkedHashSet<Integer>();
         for (int mode : out) kept.add(settled(mode, first));
         return all(node, kept);
@@ -464,7 +510,7 @@ final class ExactWorldsModes {
         double dx = gap(minX, maxX, button[0]);
         double dy = gap(minY, maxY, button[1]);
         double dz = gap(minZ, maxZ, button[2]);
-        return dx * dx + dy * dy + dz * dz > ARM * ARM ? NOWHERE : press.places(minX, minY, minZ, maxX, maxY, maxZ);
+        return dx * dx + dy * dy + dz * dz > ARM * ARM ? NOWHERE : press.places(minX, node.low, minZ, maxX, node.high, maxZ);
     }
 
     private static double gap(double low, double high, int block) {
