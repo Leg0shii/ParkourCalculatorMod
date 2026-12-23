@@ -42,6 +42,7 @@ final class RouteOrder {
         int spare = 0;
         int enough = 6;
         int tuned = 24;
+        boolean once;
         int hard = 8;
         double miss = 1.0e-5;
         int threads = 1;
@@ -58,7 +59,7 @@ final class RouteOrder {
     private static final double HARD_FROM = 1.0;
     private static final double SOLVED = 6.25e-6;
     private static final double RUNG = 2.0;
-    private static final double UNSOLVED = 100.0;
+    private static final double UNSOLVED = Double.parseDouble(System.getProperty("pkc.order.unsolved", "30"));
     private static final int TOUCHES = 4;
     private static final int TURN = 6;
     private static final double SHIFT = 0.75;
@@ -78,6 +79,7 @@ final class RouteOrder {
     private static final int SWAPS = 7;
     private static final int DEEP = 4;
     private static final int LISTED = 5;
+    private static final boolean CLIMBS = !"false".equals(System.getProperty("pkc.order.swapsClimb"));
     private static final int LOOSE = 4;
     private static final int[] STANDS = {0};
     private static final int[] RUN_UPS = {0, 1, 2, 3, 5, 7, 10};
@@ -105,6 +107,7 @@ final class RouteOrder {
     private final double[] least;
     private double[] lefts;
     private List<RouteOrderLabel> route;
+    private final Map<RouteChainMap.Node, List<Step>> steps = new HashMap<RouteChainMap.Node, List<Step>>();
     private final Map<List<Integer>, Integer> learned = new HashMap<List<Integer>, Integer>();
     private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
     int joins;
@@ -248,12 +251,57 @@ final class RouteOrder {
         return out;
     }
 
+    private static final class Step {
+        final RouteChainMap.Node to;
+        final int ticks;
+        final int ladder;
+
+        private Step(RouteChainMap.Node to, int ticks, int ladder) {
+            this.to = to;
+            this.ticks = ticks;
+            this.ladder = ladder;
+        }
+    }
+
+    private List<Step> steps(RouteChainMap.Node at) {
+        List<Step> known = steps.get(at);
+        if (known != null) {
+            return known;
+        }
+        Map<List<Integer>, Step> out = new LinkedHashMap<List<Integer>, Step>();
+        for (RouteChainMap.Hop hop : at.hops.values()) {
+            if (hop.swims) {
+                continue;
+            }
+            if (hop.to.surface >= 0) {
+                sooner(out, hop.to, hop.ticks, PlanMap.NONE);
+            } else if (CLIMBS && hop.to.ladder >= 0) {
+                for (RouteChainMap.Hop off : hop.to.hops.values()) {
+                    if (!off.swims && off.to.surface >= 0 && off.to != at) {
+                        sooner(out, off.to, hop.ticks + off.ticks, hop.to.ladder);
+                    }
+                }
+            }
+        }
+        known = new ArrayList<Step>(out.values());
+        steps.put(at, known);
+        return known;
+    }
+
+    private static void sooner(Map<List<Integer>, Step> out, RouteChainMap.Node to, int ticks, int ladder) {
+        List<Integer> key = Arrays.asList(to.surface, ladder);
+        Step known = out.get(key);
+        if (known == null || known.ticks > ticks) {
+            out.put(key, new Step(to, ticks, ladder));
+        }
+    }
+
     private static final class Swap {
         final RouteOrderLabel from;
-        final List<RouteChainMap.Node> way;
+        final List<Step> way;
         final double gain;
 
-        private Swap(RouteOrderLabel from, List<RouteChainMap.Node> way, double gain) {
+        private Swap(RouteOrderLabel from, List<Step> way, double gain) {
             this.from = from;
             this.way = way;
             this.gain = gain;
@@ -283,7 +331,7 @@ final class RouteOrder {
                 for (int k = i + 1; k <= j; k++) {
                     now.add(known.get(k).surface);
                 }
-                swaps(from, to, now, new ArrayList<RouteChainMap.Node>(), from.node, 0, Math.min(DEEP, j - i + 1), all);
+                swaps(from, to, now, new ArrayList<Step>(), from.node, 0, Math.min(DEEP, j - i + 1), all);
             }
         }
         List<Swap> sorted = new ArrayList<Swap>(all.values());
@@ -304,7 +352,7 @@ final class RouteOrder {
                 if (TELLS) {
                     int off = swap.way.size();
                     StringBuilder way = new StringBuilder();
-                    swap.way.forEach(node -> way.append(' ').append(chain.name(node)));
+                    swap.way.forEach(step -> way.append(' ').append(step.ladder >= 0 ? "l" : "").append(chain.name(step.to)));
                     config.note.accept(String.format(Locale.ROOT, "SWAP %d of %d, tick %d gain %.1f, %d hops%s, lands %s", i, all.size(), swap.from.tick, swap.gain, off, way, at == null ? "never" : String.valueOf(at.tick)));
                 }
             });
@@ -315,24 +363,29 @@ final class RouteOrder {
         return landings.size();
     }
 
-    private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<RouteChainMap.Node> way, RouteChainMap.Node at, int ticks, int left, Map<List<Object>, Swap> all) {
-        for (RouteChainMap.Hop hop : at.hops.values()) {
-            int then = ticks + Math.max(hop.ticks, learned.getOrDefault(Arrays.asList(at.surface, hop.to.surface), 0));
+    private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, int ticks, int left, Map<List<Object>, Swap> all) {
+        for (Step step : steps(at)) {
+            int then = ticks + Math.max(step.ticks, step.ladder >= 0 ? 0 : learned.getOrDefault(Arrays.asList(at.surface, step.to.surface), 0));
             double gain = to.tick - from.tick - then - SLACK * (way.size() + 1);
-            if (hop.swims || hop.to.surface < 0 || gain <= 0.0 || way.contains(hop.to)) {
+            if (gain <= 0.0 || way.stream().anyMatch(other -> other.to == step.to)) {
                 continue;
             }
-            way.add(hop.to);
-            if (hop.to.surface == to.surface) {
+            way.add(step);
+            if (step.to.surface == to.surface) {
                 List<Object> key = new ArrayList<Object>();
                 key.add(from.tick);
-                way.forEach(node -> key.add(node.surface));
+                List<Integer> blocks = new ArrayList<Integer>();
+                way.forEach(other -> {
+                    blocks.add(other.to.surface);
+                    key.add(other.to.surface);
+                    key.add(other.ladder);
+                });
                 Swap other = all.get(key);
-                if (!key.subList(1, key.size()).equals(now) && (other == null || other.gain < gain)) {
-                    all.put(key, new Swap(from, new ArrayList<RouteChainMap.Node>(way), gain));
+                if (!blocks.equals(now) && (other == null || other.gain < gain)) {
+                    all.put(key, new Swap(from, new ArrayList<Step>(way), gain));
                 }
             } else if (left > 1) {
-                swaps(from, to, now, way, hop.to, then, left - 1, all);
+                swaps(from, to, now, way, step.to, then, left - 1, all);
             }
             way.remove(way.size() - 1);
         }
@@ -340,41 +393,41 @@ final class RouteOrder {
 
     private RouteOrderLabel flown(Swap swap, Map<List<Object>, RouteOrderLabel> flown, AtomicInteger asked) {
         RouteOrderLabel at = swap.from;
-        RouteChainMap.Node before = swap.from.node;
         List<Object> key = new ArrayList<Object>();
         key.add(at.tick);
-        for (RouteChainMap.Node node : swap.way) {
-            key.add(node.surface);
+        for (Step step : swap.way) {
+            key.add(step.to.surface);
+            key.add(step.ladder);
             RouteOrderLabel best = flown.get(key);
             if (best == null) {
                 asked.incrementAndGet();
-                best = soonest(at, node, before.hops.get(node).ticks);
+                best = soonest(at, step);
                 flown.put(new ArrayList<Object>(key), best == null ? NOWHERE : best);
             }
             if (best == null || best == NOWHERE) {
                 return null;
             }
-            before = node;
             at = best;
         }
         return at;
     }
 
-    private RouteOrderLabel soonest(RouteOrderLabel at, RouteChainMap.Node node, int ticks) {
+    private RouteOrderLabel soonest(RouteOrderLabel at, Step step) {
         RouteOrderLabel best = null;
         for (int run : at.surface < 0 || at.bounce > 0.0 ? STANDS : RUN_UPS) {
             Leaving leaving = new Leaving(at);
             leaving.all = true;
-            leaving.aim = node.surface;
-            leaving.soonest = ticks;
+            leaving.aim = step.to.surface;
+            leaving.over = step.ladder;
+            leaving.soonest = step.ticks;
             leaving.run = run;
             leaving.fly(leaving.after(run));
             for (RouteOrderLabel to : leaving.out) {
-                best = to.surface == node.surface && to.bounce <= 0.0 && !to.ends && (best == null || to.tick < best.tick) ? to : best;
+                best = to.surface == step.to.surface && to.leg.climb != null == step.ladder >= 0 && to.bounce <= 0.0 && !to.ends && (best == null || to.tick < best.tick) ? to : best;
             }
             if (best != null) {
-                best.node = node;
-                best.left = node.left;
+                best.node = step.to;
+                best.left = step.to.left;
                 break;
             }
         }
@@ -554,7 +607,7 @@ final class RouteOrder {
                 return;
             }
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
-            tune.stopped = config.stopped;
+            tune.stopped = () -> config.stopped.getAsBoolean() || config.once && !more.isEmpty();
             tune.note = config.note;
             tune.others = this::others;
             tune.steers = (label, must) -> {
@@ -1296,6 +1349,7 @@ final class RouteOrder {
         private List<Object> drop;
         private RouteOrderLabel like;
         private int aim = PlanMap.NONE;
+        private int over = PlanMap.NONE;
         private int soonest;
 
         private Leaving(RouteOrderLabel from) {
@@ -1439,7 +1493,7 @@ final class RouteOrder {
 
         @Override
         public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
-            if (aim >= 0 || leg.climb != null || map.ladders[climb.ladder].wet() || like != null && (like.leg.climb == null || climb.touch >= limit())) {
+            if (aim >= 0 && climb.ladder != over || leg.climb != null || map.ladders[climb.ladder].wet() || like != null && (like.leg.climb == null || climb.touch >= limit())) {
                 return false;
             }
             if (from.surface >= 0 && leg.exit != WindowContact.Exit.JUMP && climb.touch == leg.leave + 1 && climbsOut(map.ladders[climb.ladder], map.surfaces[from.surface].height)) {

@@ -151,7 +151,9 @@ final class RouteOrderLane {
                 near.values().removeIf(label -> search.hoped(label) > was.tick - WORTH);
                 if (out == was && !near.isEmpty() && !stopped.getAsBoolean()) {
                     steers(start, rects, was.tick - 1);
+                    config.once = true;
                     repaired(near, was.tick);
+                    config.once = false;
                     out = landed(start, rects, was, "REPAIRED " + near.size());
                 }
             }
