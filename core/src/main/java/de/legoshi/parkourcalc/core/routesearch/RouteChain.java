@@ -330,6 +330,9 @@ public final class RouteChain {
             boolean waited = tier == 0 || kickWork > 0L && landed == Integer.MAX_VALUE && (work - kickWork > RouteChainSwim.AFTER[Math.min(tier, RouteChainSwim.WIDE)] || tier == RouteChainSwim.FULL && opened && turns.isEmpty());
             if (kick == null && tier <= (config.guessed ? 0 : RouteChainSwim.WIDE) && waited) {
                 kick = RouteChainSwim.kick(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : new Landing(map.whole(to)), tier);
+                if (kick != null) {
+                    kick.twice = !config.guessed || from.before != null;
+                }
                 tier++;
             }
             return kick != null && (dry || kickNanos <= RouteChainSwim.KICK_SHARE * (nanos - kickNanos));
