@@ -401,7 +401,7 @@ final class ProofMap {
         }
         loosen();
         grid = new ExactPads(pads, stop);
-        for (Head h : heads) spread(h);
+        overhead();
         if (JOINS) join();
     }
 
@@ -1107,6 +1107,7 @@ final class ProofMap {
             if (roomy(own, beside(worlds, h.x0, h.x1, h.z0, h.z1, h.y, h.y + body))) open.add(new Head(own[0], own[1], own[2], own[3], h.y, h.sticky));
         }
         heads.clear();
+        roofs = -1;
         heads.addAll(open);
     }
 
@@ -1158,6 +1159,7 @@ final class ProofMap {
 
     private List<Pad> footed;
     private int footedCount;
+    private int roofs = -1;
 
     private void footing(ExactPads around) {
         for (Pad p : pads) {
@@ -1186,7 +1188,7 @@ final class ProofMap {
             double away = past + walked[1];
             p.brushes = Double.POSITIVE_INFINITY;
             p.ledge = Double.POSITIVE_INFINITY;
-            for (Head h : heads) if (h.y >= p.foot - EDGE && h.y < p.brushes && gap(h, p.x0, p.x1, p.z0, p.z1) <= away) p.brushes = h.y;
+            for (Head h : away <= LEAP ? roofed(p) : heads) if (h.y >= p.foot - EDGE && h.y < p.brushes && gap(h, p.x0, p.x1, p.z0, p.z1) <= away) p.brushes = h.y;
             for (Pad q : around.around(p, away, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)) {
                 if (q == p || q.goal || q.touch() || q.low <= p.foot + EDGE || q.low >= p.ledge || gap(p, q.x0, q.x1, q.z0, q.z1) > away) continue;
                 p.ledge = q.low;
@@ -2024,6 +2026,25 @@ final class ProofMap {
     private int distance(double gap) {
         for (int n = 0; n <= LONGEST; n++) if (far[n] >= gap - EDGE) return n;
         return LONGEST;
+    }
+
+    private void overhead() {
+        if (roofs == heads.size()) return;
+        over.clear();
+        for (Head h : heads) spread(h);
+        roofs = heads.size();
+    }
+
+    private Collection<Head> roofed(Pad p) {
+        overhead();
+        int x0 = floor(p.x0 / LEAP);
+        int x1 = floor(p.x1 / LEAP);
+        int z0 = floor(p.z0 / LEAP);
+        int z1 = floor(p.z1 / LEAP);
+        if (x0 == x1 && z0 == z1) return over.getOrDefault(cell(x0, z0), Collections.<Head>emptyList());
+        Set<Head> out = new LinkedHashSet<Head>();
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) out.addAll(over.getOrDefault(cell(x, z), Collections.<Head>emptyList()));
+        return out;
     }
 
     private void spread(Head h) {
