@@ -1,0 +1,221 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import de.legoshi.parkourcalc.core.save.SaveFile;
+import de.legoshi.parkourcalc.core.save.SaveIO;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+public final class ProofMain {
+
+    private ProofMain() {
+    }
+
+    static RouteBenchSuite.Problem load() throws Exception {
+        SaveFile tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(System.getProperty("pkc.probe.tas"))), StandardCharsets.UTF_8));
+        FastWorld base = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
+        List<FastParityRun.OverrideRow> overrides = FastParityRun.loadOverrides(System.getProperty("pkc.probe.overrides"));
+        for (String line : Files.readAllLines(Paths.get(System.getProperty("pkc.suite.segments")), StandardCharsets.UTF_8)) {
+            if (line.trim().isEmpty()) continue;
+            return RouteBenchSuite.problem(tas, base, overrides, line.trim().split("\\s+"), 1);
+        }
+        throw new IllegalArgumentException("no segment");
+    }
+
+    static double[] region(FastPlayer start, AABB goal, double margin, double low, double high) {
+        return new double[] {
+                Math.min(start.posX, goal.min.x) - margin, low, Math.min(start.posZ, goal.min.z) - margin,
+                Math.max(start.posX, goal.max.x) + margin, high, Math.max(start.posZ, goal.max.z) + margin};
+    }
+
+    static double gap(double at, double low, double high) {
+        return Math.max(0.0, Math.max(low - at, at - high));
+    }
+
+    static boolean goalHolds(AABB box, FastPlayer q) {
+        return Math.abs(q.posY - box.min.y) <= ExactCase.GOAL_TOLERANCE && q.posX >= box.min.x && q.posX <= box.max.x && q.posZ >= box.min.z && q.posZ <= box.max.z;
+    }
+
+    static List<FastPlayer> route(RouteBenchSuite.Problem p, String file) throws Exception {
+        FastPlayer q = ((FastSimulator.State) p.start).player.copy();
+        Movement189 model = new Movement189(p.world);
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        out.add(q.copy());
+        for (String line : Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8)) {
+            if (line.trim().isEmpty()) continue;
+            String[] f = line.trim().split("\\s+");
+            if (p.timeline != null) model.world(p.timeline[Math.min(out.size() - 1, p.timeline.length - 1)]);
+            q.yaw = Float.parseFloat(f[1]);
+            model.tick(q, Integer.parseInt(f[0]));
+            out.add(q.copy());
+        }
+        return out;
+    }
+
+    static List<FastPlayer> path(RouteBenchSuite.Problem p, int ticks) {
+        FastSimulator sim = p.newSim();
+        sim.restoreCheckpoint(p.start);
+        List<FastPlayer> out = new ArrayList<FastPlayer>();
+        out.add(sim.player().copy());
+        for (int i = 0; i < ticks && i < p.reference.size(); i++) {
+            InputRow row = p.reference.get(i);
+            if (p.patches != null) sim.setBlockPatches(p.patches.at(p.startRow + i));
+            sim.applyInput(row);
+            sim.tick();
+            out.add(sim.player().copy());
+        }
+        return out;
+    }
+
+    static ExactCase problem(RouteBenchSuite.Problem p, int horizon) {
+        FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+        AABB box = p.goal.region();
+        ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, ExactCase.GOAL_TOLERANCE);
+        return new ExactCase(p.timeline, p.world, start, goal, horizon, !"false".equals(System.getProperty("pkc.proof.map")));
+    }
+
+    private static void say(String format, Object... values) {
+        System.out.println(String.format(Locale.ROOT, format, values));
+    }
+
+    private static final class Follow implements ProofSearch.Watch {
+        private final List<FastPlayer> path;
+        private final boolean arrives;
+        private final boolean layers;
+        private int lost = -1;
+        private int passes;
+        private int seen;
+
+        Follow(List<FastPlayer> path, boolean arrives, boolean layers) {
+            this.path = path;
+            this.arrives = arrives;
+            this.layers = layers;
+        }
+
+        @Override
+        public void layer(int tick, Collection<ProofSearch.Entry> entries) {
+            if (ExactHeightsCensus.ON) ExactHeightsCensus.layer(tick, entries);
+            if (tick == 0) passes++;
+            if (layers) levels(tick, entries);
+            if (path == null || tick >= path.size() || lost >= 0 || passes > 1 && !arrives) return;
+            seen++;
+            FastPlayer q = path.get(tick);
+            boolean height = false;
+            for (ProofSearch.Entry e : entries) {
+                if (e.shape == null ? q.posY < e.low || q.posY > e.high || Math.abs(e.node.vy - q.motionY) > (ExactRun.ROUNDED ? 1.0e-9 : 0.0) : !e.shape.holds(q.posY, q.motionY, 1.0e-9)) continue;
+                if (e.node.ground != q.onGround || !e.node.carries(q)) continue;
+                height = true;
+                if (e.node.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-7)) return;
+            }
+            lost = tick;
+            System.out.println("REFERENCE LOST at " + tick + (height ? " (height present) " : " (height missing) ") + q.describe());
+        }
+
+        private static void levels(int tick, Collection<ProofSearch.Entry> entries) {
+            Set<String> vertical = new TreeSet<String>();
+            Map<String, Integer> count = new TreeMap<String, Integer>();
+            for (ProofSearch.Entry e : entries) {
+                count.merge(String.format(Locale.ROOT, "%.0f%s", Math.floor(e.low), e.node.ground ? "g" : ""), 1, Integer::sum);
+                vertical.add(String.format(Locale.ROOT, "%.3f..%.3f/%+.3f%s", e.low, e.high, e.node.vy, e.node.ground ? "g" : ""));
+            }
+            System.out.println("LEVELS " + tick + " " + count);
+            String text = vertical.toString();
+            System.out.println("LAYER " + tick + " nodes " + entries.size() + " vertical " + vertical.size() + " " + text.substring(0, Math.min(text.length(), 300)));
+        }
+    }
+
+    private static void least(ExactCase c, List<FastPlayer> path, int target) {
+        ProofSearch search = new ProofSearch(c::rules, c.reach, c.goal, c.horizon, 1, 1, 0.0, true, 0L, null);
+        StringBuilder line = new StringBuilder("LEAST TICKS along the reference (remaining/bound):");
+        for (int i = 0; i < path.size(); i++) {
+            FastPlayer q = path.get(i);
+            ProofNode at = new ProofNode(i, q.posY, q.motionY, q.onGround, 0, 0, ProofSet.point(q.posX, q.posZ, q.motionX, q.motionZ));
+            int need = 0;
+            while (need <= c.horizon && !search.alive(at, c.reach.ways(need, q.posY, q.motionY, q.onGround))) need++;
+            line.append(' ').append(target - i).append('/').append(need);
+            if (c.map == null) continue;
+            need = 0;
+            while (need <= c.horizon && !c.map.alive(at.set, q.posY, q.posY, q.motionY, q.onGround, need)) need++;
+            line.append('/').append(need);
+        }
+        System.out.println(line);
+    }
+
+    public static void main(String[] args) throws Exception {
+        int target = Integer.parseInt(args[0]);
+        RouteBenchSuite.Problem p = load();
+        int horizon = Integer.getInteger("pkc.proof.horizon", target - 1);
+        ExactCase c = problem(p, horizon);
+        FastPlayer start = c.start;
+        ProofSearch.Goal goal = c.goal;
+        long nanos = (long) (Double.parseDouble(System.getProperty("pkc.proof.seconds", "18")) * 1e9);
+        if (c.map != null) {
+            say("MAP pads %d useful %d slime %d least %d seconds %.1f", c.map.size(), c.map.useful().length, c.map.slimes(), c.least(), c.mapSeconds);
+            if (Boolean.getBoolean("pkc.proof.pads")) System.out.print(c.map.describe());
+        }
+        say("CASE %s T %d horizon %d start %.4f %.4f %.4f v %.4f %.4f %.4f %s goal x %.4f..%.4f y %.4f z %.4f..%.4f reference %d",
+                p.label, target, horizon, start.posX, start.posY, start.posZ, start.motionX, start.motionY, start.motionZ,
+                start.onGround ? "g" : "a", goal.minX, goal.maxX, goal.y, goal.minZ, goal.maxZ, p.target);
+        say("REGION margin %.2f length %.2f y %.3f..%.3f vertical states %.0f of %d worlds %d liquids %d setup %.1f s",
+                c.margin, c.length, c.heights[0], c.heights[1], c.heights[2], c.reach.states(), c.worlds.size(), c.liquids == null ? 0 : c.liquids.size(), c.seconds);
+        List<FastPlayer> path = System.getProperty("pkc.proof.route") != null ? route(p, System.getProperty("pkc.proof.route"))
+                : Boolean.getBoolean("pkc.proof.reference") ? path(p, p.target) : null;
+        FastPlayer end = path == null ? null : path.get(path.size() - 1);
+        boolean arrives = path != null && path.size() - 1 <= horizon && end.onGround && goalHolds(p.goal.region(), end);
+        if (path != null) say("PATH ticks %d reaches the goal in time %s", path.size() - 1, arrives);
+        if (path != null) least(c, path, path.size() - 1);
+        if (path != null && Boolean.getBoolean("pkc.proof.show")) for (int i = 0; i < path.size(); i++) System.out.println("WALK " + i + " " + path.get(i).describe());
+        if (Boolean.getBoolean("pkc.proof.boundOnly")) return;
+        if (Boolean.getBoolean("pkc.proof.tube")) {
+            follow(c, null, nanos);
+            return;
+        }
+        Follow watch = new Follow(path, arrives, Boolean.getBoolean("pkc.proof.layers"));
+        ExactRun run = new ExactRun(c);
+        run.watch = watch;
+        run.say = System.out::println;
+        ExactLandDecide decide = "false".equals(System.getProperty("pkc.proof.decide")) ? null : new ExactLandDecide(c, () -> false, nanos);
+        if (decide != null) decide.say = System.out::println;
+        if (decide != null && path != null) decide.before = learn -> {
+            ExactLearnRun judge = new ExactLearnRun(learn);
+            learn.judge = judge;
+            System.out.println("HUNT known route followed to tick " + judge.follow(path));
+        };
+        run.decide = decide;
+        ExactReport report = run.run(nanos);
+        if (decide != null) for (ExactLand.Move m : decide.found) System.out.println("ROW " + m.keys + " " + m.yaw);
+        if (Boolean.getBoolean("pkc.proof.follow") && run.trail != null && report.open != null) {
+            follow(c, run.trail, (long) (Double.parseDouble(System.getProperty("pkc.tube.seconds", "30")) * 1e9));
+        }
+        if (run.last.goal != null) {
+            ProofRules rules = c.rules();
+            List<String> chain = new ArrayList<String>();
+            for (ProofSearch.Entry e = run.last.goal; e != null; e = e.parent) chain.add(0, ProofSearch.describe(e, rules));
+            for (String line : chain) System.out.println(line);
+        }
+        String verdict = report.found ? "LANDED in " + decide.found.size() : report.refused >= target - 1 ? "PROVED" : report.refused >= 0 ? "nothing up to " + horizon
+                : report.open != null ? "OPEN goal possible at " + report.open.ticks() + (report.stopped ? " in the last full pass" : "")
+                : report.stopped ? "OPEN time out in layer " + run.last.reachedLayers : "UNSUPPORTED nothing up to " + horizon;
+        say("RESULT %s T %d %s passes %d nodes %d made %d seconds %.2f setup %.2f unsupported %s%s%s", p.label, target, verdict, report.passes, report.nodes, report.made,
+                report.seconds, c.seconds, report.unsupported, report.leftRegion ? " left region" : "",
+                path == null ? "" : watch.lost < 0 ? " reference kept in " + watch.seen + " layers" : " REFERENCE LOST at " + watch.lost);
+    }
+
+    private static void follow(ExactCase c, ProofTrail trail, long nanos) {
+        ProofTube tube = new ProofTube(c.worlds.get(0), c.reach, c.map, c.goal, c.horizon);
+        tube.trail = trail;
+        List<ProofTube.Step> chain = tube.run(c.start, Long.getLong("pkc.tube.seed", 1L), nanos);
+        if (chain != null) for (ProofTube.Step s : chain) System.out.println("KEYS " + s.keys + " yaw " + s.at.yaw + " " + s.at.describe());
+    }
+}

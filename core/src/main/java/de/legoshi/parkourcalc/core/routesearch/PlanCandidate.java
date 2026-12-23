@@ -67,6 +67,7 @@ final class PlanCandidate {
     private int repairs;
     private int starts;
     volatile boolean closed;
+    volatile boolean alongWalls;
     volatile boolean tight;
     private double nearest = Double.MAX_VALUE;
     private boolean close;
@@ -105,6 +106,7 @@ final class PlanCandidate {
                 c.rects = map.standsOn(draft.surfaces[i], c.rects);
             }
             c.ground = draft.ground[i];
+            c.quiet = draft.quiet[i];
             int middle = PlanVault.middle(draft.floors[i]);
             int under = Math.max(draft.floors[i], middle);
             c.lower = under < 0 ? null : scene.contactAt(at[0], map.surfaces[under].height, at[1], false, map.surfaces[under].slipperiness);
@@ -135,6 +137,7 @@ final class PlanCandidate {
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
             c.slack = c.climbedTo && !draft.climbs[0].slips() ? draft.climbs[0].slack - 1 : -1;
             c.slipAt = c.climbedTo && draft.climbs[0].slips() ? draft.climbs[0].slack - 1 : -1;
+            c.slipTo = c.slipAt < 0 ? -1 : draft.climbs[0].turn - 1;
             if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo && draft.floors[i] != PlanHop.ROOF) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
                 c.ceiling = scene.ceilingAt(draft.roofs[i], from[0], from[1]);

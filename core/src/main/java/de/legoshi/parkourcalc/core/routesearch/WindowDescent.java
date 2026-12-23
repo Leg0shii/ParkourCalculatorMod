@@ -810,7 +810,7 @@ final class WindowDescent {
             if (!play(plan, now)) {
                 return kept;
             }
-            boolean follows = trail != null && outer == 0;
+            boolean follows = trail != null && outer == 0 && trail.length > rollout.length;
             boolean strays = keeps && outer > 0 && strays();
             longer += strays && longer < STRAY_ROUNDS ? 1 : 0;
             rollout.ignoreInertia = follows;

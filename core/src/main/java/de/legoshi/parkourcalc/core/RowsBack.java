@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.RunReturn;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
@@ -52,20 +53,22 @@ final class RowsBack {
     private final int[] keys;
     private final float[] yaws;
     private final FastPlayer[] states;
-    private final FastWorld[] timeline;
+    private final FastWorld[] after;
     private final int most;
     private FastRoute origin;
     private FastWorld[] before;
     private final RouteSearch.Patches patches;
     private final int spanFirst;
+    private final RowsBack root;
     private int changed;
     private volatile String note = "";
 
-    private RowsBack(FastRoute world, List<InputRow> old, FastWorld[] timeline, RouteSearch.Patches patches, int spanFirst) {
+    private RowsBack(FastRoute world, List<InputRow> old, FastWorld[] timeline, FastWorld[] after, RouteSearch.Patches patches, int spanFirst) {
         this.patches = patches;
         this.spanFirst = spanFirst;
+        this.root = this;
         this.old = old;
-        this.timeline = timeline;
+        this.after = after;
         int n = old.size();
         keys = new int[n];
         yaws = new float[n];
@@ -90,7 +93,33 @@ final class RowsBack {
         most = room;
     }
 
+    private RowsBack(RowsBack from, FastRoute origin, FastWorld[] before, FastWorld[] after) {
+        root = from.root;
+        endYaw = from.endYaw;
+        old = from.old;
+        keys = from.keys;
+        yaws = from.yaws;
+        states = from.states;
+        most = from.most;
+        spanFirst = from.spanFirst;
+        patches = from.patches;
+        this.origin = origin;
+        this.before = before;
+        this.after = after;
+    }
+
+    RowsBack pressed(FastRoute origin, FastWorld[] worlds, PressedBlocks press, int left) {
+        FastWorld[] route = Arrays.copyOf(worlds, MOST_FOUND + 1);
+        for (int i = worlds.length; i < route.length; i++) route[i] = worlds[worlds.length - 1];
+        return new RowsBack(this, origin, route, press.openFor(after, left));
+    }
+
     static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first, RouteSearch.Patches patches) {
+        return of(mc, real, end, rows, spanFirst, first, patches, patches, patches);
+    }
+
+    static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first,
+                       RouteSearch.Patches patches, RouteSearch.Patches was, RouteSearch.Patches stays) {
         List<InputRow> old = new ArrayList<InputRow>();
         for (int i = first; i < rows.size() && old.size() < CHECKED; i++) {
             if (rows.get(i).isTeleportEnabled()) break;
@@ -101,18 +130,26 @@ final class RowsBack {
             FastRoute.Start start = FastRoute.Start.read(real, end);
             for (int n = old.size(); n >= 2; n = n > MOST ? Math.max(MOST, n / 2) : 0) {
                 List<InputRow> part = old.subList(0, n);
-                AABB region = region(real, end, part, first, patches);
-                FastRoute world = FastRoute.build(mc, start, region, patches, first, n);
+                AABB region = region(real, end, part, first, was);
+                FastRoute world = FastRoute.build(mc, start, region, was, first, n);
                 if (world == null) continue;
-                FastWorld[] timeline = world.timeline(patches, first, n);
-                if (timeline == null) {
-                    timeline = new FastWorld[n + 1];
-                    Arrays.fill(timeline, world.world);
-                }
-                return new RowsBack(world, part, timeline, patches, spanFirst);
+                FastRoute later = was == stays ? world : FastRoute.build(mc, start, region, stays, first, n);
+                if (later == null) continue;
+                FastWorld[] timeline = worlds(world, was, first, n);
+                FastWorld[] after = was == stays ? timeline : worlds(later, stays, first, n);
+                return new RowsBack(world, part, timeline, after, patches, spanFirst);
             }
             return null;
         });
+    }
+
+    private static FastWorld[] worlds(FastRoute world, RouteSearch.Patches patches, int first, int count) {
+        FastWorld[] out = world.timeline(patches, first, count);
+        if (out == null) {
+            out = new FastWorld[count + 1];
+            Arrays.fill(out, world.world);
+        }
+        return out;
     }
 
     private static AABB region(Simulator real, Checkpoint end, List<InputRow> old, int first, RouteSearch.Patches patches) {
@@ -264,7 +301,7 @@ final class RowsBack {
             }
             worlds = new FastWorld[n + 1];
             for (int i = 0; i < lead; i++) worlds[i] = before[Math.min(MOST_FOUND, skipped + i)];
-            System.arraycopy(timeline, 0, worlds, lead, old.size() + 1);
+            System.arraycopy(after, 0, worlds, lead, old.size() + 1);
             FastPlayer p = origin.startPlayer();
             FastPlayer at = null;
             Movement189 movement = Movement189.on(before[0]);
@@ -359,7 +396,7 @@ final class RowsBack {
                     facing += turn;
                 }
             }
-            changed = back.ticks - lead + 1;
+            root.changed = back.ticks - lead + 1;
         }
     }
 

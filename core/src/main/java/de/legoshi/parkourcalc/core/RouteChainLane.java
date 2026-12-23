@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.routesearch.RouteChain;
@@ -19,6 +20,7 @@ import java.util.function.Supplier;
 final class RouteChainLane {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.chain"));
+    private static final boolean FOLLOWS = !"false".equals(System.getProperty("pkc.route.chainFollows"));
     private static final boolean NOTES = Boolean.getBoolean("pkc.chain.note");
     private static final int THREADS = Integer.getInteger("pkc.route.chainThreads", 14);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
@@ -54,7 +56,9 @@ final class RouteChainLane {
                    IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
         this.base = base;
         this.timeline = timeline;
-        this.start = start;
+        this.start = start.copy();
+        this.start.follows = FOLLOWS;
+        this.start.facing = start.yaw;
         this.goal = goal;
         this.build = build;
         this.workers = workers;
@@ -78,7 +82,11 @@ final class RouteChainLane {
             }
             return enough() || best == 0 && System.nanoTime() - t0 > EMPTY_NANOS;
         };
-        c.onRoute = (keys, yaws) -> {
+        c.onRoute = (keys, found) -> {
+            if (keys.length >= shortest) {
+                return;
+            }
+            float[] yaws = FOLLOWS ? FacingTurn.followed(start.yaw, found) : found;
             List<InputRow> rows = build.rows(keys, yaws);
             boolean lands = rows != null && build.lands(rows);
             gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : build.replays(keys, yaws) ? " turns failed" : " replay failed", (System.nanoTime() - t0) / 1e9));

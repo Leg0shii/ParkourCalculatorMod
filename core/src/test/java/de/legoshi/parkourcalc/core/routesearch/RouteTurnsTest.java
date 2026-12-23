@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -117,6 +118,29 @@ public class RouteTurnsTest {
         float[] settled = new RouteTurnsBeam(world, null, origin(world), keys, yaws, goal, 3_000_000L, () -> false).settle();
         assertNotNull(settled);
         assertTrue(goal.reached(run(world, settled, true, false)));
+    }
+
+    @Test
+    public void aPlayerThatFollowsItsFacingWalksWhatTheRelativeTurnsWalk() {
+        course();
+        FastWorld world = world(false);
+        Movement189 movement = new Movement189(world);
+        for (float start : new float[]{-90.0F, 624.0738F, -1000.5F}) {
+            FastPlayer found = origin(world);
+            found.yaw = start;
+            FastPlayer rows = found.copy();
+            found.follows = true;
+            found.facing = start;
+            float[] facings = FacingTurn.followed(start, yaws);
+            for (int t = 0; t < TICKS; t++) {
+                found.yaw = yaws[t];
+                movement.tick(found, keys[t]);
+                rows.yaw += FacingTurn.to(rows.yaw, facings[t]);
+                movement.tick(rows, keys[t]);
+                assertEquals(found.posX, rows.posX, 0.0);
+                assertEquals(found.posZ, rows.posZ, 0.0);
+            }
+        }
     }
 
     @Test

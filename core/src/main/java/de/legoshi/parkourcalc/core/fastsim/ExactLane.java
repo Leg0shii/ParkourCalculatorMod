@@ -1,0 +1,632 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+public final class ExactLane implements Runnable {
+
+    public static final boolean ON = !"false".equals(System.getProperty("pkc.route.exact"));
+    public static final boolean WORDS = Boolean.getBoolean("pkc.route.exactWords");
+
+    public interface Door {
+        boolean found(int[] keys, float[] yaws);
+    }
+
+    public static final class Config {
+        public int threads = 1;
+        public int alone = 1;
+        public long nanos = Long.getLong("pkc.route.exactMs", 60_000L) * 1_000_000L;
+        public long firstNanos = Long.getLong("pkc.route.exactFirstMs", 1_500L) * 1_000_000L;
+        public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / (WORDS ? 5 : 8));
+        public long hungerNanos = Long.getLong("pkc.route.exactHungerMs", 4_000L) * 1_000_000L;
+        public int most = Integer.getInteger("pkc.route.exactMost", 120);
+        public int longest = Integer.MAX_VALUE;
+        public boolean climbs = true;
+        public int tailFirst = 20;
+        public int tailsOver = QUICK_TICKS;
+        public long tailNanos;
+        public BooleanSupplier stopped = () -> false;
+        public BooleanSupplier searching = () -> false;
+        public BooleanSupplier improving = () -> false;
+        public BooleanSupplier memoryFull = () -> false;
+        public Runnable changed = () -> { };
+        public Door door;
+        public ExactMemory memory = new ExactMemory();
+    }
+
+    private static final long POLL_MILLIS = 20L;
+    private static final int GLANCE_MOST = 45;
+    private static final int QUICK_TICKS = 30;
+    private static final int STEP = 3;
+    private static final int STEP_MOST = 24;
+    private static final int REACH = 8;
+    private static final int HUNGER_MOST = 60;
+    private static final int TAIL_LEAST = 3;
+    private static final int HANDED_MOST = 3;
+    private static final int TAIL_STEP = 5;
+    private static final int TAIL_LEAP = 20;
+    private static final double TAIL_QUICK = 1.0;
+    private static final double QUICK_SECONDS = 0.25;
+    private static final double SLOW_SECONDS = 4.0;
+    private static final double LEAST_SECONDS = 3.0;
+    private static final double PATIENCE = 10.0;
+    private static final long BOX_BYTES = 400L;
+    private static final double BESIDE = 0.3 + 1.0e-6;
+    private static final double SAME_HEIGHT = ExactCase.GOAL_TOLERANCE;
+    private static final int NONE = Integer.MAX_VALUE;
+
+    private final FastWorld world;
+    private final FastWorld[] timeline;
+    private final FastPlayer start;
+    private final AABB goal;
+    private final Supplier<List<InputRow>> route;
+    private final Config config;
+    private final long began = System.nanoTime();
+    private final StringBuffer log = new StringBuffer();
+    private volatile ExactVerdict verdict = new ExactVerdict(ExactVerdict.State.ASKING, 0, 0, "", 0.0);
+    private volatile boolean cancelled;
+    private volatile boolean full;
+    private int refused;
+    private int ceiling = NONE;
+    private int glanced = NONE;
+    private int hopeless;
+    private int cut = NONE;
+    private int hunted = NONE;
+    private int tried;
+    private int step = STEP;
+    private double lastSeconds;
+    private double height;
+    private int above = NONE;
+    private volatile int asked;
+    private boolean lookedUp;
+    private volatile Way latest;
+    private Way tailed;
+    private int left;
+    private int leap;
+    private int reached;
+    private int wall = NONE;
+    private int askedFrom;
+    private boolean tailsOver;
+    private boolean wholeAgain;
+    private int tooWide = NONE;
+    private int handedAt;
+    private int handed;
+
+    public ExactLane(FastWorld world, FastWorld[] timeline, FastPlayer start, AABB goal, Supplier<List<InputRow>> route, Config config) {
+        this.world = world;
+        this.timeline = timeline;
+        this.start = start.copy();
+        this.goal = goal;
+        this.route = route;
+        this.config = config;
+    }
+
+    public ExactVerdict verdict() {
+        return verdict;
+    }
+
+    public boolean near(int best) {
+        int at = asked;
+        return at > 0 && best - 1 - at <= STEP;
+    }
+
+    public void cancel() {
+        cancelled = true;
+    }
+
+    public String note() {
+        return verdict + (log.length() == 0 ? "" : " [" + log.toString().trim() + "]");
+    }
+
+    @Override
+    public void run() {
+        ExactVerdict.State end = ExactVerdict.State.SPENT;
+        String why = "";
+        try {
+            why = notCovered();
+            end = why.isEmpty() ? ask() : ExactVerdict.State.NOT_COVERED;
+        } catch (CancellationException e) {
+            why = "stopped";
+        } catch (InterruptedException e) {
+            why = "stopped";
+            Thread.currentThread().interrupt();
+        } catch (OutOfMemoryError e) {
+            why = "out of memory";
+        } catch (Throwable e) {
+            end = ExactVerdict.State.NOT_COVERED;
+            why = e instanceof IllegalStateException ? e.getMessage() : String.valueOf(e.getCause() == null ? e : e.getCause());
+        }
+        List<InputRow> rows = route.get();
+        if (rows != null && refused > 0) config.memory.along(world, timeline, replay(rows), goal);
+        say(end, end == ExactVerdict.State.SPENT && why.isEmpty() ? "time is over" : why);
+    }
+
+    private ExactVerdict.State ask() throws Exception {
+        refused = config.memory.refused(world, timeline, start, goal);
+        if (refused > 0) {
+            note("%d known", refused);
+            say(ExactVerdict.State.ASKING, "");
+        }
+        while (true) {
+            check();
+            int best = ticks();
+            if (best > 0 && !steady(route.get())) throw new IllegalStateException("movement effects change on the way");
+            if (best > 0 && refused >= best - 1) {
+                boolean there = arrives(route.get());
+                if (there && refused >= best) throw new IllegalStateException("a route of " + best + " ticks where " + refused + " were refused");
+                if (there) return ExactVerdict.State.SETTLED;
+                if (!config.searching.getAsBoolean()) throw new IllegalStateException("the route ends at another height");
+            }
+            if (best > 0 && tails(best)) continue;
+            int horizon = best <= 0 ? first() : best > config.longest || best > QUICK_TICKS && config.improving.getAsBoolean() ? 0 : next(best);
+            if (horizon <= 0) {
+                asked = 0;
+                boolean done = best > 0 && refused >= highest(best);
+                if (done && verdict.state != ExactVerdict.State.OPEN) say(ExactVerdict.State.OPEN, "");
+                if (done && !config.searching.getAsBoolean()) return ExactVerdict.State.OPEN;
+                if (!config.climbs && best > 0 && !config.searching.getAsBoolean()) return ExactVerdict.State.SPENT;
+                Thread.sleep(POLL_MILLIS);
+                continue;
+            }
+            if (late()) return ExactVerdict.State.SPENT;
+            boolean glance = horizon == best - 1 && glances(best);
+            if (glance) glanced = horizon;
+            boolean last = horizon >= cut;
+            asked = horizon;
+            put(horizon, glance ? config.climbs ? config.firstNanos : config.nanos : last ? config.nanos : (long) (1.0e9 * Math.max(LEAST_SECONDS, PATIENCE * lastSeconds)), glance);
+        }
+    }
+
+    private boolean late() {
+        return System.nanoTime() - began > config.nanos && !config.searching.getAsBoolean();
+    }
+
+    private int highest(int best) {
+        return Math.min(Math.min(best, ceiling) - 1, config.most);
+    }
+
+    private int first() {
+        if (config.door == null || Math.max(refused, hopeless) >= HUNGER_MOST || System.nanoTime() - began < config.hungerNanos) return 0;
+        if (ceiling == NONE) return climb(config.most + 1);
+        tried = Math.max(tried, ceiling) + 1;
+        return tried <= Math.min(ceiling + REACH, config.most) ? tried : 0;
+    }
+
+    private boolean glances(int best) {
+        return best <= (config.climbs ? GLANCE_MOST : config.tailNanos > 0L ? config.tailsOver : config.most) && glanced > best - 1;
+    }
+
+    int next(int best) {
+        if (config.climbs) return climb(best);
+        return glances(best) && best - 1 > refused && (best - 1 < ceiling || best - 1 < hunted) ? best - 1 : 0;
+    }
+
+    private int climb(int best) {
+        int top = highest(best);
+        if (top <= refused) return config.door != null && best - 1 > ceiling && best - 1 < hunted && best <= config.most ? best - 1 : 0;
+        if (top == best - 1 && glances(best)) return top;
+        int limit = Math.min(top, cut - 1);
+        if (limit <= refused) return top - refused <= STEP ? top : refused + 1;
+        int from = Math.max(refused, hopeless);
+        int most = cut == NONE || from >= cut ? step : Math.min(step, Math.max(1, (cut - from) / 2));
+        return Math.min(limit, from + most);
+    }
+
+    private boolean tails(int best) throws Exception {
+        if (config.climbs || config.door == null || config.tailNanos <= 0L || best <= config.tailsOver || config.improving.getAsBoolean()) return false;
+        if (best == handedAt && handed >= HANDED_MOST) return false;
+        Way way = way();
+        if (way == null || way.ticks() != best) return true;
+        if (way != tailed) follow(way);
+        if (tailsOver) {
+            if (wholeAgain || way.clicks || best > config.longest || Math.max(refused, hopeless) >= best - 1) return false;
+            wholeAgain = true;
+            asked = best - 1;
+            put(best - 1, config.nanos, true);
+            return true;
+        }
+        int from = way.ticks() - left;
+        if (from <= 0) {
+            asked = best - 1;
+            put(best - 1, config.tailNanos, true);
+            if (refused < best - 1 && !tailsOver && ticks() == best) shorter();
+            return true;
+        }
+        FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
+        FastWorld there = later == null ? world : later[0];
+        FastPlayer at = way.states.get(from);
+        asked = best - 1;
+        askedFrom = from;
+        if (config.memory.refused(there, later, at, goal) >= left - 1) {
+            longer(best);
+            return true;
+        }
+        long since = System.nanoTime();
+        full = false;
+        BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || !still(at, from, best) || System.nanoTime() - since > config.tailNanos);
+        int answer = tail(there, later, at, left - 1, stop, since);
+        double seconds = (System.nanoTime() - since) / 1.0e9;
+        if (answer == ExactRun.Decide.FOUND) {
+            handed = best == handedAt ? handed + 1 : 1;
+            handedAt = best;
+            return true;
+        }
+        if (!still(at, from, best)) return true;
+        if (stop.getAsBoolean()) {
+            shorter();
+            return true;
+        }
+        leap = seconds < TAIL_QUICK ? TAIL_LEAP : TAIL_STEP;
+        longer(best);
+        return true;
+    }
+
+    private void longer(int best) {
+        reached = left;
+        if (left >= tooWide) {
+            tooWide = NONE;
+            wall = NONE;
+        }
+        int most = Math.min(best, config.longest);
+        if (wall < NONE) {
+            halfway();
+            return;
+        }
+        if (left >= most) tailsOver = true;
+        left = most - left - leap < TAIL_STEP ? most : left + leap;
+    }
+
+    private void shorter() {
+        wall = left;
+        tooWide = left;
+        halfway();
+    }
+
+    private void halfway() {
+        left = (reached + wall) / 2;
+        if (left - reached < TAIL_LEAST || full) tailsOver = true;
+    }
+
+    private void follow(Way way) {
+        int from = askedFrom;
+        boolean same = tailed != null && from > 0 && from < way.ticks() - TAIL_LEAST && from < tailed.ticks() && same(way.states.get(from), tailed.states.get(from));
+        tailed = way;
+        left = same ? way.ticks() - from : Math.min(config.tailFirst, way.ticks());
+        leap = same ? TAIL_STEP : TAIL_LEAP;
+        reached = 0;
+        wall = tooWide;
+        askedFrom = 0;
+        tailsOver = way.clicks;
+        wholeAgain = false;
+    }
+
+    private boolean still(FastPlayer at, int from, int best) {
+        Way now = way();
+        return now != null && now.ticks() == best && same(now.states.get(from), at);
+    }
+
+    private static boolean same(FastPlayer a, FastPlayer b) {
+        return ExactMemory.state(a).equals(ExactMemory.state(b));
+    }
+
+    private int tail(FastWorld there, FastWorld[] later, FastPlayer at, int horizon, BooleanSupplier stop, long since) throws Exception {
+        ExactCase problem;
+        try {
+            problem = new ExactCase(later, there, at, target(), horizon, true, null, stop, () -> 0);
+        } catch (CancellationException e) {
+            check();
+            note("last %d %s in the setup", horizon + 1, full ? "too big" : "cut");
+            return ExactRun.Decide.UNKNOWN;
+        }
+        boolean known = !problem.leavesWorld && covers(problem.region);
+        ExactLandDecide end = new ExactLandDecide(problem, stop, config.tailNanos);
+        ExactReport report = run(problem, stop, end).run(Math.max(1L, config.tailNanos - (System.nanoTime() - since)));
+        double seconds = (System.nanoTime() - since) / 1.0e9;
+        if (!end.found.isEmpty()) {
+            boolean taken = open(end.found, askedFrom, at);
+            note("last %d in %d%s %.2fs", horizon + 1, end.found.size(), taken ? "" : " but not taken", seconds);
+            return taken ? ExactRun.Decide.FOUND : ExactRun.Decide.UNKNOWN;
+        }
+        boolean no = report.refused >= horizon;
+        if (no && known) config.memory.refuse(there, later, at, goal, horizon, problem.region);
+        note("last %d %s%s %.2fs %d", horizon + 1, known ? "" : "beyond the known blocks ", no ? "no" : stop.getAsBoolean() ? "cut" : "open", seconds, report.nodes);
+        return no ? ExactRun.Decide.REFUSED : ExactRun.Decide.UNKNOWN;
+    }
+
+    private ExactRun run(ExactCase problem, BooleanSupplier stop, ExactLandDecide end) {
+        ExactRun run = new ExactRun(problem);
+        run.threads = config.searching.getAsBoolean() ? config.threads : Math.max(config.threads, config.alone);
+        run.stopped = stop;
+        run.watch = new Load();
+        run.decide = end;
+        run.passes = run.passes.stream().filter(pass -> !pass.paired).collect(Collectors.toList());
+        return run;
+    }
+
+    private void put(int horizon, long nanos, boolean glance) throws Exception {
+        long since = System.nanoTime();
+        full = false;
+        BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || overtaken(horizon) || System.nanoTime() - since > nanos);
+        ExactCase problem;
+        try {
+            problem = new ExactCase(timeline, world, start, target(), horizon, true, null, stop, () -> config.climbs ? above(stop) : 0);
+        } catch (CancellationException e) {
+            note("%d %s in the setup %.2fs", horizon, full ? "too big" : "cut", (System.nanoTime() - since) / 1.0e9);
+            if (!glance || full) unfinished(horizon);
+            return;
+        }
+        boolean known = !problem.leavesWorld && covers(problem.region);
+        if (!known && config.climbs) {
+            ceiling = Math.min(ceiling, horizon);
+            hunted = 0;
+            tried = config.most;
+            step = Math.max(1, step / 2);
+            note("%d leaves the known blocks %s", horizon, problem.leavesWorld ? problem.beyond : new ExactWorlds(timeline, world, horizon).unseen(problem.region));
+            return;
+        }
+        hopeless = Math.max(hopeless, Math.min(horizon, problem.least()) - 1);
+        ExactLandDecide end = config.door == null ? null : new ExactLandDecide(problem, stop, nanos);
+        ExactRun run = run(problem, stop, end);
+        long left = nanos - (System.nanoTime() - since);
+        ExactReport report = run.run(Math.max(1L, left));
+        double seconds = (System.nanoTime() - since) / 1.0e9;
+        if (end != null && !end.found.isEmpty()) {
+            note("%d found%s %.2fs %d", horizon, open(end.found, 0, start) ? "" : " but not taken", seconds, report.nodes);
+            if (overtaken(horizon)) return;
+        }
+        if (report.refused >= horizon && !known) {
+            tailsOver = true;
+            hopeless = Math.max(hopeless, horizon);
+            note("%d no in the known blocks %.2fs %d", horizon, seconds, report.nodes);
+            return;
+        }
+        if (report.refused >= horizon) {
+            refuse(horizon, problem.region);
+            lastSeconds = seconds;
+            step = seconds < QUICK_SECONDS ? Math.min(STEP_MOST, 2 * step) : seconds > SLOW_SECONDS ? 1 : STEP;
+            if (cut <= horizon) cut = NONE;
+            note("%d no %.2fs %d", horizon, seconds, report.nodes);
+            say(ExactVerdict.State.ASKING, "");
+            return;
+        }
+        if (known && report.open != null && report.certain()) refuse(report.open.ticks() - 1, problem.region);
+        boolean stopped = report.stopped || stop.getAsBoolean();
+        String state = !known ? "beyond the known blocks" : full ? "too big" : stopped ? "cut" : report.open == null ? "not covered" : "open";
+        note("%d %s%s %.2fs %d", horizon, state, report.open == null ? "" : " at " + report.open.ticks(), seconds, report.nodes);
+        say(ExactVerdict.State.ASKING, "");
+        if (glance && stopped) return;
+        if (stopped) {
+            unfinished(horizon);
+            return;
+        }
+        ceiling = Math.min(ceiling, horizon);
+        hunted = Math.min(hunted, horizon);
+    }
+
+    private int above(BooleanSupplier stop) {
+        if (!lookedUp) above = ExactCase.above(ExactWorlds.distinct(timeline, world, null, config.most + 1), start, target(), config.most, stop);
+        lookedUp = true;
+        return above;
+    }
+
+    private ProofSearch.Goal target() {
+        return new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, height, ExactCase.GOAL_TOLERANCE);
+    }
+
+    private boolean open(List<ExactLand.Move> moves, int from, FastPlayer at) {
+        Way before = from == 0 ? null : way();
+        if (from > 0 && (before == null || before.ticks() <= from || !same(before.states.get(from), at))) return false;
+        int[] keys = new int[from + moves.size()];
+        float[] yaws = new float[keys.length];
+        for (int t = 0; t < keys.length; t++) {
+            keys[t] = t < from ? before.keys[t] : moves.get(t - from).keys;
+            yaws[t] = t < from ? before.yaws[t] : moves.get(t - from).yaw;
+        }
+        return config.door.found(keys, yaws);
+    }
+
+    private boolean tooBig() {
+        if (!full && config.memoryFull.getAsBoolean()) full = true;
+        return full;
+    }
+
+    private void unfinished(int horizon) {
+        if (overtaken(horizon)) return;
+        if (full || horizon >= cut) {
+            ceiling = Math.min(ceiling, horizon);
+        } else {
+            cut = horizon;
+            step = Math.max(1, step / 2);
+        }
+    }
+
+    private void refuse(int ticks, double[] region) {
+        if (ticks <= refused) return;
+        refused = ticks;
+        config.memory.refuse(world, timeline, start, goal, ticks, region);
+    }
+
+    private boolean overtaken(int horizon) {
+        int best = ticks();
+        return best > 0 && best <= horizon;
+    }
+
+    private int ticks() {
+        List<InputRow> rows = route.get();
+        return rows == null ? 0 : rows.size();
+    }
+
+    private boolean steady(List<InputRow> rows) {
+        for (InputRow row : rows) {
+            if (row.getSpeedAmplifier() != start.speed || row.getSlownessAmplifier() != start.slowness || row.getJumpBoostAmplifier() != start.jumpBoost) return false;
+        }
+        return true;
+    }
+
+    private Way way() {
+        List<InputRow> rows = route.get();
+        Way last = latest;
+        if (rows == null || last != null && last.rows == rows) return rows == null ? null : last;
+        Way now = new Way(rows);
+        latest = now;
+        return now;
+    }
+
+    List<FastPlayer> replay(List<InputRow> rows) {
+        return new Way(rows).states;
+    }
+
+    private final class Way {
+
+        private final List<InputRow> rows;
+        private final List<FastPlayer> states = new ArrayList<FastPlayer>();
+        private final int[] keys;
+        private final float[] yaws;
+        private final boolean clicks;
+
+        Way(List<InputRow> rows) {
+            this.rows = rows;
+            keys = new int[rows.size()];
+            yaws = new float[keys.length];
+            states.add(start.copy());
+            Movement189 model = new Movement189(world);
+            FastSimulator sim = new FastSimulator(model);
+            sim.restoreCheckpoint(new FastSimulator.State(start));
+            boolean any = false;
+            for (int i = 0; i < keys.length; i++) {
+                InputRow row = rows.get(i);
+                if (timeline != null) model.world(timeline[Math.min(i, timeline.length - 1)]);
+                sim.applyInput(row);
+                keys[i] = sim.keys();
+                yaws[i] = sim.player().yaw;
+                any |= row.isKeyActive(InputRow.Key.LEFT_CLICK) || row.isKeyActive(InputRow.Key.RIGHT_CLICK);
+                sim.tick();
+                states.add(sim.player().copy());
+            }
+            clicks = any;
+        }
+
+        int ticks() {
+            return keys.length;
+        }
+    }
+
+    boolean arrives(List<InputRow> rows) {
+        List<FastPlayer> way = replay(rows);
+        FastPlayer p = way.get(way.size() - 1);
+        return p.onGround && Math.abs(p.posY - height) <= SAME_HEIGHT && p.posX >= goal.min.x && p.posX <= goal.max.x && p.posZ >= goal.min.z && p.posZ <= goal.max.z;
+    }
+
+    private boolean over() {
+        return cancelled || config.stopped.getAsBoolean();
+    }
+
+    private void check() {
+        if (over()) throw new CancellationException();
+    }
+
+    static final class Halt implements BooleanSupplier {
+
+        private final BooleanSupplier reason;
+        private volatile boolean halted;
+
+        Halt(BooleanSupplier reason) {
+            this.reason = reason;
+        }
+
+        @Override
+        public boolean getAsBoolean() {
+            if (!halted && reason.getAsBoolean()) halted = true;
+            return halted;
+        }
+    }
+
+    private final class Load implements ProofSearch.Watch {
+
+        private final Map<ExactSetShape, Long> pairs = new IdentityHashMap<ExactSetShape, Long>();
+        private long bytes;
+
+        private long bytes(ProofSet set) {
+            if (set instanceof ProofBox) return BOX_BYTES;
+            int plain = set.shape.angles * set.shape.width;
+            long more = set.isPaired() ? pairs.computeIfAbsent(set.shape, s -> (long) s.pairs().product(new double[plain]).length) : 0L;
+            return BOX_BYTES + 8L * (plain + more);
+        }
+
+        @Override
+        public void layer(int tick, Collection<ProofSearch.Entry> entries) {
+            if (tick == 0) bytes = 0L;
+            for (ProofSearch.Entry e : entries) bytes += bytes(e.node.set);
+            if (bytes > config.bytes) full = true;
+        }
+    }
+
+    private String notCovered() {
+        if (world.rules() != MovementRules.V1_8_9) return "only the 1.8.9 rules";
+        for (double side : new double[] {goal.min.x, goal.max.x, goal.min.z, goal.max.z}) {
+            if (Double.isInfinite(side) || Double.isNaN(side)) return "the goal has no end on one side";
+        }
+        TreeSet<Double> tops = new TreeSet<Double>();
+        for (FastWorld w : worlds()) tops(w, tops);
+        if (tops.isEmpty()) return "nothing to stand on in the goal";
+        if (tops.last() - tops.first() > SAME_HEIGHT) return "the goal holds several heights";
+        height = tops.first();
+        return "";
+    }
+
+    private List<FastWorld> worlds() {
+        List<FastWorld> all = new ArrayList<FastWorld>();
+        for (FastWorld w : timeline == null ? new FastWorld[] {world} : timeline) if (!all.contains(w)) all.add(w);
+        return all;
+    }
+
+    private void tops(FastWorld w, TreeSet<Double> tops) {
+        double low = Math.max(goal.min.y - SAME_HEIGHT, w.minY());
+        double high = Math.min(goal.max.y + SAME_HEIGHT, w.maxY() + 1.0);
+        for (int x = floor(goal.min.x - BESIDE); x <= floor(goal.max.x + BESIDE); x++) {
+            for (int z = floor(goal.min.z - BESIDE); z <= floor(goal.max.z + BESIDE); z++) {
+                for (int y = floor(low) - 1; y <= floor(high); y++) {
+                    BlockKind kind = w.at(x, y, z);
+                    for (int i = 0; i < kind.boxCount; i++) {
+                        double top = y + kind.boxes[i * 6 + 4];
+                        if (top >= low && top <= high) tops.add(top);
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean covers(double[] region) {
+        for (FastWorld w : worlds()) {
+            if (!(region[0] - 1.0 >= w.minX() && region[1] - 1.0 >= ExactWorlds.known(w) && region[2] - 1.0 >= w.minZ()
+                    && region[3] + 1.0 <= w.maxX() && region[4] + 1.0 <= w.maxY() && region[5] + 1.0 <= w.maxZ())) return false;
+        }
+        return true;
+    }
+
+    private static int floor(double v) {
+        return (int) Math.floor(v);
+    }
+
+    private void note(String format, Object... values) {
+        log.append(' ').append(String.format(Locale.ROOT, format, values)).append(',');
+    }
+
+    private void say(ExactVerdict.State state, String why) {
+        verdict = new ExactVerdict(state, ticks(), refused, why, (System.nanoTime() - began) / 1.0e9);
+        config.changed.run();
+    }
+}

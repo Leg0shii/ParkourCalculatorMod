@@ -22,11 +22,19 @@ final class RoutePress {
         final List<InputRow> rows;
         final List<BlockOverride> blocks;
         final int click;
+        private final FastWorld[] worlds;
+        private final PressedBlocks press;
 
-        private Found(List<InputRow> rows, List<BlockOverride> blocks, int click) {
+        private Found(List<InputRow> rows, List<BlockOverride> blocks, int click, FastWorld[] worlds, PressedBlocks press) {
             this.rows = rows;
             this.blocks = blocks;
             this.click = click;
+            this.worlds = worlds;
+            this.press = press;
+        }
+
+        RowsBack after(RowsBack back, FastRoute origin) {
+            return back.pressed(origin, worlds, press, click + press.ticks - rows.size());
         }
     }
 
@@ -88,6 +96,10 @@ final class RoutePress {
             ready = null;
         }
         return out;
+    }
+
+    boolean waiting() {
+        return ready != null;
     }
 
     String note() {
@@ -152,7 +164,7 @@ final class RoutePress {
         }
         look(out, route.click, (float) route.pitch);
         out.get(route.click).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
-        return new Found(out, blocks(route), route.click);
+        return new Found(out, blocks(route), route.click, worlds, route.press);
     }
 
     private void look(List<InputRow> rows, int click, float pitch) {

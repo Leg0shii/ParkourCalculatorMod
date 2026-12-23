@@ -25,16 +25,32 @@ public final class RouteJointBench {
         start.slowness = 0;
         start.jumpBoost = 0;
         FastWorld world = p.timeline != null ? p.timeline[0] : p.world;
+        java.util.List<int[]> allKeys = new java.util.ArrayList<int[]>();
+        java.util.List<float[]> allYaws = new java.util.ArrayList<float[]>();
+        java.util.List<Boolean> arrives = new java.util.ArrayList<Boolean>();
         for (int i = 2; i < args.length; i++) {
             List<String> lines = Files.readAllLines(Paths.get(args[i]), StandardCharsets.UTF_8);
             int[] keys = new int[lines.size()];
             float[] yaws = new float[keys.length];
             for (int t = 0; t < keys.length; t++) {
                 int gap = lines.get(t).indexOf(' ');
-                keys[t] = SwapBench.keys(lines.get(t).substring(0, gap));
+                String pressed = lines.get(t).substring(0, gap);
+                keys[t] = !pressed.isEmpty() && Character.isDigit(pressed.charAt(0)) ? Integer.parseInt(pressed) : SwapBench.keys(pressed);
                 yaws[t] = Float.parseFloat(lines.get(t).substring(gap + 1));
             }
-            new RouteJointProbe(world, p.timeline, start, p.goal, keys, yaws, (k, y) -> SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/out") + "." + p.label + "." + k.length), k, y)).run(args[0]);
+            allKeys.add(keys);
+            arrives.add(!Paths.get(args[i]).getFileName().toString().matches("\\d+\\.0\\.\\d+"));
+            allYaws.add(yaws);
         }
+        java.util.function.BiConsumer<int[], float[]> save = (k, y) -> SwapBench.save(Paths.get(System.getProperty("pkc.joint.out", "/tmp/joint/out") + "." + p.label + "." + k.length), k, y);
+        if (args[0].equals("truth")) {
+            RouteJointProbe.truth(world, p.timeline, start, p.goal, allKeys, allYaws, arrives);
+            return;
+        }
+        if (args[0].equals("rows")) {
+            RouteJointProbe.rows(world, p.timeline, start, p.goal, allKeys, allYaws, arrives, save);
+            return;
+        }
+        RouteJointProbe.pool(world, p.timeline, start, p.goal, allKeys, allYaws, save);
     }
 }

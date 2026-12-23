@@ -94,6 +94,14 @@ final class PlanTimed {
         return new PlanTimed(loose, versions, Arrays.asList(ticks));
     }
 
+    PlanTimed later(int tick) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int at : since) {
+            out.add(at - tick);
+        }
+        return new PlanTimed(loose, versions, out);
+    }
+
     List<FastWorld> versions() {
         return versions;
     }

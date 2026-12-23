@@ -35,6 +35,8 @@ final class PlanEdge {
     private static final double FAR_OFF = 0.5;
     private static final int PRESS_ROUNDS = 4;
     private static final double PRESS = 1.0e-3;
+    private static final double TOUCH = 1.0e-4;
+    private static final double ASIDE = 0.01;
 
     static final class Part {
         final WindowRollout rollout;
@@ -78,6 +80,10 @@ final class PlanEdge {
     private final double[] wallX;
     private final double[] wallZ;
     private final boolean[] slides;
+    private final double[] into;
+    private final double[] full;
+    private final double[] before;
+    private final boolean[] chosen;
     private final double[] homeX;
     private final double[] homeZ;
 
@@ -99,6 +105,10 @@ final class PlanEdge {
         wallX = cone.wall[0];
         wallZ = cone.wall[1];
         slides = new boolean[n];
+        into = new double[n];
+        full = new double[n];
+        before = new double[n];
+        chosen = new boolean[n];
         homeX = new double[n + 1];
         homeZ = new double[n + 1];
         FastPlayer s = parts.get(0).rollout.states[0];
@@ -122,6 +132,12 @@ final class PlanEdge {
                 dragX[g] = drag(a, a.posX, b.posX, b.motionX, stopX[g]);
                 dragZ[g] = drag(a, a.posZ, b.posZ, b.motionZ, stopZ[g]);
                 push(r, i, g, Math.hypot(link[4], link[5]));
+                full[g] = radius[g];
+                if (stopX[g] != stopZ[g] && !slides[g] && straight[g] == 0.0) {
+                    before[g] = stopX[g] ? a.posX : a.posZ;
+                    chosen[g] = r.stop != null;
+                    into(g, stopX[g] ? link[4] : link[5], stopX[g] ? b.posX - a.posX - a.motionX : b.posZ - a.posZ - a.motionZ);
+                }
             }
         }
         places(homeX, homeZ);
@@ -130,6 +146,30 @@ final class PlanEdge {
     void along(double[] x, double[] z) {
         System.arraycopy(x, 0, homeX, 0, n + 1);
         System.arraycopy(z, 0, homeZ, 0, n + 1);
+    }
+
+    private void into(int g, double push, double rest) {
+        into[g] = Math.signum(push);
+        if (!chosen[g]) {
+            return;
+        }
+        double needed = Math.max(0.0, into[g] * rest) + (g == 0 ? TOUCH : ASIDE);
+        radius[g] = into[g] == 0.0 || needed >= full[g] ? radius[g] : Math.sqrt(full[g] * full[g] - needed * needed);
+    }
+
+    private void staysNear(int g, double from) {
+        if (chosen[g] && into[g] != 0.0 && g > 0 && !(stopX[g] ? stopX : stopZ)[g - 1]) {
+            cone.row(g, stopX[g] ? 0 : 1, false, -into[g], ASIDE - into[g] * from);
+        }
+    }
+
+    double wayIntoWall(Found f, int j) {
+        if (into[j] == 0.0) {
+            return Double.NaN;
+        }
+        double along = stopX[j] ? f.thrustZ[j] : f.thrustX[j];
+        double against = into[j] * Math.sqrt(Math.max(0.0, full[j] * full[j] - along * along));
+        return Math.toDegrees(stopX[j] ? Math.atan2(-against, along) : Math.atan2(-along, against));
     }
 
     private static double drag(FastPlayer a, double from, double to, double motion, boolean stops) {
@@ -209,6 +249,9 @@ final class PlanEdge {
                     speed(g - 1, axis, 1.0, -INERTIA / drag);
                 }
             }
+        }
+        for (int g = 0; g < n; g++) {
+            staysNear(g, before[g]);
         }
         for (Part p : parts) {
             keepsOff(p);
