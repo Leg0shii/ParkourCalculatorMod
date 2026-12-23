@@ -475,8 +475,13 @@ public final class ExactLongTree {
             say("  WAY past the band %d: %s", without.id, without.told);
             break;
         }
+        if (without == null) return;
         say("BAND %d tops %d of %d without %d%s (%d)", p.id, clear.size(), p.tops.size(), without.value(), without.over ? " or more" : "", without.id);
         for (Stop s : clear) {
+            if (System.nanoTime() > deadline) {
+                p.cuts.clear();
+                return;
+            }
             List<double[]> bans = new ArrayList<double[]>(p.bans);
             for (Stop o : clear) if (o != s) bans.add(o.top);
             int left = s.tick + s.tick / 4 + 8;
