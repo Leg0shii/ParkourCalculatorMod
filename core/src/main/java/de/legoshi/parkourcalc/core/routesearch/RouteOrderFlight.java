@@ -45,7 +45,6 @@ final class RouteOrderFlight {
     private static final double BEYOND = 3.0;
     private static final double WALKING = 0.02 / 0.026;
     private static final double ALIKE = 0.03;
-    private static final double LOOSELY = 0.3;
     private static final int AROUND = 3;
     private static final int WHOLE = 14;
     private static final int WHOLE_ROUNDS = 8;
@@ -1341,15 +1340,24 @@ final class RouteOrderFlight {
         return t;
     }
 
-    int alike(double[][] known, boolean loose) {
+    double apart(RouteOrderLabel to, double[][] known) {
+        laid(to, 1);
+        double most = 0.0;
+        for (int t = 1; t <= n; t++) {
+            most = Math.max(most, offset + t < known.length ? Math.abs(known[offset + t][1] - y[t]) : 1.0);
+        }
+        return most;
+    }
+
+    int alike(double[][] known) {
         RouteOrderLabel last = chain.get(chain.size() - 1);
         PlanReach.Climb climb = last.leg.climb;
         for (int t = 1; t <= n; t++) {
             int at = offset + t - last.leaves();
-            if (offset + t <= last.before.tick || climb != null && at > climb.touch && (loose || at <= climb.release) && offset + t < known.length) {
+            if (offset + t <= last.before.tick || climb != null && at > climb.touch && at <= climb.release && offset + t < known.length) {
                 continue;
             }
-            if (offset + t >= known.length || Math.abs(known[offset + t][1] - y[t]) > (loose && climb != null && at > climb.enter ? LOOSELY : ALIKE)) {
+            if (offset + t >= known.length || Math.abs(known[offset + t][1] - y[t]) > ALIKE) {
                 return offset + t;
             }
         }
