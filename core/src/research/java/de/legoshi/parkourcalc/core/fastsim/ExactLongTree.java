@@ -655,6 +655,25 @@ public final class ExactLongTree {
         return work(c.first);
     }
 
+    private void alive(List<FastPlayer> route) {
+        ProofMap.FACTS.clear();
+        ExactStart.top = null;
+        int best = route.size() - 1;
+        ExactCase given = new ExactCase(null, world, start.copy(), goal, best, true);
+        ExactBackField field = new ExactBackField(given);
+        int wrong = 0;
+        for (int i = 0; i < best; i++) {
+            FastPlayer at = route.get(i);
+            ProofNode one = new ProofNode(0, at.posY, at.motionY, at.onGround, 0, 0, ExactStart.set(at));
+            boolean far = !given.map.alive(ExactStart.set(at), at.posY, at.posY, at.motionY, at.onGround, best - i);
+            boolean dead = field.dead(one, best - i);
+            if (!far && !dead) continue;
+            wrong++;
+            say("WRONG at %d of %d map %s table %s x %.3f y %.3f z %.3f vy %.4f ground %s", i, best, far, dead, at.posX, at.posY, at.posZ, at.motionY, at.onGround);
+        }
+        say("ALIVE %d ticks, wrong %d, places %d, map says %d", best, wrong, given.map.useful().length, given.least());
+    }
+
     private static double[] block(FastPlayer at) {
         double x = Math.floor(at.posX);
         double z = Math.floor(at.posZ);
@@ -737,6 +756,10 @@ public final class ExactLongTree {
             one.limit = most;
             one.from = begin == null ? null : new From(begin, null, "any " + told(begin), tree.fastest(begin));
             tree.ask(one, most, Double.parseDouble(System.getProperty("pkc.long.seconds", "150")));
+            return;
+        }
+        if (Boolean.getBoolean("pkc.tree.alive")) {
+            tree.alive(ProofMain.route(p, route));
             return;
         }
         if (System.getProperty("pkc.tree.hops") != null) {

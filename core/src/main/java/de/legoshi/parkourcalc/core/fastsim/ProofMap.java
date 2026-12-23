@@ -56,6 +56,7 @@ final class ProofMap {
         double swiftest = LARGEST_FALL;
         double[] springs;
         double[] weakest;
+        int above = -1;
         Map<Pad, Long> only;
         long beyond;
         double[] near = NOTHING;
@@ -781,7 +782,7 @@ final class ProofMap {
         trip(around);
         Map<List<Object>, Integer> kinds = new HashMap<List<Object>, Integer>();
         for (Pad p : pads) {
-            List<Object> kind = Arrays.<Object>asList(p.low, p.high, p.foot, p.trips, p.ladder, p.slime, p.swiftest, p.pool, Arrays.toString(p.near));
+            List<Object> kind = Arrays.<Object>asList(p.low, p.high, p.foot, p.trips, p.ladder, p.slime, p.swiftest, p.springs == null ? 0 : above(p), p.pool, Arrays.toString(p.near));
             Integer known = kinds.get(kind);
             if (known == null) {
                 known = kinds.size();
@@ -834,6 +835,44 @@ final class ProofMap {
         return from.lands[to.kind] & -2L;
     }
 
+    private int above(Pad from) {
+        if (from.above >= 0) return from.above;
+        int peak = 1;
+        while (peak < LONGEST && from.springs[peak + 1] > from.springs[peak]) peak++;
+        double top = from.low + STEP + Math.max(from.springs[peak], effects.apex);
+        double way = Math.max(Math.max(walked[peak], walked[effects.rises.length]), hung[peak]) + overrun + EDGE;
+        int out = 0;
+        for (Head h : heads) {
+            if (h.y < from.low - STEP - EDGE || h.y > top + EDGE || gap(from, h.x0, h.x1, h.z0, h.z1) > way) continue;
+            out = Math.max(out, h.sticky ? 2 : 1);
+        }
+        return from.above = out;
+    }
+
+    private long bounced(Pad from, Pad to) {
+        if (to.low > highest) return 0L;
+        int first = bounce(from, to);
+        if (first != NEVER && to.high < from.foot) first = Math.max(first, falls(DROP, from.foot, to.high));
+        long any = first == NEVER ? 0L : later(Math.min(BITS, first));
+        if (from.springs == null || to.web || above(from) == 2) return any;
+        if (to.slowest > 0.0 && swiftest(from.springs, from.weakest, from.high, to) < to.slowest) return 0L;
+        long free = lands(from.springs, from.weakest, 0, from.foot, from.high, to);
+        if (above(from) == 0) return free;
+        return free == 0L ? any & upTo(lasting(from.springs, from.high, to)) : any & upTo(63 - Long.numberOfLeadingZeros(free));
+    }
+
+    private static int lasting(double[] arc, double high, Pad to) {
+        double bottom = to.low;
+        for (double floor : to.near) bottom = Math.min(bottom, floor);
+        for (int n = 1; n <= LONGEST; n++) if (arc[n] < arc[n - 1] && high + arc[n - 1] < bottom - EDGE) return n;
+        return LONGEST;
+    }
+
+    private long softly(Pad from, Pad to) {
+        if (to.slowest > 0.0 && Math.max(swiftest(jump, jump, from.high, to), swiftest(DROP, DROP, from.high + Math.max(effects.apex, 2 * STEP), to)) < to.slowest) return 0L;
+        return dropped(from, to) | leapt(from, to);
+    }
+
     private long window(Pad from, Pad to) {
         long[] row = flights[from.kind];
         if (row == null) row = flights[from.kind] = new long[flights.length];
@@ -841,9 +880,15 @@ final class ProofMap {
         int first;
         int last;
         if (from.slime) {
-            first = to.low > highest ? NEVER : bounce(from, to);
-            if (first < NEVER && to.high < from.foot) first = Math.max(first, falls(DROP, from.foot, to.high));
-            last = LONGEST;
+            long ticks = bounced(from, to) | softly(from, to);
+            if (from.springs == null || above(from) > 0) {
+                first = to.low > highest ? NEVER : bounce(from, to);
+                if (first < NEVER && to.high < from.foot) first = Math.max(first, falls(DROP, from.foot, to.high));
+            } else {
+                first = ticks == 0L ? NEVER : Math.max(1, Long.numberOfTrailingZeros(ticks));
+            }
+            last = ticks == 0L ? 0 : 63 - Long.numberOfLeadingZeros(ticks);
+            if (last >= BITS) last = LONGEST;
         } else {
             first = earliest(HANG, from.low, from.high, to, 0.0);
             last = latest(HANG, from.high, to, 0.0);
@@ -964,7 +1009,7 @@ final class ProofMap {
         }
         double gap = gap(from, to.x0, to.x1, to.z0, to.z1) - EDGE - (from.ladder ? 0.0 : overrun);
         double[] reach = from.ladder ? hung : walked;
-        if (!from.ladder && !to.touch() && to.low <= from.high + STEP + EDGE && to.high >= from.foot - EDGE && gap <= reach[1]) return 1;
+        if (!from.ladder && !to.touch() && to.slowest <= stepped() && to.low <= from.high + STEP + EDGE && to.high >= from.foot - EDGE && gap <= reach[1]) return 1;
         if (!from.ladder && !from.slime) {
             int shift = to.plain() ? 1 : 0;
             int need = shift;
@@ -1548,7 +1593,7 @@ final class ProofMap {
         int need = shift;
         while (need < LONGEST && reach[need - shift] < gap) need++;
         long after = later(Math.max(1, need));
-        if (!from.ladder && !to.touch() && to.low <= from.high + STEP + EDGE && to.high >= from.foot - EDGE && gap <= reach[1]) {
+        if (!from.ladder && !to.touch() && to.slowest <= stepped() && to.low <= from.high + STEP + EDGE && to.high >= from.foot - EDGE && gap <= reach[1]) {
             out[0] |= 2L;
         }
         if (from.ladder) {
@@ -1565,13 +1610,12 @@ final class ProofMap {
         }
         if (from.slime) {
             if (to.low > highest) return;
-            int first = bounce(from, to);
-            if (first == NEVER) return;
-            if (to.high < from.foot) first = Math.max(first, falls(DROP, from.foot, to.high));
-            out[1] |= later(Math.min(BITS, first)) & after;
+            out[1] |= bounced(from, to) & after;
         }
-        out[0] |= dropped(from, to) & after;
-        out[1] |= leapt(from, to) & after;
+        if (!from.slime || softly(from, to) != 0L) {
+            out[0] |= dropped(from, to) & after;
+            out[1] |= leapt(from, to) & after;
+        }
         for (Bump b : bumps(from)) {
             if (!b.head.sticky && b.head.y < to.low - STEP - EDGE) continue;
             double rest = gap(to, b.head.x0, b.head.x1, b.head.z0, b.head.z1) - overrun - EDGE;
