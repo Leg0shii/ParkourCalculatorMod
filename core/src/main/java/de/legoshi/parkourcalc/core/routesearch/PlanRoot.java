@@ -57,6 +57,7 @@ final class PlanRoot {
     final PlanGrabs grabs = new PlanGrabs();
     PlanLeaps leaps = PlanLeaps.SHARE > 0 ? new PlanLeaps() : null;
     PlanRoot plain = this;
+    int hopped;
     boolean leapt;
     PlanTwins twins = new PlanTwins();
 
@@ -69,6 +70,10 @@ final class PlanRoot {
         this.yaws = yaws;
         this.ways = ways;
         this.map = map;
+    }
+
+    boolean climbs() {
+        return map.held != null && (touch != null || offset == 0);
     }
 
     PlanCells[][] remaining(int ticks) {

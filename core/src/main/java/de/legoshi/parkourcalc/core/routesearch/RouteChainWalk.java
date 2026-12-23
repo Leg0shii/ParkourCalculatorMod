@@ -225,6 +225,7 @@ final class RouteChainWalk {
         int to = marks.get(j);
         int begins = walkedKeys.length;
         PlanSearch.Config c = new PlanSearch.Config();
+        c.farWaits = true;
         c.threads = threads;
         c.maxWork = Long.MAX_VALUE;
         c.maxTicks = to - begins + SPARE;

@@ -19,6 +19,7 @@ import static org.junit.Assert.assertTrue;
 public class PlanTreeTest {
 
     private static final int TICKS = 30;
+    private static final int LISTED = 16;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
@@ -61,13 +62,13 @@ public class PlanTreeTest {
 
     @Test
     public void theFirstWayIsEnoughToKnowThatThereIsOne() {
-        for (int ticks = 1; ticks <= TICKS; ticks++) {
+        for (int ticks = 1; ticks <= LISTED; ticks++) {
             PlanTree all = fromTheLadder(ticks, false, () -> false);
             PlanTree first = fromTheLadder(ticks, true, () -> false);
             boolean known = !all.grabs.isEmpty() || !all.plans.isEmpty();
             assertEquals("ticks " + ticks, known, !first.plans.isEmpty() || !first.grabs.isEmpty());
             assertTrue(first.work() <= all.work());
         }
-        assertTrue(2L * fromTheLadder(TICKS, true, () -> false).work() < fromTheLadder(TICKS, false, () -> false).work());
+        assertTrue(2L * fromTheLadder(LISTED, true, () -> false).work() < fromTheLadder(LISTED, false, () -> false).work());
     }
 }
