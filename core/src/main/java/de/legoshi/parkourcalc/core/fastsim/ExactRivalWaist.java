@@ -13,6 +13,12 @@ final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
     private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
+    private static final int FINE = Integer.getInteger("pkc.proof.waistFine", 0);
+    private static final int FINE_MOST = Integer.getInteger("pkc.proof.waistFineMost", 400);
+    private static final int FINE_SETS = Integer.getInteger("pkc.proof.waistFineSets", 4);
+    private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "2"));
+    private static final double LONG = Double.parseDouble(System.getProperty("pkc.proof.waistLong", "1.5"));
+    private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 150);
     private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "15"));
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
@@ -136,8 +142,11 @@ final class ExactRivalWaist {
         int size = part.size();
         ProofTrail trail = trail(part.kept);
         List<List<ProofSearch.Entry>> kept = part.kept;
-        for (int round = 0; round < ROUNDS; round++) {
-            ProofSearch.Result r = pass(trail);
+        int fine = 0;
+        for (int round = 0; round < ROUNDS + FINE; round++) {
+            if (round >= ROUNDS && fine == 0) fine = 1;
+            if (fine > 0 && (fine > FINE || size > FINE_MOST)) break;
+            ProofSearch.Result r = pass(trail, fine);
             if (r == null) {
                 over = true;
                 return;
@@ -151,14 +160,14 @@ final class ExactRivalWaist {
             int now = new Part(kept, 0L, 0, "", 1.0).size();
             boolean worth = now < WORTH * size;
             size = now;
-            if (!worth) break;
+            if (fine > 0 || !worth) fine++;
         }
         List<ExactLand.Move> way = null;
         ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
         walk.threads = 1;
         if (say != null && part.depth >= LOUD) walk.say = say;
         boolean last = waist(kept, part.used) < 0;
-        int answer = walk.decide(trail, kept, (long) ((last ? LAST : WALK) * 1.0e9));
+        int answer = walk.decide(trail, kept, (long) ((last ? LAST : size <= SMALL ? LONG : WALK) * 1.0e9));
         if (answer == ExactRun.Decide.UNKNOWN && size <= TREE_MOST && TREE > 0.0 && !late()) {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
             if (say != null && part.depth >= LOUD) tree.say = say;
@@ -211,19 +220,20 @@ final class ExactRivalWaist {
         if (say != null) say.accept(String.format(Locale.ROOT, "PART %.5f closed%s from %d places, %d left, %s, seconds %.2f", closed, part.name, part.size(), size, what, (System.nanoTime() - begin) / 1e9));
     }
 
-    private ProofSearch.Result pass(ProofTrail trail) throws Exception {
-        ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, SETS, NEAR, true, deadline - System.nanoTime(), null);
+    private ProofSearch.Result pass(ProofTrail trail, int fine) throws Exception {
+        ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, fine == 0 ? SETS : FINE_SETS, NEAR / Math.pow(4.0, fine), true, deadline - System.nanoTime(), null);
         search.map = problem.map;
         search.liquids = problem.liquids;
         search.ahead = ahead.toArray(new ExactLookAhead[0]);
         search.trail = trail;
         search.stop = this::late;
         search.tiles = problem.rules().tiles;
-        search.wide = ProofReach.WIDEST * COARSE;
+        search.wide = ProofReach.WIDEST * COARSE / Math.pow(4.0, fine);
         search.frame = problem.region;
         search.through = true;
-        ExactRun.Pass shape = ExactRun.passes().get(1);
-        ProofSearch.Result r = search.run(problem.first(problem.rules(), false, false, shape.shape));
+        ExactSetShape shape = fine == 0 ? ExactRun.passes().get(1).shape : ExactSetShape.of(32, 12, 12);
+        search.branches = fine > 0;
+        ProofSearch.Result r = search.run(problem.first(problem.rules(), false, false, shape));
         return r.stopped || search.unsupported || search.leftRegion ? null : r;
     }
 
@@ -249,7 +259,7 @@ final class ExactRivalWaist {
         for (int t = 1; t < kept.size(); t++) {
             int n = kept.get(t).size();
             if (n < 2 || t < 64 && (used >>> t & 1L) != 0L) continue;
-            double score = n / (2.0 + Math.min(t, kept.size() - t));
+            double score = n / Math.pow(2.0 + Math.min(t, kept.size() - t), MIDDLE);
             if (score >= least) continue;
             least = score;
             best = t;
