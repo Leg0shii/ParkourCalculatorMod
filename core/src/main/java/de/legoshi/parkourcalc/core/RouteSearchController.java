@@ -3289,10 +3289,15 @@ public final class RouteSearchController {
     }
 
     public void cancel() {
+        stopRun(false);
+    }
+
+    private void stopRun(boolean calmGoesOn) {
         if (phase == Phase.RUNNING) stops++;
         userStopped = true;
         stopPress();
-        stopPortfolio();
+        stopSearches();
+        if (!calmGoesOn) feed.stop(true);
         if (phase == Phase.RUNNING && mode == Mode.ROUTE && search != null) search.cancel();
         RouteShortener sh = shortener;
         if (sh != null) sh.cancel();
@@ -3440,7 +3445,7 @@ public final class RouteSearchController {
         }
         if ((beamsTooBig || chainTooBig) && share == shareAtStart) return;
         if (share > HEAP_STOP_SHARE && !userStopped) {
-            cancel();
+            stopRun(true);
             heapStopped = true;
         }
     }
@@ -3469,8 +3474,8 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | exact: %s | thread seconds: %s",
-                mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops,
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d%s, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | exact: %s | thread seconds: %s",
+                mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops, heapStopped ? " (memory full)" : "",
                 (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), exactNote(), crew.ledger());
     }
 
@@ -3525,6 +3530,11 @@ public final class RouteSearchController {
     }
 
     private void stopPortfolio() {
+        stopSearches();
+        feed.stop(userStopped);
+    }
+
+    private void stopSearches() {
         portfolioStopped = true;
         stopExact();
         RouteSearch m = portfolioMember;
@@ -3533,7 +3543,6 @@ public final class RouteSearchController {
         if (n != null) n.cancel();
         WaveRoute w = wave;
         if (w != null) w.cancel();
-        feed.stop(userStopped);
         dropCarried();
         WaveRoute c = calming;
         if (c != null) c.cancel();

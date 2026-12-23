@@ -29,7 +29,8 @@ public class PlanMovesWorldsTest {
     public static Object[] names() {
         return new Object[]{"step-over-a-lower-block", "step-from-beyond-the-edge", "step-in-the-first-tick", "narrow-floors", "step-after-a-fall", "start-without-fall-speed",
                 "walk-onto-another-grip", "sneak-onto-slime", "wall-while-landing", "hang-beside-a-floor", "hang-while-passing-a-ladder", "start-on-the-line-of-a-roof", "jump-past-a-roof-and-step-up", "over-a-gap-in-the-floor",
-                "two-steps-from-beyond-the-edge", "over-a-low-slab-against-its-side"};
+                "two-steps-from-beyond-the-edge", "over-a-low-slab-against-its-side", "off-a-ladder-sideways", "sneak-twice-past-a-ladder", "climb-on-a-plate-beside-the-ladder",
+                "climb-on-a-pane-over-the-ladder", "stop-at-a-wall-and-jump-along-it", "stop-at-a-wall-and-pass-its-corner"};
     }
 
     @Parameterized.Parameter

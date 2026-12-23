@@ -107,6 +107,7 @@ final class ExactLandWay {
             if (out != null) {
                 out.backs = next.backs;
                 if (next.past != null) System.arraycopy(next.past, 0, out.past, 0, 4);
+                for (int axis = 0; axis < 2; axis++) if (!out.free(axis)) ExactLandStep.cut(out.next, axis, out.past[2 * axis], out.past[2 * axis + 1]);
                 return out;
             }
         }

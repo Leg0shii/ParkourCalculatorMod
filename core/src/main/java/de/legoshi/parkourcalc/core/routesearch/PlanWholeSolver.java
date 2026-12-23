@@ -133,6 +133,7 @@ final class PlanWholeSolver {
 
     final PlanWholeChain chain = new PlanWholeChain(WindowRollout.MAX_TICKS);
     double worst;
+    boolean runs;
     int nodes;
     private double done = DONE;
     boolean proven;
@@ -269,6 +270,7 @@ final class PlanWholeSolver {
     boolean begin(List<PlanCandidate> plans) {
         take(plans);
         for (Piece piece : pool) {
+            piece.rollout.runs(runs);
             Arrays.fill(piece.rollout.eased, (byte) 0);
         }
         if (known == null) {
@@ -394,7 +396,7 @@ final class PlanWholeSolver {
                     chain.pushZ[t] = 0.0;
                 }
                 chain.slides[t] = ladder;
-                if (planned && piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release) {
+                if (planned && piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release && !slack(piece, j)) {
                     climbing(piece, j, t, link);
                 }
                 if (t == 0) {
@@ -412,9 +414,14 @@ final class PlanWholeSolver {
         chain.uncut();
     }
 
+    private static boolean slack(Piece piece, int j) {
+        PlanReach.Climb held = piece.plan.held;
+        return piece.rollout.runs() && held != null && !held.slips() && held.slack > 0 && j == held.slack - 1;
+    }
+
     private static boolean letsGo(Piece piece, int j) {
         PlanLadder ladder = piece.plan.ladder;
-        if (piece.plan.held == null || j != piece.plan.held.release || ladder.wet()) {
+        if (piece.plan.held == null || j != piece.plan.held.release && !slack(piece, j) || ladder.wet()) {
             return false;
         }
         int feet = WindowScene.floor(piece.rollout.states[j].posY);
@@ -524,9 +531,10 @@ final class PlanWholeSolver {
             chain.carryX[t] = fixedX ? 0.0 : DRAG;
             chain.carryZ[t] = fixedX ? DRAG : 0.0;
         }
-        if (turned && fixedX) {
+        boolean pinned = turned || slack(piece, j - 1);
+        if (pinned && fixedX) {
             chain.keepX[t] = 0.0;
-        } else if (turned) {
+        } else if (pinned) {
             chain.keepZ[t] = 0.0;
         }
     }
@@ -2253,7 +2261,7 @@ final class PlanWholeSolver {
     }
 
     private double both(Piece piece, int j, int t) {
-        boolean climbs = piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release;
+        boolean climbs = piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release && !slack(piece, j);
         if (!climbs) {
             return Math.toDegrees(Math.atan2(-heldX[t], heldZ[t]));
         }

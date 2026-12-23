@@ -6,7 +6,6 @@ import java.util.List;
 
 final class ExactRivalField {
 
-    static final int CORNERS = 4;
     static final int HINTS = 4;
     static final int DIM = 4;
     static final int ROW = 9;
@@ -67,6 +66,7 @@ final class ExactRivalField {
     private final double[] came;
     final double[] hint;
     private final double[] span;
+    private final double[][] kept;
     static final int LIFT = 4;
     private static final int HEIGHTS = 12;
     private static final double LEVEL = 1.0e-8;
@@ -135,8 +135,9 @@ final class ExactRivalField {
         live = new int[edges];
         use = new double[edges];
         came = new double[edges * DIM];
-        hint = new double[HINTS * 2 * CORNERS * edges];
+        hint = new double[HINTS * 2 * edges];
         span = new double[4 * DIM * edges];
+        kept = new double[2 * edges][];
         origin = new int[nodes];
         for (int n = 0; n < nodes; n++) origin[n] = n;
         prune();
@@ -345,9 +346,10 @@ final class ExactRivalField {
         double lv = weight[n + 2 + a];
         double np = weight[t + a];
         double nv = weight[t + 2 + a];
-        double cw = rows[r + GAIN] * np + rows[r + KEEP] * nv - m * lands(e, a) - k;
+        double cw = carried(e, a, np, m) + rows[r + KEEP] * nv - k;
         double cp = rows[r + HOLD] * np - lp - m;
         double value = rows[r + SHIFT] * np + most(cp, rows[r + PLACE_LOW], rows[r + PLACE_HIGH]);
+        if (loose(e, a)) value += (np - m) * kept(e, a)[np > m ? 1 : 3];
         if (m > 0) value += m * rows[r + NEXT_HIGH];
         else if (m < 0) value += m * rows[r + NEXT_LOW];
         if (k > 0) value += k * wantHigh(e, a);
@@ -371,11 +373,32 @@ final class ExactRivalField {
         return value;
     }
 
-    static int hint(int e, int corner, int a) {
-        return HINTS * (2 * (CORNERS * e + corner) + a);
+    private double carried(int e, int a, double place, double m) {
+        double q = place - m;
+        if (!loose(e, a)) return rows[(2 * e + a) * ROW + GAIN] * place - m * lands(e, a);
+        return q * kept(e, a)[q > 0 ? 0 : 2];
     }
 
-    private int corner;
+    double[] kept(int e, int a) {
+        double[] out = kept[2 * e + a];
+        if (out != null) return out;
+        int n = 2 * (from[e] * DIM + 2 + a);
+        double drift = slow(e, a) == RUNS ? 0.0 : rows[(2 * e + a) * ROW + CREEP];
+        boolean held = clamped(e, a);
+        double low = held ? held(e, a, 0) : box[n] - thrust(e, a == 0 ? -1 : 0, -a) - drift;
+        double high = held ? held(e, a, 1) : box[n + 1] + thrust(e, a == 0 ? 1 : 0, a) + drift;
+        low = Math.max(low, wantLow(e, a)) - BENT;
+        high = Math.min(high, wantHigh(e, a)) + BENT;
+        if (low >= 0 || high <= 0 || low >= high) out = low >= 0 ? new double[] {1, 0, 0, 0} : new double[] {0, 0, 1, 0};
+        else out = new double[] {high / (high - low), -high * low / (high - low), -low / (high - low), low * high / (high - low)};
+        kept[2 * e + a] = out;
+        return out;
+    }
+
+    static int hint(int e, int a) {
+        return HINTS * (2 * e + a);
+    }
+
     private final double[] hold = new double[1];
     private final double[] turn = new double[2];
     private final double[] turnSpeed = new double[2];
@@ -385,28 +408,6 @@ final class ExactRivalField {
     private final double[] picks = new double[7];
 
     private double solve(int e) {
-        corner = 0;
-        if (!loose(e, 0) && !loose(e, 1)) return solveOne(e);
-        int r = 2 * e * ROW + GAIN;
-        double most = Double.NEGATIVE_INFINITY;
-        int best = 0;
-        for (int k = 0; k < 4; k++) {
-            if (!loose(e, 0) && (k & 1) > 0 || !loose(e, 1) && k > 1) continue;
-            if (loose(e, 0)) rows[r] = k & 1;
-            if (loose(e, 1)) rows[r + ROW] = k >> 1;
-            corner = k;
-            double value = solveOne(e);
-            if (value <= most) continue;
-            most = value;
-            best = k;
-        }
-        if (loose(e, 0)) rows[r] = best & 1;
-        if (loose(e, 1)) rows[r + ROW] = best >> 1;
-        corner = best;
-        return most;
-    }
-
-    private double solveOne(int e) {
         double x = axis(e, 0, 0.0, 0.0, 0.0, 0.0, hold);
         double cx = hold[0];
         double z = axis(e, 1, 0.0, 0.0, 0.0, 0.0, hold);
@@ -421,9 +422,9 @@ final class ExactRivalField {
             boolean better = false;
             for (int a = 0; a < 2; a++) {
                 int r = (2 * e + a) * ROW;
-                boolean up = !loose(e, a) && rows[r + NEXT_HIGH] < Double.POSITIVE_INFINITY;
-                boolean down = !loose(e, a) && rows[r + NEXT_LOW] > Double.NEGATIVE_INFINITY;
-                int told = hint(e, corner, a);
+                boolean up = rows[r + NEXT_HIGH] < Double.POSITIVE_INFINITY;
+                boolean down = rows[r + NEXT_LOW] > Double.NEGATIVE_INFINITY;
+                int told = hint(e, a);
                 double speedHint = hint[told + 1];
                 double hintUp = hint[told + 2];
                 double hintDown = hint[told + 3];
@@ -471,7 +472,6 @@ final class ExactRivalField {
 
     private void states(int e) {
         solve(e);
-        if (soft[e]) solveOne(e);
         axis(e, 0, turn[0], turnSpeed[0], turnUp[0], turnDown[0], hold);
         double cx = hold[0];
         axis(e, 1, turn[1], turnSpeed[1], turnUp[1], turnDown[1], hold);
@@ -484,7 +484,7 @@ final class ExactRivalField {
         for (int a = 0; a < 2; a++) {
             int r = (2 * e + a) * ROW;
             double m = turn[a];
-            double cw = rows[r + GAIN] * weight[t + a] + rows[r + KEEP] * weight[t + 2 + a] - m * lands(e, a) - turnSpeed[a];
+            double cw = carried(e, a, weight[t + a], m) + rows[r + KEEP] * weight[t + 2 + a] - turnSpeed[a];
             double p = pick(rows[r + HOLD] * weight[t + a] - weight[n + a] - m, rows[r + PLACE_LOW], rows[r + PLACE_HIGH]);
             double low = slowest(e, a);
             double high = fastest(e, a);
@@ -505,7 +505,8 @@ final class ExactRivalField {
             }
             leave[a] = p;
             leave[2 + a] = v;
-            arrive[a] = rows[r + HOLD] * p + rows[r + GAIN] * w + rows[r + SHIFT];
+            int line = weight[t + a] > m ? 0 : 2;
+            arrive[a] = rows[r + HOLD] * p + (loose(e, a) ? kept(e, a)[line] * w + kept(e, a)[line + 1] : rows[r + GAIN] * w) + rows[r + SHIFT];
             arrive[2 + a] = rows[r + KEEP] * w;
         }
     }

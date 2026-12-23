@@ -336,6 +336,27 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void runsAlongAVineOntoTheTopOfALadderBehindACorner() {
+        world.set(0, 1, 0, BlockKind.of("minecraft:vine", 8, 0.6F, new double[0]));
+        world.set(1, 1, 0, STONE);
+        world.set(1, 3, 0, STONE);
+        world.set(1, 1, 1, BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}));
+        Movement189 movement = new Movement189(world);
+        movement.setPosition(from, 0.699999988079071, 1.0571066, 0.1988856);
+        from.motionY = 0.1176;
+        from.motionZ = 0.0547;
+        from.onGround = false;
+        from.sprinting = true;
+        from.collidedHorizontally = true;
+        from.medium = Movement189.MEDIUM_LADDER;
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        config.cancelled = () -> lengths.contains(12);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(1, 1, 2.0), config).run();
+        assertEquals(r.note, 12, r.ticks);
+        assertLands(r, 1, 1, 2.0);
+    }
+
+    @Test
     public void kicksOffAWallInFloatingWaterToAGoalNoJumpReaches() {
         ConstraintGoal goal = on(8, 0, 2.0);
         search(goal);

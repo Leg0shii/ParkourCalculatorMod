@@ -225,7 +225,9 @@ final class ExactSplit {
             }
             kept.set(t, own);
         }
-        return new ProofTrail(kept, true);
+        ProofTrail out = new ProofTrail(kept, true);
+        out.rounded = true;
+        return out;
     }
 
     private static Choice choose(List<List<ProofSearch.Entry>> layers) {

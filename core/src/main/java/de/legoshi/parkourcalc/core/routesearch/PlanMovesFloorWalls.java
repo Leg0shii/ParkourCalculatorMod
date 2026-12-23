@@ -102,7 +102,7 @@ final class PlanMovesFloorWalls {
             double[] alongWallX = x.clone();
             double[] alongWallZ = z.clone();
             (alongX ? alongWallX : alongWallZ)[hit] = wall;
-            out.add(new Start(headings, new WindowSides.Side(alongX ? side[0] > 0 ? 0 : 1 : side[1] > 0 ? 2 : 3, wall), alongWallX, alongWallZ));
+            out.add(new Start(headings, new WindowSides.Side(alongX ? side[0] > 0 ? 0 : 1 : side[1] > 0 ? 2 : 3, wall, null, PlanPress.ONE_FLIGHT ? first + 1 : 0, PlanPress.ONE_FLIGHT ? leave : Integer.MAX_VALUE), alongWallX, alongWallZ));
         }
     }
 
@@ -110,7 +110,7 @@ final class PlanMovesFloorWalls {
         rollout.realWalls = true;
         descent.play(c.plan, headings);
         rollout.realWalls = false;
-        for (int t = from + 1; t <= Math.min(last, rollout.length); t++) {
+        for (int t = from + 1; t <= Math.min(last, rollout.reached()); t++) {
             FastPlayer p = rollout.states[t];
             if (p.collidedHorizontally && (side[0] != 0 ? p.motionX : p.motionZ) == 0.0) {
                 return t;

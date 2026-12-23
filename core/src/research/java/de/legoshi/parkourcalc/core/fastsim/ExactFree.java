@@ -21,6 +21,7 @@ public final class ExactFree {
     private static final int AGAIN_BEFORE = Integer.getInteger("pkc.free.againBefore", 45);
     private static final boolean NEAR = !"false".equals(System.getProperty("pkc.free.near"));
     private static final int THREADS = Integer.getInteger("pkc.free.threads", 1);
+    private static final int ROUND = Integer.getInteger("pkc.free.round", 0);
     private static final int LESS = Integer.getInteger("pkc.free.less", 1);
     private static final double THIN = Double.parseDouble(System.getProperty("pkc.free.thin", "0"));
     private static final boolean LOUD = Boolean.getBoolean("pkc.free.say");
@@ -94,7 +95,7 @@ public final class ExactFree {
         int span = Math.max(1, size - 1 - LEAST);
         for (int level = 0; level < widths.length; level++) {
             int turn = 0;
-            for (int k = 0; round ? k < span : from + k < span; k += Math.max(1, Integer.parseInt(widths[level]) * 2 / 3)) first.add(new int[] {(from + k) % span, 0, level, turn++});
+            for (int k = 0; round ? k < span : from + k < span; k += Math.max(1, Integer.parseInt(widths[level]) * 2 / 3)) first.add(new int[] {(from + k) % span, ROUND, level, turn++});
         }
     }
 
@@ -121,7 +122,7 @@ public final class ExactFree {
             AtomicBoolean done = new AtomicBoolean();
             List<Ask> asks = new ArrayList<Ask>();
             List<Thread> crew = new ArrayList<Thread>();
-            if (bold > 1 && hit < path.size() - 1 - LEAST) {
+            if (bold > 1 && hit >= 0 && hit < path.size() - 1 - LEAST) {
                 Ask ask = new Ask(p, path, hit, hitWide, 0, bold, each / 2.0, done);
                 asks.add(ask);
                 crew.add(new Thread(ask, "free bold " + hit));
