@@ -31,7 +31,6 @@ final class ExactCase {
     private final double deepest;
     private final double highest;
     private Boolean enclosed;
-    private volatile ProofTiles tiles;
     final String beyond;
     private static final double HEAD = 0.85;
     private final ExactBlocksEffects effects;
@@ -336,15 +335,9 @@ final class ExactCase {
         return enclosed;
     }
 
-    ProofTiles fit(ProofTiles plain, List<List<ProofSearch.Entry>> kept) {
-        return tiles = new ProofTiles(plain, ProofTiles.LIMIT, kept);
-    }
-
     ProofRules rules() {
         ProofRules rules = new ProofRules(timeline, world, region, start, modes);
         rules.unsupported |= distant();
-        ProofTiles own = tiles;
-        if (own != null) rules.tiles = own;
         return rules;
     }
 
