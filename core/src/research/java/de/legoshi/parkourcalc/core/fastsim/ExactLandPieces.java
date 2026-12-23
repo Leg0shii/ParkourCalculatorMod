@@ -16,6 +16,7 @@ public final class ExactLandPieces {
     private static final int EARLY = Integer.getInteger("pkc.pieces.early", 2);
     private static final int KIND = Integer.getInteger("pkc.pieces.kind", ExactRail.NEAREST);
     private static final boolean LOUD = Boolean.getBoolean("pkc.pieces.say");
+    private static final boolean LAZY = !"false".equals(System.getProperty("pkc.pieces.lazy"));
     private static final double TALLEST = 1.3;
     private static final int LEAST = 6;
 
@@ -34,7 +35,8 @@ public final class ExactLandPieces {
         ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, 1, stop);
         ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
-        decide.walk.before = walk -> rail.lead(walk, KIND, stop);
+        if (LAZY) decide.walk.orders = worker -> rail.along(KIND);
+        else decide.walk.before = walk -> rail.lead(walk, KIND, stop);
         if (LOUD) decide.walk.say = System.out::println;
         ExactRun run = new ExactRun(c);
         run.threads = 1;
