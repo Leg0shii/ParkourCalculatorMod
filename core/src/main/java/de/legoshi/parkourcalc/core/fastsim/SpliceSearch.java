@@ -115,7 +115,9 @@ public final class SpliceSearch {
         Kids kids;
 
         Kids kids(int size, boolean ranked, boolean routed) {
-            if (kids == null || kids.parent.length < size) kids = new Kids(size, ranked, routed);
+            if (kids == null || kids.parent.length < size) {
+                kids = new Kids(size, ranked, routed);
+            }
             kids.count = 0;
             kids.most = size;
             return kids;
