@@ -33,6 +33,10 @@ final class WindowSides {
             hits(false, world, p, fromX, fromZ, tick);
         }
 
+        boolean faces(int[] side) {
+            return edge == (side[0] != 0 ? side[0] > 0 ? 0 : 1 : side[1] > 0 ? 2 : 3);
+        }
+
         private boolean during(int tick) {
             return tick >= first && tick <= last;
         }
