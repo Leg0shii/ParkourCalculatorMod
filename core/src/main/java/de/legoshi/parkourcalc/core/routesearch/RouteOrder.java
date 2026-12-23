@@ -101,6 +101,7 @@ final class RouteOrder {
     private static final int EACH_TURN = Integer.getInteger("pkc.order.turn", 4);
     private static final boolean INSISTS = !"false".equals(System.getProperty("pkc.order.insists"));
     private static final int WALKED = 5;
+    private static final int WALKED_LOW = Integer.getInteger("pkc.order.walkedLow", 1);
     private static final int LAST_JUMP = 8;
     private static final double JUMPS_SPARE = 2.0;
     private static final double JUMPS_SPEED = 0.36;
@@ -398,9 +399,15 @@ final class RouteOrder {
         return known;
     }
 
+    private final Map<RouteChainMap.Node, Boolean> low = new HashMap<RouteChainMap.Node, Boolean>();
+
     private Step again(RouteChainMap.Node at) {
         double height = map.surfaces[at.surface].height;
         return new Step(at, low(height) && (!ROOFS || roofed(at.x, at.z, height)) ? DUCKED : JUMPED, PlanMap.NONE);
+    }
+
+    private boolean ducks(RouteChainMap.Node at) {
+        return DUCKS && at != null && at.surface >= 0 && low.computeIfAbsent(at, node -> again(node).ticks <= DUCKED);
     }
 
     private boolean low(double height) {
@@ -682,11 +689,13 @@ final class RouteOrder {
                 RouteOrderLabel to = known.get(j);
                 now.add(to.surface);
                 walked += to.leg != null && to.leg.climb != null ? 0 : to.run;
-                if (walked < WALKED || to.node == null || to.bounce > 0.0 && !to.ends) {
+                if (walked < Math.min(WALKED, WALKED_LOW) || to.node == null || to.bounce > 0.0 && !to.ends) {
                     continue;
                 }
                 for (int over = i; over < j; over++) {
-                    jumps(from, to, known.get(over), now, all);
+                    if (walked >= WALKED || ducks(known.get(over).node)) {
+                        jumps(from, to, known.get(over), now, all);
+                    }
                 }
             }
         }
