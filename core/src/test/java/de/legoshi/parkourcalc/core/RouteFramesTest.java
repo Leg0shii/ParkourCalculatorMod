@@ -63,4 +63,15 @@ public class RouteFramesTest {
         frames.polled(3L * MILLI);
         assertTrue(frames.note(), frames.note().contains("longest poll 40 ms"));
     }
+
+    @Test
+    public void namesLongFramesWithTheirTimeAndTheShareOfTheSearch() {
+        frames(100, 7L, true);
+        frames.polled(120L * MILLI);
+        frames(1, 150L, true);
+        frames(1, 7L, true);
+        assertTrue(frames.note(), frames.note().contains("long frames: 150 ms at 0.7s (route 120, cleaning "));
+        for (int i = 0; i < 10; i++) frames(1, 200L + i, true);
+        assertTrue(frames.longFrames(), !frames.longFrames().contains("150 ms") && frames.longFrames().contains("209 ms"));
+    }
 }
