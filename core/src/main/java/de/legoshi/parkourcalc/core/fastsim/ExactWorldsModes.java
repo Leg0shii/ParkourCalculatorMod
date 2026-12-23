@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-final class ExactWorldsModes {
+final class ExactWorldsModes implements Cloneable {
 
     interface Press {
         int[] button();
@@ -26,6 +26,10 @@ final class ExactWorldsModes {
 
         default double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
             return new double[][] {{minX, maxX, minZ, maxZ}};
+        }
+
+        default double[] target() {
+            return null;
         }
     }
 
@@ -41,6 +45,7 @@ final class ExactWorldsModes {
     private static final double RISE = 1.6;
     private static final double BELOW = 2.0;
     private static final double UNDER = 1.01;
+    private static final double LOOSE = 1.0e-9;
     private static final double ABOVE = 2.5;
     private static final double ARM = 5.1;
     private static final double EYE_LOW = 1.2;
@@ -69,6 +74,7 @@ final class ExactWorldsModes {
     private final int never;
     volatile int width;
     private volatile int rounds;
+    private final Map<String, Integer> patterns = new HashMap<String, Integer>();
     private ProofReach reach;
     private int horizon;
     private int[] last;
@@ -335,6 +341,18 @@ final class ExactWorldsModes {
         }
     }
 
+    ExactWorldsModes near(List<List<ProofSearch.Entry>> kept) {
+        try {
+            ExactWorldsModes out = (ExactWorldsModes) clone();
+            if (early != null) out.early = early.clone();
+            if (last != null) out.last = last.clone();
+            out.meet(kept);
+            return out;
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     void meet(List<List<ProofSearch.Entry>> kept) {
         if (!TIMED || zones == null) return;
         boolean[][] met = new boolean[presses.length][never + 1];
@@ -360,7 +378,12 @@ final class ExactWorldsModes {
             last[i] = Math.min(last[i], end);
         }
         busy = met;
-        rounds++;
+        synchronized (patterns) {
+            String now = Arrays.toString(early) + Arrays.toString(last) + Arrays.deepToString(met);
+            Integer had = patterns.get(now);
+            if (had == null) patterns.put(now, had = patterns.size() + 1);
+            rounds = had;
+        }
     }
 
     private boolean touches(ProofNode node, double[] cell) {
@@ -552,6 +575,32 @@ final class ExactWorldsModes {
         return out;
     }
 
+    double[] look(ProofNode node, ProofSet place, int mode) {
+        double[] target = null;
+        for (int i = 0; i < presses.length; i++) {
+            if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN) continue;
+            if (target != null || presses[i].target() == null) return null;
+            target = presses[i].target();
+        }
+        if (target == null) return null;
+        double[] x = {target[0] - place.support(1, 0, 0), target[3] + place.support(-1, 0, 0)};
+        double[] z = {target[2] - place.support(0, 1, 0), target[5] + place.support(0, -1, 0)};
+        if (x[0] <= 0.0 && x[1] >= 0.0 && z[0] <= 0.0 && z[1] >= 0.0) return null;
+        double middle = StrictMath.atan2(0.5 * (z[0] + z[1]), 0.5 * (x[0] + x[1]));
+        double wide = 0.0;
+        for (double a : x) for (double b : z) wide = Math.max(wide, Math.abs(Math.IEEEremainder(StrictMath.atan2(b, a) - middle, 2.0 * Math.PI)));
+        return new double[] {middle, wide};
+    }
+
+    boolean aimed(ProofNode node, int mode, FastPlayer at, float yaw) {
+        FastWorld world = at(mode(node), node.tick);
+        for (int i = 0; i < presses.length; i++) {
+            if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN || presses[i].target() == null) continue;
+            if (Double.isNaN(ButtonRay.pitch(world, at, presses[i].button(), yaw, yaw))) return false;
+        }
+        return true;
+    }
+
     private static boolean covers(double[] outer, double[] inner) {
         return outer.length == 4 && outer[0] <= inner[0] && outer[1] >= inner[1] && outer[2] <= inner[2] && outer[3] >= inner[3];
     }
@@ -578,7 +627,8 @@ final class ExactWorldsModes {
         double dx = gap(minX, maxX, button[0]);
         double dy = gap(minY, maxY, button[1]);
         double dz = gap(minZ, maxZ, button[2]);
-        return dx * dx + dy * dy + dz * dz > ARM * ARM ? NOWHERE : press.places(minX, node.low, minZ, maxX, node.high, maxZ);
+        if (dx * dx + dy * dy + dz * dz > ARM * ARM) return NOWHERE;
+        return press.places(minX, node.low, minZ, maxX, node.set instanceof ProofBox ? node.high + LOOSE : node.high, maxZ);
     }
 
     private static double gap(double low, double high, int block) {

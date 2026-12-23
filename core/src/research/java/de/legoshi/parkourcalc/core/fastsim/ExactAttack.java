@@ -84,6 +84,9 @@ public final class ExactAttack {
             return;
         }
         count("witnesses " + w.label.split(" ")[0]);
+        if (w.presses != null) for (ExactWorldsModes.Press press : w.presses) {
+            if (press instanceof ExactAttackPress && ((ExactAttackPress) press).faces()) count("clicks with the view on the button");
+        }
         synchronized (events) {
             List<FastPlayer> path = w.path();
             for (int t = 0; t < w.ticks(); t++) events.observe(w.at(t), path.get(t), w.keys[t], path.get(t + 1));

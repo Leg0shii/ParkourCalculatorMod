@@ -8,14 +8,14 @@ import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
-final class ExactCase {
+final class ExactCase implements Cloneable {
 
     static final double GOAL_TOLERANCE = 1.0e-4;
     private static final double BESIDE = 0.31;
 
     final FastWorld world;
     final FastWorld[] timeline;
-    final ExactWorldsModes modes;
+    ExactWorldsModes modes;
     final FastPlayer start;
     final ProofSearch.Goal goal;
     final int horizon;
@@ -329,6 +329,16 @@ final class ExactCase {
 
     private static double gap(double at, double low, double high) {
         return Math.max(0.0, Math.max(low - at, at - high));
+    }
+
+    ExactCase with(ExactWorldsModes own) {
+        try {
+            ExactCase out = (ExactCase) clone();
+            out.modes = own;
+            return out;
+        } catch (CloneNotSupportedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     String unseen() {

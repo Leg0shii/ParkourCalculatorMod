@@ -17,11 +17,12 @@ final class ExactWorldsSight {
     private static final double CELL = 1.0 / 32.0;
     private static final int[] COARSE = {8, 2, 1};
     private static final double SURE = 1.0e-6;
+    private static final double FLAT = 1.0e-9;
     private static final int AROUND = 7;
     private static final int DEEPEST = 12;
     private static final int DEEPER = 60;
     private static final int MOST_LOOKS = 3000;
-    private static final double FINEST = CELL / 128.0;
+    private static final double FINEST = CELL / 32.0;
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.press.sharp"));
     private static final double[] NONE = {};
     private static final int MOST_CELLS = 60000;
@@ -38,6 +39,10 @@ final class ExactWorldsSight {
         eyes = worlds.iterator().next().rules() == MovementRules.V26_3 ? LATER_EYES : EYES;
         target = target(worlds, button);
         walls = walls(worlds, button);
+    }
+
+    double[] target() {
+        return target;
     }
 
     double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
@@ -280,6 +285,65 @@ final class ExactWorldsSight {
         }
         for (int i = 0; i < 6; i++) out[i] += button[i % 3];
         return out;
+    }
+
+    static boolean inside(double[][] places, double x, double z) {
+        for (double[] place : places) if (deep(place, x, z) >= 0.0) return true;
+        return false;
+    }
+
+    static void aim(double[][] places, double[] spot, double[] room) {
+        double[] best = null;
+        double most = Double.NEGATIVE_INFINITY;
+        for (double[] place : places) {
+            double own = deep(place, spot[0], spot[1]);
+            if (own <= most) continue;
+            most = own;
+            best = place;
+        }
+        if (best == null) return;
+        int n = best.length / 2 - 2;
+        double turn = area(best) < 0.0 ? -1.0 : 1.0;
+        for (int i = 0; i < 2; i++) {
+            room[2 * i] = Math.max(room[2 * i], best[2 * i] + ProofSet.INWARD);
+            room[2 * i + 1] = Math.min(room[2 * i + 1], best[2 * i + 1] - ProofSet.INWARD);
+        }
+        for (int i = 0; i < n; i++) {
+            double[] out = edge(best, i, turn);
+            if (out == null) continue;
+            double left = Math.max(0.0, out[2] - ProofSet.INWARD - out[0] * spot[0] - out[1] * spot[1]);
+            boolean both = Math.abs(out[0]) > FLAT && Math.abs(out[1]) > FLAT;
+            for (int axis = 0; axis < 2; axis++) {
+                if (!both) continue;
+                double way = left / (2.0 * Math.abs(out[axis]));
+                if (out[axis] > 0.0) room[2 * axis + 1] = Math.min(room[2 * axis + 1], spot[axis] + way);
+                else room[2 * axis] = Math.max(room[2 * axis], spot[axis] - way);
+            }
+        }
+    }
+
+    private static double deep(double[] place, double x, double z) {
+        double out = Math.min(Math.min(x - place[0], place[1] - x), Math.min(z - place[2], place[3] - z));
+        if (place.length > 4) {
+            double turn = area(place) < 0.0 ? -1.0 : 1.0;
+            for (int i = 0; i < place.length / 2 - 2; i++) {
+                double[] edge = edge(place, i, turn);
+                if (edge != null) out = Math.min(out, edge[2] - edge[0] * x - edge[1] * z);
+            }
+        }
+        return out - ProofSet.INWARD;
+    }
+
+    private static double[] edge(double[] place, int i, double turn) {
+        int n = place.length / 2 - 2;
+        int next = (i + 1) % n;
+        double x = place[4 + 2 * next] - place[4 + 2 * i];
+        double z = place[5 + 2 * next] - place[5 + 2 * i];
+        double size = Math.hypot(x, z);
+        if (size < 1.0e-12) return null;
+        double outX = turn * z / size;
+        double outZ = -turn * x / size;
+        return new double[] {outX, outZ, outX * place[4 + 2 * i] + outZ * place[5 + 2 * i]};
     }
 
     private static double[][] walls(Collection<FastWorld> worlds, int[] button) {

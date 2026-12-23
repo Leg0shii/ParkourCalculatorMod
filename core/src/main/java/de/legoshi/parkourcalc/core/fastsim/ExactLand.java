@@ -29,6 +29,7 @@ final class ExactLand {
     private static final int D = FastMovement.D;
     private static final int SPRINT = FastMovement.SPRINT;
     private static final int[] HELD = {0, W | SPRINT, W | A | SPRINT, W | D | SPRINT, W, W | A, A, S | A, S};
+    private static final int[] LOOKING = {0, W | SPRINT, W | A | SPRINT, W | D | SPRINT, W, W | A, W | D, A, D, S | A, S | D, S};
     private static final double[] NEAR = {0.0, 0.003, -0.003, 0.006, -0.006, 0.012, -0.012};
     private static final double[] ASIDE = {0.0, 0.1, -0.1, 1.0, -1.0, 4.0, -4.0};
     private static final double[] WIDE = {0.0, 2.0, -2.0, 5.0, -5.0, 10.0, -10.0, 16.0, -16.0, 25.0, -25.0, 50.0, -50.0, 90.0, -90.0, 135.0, -135.0, 180.0};
@@ -56,6 +57,7 @@ final class ExactLand {
     private final Movement189 model;
     final double[] radius;
     final double[][] places;
+    private final double[][][] sights;
     Choice now;
     int choices;
 
@@ -113,6 +115,11 @@ final class ExactLand {
             ProofTiles.Tile tile = rules.tile(way.nodes.get(t));
             double[] rows = way.steps.get(t).place;
             places[t] = new double[] {Math.max(rows[0], tile.x0), Math.min(rows[1], tile.x1), Math.max(rows[2], tile.z0), Math.min(rows[3], tile.z1)};
+        }
+        sights = new double[radius.length][][];
+        for (int t = 0; way.modes != null && t < radius.length; t++) {
+            sights[t] = rules.modes.clicked(way.nodes.get(t), way.modes[t]);
+            if (sights[t] != null) ExactWorldsSight.aim(sights[t], way.spots[t], places[t]);
         }
     }
 
@@ -336,6 +343,7 @@ final class ExactLand {
 
     private boolean fits(FastPlayer q, int t) {
         if (t == way.ticks()) return true;
+        if (sights[t] != null && !ExactWorldsSight.inside(sights[t], q.posX, q.posZ)) return false;
         ProofNode node = way.nodes.get(t);
         ExactLandStep step = way.steps.get(t - 1);
         if (Math.abs(q.posY - node.y) > LEVEL || Math.abs(q.motionY - node.vy) > LEVEL || q.onGround != node.ground || !node.carries(q)) return false;
@@ -367,7 +375,7 @@ final class ExactLand {
         }
         double size = Math.hypot(ux, uz);
         double wanted = Math.toDegrees(Math.atan2(-ux, uz));
-        for (int held : HELD) {
+        for (int held : sights[t] == null ? HELD : LOOKING) {
             double[] rise = {Double.NaN, Double.NaN};
             for (int more = 0; more < (p.onGround || rules.water != null ? 4 : 2); more++) {
                 int creep = more & 1;
@@ -454,6 +462,7 @@ final class ExactLand {
 
     private void add(List<Move> out, FastPlayer q, Move from, int keys, int t) {
         played++;
+        if (sights[t] != null && !rules.modes.aimed(way.nodes.get(t), way.modes[t], from.at, q.yaw)) return;
         if (fits(q, t + 1)) out.add(new Move(q, from, keys, q.yaw));
     }
 

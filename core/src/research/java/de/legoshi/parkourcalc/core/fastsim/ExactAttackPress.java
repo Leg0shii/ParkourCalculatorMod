@@ -19,6 +19,7 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
     private final int[] narrow;
     private int[] button;
     private ExactWorldsSight sight;
+    private boolean faced;
 
     ExactAttackPress(Random random, FastWorld shut) {
         this.random = random;
@@ -57,10 +58,17 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
         for (int attempt = 0; attempt < 200; attempt++) {
             FastPlayer from = path.get(Math.min(clicks[0], w.ticks()));
             int[] at = {(int) Math.floor(from.posX) - 5 + random.nextInt(11), (int) Math.floor(from.posY) - 4 + random.nextInt(11), (int) Math.floor(from.posZ) - 5 + random.nextInt(11)};
+            if (attempt < 120 && clicks[0] < w.ticks()) {
+                double yaw = Math.toRadians(w.yaws[clicks[0]]);
+                double pitch = Math.toRadians(-60 + random.nextInt(120));
+                double far = 0.6 + 3.7 * random.nextDouble();
+                at = new int[] {(int) Math.floor(from.posX - Math.sin(yaw) * Math.cos(pitch) * far), (int) Math.floor(from.posY + EYE - Math.sin(pitch) * far), (int) Math.floor(from.posZ + Math.cos(yaw) * Math.cos(pitch) * far)};
+            }
             boolean all = true;
             for (int click : clicks) all &= click >= w.ticks() || gap(path.get(click), at) <= ARM;
             if (!all) continue;
             sight = null;
+            faced = false;
             if (attempt < 150 && !sighted(w, path, at)) continue;
             button = at;
             w.shut = shut;
@@ -83,6 +91,8 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
         boolean all = true;
         for (int i = 0; i < clicks.length; i++) all &= clicks[i] >= w.ticks() || hit(i == 0 ? shut : later, path.get(clicks[i]), at, kind.sight);
         if (all) sight = new ExactWorldsSight(worlds, at);
+        faced = all;
+        for (int i = 0; i < clicks.length; i++) faced &= clicks[i] >= w.ticks() || !Double.isNaN(ButtonRay.pitch(i == 0 ? shut : later, path.get(clicks[i]), at, w.yaws[clicks[i]], w.yaws[clicks[i]]));
         else for (int i = 0; i < 3; i++) worlds.get(i).set(at[0], at[1], at[2], had[i]);
         return all;
     }
@@ -99,6 +109,15 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
     @Override
     public double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
         return sight == null ? new double[][] {{minX, maxX, minZ, maxZ}} : sight.places(minX, minFeet, minZ, maxX, maxFeet, maxZ);
+    }
+
+    @Override
+    public double[] target() {
+        return faced ? sight.target() : null;
+    }
+
+    boolean faces() {
+        return faced;
     }
 
     boolean looks() {

@@ -23,6 +23,11 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
         return sight == null ? new double[][] {{minX, maxX, minZ, maxZ}} : sight.places(minX, minFeet, minZ, maxX, maxFeet, maxZ);
     }
 
+    @Override
+    public double[] target() {
+        return sight == null ? null : sight.target();
+    }
+
     private static List<FastWorld> worlds(FastWorld[] timeline, FastWorld world, List<ExactWorldsModes.Press> presses, int horizon) {
         List<FastWorld> out = new ArrayList<FastWorld>();
         for (FastWorld plain : ExactWorlds.distinct(timeline, world, null, horizon + 1)) {
