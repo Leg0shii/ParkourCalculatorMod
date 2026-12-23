@@ -485,9 +485,12 @@ final class RouteOrderTune {
                 all.sort(Comparator.comparingDouble(plan -> gain(plan, now, worths)));
                 near.sort(Comparator.comparingDouble(plan -> gain(plan, now, worths)));
                 all = apart(best, all, WAYS_EACH, BEST);
-                all.addAll(kinds(near));
+                near = kinds(near);
             }
             List<Plan> next = improved(all, best.miss());
+            if (worths != null && (next.isEmpty() || next.get(0).miss() >= WORTH * best.miss())) {
+                next = improved(near, best.miss());
+            }
             if (note != null) {
                 note.accept(String.format(Locale.ROOT, "%.1f s, SHIFT %d of %.4f with %d: ", (System.nanoTime() - begun) / 1.0e9, move, Math.sqrt(best.miss()), all.size()) + next.stream().limit(4).map(plan -> String.format(Locale.ROOT, "%.4f %s", Math.sqrt(plan.miss()), told(plan))).collect(Collectors.joining(", ")));
             }
