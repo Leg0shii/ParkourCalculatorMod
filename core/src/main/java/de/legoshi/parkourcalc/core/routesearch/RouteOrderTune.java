@@ -23,7 +23,7 @@ final class RouteOrderTune {
     private static final int MOVES = 12;
     private static final int STARTS = 3;
     private static final int MOST_TRIED = 1200;
-    private static final int NEAR = 1;
+    static final int NEAR = 1;
     private static final int IDLE = 3;
     private static final int CORNERED = 12;
     private static final int LOOKED = 60;

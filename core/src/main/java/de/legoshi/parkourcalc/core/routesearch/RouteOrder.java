@@ -1072,7 +1072,15 @@ final class RouteOrder {
         }
 
         private int limit() {
-            return beside != null ? due + LATER - from.tick - run + 1 : like != null ? like.tick - like.leaves() + 1 : Math.min(LONGEST, config.target - from.tick - run);
+            int leaves = from.tick + run;
+            if (beside != null) {
+                return due + LATER - leaves + 1;
+            }
+            if (like != null) {
+                return like.tick - like.leaves() + 1;
+            }
+            int most = Math.min(LONGEST, config.target - leaves);
+            return real == null || leaves + 1 >= real.length ? most : Math.min(most, landing(real, leaves) - leaves + LATER);
         }
 
         void go() {

@@ -41,6 +41,7 @@ public final class ExactLane implements Runnable {
         public long nanos = Long.getLong("pkc.route.exactMs", 60_000L) * 1_000_000L;
         public long firstNanos = Long.getLong("pkc.route.exactFirstMs", 1_500L) * 1_000_000L;
         public long bytes = Math.min(600_000_000L, Runtime.getRuntime().maxMemory() / (WORDS ? 5 : 8));
+        public long hungerMostNanos = Long.getLong("pkc.route.exactHungerForMs", 12_000L) * 1_000_000L;
         public long hungerNanos = Long.getLong("pkc.route.exactHungerMs", 4_000L) * 1_000_000L;
         public int most = Integer.getInteger("pkc.route.exactMost", 120);
         public int longest = Integer.MAX_VALUE;
@@ -93,6 +94,7 @@ public final class ExactLane implements Runnable {
     private static final int THIN_MOST = 4;
     private static final int THIN_SHARE = 4;
     private static final int FREE_ROOM = 6;
+    private static final int FREE_LAPS = 4;
     private static final double WHOLE_SHARE = 0.9;
     private static final int NEAR_EARLY = 2;
     private static final int NEAR_MOST = 5;
@@ -260,7 +262,8 @@ public final class ExactLane implements Runnable {
     }
 
     private int first() {
-        if (config.door == null || Math.max(refused, hopeless) >= HUNGER_MOST || System.nanoTime() - began < config.hungerNanos) return 0;
+        long hungry = System.nanoTime() - began - config.hungerNanos;
+        if (config.door == null || Math.max(refused, hopeless) >= HUNGER_MOST || hungry < 0L || hungry > config.hungerMostNanos) return 0;
         if (ceiling == NONE) return climb(config.most + 1);
         tried = Math.max(tried, ceiling) + 1;
         return tried <= Math.min(ceiling + REACH, config.most) ? tried : 0;
@@ -410,9 +413,11 @@ public final class ExactLane implements Runnable {
         asked = best - 1;
         full = false;
         List<Free> open = Collections.synchronizedList(new ArrayList<Free>());
-        int hands = Math.max(1, crew - thins.size());
+        int busy = 0;
+        for (Thin thin : thins) busy += thin.walkers;
+        int hands = Math.max(1, crew - busy);
         AtomicBoolean done = new AtomicBoolean();
-        long until = System.nanoTime() + ExactWindow.nanos(config.freeNanos, 0);
+        long until = System.nanoTime() + (hands > 1 ? FREE_LAPS : 1) * ExactWindow.nanos(config.freeNanos, 0);
         Thread chief = Thread.currentThread();
         Runnable worker = () -> {
             for (Free next = next(way, level, span, crew, done, open, until); next != null; next = next(way, level, span, crew, done, open, until)) {
@@ -481,7 +486,7 @@ public final class ExactLane implements Runnable {
         boolean turn = freeLevel > 0 || config.freeWide.length == 0;
         while (turn && thins.size() < most && !thinOpen.isEmpty()) {
             double[] next = thinOpen.poll();
-            Thin thin = new Thin(way, crew, next[0], (int) next[1]);
+            Thin thin = new Thin(way, crew, next[0], (int) next[1], Math.max(1, crew / 2 / most));
             thin.setDaemon(true);
             thin.setPriority(Thread.currentThread().getPriority());
             thins.add(thin);
@@ -504,14 +509,16 @@ public final class ExactLane implements Runnable {
         private final int crowd;
         private final double wide;
         private final int less;
+        private final int walkers;
         private volatile boolean ended;
         private List<ExactLand.Move> moves = Collections.emptyList();
         private String said = "cut";
         private double seconds;
         private Throwable failed;
 
-        private Thin(Way way, int crowd, double wide, int less) {
+        private Thin(Way way, int crowd, double wide, int less, int walkers) {
             super("route-exact-beside");
+            this.walkers = walkers;
             this.wide = wide;
             this.less = less;
             this.way = way;
@@ -526,6 +533,7 @@ public final class ExactLane implements Runnable {
                 BooleanSupplier stop = new Halt(() -> ended || over() || tooBig() || late() || ticks() <= best - less);
                 ExactWindow window = new ExactWindow(timeline, world, way.states, target(), stop);
                 window.thin = wide;
+                window.walkers = walkers;
                 window.decides = config.decides;
                 window.watch = new Load(crowd);
                 window.ask(0, best, less, less > 1 && crowd < 2 * THIN_SHARE ? config.thinNanos / 2L : config.thinNanos);

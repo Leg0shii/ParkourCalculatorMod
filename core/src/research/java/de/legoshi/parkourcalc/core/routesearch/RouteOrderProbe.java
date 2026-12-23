@@ -68,8 +68,8 @@ public final class RouteOrderProbe {
         lane.config.most = Integer.getInteger("pkc.order.most", lane.config.most);
         lane.config.miss = Double.parseDouble(System.getProperty("pkc.order.miss", "" + lane.config.miss));
         lane.config.enough = Integer.getInteger("pkc.order.enough", lane.config.enough);
-        lane.config.note = text -> System.out.println("  " + text);
-        lane.note = text -> System.out.println("LANE " + text);
+        lane.config.note = text -> System.out.println(String.format(Locale.ROOT, "  [%.1f] ", (System.nanoTime() - t0) / 1.0e9) + text);
+        lane.note = text -> System.out.println(String.format(Locale.ROOT, "LANE [%.1f] ", (System.nanoTime() - t0) / 1.0e9) + text);
         lane.found = way -> {
             System.out.println(String.format(Locale.ROOT, "LANDED %d at %.1f s", way.keys.length, (System.nanoTime() - t0) / 1.0e9));
             write(way);
