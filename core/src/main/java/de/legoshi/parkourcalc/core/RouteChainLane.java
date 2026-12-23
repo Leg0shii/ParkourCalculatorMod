@@ -149,7 +149,7 @@ final class RouteChainLane {
             return false;
         }
         long took = System.nanoTime() - since;
-        idles = took > IDLE_AFTER_NANOS && idled.getAsLong() > MOST_IDLE * took * workers;
+        idles = took > IDLE_AFTER_NANOS && idled.getAsLong() > MOST_IDLE * took * Math.min(workers, THREADS);
         return !idles && took < FIRST_NANOS;
     }
 
