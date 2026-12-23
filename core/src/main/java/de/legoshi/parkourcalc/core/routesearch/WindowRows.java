@@ -438,7 +438,7 @@ final class WindowRows {
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
         if (sides.passed != null) {
             own();
-            obstacleCount = sides.without(obstacles, atFeet, obstacleCount, p, rollout.stop != null);
+            obstacleCount = sides.without(obstacles, atFeet, obstacleCount, p, rollout.stop != null, t);
             keepOut(foreign);
             keepOut(webs);
         }
