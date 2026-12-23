@@ -49,21 +49,29 @@ public class ExactPadsTest {
             }
 
             @Override
+            public double[] reach() {
+                double[] out = new double[MOST];
+                for (int n = 1; n < MOST; n++) out[n] = 0.36 * n + 1.0e-9;
+                return out;
+            }
+
+            @Override
             public boolean rises(double knownLow, double knownHigh, double openLow, double openHigh, boolean springs) {
                 return knownLow - openHigh <= CLIMB;
             }
         };
     }
 
-    private static int[] plain(int[] first, int[] atLeast, ExactPads.Hop hop) {
+    private static int[] plain(int[] first, int[] atLeast, int[] last, ExactPads.Hop hop) {
         int[] value = first.clone();
+        for (int i = 0; i < value.length; i++) if (value[i] > last[i]) value[i] = ProofMap.NEVER;
         for (boolean moved = true; moved; ) {
             moved = false;
             for (int k = 0; k < value.length; k++) {
                 if (value[k] > MOST) continue;
                 for (int i = 0; i < value.length; i++) {
                     int n = Math.max(atLeast[i], value[k] + hop.ticks(k, i, MOST));
-                    if (n >= value[i] || n > MOST) continue;
+                    if (n >= value[i] || n > last[i]) continue;
                     value[i] = n;
                     moved = true;
                 }
@@ -84,7 +92,11 @@ public class ExactPadsTest {
             int[] atLeast = new int[first.length];
             for (int i = 0; i < atLeast.length; i++) if (first[i] == ProofMap.NEVER && random.nextInt(3) == 0) atLeast[i] = random.nextInt(MOST);
             ExactPads.Hop hop = hop(pads);
-            assertArrayEquals(plain(first, atLeast, hop), new ExactPads(pads, null).spread(first, atLeast, MOST, hop));
+            int[] last = new int[first.length];
+            Arrays.fill(last, MOST);
+            assertArrayEquals(plain(first, atLeast, last, hop), new ExactPads(pads, null).spread(first, atLeast, MOST, hop));
+            for (int i = 0; i < last.length; i++) last[i] = random.nextInt(MOST + 2) - 1;
+            assertArrayEquals(plain(first, atLeast, last, hop), new ExactPads(pads, null).spread(first, atLeast, last, MOST, hop));
         }
     }
 
