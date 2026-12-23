@@ -1056,7 +1056,7 @@ public final class RouteChain {
             if (all || ends || spent > STAY_SPENT) {
                 staying.remove(leg);
                 leg.stays = false;
-                stayed.merge(key(leg.from.node, leg.to), Math.max(spent, leg.done ? STAY_SPENT : 0L), Long::sum);
+                stayed.merge(key(leg.from, leg.to), Math.max(spent, leg.done ? STAY_SPENT : 0L), Long::sum);
             }
         }
     }
@@ -1066,7 +1066,7 @@ public final class RouteChain {
         double least = Double.POSITIVE_INFINITY;
         for (Leg leg : legs) {
             boolean asks = !leg.busy && !leg.done && !leg.looks && !leg.further && !leg.joint && !leg.grabs && !leg.swims && !leg.runs && leg.landed == Integer.MAX_VALUE;
-            if (!asks || left(leg.from) > most || leg.hopeless() || known.contains(key(leg.from.node, leg.to))) {
+            if (!asks || left(leg.from) > most || leg.hopeless() || known.contains(key(leg.from, leg.to))) {
                 continue;
             }
             double value = leg.from.tick + leg.least + leg.to.left + DEPTH * left(leg.from) + had.applyAsDouble(leg);
@@ -1087,19 +1087,19 @@ public final class RouteChain {
         }
         Leg failed = null;
         while (failed == null) {
-            Leg leg = hard(most, known, l -> config.deeper * runs.getOrDefault(key(l.from.node, l.to), 0));
+            Leg leg = hard(most, known, l -> config.deeper * runs.getOrDefault(key(l.from, l.to), 0));
             if (leg == null) {
                 return null;
             }
             if (leg.work > 0L && leg.from.player.onGround && leg.from.node.stands() && leg.to.stands() && leg.from.node.bounce == 0.0) {
                 failed = leg;
             }
-            known.add(key(leg.from.node, leg.to));
+            known.add(key(leg.from, leg.to));
         }
-        runs.merge(key(failed.from.node, failed.to), 1, Integer::sum);
+        runs.merge(key(failed.from, failed.to), 1, Integer::sum);
         Leg out = new Leg(failed.from, failed.to, failed.least, 1.0);
         out.runs = true;
-        out.tries = runs.get(key(failed.from.node, failed.to));
+        out.tries = runs.get(key(failed.from, failed.to));
         legs.add(out);
         return out;
     }
@@ -1113,9 +1113,9 @@ public final class RouteChain {
         while (staying.size() < (head > 0 ? 1 : MOST_STAYS)) {
             Set<List<Object>> known = new HashSet<List<Object>>();
             for (Leg leg : staying) {
-                known.add(key(leg.from.node, leg.to));
+                known.add(key(leg.from, leg.to));
             }
-            Leg best = hard(most, known, leg -> config.deeper * Math.sqrt((double) stayed.getOrDefault(key(leg.from.node, leg.to), 0L) / config.stretch));
+            Leg best = hard(most, known, leg -> config.deeper * Math.sqrt((double) stayed.getOrDefault(key(leg.from, leg.to), 0L) / config.stretch));
             if (best == null) {
                 break;
             }
@@ -1698,7 +1698,7 @@ public final class RouteChain {
         }
         if (leg.runs) {
             if (leg.missed > NEAR_RUN) {
-                runs.merge(key(leg.from.node, leg.to), MOST_RUNS, Integer::sum);
+                runs.merge(key(leg.from, leg.to), MOST_RUNS, Integer::sum);
             }
             legs.remove(leg);
             note(leg, "ran up");
