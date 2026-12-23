@@ -138,7 +138,10 @@ final class ExactRivalWaist {
             for (String line : history) {
                 if (!OLDER && !line.equals(now)) throw new IllegalStateException("the parts in " + file + " were refused by another program or other settings: " + line);
             }
-            for (int i = had.open.size() - 1; i >= 0; i--) open.push(had.open.get(i));
+            for (int i = had.open.size() - 1; i >= 0; i--) {
+                had.open.get(i).learned = HANDS ? learned : null;
+                open.push(had.open.get(i));
+            }
             if (say != null) say.accept(String.format(Locale.ROOT, "WAIST GOES ON from %s, run %d, %d parts refused before, %d open, closed %.5f", file, runs + 1, before, open.size(), closed));
             if (say != null) for (String line : new LinkedHashSet<String>(history)) say.accept("WAIST PROGRAM of the runs before " + line);
         } catch (IOException e) {
@@ -356,7 +359,7 @@ final class ExactRivalWaist {
 
     private static double patience(int size, int same) {
         double first = size <= SMALL ? LONG : Math.min(WALK, 0.1 + EACH * size);
-        return same == 0 ? first : Math.max(first, Math.min(LAST, WALK * (1 << Math.min(same, 10))));
+        return same == 0 ? first : Math.max(first, Math.min(LAST, WALK * (1 << Math.min(same / 2, 10))));
     }
 
     private synchronized void told(ExactRivalParts.Part part, boolean closed) {

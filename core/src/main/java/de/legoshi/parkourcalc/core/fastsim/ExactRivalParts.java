@@ -161,7 +161,9 @@ final class ExactRivalParts {
     static Part again(Part part, String question, ExactSetShape shape) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         of(Collections.singletonList(part), 0.0, 0, 0, Collections.<String>emptyList()).write(bytes, question, shape);
-        return read(new ByteArrayInputStream(bytes.toByteArray()), "memory", question, shape).open.get(0);
+        Part out = read(new ByteArrayInputStream(bytes.toByteArray()), "memory", question, shape).open.get(0);
+        out.learned = part.learned;
+        return out;
     }
 
     private void write(OutputStream to, String question, ExactSetShape shape) throws IOException {
