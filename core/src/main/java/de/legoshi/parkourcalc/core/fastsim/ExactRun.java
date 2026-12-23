@@ -82,6 +82,8 @@ final class ExactRun {
     ProofSearch.Watch watch;
     double[][] cuts;
     ExactGate gate;
+    private static final String LEAD = System.getProperty("pkc.gate.lead", "");
+    private static final String LEAD_TO = System.getProperty("pkc.gate.leadTo", "");
     Consumer<String> say;
     BooleanSupplier stopped;
     ProofSearch.Result last;
@@ -307,6 +309,11 @@ final class ExactRun {
             if (!shared) report.seconds += field.seconds;
             tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
         }
+        ExactSetShape usual = ExactSetShape.USUAL;
+        if (!LEAD.isEmpty()) {
+            trail = ExactRivalParts.lead(new java.io.File(LEAD), problem, usual);
+            tell("LEAD to tick %d %s", trail.last, trail.kept);
+        }
         int turns = passes.size() + (refine == null ? 0 : rounds);
         int before = Integer.MAX_VALUE;
         int again = AGAIN;
@@ -390,6 +397,7 @@ final class ExactRun {
                 watch.layer(t, alive);
             }
             tell("KEPT %s", trail.kept);
+            if (!LEAD_TO.isEmpty()) ExactRivalParts.saveLead(new java.io.File(LEAD_TO), r.layers, trail.rounded, ExactRivalParts.question(problem), usual);
             if (race != null) race.offer(trail, r.layers);
             boolean late = pass.parted;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;

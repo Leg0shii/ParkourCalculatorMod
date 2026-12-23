@@ -13,6 +13,7 @@ final class ExactGate {
     ProofSearch.Goal pinned;
     int pinTick = -1;
     final TreeMap<Integer, ProofSearch.Goal> pins = new TreeMap<Integer, ProofSearch.Goal>();
+    int only = -1;
     private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
     private Map<Integer, TreeMap<Double, ProofSet>> whole;
     private boolean strange;
@@ -22,15 +23,16 @@ final class ExactGate {
     }
 
     static ExactGate pinned(ExactGate from) {
-        if (from == null || from.pins.isEmpty()) return null;
+        if (from == null || from.pins.isEmpty() && from.only < 0) return null;
         ExactGate out = new ExactGate(null);
         out.pins.putAll(from.pins);
+        out.only = from.only;
         out.banned = from.banned;
         return out;
     }
 
     boolean due(int tick) {
-        return pins.isEmpty() || tick > pins.lastKey();
+        return (only < 0 || tick == only) && (pins.isEmpty() || tick > pins.lastKey());
     }
 
     synchronized void begin() {

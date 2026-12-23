@@ -324,6 +324,10 @@ public final class ProofMain {
             if (run.gate == null) run.gate = new ExactGate(goal);
             run.gate.pins.put(Integer.parseInt(at[0]), new ProofSearch.Goal(Double.parseDouble(at[2]), Double.parseDouble(at[3]), Double.parseDouble(at[4]), Double.parseDouble(at[5]), Double.parseDouble(at[1]), ExactCase.GOAL_TOLERANCE));
         }
+        if (Boolean.getBoolean("pkc.gate.exact")) {
+            if (run.gate == null) run.gate = new ExactGate(goal);
+            run.gate.only = horizon;
+        }
         double[] pin = numbers("pkc.gate.pin");
         if (pin != null) {
             if (run.gate == null) run.gate = new ExactGate(goal);
