@@ -16,6 +16,11 @@ public final class RunGroup {
             super(parent, name);
             setMaxPriority(PRIORITY);
         }
+
+        @Override
+        public void uncaughtException(Thread thread, Throwable error) {
+            if (!(halted && error instanceof CancellationException)) super.uncaughtException(thread, error);
+        }
     }
 
     private static final List<RunGroup> ENDING = new ArrayList<RunGroup>();
@@ -59,18 +64,10 @@ public final class RunGroup {
     }
 
     public Thread thread(String name, Runnable body) {
-        Thread t = new Thread(members, () -> untilHalted(body), name);
+        Thread t = new Thread(members, body, name);
         t.setDaemon(true);
         t.setPriority(members.getMaxPriority());
         return t;
-    }
-
-    private static void untilHalted(Runnable body) {
-        try {
-            body.run();
-        } catch (CancellationException e) {
-            if (!inHalted()) throw e;
-        }
     }
 
     public void halt() {
