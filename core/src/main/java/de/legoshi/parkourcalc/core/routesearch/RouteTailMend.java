@@ -16,7 +16,9 @@ final class RouteTailMend {
 
     private static final long SLICE_NANOS = 200_000_000L;
     private static final long MOST_NANOS = Long.getLong("pkc.route.chainMendMs", 60_000L) * 1_000_000L;
+    static final int TURN = 8;
     private static final double SHARE = 0.75;
+    private static final double REST = 0.25;
     private static final double MOST_LATE = 0.15;
 
     private final FastWorld world;
@@ -55,7 +57,7 @@ final class RouteTailMend {
             }
             return false;
         }
-        if (node != null && at.left >= node.left) {
+        if (node != null && ticks > latest && at.left >= node.left) {
             return false;
         }
         RouteChainSeams.Config config = new RouteChainSeams.Config();
@@ -84,7 +86,7 @@ final class RouteTailMend {
     }
 
     synchronized boolean asks() {
-        return node != null && running < Math.max(1, SHARE * threads);
+        return node != null && running < Math.max(1, (ticks > latest ? SHARE : REST) * threads);
     }
 
     synchronized void begins() {

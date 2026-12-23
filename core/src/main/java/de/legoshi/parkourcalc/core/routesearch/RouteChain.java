@@ -1220,6 +1220,29 @@ public final class RouteChain {
     private void mended(RouteChainMap.Node node, FastPlayer player, int[] keys, float[] yaws) {
         note("MENDED " + map.name(node) + " " + keys.length);
         harvested(new Leg(root, node, keys.length, 1.0), player, keys, yaws);
+        again(node, keys.length);
+    }
+
+    private synchronized void again(RouteChainMap.Node node, int ticks) {
+        Stop from = null;
+        for (Stop stop : node.stops) {
+            from = stop.before == root && stop.tick == ticks ? stop : from;
+        }
+        if (from == null) {
+            return;
+        }
+        Map<RouteChainMap.Node, Integer> onto = new HashMap<RouteChainMap.Node, Integer>();
+        for (Stop stop : stops) {
+            if (stop.before != null && stop.before != from && stop.before.node == node && stop.node.stands() && stop.node.latest < Double.POSITIVE_INFINITY) {
+                onto.merge(stop.node, stop.keys.length, Math::min);
+            }
+        }
+        for (Map.Entry<RouteChainMap.Node, Integer> to : onto.entrySet()) {
+            if (from.tried.add(to.getKey())) {
+                legs.add(new Leg(from, to.getKey(), to.getValue(), 1.0));
+            }
+        }
+        notifyAll();
     }
 
     private Leg next() {
@@ -1524,7 +1547,8 @@ public final class RouteChain {
                 first.landed(head, stop);
             }
             note(String.format(Locale.ROOT, "%s at %d lands on %s at %d [%.0f] (%.2f %.2f, %.2f %.2f) after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, stop.node.latest - begins, p.posX, p.posZ, p.motionX, p.motionZ, leg.nanos / 1.0e9, leg.work / 1.0e6));
-            if (mend != null && begins + stop.tick > stop.node.latest && mend.late(stop.node, stop.node.latest - begins, keys(stop), yaws(stop))) {
+            double by = stop.node.latest - begins - (stop.node.vanishes ? RouteTailMend.TURN : 0);
+            if (mend != null && stop.tick > by && mend.late(stop.node, by, keys(stop), yaws(stop))) {
                 note(mend.state());
                 stops.forEach(mend::reached);
             } else if (mend != null) {

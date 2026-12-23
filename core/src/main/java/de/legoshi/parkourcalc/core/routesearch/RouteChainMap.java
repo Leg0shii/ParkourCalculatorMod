@@ -43,6 +43,7 @@ final class RouteChainMap {
         double left = Double.POSITIVE_INFINITY;
         double bare = Double.POSITIVE_INFINITY;
         double latest = Double.POSITIVE_INFINITY;
+        boolean vanishes;
         double bounce;
         int visits;
         int part;
@@ -72,6 +73,7 @@ final class RouteChainMap {
             out.left = left;
             out.bare = bare;
             out.latest = latest;
+            out.vanishes = vanishes;
             out.bounce = bounce;
             out.part = part;
             return out;
@@ -1073,6 +1075,7 @@ final class RouteChainMap {
         PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(b[0], a[0]));
         for (Node node : nodes) {
             stays[node.id] = stays(timed, node);
+            node.vanishes = stays[node.id] < Double.POSITIVE_INFINITY;
             latest[node.id] = Double.NEGATIVE_INFINITY;
         }
         for (Node node : aims) {

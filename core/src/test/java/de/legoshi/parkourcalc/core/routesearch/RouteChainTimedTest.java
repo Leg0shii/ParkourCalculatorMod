@@ -74,14 +74,28 @@ public class RouteChainTimedTest {
         assertTrue(latest(GONE) < GONE);
         assertEquals(latest(GONE) + SOON, latest(GONE + SOON), 0.0);
         assertEquals(Double.POSITIVE_INFINITY, latest(TICKS), 0.0);
+        assertEquals(1, vanishing(GONE));
+        assertEquals(0, vanishing(TICKS));
     }
 
     private static double latest(int until) {
+        return map(until).start.latest;
+    }
+
+    private static int vanishing(int until) {
+        int count = 0;
+        for (RouteChainMap.Node node : map(until).nodes) {
+            count += node.vanishes ? 1 : 0;
+        }
+        return count;
+    }
+
+    private static RouteChainMap map(int until) {
         FastWorld[] timeline = timeline(BLOCKS[FIRST], 0, until, BLOCKS[FIRST]);
         AABB goal = new Top(BLOCKS[FIRST]).region();
         RouteChainMap map = new RouteChainMap(timeline[0], timeline, start(timeline[0]), Collections.singletonList(goal), 1, () -> false);
         map.aim(goal);
-        return map.start.latest;
+        return map;
     }
 
     private static FastPlayer start(FastWorld world) {
