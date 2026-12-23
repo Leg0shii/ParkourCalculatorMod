@@ -79,6 +79,7 @@ final class RouteChainOrders {
         int widely = Integer.MAX_VALUE;
         boolean runs;
         boolean doubled;
+        boolean told;
         int[] latest;
 
         int ticks() {
@@ -278,6 +279,7 @@ final class RouteChainOrders {
             lent += threads - 1;
             order.runs = true;
             order.doubled = false;
+            order.told = false;
             order.latest = null;
             way = order.way;
             calls++;
@@ -309,12 +311,21 @@ final class RouteChainOrders {
         return true;
     }
 
+    private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, boolean[] yielded, long since, boolean wide) {
+        String why = over.getAsBoolean() ? "the end" : doubled(order) ? "a double" : overtaken(order, planned.get()) ? "a shorter one" : yields(order, now[0] < from.ticks(), last, yielded) ? "a fresh one"
+                : !wide && now[0] == from.ticks() && System.nanoTime() - since > PATIENCE * 1.0e9 ? "no gain" : null;
+        if (TRACE && why != null && !order.told) {
+            order.told = true;
+            trace("STOPS for " + why + ", holds " + order.ticks() + " planned " + planned.get() + " shortest " + shortest);
+        }
+        return why != null;
+    }
+
     private void search(Order order, Way from, int threads, boolean wide, int[] now, boolean[] yielded) {
         long since = System.nanoTime();
         AtomicLong last = new AtomicLong(since);
         AtomicInteger planned = new AtomicInteger(now[0]);
-        RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), goal, map, threads, () -> over.getAsBoolean() || doubled(order) || overtaken(order, planned.get()) || yields(order, now[0] < from.ticks(), last, yielded)
-                || !wide && now[0] == from.ticks() && System.nanoTime() - since > PATIENCE * 1.0e9);
+        RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), goal, map, threads, () -> ends(order, planned, from, now, last, yielded, since, wide));
         lane.wide = wide;
         lane.windows = from.begins == 0 ? windows : null;
         if (TRACE) {
