@@ -54,6 +54,7 @@ final class ProofRuleStep {
     private double[] baseX;
     private double baseLow;
     private double baseHigh;
+    private int pace;
     private ProofSet crept;
     private int backs = 15;
     private double[] past;
@@ -321,6 +322,7 @@ final class ProofRuleStep {
         double vy = node.vy + medium.flow[1];
         vy = game.cut(vy);
         double sneakPush = ExactWater.THRUST * SNEAK_INPUT;
+        pace = ExactLandStep.WALKS;
         if (rules.heightMode == ExactHeights.LIFTED) {
             own = true;
             for (Branch part : stopped(carried)) {
@@ -354,6 +356,8 @@ final class ProofRuleStep {
         for (Branch part : stopped(set)) {
             branch = part.gait;
             own = vy != 0.0D;
+            int usual = node.ground && !node.contact() ? ExactLandStep.RUNS : node.ground || node.slow() ? ExactLandStep.WALKS : ExactLandStep.ANY;
+            pace = usual;
             go(part.set, push, sneakPush, vy, ladder);
             if (node.ground) {
                 own = false;
@@ -362,6 +366,7 @@ final class ProofRuleStep {
                 if (rules.branches && rules.sectors > 2 && rules.modes == null && !node.contact() && !(set instanceof ProofBox)) {
                     branch = part.gait + LEAP;
                     strolls = true;
+                    pace = ExactLandStep.WALKS;
                     go(part.set, stroll, sneakPush, leap(), ladder);
                     strolls = false;
                     sprung = true;
@@ -373,6 +378,7 @@ final class ProofRuleStep {
                     continue;
                 }
                 sprung = !node.contact();
+                pace = sprung ? ExactLandStep.ANY : ExactLandStep.WALKS;
                 go(part.set, node.contact() ? push : Math.max(push, Math.max(straight, side)), sneakPush, leap(), ladder);
                 sprung = false;
             }
@@ -424,6 +430,7 @@ final class ProofRuleStep {
 
     private void go(ProofSet slow, double push, double sneakPush, double vy, boolean ladder) {
         ProofSet moved = pushed(slow, push, ladder);
+        ExactLandSet.pace(moved, pace);
         double plain = ladder && vy < -0.15D ? -0.15D : vy;
         turns = own && plain == vy ? web ? ExactBlocks.WEB_FALL : 1.0D : 0.0D;
         if (web) plain *= ExactBlocks.WEB_FALL;
@@ -436,6 +443,7 @@ final class ProofRuleStep {
         boolean full = holds || slime || ceiling;
         if (!full && !node.ground) return;
         ProofSet crept = pushed(slow, sneakPush, ladder);
+        ExactLandSet.pace(crept, ExactLandStep.SNEAKS);
         double held = holds ? 0.0D : plain;
         ranges(crept);
         thrown = held;
