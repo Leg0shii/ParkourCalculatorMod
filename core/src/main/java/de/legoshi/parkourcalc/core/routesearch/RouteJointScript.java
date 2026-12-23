@@ -132,6 +132,7 @@ final class RouteJointScript {
         }
 
         final Map<Long, double[][]> sweep = new HashMap<Long, double[][]>();
+        final Map<double[][], double[][][]> roomy = new HashMap<double[][], double[][][]>();
         final Map<Long, double[][]> edges = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> still = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> tops = new HashMap<Long, double[][]>();

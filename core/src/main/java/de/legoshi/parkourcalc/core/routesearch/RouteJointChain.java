@@ -8,6 +8,7 @@ final class RouteJointChain {
     static final double DISK_WEIGHT = 36.0;
     private static final double ARMIJO = 1.0e-4;
     private static final int LINE_ROUNDS = 18;
+    private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.jointRough", "0.03"));
     static final double CLAMP = 0.15F;
     private static final int GAINS = 10;
 
@@ -235,7 +236,7 @@ final class RouteJointChain {
                 double next = fall > 0.0 ? walk(now, fall) : now;
                 boolean stuck = next >= now - 1.0e-9 * Math.abs(now);
                 now = next;
-                if (stuck || fall < (tilted() ? 1.0e-9 * Math.abs(now) : 1.0e-12 + 1.0e-3 * now)) {
+                if (stuck || fall < (tilted() ? 1.0e-9 * Math.abs(now) : 1.0e-12 + (hold > last ? ROUGH : 1.0e-3) * now)) {
                     break;
                 }
             }
