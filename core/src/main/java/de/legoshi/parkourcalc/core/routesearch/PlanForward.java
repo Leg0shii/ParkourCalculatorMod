@@ -273,6 +273,7 @@ final class PlanForward implements PlanReach.Landings {
         final PlanReach.Climb climb;
         final double height;
         final long[] ticks = PlanTicks.none();
+        final long[] plunged = PlanTicks.none();
         final Drops known;
 
         Grip(PlanReach.Leg leg, PlanReach.Climb climb, double height, Drops known) {
@@ -428,6 +429,9 @@ final class PlanForward implements PlanReach.Landings {
                 }
             }
             PlanTicks.set(last.ticks, climb.touch - leg.leave);
+            if (PlanMovesPlunges.plunges(leg)) {
+                PlanTicks.set(last.plunged, climb.touch - leg.leave);
+            }
             return false;
         }
 
@@ -502,6 +506,7 @@ final class PlanForward implements PlanReach.Landings {
             for (Grip grip : tale.grips) {
                 PlanClimbs.Node node = grip.known == null ? climbs.node(grip.climb) : grip.known.node;
                 climbs.grabbed(grip.from, node, grip.ticks);
+                climbs.plunged(grip.from, node, grip.plunged);
                 arrived.add(node, grip.ticks, grip.leave);
                 if (grip.known == null) {
                     open(grip.climb, grip.height);

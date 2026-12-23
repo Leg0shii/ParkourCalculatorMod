@@ -126,6 +126,8 @@ final class WindowContact implements Cloneable {
     PlanHop hop;
     long brushed;
     long sneaked;
+    long strokes;
+    boolean wades;
     boolean quiet;
     boolean passes;
     double[] rung;
@@ -155,6 +157,10 @@ final class WindowContact implements Cloneable {
 
     boolean brushes(int tick) {
         return tick < Long.SIZE && (brushed >> tick & 1L) != 0L;
+    }
+
+    boolean swims(int tick) {
+        return tick < Long.SIZE && (strokes >> tick & 1L) != 0L;
     }
 
     boolean sneaks(int tick) {
