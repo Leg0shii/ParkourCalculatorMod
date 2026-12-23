@@ -27,8 +27,7 @@ final class RouteChainLane {
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
-    private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 240000L) * 1_000_000L;
-    private static final long UNSURE_EMPTY_NANOS = Math.min(EMPTY_NANOS, 90_000_000_000L);
+    private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
     private static final long LEND_MILLIS = 100L;
     private static final boolean LENDS = !"false".equals(System.getProperty("pkc.route.chainLends"));
@@ -60,7 +59,6 @@ final class RouteChainLane {
     private volatile long leadsSince;
     private volatile LongSupplier idled;
     private volatile boolean idles;
-    private volatile long patience = UNSURE_EMPTY_NANOS;
 
     RouteChainLane(FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, WaveRoute build, int workers,
                    IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
@@ -90,7 +88,7 @@ final class RouteChainLane {
             if (best > 0) {
                 chain[0].shorterThan(best);
             }
-            return enough() || best == 0 && System.nanoTime() - t0 > patience;
+            return enough() || best == 0 && System.nanoTime() - t0 > EMPTY_NANOS;
         };
         c.onRoute = (keys, found) -> {
             if (keys.length >= shortest) {
@@ -108,7 +106,6 @@ final class RouteChainLane {
         chain[0] = new RouteChain(base, timeline, start, goal, c);
         double left = clearlyLong() || straight() < LOOKS_FROM ? 0.0 : chain[0].look();
         boolean sure = clearlyLong() || left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
-        patience = sure ? EMPTY_NANOS : UNSURE_EMPTY_NANOS;
         if (!sure && !waited(t0, WAIT_NANOS)) {
             return " chain[stopped]";
         }
