@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 final class RouteChainLane {
@@ -38,7 +39,9 @@ final class RouteChainLane {
     private static final double SURELY_LONG = 80.0;
     private static final int LOOKERS = 3;
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainFirst"));
-    private static final long FIRST_NANOS = Long.getLong("pkc.route.chainFirstMs", 25000L) * 1_000_000L;
+    private static final long FIRST_NANOS = Long.getLong("pkc.route.chainFirstMs", 45000L) * 1_000_000L;
+    private static final long IDLE_AFTER_NANOS = 3_000_000_000L;
+    private static final double MOST_IDLE = 0.25;
 
     private final FastWorld base;
     private final FastWorld[] timeline;
@@ -54,6 +57,8 @@ final class RouteChainLane {
     private volatile int shortest = Integer.MAX_VALUE;
     private volatile int lent;
     private volatile long leadsSince;
+    private volatile LongSupplier idled;
+    private volatile boolean idles;
 
     RouteChainLane(FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, WaveRoute build, int workers,
                    IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
@@ -115,6 +120,7 @@ final class RouteChainLane {
             lender.start();
         }
         RouteChain.Result r;
+        idled = chain[0]::idled;
         leadsSince = sure ? System.nanoTime() : 0L;
         try {
             r = chain[0].run();
@@ -135,7 +141,12 @@ final class RouteChainLane {
 
     boolean leads() {
         long since = leadsSince;
-        return FIRST && since != 0L && workers <= THREADS && System.nanoTime() - since < FIRST_NANOS;
+        if (!FIRST || since == 0L || workers > THREADS || idles) {
+            return false;
+        }
+        long took = System.nanoTime() - since;
+        idles = took > IDLE_AFTER_NANOS && idled.getAsLong() > MOST_IDLE * took * workers;
+        return !idles && took < FIRST_NANOS;
     }
 
     private boolean waited(long from, long nanos) {
