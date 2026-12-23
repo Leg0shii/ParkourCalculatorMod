@@ -635,7 +635,7 @@ final class WindowRows {
         FastPlayer p = rollout.states[t];
         PlanLadder face = flown.beside != null && t >= flown.turn ? flown.beside : flown.grip;
         for (PlanLadder side : flown.sides) {
-            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY) && PlanMovesCorners.stands(side, p)) {
+            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY) && PlanMovesCorners.bars(side, face, p)) {
                 add(t, side.normalX, side.normalZ, (side.normalX != 0 ? side.normalX * (p.posX - side.wall) : side.normalZ * (p.posZ - side.wall)) - margin);
             }
         }
