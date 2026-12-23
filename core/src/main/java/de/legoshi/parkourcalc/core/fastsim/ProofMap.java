@@ -38,7 +38,7 @@ final class ProofMap {
     private static final double[] NOTHING = new double[0];
     private static final int PARTS = 6;
     private static final double[] SPEEDS = speeds();
-    private static final boolean JOINS = !"false".equals(System.getProperty("pkc.map.joins"));
+    private static final boolean JOINS = Boolean.getBoolean("pkc.map.joins");
     private static final boolean SEALS = !"false".equals(System.getProperty("pkc.map.seals"));
     private static final boolean LEDGES = !"false".equals(System.getProperty("pkc.map.ledges"));
     int ledges;
