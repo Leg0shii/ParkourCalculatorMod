@@ -510,13 +510,13 @@ final class PlanForward implements PlanReach.Landings {
         }
         for (Tale tale : told) {
             for (Grip grip : tale.grips) {
+                if (grip.known == null) {
+                    open(grip.climb, grip.height);
+                }
                 PlanClimbs.Node node = grip.known == null ? climbs.node(grip.climb) : grip.known.node;
                 climbs.grabbed(grip.from, node, grip.ticks);
                 climbs.plunged(grip.from, node, grip.plunged);
                 arrived.add(node, grip.ticks, grip.leave);
-                if (grip.known == null) {
-                    open(grip.climb, grip.height);
-                }
             }
             if (tale.launch != null) {
                 tell(tale.launch, new Tale(tale.told), 0);
@@ -544,9 +544,9 @@ final class PlanForward implements PlanReach.Landings {
     }
 
     private void touched(PlanReach.Leg leg, PlanReach.Climb climb, double height) {
+        open(climb, height);
         climbs.grabbed(leg, climb);
         arrived.add(climbs.node(climb), climb.touch);
-        open(climb, height);
     }
 
     boolean knows(PlanReach.Climb climb) {
@@ -819,8 +819,8 @@ final class PlanForward implements PlanReach.Landings {
                 long[] ticks = Arrays.copyOfRange(found, at, at + PlanTicks.WORDS);
                 if (PlanTicks.first(ticks) >= 0) {
                     PlanReach.Climb grip = new PlanReach.Climb(ladder, 0, 0, 0, PlanAcross.height(map, ladder, at / PlanTicks.WORDS), PlanReach.NEVER);
-                    climbs.chained(node, climbs.node(grip), ticks);
                     open(grip, map.ladders[ladder].inside(PlanReach.height(grip.height, map)));
+                    climbs.chained(node, climbs.node(grip), ticks);
                 }
             }
         }
@@ -832,8 +832,8 @@ final class PlanForward implements PlanReach.Landings {
                 climbs.landed(node, drop.surface, drop.ticks, drop.cells);
             }
             for (Link link : links.values()) {
-                climbs.chained(node, climbs.node(link.climb), link.ticks);
                 open(link.climb, link.height);
+                climbs.chained(node, climbs.node(link.climb), link.ticks);
             }
             for (int i = 0; i < caught.length; i++) {
                 if (caught[i] != null) {
