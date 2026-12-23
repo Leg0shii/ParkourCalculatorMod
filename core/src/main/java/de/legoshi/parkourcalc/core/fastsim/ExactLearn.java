@@ -96,6 +96,11 @@ final class ExactLearn {
     private static final boolean GROUPS = !"false".equals(System.getProperty("pkc.learn.kinds"));
     private static final boolean WHOLE = Boolean.getBoolean("pkc.learn.whole");
     private static final boolean PLACES = Boolean.getBoolean("pkc.learn.places");
+    private static final double SEEDS_SHARE = Double.parseDouble(System.getProperty("pkc.learn.seedShare", "0.3"));
+    private static final int MOST_SEEDS = Integer.getInteger("pkc.learn.seeds", 8);
+    private static final int MOST_SEEKS = Integer.getInteger("pkc.learn.seeks", 4);
+    private static final double ALIKE_LINE = Double.parseDouble(System.getProperty("pkc.learn.seedNear", "0.03"));
+    private static final double SEEK_LOOSE = 20.0;
     private static final boolean OWNERS = Boolean.getBoolean("pkc.learn.owners");
     private static final boolean SLOPES = !"false".equals(System.getProperty("pkc.learn.slopes"));
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.learn.sharp"));
@@ -1020,6 +1025,12 @@ final class ExactLearn {
     private final Map<Integer, Arc> cutArcs = new HashMap<Integer, Arc>();
     private final Map<Integer, Arc> betweenArcs = new HashMap<Integer, Arc>();
     ExactLearn older;
+    ExactLearn below;
+    private long seeds;
+    private long seedShut;
+    private long seedPrograms;
+    private double seedSeconds;
+    private int seedTick = -1;
     private long heirs;
     private long lent;
     private long vain;
@@ -1363,7 +1374,7 @@ final class ExactLearn {
             for (double[] row : arriving) solver.cut(length - off, row, 0, -row[4]);
         }
         for (int t = base; t < length; t++) for (double[] cut : used.get(t)) if (!eased(t, cut)) solver.cut(t - off, cut, 0, -cut[4], cut.length > 5 ? cut[5] : 1.0);
-        for (double[] pick : picks) solver.cut(pickedAt - off, pick, 0, -pick[4]);
+        for (double[] pick : picks) solver.cut(pickedAt - off, pick, 0, -pick[4], pick.length > 5 ? pick[5] : 1.0);
     }
 
     private void owners(int length) {
@@ -1592,6 +1603,7 @@ final class ExactLearn {
 
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
+        if (older == null) backwards();
         int early = settle();
         if (early == OVER) return early;
         if (order == null || STEP <= 0.0) return visit(start, 0, all());
@@ -1646,20 +1658,191 @@ final class ExactLearn {
         return out;
     }
 
-    private int settle() {
-        if (share <= 0) return DEAD;
+    private List<List<Spot>> grown() {
         List<List<Spot>> all = new ArrayList<List<Spot>>();
         List<Spot> layer = Collections.singletonList(start);
         for (int t = 0; !layer.isEmpty(); t++) {
             all.add(layer);
             Map<Spot, Boolean> next = new LinkedHashMap<Spot, Boolean>();
             for (Spot s : layer) {
-                if (halted()) return OVER;
+                if (halted()) return null;
                 if (s.edges == null) expand(s);
                 for (Edge e : s.edges) if (e.to != null && !e.closed) next.put(e.to, true);
             }
             layer = new ArrayList<Spot>(next.keySet());
         }
+        return all;
+    }
+
+    private void aside(Spot s, Edge e, int t) {
+        origin = s;
+        base = t;
+        off = t - 1;
+        Arrays.fill(path, null);
+        Arrays.fill(rests, OPEN);
+        Arrays.fill(signs, OPEN);
+        Arrays.fill(slides, OPEN);
+        plain();
+        picks.clear();
+        take(t, e);
+    }
+
+    private static String height(Spot s, int tick) {
+        return tick + " " + Double.doubleToLongBits(s.y) + " " + Double.doubleToLongBits(s.vy + 0.0) + " " + s.ground;
+    }
+
+    private void backwards() {
+        if (below == null || chief != null || problem.modes != null) return;
+        long begin = System.nanoTime();
+        long end = begin + (long) (SEEDS_SHARE * (deadline - begin));
+        List<List<Spot>> all = grown();
+        if (all == null || rules.unsupported || rules.leftRegion) return;
+        int shift = problem.horizon - below.problem.horizon;
+        Map<String, List<Spot>> had = new HashMap<String, List<Spot>>();
+        for (Spot s : below.spots.values()) if (s != null && s.edges != null) had.computeIfAbsent(height(s, s.tick + shift), k -> new ArrayList<Spot>()).add(s);
+        long before = programs;
+        int t = all.size() - 1;
+        for (; t > 0 && System.nanoTime() < end && !halted(); t--) for (Spot s : all.get(t)) {
+            List<Spot> about = had.get(height(s, t));
+            for (Edge e : s.edges) if (!e.closed && System.nanoTime() < end) renew(s, e, t, about);
+        }
+        seedPrograms = programs - before;
+        seedSeconds = (System.nanoTime() - begin) / 1e9;
+        seedTick = t;
+        arriving = null;
+        picks.clear();
+        base = 0;
+        off = 0;
+        origin = null;
+        Arrays.fill(path, null);
+        for (List<double[]> rows : used) rows.clear();
+        Arrays.fill(rests, OPEN);
+        Arrays.fill(signs, OPEN);
+        Arrays.fill(slides, OPEN);
+        plain();
+    }
+
+    private static boolean near(double[] a, double[] b) {
+        for (int i = 0; i < 4; i++) if (Math.abs(a[i] - b[i]) > (i < 2 ? ALIKE_LINE : 10.0 * ALIKE_LINE)) return false;
+        return true;
+    }
+
+    private List<double[]> wanted(Edge e, List<Spot> about) {
+        List<double[]> all = new ArrayList<double[]>();
+        if (about == null) return all;
+        for (Spot s : about) for (Edge o : s.edges) {
+            if ((o.to == null) != (e.to == null) || o.to != null && (o.to.y != e.to.y || o.to.vy != e.to.vy || o.to.ground != e.to.ground)) continue;
+            boolean meets = true;
+            for (int i = 0; i < 2; i++) meets &= o.all.box[2 * i] <= e.all.box[2 * i + 1] + LINE && e.all.box[2 * i] <= o.all.box[2 * i + 1] + LINE;
+            if (meets) for (double[] row : o.cuts) if (e.boxed(row) <= 0.0 || e.share(row) > 0.0) all.add(row);
+        }
+        final Map<double[], Double> by = new IdentityHashMap<double[], Double>();
+        for (double[] row : all) by.put(row, e.share(row));
+        all.sort((a, b) -> Double.compare(by.get(b), by.get(a)));
+        List<double[]> out = new ArrayList<double[]>();
+        next:
+        for (double[] row : all) {
+            if (out.size() == MOST_SEEDS) break;
+            for (double[] o : out) if (near(o, row)) continue next;
+            out.add(row);
+        }
+        return out;
+    }
+
+    private boolean stuck(int t, Edge k, List<double[]> rows, double[] demand) {
+        picks.clear();
+        if (demand != null) picks.add(demand);
+        pickedAt = t;
+        arriving = k == null ? null : rows;
+        while (true) {
+            boolean dead = solve(t + 1);
+            if (dead || k == null) {
+                arriving = null;
+                return dead;
+            }
+            double[] state = state(t + 1);
+            double[] worst = k.all.beyond(state);
+            double most = worst == null ? SURE : at(worst, state);
+            for (int turn = 0; turn < 2; turn++) for (double[] row : turn == 0 ? Arrays.asList(k.all.sides) : k.cuts) {
+                double over = at(row, state);
+                if (over <= most) continue;
+                most = over;
+                worst = row;
+            }
+            if (worst == null || rows.contains(worst)) {
+                arriving = null;
+                return false;
+            }
+            rows.add(worst);
+        }
+    }
+
+    private static double[] demand(double[] row, double least) {
+        return new double[] {-row[0], -row[1], -row[2], -row[3], least, SEEK_LOOSE};
+    }
+
+    private double furthest(int t, Edge k, List<double[]> rows, double[] row, double top, double floor) {
+        if (floor > -FAR && stuck(t, k, rows, demand(row, floor))) return floor;
+        for (int i = 0; i < MOST_SEEKS; i++) {
+            if (!stuck(t, k, rows, demand(row, top))) return top;
+            double part = solver.part(solver.rows() - 1);
+            if (part <= 1.0e-9) return top;
+            double less = solver.lower / part;
+            top -= less;
+            if (less < 1.0e-4) return top;
+        }
+        return top;
+    }
+
+    private void renew(Spot s, Edge e, int t, List<Spot> about) {
+        List<double[]> rows = wanted(e, about);
+        aside(s, e, t);
+        List<Edge> next = new ArrayList<Edge>();
+        List<List<double[]>> ends = new ArrayList<List<double[]>>();
+        if (e.to == null) {
+            if (!stuck(t, null, null, null)) {
+                next.add(null);
+                ends.add(null);
+            }
+        } else if (e.to.edges != null) {
+            for (Edge k : e.to.edges) {
+                if (k.closed) continue;
+                List<double[]> own = new ArrayList<double[]>();
+                if (stuck(t, k, own, null)) continue;
+                next.add(k);
+                ends.add(own);
+            }
+        } else {
+            return;
+        }
+        if (next.isEmpty()) {
+            e.closed = true;
+            seedShut++;
+            if (judge != null) judge.closed(e);
+            return;
+        }
+        for (double[] row : rows) {
+            double top = -FAR;
+            double box = -SAME;
+            for (int i = 0; i < 4; i++) box += Math.max(row[i] * e.all.box[2 * i], row[i] * e.all.box[2 * i + 1]);
+            box += 2.0 * SAME;
+            for (int k = 0; k < next.size() && top < box; k++) top = Math.max(top, furthest(t, next.get(k), ends.get(k), row, box, top));
+            double[] made = {row[0], row[1], row[2], row[3], -top - 2.0 * SURE};
+            if (e.share(made) < 0.01) continue;
+            if (judge != null) {
+                double[] full = new double[5 * (t + 1)];
+                System.arraycopy(made, 0, full, 5 * t, 5);
+                judge.step(e, t, Collections.singletonList(full));
+            }
+            e.cut(made);
+            seeds++;
+        }
+    }
+
+    private int settle() {
+        if (share <= 0) return DEAD;
+        List<List<Spot>> all = grown();
+        if (all == null) return OVER;
         if (rules.unsupported || rules.leftRegion || problem.modes != null) return DEAD;
         for (int t = all.size() - 1; t > 0; t--) {
             for (Spot s : all.get(t)) {
@@ -2903,7 +3086,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d strangers %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d strangers %d seeds %d shut %d in %d programs %.1f s down to tick %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers, seeds, seedShut, seedPrograms, seedSeconds, seedTick);
     }
 }
