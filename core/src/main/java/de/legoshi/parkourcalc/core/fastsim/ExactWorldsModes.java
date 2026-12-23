@@ -41,7 +41,7 @@ final class ExactWorldsModes {
     private static final double BELOW = 2.0;
     private static final double ABOVE = 2.5;
     private static final double ARM = 5.1;
-    private static final double EYE_LOW = 1.5;
+    private static final double EYE_LOW = 1.2;
     private static final double EYE_HIGH = 1.63;
     private static final double RIM = 1.31;
     private static final double FINE = 100.0;

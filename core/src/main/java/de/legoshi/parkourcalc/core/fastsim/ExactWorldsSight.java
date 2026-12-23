@@ -12,6 +12,7 @@ final class ExactWorldsSight {
 
     private static final double[] CUBE = {0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
     private static final double[] EYES = {1.54, 1.62};
+    private static final double[] LATER_EYES = {1.27, 1.62};
     private static final double ARM = 5.1;
     private static final double CELL = 1.0 / 32.0;
     private static final int[] COARSE = {8, 2, 1};
@@ -22,11 +23,13 @@ final class ExactWorldsSight {
     private static final int MOST_BOXES = 8;
     private static final int[][] ORDERS = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
 
+    private final double[] eyes;
     private final double[] target;
     private final double[][] walls;
     private final Map<Long, Boolean> known = new ConcurrentHashMap<Long, Boolean>();
 
     ExactWorldsSight(Collection<FastWorld> worlds, int[] button) {
+        eyes = worlds.iterator().next().rules() == MovementRules.V26_3 ? LATER_EYES : EYES;
         target = target(worlds, button);
         walls = walls(worlds, button);
     }
@@ -34,7 +37,7 @@ final class ExactWorldsSight {
     double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
         int[] low = {cell(minX), cell(minZ)};
         int[] high = {cell(maxX), cell(maxZ)};
-        double cells = (high[0] - low[0] + 1.0) * (high[1] - low[1] + 1.0) * EYES.length * ((maxFeet - minFeet) / CELL + 2.0);
+        double cells = (high[0] - low[0] + 1.0) * (high[1] - low[1] + 1.0) * eyes.length * ((maxFeet - minFeet) / CELL + 2.0);
         if (!(cells <= MOST_CELLS)) return new double[][] {{minX, maxX, minZ, maxZ}};
         List<int[]> alongX = new ArrayList<int[]>();
         List<int[]> alongZ = new ArrayList<int[]>();
@@ -100,7 +103,7 @@ final class ExactWorldsSight {
     }
 
     private boolean seen(int x, int z, double minFeet, double maxFeet) {
-        for (double eye : EYES) {
+        for (double eye : eyes) {
             for (int y = cell(minFeet + eye - SURE); y <= cell(maxFeet + eye + SURE); y++) if (seen(x, y, z, 0)) return true;
         }
         return false;
