@@ -1897,6 +1897,7 @@ final class ExactLearn {
     }
 
     private boolean turns(int t, int axis) {
+        if (t - 2 < base) return false;
         int i = 2 * t + axis;
         return moving[i] != OPEN && moving[i] != FITS && stopped(i - 2) && moving[i] == returns(t, axis);
     }
