@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.WatchScore;
+import de.legoshi.parkourcalc.core.routesearch.RouteStyle;
 
 import java.util.Arrays;
 
@@ -14,6 +15,7 @@ final class EvenTurnsFit {
     private static final double CLOSE = 4.0e-4;
     private static final double GOOD = 1.0e-6;
     private static final double STEP = 360.0 / 65536.0;
+    static final double STYLE = 30.0;
     private static final double KNEE = 45.0;
     private static final double STEEP = 0.15;
     static final int AROUND = 14;
@@ -42,6 +44,13 @@ final class EvenTurnsFit {
     int heldTo = -2;
     double[] stay;
     WaveSearch.Goal goal;
+    boolean styled;
+    int first;
+    double from;
+    double came;
+    double[] sliceYaw;
+    int[] sliceKeys;
+    double[][] slicePlace;
     double off;
     int broke;
     int pins;
@@ -183,7 +192,20 @@ final class EvenTurnsFit {
         }
     }
 
+    private double styled(int n) {
+        for (int t = 0; t < n; t++) {
+            sliceYaw[first + t] = yaw[t];
+            sliceKeys[first + t] = keys[t];
+            slicePlace[0][first + t + 1] = trace[t + 1].posX;
+            slicePlace[1][first + t + 1] = trace[t + 1].posZ;
+        }
+        return STYLE * RouteStyle.cost(from, came, sliceYaw, sliceKeys, slicePlace);
+    }
+
     double score(int n, double before, int keysBefore, double after, int keysAfter) {
+        if (styled) {
+            return styled(n);
+        }
         double sum = 0.0;
         double last = before;
         int held = keysBefore;
@@ -344,6 +366,9 @@ final class EvenTurnsFit {
             double size = Math.abs(d);
             double over = Math.max(0.0, size - KNEE);
             double w = LENGTH / Math.sqrt(d * d + 1.0) + (over > 0.0 ? 2.0 * STEEP * over / size : 0.0);
+            if (styled) {
+                w = STYLE * (2.0 * RouteStyle.SQUARE + (RouteStyle.TRAVEL + (size > RouteStyle.HEAVY ? RouteStyle.HEAVY_WORTH : 0.0) + (size > RouteStyle.MOST ? RouteStyle.MOST_WORTH : 0.0)) / Math.sqrt(d * d + 0.1));
+            }
             if (t < n) {
                 main[t] += w;
                 pull[t] -= w * d;
@@ -370,7 +395,7 @@ final class EvenTurnsFit {
             }
             double e = next - way;
             way = next;
-            double w = EVEN * BEND / ((BEND + Math.abs(e)) * Math.sqrt(e * e + 1.0));
+            double w = styled ? STYLE * (2.0 * RouteStyle.JERK + RouteStyle.CHANGE / Math.sqrt(e * e + 0.1)) : EVEN * BEND / ((BEND + Math.abs(e)) * Math.sqrt(e * e + 1.0));
             if (t - 1 >= 0) {
                 main[t - 1] += w;
                 pull[t - 1] -= w * e;

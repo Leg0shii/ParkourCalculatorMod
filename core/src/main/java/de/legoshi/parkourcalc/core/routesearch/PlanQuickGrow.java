@@ -22,7 +22,10 @@ final class PlanQuickGrow {
     private long[] tall = new long[64];
     private long[] next = new long[64];
 
-    PlanQuickGrow(int rows, int words) {
+    private final PlanRoom room;
+
+    PlanQuickGrow(int rows, int words, PlanRoom room) {
+        this.room = room;
         this.rows = rows;
         this.words = words;
     }
@@ -440,7 +443,7 @@ final class PlanQuickGrow {
             while (a[last] == 0L) {
                 last--;
             }
-            PlanCells out = new PlanCells(low + first, low + last, west, west);
+            PlanCells out = room.cells(low + first, low + last, west, west);
             System.arraycopy(a, first, out.bits, 0, out.bits.length);
             return out;
         }
@@ -453,7 +456,7 @@ final class PlanQuickGrow {
         while ((a[last] & mask[from + last * words]) == 0L) {
             last--;
         }
-        PlanCells out = new PlanCells(low + first, low + last, west, west);
+        PlanCells out = room.cells(low + first, low + last, west, west);
         long[] bits = out.bits;
         for (int i = 0, m = from + first * words; i < bits.length; i++, m += words) {
             bits[i] = a[first + i] & mask[m];
@@ -486,7 +489,7 @@ final class PlanQuickGrow {
         while (right <= last && (a[right] >>> back & open(mask, from + right * words + 1)) == 0L) {
             right++;
         }
-        PlanCells out = new PlanCells(low + first, low + last, left > last ? west + 1 : west, right > last ? west : west + 1);
+        PlanCells out = room.cells(low + first, low + last, left > last ? west + 1 : west, right > last ? west : west + 1);
         long[] bits = out.bits;
         int size = last - first + 1;
         int m = from + first * words;
@@ -554,7 +557,7 @@ final class PlanQuickGrow {
         while (empty(a, right * height, first, last, mask, from + right)) {
             right--;
         }
-        PlanCells out = new PlanCells(low + first, low + last, west + left, west + right);
+        PlanCells out = room.cells(low + first, low + last, west + left, west + right);
         long[] bits = out.bits;
         int width = right - left + 1;
         int at = left * height + first;
@@ -727,7 +730,7 @@ final class PlanQuickGrow {
         if (firstRow < 0) {
             return null;
         }
-        PlanCells out = new PlanCells(low + firstRow, low + lastRow, west + firstWord, west + lastWord);
+        PlanCells out = room.cells(low + firstRow, low + lastRow, west + firstWord, west + lastWord);
         int n = 0;
         for (int z = firstRow; z <= lastRow; z++) {
             int at = (z + 1) * stride;

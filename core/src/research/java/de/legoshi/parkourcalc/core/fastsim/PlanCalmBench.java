@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
 import de.legoshi.parkourcalc.core.routesearch.PlanFlipProbe;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteChainCalm;
+import de.legoshi.parkourcalc.core.routesearch.StyleBench;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -261,13 +262,23 @@ final class PlanCalmBench {
             return;
         }
         if (Boolean.getBoolean("pkc.calm.whole")) {
-            for (int round = 0; round < 2; round++) {
+            for (int round = Boolean.getBoolean("pkc.calm.fullOnly") ? 1 : 0; round < 1 + Integer.getInteger("pkc.calm.fulls", 1); round++) {
                 boolean quick = round == 0;
+                StyleBench.watch();
+                long cpu = StyleBench.cpu();
                 WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline)
                         .threads(Integer.getInteger("pkc.calm.threads", 4));
+                long last = Long.getLong("pkc.calm.last", 0L);
+                if (last > 0L) {
+                    quick = true;
+                    wave.lastNanos = last * 1_000_000L;
+                    wave.quickCap = 250;
+                }
                 long began = System.nanoTime();
                 List<InputRow> rows = wave.calm(wave.rows(keys, yaws), quick);
                 double took = (System.nanoTime() - began) / 1e9;
+                System.out.printf(Locale.ROOT, "STYLE %s %s cpu %.1f wall %.1f score %.2f to %.2f rank %.2f |%s%n", Paths.get(path).getFileName(), quick ? "quick" : "full",
+                        (StyleBench.cpu() - cpu) / 1e9, took, wave.rank(wave.rows(keys, yaws)), rows == null ? -1.0 : wave.worth(rows), rows == null ? -1.0 : wave.rank(rows), StyleBench.told());
                 float[] after = yaws;
                 if (rows != null) {
                     after = new float[rows.size()];
@@ -296,6 +307,8 @@ final class PlanCalmBench {
                         dump(p, start, world, held, after);
                     }
                     save(Paths.get(path + ".full"), held, after);
+                    System.out.printf(Locale.ROOT, "FINAL %s style %.2f to %.2f, wiggles %.2f%n", Paths.get(path).getFileName(), StyleBench.style(world, p.timeline, start, keys, yaws),
+                            StyleBench.style(world, p.timeline, start, held, after), StyleBench.wiggles(start.yaw, after));
                 }
             }
             return;

@@ -115,9 +115,17 @@ final class PlanAlive {
     }
 
     boolean expectsBeyond(PlanReach.Climb climb) {
+        return expects(climb, laterEnds());
+    }
+
+    private PlanClimbs.Ends laterEnds() {
         PlanClimbs.Ends now = climbs.fresh(endsBeyond, beyond, until);
         endsBeyond = now;
-        return expects(climb, now);
+        return now;
+    }
+
+    boolean mayExpect(int ladder, int touch, int height, boolean plunging) {
+        return aim.ladders() && climbs.arrives(plunging ? laterEnds() : ends(), ladder, touch, height, target);
     }
 
     private boolean expects(PlanReach.Climb climb, PlanClimbs.Ends by) {

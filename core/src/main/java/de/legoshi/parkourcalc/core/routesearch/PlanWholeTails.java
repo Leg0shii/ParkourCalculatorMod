@@ -28,6 +28,8 @@ final class PlanWholeTails {
     private final double[] stood = new double[4];
     private final double[] around = new double[4 * 64];
     private final double[] link = new double[6];
+    private final double[] rect = new double[4];
+    private final double[] before = new double[4];
     private int ticks;
 
     PlanWholeTails(WindowScene scene, WindowRows.Target target, FastPlayer origin) {
@@ -204,7 +206,7 @@ final class PlanWholeTails {
         }
         int found = piece.rows.within(piece.plan.plan, t, span, around);
         for (int k = 0; k < found; k++) {
-            double[] rect = Arrays.copyOfRange(around, 4 * k, 4 * k + 4);
+            System.arraycopy(around, 4 * k, rect, 0, 4);
             int ways = 0;
             int only = 0;
             for (int side = 0; side < 4; side++) {
@@ -219,7 +221,7 @@ final class PlanWholeTails {
             int axis = only / 2;
             boolean upper = only % 2 == 0;
             if (ways == 1 && !made(t, rect)) {
-                piece.sides.made.add(new PlanWholeSides.Choice(t, rect, only));
+                piece.sides.made.add(new PlanWholeSides.Choice(t, rect.clone(), only));
             }
             if (ways == 1 && (upper ? rect[only] < reach.high[axis][at] : rect[only] > reach.low[axis][at])) {
                 (upper ? reach.high : reach.low)[axis][at] = rect[only];
@@ -243,7 +245,7 @@ final class PlanWholeTails {
             stood[2 * axis] = Math.max(span[2 * axis], reach.low[axis][at] + ROOM);
             stood[2 * axis + 1] = Math.min(span[2 * axis + 1], reach.high[axis][at] - ROOM);
         }
-        double[] before = stood.clone();
+        System.arraycopy(stood, 0, before, 0, 4);
         if (!piece.sides.stands.within(t, stood)) {
             return false;
         }

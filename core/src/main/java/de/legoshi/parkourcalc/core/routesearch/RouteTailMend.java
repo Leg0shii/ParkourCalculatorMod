@@ -20,6 +20,8 @@ final class RouteTailMend {
     private static final double SHARE = 0.75;
     private static final double REST = 0.25;
     private static final double MOST_LATE = 0.15;
+    private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
+    private static final int LEAST_AHEAD = 30;
 
     private final FastWorld world;
     private final FastWorld[] timeline;
@@ -62,6 +64,15 @@ final class RouteTailMend {
         if (node != null && ticks > latest && at.left >= node.left) {
             return false;
         }
+        return begins(at, by, keys, yaws);
+    }
+
+    synchronized boolean ahead(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
+        boolean further = AHEAD && keys.length >= LEAST_AHEAD && (node == null || at.left < node.left) && keys.length < tired.getOrDefault(at, Integer.MAX_VALUE);
+        return further && begins(at, by, keys, yaws);
+    }
+
+    private boolean begins(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
         RouteChainSeams.Config config = new RouteChainSeams.Config();
         config.threads = threads;
         config.cancelled = () -> over.getAsBoolean() || node != at;
