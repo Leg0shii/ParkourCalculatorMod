@@ -13,6 +13,7 @@ final class ExactRivalPlace implements java.io.Serializable {
     final double vy;
     final boolean ground;
     final int flags;
+    final boolean either;
     final boolean goal;
     final double[] tile;
 
@@ -23,6 +24,7 @@ final class ExactRivalPlace implements java.io.Serializable {
         vy = node.vy;
         ground = node.ground;
         flags = flags(node);
+        either = !node.ground && ProofRuleStep.strolled(node.gait);
         this.goal = goal;
         this.tile = new double[] {tile.x0, tile.x1, tile.z0, tile.z1};
     }
@@ -30,6 +32,10 @@ final class ExactRivalPlace implements java.io.Serializable {
     static int flags(ProofNode node) {
         int own = node.gait & (ProofNode.FLAGS | ~ExactWorldsModes.GAIT);
         return node.ground || ProofRuleStep.strolled(node.gait) ? own & ~ProofNode.SLOW : own;
+    }
+
+    static boolean takes(ProofNode made, int flags, boolean either) {
+        return ((flags(made) ^ flags) & (either ? ~ProofNode.SLOW : ~0)) == 0;
     }
 
     boolean meets(ProofTiles.Tile t) {

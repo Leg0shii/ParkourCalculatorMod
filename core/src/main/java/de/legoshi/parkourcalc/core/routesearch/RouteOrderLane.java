@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -47,6 +48,8 @@ final class RouteOrderLane {
     private static final int BEYOND_PATIENCE = 40;
     private static final boolean ONWARDS = !"false".equals(System.getProperty("pkc.order.onwards"));
     private static final int ONWARDS_BACK = Integer.getInteger("pkc.order.onwardsBack", 2);
+    private static final int LEVEL_NEAR = Integer.getInteger("pkc.order.levelNear", 6);
+    private static final double LEVEL_MISS = Double.parseDouble(System.getProperty("pkc.order.levelMiss", "0.1"));
     private static final int LEVELS = Integer.getInteger("pkc.order.levels", 4);
     private static final int LONGER = Integer.getInteger("pkc.order.longer", 1);
     private final Set<String> levels = new HashSet<String>();
@@ -55,6 +58,7 @@ final class RouteOrderLane {
     private static final boolean RACES = !"false".equals(System.getProperty("pkc.order.races"));
     private static final long WAITS_NANOS = 200000000L;
     private static final double SLACK = 1.0;
+    private static final boolean RESTS = Boolean.getBoolean("pkc.order.rests");
     private static final int PATIENCE = Integer.getInteger("pkc.order.patience", 100);
     private static final boolean TUNES_FIRST = !"false".equals(System.getProperty("pkc.order.tunesFirst"));
     private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
@@ -120,7 +124,7 @@ final class RouteOrderLane {
             boolean rests = false;
             while (end != null && !stopped.getAsBoolean()) {
                 boolean tunes = TUNES_FIRST && end != dry;
-                end = tunes ? end : without(start, rects, end, real);
+                end = tunes ? end : without(start, rects, end, real, rests);
                 tunes |= TUNES_FIRST && (end != dry || rests);
                 int was = end.tick;
                 steers(start, rects, was - 1);
@@ -132,8 +136,11 @@ final class RouteOrderLane {
                     int before = search.tuned;
                     config.brief = true;
                     config.patience = end == dry ? Integer.MAX_VALUE : PATIENCE;
+                    config.briefSeconds = end == dry ? Double.POSITIVE_INFINITY : TUNED_SECONDS;
+                    long t0 = System.nanoTime();
                     search.tune();
-                    rests = search.tuned - before > config.patience;
+                    rests = search.tuned - before > config.patience || System.nanoTime() - t0 > config.briefSeconds * 1.0e9;
+                    config.briefSeconds = Double.POSITIVE_INFINITY;
                     config.brief = false;
                     config.patience = Integer.MAX_VALUE;
                     if (note != null) {
@@ -244,16 +251,26 @@ final class RouteOrderLane {
     private final Map<String, RouteOrderLabel> near = new HashMap<String, RouteOrderLabel>();
     private final Set<String> repaired = new HashSet<String>();
 
-    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real) {
+    private RouteOrderLabel looped;
+
+    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real, boolean rests) {
         RouteOrderLabel out = end;
         while (!stopped.getAsBoolean()) {
             RouteOrderLabel was = out;
-            near.clear();
+            boolean again = was == looped;
+            if (!again) {
+                near.clear();
+            }
             search.anew();
-            if (CUTS) {
+            if (CUTS && !again) {
                 search.loops(was);
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, "LOOPS");
+                out = out == was && !CLOSE_LATE ? fitted(start, rects, was, near.values(), CLOSELY, CLOSE_SECONDS, "CLOSE") : out;
+                looped = was;
+            }
+            if (out == was && rests && RESTS && !stopped.getAsBoolean()) {
+                return out;
             }
             if (out == was && windows != null && windows.size() > 0 && !stopped.getAsBoolean()) {
                 List<List<RouteOrderLabel>> chains = windows.chains(search, real, traced, was.chain(), WINDOWS, stopped);
@@ -263,10 +280,17 @@ final class RouteOrderLane {
             }
             if (out == was && SWAPS > 0 && !stopped.getAsBoolean()) {
                 long t0 = System.nanoTime();
+                RouteOrderLabel[] closer = {was};
+                search.closes = fresh -> {
+                    closer[0] = fitted(start, rects, was, fresh, CLOSELY, CLOSE_SECONDS, "CLOSE NOW");
+                    return closer[0] != was;
+                };
                 int count = search.swaps(was, SWAPS, SLACK);
+                search.closes = null;
                 double took = (System.nanoTime() - t0) / 1.0e9;
                 near.putAll(search.nearly);
-                out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
+                out = closer[0] != was ? closer[0] : landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
+                out = out == was && CLOSE_LATE ? fitted(start, rects, was, near.values(), CLOSELY, CLOSE_SECONDS, "CLOSE") : out;
                 boolean close = near.values().stream().anyMatch(label -> label.tick <= was.tick - SOON && label.miss < SOON_MISS * SOON_MISS);
                 out = out == was && SOON > 0 && close ? spread(start, rects, was) : out;
             }
@@ -276,6 +300,8 @@ final class RouteOrderLane {
         }
         return out;
     }
+
+    private static final boolean CLOSE_LATE = !"false".equals(System.getProperty("pkc.order.closeLate"));
 
     private RouteOrderLabel looser(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
         if (!CUTS || !DEEP_LOOPS) {
@@ -298,14 +324,48 @@ final class RouteOrderLane {
         return out == was && REPAIRS ? early(start, rects, was, 0) : out;
     }
 
+    private static final double TUNED_SECONDS = Double.parseDouble(System.getProperty("pkc.order.tunedSeconds", "3"));
+    private static final int FITTED = Integer.getInteger("pkc.order.fittedSolves", 3000);
+    private static final double FITTED_SECONDS = Double.parseDouble(System.getProperty("pkc.order.fittedSeconds", "8"));
+
     private RouteOrderLabel spread(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
         if (!SPREADS || near.isEmpty() || stopped.getAsBoolean()) {
             return was;
         }
+        RouteOrderLabel sooner = fitted(start, rects, was, near.values(), CLOSE_FIRST ? RouteOrder.FITTED : CLOSELY, CLOSE_FIRST ? FITTED_SECONDS : CLOSE_SECONDS, "CLOSE");
+        if (sooner != was || stopped.getAsBoolean()) {
+            return sooner;
+        }
         long t0 = System.nanoTime();
         int count = search.spread(was, near.values(), 0);
         double took = (System.nanoTime() - t0) / 1.0e9;
-        return landed(start, rects, was, String.format(Locale.ROOT, "SPREADS %d, %.1f s,", count, took));
+        RouteOrderLabel out = landed(start, rects, was, String.format(Locale.ROOT, "SPREADS %d, %.1f s,", count, took));
+        return out != was ? out : fitted(start, rects, was, new ArrayList<RouteOrderLabel>(search.fitted.values()), RouteOrder.FITTED, FITTED_SECONDS, "FITTED");
+    }
+
+    private static final double CLOSELY = Double.parseDouble(System.getProperty("pkc.order.closely", "0.05"));
+    private static final double CLOSE_SECONDS = Double.parseDouble(System.getProperty("pkc.order.closeSeconds", "3"));
+    private static final boolean CLOSE_FIRST = Boolean.getBoolean("pkc.order.closeFirst");
+
+    private RouteOrderLabel fitted(FastPlayer start, List<double[]> rects, RouteOrderLabel was, Collection<RouteOrderLabel> close, double most, double longest, String name) {
+        List<RouteOrderLabel> all = close.stream().filter(label -> label.tick < was.tick && label.miss < most * most).sorted(Comparator.comparingDouble(label -> label.miss)).filter(label -> levels.add("fitted " + was.tick + " " + label.tick + search.order(label) + search.ticks(label))).limit(threads).collect(Collectors.toList());
+        if (all.isEmpty() || stopped.getAsBoolean()) {
+            return was;
+        }
+        Map<String, RouteOrderLabel> named = new HashMap<String, RouteOrderLabel>();
+        all.forEach(label -> named.put(label.tick + search.order(label), label));
+        long t0 = System.nanoTime();
+        steers(start, rects, was.tick - 1);
+        int quickly = config.quickly;
+        double seconds = config.quickSeconds;
+        config.once = true;
+        config.quickly = FITTED;
+        config.quickSeconds = longest;
+        repaired(named, was.tick);
+        config.quickly = quickly;
+        config.quickSeconds = seconds;
+        config.once = false;
+        return landed(start, rects, was, String.format(Locale.ROOT, "%s %d, %.1f s,", name, all.size(), (System.nanoTime() - t0) / 1.0e9));
     }
 
     private RouteOrderLabel early(FastPlayer start, List<double[]> rects, RouteOrderLabel was, int worth) {
@@ -391,10 +451,24 @@ final class RouteOrderLane {
             search.level(from, SWAPS, longer);
             search.ends.removeIf(label -> !levels.add(label.tick + search.order(label)));
             others.addAll(search.ends);
+            List<RouteOrderLabel> close = search.nearly.values().stream().filter(label -> label.tick <= was + longer && label.miss < LEVEL_MISS * LEVEL_MISS).sorted(Comparator.comparingDouble(label -> label.miss)).filter(label -> levels.add("near " + label.tick + search.order(label))).limit(LEVEL_NEAR).collect(Collectors.toList());
             search.nearly.clear();
             int count = search.ends.size();
             if (count > 0) {
                 tuned(start, rects, was, longer, count, true);
+            }
+            if (!close.isEmpty() && search.shortest() >= was && !stopped.getAsBoolean()) {
+                List<RouteOrderLabel> before = new ArrayList<RouteOrderLabel>(search.ends);
+                search.ends.clear();
+                close.forEach(label -> search.nearly.put(label.tick + search.order(label), label));
+                tuned(start, rects, was, longer, close.size(), true);
+                search.nearly.clear();
+                List<RouteOrderLabel> settled = search.ends.stream().filter(label -> levels.add(label.tick + search.order(label))).collect(Collectors.toList());
+                others.addAll(settled);
+                if (note != null) {
+                    note.accept("LEVEL NEAR " + round + " of " + was + ": " + close.stream().map(label -> String.format(Locale.ROOT, "%.3f", Math.sqrt(label.miss))).collect(Collectors.toList()) + ", " + settled.size() + " settled, shortest " + search.shortest());
+                }
+                search.ends.addAll(before);
             }
             if (note != null) {
                 note.accept("LEVEL " + round + " of " + was + (longer > 0 ? " and " + longer : "") + ": " + count + " orders, shortest " + search.shortest());

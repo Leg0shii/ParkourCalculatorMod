@@ -277,10 +277,9 @@ final class ExactRival {
                 double[] lift = {low, high, fixed ? node.y : node.y - at, fixed ? 1 : 0};
                 if (problem.goal.possible(node, a, b)) finish(from, node, lift);
                 double[] own = null;
-                int flags = ExactRivalPlace.flags(node);
                 for (Spot s : next) {
                     ProofNode o = s.entry.node;
-                    if (ExactRivalPlace.flags(o) != flags || o.vy != node.vy || o.ground != node.ground || s.entry.low > b + LOOSE || s.entry.high < a - LOOSE) continue;
+                    if (!ExactRivalPlace.takes(node, ExactRivalPlace.flags(o), !o.ground && ProofRuleStep.strolled(o.gait)) || o.vy != node.vy || o.ground != node.ground || s.entry.low > b + LOOSE || s.entry.high < a - LOOSE) continue;
                     if (own == null) own = bounds(ExactLandSet.inner(node.set));
                     if (!touch(own, s.bound)) continue;
                     asked++;
