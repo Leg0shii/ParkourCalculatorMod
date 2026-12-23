@@ -197,7 +197,7 @@ public final class RouteJointRows {
         if (row == null) {
             boolean more = true;
             try {
-                more = below != Integer.MAX_VALUE && (shortest != null && wishing(shortest) || pool.outdated() || climb(below) || pool.thin(true) || pool.deeper()
+                more = below != Integer.MAX_VALUE && (shortest != null && wishing(shortest) || pool.forgive() || pool.outdated() || climb(below) || pool.thin(true) || pool.deeper()
                         || fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
             } finally {
                 synchronized (this) {
@@ -242,6 +242,7 @@ public final class RouteJointRows {
             out[0] = land;
         } else if (!stopped.getAsBoolean()) {
             pool.close(row);
+            pool.suspect(row, land == null ? -1 : land.broke);
         }
     }
 

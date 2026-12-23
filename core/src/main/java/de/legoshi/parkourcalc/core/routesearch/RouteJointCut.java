@@ -10,6 +10,7 @@ final class RouteJointCut {
     final double[][][] value;
     final double[] later;
     int shapes;
+    boolean guess;
     double[][] prices;
 
     RouteJointCut(int[][] legs, double[][][] value) {

@@ -29,16 +29,61 @@ final class PlanHangs {
     private static final double SAME = 1.0e3;
     private static final int MOST_WAYS = 2;
 
+    private static final int MOST_ARCS = 4096;
+    private static final Map<Double, Arc> ARCS = new ConcurrentHashMap<Double, Arc>();
+
+    private static final class Arc {
+        private volatile List<List<Way>> ways;
+        private volatile double[] lowest;
+
+        Arc(double motion) {
+            ways = Collections.singletonList(Collections.singletonList(new Way(0, 0.0, motion)));
+            lowest = new double[1];
+        }
+
+        List<Way> ways(int ticks) {
+            return (ways.size() > ticks ? ways : grown(ticks)).get(ticks);
+        }
+
+        double lowest(int ticks) {
+            if (lowest.length <= ticks) {
+                grown(ticks);
+            }
+            return lowest[ticks];
+        }
+
+        private synchronized List<List<Way>> grown(int ticks) {
+            if (ways.size() <= ticks) {
+                List<List<Way>> more = new ArrayList<List<Way>>(ways);
+                double[] low = Arrays.copyOf(lowest, ticks + 1);
+                for (int made = more.size(); made <= ticks; made++) {
+                    more.add(next(more.get(made - 1), made - 1));
+                    for (Way way : more.get(made)) {
+                        low[made] = Math.min(low[made], way.height);
+                    }
+                }
+                lowest = low;
+                ways = more;
+            }
+            return ways;
+        }
+    }
+
     final double height;
     final double motion;
+    private final Arc arc;
     private final Map<Integer, List<Way>> ways = new ConcurrentHashMap<Integer, List<Way>>();
+    private final Map<Integer, List<Way>> rough = new ConcurrentHashMap<Integer, List<Way>>();
     private final Map<Integer, List<Way>> apart = new ConcurrentHashMap<Integer, List<Way>>();
     private final Map<Integer, PlanAcross.Held> held = new ConcurrentHashMap<Integer, PlanAcross.Held>();
 
     PlanHangs(double height, double motion) {
         this.height = height;
         this.motion = motion;
-        ways.put(0, Collections.singletonList(new Way(0, height, motion)));
+        if (ARCS.size() > MOST_ARCS) {
+            ARCS.clear();
+        }
+        this.arc = ARCS.computeIfAbsent(motion, Arc::new);
     }
 
     static double move(double motion, boolean sneaks) {
@@ -47,14 +92,30 @@ final class PlanHangs {
 
     List<Way> ways(int ticks) {
         List<Way> known = ways.get(ticks);
-        return known == null ? grown(ticks) : known;
+        if (known == null) {
+            known = new ArrayList<Way>();
+            for (Way way : arc.ways(ticks)) {
+                known.add(new Way(way.presses, height + way.height, way.motion));
+            }
+            ways.put(ticks, known);
+        }
+        return known;
     }
 
-    private synchronized List<Way> grown(int ticks) {
-        for (int made = ways.size(); made <= ticks; made++) {
-            ways.put(made, next(ways.get(made - 1), made - 1));
+    List<Way> rough(int ticks, PlanMap map) {
+        List<Way> known = rough.get(ticks);
+        if (known == null) {
+            Map<Integer, Way> out = new LinkedHashMap<Integer, Way>();
+            for (Way way : arc.ways(ticks)) {
+                int at = PlanReach.rounded(height + way.height, map);
+                if (!out.containsKey(at)) {
+                    out.put(at, new Way(way.presses, height + way.height, way.motion));
+                }
+            }
+            known = new ArrayList<Way>(out.values());
+            rough.put(ticks, known);
         }
-        return ways.get(ticks);
+        return known;
     }
 
     List<Way> apart(int ticks, double lowest) {
@@ -88,11 +149,7 @@ final class PlanHangs {
     }
 
     double lowest(int ticks) {
-        double low = height;
-        for (Way way : ways(ticks)) {
-            low = Math.min(low, way.height);
-        }
-        return low;
+        return height + arc.lowest(ticks);
     }
 
     private static List<Way> next(List<Way> before, int tick) {

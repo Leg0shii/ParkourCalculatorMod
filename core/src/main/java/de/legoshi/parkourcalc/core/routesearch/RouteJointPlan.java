@@ -19,6 +19,7 @@ final class RouteJointPlan {
     private static final double TOUCH = 1.0e-9;
     private static final double TOUCH_HEIGHT = 1.0e-7;
     private static final double PRESS = 1.0e-4;
+    private static final boolean UP = !"false".equals(System.getProperty("pkc.route.jointUp"));
     private static final double CUT = 0.00499;
     private static final double CUT_OUT = 0.00501;
     private static final RouteJointScript.Step NOTHING = new RouteJointScript.Step();
@@ -454,7 +455,7 @@ final class RouteJointPlan {
     }
 
     void toRim() {
-        for (int t = chain.from; t < n; t++) {
+        for (int t = chain.from; t < chain.n; t++) {
             double ux = chain.thrustX[t];
             double uz = chain.thrustZ[t];
             double length = Math.sqrt(ux * ux + uz * uz);
@@ -574,7 +575,7 @@ final class RouteJointPlan {
     }
 
     void carries() {
-        for (int t = chain.from; t < n; t++) {
+        for (int t = chain.from; t < n && t <= chain.n; t++) {
             RouteJointScript.Step before = t == 0 ? null : steps[t - 1];
             double carry = before == null ? 1.0 : before.carry;
             boolean stopX = before != null && before.stopX && !(blank && t == first + 2);
@@ -608,7 +609,7 @@ final class RouteJointPlan {
                 chain.highMove[2 * t + 1] = openZ - driftZ / carry;
             }
         }
-        if (whole && goal.length > 4) {
+        if (whole && goal.length > 4 && chain.n == n) {
             double carry = steps[n - 1].carry;
             for (int i = 0; i < 2; i++) {
                 chain.lowMove[2 * n + i] = goal[4 + 2 * i] / carry;
@@ -622,7 +623,7 @@ final class RouteJointPlan {
     }
 
     void cutsAsMoved() {
-        for (int t = chain.from + 1; t < n; t++) {
+        for (int t = chain.from + 1; t < chain.n; t++) {
             if (free(t)) {
                 continue;
             }
@@ -727,7 +728,7 @@ final class RouteJointPlan {
             }
             if (before.rises && Math.abs(before.to - before.from) < TOUCH_HEIGHT) {
                 trips(t, before);
-            } else if (before.rises) {
+            } else if (before.rises || UP && before.stands && before.to > before.from + TOUCH_HEIGHT) {
                 pick(script.ends(before, px, pz, t - 1), px, pz);
             }
             if (before.slips) {

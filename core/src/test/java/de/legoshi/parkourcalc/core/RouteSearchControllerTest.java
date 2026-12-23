@@ -13,6 +13,7 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -508,6 +509,22 @@ public class RouteSearchControllerTest {
         assertFalse(rig.controller.hasGoal());
         list.add(Constraint.scalar(Constraint.Field.Z, Constraint.Op.LE, 0.0));
         assertTrue(rig.controller.hasGoal());
+    }
+
+    @Test
+    public void aTickThatPressesAButtonNamesTheButtonsRow() {
+        Rig rig = new Rig(6);
+        rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        BlockOverride hatch = new BlockOverride(5, 24, 9, 9, 9, "minecraft:iron_trapdoor[open=true]", "minecraft:iron_trapdoor[open=false]");
+        rig.inputs.getBlockOverrides().add(hatch);
+        assertTrue(rig.controller.pressesIn(1, 4));
+        assertFalse(rig.controller.pressesIn(4, 5));
+        rig.controller.recalculate(1, 4);
+        assertEquals("Tick 4 presses a button. Set Buttons to Press, or leave that tick out", rig.controller.failure());
+        rig.inputs.getBlockOverrides().replaceAll(Collections.singletonList(hatch.withTicks(4, BlockOverride.NO_END)));
+        assertFalse(rig.controller.pressesIn(1, 4));
+        rig.inputs.getBlockOverrides().replaceAll(Collections.singletonList(hatch.withTicks(7, 26)));
+        assertFalse(rig.controller.pressesIn(1, 4));
     }
 
     @Test
