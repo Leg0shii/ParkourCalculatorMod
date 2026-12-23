@@ -103,19 +103,11 @@ final class RouteOrderLane {
                 if (note != null) {
                     note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                 }
-                if (search.shortest() >= was && SWAPS > 0 && !stopped.getAsBoolean()) {
-                    int count = search.swaps(end, CLOSER * SWAPS, 0.0);
-                    near.putAll(search.nearly);
-                    RouteOrderLabel next = landed(start, rects, end, "CLOSE SWAPS " + count);
-                    if (next != end) {
-                        end = next;
-                        continue;
-                    }
-                    search.ends.clear();
-                }
                 if (search.shortest() >= was && !stopped.getAsBoolean()) {
-                    nearly(end, was);
                     level(start, rects, end, was);
+                    if (search.shortest() >= was && !stopped.getAsBoolean()) {
+                        nearly(end, was);
+                    }
                 }
                 if (wide && search.shortest() >= was) {
                     search.detours(end);
@@ -182,6 +174,11 @@ final class RouteOrderLane {
                 config.once = false;
                 out = landed(start, rects, was, "REPAIRED " + soon.size());
             }
+            if (out == was && SWAPS > 0 && !stopped.getAsBoolean()) {
+                int count = search.swaps(was, CLOSER * SWAPS, 0.0);
+                near.putAll(search.nearly);
+                out = landed(start, rects, was, "CLOSE SWAPS " + count);
+            }
             if (out == was) {
                 return out;
             }
@@ -204,7 +201,7 @@ final class RouteOrderLane {
                 others.clear();
             }
             search.level(from, SWAPS);
-            search.ends.removeIf(label -> !levels.add(search.order(label)));
+            search.ends.removeIf(label -> !levels.add(label.tick + search.order(label)));
             others.addAll(search.ends);
             search.nearly.clear();
             int count = search.ends.size();
