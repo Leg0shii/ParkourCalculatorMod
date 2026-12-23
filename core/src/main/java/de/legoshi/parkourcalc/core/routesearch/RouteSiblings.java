@@ -59,6 +59,7 @@ final class RouteSiblings {
     private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 0L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
     private static final double ROUGH = 300.0;
+    private static final long ROUGH_WAIT = 3L;
     private static final double GAIN = 0.97;
     private static final long KIND_NANOS = 2_500_000_000L;
     private static final double NEAR = 1.2;
@@ -318,7 +319,8 @@ final class RouteSiblings {
             if (ready.get() == 0L && running[0] != null && running[0].firstPossibleTick() >= 0) {
                 ready.compareAndSet(0L, now);
             }
-            long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(NOTHING_NANOS, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
+            long nothing = catches == CATCHES[0] && rough() ? ROUGH_WAIT * NOTHING_NANOS : NOTHING_NANOS;
+            long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(nothing, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
             return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS && (catches == null || !rough());
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
