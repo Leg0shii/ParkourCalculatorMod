@@ -341,9 +341,11 @@ final class PlanCorners {
         return true;
     }
 
-    synchronized void askOffLadder(WindowPlan plan, PlanDraft draft, PlanRoot root) {
+    synchronized void askOffLadder(WindowPlan plan, PlanDraft draft, PlanRoot root, double miss) {
         if (fresh(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)), draft.ticks)) {
-            asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, root.offset + draft.ticks, orders++, false));
+            PlanCandidate asked = new PlanCandidate(plan, draft, root.map);
+            asked.miss = miss;
+            asks.add(new Ask(this, root, asked, draft.path, root.offset + draft.ticks, orders++, false));
         }
     }
 

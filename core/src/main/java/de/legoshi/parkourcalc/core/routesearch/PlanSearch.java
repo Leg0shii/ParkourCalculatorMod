@@ -2135,7 +2135,7 @@ public final class PlanSearch {
                 }
                 if (offLadder != null && level.root.offset >= settledFrom && !level.root.rare && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.climbs() && !candidate.brushes() && !map.ladders[candidate.held.ladder].wet()
                         && candidate.miss < OFF_LADDER_MISS && level.target < limit) {
-                    offLadder.askOffLadder(plan, draft, level.root);
+                    offLadder.askOffLadder(plan, draft, level.root, candidate.miss);
                 }
                 if (hops != null && level.root.offset >= settledFrom && plan != null && candidate != null && level.target < limit && hopsOver(level.root, candidate)) {
                     hops.askHop(plan, draft, level.root, level.target, candidate.miss);
