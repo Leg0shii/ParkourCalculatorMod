@@ -4,6 +4,7 @@ import java.util.Arrays;
 
 final class WindowChain {
 
+    private static final double DEGREES = 180.0 / Math.PI;
     private static final int ACTIVE_ROUNDS = 12;
     private static final double ACTIVE_EDGE = 1.0e-13;
     private static final int MOST = WindowRollout.MAX_TICKS;
@@ -35,6 +36,7 @@ final class WindowChain {
     private final double[] lower = new double[MOST * MOST];
     int count;
     int size;
+    double answered;
     private double[][] turns = new double[0][];
     private double[][] gram = new double[0][];
     private int[] reach = new int[0];
@@ -134,6 +136,56 @@ final class WindowChain {
                 }
             }
         }
+    }
+
+    int answer(double least) {
+        double[] pullX = new double[size + 1];
+        double[] pullZ = new double[size + 1];
+        for (int k = 0; k < count; k++) {
+            if (value[k] > 0.0) {
+                int t = tick[k];
+                pullX[t] += value[k] * normalX[k];
+                pullZ[t] += value[k] * normalZ[k];
+                pullX[t - 1] -= value[k] * lead[k] * normalX[k];
+                pullZ[t - 1] -= value[k] * lead[k] * normalZ[k];
+            }
+        }
+        double laterX = 0.0;
+        double laterZ = 0.0;
+        double gainX = 0.0;
+        double gainZ = 0.0;
+        double most = 0.0;
+        double turned = 0.0;
+        int at = -1;
+        for (int j = size - 1; j >= 0; j--) {
+            laterX += pullX[j + 1];
+            laterZ += pullZ[j + 1];
+            gainX = laterX + (j + 1 < size ? carryX[j + 1] * gainX : 0.0);
+            gainZ = laterZ + (j + 1 < size ? carryZ[j + 1] * gainZ : 0.0);
+            double x = -freeX[j] * gainX;
+            double z = -freeZ[j] * gainZ;
+            double tx = rollout.thrustX[j];
+            double tz = rollout.thrustZ[j];
+            double along = tx * x + tz * z;
+            double lost = Math.hypot(x, z) * Math.hypot(tx, tz) - along;
+            double turn = StrictMath.atan2(tx * z - tz * x, along);
+            if (lost > most && Math.abs(turn) > least) {
+                most = lost;
+                turned = turn;
+                at = j;
+            }
+            if (STOPS_HOLD && pinnedX[j]) {
+                laterX = 0.0;
+                gainX = 0.0;
+            }
+            if (STOPS_HOLD && pinnedZ[j]) {
+                laterZ = 0.0;
+                gainZ = 0.0;
+            }
+        }
+        math.count(8.0 * size);
+        answered = turned * DEGREES;
+        return at;
     }
 
     double[] step(double damping) {

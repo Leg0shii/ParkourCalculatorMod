@@ -7,7 +7,8 @@ final class WindowThrift {
     static final int WALLS = 2;
     static final int INTO = 3;
     static final int REST = 4;
-    private static final int STAGES = 5;
+    static final int ANSWER = 5;
+    private static final int STAGES = 6;
 
     private static final double SHARE = 0.1;
     private static final long FREE = 200000L;

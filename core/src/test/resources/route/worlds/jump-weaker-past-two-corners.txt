@@ -1,0 +1,151 @@
+WITNESS jump-weaker-past-two-corners
+WORLD 4795 41 8433 4811 57 8443
+TIME 0
+BLOCK 4799 44 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 45 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 45 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 46 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 47 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 47 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 48 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 49 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 49 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 50 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 50 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4799 50 8438 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 44 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 45 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 45 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 46 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 46 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 47 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 48 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 48 8437 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK 4800 49 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 49 8437 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK 4800 50 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4800 50 8437 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK 4800 51 8437 minecraft:ladder 3 0.6 0.0 0.0 0.0 1.0 1.0 0.125
+BLOCK 4800 51 8438 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 44 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 45 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 46 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 47 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 47 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 47 8438 minecraft:water 0 0.6
+BLOCK 4801 48 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 48 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 49 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 49 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 50 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 50 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 51 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8438 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8439 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 44 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 45 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 46 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 47 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 48 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 49 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 49 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 50 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 51 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 51 8438 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8438 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8439 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 47 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 48 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 49 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 51 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 51 8438 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 51 8439 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8438 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8439 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 46 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 47 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 48 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 48 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 49 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 49 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 50 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 50 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 51 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 51 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 51 8438 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8438 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8439 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 45 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 46 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 47 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 47 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 48 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 49 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 50 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 50 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 51 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 51 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8438 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8439 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 45 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 45 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 46 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 46 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 47 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 48 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 49 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 50 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 51 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 51 8437 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 51 8439 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 45 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 46 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 47 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 48 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 49 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 50 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 50 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 51 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 51 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4807 51 8438 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 45 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 46 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 47 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 48 8436 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 49 8436 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4808 49 8437 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+START posX=4806.74413337935 posY=47.0 posZ=8438.132239517676 minX=4806.4441333674295 minY=47.0 minZ=8437.832239505755 maxX=4807.044133391271 maxY=48.799999952316284 maxZ=8438.432239529597 motionX=-0.060690292048540304 motionY=-0.0784000015258789 motionZ=-0.1508410166890764 yaw=1166.2456 onGround=true collidedHorizontally=false collidedVertically=true inWater=false inWeb=false sprinting=false sneaking=false lowBox=false jumpTicks=0 jumpMovementFactor=0.02 fallDistance=0.0 prevSneak=false prevMoveForward=-1.0 sprintToggleTimer=0 sprintingTicksLeft=0 speed=0 slowness=0 jumpBoost=0 moveForward=-1.0 moveStrafe=-1.0 medium=0 turnCost=0.0 turnRate=0.0 follows=false facing=0.0
+KEYS 85 1140.8307
+KEYS 73 1137.4993
+KEYS 73 1135.7577
+KEYS 73 1135.7562
+KEYS 73 1135.7551
+KEYS 73 1135.7548
+KEYS 73 1135.756
+KEYS 81 1170.0315
+KEYS 69 1202.852
+KEYS 69 1208.6095
+KEYS 69 1212.4962
+KEYS 69 1215.4259
+KEYS 69 1217.4755
+KEYS 69 1217.4761
+KEYS 69 1217.4764
+KEYS 69 1217.4768
+KEYS 69 1217.4772
+KEYS 69 1217.4774
+KEYS 69 1217.4775
+KEYS 85 1217.4777
+KEYS 85 1217.4778
+KEYS 2 1217.4778
+KEYS 26 1217.4778
+KEYS 8 1217.4778
+KEYS 8 1217.4778
+KEYS 8 1217.4778
+KEYS 8 1217.4778
+GOAL 4800.300000011921 4800.699999988079 8437.425000011921 8438.300000011921 47.0
+END
