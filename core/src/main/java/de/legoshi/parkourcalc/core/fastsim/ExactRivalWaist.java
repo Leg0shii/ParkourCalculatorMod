@@ -129,7 +129,7 @@ final class ExactRivalWaist {
     }
 
     private static File file(ExactCase problem) {
-        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null && !problem.modes.repeats() ? null : new File(PARTS);
+        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null ? null : new File(problem.modes == null ? PARTS : PARTS + ".presses");
     }
 
     static boolean stored(ExactCase problem) {
@@ -139,7 +139,7 @@ final class ExactRivalWaist {
 
     private void resume(File file) {
         try {
-            ExactRivalParts had = ExactRivalParts.load(file, question(), shape());
+            ExactRivalParts had = ExactRivalParts.load(file, question(), shape(), problem.modes);
             closed = had.closed;
             before = had.refused;
             runs = had.runs;
@@ -165,7 +165,9 @@ final class ExactRivalWaist {
         left.addAll(hard);
         history.add(ExactRivalParts.program());
         try {
-            ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history).save(file, question(), shape());
+            ExactRivalParts out = ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history);
+            out.modes = problem.modes;
+            out.save(file, question(), shape());
             if (say != null) say.accept(String.format(Locale.ROOT, "WAIST STORED %d open parts in %s after run %d", left.size(), file, runs + 1));
         } catch (IOException e) {
             throw new IllegalStateException(e);
