@@ -2125,7 +2125,7 @@ public final class PlanSearch {
                 if (turns && !refused && plan != null && level.target < limit) {
                     corners.ask(plan, draft, level.root);
                 }
-                if (offLadder != null && level.root.offset >= settledFrom && !level.root.rare && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.touch != null && !candidate.brushes() && !map.ladders[candidate.held.ladder].wet()
+                if (offLadder != null && level.root.offset >= settledFrom && !level.root.rare && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.climbs() && !candidate.brushes() && !map.ladders[candidate.held.ladder].wet()
                         && candidate.miss < OFF_LADDER_MISS && level.target < limit) {
                     offLadder.askOffLadder(plan, draft, level.root);
                 }
@@ -2166,12 +2166,12 @@ public final class PlanSearch {
         if (c.grab == null || root.rare || c.brushes() || root.map.ladders[c.grab.ladder].wet()) {
             return false;
         }
-        return c.held == null ? HOP_FIRST && root.offset == 0 && c.miss < HOP_FIRST_MISS : root.touch != null && c.miss > HOP_SURE && c.miss < HOP_MISS && !root.map.ladders[c.held.ladder].wet();
+        return c.held == null ? HOP_FIRST && root.offset == 0 && c.miss < HOP_FIRST_MISS : root.climbs() && c.miss > HOP_SURE && c.miss < HOP_MISS && !root.map.ladders[c.held.ladder].wet();
     }
 
     private void hopsUnseen(PlanLevel level, PlanDraft draft) {
         PlanRoot root = level.root;
-        if (hops == null || root.offset < settledFrom || HOP_UNSEEN <= 0.0 || draft.grab == null || root.touch == null || root.rare || root.map.held == null || level.target >= limit || root.hopped < HOP_UNSEEN_FROM
+        if (hops == null || root.offset < settledFrom || HOP_UNSEEN <= 0.0 || draft.grab == null || root.rare || !root.climbs() || level.target >= limit || root.offset > 0 && root.hopped < HOP_UNSEEN_FROM
                 || root.map.ladders[draft.grab.ladder].wet() || root.map.ladders[root.map.held.ladder].wet() || root.deadEnds.covers(draft.path, 0, draft.ticks) || PlanMovesRungs.brushed(draft)) {
             return;
         }
@@ -2433,7 +2433,7 @@ public final class PlanSearch {
         int again = config.ways && !root.rare && !wall.wet() ? PlanDull.again(touches.merge(Arrays.<Object>asList(wall.x, wall.z), 1, Integer::sum)) : 0;
         next.lag = leads ? 0 : again;
         next.leapt = level.leaps();
-        next.hopped = root.map.held == null || root.touch == null ? 0 : root.hopped + 1;
+        next.hopped = root.climbs() ? root.hopped + 1 : 0;
         next.lead = root.rare ? PlanLeads.NONE : leading.of(wall, !leads);
         next.strange = root.rare;
         next.offer = next.guide == null ? null : root.offer;

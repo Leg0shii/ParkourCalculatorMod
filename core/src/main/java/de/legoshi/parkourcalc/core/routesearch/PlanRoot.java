@@ -72,6 +72,10 @@ final class PlanRoot {
         this.map = map;
     }
 
+    boolean climbs() {
+        return map.held != null && (touch != null || offset == 0);
+    }
+
     PlanCells[][] remaining(int ticks) {
         return wades ? ways.forward.remainingByWater(ticks) : ways.forward.remaining(ticks);
     }
