@@ -266,6 +266,7 @@ public final class PlanSearch {
     private static final double BARREN_SHARE = Double.parseDouble(System.getProperty("pkc.route.barren", "1.0"));
     private static final boolean WET_SOONER = !"false".equals(System.getProperty("pkc.route.wetSooner"));
     private static final double OPENING_SHARE = Double.parseDouble(System.getProperty("pkc.route.opening", "5.0"));
+    private static final boolean AT_ENTRY = !"false".equals(System.getProperty("pkc.plan.catchAtEntry"));
     private static final double KICK_MISS = Double.parseDouble(System.getProperty("pkc.route.kickMiss", "0.03"));
     private static final double DRY_NEAR = Double.parseDouble(System.getProperty("pkc.route.dryNear", "0.05"));
     private static final int PLANS_PER_TRY = Integer.getInteger("pkc.plan.plansPerTry", 4);
@@ -1090,7 +1091,7 @@ public final class PlanSearch {
             config.tally.given(contacts, map);
         }
         follow(order);
-        if (KNOWN_ORDER && config.knownGiven && lane(order) == BY_LADDER && knownOrders.add(order)) {
+        if (KNOWN_ORDER && timed == null && config.knownGiven && lane(order) == BY_LADDER && knownOrders.add(order)) {
             int soonest = Math.max(1, firstPossibleTick);
             PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
             add(inOrder(root, order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(ways))));
@@ -1143,7 +1144,7 @@ public final class PlanSearch {
                     PlanRoot root = new PlanRoot(origin, new int[0], new float[0], over, over.map, new PlanOrders.Guide(offer.order, 0), new ArrayList<Integer>());
                     root.offer = offer;
                     PlanLevel level = new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order));
-                    if (KNOWN_ORDER && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
+                    if (KNOWN_ORDER && timed == null && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
                         add(inOrder(root, offer.order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(over))));
                     }
                     add(listing(level, 0));
@@ -2604,7 +2605,9 @@ public final class PlanSearch {
         if (held == null || !map.ladders[held.ladder].wet()) {
             return held == null || held.ladder != ladder && !map.ladders[held.ladder].sameColumn(map.ladders[ladder]);
         }
-        return tick > candidate.grab.enter && map.ladders[ladder].pool == map.ladders[candidate.grab.ladder].pool;
+        int into = map.ladders[candidate.grab.ladder].pool;
+        boolean atEntry = AT_ENTRY && tick == candidate.grab.touch && into != map.ladders[held.ladder].pool;
+        return (tick > candidate.grab.enter || atEntry) && map.ladders[ladder].pool == into;
     }
 
     private static PlanOrders.Guide next(PlanRoot root, PlanCandidate candidate) {

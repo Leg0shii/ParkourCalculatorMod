@@ -24,6 +24,7 @@ import java.util.stream.IntStream;
 final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
+    private static final boolean START_KICKS = !"false".equals(System.getProperty("pkc.plan.startKicks"));
     private static final PlanLift[] NO_LIFTS = new PlanLift[0];
     static final int NONE = -1;
     private static final double LADDERS_BELOW = Integer.getInteger("pkc.route.laddersBelow", 3);
@@ -280,7 +281,7 @@ final class PlanMap implements Cloneable {
     }
 
     private PlanReach.Climb held(FastPlayer player) {
-        int ladder = !player.onGround && WindowScene.holds(player) ? ladderUnder(player) : NONE;
+        int ladder = !player.onGround && (WindowScene.holds(player) || START_KICKS && WindowScene.kicked(player)) ? ladderUnder(player) : NONE;
         return ladder < 0 ? null : grip(player, ladder);
     }
 
