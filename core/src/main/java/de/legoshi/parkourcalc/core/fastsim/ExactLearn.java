@@ -1297,7 +1297,7 @@ final class ExactLearn {
             final double[] box = box(n.set);
             final ProofTiles.Tile tile = rules.tile(n);
             for (final int mode : rules.modesOf(n)) {
-                rules.mode = mode;
+                rules.enter(n, mode);
                 rules.step(from, next -> {
                     if (next.set == null || next.set.empty()) return;
                     ProofSet plain = ExactLandSet.inner(next.set);
