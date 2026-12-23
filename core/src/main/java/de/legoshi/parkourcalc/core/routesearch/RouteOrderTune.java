@@ -506,6 +506,12 @@ final class RouteOrderTune {
                 }
                 if (first) {
                     refused.add(around(now, changed));
+                    Integer base = bases.get(Arrays.asList(changed, now.legs[changed]));
+                    if (base != null) {
+                        int[] legs = now.legs.clone();
+                        legs[changed] = base;
+                        spent.add(around(new Plan(now.runs, legs), changed));
+                    }
                 }
                 if (note != null) {
                     note.accept("REFUSED " + now.end.tick + " at " + tick + " hop " + at + " for hop " + changed);
@@ -736,7 +742,7 @@ final class RouteOrderTune {
     }
 
     private List<Plan> leaps(Plan from) {
-        List<Plan> all = near.entrySet().stream().sorted(Comparator.comparingDouble(e -> total(e.getKey()) + PER_BLOCK * Math.sqrt(e.getValue()))).limit(LEAPS).map(Map.Entry::getKey).collect(Collectors.toList());
+        List<Plan> all = near.entrySet().stream().filter(e -> !spent.contains(around(e.getKey(), changed(e.getKey(), from)))).sorted(Comparator.comparingDouble(e -> total(e.getKey()) + PER_BLOCK * Math.sqrt(e.getValue()))).limit(LEAPS).map(Map.Entry::getKey).collect(Collectors.toList());
         Map<Plan, RouteOrderLabel> lands = new ConcurrentHashMap<Plan, RouteOrderLabel>();
         all.parallelStream().forEach(plan -> {
             int hop = changed(plan, from);
@@ -760,6 +766,7 @@ final class RouteOrderTune {
         for (Map.Entry<Plan, RouteOrderLabel> e : lands.entrySet()) {
             int hop = changed(e.getKey(), from);
             int[] legs = e.getKey().legs.clone();
+            bases.put(Arrays.asList(hop, ways.get(hop).size()), legs[hop]);
             legs[hop] = ways.get(hop).size();
             ways.get(hop).add(e.getValue());
             out.add(new Plan(e.getKey().runs, legs));
@@ -791,12 +798,16 @@ final class RouteOrderTune {
         }
     }
 
+    private final Map<List<Integer>, Integer> bases = new HashMap<List<Integer>, Integer>();
+    private final Set<List<Integer>> spent = new HashSet<List<Integer>>();
+
     private int freed(int hop, int leg) {
         RouteOrderLabel way = ways.get(hop).get(leg);
         RouteOrderLabel out = new RouteOrderLabel(way.before, way.surface, way.tick, way.run, way.leg, way.cells, way.bounce, way.ends).like(way);
         out.node = way.node;
         out.left = way.left;
         out.free = true;
+        bases.put(Arrays.asList(hop, ways.get(hop).size()), leg);
         ways.get(hop).add(out);
         return ways.get(hop).size() - 1;
     }
@@ -1047,6 +1058,10 @@ final class RouteOrderTune {
             for (int leg : earned.legs) {
                 if (out.size() < FITS && releases.size() < RELEASES_EACH && releases.add(ways.get(hop).get(leg).leg.climb.release)) {
                     int[] legs = earned.plan.legs.clone();
+                    legs[hop] = leg;
+                    if (earned.free && spent.contains(around(new Plan(earned.plan.runs, legs), hop))) {
+                        continue;
+                    }
                     legs[hop] = earned.free ? freed(hop, leg) : leg;
                     Plan plan = new Plan(earned.plan.runs, legs);
                     if (total(plan) < total(best)) {
