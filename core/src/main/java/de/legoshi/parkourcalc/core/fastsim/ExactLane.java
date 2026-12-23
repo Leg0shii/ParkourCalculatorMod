@@ -234,7 +234,7 @@ public final class ExactLane implements Runnable {
         for (Thin thin : thins) thin.end();
         for (Walker walker : walkers) walker.end();
         List<InputRow> rows = route.get();
-        if (rows != null && refused > 0 && !config.presses) config.memory.along(world, timeline, replay(rows), goal);
+        if (rows != null && steady(rows) && refused > 0 && !config.presses) config.memory.along(world, timeline, replay(rows), goal);
         say(end, end == ExactVerdict.State.SPENT && why.isEmpty() ? "time is over" : why);
     }
 
@@ -988,7 +988,7 @@ public final class ExactLane implements Runnable {
 
         private void ask(long since) throws Exception {
             int best = way.ticks();
-            nanos = ExactWindow.nanos(config.freeNanos, round);
+            nanos = ExactWindow.nanos(config.freeNanos, round, ExactWindow.tube(wide) && ExactWindow.climbs(way.states, at, to));
             BooleanSupplier stop = new Halt(() -> over() || tooBig() || late() || rest.lost() || aside && smooths());
             FastWorld[] later = later(from);
             FastWorld there = later == null ? world : later[0];
