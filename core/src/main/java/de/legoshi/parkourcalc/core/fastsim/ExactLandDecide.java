@@ -61,7 +61,7 @@ final class ExactLandDecide implements ExactRun.Decide {
                     long left = end - System.nanoTime();
                     int answer = now.run(anew > 0L ? Math.min(left, anew << Math.min(20, lap / LAPS)) : left);
                     if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
-                    if (anew <= 0L || over.getAsBoolean()) return;
+                    if (anew <= 0L || over.getAsBoolean() || System.nanoTime() < now.deadline) return;
                     walk = new ExactLearn(learn);
                     walk.order = orders.apply(worker + (lap + 1) * threads);
                     synchronized (walks) {
