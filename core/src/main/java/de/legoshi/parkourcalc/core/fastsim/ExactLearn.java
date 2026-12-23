@@ -67,6 +67,7 @@ final class ExactLearn {
     private final boolean wideStart = ExactStart.top != null;
     private static final boolean RETURNS = !"false".equals(System.getProperty("pkc.learn.returns"));
     private static final double BACK = 0.1;
+    private static final double NEAR_POWER = 0.01;
     static boolean flat = Boolean.getBoolean("pkc.learn.flat");
     static final double SURE = 1.0e-9;
     private static final double HEIGHT = 1.0e-9;
@@ -178,8 +179,13 @@ final class ExactLearn {
             return step.stop[0] + " " + step.stop[1] + " " + step.keep[0] + " " + step.keep[1] + " " + step.clamp + " " + step.slow;
         }
 
+        private boolean across(Move o) {
+            for (int axis = 0; axis < 2; axis++) if (tile[2 * axis] >= o.tile[2 * axis + 1] || tile[2 * axis + 1] <= o.tile[2 * axis]) return true;
+            return false;
+        }
+
         boolean contains(Move o) {
-            return inside(o.place, place) && inside(o.after, after) && inside(o.step.next, step.next) && inside(o.step.past, step.past) && inside(o.box, box) && (o.step.backs & ~step.backs) == 0
+            return !across(o) && inside(o.place, place) && inside(o.after, after) && inside(o.step.next, step.next) && inside(o.step.past, step.past) && inside(o.box, box) && (o.step.backs & ~step.backs) == 0
                     && (speed == null ? o.speed == null : o.speed != null && inside(o.speed, speed)) && (!SLOPES && !SHARP || within(o.from.set, from.set));
         }
 
@@ -1877,7 +1883,13 @@ final class ExactLearn {
         if (!flies(from, axis) || !flies(over, axis) || from.step.keep[axis] != over.step.keep[axis]) return OPEN;
         double[] left = from.tile;
         double[] back = part[t].tile;
-        return left[2 * axis] >= back[2 * axis + 1] ? RIGHT : left[2 * axis + 1] <= back[2 * axis] ? LEFT : OPEN;
+        if (left[2 * axis] >= back[2 * axis + 1]) return even(left[2 * axis]) && even(back[2 * axis + 1]) ? RIGHT : OPEN;
+        if (left[2 * axis + 1] <= back[2 * axis]) return even(left[2 * axis + 1]) && even(back[2 * axis]) ? LEFT : OPEN;
+        return OPEN;
+    }
+
+    private static boolean even(double line) {
+        return Math.getExponent(line - NEAR_POWER) == Math.getExponent(line + NEAR_POWER);
     }
 
     private boolean stopped(int i) {
