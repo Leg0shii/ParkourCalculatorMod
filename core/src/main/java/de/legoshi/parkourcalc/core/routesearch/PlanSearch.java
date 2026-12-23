@@ -239,7 +239,7 @@ public final class PlanSearch {
     private static final boolean ODD_CORNERS = !"false".equals(System.getProperty("pkc.route.rareCorners"));
     private static final double ODD_SHARE = Double.parseDouble(System.getProperty("pkc.plan.rareShare", "10"));
     private static final double ODD_LATER = Double.parseDouble(System.getProperty("pkc.plan.rareLater", "2"));
-    private static final long ODD_FROM = 1_000_000L * Long.getLong("pkc.plan.rareFromMs", 20_000L);
+    private static final long ODD_FROM = 1_000_000L * Long.getLong("pkc.plan.rareFromMs", 100_000L);
     private static final long NANOS_PER_WORK = 7_000L;
     private static final int DEEP = 11;
     private static final int KNOWN = 12;
