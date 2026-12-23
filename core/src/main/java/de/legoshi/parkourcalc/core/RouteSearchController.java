@@ -1890,6 +1890,11 @@ public final class RouteSearchController {
             fail(TOO_FAR);
             return;
         }
+        String unloaded = RouteChunks.refusal(mc, startPos, plain.region());
+        if (unloaded != null) {
+            fail(unloaded);
+            return;
+        }
         startsInAir = inAir(from);
         goal = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), startPos.y));
         searchPatches = span ? frozenPatches(live -> shifted(beforeOld(live), spanFirst, spanFirst + spanRows - 1, MAX_TICKS)) : frozenPatches();
@@ -5979,6 +5984,10 @@ public final class RouteSearchController {
         }
         if (spanCap < Integer.MAX_VALUE) {
             fail(oldRowsStay());
+            return;
+        }
+        if (RouteChunks.gapOnTheWay(mc, startPosition(searchStart), goal.region())) {
+            fail(RouteChunks.BETWEEN);
             return;
         }
         fail(startsInAir
