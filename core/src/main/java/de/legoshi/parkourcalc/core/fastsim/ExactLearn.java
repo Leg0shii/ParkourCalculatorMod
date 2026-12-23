@@ -1896,6 +1896,7 @@ final class ExactLearn {
         if (!RETURNS || t - 2 < base || wet(part[t], axis)) return OPEN;
         Bunch from = part[t - 2];
         Bunch over = part[t - 1];
+        if (from.mixed || over.mixed || part[t].mixed) return OPEN;
         if (!flies(from, axis) || !flies(over, axis) || from.step.keep[axis] != over.step.keep[axis]) return OPEN;
         double[] left = from.tile;
         double[] back = part[t].tile;
