@@ -43,6 +43,7 @@ final class WindowRows {
     private static final boolean LIDS = !"false".equals(System.getProperty("pkc.whole.lids"));
     private static final double EDGE_STEP_INSET = 0.01;
     private static final boolean STEPS_FREE = !"false".equals(System.getProperty("pkc.plan.stepsFree"));
+    private static final boolean STEPS_FARTHEST = !"false".equals(System.getProperty("pkc.plan.stepsFarthest"));
 
     static final class Gate {
         final int tick;
@@ -479,7 +480,16 @@ final class WindowRows {
             return false;
         }
         FastPlayer p = rollout.states[t - 1];
-        return !inside(plan.contact(rollout.standsOn[t - 1]).rects, p.posX, p.posZ, EDGE);
+        double before = PlanMovesOver.past(plan.contact(rollout.standsOn[t - 1]).rects, p.posX, p.posZ);
+        return before > -EDGE && (!STEPS_FARTHEST || before >= beyond(plan, t));
+    }
+
+    private double beyond(WindowPlan plan, int t) {
+        return PlanMovesOver.past(plan.contact(rollout.standsOn[t]).rects, rollout.states[t].posX, rollout.states[t].posZ);
+    }
+
+    private boolean fartherNext(WindowPlan plan, int t) {
+        return STEPS_FARTHEST && rollout.stepsTo[t] < 0 && t + 1 < rollout.length && rollout.standsOn[t + 1] >= 0 && beyond(plan, t + 1) > Math.max(-EDGE, beyond(plan, t));
     }
 
     private boolean stepsBack(WindowPlan plan, List<double[]> support, int t) {
@@ -487,7 +497,7 @@ final class WindowRows {
         FastPlayer q = rollout.states[t + 1];
         WindowContact from = plan.contact(rollout.standsOn[t]);
         WindowContact to = rollout.stepsTo[t] >= 0 ? plan.contact(rollout.stepsTo[t]) : from;
-        return !rollout.realWalls && p.onGround && !offBefore(plan, t) && to.height - from.height <= PlanMovesHeights.STEP_FROM_EDGE
+        return !rollout.realWalls && p.onGround && !offBefore(plan, t) && !fartherNext(plan, t) && to.height - from.height <= PlanMovesHeights.STEP_FROM_EDGE
                 && !inside(support, p.posX, p.posZ, margin + EDGE) && (STEPS_FREE && heldNext(t) || inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET));
     }
 
