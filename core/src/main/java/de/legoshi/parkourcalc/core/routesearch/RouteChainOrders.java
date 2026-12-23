@@ -28,6 +28,7 @@ final class RouteChainOrders {
     private static final double TUNES = 0.05;
     private static final double YIELDS = Double.parseDouble(System.getProperty("pkc.route.ordersYields", "3"));
     private static final double LOOKS = 0.5;
+    private static final int SPLITS = 2;
     private static final int SEARCHES = Integer.getInteger("pkc.route.ordersThreads", 0);
     private static final int WIDE = Integer.getInteger("pkc.route.ordersWide", 2);
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ordersPatience", "12"));
@@ -274,7 +275,8 @@ final class RouteChainOrders {
                 return false;
             }
             order = due.get(0);
-            threads = wide ? searches : Math.max(1, (most() - running) / due.size());
+            int split = Math.min(SPLITS, due.size());
+            threads = wide ? searches : Math.max(1, (most() - running + split - 1) / split);
             running += threads;
             lent += threads - 1;
             order.runs = true;
@@ -344,6 +346,7 @@ final class RouteChainOrders {
             synchronized (this) {
                 now[0] = Math.min(now[0], keys.length);
                 order.latest = keys;
+                planned.set(Math.min(planned.get(), keys.length));
                 note.append(String.format(Locale.ROOT, " %d to %d at %.1f%s", from.ticks(), keys.length, (System.nanoTime() - began) / 1.0e9, wide ? " wide" : ""));
             }
             found.accept(keys, yaws);
