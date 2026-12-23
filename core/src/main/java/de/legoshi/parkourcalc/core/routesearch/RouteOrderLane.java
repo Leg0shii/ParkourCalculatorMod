@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -300,14 +301,45 @@ final class RouteOrderLane {
         return out == was && REPAIRS ? early(start, rects, was, 0) : out;
     }
 
+    private static final int FITTED = Integer.getInteger("pkc.order.fittedSolves", 3000);
+    private static final double FITTED_SECONDS = Double.parseDouble(System.getProperty("pkc.order.fittedSeconds", "8"));
+
     private RouteOrderLabel spread(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
         if (!SPREADS || near.isEmpty() || stopped.getAsBoolean()) {
             return was;
         }
+        RouteOrderLabel sooner = CLOSE_FIRST ? fitted(start, rects, was, near.values(), "CLOSE") : was;
+        if (sooner != was || stopped.getAsBoolean()) {
+            return sooner;
+        }
         long t0 = System.nanoTime();
         int count = search.spread(was, near.values(), 0);
         double took = (System.nanoTime() - t0) / 1.0e9;
-        return landed(start, rects, was, String.format(Locale.ROOT, "SPREADS %d, %.1f s,", count, took));
+        RouteOrderLabel out = landed(start, rects, was, String.format(Locale.ROOT, "SPREADS %d, %.1f s,", count, took));
+        return out != was ? out : fitted(start, rects, was, new ArrayList<RouteOrderLabel>(search.fitted.values()), "FITTED");
+    }
+
+    private static final boolean CLOSE_FIRST = Boolean.getBoolean("pkc.order.closeFirst");
+
+    private RouteOrderLabel fitted(FastPlayer start, List<double[]> rects, RouteOrderLabel was, Collection<RouteOrderLabel> close, String name) {
+        List<RouteOrderLabel> all = close.stream().filter(label -> label.tick < was.tick && label.miss < RouteOrder.FITTED * RouteOrder.FITTED).sorted(Comparator.comparingDouble(label -> label.miss)).filter(label -> levels.add("fitted " + was.tick + " " + label.tick + search.order(label) + search.ticks(label))).limit(threads).collect(Collectors.toList());
+        if (all.isEmpty() || stopped.getAsBoolean()) {
+            return was;
+        }
+        Map<String, RouteOrderLabel> named = new HashMap<String, RouteOrderLabel>();
+        all.forEach(label -> named.put(label.tick + search.order(label), label));
+        long t0 = System.nanoTime();
+        steers(start, rects, was.tick - 1);
+        int quickly = config.quickly;
+        double seconds = config.quickSeconds;
+        config.once = true;
+        config.quickly = FITTED;
+        config.quickSeconds = FITTED_SECONDS;
+        repaired(named, was.tick);
+        config.quickly = quickly;
+        config.quickSeconds = seconds;
+        config.once = false;
+        return landed(start, rects, was, String.format(Locale.ROOT, "%s %d, %.1f s,", name, all.size(), (System.nanoTime() - t0) / 1.0e9));
     }
 
     private RouteOrderLabel early(FastPlayer start, List<double[]> rects, RouteOrderLabel was, int worth) {

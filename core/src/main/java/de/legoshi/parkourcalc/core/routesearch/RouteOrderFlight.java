@@ -287,6 +287,7 @@ final class RouteOrderFlight {
     long wholes;
     private int done;
     double[][] real;
+    double[][] follows;
     boolean crosses = !"false".equals(System.getProperty("pkc.order.crosses"));
 
     RouteOrderFlight(Scene scene, int most) {
@@ -797,6 +798,14 @@ final class RouteOrderFlight {
         return true;
     }
 
+    void sided(int after) {
+        List<List<RouteOrderLabel.Turn>> all = sides();
+        for (int i = 0; i < chain.size(); i++) {
+            RouteOrderLabel to = chain.get(i);
+            to.turns = to.tick > after && to.turns.isEmpty() ? all.get(i) : to.turns;
+        }
+    }
+
     List<RouteOrderLabel.Turn> lastSides() {
         return sides().get(chain.size() - 1);
     }
@@ -1110,9 +1119,13 @@ final class RouteOrderFlight {
     }
 
     boolean proves(RouteOrderLabel label, int hops, List<double[]> goal, double most) {
+        return proves(label, hops, 0.0, 0.0, goal, most);
+    }
+
+    boolean proves(RouteOrderLabel label, int hops, double wishX, double wishZ, List<double[]> goal, double most) {
         enough = most;
         try {
-            return solve(label, hops, 0.0, 0.0, goal, most);
+            return solve(label, hops, wishX, wishZ, goal, most);
         } finally {
             enough = Double.POSITIVE_INFINITY;
         }
@@ -1800,6 +1813,8 @@ final class RouteOrderFlight {
                 int alongZ = taken(b, t, 2, (told ? real[offset + t - 1][2] : relax.placeZ[t]) < 0.5 * (b[2] + b[3]) ? 3 : 2, told);
                 Integer knownX = turns.get(corner(b, t));
                 Integer knownZ = turns.get(corner(b, t - 1));
+                knownX = knownX == null ? following(t, b) : knownX;
+                knownZ = knownZ == null ? following(t - 1, b) : knownZ;
                 alongX = !told && knownX != null && knownX < 2 ? knownX : alongX;
                 alongZ = !told && knownZ != null && knownZ >= 2 ? knownZ : alongZ;
                 double deepX = clear(b, alongX, told ? real[offset + t][0] : x);
@@ -1955,6 +1970,9 @@ final class RouteOrderFlight {
         double[] known = homes.get(t);
         if (real != null && offset + t < real.length && Math.abs(real[offset + t][1] - y[t]) <= ALIKE) {
             known = home(stands.get(t), real[offset + t][0], real[offset + t][2]);
+        }
+        if (known == null && real == null && follows != null && offset + t < follows.length && follows[offset + t] != null) {
+            known = home(stands.get(t), follows[offset + t][0], follows[offset + t][1]);
         }
         return known == null || REACHES && !holds(stands.get(t), known) ? nearest : known;
     }
@@ -2204,6 +2222,24 @@ final class RouteOrderFlight {
         return Arrays.copyOf(out, count);
     }
 
+    private Integer following(int tick, double[] b) {
+        int t = offset + tick;
+        if (follows == null || real != null || t >= follows.length || follows[t] == null) {
+            return null;
+        }
+        Integer best = null;
+        double most = -SAME_SIDE;
+        for (int side = 0; side < RouteOrderDual.SIDES; side++) {
+            double at = follows[t][side < 2 ? 0 : 1];
+            double clear = (side & 1) == 0 ? at - face(b, side) : face(b, side) - at;
+            if (clear > most) {
+                most = clear;
+                best = side;
+            }
+        }
+        return best;
+    }
+
     private Integer really(int tick, double[] b) {
         int t = offset + tick;
         if (t >= real.length || Math.abs(real[t][1] - y[tick]) > ALIKE) {
@@ -2240,6 +2276,7 @@ final class RouteOrderFlight {
     private boolean out(int tick, double[] b, double x, double z) {
         List<Object> key = corner(b, hop[Math.min(tick, n - 1)]);
         Integer side = real == null ? turns.get(corner(b, tick)) : really(tick, b);
+        side = side == null ? following(tick, b) : side;
         int held = real == null && HELD ? held(tick, b) : -1;
         side = held >= 0 ? (Integer) held : side == null ? (Integer) along(tick, b, false) : side;
         side = side < 0 ? sides.get(key) : side;
