@@ -293,7 +293,7 @@ final class RouteChainOrders {
             search(order, way, threads, wide, now, yielded);
         } catch (RuntimeException e) {
             synchronized (this) {
-                note.append(" stopped by ").append(e);
+                note.append(" stopped by ").append(e).append(Arrays.stream(e.getStackTrace()).findFirst().map(at -> " in " + at).orElse(""));
                 broken = true;
             }
         } finally {

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -11,6 +12,7 @@ import org.junit.Test;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -24,6 +26,8 @@ public class RouteChainOrdersTest {
     private static final int[] ASIDE = {-3, 1, 2};
     private static final double STANDING = -0.0784000015258789;
     private static final int WAITS = 4;
+    private static final int HALL = 9;
+    private static final int LONG = 400;
     private static final long LONGEST_NANOS = 20_000_000_000L;
 
     private static final class Top implements RouteGoal {
@@ -88,7 +92,7 @@ public class RouteChainOrdersTest {
         RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal.region()), 1, config.cancelled);
         map.aim(goal.region());
         AtomicInteger shortest = new AtomicInteger(keys.length);
-        RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 7, config.cancelled, (k, y) -> {
+        RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 3, config.cancelled, (k, y) -> {
             assertTrue(WaveRoute.reach(goal).reached(states(world, start, k, y)[k.length]));
             shortest.accumulateAndGet(k.length, Math::min);
         });
@@ -140,6 +144,62 @@ public class RouteChainOrdersTest {
         assertTrue(orders.step());
         assertTrue(orders.note(), shortest[0].length <= keys.length);
         assertFalse(orders.note(), onTop(shortest[0], ASIDE));
+    }
+
+    @Test
+    public void aLongRunUnderALowRoofBecomesShortHops() {
+        FastWorld world = new FastWorld(-6, -4, -6, 8, 12, 34);
+        for (int x = -6; x < 8; x++) {
+            for (int z = -6; z < 34; z++) {
+                for (int y = -4; y < 12; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        for (int z = 0; z <= HALL; z++) {
+            world.set(0, 0, z, STONE);
+            world.set(0, 3, z, z > HALL - 3 ? AIR : STONE);
+        }
+        int[] end = {0, 0, HALL + 4};
+        world.set(end[0], end[1], end[2], STONE);
+        FastPlayer start = new FastPlayer();
+        Movement189 movement = new Movement189(world);
+        movement.setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        start.motionY = STANDING;
+        RouteGoal goal = new Top(end);
+        FastPlayer player = start.copy();
+        int[] keys = new int[LONG];
+        int ticks = 0;
+        while (ticks == 0 || !WaveRoute.reach(goal).reached(player)) {
+            keys[ticks] = FastMovement.W | FastMovement.SPRINT | (player.onGround && player.posZ > HALL + 0.95 ? FastMovement.JUMP : 0);
+            movement.tick(player, keys[ticks++]);
+        }
+        keys = Arrays.copyOf(keys, ticks);
+        long began = System.nanoTime();
+        BooleanSupplier over = () -> System.nanoTime() - began > LONGEST_NANOS;
+        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal.region()), 1, over);
+        map.aim(goal.region());
+        FastPlayer[][] shortest = {states(world, start, keys, new float[ticks])};
+        int runs = landings(shortest[0]);
+        RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 7, over, (k, y) -> {
+            FastPlayer[] found = states(world, start, k, y);
+            assertTrue(WaveRoute.reach(goal).reached(found[k.length]));
+            shortest[0] = found.length < shortest[0].length ? found : shortest[0];
+        });
+        orders.on(map);
+        orders.meet(keys, new float[ticks], shortest[0]);
+        assertTrue(orders.step());
+        assertTrue(orders.note(), shortest[0].length < ticks + 1);
+        assertTrue(orders.note(), landings(shortest[0]) > runs + 1);
+    }
+
+    private static int landings(FastPlayer[] states) {
+        int out = 0;
+        for (int t = 1; t < states.length; t++) {
+            out += states[t].onGround && !states[t - 1].onGround ? 1 : 0;
+        }
+        return out;
     }
 
     private static boolean onTop(FastPlayer[] states, int[] block) {

@@ -86,6 +86,7 @@ final class RouteOrderLane {
         config.target = real.length - 1 + SPARE;
         config.stopped = stopped;
         config.threads = threads;
+        config.note = config.note == null ? note : config.note;
         search = new RouteOrder(map, region, config);
         search.from = same(start, map.map.origin) ? map.map.origin : start;
         RouteOrderLabel end = search.trace(real);
