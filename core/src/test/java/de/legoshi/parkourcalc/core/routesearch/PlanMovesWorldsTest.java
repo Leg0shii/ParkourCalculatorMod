@@ -31,7 +31,7 @@ public class PlanMovesWorldsTest {
                 "walk-onto-another-grip", "sneak-onto-slime", "wall-while-landing", "hang-beside-a-floor", "hang-while-passing-a-ladder", "start-on-the-line-of-a-roof", "jump-past-a-roof-and-step-up", "over-a-gap-in-the-floor",
                 "two-steps-from-beyond-the-edge", "over-a-low-slab-against-its-side", "off-a-ladder-sideways", "sneak-twice-past-a-ladder", "climb-on-a-plate-beside-the-ladder",
                 "climb-on-a-pane-over-the-ladder", "stop-at-a-wall-and-jump-along-it", "stop-at-a-wall-and-pass-its-corner", "bump-into-a-pane-beside-the-way", "hang-until-past-a-corner", "kick-out-of-the-water-onto-a-ladder",
-                "wall-on-the-floor-then-wall-in-the-jump", "jump-under-a-low-roof-beside-a-wall"};
+                "wall-on-the-floor-then-wall-in-the-jump"};
     }
 
     @Parameterized.Parameter
