@@ -27,6 +27,7 @@ final class PlanDraft {
     double[][] trail;
     final List<double[][]> others = new ArrayList<double[][]>();
     boolean climbsAgain;
+    boolean latest;
     int room;
     private PlanCells end;
 
