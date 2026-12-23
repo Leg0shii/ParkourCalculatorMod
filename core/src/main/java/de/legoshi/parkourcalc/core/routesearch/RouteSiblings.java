@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 final class RouteSiblings {
 
@@ -24,6 +25,7 @@ final class RouteSiblings {
         long steadyNanos = STEADY_NANOS;
         long extraNanos;
         PlanForward ways;
+        IntSupplier crew = () -> 0;
         BooleanSupplier cancelled = () -> false;
     }
 
@@ -63,7 +65,7 @@ final class RouteSiblings {
     private static final double WILD = 900.0;
     private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 3L);
     private static final double GAIN = 0.97;
-    private static final long KIND_NANOS = 2_500_000_000L;
+    private static final long KIND_NANOS = 4_000_000_000L;
     private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
@@ -162,14 +164,11 @@ final class RouteSiblings {
             aside = new Aside(own);
             shifts = false;
         }
-        for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
-            PlanCalm.Result now = best;
-            if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
-                from = now;
-                round(new Route(now.keys, now.yaws), ROUND_NANOS, null);
-            } else {
-                round(own, OWN_NANOS, CATCHES[next++]);
-            }
+        around(own, from);
+        PlanCalm.Result centre = known;
+        while (OWN_WIDE && !over() && rough() && best != null && best != centre && (centre == null || best.cost < GAIN * centre.cost)) {
+            centre = best;
+            around(new Route(centre.keys, centre.yaws), centre);
         }
         if (shifts && !over() && (best == null || best.cost > SHIFT_WORTH)) {
             round(own, OWN_NANOS, SHIFT);
@@ -180,6 +179,18 @@ final class RouteSiblings {
             pause();
         }
         return settle();
+    }
+
+    private void around(Route own, PlanCalm.Result from) {
+        for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
+            PlanCalm.Result now = best;
+            if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
+                from = now;
+                round(new Route(now.keys, now.yaws), ROUND_NANOS, null);
+            } else {
+                round(own, OWN_NANOS, CATCHES[next++]);
+            }
+        }
     }
 
     PlanCalm.Result longer(List<PlanSearch.Given> known, int length, int mapped, PlanForward ways, double most) {
@@ -352,7 +363,7 @@ final class RouteSiblings {
         PlanSearch.Config c = searching(() -> roundOver.getAsBoolean());
         c.ownOrders = catches != null;
         if (OWN_WIDE && catches != null && rough()) {
-            c.threads = Math.max(1, config.threads);
+            c.threads = Math.max(Math.max(1, config.threads), config.crew.getAsInt());
         }
         fresh = Long.MAX_VALUE;
         PlanSearch[] running = new PlanSearch[1];
