@@ -18,6 +18,8 @@ final class ExactRail implements ExactLookAhead {
     static final int AHEAD = 1;
     static final int EVEN = 2;
     static final int KINDS = 3;
+    private static final double LUCK = 1.0;
+    private static final double LEAST_LUCK = 0.02;
     private static final double BESIDE = 1.5;
     private static final double AROUND = 4.0;
     private static final double HEIGHT = 1.0e-5;
@@ -92,15 +94,20 @@ final class ExactRail implements ExactLookAhead {
     }
 
     @Override
+    public boolean swims() {
+        return true;
+    }
+
+    @Override
     public boolean dead(ProofNode node, int ticksLeft) {
         int tick = horizon - ticksLeft;
         if (tick <= from) return off(node, path.get(tick));
         if (tick >= to - less) return off(node, path.get(tick + less));
         if (guide != null && off(node, guide.get(tick))) return true;
         int left = pad - less - tick;
-        if (window.liquids != null && window.liquids.possible(node, node.low, node.high, left)) return false;
-        if (!window.map.alive(node.set, node.low, node.high, node.vy, node.ground, left)) return true;
-        if (left > SOON) return false;
+        if (window.liquids != null && window.liquids.possible(node, node.low, node.high, node.slow, node.fast, left)) return false;
+        if (!window.map.alive(node.set, node.low, node.high, node.slow, node.fast, node.ground, left)) return true;
+        if (left > SOON || node.fast > node.slow) return false;
         double[] lines = window.reach.ways(left, node.low, node.high, node.vy, node.ground);
         for (int i = 0; i < least.length; i++) {
             if (!ProofReach.possible(node.set, lines, dirX[i], dirZ[i], least[i])) return true;
@@ -150,8 +157,9 @@ final class ExactRail implements ExactLookAhead {
         return high - low < LINE;
     }
 
-    ExactLearn.Order along(int kind) {
-        return (from, edge) -> away(edge, kind);
+    ExactLearn.Order along(int kind, int lap) {
+        ExactLearn.Order luck = ExactLandDecide.shuffled(kind + KINDS * lap);
+        return (from, edge) -> lap == 0 ? away(edge, kind) : away(edge, kind) * (1.0 + LUCK * luck.cost(from, edge)) + LEAST_LUCK * luck.cost(from, edge);
     }
 
     private double away(ExactLearn.Edge edge, int kind) {
@@ -174,7 +182,7 @@ final class ExactRail implements ExactLookAhead {
     }
 
     private static boolean off(ProofNode node, FastPlayer q) {
-        return node.ground != q.onGround || q.posY < node.low - HEIGHT || q.posY > node.high + HEIGHT || Math.abs(node.vy - q.motionY) > FALL
+        return node.ground != q.onGround || q.posY < node.low - HEIGHT || q.posY > node.high + HEIGHT || q.motionY < node.slow - FALL || q.motionY > node.fast + FALL
                 || node.set.support(1, 0, 0) < q.posX - BESIDE || -node.set.support(-1, 0, 0) > q.posX + BESIDE
                 || node.set.support(0, 1, 0) < q.posZ - BESIDE || -node.set.support(0, -1, 0) > q.posZ + BESIDE;
     }

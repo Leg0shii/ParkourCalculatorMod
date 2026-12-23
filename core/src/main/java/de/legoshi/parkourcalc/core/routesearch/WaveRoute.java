@@ -654,6 +654,7 @@ public final class WaveRoute {
     private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
     private static final long SECTION_NANOS = Long.getLong("pkc.route.sectionMs", 6000L) * 1_000_000L;
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
+    private static final long SIBLING_EXTRA_NANOS = Long.getLong("pkc.route.siblingExtraMs", 5000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile String evenNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
@@ -760,6 +761,7 @@ public final class WaveRoute {
         config.threads = Math.max(1, threads);
         long most = SECTION_NANOS > 0L && keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
         config.nanos = Math.max(most / 2, most - AGAIN_NANOS);
+        config.extraNanos = SIBLING_EXTRA_NANOS;
         config.cancelled = () -> cancelled;
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();
