@@ -2031,6 +2031,29 @@ final class RouteOrderFlight {
         return null;
     }
 
+    private boolean passes(double[][] known, int t, int side) {
+        int axis = side < 2 ? 0 : 2;
+        double moved = known[t][axis] - known[t - 1][axis];
+        if (moved * ((side & 1) == 0 ? -1.0 : 1.0) < 0.0) {
+            return true;
+        }
+        double next = t + 1 < known.length ? known[t + 1][axis] - known[t][axis] : 0.0;
+        double push = relax.push[t - offset] + SAME_SPEED;
+        return Math.abs(next) > push && Math.abs(next - relax.drag[t - offset - 1] * moved) <= push;
+    }
+
+    private double[] against(double[][] known, int t, int side) {
+        double into = (side & 1) == 0 ? -DEEP : DEEP;
+        double x = side < 2 ? known[t][0] + into : known[t][0];
+        double z = side < 2 ? known[t - 1][2] : known[t][2] + into;
+        for (double[] b : scene.at(x, z)) {
+            if (inside(b, x, z) && b[4] < known[t][1] + BODY - SAME && b[5] > known[t][1] + SAME && Math.abs(known[t][side < 2 ? 0 : 2] - face(b, side)) < TOUCHES) {
+                return b;
+            }
+        }
+        return null;
+    }
+
     private Map<Object, RouteOrderLabel> touches(List<RouteOrderLabel> hops, double[][] known) {
         Map<Object, RouteOrderLabel> out = new LinkedHashMap<Object, RouteOrderLabel>();
         for (RouteOrderLabel to : hops) {
@@ -2043,9 +2066,17 @@ final class RouteOrderFlight {
                     }
                 }
                 for (int side = 0; side < RouteOrderDual.SIDES; side++) {
+                    if (passes(known, t, side)) {
+                        continue;
+                    }
                     double[] b = walls[side][t - offset];
                     if (b != null && !halted(side < 2, t - offset) && Math.abs(known[t][side < 2 ? 0 : 2] - face(b, side)) < TOUCHES) {
                         out.put(new RouteOrderLabel.Bump(t - to.leaves(), side, face(b, side)), to);
+                    } else if (b == null && !halted(side < 2, t - offset)) {
+                        double[] wall = against(known, t, side);
+                        if (wall != null) {
+                            out.put(new RouteOrderLabel.Bump(t - to.leaves(), side, face(wall, side)), to);
+                        }
                     }
                 }
             }
