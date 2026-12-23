@@ -18,17 +18,28 @@ final class PlanWholeStrokes {
     private final List<int[]> fitting = new ArrayList<int[]>();
     private int plays;
 
-    PlanWholeStrokes(List<PlanCandidate> pieces) {
+    PlanWholeStrokes(List<boolean[]> patterns) {
+        for (boolean[] pattern : patterns) {
+            for (int i = 0; i < pattern.length; i++) {
+                keys.add(pattern);
+                ticks.add(i);
+            }
+        }
+    }
+
+    static PlanWholeStrokes inWater(List<PlanCandidate> pieces) {
+        List<boolean[]> patterns = new ArrayList<boolean[]>();
         for (PlanCandidate piece : pieces) {
             for (int i = 0; i < piece.plan.size(); i++) {
                 WindowContact c = piece.plan.contact(i);
                 if (c.climbedTo && pressed(c.jumps)) {
-                    add(c.jumps);
+                    patterns.add(c.jumps);
                 } else if (c.ladder != null && c.ladder.wet() && c.ladder.key == FastMovement.JUMP) {
-                    add(c.ladder.sneaks);
+                    patterns.add(c.ladder.sneaks);
                 }
             }
         }
+        return new PlanWholeStrokes(patterns);
     }
 
     private static boolean pressed(boolean[] pattern) {
@@ -38,13 +49,6 @@ final class PlanWholeStrokes {
             }
         }
         return false;
-    }
-
-    private void add(boolean[] pattern) {
-        for (int i = 0; i < pattern.length; i++) {
-            keys.add(pattern);
-            ticks.add(i);
-        }
     }
 
     boolean none() {

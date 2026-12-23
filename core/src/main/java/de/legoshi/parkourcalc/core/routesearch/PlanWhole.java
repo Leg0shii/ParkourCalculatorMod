@@ -383,7 +383,7 @@ public final class PlanWhole {
     }
 
     private boolean stroked(Way way) {
-        PlanWholeStrokes strokes = new PlanWholeStrokes(way.pieces);
+        PlanWholeStrokes strokes = PlanWholeStrokes.inWater(way.pieces);
         if (strokes.none() || !solver.begin(way.pieces) || solver.relax(config.possible) >= config.possible) {
             return false;
         }
