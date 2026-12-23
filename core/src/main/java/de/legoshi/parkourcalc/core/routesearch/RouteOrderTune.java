@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -22,6 +23,7 @@ final class RouteOrderTune {
     private static final int STARTS = 3;
     private static final int MOST_TRIED = 1200;
     private static final int NEAR = 1;
+    private static final int IDLE = 3;
     private static final int CORNERED = 12;
     private static final int BEST = Integer.getInteger("pkc.order.best", 24);
     private static final boolean WORTHS = BEST > 0;
@@ -40,6 +42,7 @@ final class RouteOrderTune {
     private int hops;
     private final AtomicInteger asked = new AtomicInteger();
     int tried;
+    Consumer<RouteOrderLabel> found = label -> { };
 
     private final class Plan {
         final int[] runs;
@@ -132,19 +135,23 @@ final class RouteOrderTune {
         best = settled(best);
         best = best.miss() > most ? cornered(Collections.singletonList(best)).get(0) : best;
         note.accept(String.format(Locale.ROOT, "NEAR %d was %.4f cornered %.4f shifted %.4f", best.end.tick, Math.sqrt(was), Math.sqrt(turned), Math.sqrt(best.miss())));
-        for (int more = 0; more < spare && best.miss() > most && goes(); more++) {
+        int idle = 0;
+        for (int more = 0; more < spare && idle < IDLE && best.miss() > most && goes(); more++) {
+            double before = best.miss();
             List<Plan> next = solved(moved(best, false));
             if (next.isEmpty()) {
                 return best.end;
             }
             best = settled(next.get(0));
             best = best.miss() > most ? cornered(Collections.singletonList(best)).get(0) : best;
+            idle = best.miss() < WORTH * before ? 0 : idle + 1;
             note.accept(String.format(Locale.ROOT, "SPARE %d %.4f then %.4f", best.end.tick, Math.sqrt(next.get(0).miss()), Math.sqrt(best.miss())));
         }
         if (best.miss() > most) {
             return best.end;
         }
         while (goes()) {
+            found.accept(best.end);
             Plan next = null;
             List<Plan> starts = solved(moved(best, true));
             note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
@@ -158,15 +165,20 @@ final class RouteOrderTune {
             }
             best = next;
         }
+        found.accept(best.end);
         return best.end;
     }
 
     private List<Plan> cornered(List<Plan> all) {
+        AtomicBoolean lands = new AtomicBoolean();
         return all.subList(0, Math.min(CORNERED, all.size())).parallelStream().map(plan -> {
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? fresh.get() : used;
             Plan out = new Plan(plan.runs, plan.legs);
-            out.end = flight.cornered(plan.end, goal, () -> !goes());
+            out.end = flight.cornered(plan.end, goal, () -> lands.get() || !goes());
+            if (out.end.miss <= most) {
+                lands.set(true);
+            }
             flights.add(flight);
             return out;
         }).sorted(Comparator.comparingDouble(Plan::miss)).collect(Collectors.toList());

@@ -100,6 +100,7 @@ final class RouteOrder {
     private final Map<List<Object>, Integer> seen = new HashMap<List<Object>, Integer>();
     final Map<String, Integer> skipped = new LinkedHashMap<String, Integer>();
     BooleanSupplier reached = () -> false;
+    Consumer<RouteOrderLabel> solved = label -> { };
     double[][] known;
     int made;
     int cut;
@@ -242,6 +243,7 @@ final class RouteOrder {
             config.note.accept(String.format(Locale.ROOT, "JOIN %d miss %.4f%s %s%s", end.tick, Math.sqrt(end.miss), ticks(end), order(end), end.why));
             if (end.miss <= SOLVED) {
                 ends.add(end);
+                solved.accept(end);
                 config.target = Math.min(config.target, end.tick - 1);
             } else if (end.miss < JOINS) {
                 nearly.merge(order(end) + end.tick, end, (a, b) -> b.miss < a.miss ? b : a);
@@ -298,25 +300,31 @@ final class RouteOrder {
         List<RouteOrderLabel> all = sorted.subList(0, Math.min(config.tuned, sorted.size()));
         RouteOrderLabel[] best = new RouteOrderLabel[all.size()];
         int[] tried = new int[all.size()];
+        ConcurrentLinkedQueue<RouteOrderLabel> more = new ConcurrentLinkedQueue<RouteOrderLabel>();
         run(crew, all.size(), i -> {
             best[i] = all.get(i);
-            if (config.stopped.getAsBoolean()) {
+            if (config.stopped.getAsBoolean() || all.get(i).tick > config.target) {
                 return;
             }
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
             tune.stopped = config.stopped;
             tune.note = config.note;
             tune.others = this::others;
+            tune.found = label -> {
+                more.add(label);
+                solved.accept(label);
+            };
             best[i] = tune.shortest(all.get(i), Math.max(0, config.target - config.spare - all.get(i).tick));
             tried[i] = tune.tried;
         });
         ends.clear();
         for (int i = 0; i < best.length; i++) {
             tuned += tried[i];
-            if (best[i].miss <= SOLVED) {
+            if (best[i].miss <= SOLVED && !more.contains(best[i])) {
                 ends.add(best[i]);
             }
         }
+        ends.addAll(more);
         ends.sort(Comparator.comparingInt(l -> l.tick));
     }
 

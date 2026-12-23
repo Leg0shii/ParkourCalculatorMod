@@ -61,6 +61,7 @@ final class RouteOrderLane {
             land(crew, start, rects, real.length - 1);
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
+                search.solved = label -> land(start, rects, label, was - 1);
                 search.nearly.clear();
                 search.ends.clear();
                 search.ends.add(end);
@@ -117,6 +118,24 @@ final class RouteOrderLane {
             crew.shutdown();
         }
         return best;
+    }
+
+    private void land(FastPlayer start, List<double[]> rects, RouteOrderLabel end, int most) {
+        synchronized (seen) {
+            if (end.tick > most || best != null && best.keys.length <= end.tick || !seen.add(search.ticks(end) + search.order(end))) {
+                return;
+            }
+        }
+        List<RouteOrderLabel> chain = end.settled().chain();
+        RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), worlds, goal, rects);
+        PlanSearch.Given way = exact.land(start, 0, chain.get(0).before, chain);
+        note.accept("at once: " + exact.note() + " of" + search.ticks(end) + search.order(end));
+        synchronized (seen) {
+            if (way != null && way.keys.length <= most && (best == null || way.keys.length < best.keys.length)) {
+                best = way;
+                found.accept(way);
+            }
+        }
     }
 
     private void land(ForkJoinPool crew, FastPlayer start, List<double[]> rects, int most) {

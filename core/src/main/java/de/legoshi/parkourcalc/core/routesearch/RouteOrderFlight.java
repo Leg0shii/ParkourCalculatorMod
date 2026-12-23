@@ -180,6 +180,7 @@ final class RouteOrderFlight {
     private int offset;
     private final boolean[] sneaks;
     private final boolean[] runs;
+    private final boolean[] lands;
     private final Map<Integer, double[]> lates = new HashMap<Integer, double[]>();
     private final boolean[] bars;
     private final double[][] leapt;
@@ -227,6 +228,7 @@ final class RouteOrderFlight {
         this.walls = new double[RouteOrderDual.SIDES][most + 2][];
         this.sneaks = new boolean[most + 2];
         this.runs = new boolean[most + 2];
+        this.lands = new boolean[most + 2];
         this.bars = new boolean[most + 2];
         this.leapt = new double[most + 2][];
         for (int i = 0; i < most + 2; i++) {
@@ -246,6 +248,7 @@ final class RouteOrderFlight {
         slips[k] = false;
         holds[k] = false;
         runs[k] = false;
+        lands[k] = false;
     }
 
     private void legs(List<RouteOrderLabel> chain, int from) {
@@ -337,6 +340,7 @@ final class RouteOrderFlight {
                 relax.halt(ladder.normalX != 0, end, ladder.wall, ladder.normalX + ladder.normalZ);
                 continue;
             }
+            lands[end - 1] = true;
             stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : leg.exit == WindowContact.Exit.STEP ? null : map.surfaces[to.surface].rects);
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
                 stands.set(end, map.surfaces[to.surface].rects);
@@ -1401,7 +1405,7 @@ final class RouteOrderFlight {
                 first = known == null ? first : known >= 2;
                 int side = known == null ? first ? alongZ : alongX : known;
                 double limit = (side & 1) == 0 ? -(face(b, side) + clear) : face(b, side) - clear;
-                if (bound(first ? t - 1 : t, side, limit, stands.get(first ? t - 1 : t) == null)) {
+                if (bound(first ? t - 1 : t, side, limit, stands.get(first ? t - 1 : t) == null || !lands[first ? t - 1 : t] && !runs[first ? t - 1 : t])) {
                     walls[side][first ? t - 1 : t] = b;
                     worst = Math.max(worst, -clear(b, side, first ? z : x));
                     return true;
@@ -1517,7 +1521,7 @@ final class RouteOrderFlight {
     }
 
     private boolean bound(int tick, int side, double limit) {
-        return bound(tick, side, limit, true);
+        return bound(tick, side, limit, stands.get(tick) == null || !lands[tick] && !runs[tick]);
     }
 
     private boolean bound(int tick, int side, double limit, boolean narrow) {
