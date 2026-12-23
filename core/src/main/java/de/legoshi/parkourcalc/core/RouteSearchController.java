@@ -151,6 +151,11 @@ public final class RouteSearchController {
     private static final int GIVE_WAY = Integer.getInteger("pkc.route.giveWay", 3);
     private static final int GIVE_WAY_BELOW = 12;
     private static final long GIVE_WAY_AFTER_NANOS = Long.getLong("pkc.route.giveWayAfterMs", 4000L) * 1_000_000L;
+    private static final int GIVE_WAY_SMALL = 8;
+    private static final int TURNS = Integer.getInteger("pkc.route.turns", 4);
+    private static final long TURNS_AFTER_NANOS = Long.getLong("pkc.route.turnsAfterMs", 2000L) * 1_000_000L;
+    private static final long GIVE_WAY_SMALL_NANOS = Long.getLong("pkc.route.giveWaySmallMs", 0L) * 1_000_000L;
+    private static final long STAGED_GIVES_WAY_NANOS = Long.getLong("pkc.route.stagedGivesWayMs", 3000L) * 1_000_000L;
     private static final int[] BEAMS = {300, 1500};
     private static final int FAST_BEAM = 3000;
     private static final int FAST_WIDER = 3;
@@ -458,6 +463,7 @@ public final class RouteSearchController {
     private boolean earlierOpen;
     private volatile RouteCrew crew = new RouteCrew();
     private final RunGroup warming = new RunGroup("pkc-route-warming");
+    private final RouteFrames frames = new RouteFrames();
     private long haltAt = Long.MAX_VALUE;
     private long stoppedAt;
     private long overSince;
@@ -635,7 +641,7 @@ public final class RouteSearchController {
 
         PressJob(RowsBack back, FastRoute from, RoutePress.Found found, ConstraintGoal goal, java.util.function.BooleanSupplier stopped) {
             this.found = found;
-            thread = crew.thread("pkc-route-back", () -> fit = found.after(back, from).fit(Collections.singletonList(found.rows), goal::reached, stopped));
+            thread = crew.urgent("pkc-route-back", () -> fit = found.after(back, from).fit(Collections.singletonList(found.rows), goal::reached, stopped));
             thread.start();
         }
     }
@@ -1378,7 +1384,7 @@ public final class RouteSearchController {
             this.shortest = shortest;
             this.now = now;
             this.longer = longer;
-            thread = crew.thread("pkc-route-back", () -> fit = back.fit(Collections.singletonList(longer.rows), goal::reached, stopped));
+            thread = crew.urgent("pkc-route-back", () -> fit = back.fit(Collections.singletonList(longer.rows), goal::reached, stopped));
             thread.start();
         }
     }
@@ -1999,7 +2005,7 @@ public final class RouteSearchController {
             this.candidate = candidate;
             List<List<InputRow>> choices = new ArrayList<List<InputRow>>(candidate.choices);
             if (!candidate.same) choices.add(candidate.plain);
-            thread = crew.thread("pkc-route-back", () -> fit = back.fit(choices, goal::reached, stopped, patient));
+            thread = crew.urgent("pkc-route-back", () -> fit = back.fit(choices, goal::reached, stopped, patient));
             thread.start();
         }
     }
@@ -2304,7 +2310,11 @@ public final class RouteSearchController {
                             left = end - System.nanoTime();
                         }
                         if (left <= 0L) break;
+                        long ran = System.nanoTime();
                         m.run(Math.min(feed.ticks() == 0 ? FIRST_SLICE_NANOS : LANDER_SLICE_NANOS, left));
+                        long rest = smallCrew() ? giveWay(System.nanoTime() - ran) : 0L;
+                        end += rest;
+                        rowEnd += rest;
                         l.offer(m.nearMisses());
                         List<InputRow> hit = m.status() == RouteSearch.Status.FOUND ? m.rows() : l.best();
                         if (hit != null) {
@@ -3190,6 +3200,11 @@ public final class RouteSearchController {
             }
 
             @Override
+            public void rest(long worked) {
+                if (smallCrew() && System.nanoTime() - searchStartedNanos < STAGED_GIVES_WAY_NANOS) giveWay(worked);
+            }
+
+            @Override
             public DistanceField field(final Vec3dCore from, final AABB region) {
                 return mc.runOnServerThread(() -> DistanceField.build(worldGrid(), from, region, FIELD_MARGIN, FIELD_BELOW,
                         new DistanceField.Costs()));
@@ -3558,6 +3573,7 @@ public final class RouteSearchController {
     }
 
     public void poll() {
+        frames.frame(System.nanoTime(), phase == Phase.RUNNING);
         endThreads();
         pollRun();
         settleLonger();
@@ -3579,10 +3595,12 @@ public final class RouteSearchController {
         RunGroup own = crew.running();
         if (phase == Phase.RUNNING) {
             overSince = 0L;
+            own.takeTurns(TURNS > 1 && gainsGrowRare() ? TURNS : 0);
             if (now >= haltAt) own.halt();
             if (stoppedAt != 0L && own.halted() && now - haltAt > SLOW_STOP_NANOS) tellSlowStop(own);
             return;
         }
+        own.takeTurns(0);
         if (!ending || exact != null || backJob != null || longerJob != null || pressJob != null || joining != null) return;
         if (overSince == 0L) overSince = now;
         if (own.alive() == 0) {
@@ -3598,6 +3616,11 @@ public final class RouteSearchController {
         }
         if (now - overSince > (userStopped ? 0L : STOP_GRACE_NANOS)) own.halt();
         if (now - overSince > SLOW_STOP_NANOS) tellSlowStop(own);
+    }
+
+    private boolean gainsGrowRare() {
+        int ticks = feed.ticks();
+        return ticks > 0 && ticks < CALM_TAKES_LONG && !smallCrew() && feed.quietNanos() > TURNS_AFTER_NANOS;
     }
 
     private void tellSlowStop(RunGroup group) {
@@ -3716,9 +3739,9 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d%s, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | exact: %s | thread seconds: %s",
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d%s, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | exact: %s | %s | thread seconds: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops, heapStopped ? " (memory full)" : "",
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), exactNote(), crew.ledger());
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), exactNote(), frames.note(), crew.ledger());
     }
 
     private void pollRun() {
@@ -3822,9 +3845,14 @@ public final class RouteSearchController {
         l.close();
     }
 
+    private boolean smallCrew() {
+        return workerCount() < GIVE_WAY_SMALL;
+    }
+
     private long giveWay(long worked) {
         long since = System.nanoTime();
-        if (!PLAN_FIRST || workerCount() >= GIVE_WAY_BELOW || since - searchStartedNanos < GIVE_WAY_AFTER_NANOS) return 0L;
+        long after = smallCrew() ? GIVE_WAY_SMALL_NANOS : GIVE_WAY_AFTER_NANOS;
+        if (!PLAN_FIRST || workerCount() >= GIVE_WAY_BELOW || since - searchStartedNanos < after) return 0L;
         long until = since + worked * GIVE_WAY;
         while (System.nanoTime() < until && planRun != null && feed.ticks() == 0 && frontRows == null && stagedRows == null && !portfolioStopped && !laneStop) {
             try {

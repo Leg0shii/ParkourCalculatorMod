@@ -8,6 +8,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
@@ -59,6 +60,40 @@ public class RouteCrewTest {
             return "made";
         });
         assertNotSame(run, next.get());
+    }
+
+    @Test
+    public void threadsThatTakeTurnsWorkAQuarterOfTheTime() throws Exception {
+        RouteCrew crew = new RouteCrew();
+        AtomicLong slowed = new AtomicLong();
+        AtomicLong free = new AtomicLong();
+        Thread lane = crew.thread("lane", () -> count(slowed));
+        Thread feed = crew.urgent("feed", () -> count(free));
+        crew.running().takeTurns(4);
+        lane.start();
+        feed.start();
+        Thread.sleep(400L);
+        long quarter = slowed.get();
+        long whole = free.get();
+        assertTrue(quarter + " against " + whole, quarter > 0L && quarter < whole * 0.6);
+        crew.running().takeTurns(0);
+        crew.running().halt();
+        long end = System.nanoTime() + PATIENCE_MILLIS * 1_000_000L;
+        while (crew.running().alive() > 0 && System.nanoTime() < end) Thread.sleep(1L);
+        assertEquals(0, crew.running().alive());
+    }
+
+    private static void count(AtomicLong turns) {
+        try {
+            while (true) {
+                RunGroup.check();
+                long until = System.nanoTime() + 100_000L;
+                while (System.nanoTime() < until) turns.addAndGet(0L);
+                turns.incrementAndGet();
+            }
+        } catch (CancellationException stopped) {
+            assertEquals("stopped", stopped.getMessage());
+        }
     }
 
     private static void spin(CountDownLatch up) {

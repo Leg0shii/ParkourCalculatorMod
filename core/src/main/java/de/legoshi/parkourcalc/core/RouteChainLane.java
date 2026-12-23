@@ -27,6 +27,8 @@ final class RouteChainLane {
     private static final int RESTS_BELOW = Integer.getInteger("pkc.route.chainRestsBelow", THREADS);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
+    private static final long SMALL_WAIT_NANOS = Long.getLong("pkc.route.chainSmallWaitMs", 6000L) * 1_000_000L;
+    private static final int SMALL_CREW = 8;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
     private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
     private static final long LONG_EMPTY_NANOS = Long.getLong("pkc.route.chainLongEmptyMs", 240000L) * 1_000_000L;
@@ -109,7 +111,7 @@ final class RouteChainLane {
         chain[0] = new RouteChain(base, timeline, start, goal, c);
         double left = clearlyLong() || straight() < LOOKS_FROM ? 0.0 : chain[0].look();
         boolean sure = clearlyLong() || left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
-        if (!sure && !waited(t0, WAIT_NANOS)) {
+        if (!sure && !waited(t0, workers < SMALL_CREW ? SMALL_WAIT_NANOS : WAIT_NANOS)) {
             return " chain[stopped]";
         }
         if (enough()) {

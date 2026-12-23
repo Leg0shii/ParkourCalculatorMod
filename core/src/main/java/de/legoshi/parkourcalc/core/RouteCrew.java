@@ -58,6 +58,10 @@ final class RouteCrew {
         return group().thread(name, body);
     }
 
+    Thread urgent(String name, Runnable body) {
+        return group().urgent(name, body);
+    }
+
     synchronized long enter(String lane) {
         Lane l = lanes.get(lane);
         if (l == null) lanes.put(lane, l = new Lane());

@@ -23,6 +23,9 @@ public final class StagedRoute {
         List<Simulator> workers();
 
         DistanceField field(Vec3dCore from, AABB region);
+
+        default void rest(long worked) {
+        }
     }
 
     private static final long SLICE_NANOS = 200_000_000L;
@@ -223,6 +226,7 @@ public final class StagedRoute {
                 if (plan == null || plan.dead) {
                     continue;
                 }
+                long stepped = System.nanoTime();
                 List<InputRow> rows = plan.step();
                 if (rows != null) {
                     return cancelled ? null : rows;
@@ -230,6 +234,7 @@ public final class StagedRoute {
                 if (plan.dead) {
                     live--;
                 }
+                setup.rest(System.nanoTime() - stepped);
             }
             return null;
         } finally {
