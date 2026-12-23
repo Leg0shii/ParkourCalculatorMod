@@ -791,6 +791,11 @@ final class ExactLearn {
             return size >= now[1][0] - SAME && turn <= now[2][0] + SAME;
         }
 
+        boolean loses() {
+            for (Arc a : arcs) if (a instanceof Look && ((Look) a).loses) return true;
+            return false;
+        }
+
         boolean looks() {
             for (Arc a : arcs) if (!(a instanceof Look)) return false;
             return true;
@@ -2514,11 +2519,8 @@ final class ExactLearn {
     private void bend(int t) {
         strongest[t] = FAR;
         least[t] = 0.0;
-        tired[t] = false;
-        for (Arc a : path[t].arcs) {
-            a.put(t, strongest, least, half, angle);
-            tired[t] |= a instanceof Look && ((Look) a).loses;
-        }
+        for (Arc a : path[t].arcs) a.put(t, strongest, least, half, angle);
+        tired[t] = path[t].loses();
     }
 
     private static Reason all() {
