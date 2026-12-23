@@ -116,6 +116,33 @@ public final class ExactLandPieces {
         return out;
     }
 
+    static List<String> timed(RouteBenchSuite.Problem p, List<FastPlayer> made, double tube, double tall, int early, double seconds, String[] answer) throws Exception {
+        long since = System.nanoTime();
+        BooleanSupplier stop = new ExactLane.Halt(() -> System.nanoTime() - since > seconds * 1e9);
+        FastWorld[] times = p.timeline;
+        FastWorld world = times == null ? p.world : times[0];
+        ExactRail rail = new ExactRail(times, world, made, 0, made.size() - 1, 0, stop);
+        ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
+        ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
+        decide.walk.anew = ANEW;
+        decide.walk.orders = lap -> turned(rail.along((KIND + lap) % ExactRail.KINDS), lap / ExactRail.KINDS);
+        if (LOUD) decide.walk.say = System.out::println;
+        ExactRun run = new ExactRun(c);
+        run.threads = 1;
+        run.stopped = stop;
+        run.decide = decide;
+        run.ahead.add(new ExactLandNear(Collections.singletonList(made), c.horizon, early, tube, tall));
+        run.ahead.add(rail);
+        if (LOUD) run.say = System.out::println;
+        ExactReport r = run.run((long) (seconds * 1e9));
+        boolean found = !decide.found().isEmpty();
+        answer[0] = found ? "FOUND" : r.refused >= c.horizon ? "no" : stop.getAsBoolean() ? "cut" : "open";
+        if (!found) return null;
+        List<String> out = new ArrayList<String>();
+        for (ExactLand.Move m : decide.found()) out.add(m.keys + " " + m.yaw);
+        return out;
+    }
+
     public static void main(String[] args) throws Exception {
         String[] sizes = args[1].split(",");
         double each = Double.parseDouble(args[2]);
