@@ -56,6 +56,7 @@ final class RouteOrder {
         int threads = 1;
         BooleanSupplier stopped = () -> false;
         Consumer<String> note;
+        Map<List<Object>, Integer> taught;
     }
 
     private static final int SHOWN = Integer.getInteger("pkc.order.shown", -1);
@@ -508,13 +509,24 @@ final class RouteOrder {
         return from != null && step.ladder < 0 && from.surface == step.to.surface ? Math.min(AGAIN, again % ENTERS_APART + 1) + (again >= ENTERS_APART || step.ticks <= ENTERED ? ENTERS_APART : 0) : 0;
     }
 
+    private int taught(List<Object> hop) {
+        return config.taught == null || deep ? 0 : config.taught.getOrDefault(hop, 0);
+    }
+
+    private void teaches(List<Object> hop, int ticks) {
+        learned.merge(hop, ticks, Math::min);
+        if (config.taught != null && ticks < NEVER) {
+            config.taught.merge(hop, ticks, Math::min);
+        }
+    }
+
     private double cost(RouteChainMap.Node from, int again, Step step) {
         if (from == null) {
             return step.ticks;
         }
         List<Object> hop = Arrays.<Object>asList(from, again, step.ladder, step.to);
         boolean self = from.surface == step.to.surface && step.ladder < 0;
-        return (self || again > ENTERS_APART ? step.ticks : Math.max(step.ticks, learned.getOrDefault(hop, 0))) + FALSE * refuted.getOrDefault(hop, 0);
+        return (self || again > ENTERS_APART ? step.ticks : Math.max(step.ticks, learned.getOrDefault(hop, taught(hop)))) + FALSE * refuted.getOrDefault(hop, 0);
     }
 
     int level(RouteOrderLabel end, int most, int longer) {
@@ -871,7 +883,7 @@ final class RouteOrder {
                 config.note.accept(String.format(Locale.ROOT, "FLIES %d %s to %s%s hoped %d takes %d%s", swap.at.tick, swap.at.node == null ? "?" : chain.name(swap.at.node), step.ladder >= 0 ? "l" + step.ladder + " " : "", chain.name(step.to), step.ticks, best == null ? -1 : best.tick - swap.at.tick, ends ? " end" : ""));
             }
             if (swap.at.node != null) {
-                learned.merge(Arrays.<Object>asList(swap.at.node, again(swap.at), step.ladder, step.to), best == null ? NEVER : best.tick - swap.at.tick, Math::min);
+                teaches(Arrays.<Object>asList(swap.at.node, again(swap.at), step.ladder, step.to), best == null ? NEVER : best.tick - swap.at.tick);
             }
             flown.put(new ArrayList<Object>(swap.key), best == null ? NOWHERE : best);
         }
@@ -2547,12 +2559,14 @@ final class RouteOrder {
         }
 
         private boolean near(PlanReach.Climb climb, PlanReach.Leg leg) {
-            if (from.x == null || from.surface < 0) {
+            double[] x = from.x;
+            double[] z = from.z;
+            if (x == null || z == null || from.surface < 0) {
                 return true;
             }
             PlanLadder ladder = map.ladders[climb.ladder];
-            double dx = outside(from.x[from.tick], ladder.x);
-            double dz = outside(from.z[from.tick], ladder.z);
+            double dx = outside(x[from.tick], ladder.x);
+            double dz = outside(z[from.tick], ladder.z);
             double away = Math.hypot(dx, dz);
             double speed = away <= SHIFT ? 0.0 : (from.moveX * dx + from.moveZ * dz) / away;
             double moved = SHIFT;
