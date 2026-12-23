@@ -141,6 +141,8 @@ public final class RouteChain {
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.chainRuns"));
     private static final boolean MENDS = !"false".equals(System.getProperty("pkc.route.chainMends"));
     private static final int MOST_RUNS = Integer.getInteger("pkc.route.chainMostRuns", 6);
+    private static final int RUN_FLIGHT = 30;
+    private static final double RUN_DROP = 1.0;
     private static final int RUN_KEPT = 4;
     private static final double NEAR_RUN = 0.7;
     private static final int MOST_STAYS = Integer.getInteger("pkc.route.chainMostStays", 3);
@@ -716,7 +718,7 @@ public final class RouteChain {
         if (given.isEmpty() || !Boolean.getBoolean("pkc.chain.onlyGiven")) {
             root = new Stop(null, origin.copy(), new int[0], new float[0], map.start);
             stops.add(root);
-            mend = MENDS && map.start.latest < Double.POSITIVE_INFINITY ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), this::mended) : null;
+            mend = MENDS && map.start.latest < Double.POSITIVE_INFINITY ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), config.crowded, this::mended) : null;
         }
         synchronized (this) {
             mapped = true;
@@ -1091,7 +1093,7 @@ public final class RouteChain {
             if (leg == null) {
                 return null;
             }
-            if (leg.work > 0L && leg.from.player.onGround && leg.from.node.stands() && leg.to.stands() && leg.from.node.bounce == 0.0) {
+            if (leg.work > 0L && leg.from.player.onGround && leg.from.node.stands() && leg.to.stands() && leg.from.node.bounce == 0.0 && leg.least <= RUN_FLIGHT && leg.from.node.height - leg.to.height <= RUN_DROP) {
                 failed = leg;
             }
             known.add(key(leg.from, leg.to));
