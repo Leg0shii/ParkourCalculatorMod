@@ -677,7 +677,7 @@ final class PlanMap implements Cloneable {
     }
 
     PlanLift[] liftsBetween(double from, double to) {
-        int[] fitting = liftShelf.between(to - HAIR, from, i -> lifts[i].fits(surfaces, from, to));
+        int[] fitting = liftShelf.between(to - HAIR, from + SAME, i -> lifts[i].fits(surfaces, from, to));
         PlanLift[] out = fitting.length == 0 ? NO_LIFTS : new PlanLift[fitting.length];
         for (int i = 0; i < out.length; i++) {
             out[i] = lifts[fitting[i]];
