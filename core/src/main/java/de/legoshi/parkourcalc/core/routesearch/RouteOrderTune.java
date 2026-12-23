@@ -337,10 +337,11 @@ final class RouteOrderTune {
                     judged.clear();
                     int listed = same.size();
                     same = ranked(best, same);
+                    long looked = System.nanoTime();
                     List<Plan> tried = improved(same.stream().filter(plan -> judged.getOrDefault(plan, FAR) <= NEARLY).limit(FITS).collect(Collectors.toList()), Double.POSITIVE_INFINITY);
                     Plan less = together(best, tried);
                     if (note != null) {
-                        note.accept(String.format(Locale.ROOT, "SAME HOPS %d ways, %d fit, in %.2f s, now %d", listed, tried.size(), (System.nanoTime() - begins) / 1.0e9, less == null ? 0 : total(less)));
+                        note.accept(String.format(Locale.ROOT, "SAME HOPS %d ways in %.2f s, %d fit, %d land, in %.2f s, now %d", listed, (looked - begins) / 1.0e9, tried.size(), tried.stream().filter(plan -> plan.miss() <= most).count(), (System.nanoTime() - looked) / 1.0e9, less == null ? 0 : total(less)));
                     }
                     if (less != null) {
                         best = further(best, less);

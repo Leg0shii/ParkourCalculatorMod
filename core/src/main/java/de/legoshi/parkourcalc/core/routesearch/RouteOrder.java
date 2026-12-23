@@ -71,7 +71,7 @@ final class RouteOrder {
     private static final int FALLS = 40;
     private static final int MOST_RUN = 64;
     private static final double HARD_FROM = 1.0;
-    private static final double SOLVED = 6.25e-6;
+    static final double SOLVED = 6.25e-6;
     private static final double RUNG = 2.0;
     private static final double UNSOLVED = Double.parseDouble(System.getProperty("pkc.order.unsolved", "30"));
     private static final int TOUCHES = 4;
