@@ -1110,6 +1110,7 @@ final class ExactLearn {
     private static final int PULL = 4;
     private static final int MOVING = 5;
     private static final int STRENGTH = 6;
+    private static final boolean ABSORBS = !"false".equals(System.getProperty("pkc.learn.absorbs"));
     private static final boolean MIXED_FIRST = !"false".equals(System.getProperty("pkc.learn.mixedFirst"));
     static final String[] KINDS = {" half ", " sign ", " rest ", " slide ", " pull ", " moving ", " push "};
     private final List<Split> levels = new ArrayList<Split>();
@@ -3258,13 +3259,20 @@ final class ExactLearn {
         return b.speed == null && by <= b.step.walks() * (1.0 + 2.0 * ABOUT);
     }
 
+    private static boolean absorbs(Bunch b) {
+        ExactLandStep step = b.step;
+        if (b.mixed || step.unknown || step.web || b.creeps() || step.clamp < FAR) return false;
+        for (int axis = 0; axis < 2; axis++) if (!step.free(axis) && (b.next[2 * axis] == -FAR || b.next[2 * axis + 1] == FAR)) return true;
+        return false;
+    }
+
     private Split weak(int length, double most) {
         if (rules.effects.run >= STRIDE) return null;
         int best = -1;
         double under = 0.0;
         double over = 0.0;
         for (int t = base; t < length; t++) {
-            if (part[t].speed != null) continue;
+            if (part[t].speed != null || ABSORBS && absorbs(part[t])) continue;
             int i = 2 * (t - off);
             double size = Math.hypot(solver.thrust[i], solver.thrust[i + 1]);
             double[] all = part[t].step.strengths();
@@ -3501,6 +3509,7 @@ final class ExactLearn {
         if (base > 0 || prefix) return FREE;
         s = returned(length);
         if (s == null && lander != null && unlanded >= FEW_LANDINGS) s = moving(length);
+        if (s == null && ABSORBS && lander != null && unlanded >= FEW_LANDINGS) s = weak(length, WEAK);
         if (s != null) return split(length, into, s);
         ExactLandWay way = hand(length);
         if (lander != null && !lander.lands(way)) {
