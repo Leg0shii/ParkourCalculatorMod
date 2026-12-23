@@ -18,6 +18,8 @@ final class ExactRail implements ExactLookAhead {
     static final int AHEAD = 1;
     static final int EVEN = 2;
     static final int KINDS = 3;
+    private static final double LUCK = 1.0;
+    private static final double LEAST_LUCK = 0.02;
     private static final double BESIDE = 1.5;
     private static final double AROUND = 4.0;
     private static final double HEIGHT = 1.0e-5;
@@ -150,8 +152,9 @@ final class ExactRail implements ExactLookAhead {
         return high - low < LINE;
     }
 
-    ExactLearn.Order along(int kind) {
-        return (from, edge) -> away(edge, kind);
+    ExactLearn.Order along(int kind, int lap) {
+        ExactLearn.Order luck = ExactLandDecide.shuffled(kind + KINDS * lap);
+        return (from, edge) -> lap == 0 ? away(edge, kind) : away(edge, kind) * (1.0 + LUCK * luck.cost(from, edge)) + LEAST_LUCK * luck.cost(from, edge);
     }
 
     private double away(ExactLearn.Edge edge, int kind) {

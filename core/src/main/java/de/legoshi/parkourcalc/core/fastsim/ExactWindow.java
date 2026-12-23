@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 final class ExactWindow {
 
     static final int PASSES = 3;
-    private static final boolean LAZY_TUBE = Boolean.getBoolean("pkc.rail.lazyTube");
+    private static final boolean LAZY_TUBE = !"false".equals(System.getProperty("pkc.rail.lazyTube"));
     private static final boolean LAZY = !"false".equals(System.getProperty("pkc.rail.lazy"));
     static final int ROUNDS = 3;
     private static final boolean UPRIGHT = !"false".equals(System.getProperty("pkc.rail.upright"));
@@ -40,6 +40,7 @@ final class ExactWindow {
     boolean near = true;
     double thin;
     int walkers = 1;
+    long anew = Long.getLong("pkc.rail.anewMs", 2_500L) * 1_000_000L;
     ProofSearch.Watch watch;
     Consumer<String> say;
     List<ExactLand.Move> moves = Collections.emptyList();
@@ -166,8 +167,9 @@ final class ExactWindow {
             if (!lazy()) rail.lead(walk, round % ExactRail.KINDS, over);
         };
         if (end.walk != null && lazy()) {
-            end.walk.orders = worker -> rail.along((round + worker) % ExactRail.KINDS);
+            end.walk.orders = lap -> rail.along((round + lap) % ExactRail.KINDS, lap / ExactRail.KINDS);
             end.walk.threads = walkers;
+            end.walk.anew = anew;
         }
         if (end.walk != null) end.walk.say = say;
         ExactRun run = new ExactRun(problem);

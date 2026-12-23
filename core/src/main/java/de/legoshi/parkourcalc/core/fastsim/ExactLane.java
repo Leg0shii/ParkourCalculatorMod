@@ -526,7 +526,7 @@ public final class ExactLane implements Runnable {
                 window.thin = wide;
                 window.decides = config.decides;
                 window.watch = new Load(crowd);
-                window.ask(0, best, less, less > 1 ? config.thinNanos / 2L : config.thinNanos);
+                window.ask(0, best, less, less > 1 && crowd < 2 * THIN_SHARE ? config.thinNanos / 2L : config.thinNanos);
                 moves = window.moves;
                 said = window.said;
             } catch (CancellationException e) {
