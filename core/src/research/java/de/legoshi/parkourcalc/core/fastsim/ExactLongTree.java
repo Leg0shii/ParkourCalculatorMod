@@ -132,9 +132,9 @@ public final class ExactLongTree {
     }
 
     private Part part(From from, double[] to, List<double[]> bans, int limit) {
-        StringBuilder key = new StringBuilder(told(from)).append(">").append(told(to));
+        StringBuilder key = new StringBuilder(from == null ? "-" : from.set == null ? java.util.Arrays.toString(from.top) : from.name).append(">").append(java.util.Arrays.toString(to));
         List<String> names = new ArrayList<String>();
-        for (double[] b : bans) names.add(told(b));
+        for (double[] b : bans) names.add(java.util.Arrays.toString(b));
         java.util.Collections.sort(names);
         key.append(names);
         Part p = known.get(key.toString());
