@@ -44,7 +44,7 @@ public final class ExactAttack {
         final ExactAttack attack = new ExactAttack(Double.parseDouble(System.getProperty("pkc.attack.seconds", "60")));
         final long seed = Long.getLong("pkc.attack.seed", 1L);
         if (args.length > 0 && args[0].equals("bank")) {
-            for (int i = 1; i < args.length; i++) for (ExactAttackWitness w : ExactAttackWitness.read(Paths.get(args[i]))) attack.one(w, 0L);
+            for (int i = 1; i < args.length; i++) for (ExactAttackWitness w : ExactAttackWitness.read(Paths.get(args[i]))) attack.one(w, Long.getLong("pkc.attack.choice", 0L));
         } else {
             if (args.length > 0 && args[0].equals("cases")) {
                 Path data = Paths.get(System.getProperty("pkc.attack.data", "/mnt/project-files/route-search/global/data"));
@@ -127,6 +127,7 @@ public final class ExactAttack {
     }
 
     private static final boolean TREE = Boolean.getBoolean("pkc.attack.tree");
+    private static final boolean WAIST = Boolean.getBoolean("pkc.attack.waist");
     private static final boolean WALK = !"false".equals(System.getProperty("pkc.attack.walk"));
     private final AtomicLong walks = new AtomicLong();
 
@@ -191,8 +192,9 @@ public final class ExactAttack {
             }
         };
         final String[] walk = {null};
-        if ((WALK || TREE) && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
+        if ((WALK || TREE || WAIST) && !run.passes.get(run.passes.size() - 1).box) run.decide = (trail, open, nanos) -> {
             if (TREE) walk[0] = tree(c, open, path, nanos / 3);
+            if (WAIST && walk[0] == null) walk[0] = waist(c, open, path, ahead, nanos / 2);
             if (!WALK || walk[0] != null) return ExactRun.Decide.UNKNOWN;
             ExactLearn learn = new ExactLearn(c, trail, open);
             ExactLearnRun judge = new ExactLearnRun(learn);
@@ -241,6 +243,19 @@ public final class ExactAttack {
         count("ways through walls checked");
         if (c.unseen().isEmpty()) count("edge of the world out of reach");
         return null;
+    }
+
+    private String waist(ExactCase c, List<List<ProofSearch.Entry>> open, List<FastPlayer> path, List<ExactLookAhead> ahead, long nanos) throws Exception {
+        ExactRivalWaist waist = new ExactRivalWaist(c, ahead, () -> false, System.nanoTime() + nanos);
+        waist.truth = kept -> {
+            for (int t = 0; t < path.size() - 1; t++) if (missing(path.get(t), kept.get(t)) != null) return false;
+            return true;
+        };
+        if (Boolean.getBoolean("pkc.attack.debug")) waist.say = System.out::println;
+        waist.decide(open, 1);
+        count("waist parts with the path", waist.parts);
+        count("waists");
+        return waist.wrong;
     }
 
     private String tree(ExactCase c, List<List<ProofSearch.Entry>> open, List<FastPlayer> path, long nanos) throws Exception {
