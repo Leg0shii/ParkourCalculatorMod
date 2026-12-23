@@ -190,6 +190,7 @@ final class ProofTrail {
 
     private final List<Map<Speed, List<Mark>>> ticks = new ArrayList<Map<Speed, List<Mark>>>();
     private final List<List<Mark>> wide = new ArrayList<List<Mark>>();
+    boolean rounded = ExactRun.ROUNDED;
     boolean loose;
     private int horizon;
     final List<Integer> kept = new ArrayList<Integer>();
@@ -359,7 +360,7 @@ final class ProofTrail {
         List<Mark> out = new ArrayList<Mark>(4);
         if (tick >= ticks.size()) return out;
         double[] own = null;
-        if (slow == fast && !ExactRun.ROUNDED) {
+        if (slow == fast && !rounded) {
             List<Mark> list = ticks.get(tick).get(new Speed(slow, ground));
             if (list != null) own = near(out, list, false, tick, low, high, slow, fast, set, own, one);
         } else {
