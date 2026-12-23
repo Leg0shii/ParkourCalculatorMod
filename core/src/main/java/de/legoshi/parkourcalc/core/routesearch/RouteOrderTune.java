@@ -129,8 +129,10 @@ final class RouteOrderTune {
         }
     }
 
+    int limit = MOST_TRIED;
+
     private boolean goes() {
-        return asked.get() <= MOST_TRIED && !stopped.getAsBoolean();
+        return asked.get() <= limit && !stopped.getAsBoolean();
     }
 
     private List<Plan> solved(List<Plan> all) {

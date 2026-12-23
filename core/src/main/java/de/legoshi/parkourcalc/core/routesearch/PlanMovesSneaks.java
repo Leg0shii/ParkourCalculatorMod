@@ -5,7 +5,7 @@ final class PlanMovesSneaks {
     private static final boolean ON = !"false".equals(System.getProperty("pkc.plan.ladderSneaks"));
     private static final int LONGEST = 3;
     private static final double SNEAKING = 0.416 * PlanReach.AIR_PUSH;
-    private static final double NEAR = 0.47;
+    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.sneaksOver", "1.3"));
 
     private PlanMovesSneaks() {
     }
@@ -29,7 +29,7 @@ final class PlanMovesSneaks {
     static void hold(PlanReach reach, PlanReach.Leg leg, int face, PlanCells inside, int tick, double y, int limit) {
         PlanReach.Leg sneaked = leg;
         PlanCells cells = inside;
-        for (int n = 0; n < LONGEST && cells != null && tick + n + 1 < limit; n++) {
+        for (int n = 0; n < LONGEST - Long.bitCount(leg.sneaked) && cells != null && tick + n + 1 < limit; n++) {
             sneaked = sneaked.sneaking(face, tick + n);
             cells = reach.crept(cells, y, y, SNEAKING, PlanReach.SLIDE);
             if (cells != null) {

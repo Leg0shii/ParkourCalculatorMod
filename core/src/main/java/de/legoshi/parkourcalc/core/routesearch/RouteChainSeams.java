@@ -70,6 +70,8 @@ public final class RouteChainSeams {
         public String note = "";
     }
 
+    private static final String ORDERS = System.getProperty("pkc.route.orders");
+    private static final int ORDERS_THREADS = 14;
     private static final int FIRST_JOINT = 2;
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.chainWalks"));
     private static final boolean JOINS_MORE = !"false".equals(System.getProperty("pkc.route.chainJoins"));
@@ -120,7 +122,6 @@ public final class RouteChainSeams {
     private static final double RETURN_PLACE = 0.2;
     private static final double RETURN_MOTION = 0.08;
     private static final boolean CROSS = "true".equals(System.getProperty("pkc.route.cross"));
-    private static final boolean ORDERS = !"false".equals(System.getProperty("pkc.route.orders"));
     private static final double CROSS_SHARE = 0.15;
     private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.poolShare", "0"));
     private static final double RETURN_FAR = 1.2;
@@ -177,6 +178,7 @@ public final class RouteChainSeams {
     private final RouteChainPool whole;
     private final double wholeShare;
     private final RouteChainOrders orders;
+    private final boolean ordered;
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -187,6 +189,7 @@ public final class RouteChainSeams {
         this.config = config;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
         this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
+        this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS : !"false".equals(ORDERS);
         this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), this::tell);
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
@@ -275,8 +278,8 @@ public final class RouteChainSeams {
         if (WHOLE && route.ticks() >= config.leastWalk) {
             whole.add(route.keys, route.yaws, true);
         }
-        if (ORDERS && route.ticks() >= config.leastWalk) {
-            orders.meet(route.states);
+        if (ordered && route.ticks() >= config.leastWalk) {
+            orders.meet(route.keys, route.yaws, route.states);
         }
         Route other = best;
         boolean shorter = best == null || route.ticks() < best.ticks();
@@ -450,7 +453,7 @@ public final class RouteChainSeams {
     }
 
     public boolean slice() {
-        if (ORDERS && orders.step()) {
+        if (ordered && orders.step()) {
             return true;
         }
         if (WHOLE && solveWhole(false)) {
@@ -579,7 +582,7 @@ public final class RouteChainSeams {
             if (WHOLE) {
                 whole.add(keys, yaws, false);
             }
-            if (ORDERS) {
+            if (ordered) {
                 orders.window(walked(keys, yaws));
             }
         }
@@ -590,8 +593,8 @@ public final class RouteChainSeams {
             if (WHOLE && route != null) {
                 whole.add(keys, yaws, true);
             }
-            if (ORDERS && route != null && route.ticks() >= config.leastWalk) {
-                orders.meet(route.states);
+            if (ordered && route != null && route.ticks() >= config.leastWalk) {
+                orders.meet(route.keys, route.yaws, route.states);
             }
             return route != null;
         }
@@ -608,7 +611,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return ORDERS && orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
+        return orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {

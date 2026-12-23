@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -78,9 +79,10 @@ final class RouteOrder {
     private static final int LOOPS = 9;
     private static final int SWAPS = 7;
     private static final int DEEP = 4;
-    private static final int LISTED = 5;
+    private static final int NEVER = 10000;
     private static final boolean CLIMBS = !"false".equals(System.getProperty("pkc.order.swapsClimb"));
     private static final int LOOSE = 4;
+    private static final int QUICKLY = Integer.getInteger("pkc.order.quickly", 120);
     private static final int[] STANDS = {0};
     private static final int[] RUN_UPS = {0, 1, 2, 3, 5, 7, 10};
     private static final RouteOrderLabel NOWHERE = new RouteOrderLabel(null, PlanMap.NONE, 0, 0, null, null, 0.0, false);
@@ -108,7 +110,7 @@ final class RouteOrder {
     private double[] lefts;
     private List<RouteOrderLabel> route;
     private final Map<RouteChainMap.Node, List<Step>> steps = new HashMap<RouteChainMap.Node, List<Step>>();
-    private final Map<List<Integer>, Integer> learned = new HashMap<List<Integer>, Integer>();
+    private final Map<List<Integer>, Integer> learned = new ConcurrentHashMap<List<Integer>, Integer>();
     private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
     int joins;
     int wholes;
@@ -296,23 +298,44 @@ final class RouteOrder {
         }
     }
 
-    private static final class Swap {
+    private final class Swap {
         final RouteOrderLabel from;
+        final RouteOrderLabel to;
         final List<Step> way;
-        final double gain;
+        final List<Object> key = new ArrayList<Object>();
+        RouteOrderLabel at;
+        int flown;
+        double gain;
 
-        private Swap(RouteOrderLabel from, List<Step> way, double gain) {
+        private Swap(RouteOrderLabel from, RouteOrderLabel to, List<Step> way, double gain) {
             this.from = from;
+            this.to = to;
             this.way = way;
             this.gain = gain;
+            this.at = from;
+            key.add(from.tick);
         }
+
+        private double hoped() {
+            double out = to.tick - at.tick - SLACK * way.size();
+            int before = at.surface;
+            for (Step step : way.subList(flown, way.size())) {
+                out -= cost(before, step);
+                before = step.to.surface;
+            }
+            return out;
+        }
+    }
+
+    private double cost(int from, Step step) {
+        return Math.max(step.ticks, learned.getOrDefault(Arrays.asList(from, step.ladder, step.to.surface), 0));
     }
 
     int swaps(RouteOrderLabel end, int most) {
         List<RouteOrderLabel> known = placed(end);
         for (RouteOrderLabel label : known) {
-            if (label.before != null && label.surface >= 0 && label.before.surface >= 0) {
-                learned.merge(Arrays.asList(label.before.surface, label.surface), label.tick - label.before.tick, Math::min);
+            if (label.before != null && label.surface >= 0 && label.before.surface >= 0 && (label.leg == null || label.leg.climb == null)) {
+                learned.merge(Arrays.asList(label.before.surface, PlanMap.NONE, label.surface), label.tick - label.before.tick, Math::min);
             }
         }
         Map<List<Object>, RouteOrderLabel> flown = new ConcurrentHashMap<List<Object>, RouteOrderLabel>();
@@ -334,26 +357,30 @@ final class RouteOrder {
                 swaps(from, to, now, new ArrayList<Step>(), from.node, 0, Math.min(DEEP, j - i + 1), all);
             }
         }
-        List<Swap> sorted = new ArrayList<Swap>(all.values());
-        sorted.sort(Comparator.comparingDouble(swap -> -swap.gain));
-        List<Swap> taken = sorted.subList(0, Math.min(LISTED * most, sorted.size()));
-        AtomicInteger next = new AtomicInteger();
+        PriorityQueue<Swap> queue = new PriorityQueue<Swap>(Comparator.comparingDouble((Swap swap) -> -swap.gain));
+        queue.addAll(all.values());
         AtomicInteger asked = new AtomicInteger();
         Set<RouteOrderLabel> landings = Collections.synchronizedSet(new LinkedHashSet<RouteOrderLabel>());
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
-            run(crew, taken.size(), piece -> {
-                int i = next.getAndIncrement();
-                Swap swap = taken.get(i);
-                RouteOrderLabel at = config.stopped.getAsBoolean() || asked.get() >= most ? null : flown(swap, flown, asked);
-                if (at != null) {
-                    landings.add(at);
-                }
-                if (TELLS) {
-                    int off = swap.way.size();
-                    StringBuilder way = new StringBuilder();
-                    swap.way.forEach(step -> way.append(' ').append(step.ladder >= 0 ? "l" : "").append(chain.name(step.to)));
-                    config.note.accept(String.format(Locale.ROOT, "SWAP %d of %d, tick %d gain %.1f, %d hops%s, lands %s", i, all.size(), swap.from.tick, swap.gain, off, way, at == null ? "never" : String.valueOf(at.tick)));
+            run(crew, config.threads, i -> {
+                for (Swap swap = next(queue); swap != null && asked.get() < most && !config.stopped.getAsBoolean(); swap = next(queue)) {
+                    onwards(swap, flown, asked);
+                    if (swap.at == null) {
+                        continue;
+                    }
+                    if (swap.flown < swap.way.size()) {
+                        synchronized (queue) {
+                            queue.add(swap);
+                        }
+                    } else if (swap.at.tick < swap.to.tick) {
+                        landings.add(swap.at);
+                        if (TELLS) {
+                            StringBuilder way = new StringBuilder();
+                            swap.way.forEach(step -> way.append(' ').append(step.ladder >= 0 ? "l" : "").append(chain.name(step.to)));
+                            config.note.accept(String.format(Locale.ROOT, "SWAP after %d of %d, tick %d to %d%s, lands %d", asked.get(), all.size(), swap.from.tick, swap.to.tick, way, swap.at.tick));
+                        }
+                    }
                 }
             });
         } finally {
@@ -363,9 +390,9 @@ final class RouteOrder {
         return landings.size();
     }
 
-    private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, int ticks, int left, Map<List<Object>, Swap> all) {
+    private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, double ticks, int left, Map<List<Object>, Swap> all) {
         for (Step step : steps(at)) {
-            int then = ticks + Math.max(step.ticks, step.ladder >= 0 ? 0 : learned.getOrDefault(Arrays.asList(at.surface, step.to.surface), 0));
+            double then = ticks + (step.ladder >= 0 ? step.ticks : cost(at.surface, step));
             double gain = to.tick - from.tick - then - SLACK * (way.size() + 1);
             if (gain <= 0.0 || way.stream().anyMatch(other -> other.to == step.to)) {
                 continue;
@@ -382,7 +409,7 @@ final class RouteOrder {
                 });
                 Swap other = all.get(key);
                 if ((step.ladder >= 0 && way.size() == 1 || !blocks.equals(now)) && (other == null || other.gain < gain)) {
-                    all.put(key, new Swap(from, new ArrayList<Step>(way), gain));
+                    all.put(key, new Swap(from, to, new ArrayList<Step>(way), gain));
                 }
             } else if (left > 1) {
                 swaps(from, to, now, way, step.to, then, left - 1, all);
@@ -391,25 +418,35 @@ final class RouteOrder {
         }
     }
 
-    private RouteOrderLabel flown(Swap swap, Map<List<Object>, RouteOrderLabel> flown, AtomicInteger asked) {
-        RouteOrderLabel at = swap.from;
-        List<Object> key = new ArrayList<Object>();
-        key.add(at.tick);
-        for (Step step : swap.way) {
-            key.add(step.to.surface);
-            key.add(step.ladder);
-            RouteOrderLabel best = flown.get(key);
-            if (best == null) {
-                asked.incrementAndGet();
-                best = soonest(at, step);
-                flown.put(new ArrayList<Object>(key), best == null ? NOWHERE : best);
+    private Swap next(PriorityQueue<Swap> queue) {
+        synchronized (queue) {
+            while (!queue.isEmpty()) {
+                Swap swap = queue.poll();
+                double now = swap.hoped();
+                if (now >= swap.gain || queue.isEmpty() && now > 0.0) {
+                    return swap;
+                }
+                swap.gain = now;
+                if (now > 0.0) {
+                    queue.add(swap);
+                }
             }
-            if (best == null || best == NOWHERE) {
-                return null;
-            }
-            at = best;
+            return null;
         }
-        return at;
+    }
+
+    private void onwards(Swap swap, Map<List<Object>, RouteOrderLabel> flown, AtomicInteger asked) {
+        Step step = swap.way.get(swap.flown++);
+        swap.key.add(step.to.surface);
+        swap.key.add(step.ladder);
+        RouteOrderLabel best = flown.get(swap.key);
+        if (best == null) {
+            asked.incrementAndGet();
+            best = soonest(swap.at, step);
+            learned.merge(Arrays.asList(swap.at.surface, step.ladder, step.to.surface), best == null ? NEVER : best.tick - swap.at.tick, Math::min);
+            flown.put(new ArrayList<Object>(swap.key), best == null ? NOWHERE : best);
+        }
+        swap.at = best == NOWHERE ? null : best;
     }
 
     private RouteOrderLabel soonest(RouteOrderLabel at, Step step) {
@@ -611,6 +648,7 @@ final class RouteOrder {
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
             tune.stopped = () -> config.stopped.getAsBoolean() || config.once && !more.isEmpty();
             tune.note = config.note;
+            tune.limit = config.once ? QUICKLY : tune.limit;
             tune.others = this::others;
             tune.steers = (label, must) -> {
                 int tick = steers.applyAsInt(label, must);
