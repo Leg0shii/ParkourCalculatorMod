@@ -76,6 +76,15 @@ final class RouteJointLand {
     double brokeWide;
     double brokePart;
     boolean brokeRests;
+    private static final boolean LOOSENS = !"false".equals(System.getProperty("pkc.route.jointLoosens"));
+    private static final double LOOSE_FROM = 1.0e-9;
+    int loosened;
+    int wrong = -1;
+    private int nudgeAt = -1;
+    private double nudge;
+    final double[] openAt;
+    final double[] openWide;
+    final boolean[] openRests;
     int rounds;
     String said = "";
 
@@ -88,6 +97,9 @@ final class RouteJointLand {
         yaws = new float[n];
         keys = new int[n];
         idle = new boolean[n];
+        openAt = new double[n];
+        openWide = new double[n];
+        openRests = new boolean[n];
         strolls = new boolean[n];
         slims = new boolean[n];
         bestX = new double[n];
@@ -324,9 +336,51 @@ final class RouteJointLand {
             }
             best = now;
         }
+        if (LOOSENS && best > fine && best > LOOSE_FROM) {
+            best = loose(t, till, best);
+        }
         untie(till);
         c.n = n;
         return best;
+    }
+
+    private double loose(int t, int till, double best) {
+        boolean any = false;
+        for (int k = t + 1; k < till; k++) {
+            any |= plan.cutX[k] || plan.cutZ[k];
+        }
+        if (!any) {
+            return best;
+        }
+        keep(t);
+        for (int k = t + 1; k < till; k++) {
+            plan.cutX[k] = false;
+            plan.cutZ[k] = false;
+        }
+        double now = best;
+        for (int i = 0; i < AHEAD_PASSES; i++) {
+            untie(till);
+            plan.carries();
+            tie(till);
+            c.newton(i == 0 ? 1.0e-3 : 1.0e-5, 1.0e-6, 8);
+            plan.cutsAsMoved();
+            untie(till);
+            plan.carries();
+            tie(till);
+            now = cost();
+            if (now < fine) {
+                break;
+            }
+        }
+        if (now < best) {
+            loosened++;
+            return now;
+        }
+        back(t);
+        untie(till);
+        plan.carries();
+        tie(till);
+        return cost();
     }
 
     private void keep(int t) {
@@ -402,7 +456,7 @@ final class RouteJointLand {
     }
 
     private int resumes(RouteJointLand last) {
-        int from = !RESUMES || last == null || last.broke < 0 ? 0 : last.broke - NEAR;
+        int from = !RESUMES || last == null ? 0 : nudgeAt >= 0 ? nudgeAt : last.broke < 0 ? 0 : last.broke - NEAR;
         if (from < LEAST_RESUME || last.states[from] == null) {
             return 0;
         }
@@ -424,6 +478,9 @@ final class RouteJointLand {
         System.arraycopy(last.strolls, 0, strolls, 0, from);
         System.arraycopy(last.slims, 0, slims, 0, from);
         System.arraycopy(last.states, 0, states, 0, from);
+        System.arraycopy(last.openAt, 0, openAt, 0, from);
+        System.arraycopy(last.openWide, 0, openWide, 0, from);
+        System.arraycopy(last.openRests, 0, openRests, 0, from);
         return from;
     }
 
@@ -569,6 +626,14 @@ final class RouteJointLand {
                 brokePart = length / full;
                 brokeRests = (!plan.steps[t].jump || plan.steps[t].soft) && !plan.steps[t].stopX && !plan.steps[t].stopZ && !plan.steps[t].sneaks && !plan.steps[t].ladder && !plan.steps[t].wet;
             }
+            if (t == nudgeAt && c.radius[t] > 0.0 && !rests) {
+                heading[t] = chosen + nudge;
+                state = states[t].clone();
+                go(t, state);
+            }
+            openAt[t] = at;
+            openWide[t] = rim || c.full[t] ? 0.0 : wide;
+            openRests[t] = mayRest && !rests;
             if (TRACE && best > Math.max(1.0e-11, 1.5 * before)) {
                 RouteJointScript.Step s = plan.steps[t];
                 System.out.println(String.format(java.util.Locale.ROOT, "  walk %d %.2e > %.2e push %.4f of %.4f rest %b ladder %b climbs %b jump %b stop %b %b at %.5f %.5f move %.5f %.5f next x %.5f %.5f z %.5f %.5f", t, Math.sqrt(before), Math.sqrt(best), length, full, rests, s.ladder, s.climbs, s.jump, s.stopX, s.stopZ, state[0], state[1], state[2], state[3], c.low[2 * t + 2], c.high[2 * t + 2], c.low[2 * t + 3], c.high[2 * t + 3]) + plan.where(4));
@@ -590,8 +655,34 @@ final class RouteJointLand {
         }
         double end = follow();
         miss = Math.sqrt(end);
+        wrong = worst();
         said = "walked";
         return replays(goal);
+    }
+
+    boolean nudged(RouteGoal goal, RouteJointLand last, int at, double by) {
+        nudgeAt = at;
+        nudge = by;
+        return walk(goal, last);
+    }
+
+    private int worst() {
+        int at = -1;
+        double most = 0.0;
+        for (int t = 1; t <= n; t++) {
+            int k = 2 * t;
+            double off = Math.max(Math.max(Math.abs(over(c.meantX[t], c.low[k], c.high[k])), Math.abs(over(c.meantZ[t], c.low[k + 1], c.high[k + 1]))),
+                    Math.max(Math.abs(over(c.goneX[t], c.lowMove[k], c.highMove[k])), Math.abs(over(c.goneZ[t], c.lowMove[k + 1], c.highMove[k + 1]))));
+            if (off > most) {
+                most = off;
+                at = t;
+            }
+        }
+        return at;
+    }
+
+    double turned(int t) {
+        return idle[t] || strolls[t] || slims[t] ? Double.NaN : heading[t];
     }
 
     private boolean slowed(int t) {
