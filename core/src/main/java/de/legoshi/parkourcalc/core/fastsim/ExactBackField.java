@@ -161,11 +161,11 @@ final class ExactBackField implements ExactLookAhead {
         ends = new double[pads.length][SIDES];
         soils = new int[pads.length];
         grips = new double[pads.length][][];
-        double past = map.past();
         for (int i = 0; i < pads.length; i++) {
             ProofMap.Pad p = pads[i];
             rects[i] = rect(p);
             for (int d = 0; d < SIDES; d++) ends[i][d] = Math.max(DX[d] * p.x0, DX[d] * p.x1) + Math.max(DZ[d] * p.z0, DZ[d] * p.z1);
+            double past = map.past(p);
             floors[i] = p.touch() ? rects[i].clone() : widened(rects[i], past);
             if (p.ladder) grips[i] = grips(p, past);
             if (!p.touch() && !p.goal) soils[i] = soil(p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past, p.foot, p.high);
@@ -194,7 +194,7 @@ final class ExactBackField implements ExactLookAhead {
             for (int j = 0; !p.web && !p.goal && j < pads.length; j++) {
                 ProofMap.Pad w = pads[j];
                 if (!w.web || w.low > p.high + ROOM || w.high < Math.min(p.low, p.foot) - ROOM) continue;
-                double past = map.past() + ROOM;
+                double past = map.past(p) + ROOM;
                 if (w.x0 <= p.x1 + past && w.x1 >= p.x0 - past && w.z0 <= p.z1 + past && w.z1 >= p.z0 - past) found[count++] = j;
             }
             out[i] = Arrays.copyOf(found, count);
@@ -451,6 +451,7 @@ final class ExactBackField implements ExactLookAhead {
         double[] place = rects[to];
         int m = early(q, n);
         double[] less = m < n ? p.earlyLess : p.placeLess;
+        double fast = map.fastest(from);
         for (int d = 0; d < SIDES; d++) {
             double most = Math.max(DX[d] * from.x0, DX[d] * from.x1) + Math.max(DZ[d] * from.z0, DZ[d] * from.z1);
             int row = d * COUNT;
@@ -469,13 +470,13 @@ final class ExactBackField implements ExactLookAhead {
                 for (int g = 0; g < COUNT; g++) out[row + g] = Math.max(Math.max(need, held), floor[d]);
                 continue;
             }
-            most += map.past();
+            most += map.past(from);
             for (int g = 0; g < COUNT; g++) {
                 int at = row + p.at[g];
                 double next = then[at] + p.share[g] * (then[at + 1] - then[at]);
                 double need = Math.max(place[d] - less[g], next - p.less[g]);
                 if (kind == SWIM) need -= LEADS[g] * stream;
-                if (need > most + LEADS[g] * fastest) return false;
+                if (need > most + LEADS[g] * fast) return false;
                 out[row + g] = Math.max(need, floor[d]);
             }
         }
@@ -686,7 +687,7 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     double past(int to) {
-        return pads[to].touch() || pads[to].goal ? ROOM : map.past();
+        return pads[to].touch() || pads[to].goal ? ROOM : map.past(pads[to]);
     }
 
     double keep(int kind, int n) {
@@ -855,7 +856,7 @@ final class ExactBackField implements ExactLookAhead {
         }
 
         private void check(Most from, int i, int ticks) {
-            if (!reason.covers(from)) throw new IllegalStateException("a reason that does not hold for its own start");
+            if (!reason.faster(1.0e-9).covers(from)) throw new IllegalStateException("a reason that does not hold for its own start");
             Most start = pads[i].pool ? reason.rising().faster(stream) : reason.rising();
             Most slide = pads[i].ladder ? held(start, null) : start;
             Most climb = pads[i].ladder ? held(start, grips[i]) : start;
