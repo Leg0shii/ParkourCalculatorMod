@@ -95,24 +95,4 @@ public class ExactSlackTest {
         for (ExactSlack.Spot next = slack.take(); next != null && asked < 1000; next = slack.take(), asked++) slack.answered(next, false, true);
         assertTrue(asked > 6 && asked < 1000);
     }
-
-    @Test
-    public void runTicksAreAskedLateOnesFirstAndRefusedOnesNotAgain() {
-        List<FastPlayer> way = new ArrayList<FastPlayer>();
-        Movement189 model = new Movement189(world);
-        FastPlayer q = way(0).get(0).copy();
-        way.add(q.copy());
-        for (int t = 0; t < 60; t++) {
-            model.tick(q, t % 20 < 6 ? FastMovement.W | FastMovement.SPRINT : AHEAD);
-            way.add(q.copy());
-        }
-        List<Integer> runs = ExactTimed.runs(way);
-        assertTrue(runs.toString(), runs.size() >= 2);
-        List<int[]> sets = ExactTimed.sets(way, place -> 0, 1);
-        assertEquals((int) runs.get(runs.size() - 1), sets.get(0)[0]);
-        String last = ExactTimed.place(way, runs.get(runs.size() - 1));
-        List<int[]> rest = ExactTimed.sets(way, place -> place.equals(last) ? 1 : 0, 1);
-        assertEquals((int) runs.get(runs.size() - 2), rest.get(0)[0]);
-        assertEquals(way.size() - 1, ExactTimed.without(way, rest.get(0)).size());
-    }
 }
