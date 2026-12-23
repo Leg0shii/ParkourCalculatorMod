@@ -110,6 +110,8 @@ public final class RouteSearchController {
     private static final long QUIET_NANOS = Long.getLong("pkc.route.quietMs", 5000L) * 1_000_000L;
     private static final long PLAN_QUIET_NANOS = Long.getLong("pkc.route.planQuietMs", 10000L) * 1_000_000L;
     private static final long PAIRS_QUIET_NANOS = Long.getLong("pkc.route.pairsQuietMs", 30000L) * 1_000_000L;
+    private static final boolean EARLY_END = !"false".equals(System.getProperty("pkc.route.earlyEnd"));
+    private static final long EARLY_QUIET_NANOS = Long.getLong("pkc.route.earlyQuietMs", 5000L) * 1_000_000L;
     private static final long SWAP_QUIET_NANOS = Long.getLong("pkc.route.swapQuietMs", 10000L) * 1_000_000L;
     private static final int CALM_TAKES_LONG = 100;
     private static final boolean CHAIN_ALONE = !"false".equals(System.getProperty("pkc.route.chainAlone"));
@@ -140,7 +142,7 @@ public final class RouteSearchController {
     private static final int SEARCH_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.searchLimit", Math.max(LIMIT, Math.min(8, Runtime.getRuntime().availableProcessors() - 1)));
     private static final long FIRST_LIMIT_NANOS = Long.getLong("pkc.route.firstLimitMs", 1500L) * 1_000_000L;
     private static final int LANE_THREADS = Integer.getInteger("pkc.route.laneThreads", 4);
-    private static final long SIDE_QUIET_NANOS = Long.getLong("pkc.route.sideQuietMs", 0L) * 1_000_000L;
+    private static final long SIDE_QUIET_NANOS = Long.getLong("pkc.route.sideQuietMs", 1000L) * 1_000_000L;
     private static final int CALM_LIMIT = Integer.getInteger("pkc.route.calmLimit", 4);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 8);
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
@@ -243,8 +245,10 @@ public final class RouteSearchController {
     private volatile RouteJointLane mixing;
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
-    private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
+    private static final boolean EXACT_STOPS = !"false".equals(System.getProperty("pkc.route.exactStops"));
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
+    private static final int CHECK_THREADS = Integer.getInteger("pkc.route.checkThreads", 1);
+    private static final long CHECK_NANOS = Long.getLong("pkc.route.checkMs", 20_000L) * 1_000_000L;
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
     private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 8_000L) * 1_000_000L;
     private static final long EXACT_THIN_NANOS = Long.getLong("pkc.route.exactThinMs", 24_000L) * 1_000_000L;
@@ -809,8 +813,9 @@ public final class RouteSearchController {
 
     private ExactLane.Config checking(ExactLane.Config hunting, RouteFeed own) {
         ExactLane.Config c = new ExactLane.Config();
-        c.threads = hunting.threads;
-        c.alone = hunting.threads;
+        c.threads = Math.min(CHECK_THREADS, hunting.threads);
+        c.alone = c.threads;
+        c.nanos = CHECK_NANOS;
         c.presses = EXACT_PRESSES && pressesButtons.getAsBoolean();
         c.memory = c.presses ? exactPressMemory : exactMemory;
         c.landed = hunting.landed;
@@ -3687,7 +3692,7 @@ public final class RouteSearchController {
         boolean none = feed.ticks() == 0;
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean fresh = none && System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS;
-        own.limit(fresh ? FIRST_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : rare ? Math.max(1, LIMIT / Math.max(1, TURNS)) : none ? SEARCH_LIMIT : LIMIT);
+        own.limit(fresh ? FIRST_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : rare ? Math.max(Math.min(2, LIMIT), LIMIT / Math.max(1, TURNS)) : none ? SEARCH_LIMIT : LIMIT);
         Map<String, Double> shares = none ? SHARES_BEFORE : rare ? SHARES_QUIET : SHARES_AFTER;
         if (shares == shared) return;
         shared = shares;
@@ -4443,6 +4448,7 @@ public final class RouteSearchController {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
+        if (EARLY_END && !pairsOpen() && quiet > Math.max(EARLY_QUIET_NANOS, (long) (feed.gainSeconds() * 1.0e9))) return true;
         if (tailLanes.get() > 0 && quiet < (pairsOpen() ? PAIRS_QUIET_NANOS : PLAN_QUIET_NANOS) / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
     }
