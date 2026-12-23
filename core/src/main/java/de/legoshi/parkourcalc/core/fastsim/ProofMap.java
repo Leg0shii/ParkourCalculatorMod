@@ -63,6 +63,7 @@ final class ProofMap {
         double hang = Double.NEGATIVE_INFINITY;
         boolean snags;
         boolean risen;
+        boolean sunk;
         final boolean ladder;
         final boolean slime;
         double slowest;
@@ -378,7 +379,7 @@ final class ProofMap {
         slip(worlds, effects.game.lowSneak ? LOW : BODY);
         rise();
         lift();
-        if (LEDGES && !within(worlds, start)) hover(worlds, effects.game.lowSneak ? LOW : BODY);
+        if (LEDGES) hover(worlds, effects.game.lowSneak ? LOW : BODY, !within(worlds, start));
         List<Pad> held = new ArrayList<Pad>();
         for (Pad p : pads) {
             if (p.touch() || p.goal || p.low >= goal.y - goal.tolerance - EDGE || !reachesGoal(p)) continue;
@@ -444,6 +445,7 @@ final class ProofMap {
                 made.hang = p.hang;
                 made.snags = p.snags;
                 made.risen = p.risen;
+                made.sunk = p.sunk;
                 made.slowest = SPEEDS[i];
                 made.swiftest = SPEEDS[i + 1];
                 made.springs = arc(sprung(SPEEDS[i + 1]));
@@ -548,6 +550,7 @@ final class ProofMap {
         g.hang = p.hang;
         g.snags = p.snags;
         g.risen = p.risen;
+        g.sunk = p.sunk;
         g.foot = p.foot;
         g.trips = p.trips;
         g.kind = p.kind;
@@ -1103,7 +1106,7 @@ final class ProofMap {
             p.foot = p.low;
             p.trips = false;
             if (p.touch()) continue;
-            if (!p.sealed && (!p.straight && p.near.length > 0 || beside(around, p))) p.foot = p.low - STEP - EDGE;
+            if (p.sunk || !p.sealed && (!p.straight && p.near.length > 0 || beside(around, p))) p.foot = p.low - STEP - EDGE;
             else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= walked[1]) p.foot = begin.posY;
         }
         around.bound();
@@ -1197,7 +1200,7 @@ final class ProofMap {
         }
     }
 
-    private void hover(List<FastWorld> worlds, double body) {
+    private void hover(List<FastWorld> worlds, double body, boolean outside) {
         double move = Math.max(overrun, walked[1]) + EDGE;
         List<Pad> tops = new ArrayList<Pad>();
         for (Pad p : pads) if (!p.touch() && !p.goal) tops.add(p);
@@ -1206,26 +1209,22 @@ final class ProofMap {
         List<Pad> made = new ArrayList<Pad>();
         for (Pad p : tops) {
             if (stop != null && stop.getAsBoolean()) throw new CancellationException();
+            List<double[]> held = null;
             List<double[]> open = new ArrayList<double[]>();
-            Set<Pad> over = Collections.newSetFromMap(new IdentityHashMap<Pad, Boolean>());
             open.add(new double[] {p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past});
             for (int i = 0; i < open.size(); i++) {
-                double[] from = open.get(i);
-                for (double[] place : ledges(worlds, from, p.low, p.high, move, body)) {
-                    if (held(around, p, place) || inside(open, place) || twin(made, p, place)) continue;
+                for (double[] place : ledges(worlds, open.get(i), Math.min(p.low, p.foot), p.high, move, body, outside)) {
+                    if (held == null) held = held(around, p);
+                    trim(place, held);
+                    if (place[3] <= place[2] || inside(open, place) || twin(made, p, place)) continue;
                     Pad ledge = new Pad(place[0], place[1], place[2], place[3], p.low, p.high, false, p.slime);
                     ledge.near = p.near;
                     ledge.hang = p.hang;
                     ledge.snags = true;
                     ledge.risen = p.risen;
+                    ledge.sunk = p.foot < p.low;
                     made.add(ledge);
                     open.add(place);
-                }
-                Pad at = new Pad(from[0], from[1], from[2], from[3], p.low, p.high, false, false);
-                for (Pad c : around.around(at, move, p.low + EDGE, p.high + STEP + EDGE)) {
-                    if (c.touch() || c.low <= p.low + EDGE || c.low > p.high + STEP + EDGE || gap(c, from[0], from[1], from[2], from[3]) > move || !over.add(c)) continue;
-                    double[] beyond = {c.x0 - move, c.x1 + move, c.z0 - move, c.z1 + move};
-                    if (!held(around, p, beyond) && !inside(open, beyond)) open.add(beyond);
                 }
             }
         }
@@ -1242,7 +1241,7 @@ final class ProofMap {
 
     private static boolean twin(List<Pad> made, Pad p, double[] place) {
         for (Pad q : made) {
-            if (q.low != p.low || q.high < p.high || q.hang < p.hang || q.slime != p.slime || !Arrays.equals(q.near, p.near)) continue;
+            if (q.low != p.low || q.high < p.high || q.hang < p.hang || q.slime != p.slime || !q.sunk && p.foot < p.low || p.risen && !q.risen || !Arrays.equals(q.near, p.near)) continue;
             if (place[0] >= q.x0 && place[1] <= q.x1 && place[2] >= q.z0 && place[3] <= q.z1) return true;
         }
         return false;
@@ -1264,22 +1263,50 @@ final class ProofMap {
         return false;
     }
 
-    private boolean held(ExactPads around, Pad p, double[] place) {
-        for (Pad q : around.around(p, 4.0, p.low - EDGE, p.low + EDGE)) {
-            if (q.touch() || q.low > p.low || q.high < p.high || p.slime && !q.slime) continue;
-            if (place[0] >= q.x0 - past && place[1] <= q.x1 + past && place[2] >= q.z0 - past && place[3] <= q.z1 + past) return true;
+    private static void trim(double[] place, List<double[]> held) {
+        boolean more = true;
+        while (more && place[3] > place[2]) {
+            more = false;
+            for (double[] h : held) {
+                if (h[0] > place[0] || h[1] < place[1]) continue;
+                if (h[2] <= place[2] && h[3] > place[2]) {
+                    place[2] = h[3];
+                    more = true;
+                }
+                if (h[3] >= place[3] && h[2] < place[3]) {
+                    place[3] = h[2];
+                    more = true;
+                }
+            }
         }
-        return false;
     }
 
-    private static List<double[]> ledges(List<FastWorld> worlds, double[] from, double low, double high, double move, double body) {
+    private List<double[]> held(ExactPads around, Pad p) {
+        List<double[]> out = new ArrayList<double[]>();
+        double reach = 2 * past + 4 * Math.max(overrun, walked[1]);
+        for (Pad q : around.around(p, reach, p.low - STEP - 2 * EDGE, p.low + STEP + 2 * EDGE)) {
+            if (q.touch() || Math.min(q.low, q.foot) > Math.min(p.low, p.foot) || q.high < p.high || p.slime && !q.slime) continue;
+            if (p.hang > p.low && q.hang < p.hang || p.risen && !q.risen || p.near.length > 0 && !Arrays.equals(q.near, p.near)) continue;
+            if (!q.snags && q.low != p.low) continue;
+            out.add(new double[] {q.x0 - past, q.x1 + past, q.z0 - past, q.z1 + past});
+        }
+        return out;
+    }
+
+    private static List<double[]> ledges(List<FastWorld> worlds, double[] from, double low, double high, double move, double body, boolean outside) {
         List<double[]> out = new ArrayList<double[]>();
         double[] own = {from[0] - move, from[1] + move, from[2] - move, from[3] + move};
         List<double[]> roofs = bodies(worlds, own, low - SAG + body - EDGE, high + STEP + BODY + EDGE, true);
         if (roofs.isEmpty()) return out;
         List<double[]> walls = bodies(worlds, own, low - SAG - EDGE, high + BODY + EDGE, false);
-        List<double[]> solid = beside(worlds, own[0], own[1], own[2], own[3], high, low - SAG + body);
+        List<double[]> solid = outside ? beside(worlds, own[0], own[1], own[2], own[3], high, low - SAG + body) : new ArrayList<double[]>();
         for (double[] a : roofs) for (double[] b : walls) slips(from, a, b, move, solid, roofs, out);
+        for (double[] place : out) {
+            List<double[]> closed = new ArrayList<double[]>();
+            for (double[] c : solid) closed.add(new double[] {c[0] + ROOMY, c[1] - ROOMY, c[2] + ROOMY, c[3] - ROOMY});
+            trim(place, closed);
+        }
+        out.removeIf(place -> place[3] <= place[2]);
         return out;
     }
 
@@ -1302,7 +1329,7 @@ final class ProofMap {
                 double z1 = Math.min(p[3], Math.min(a[3], z == 0 ? side : side + move));
                 if (z1 - z0 <= EDGE || !passes(solid, roofs, a, stop + turn * EDGE, stop - turn * EDGE, z0, z1)) continue;
                 if (places == null) return true;
-                double[] place = {stop - EDGE, stop + EDGE, z0 - move, z1 + move};
+                double[] place = {stop - EDGE, stop + EDGE, z == 0 ? side - EDGE : z0 - move, z == 0 ? z1 + move : side + EDGE};
                 widen(places, place);
             }
         }
