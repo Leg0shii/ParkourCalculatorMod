@@ -169,7 +169,7 @@ final class ExactLearn {
         }
 
         String kind() {
-            return step.push + " " + step.stop[0] + " " + step.stop[1] + " " + step.keep[0] + " " + step.keep[1] + " " + step.clamp + " " + step.slow + " " + step.crept + " " + (speed != null);
+            return step.push + " " + step.stop[0] + " " + step.stop[1] + " " + step.keep[0] + " " + step.keep[1] + " " + step.clamp + " " + step.slow + " " + step.crept + " " + step.pace + " " + (speed != null);
         }
 
         boolean joins() {
