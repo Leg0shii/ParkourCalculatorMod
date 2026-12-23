@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 final class RouteSiblings {
 
@@ -24,6 +25,7 @@ final class RouteSiblings {
         long steadyNanos = STEADY_NANOS;
         long extraNanos;
         PlanForward ways;
+        IntSupplier crew = () -> 0;
         BooleanSupplier cancelled = () -> false;
     }
 
@@ -43,7 +45,7 @@ final class RouteSiblings {
         }
 
         double hope() {
-            return busy ? Double.MAX_VALUE : calm.cost * Math.pow(TIRED, looks);
+            return busy ? Double.MAX_VALUE : calm.cost * Math.pow(TIRED, looks) * (looks == 1 ? SECOND_WORTH : 1.0);
         }
     }
 
@@ -60,9 +62,11 @@ final class RouteSiblings {
     private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 0L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.siblingRough", "300"));
-    private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 3L);
+    private static final double WILD = 900.0;
+    private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 6L);
     private static final double GAIN = 0.97;
-    private static final long KIND_NANOS = 2_500_000_000L;
+    private static final long KIND_NANOS = 4_000_000_000L;
+    private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
     private static final int MOST_WAITING = 512;
@@ -73,6 +77,8 @@ final class RouteSiblings {
     private static final boolean SHIFTS = !"false".equals(System.getProperty("pkc.route.siblingShifts"));
     private static final long AGAIN = 40L;
     private static final double TIRED = 1.08;
+    private static final long SECOND = Long.getLong("pkc.route.siblingSecond", 5L);
+    private static final double SECOND_WORTH = Double.parseDouble(System.getProperty("pkc.route.siblingSecondWorth", "0.8"));
     private static final double HEIGHTS = 100.0;
     private static final int SEEDS_APART = 1000;
     private static final long LONGER_AGAIN = Long.getLong("pkc.route.longerAgain", 3L);
@@ -106,6 +112,8 @@ final class RouteSiblings {
     private boolean longer;
     private volatile PlanCalm.Result best;
     private int landed;
+    private int moved;
+    private Aside aside;
     private int seen;
     private int calmed;
     private int again;
@@ -120,7 +128,7 @@ final class RouteSiblings {
         this.goal = goal;
         this.solver = solver;
         this.config = config;
-        this.base = config.ways;
+        this.base = handed(config.ways);
         this.end = System.nanoTime() + config.nanos;
         touches = new RouteTouches(new RouteLanding(world, worlds, origin, goal, this::over), Math.max(1, config.threads / 2));
     }
@@ -154,18 +162,15 @@ final class RouteSiblings {
         PlanCalm.Result from = known;
         round(known == null ? own : new Route(known.keys, known.yaws), ROUND_NANOS, null);
         boolean shifts = SHIFTS && shifts(own);
-        if (shifts && alone() && !over()) {
-            round(own, OWN_NANOS, SHIFT);
+        if (shifts && base != null && alone() && !over()) {
+            aside = new Aside(own);
             shifts = false;
         }
-        for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
-            PlanCalm.Result now = best;
-            if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
-                from = now;
-                round(new Route(now.keys, now.yaws), ROUND_NANOS, null);
-            } else {
-                round(own, OWN_NANOS, CATCHES[next++]);
-            }
+        around(own, from);
+        PlanCalm.Result centre = known;
+        while (OWN_WIDE && !over() && rough() && best != null && best != centre && (centre == null || best.cost < GAIN * centre.cost)) {
+            centre = best;
+            around(new Route(centre.keys, centre.yaws), centre);
         }
         if (shifts && !over() && (best == null || best.cost > SHIFT_WORTH)) {
             round(own, OWN_NANOS, SHIFT);
@@ -178,11 +183,23 @@ final class RouteSiblings {
         return settle();
     }
 
+    private void around(Route own, PlanCalm.Result from) {
+        for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
+            PlanCalm.Result now = best;
+            if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
+                from = now;
+                round(new Route(now.keys, now.yaws), ROUND_NANOS, null);
+            } else {
+                round(own, OWN_NANOS, CATCHES[next++]);
+            }
+        }
+    }
+
     PlanCalm.Result longer(List<PlanSearch.Given> known, int length, int mapped, PlanForward ways, double most) {
         ticks = length;
         deeper = LONGER_AGAIN;
         longer = true;
-        base = ways;
+        base = handed(ways);
         for (PlanSearch.Given g : known) {
             enter(g.keys, g.yaws, true);
         }
@@ -212,6 +229,10 @@ final class RouteSiblings {
         return calmed;
     }
 
+    private PlanForward handed(PlanForward ways) {
+        return ways != null && ways.handed(this::over) ? ways : null;
+    }
+
     PlanForward ways() {
         return base;
     }
@@ -223,6 +244,10 @@ final class RouteSiblings {
 
     private PlanCalm.Result settle() {
         settled = true;
+        if (aside != null) {
+            finish(aside.thread);
+            note.append(aside.told);
+        }
         for (Thread t : crew) {
             finish(t);
         }
@@ -248,7 +273,7 @@ final class RouteSiblings {
         try {
             search.run();
             if (base == null && search.firstPossibleTick() >= 0) {
-                base = search.ways();
+                base = handed(search.ways());
                 return true;
             }
         } catch (RuntimeException e) {
@@ -290,7 +315,11 @@ final class RouteSiblings {
     }
 
     private synchronized boolean alone() {
-        return landed == 0;
+        return landed == moved;
+    }
+
+    private synchronized void move() {
+        moved++;
     }
 
     private synchronized int kinds() {
@@ -299,7 +328,12 @@ final class RouteSiblings {
 
     private boolean rough() {
         PlanCalm.Result now = best;
-        return !longer && now != null && now.cost > ROUGH;
+        return !longer && (now == null || now.cost > ROUGH);
+    }
+
+    private boolean wild() {
+        PlanCalm.Result now = best;
+        return !longer && (now == null || now.cost > WILD);
     }
 
     private void hire(int threads, Route own) {
@@ -321,7 +355,7 @@ final class RouteSiblings {
 
     private long left() {
         long now = System.nanoTime();
-        long extra = config.extraNanos > 0L && newKind != 0L && rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
+        long extra = config.extraNanos <= 0L ? 0L : wild() || newKind == 0L && rough() ? config.extraNanos : rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
         return end + Math.max(0L, extra) - now;
     }
 
@@ -330,6 +364,9 @@ final class RouteSiblings {
         AtomicLong ready = new AtomicLong(base == null ? 0L : began);
         PlanSearch.Config c = searching(() -> roundOver.getAsBoolean());
         c.ownOrders = catches != null;
+        if (OWN_WIDE && catches != null && rough()) {
+            c.threads = Math.max(Math.max(1, config.threads), config.crew.getAsInt());
+        }
         fresh = Long.MAX_VALUE;
         PlanSearch[] running = new PlanSearch[1];
         roundOver = () -> {
@@ -339,17 +376,14 @@ final class RouteSiblings {
             }
             long nothing = catches == SHIFT || catches == CATCHES[0] && rough() ? ROUGH_WAIT * NOTHING_NANOS : NOTHING_NANOS;
             long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(nothing, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
-            return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS && (catches == null || newKind == 0L || !rough());
+            boolean goesOn = OWN_WIDE && catches != null && rough() && newKind > began && now - newKind < KIND_NANOS;
+            return over() || ready.get() != 0L && now - ready.get() > most && !goesOn || now - fresh > DRY_NANOS && (catches == null || newKind == 0L || !rough());
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {
             c.given.add(given);
         } else if (catches[0] == SHIFTED) {
-            FastPlayer[] states = states(from);
-            c.shifted = contacts(states);
-            c.shiftedWide = catches[2];
-            c.shiftedOpen = !states[from.keys.length].onGround;
-            c.guide = new PlanGuide(states, from.keys, from.yaws, c.shifted);
+            shift(c, from);
         } else {
             c.near = given;
             c.nearCatch = catches[0];
@@ -360,6 +394,49 @@ final class RouteSiblings {
             gained = Math.max(gained, ready.get());
         }
         note.append(String.format(Locale.ROOT, ", %s%.0f at %.1fs", catches == null ? "" : catches[0] == SHIFTED ? "shifted " : "own " + catches[0] + catches[1] + " ", best == null ? -1.0 : best.cost, (System.nanoTime() - began) / 1e9));
+    }
+
+    private void shift(PlanSearch.Config c, Route from) {
+        FastPlayer[] states = states(from);
+        c.ownOrders = true;
+        c.shifted = contacts(states);
+        c.shiftedWide = SHIFT[2];
+        c.shiftedOpen = !states[from.keys.length].onGround;
+        c.guide = new PlanGuide(states, from.keys, from.yaws, c.shifted);
+    }
+
+    private final class Aside {
+        final Thread thread;
+        private volatile String told = "";
+
+        Aside(Route from) {
+            thread = new Thread(() -> run(from), "pkc-route-sibling-aside");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        private void run(Route from) {
+            long began = System.nanoTime();
+            int[] found = new int[1];
+            try {
+                PlanSearch.Config c = searching(() -> over() || !alone());
+                shift(c, from);
+                c.threads = Math.max(1, config.threads / 4);
+                c.onRoute = (keys, yaws) -> {
+                    if (keys.length == ticks) {
+                        synchronized (RouteSiblings.this) {
+                            move();
+                            found[0]++;
+                            offer(keys, yaws);
+                        }
+                    }
+                };
+                new PlanSearch(world, worlds, origin, goal, c).run();
+                told = String.format(Locale.ROOT, ", shifted beside %d land in %.1fs", found[0], (System.nanoTime() - began) / 1e9);
+            } catch (RuntimeException e) {
+                told = ", shifted beside threw " + e;
+            }
+        }
     }
 
     private static void finish(Thread thread) {
@@ -465,10 +542,11 @@ final class RouteSiblings {
             }
             PlanCalm.Config look = new PlanCalm.Config();
             look.nanos = Math.max(LOOK_NANOS, LOOK_NANOS * route.keys.length * route.keys.length / LOOK_SQUARE);
-            look.cancelled = route.calm == null ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
+            boolean second = SECOND > 0L && !longer && route.looks == 1;
+            look.cancelled = route.calm == null || second ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
             boolean fresh = route.calm == null;
             if (!fresh) {
-                look.nanos *= deeper;
+                look.nanos *= second ? Math.min(SECOND, deeper) : deeper;
                 look.seed = (long) SEEDS_APART * (route.looks + 1);
                 look.warmth = route.looks % 2 == 0 ? PlanCalm.WARM : look.warmth;
             }

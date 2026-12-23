@@ -125,6 +125,13 @@ final class PlanForward implements PlanReach.Landings {
         }
     }
 
+    synchronized boolean handed(BooleanSupplier now) {
+        if (!broken) {
+            serves(now);
+        }
+        return !broken;
+    }
+
     synchronized boolean whole() {
         return !broken;
     }
@@ -206,6 +213,7 @@ final class PlanForward implements PlanReach.Landings {
 
     private synchronized void advance(int target, int ahead) {
         for (; next <= Math.min(target, limit); next++) {
+            BooleanSupplier held = stopped;
             if (next > 0) {
                 fly(next - 1, Math.min(Math.min(limit, Math.max(next, ahead)), (next - 1) / STRIDE * STRIDE + STRIDE));
             }
@@ -236,7 +244,7 @@ final class PlanForward implements PlanReach.Landings {
                 on.add(s);
             }
             leave(on, next);
-            broken |= stopped.getAsBoolean();
+            broken |= held.getAsBoolean() || stopped.getAsBoolean();
             doneWork = counted();
         }
         climbs.settle(next - 1);

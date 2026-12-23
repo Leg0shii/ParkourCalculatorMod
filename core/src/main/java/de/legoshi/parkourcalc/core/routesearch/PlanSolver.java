@@ -122,6 +122,7 @@ final class PlanSolver {
     private final PlanOdds behind;
     private final PlanOdds heldPressed;
     private final PlanOdds cornered;
+    private final PlanOdds corneredLate;
     private final PlanOdds pressed;
     private final PlanOdds seconds;
     private final PlanOdds passed = new PlanOdds();
@@ -156,6 +157,7 @@ final class PlanSolver {
         this.behind = odds.behind;
         this.heldPressed = odds.heldPressed;
         this.cornered = odds.cornered;
+        this.corneredLate = odds.corneredLate;
         this.pressed = odds.pressed;
         this.seconds = odds.seconds;
         this.bumped = odds.bumped;
@@ -165,7 +167,7 @@ final class PlanSolver {
         this.descent = new WindowDescent(rollout, rows, replay, spent);
         this.trail = new WindowTrail(rollout, descent.math, descent.chain);
         this.descent.quick = OLD ? null : new PlanRelax(WindowRollout.MAX_TICKS);
-        this.press = new PlanPress(descent);
+        this.press = new PlanPress(descent, odds.pressedLate);
         this.over = new PlanMovesOver(descent, odds.over);
         this.floorWalls = new PlanMovesFloorWalls(descent, odds.floorWalls);
     }
@@ -275,17 +277,20 @@ final class PlanSolver {
 
     private double[] leapingStraight(PlanCandidate c) {
         descent.quick.straight = true;
-        double[] best = descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
-        double miss = best == null ? FAILED : descent.relaxedMiss;
-        for (int way = 0; way < 2 && miss > UNEVEN; way++) {
-            double[] next = way == 0 ? descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.trail) : chased(c);
-            if (next != null && descent.relaxedMiss < miss) {
-                best = next;
-                miss = descent.relaxedMiss;
+        try {
+            double[] out = null;
+            double miss = SCREEN;
+            for (int way = 0; way < 3 && (way == 0 || miss > UNEVEN); way++) {
+                double[] next = way == 0 ? descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail) : way == 1 ? descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.trail) : chased(c);
+                if (next != null && descent.relaxedMiss < miss) {
+                    out = next;
+                    miss = descent.relaxedMiss;
+                }
             }
+            return out;
+        } finally {
+            descent.quick.straight = false;
         }
-        descent.quick.straight = false;
-        return miss < SCREEN ? best : null;
     }
 
     private void guided(PlanCandidate c) {
@@ -730,6 +735,11 @@ final class PlanSolver {
         return landed;
     }
 
+    private static double[] leaning(PlanCandidate c, int start) {
+        double[] straight = start % 2 != 0 ? c.straight : null;
+        return straight != null ? straight : c.start;
+    }
+
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
         if (start == 0 && c.eased != null) {
@@ -887,21 +897,32 @@ final class PlanSolver {
         boolean landed = false;
         double[] free = c.finer || c.held != null ? c.start : descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail);
         if (free != null) {
-            List<PlanPress.Start> starts = press.starts(c, free, c.finer ? Math.max(c.miss, LOOSE) : Math.min(c.miss, SCREEN));
-            landed = pressed(c, starts);
-            if (!landed && CORNERS && !starts.isEmpty() && starts.get(0).miss > UNSURE && cornered.worth(starts.get(0).miss)) {
-                PlanPress.Start best = starts.get(0);
-                landed = pressed(c, press.starts(c, best.headings, best.miss, best.side));
-                cornered.tell(best.miss, landed);
+            double below = c.finer ? Math.max(c.miss, LOOSE) : Math.min(c.miss, SCREEN);
+            List<PlanPress.Start> starts = press.starts(c, free, below);
+            landed = pressed(c, starts) || intoCorners(c, starts, cornered);
+            if (!landed) {
+                starts = press.lateStarts(c, free, below, null);
+                landed = pressed(c, starts) || intoCorners(c, starts, corneredLate);
             }
         }
         odds.tell(c.miss, landed);
         return landed;
     }
 
+    private boolean intoCorners(PlanCandidate c, List<PlanPress.Start> starts, PlanOdds odds) {
+        if (!CORNERS || starts.isEmpty() || starts.get(0).miss <= UNSURE || !odds.worth(starts.get(0).miss)) {
+            return false;
+        }
+        PlanPress.Start best = starts.get(0);
+        boolean landed = pressed(c, press.starts(c, best.headings, best.miss, best.side)) || best.late && pressed(c, press.lateStarts(c, best.headings, best.miss, best.side));
+        odds.tell(best.miss, landed);
+        return landed;
+    }
+
     private boolean pressed(PlanCandidate c, List<PlanPress.Start> starts) {
         for (PlanPress.Start start : starts) {
             if (press.solve(c, start, SOLVE_ROUNDS) && replay.gained()) {
+                press.gained(start);
                 return true;
             }
         }
@@ -1038,8 +1059,7 @@ final class PlanSolver {
             WindowSearch.disturb(near, from, to, 0.6, size, random);
             return near;
         }
-        double[] straight = start % 2 == 0 ? null : c.straight;
-        double[] headings = straight == null ? c.start.clone() : straight.clone();
+        double[] headings = leaning(c, start).clone();
         if (start > 1) {
             WindowSearch.disturb(headings, 0, c.ticks, 0.8, START_NOISE, random);
         }
