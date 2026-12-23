@@ -136,7 +136,7 @@ final class ExactLearn {
     private static final int[] STOPS = {RESTS, KEEPS};
     private static final int[] GOES = {LEFT, RIGHT, FITS};
     private static final int CODES = 8;
-    private static final int TURNED = Integer.getInteger("pkc.learn.turned", 3);
+    private static final int TURNED = Integer.getInteger("pkc.learn.turned", 1);
     private static final double FAR = Double.POSITIVE_INFINITY;
 
     static final class Move {
