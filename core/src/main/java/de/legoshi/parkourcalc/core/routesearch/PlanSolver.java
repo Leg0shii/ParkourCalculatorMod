@@ -67,6 +67,7 @@ final class PlanSolver {
     private static final double ALMOST = 0.157;
     private static final double NEARLY = 0.2;
     private static final double UNEVEN = 1.0e-3;
+    private static final int LEAPS_STRAIGHT = 1;
     private static final double GROUND_DRAG = 0.546;
     private static final double EDGE = 0.02;
     private static final double RIM = 0.005;
@@ -195,9 +196,6 @@ final class PlanSolver {
         descent.repeats = c::repeats;
         descent.thrift = c.grab == null ? landings : catches;
         descent.climbing = c.held != null;
-        if (descent.quick != null) {
-            descent.quick.straight = c.straight;
-        }
         descent.longest = c.held != null ? c.ticks : WindowRollout.MAX_TICKS;
     }
 
@@ -246,9 +244,7 @@ final class PlanSolver {
                 c.finer = c.grab == null && c.miss < before;
                 firm.tell(before, saved(before, c.miss));
             }
-            if (c.start != null && descent.quick.uneven && c.miss > UNEVEN && c.miss < NEARLY && leaped.worth(c.miss)) {
-                leapingStraight(c);
-            }
+            c.uneven = descent.quick.uneven;
             if (c.start != null && c.miss >= SCREEN && c.miss < (STEERS_INTO_WALLS ? FAILED : WALLED) && walled.worth(c.miss)) {
                 walled.tell(c.miss, false);
                 double before = c.miss;
@@ -278,18 +274,22 @@ final class PlanSolver {
     }
 
     private void leapingStraight(PlanCandidate c) {
+        double[] turned = c.start;
         double before = c.miss;
         descent.quick.straight = true;
+        c.start = null;
+        c.miss = SCREEN;
         better(c, descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail));
-        if (c.miss > UNEVEN && c.miss < NEARLY) {
+        if (c.miss > UNEVEN) {
             better(c, descent.relaxFirmly(c.plan, WindowSearch.CIRCLE, c.trail));
         }
-        if (c.miss > UNEVEN && c.miss < SCREEN) {
+        if (c.miss > UNEVEN) {
             better(c, chased(c));
         }
-        c.straight = c.miss < before;
         descent.quick.straight = false;
-        leaped.tell(before, saved(before, c.miss));
+        c.straight = c.start;
+        c.start = turned;
+        c.miss = before;
     }
 
     private void guided(PlanCandidate c) {
@@ -734,6 +734,10 @@ final class PlanSolver {
         return landed;
     }
 
+    private static boolean leapsStraight(PlanCandidate c, int start) {
+        return c.straight != null && start % 2 != 0;
+    }
+
     boolean attempt(PlanCandidate c, int start) {
         prepare(c);
         if (start == 0 && c.eased != null) {
@@ -748,6 +752,16 @@ final class PlanSolver {
         }
         if (start == (c.miss < TOO_FAST && !c.finer ? 4 : 1) && intoWalls(c)) {
             return true;
+        }
+        boolean leaps = start == LEAPS_STRAIGHT && c.uneven && c.start != null && !c.walls && c.side == null && leaped.worth(c.miss);
+        if (leaps) {
+            leapingStraight(c);
+            boolean landed = c.straight != null && solves(c, c.straight.clone()) && replay.gained();
+            leaped.tell(c.miss, landed);
+            if (landed) {
+                c.paid.run();
+                return true;
+            }
         }
         if (start == FLOOR_WALLS && alongFloorWalls(c)) {
             return true;
@@ -1031,7 +1045,7 @@ final class PlanSolver {
             WindowSearch.disturb(near, from, to, 0.6, size, random);
             return near;
         }
-        double[] headings = c.start.clone();
+        double[] headings = leapsStraight(c, start) ? c.straight.clone() : c.start.clone();
         if (start > 1) {
             WindowSearch.disturb(headings, 0, c.ticks, 0.8, START_NOISE, random);
         }
