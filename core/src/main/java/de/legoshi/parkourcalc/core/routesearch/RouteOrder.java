@@ -207,6 +207,7 @@ final class RouteOrder {
             broken.clear();
             refuted.clear();
             learned.clear();
+            anew();
         }
     }
 
@@ -1096,7 +1097,7 @@ final class RouteOrder {
             return true;
         }
         flight.hard = false;
-        int hops = recent(first, BEFORE + AFTER, FITS_TICKS);
+        int hops = recent(first, BEFORE + AFTER, deep ? 0 : FITS_TICKS);
         RouteOrderLabel from = first;
         for (int i = 0; from.before != null && (i < hops || from.x == null); i++) {
             from = from.before;

@@ -178,8 +178,8 @@ final class RouteOrderLane {
                         search.ends.add(end);
                         if (RouteOrder.BEYOND > 0 && (DEEP || !near.isEmpty() || !search.apart.isEmpty()) && !stopped.getAsBoolean()) {
                             search.deep(DEEP);
-                            RouteOrderLabel sooner = DEEP ? looser(start, rects, end) : end;
-                            sooner = DEEP && sooner == end && !stopped.getAsBoolean() ? closer(start, rects, end) : sooner;
+                            RouteOrderLabel sooner = DEEP ? closer(start, rects, end) : end;
+                            sooner = DEEP && sooner == end && !stopped.getAsBoolean() ? looser(start, rects, end) : sooner;
                             if (sooner != end) {
                                 search.deep(false);
                                 end = sooner;
