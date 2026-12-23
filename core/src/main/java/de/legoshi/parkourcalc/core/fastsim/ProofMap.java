@@ -645,8 +645,8 @@ final class ProofMap {
         int need = 1;
         while (need < LONGEST && from.pace.walked[need] < gap) need++;
         if (need >= LONGEST) return LONGEST;
-        double low = from.foot > from.low - STEP ? from.foot : from.low;
         double margin = past + walked[1];
+        double low = from.foot > from.low - STEP || chained(from, open, margin) ? from.foot : from.low;
         long ways = leaps(low, from.high, to, false);
         for (Bump b : bumps(from)) ways |= flight(b, to);
         for (Pad q : open) {
@@ -655,6 +655,15 @@ final class ProofMap {
         }
         ways &= later(need);
         return ways == 0 ? LONGEST : Long.numberOfTrailingZeros(ways);
+    }
+
+    private static boolean chained(Pad from, List<Pad> open, double margin) {
+        if (from.near.length > 0) return true;
+        for (Pad q : open) {
+            if (q.touch() || q.foot >= q.low || q.low >= from.low || q.low < from.low - STEP - EDGE) continue;
+            if (gap(from, q.x0, q.x1, q.z0, q.z1) <= margin) return true;
+        }
+        return false;
     }
 
     private static double faded(int ticks) {
