@@ -39,6 +39,8 @@ final class RouteOrderLane {
     private final List<RouteOrderLabel> others = new ArrayList<RouteOrderLabel>();
     private static final int CLOSER = 2;
     private static final double SLACK = 1.0;
+    private static final int PATIENCE = Integer.getInteger("pkc.order.patience", 100);
+    private static final boolean TUNES_FIRST = !"false".equals(System.getProperty("pkc.order.tunesFirst"));
     private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
     private static final boolean CUTS = !"false".equals(System.getProperty("pkc.order.loops"));
 
@@ -93,15 +95,38 @@ final class RouteOrderLane {
             if (wide) {
                 land(crew, start, rects, real.length - 1);
             }
+            RouteOrderLabel dry = null;
+            boolean rests = false;
             while (end != null && !stopped.getAsBoolean()) {
-                end = without(start, rects, end, real);
+                boolean tunes = TUNES_FIRST && end != dry;
+                end = tunes ? end : without(start, rects, end, real);
+                tunes |= TUNES_FIRST && (end != dry || rests);
                 int was = end.tick;
                 steers(start, rects, was - 1);
                 search.nearly.clear();
                 search.ends.clear();
                 search.ends.add(end);
                 boolean around = Boolean.getBoolean("pkc.order.around");
-                if (!around && SWAPS > 0 && LEVELS > 0) {
+                if (tunes) {
+                    int before = search.tuned;
+                    config.brief = true;
+                    config.patience = end == dry ? Integer.MAX_VALUE : PATIENCE;
+                    search.tune();
+                    rests = search.tuned - before > config.patience;
+                    config.brief = false;
+                    config.patience = Integer.MAX_VALUE;
+                    if (note != null) {
+                        note.accept("TUNED FIRST " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
+                    }
+                    land(crew, start, rects, was - 1);
+                    dry = end;
+                    for (RouteOrderLabel next : search.ends) {
+                        dry = next.tick < dry.tick ? next : dry;
+                    }
+                    end = dry;
+                    continue;
+                }
+                if (!around && SWAPS > 0 && LEVELS > 0 && !TUNES_FIRST) {
                     config.cheap = true;
                     search.tune();
                     config.cheap = false;
@@ -116,6 +141,8 @@ final class RouteOrderLane {
                             note.accept("BRIEFLY " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                         }
                     }
+                }
+                if (!around && SWAPS > 0 && LEVELS > 0) {
                     if (search.shortest() >= was && !stopped.getAsBoolean()) {
                         level(start, rects, end, was, 0);
                     }

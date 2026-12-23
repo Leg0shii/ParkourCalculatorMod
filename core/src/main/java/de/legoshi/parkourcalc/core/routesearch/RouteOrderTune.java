@@ -42,6 +42,7 @@ final class RouteOrderTune {
     private static final int CLIMBS_SOONER = Integer.getInteger("pkc.order.climbsSooner", 16);
     private static final int IDLE = 3;
     private static final int CORNERED = 12;
+    private static final boolean WHOLE_FIRST = !"false".equals(System.getProperty("pkc.order.wholeFirst"));
     private static final boolean SAME_SIDES = !"false".equals(System.getProperty("pkc.order.sameSides"));
     private static final int LOOKED = 60;
     private static final int EDGY = 2;
@@ -166,6 +167,7 @@ final class RouteOrderTune {
     int limit = MOST_TRIED;
     boolean cheap;
     boolean brief;
+    int patience = Integer.MAX_VALUE;
     private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
 
@@ -299,6 +301,9 @@ final class RouteOrderTune {
             if (cheap) {
                 return best.end;
             }
+            if (brief && asked.get() > patience) {
+                return best.end;
+            }
             widened();
             Plan before = base;
             base = best;
@@ -377,6 +382,17 @@ final class RouteOrderTune {
             }
             if (brief) {
                 return best.end;
+            }
+            if (WHOLE_FIRST && !starts.isEmpty()) {
+                starts = cornered(starts, true);
+                all = together(best, starts);
+                if (note != null) {
+                    note.accept(String.format(Locale.ROOT, "CORNERS FIRST %.1f s, now %d", (System.nanoTime() - begun) / 1.0e9, all == null ? 0 : total(all)));
+                }
+                if (all != null) {
+                    best = further(best, all);
+                    continue;
+                }
             }
             List<Plan> shifted = new ArrayList<Plan>();
             for (int i = 0; SHIFTS_FIRST && i < Math.min(STARTS, starts.size()) && (next == null || next.miss() > most) && goes(); i++) {
@@ -605,7 +621,7 @@ final class RouteOrderTune {
                 return now;
             }
             Plan next = new Plan(runs, now.legs);
-            if (!fine(next) || next.solved().miss() > most) {
+            if (total(next) >= total(now) || !fine(next) || next.solved().miss() > most) {
                 return now;
             }
             before = now;
@@ -615,12 +631,17 @@ final class RouteOrderTune {
     }
 
     private List<Plan> cornered(List<Plan> all) {
+        return cornered(all, false);
+    }
+
+    private List<Plan> cornered(List<Plan> all, boolean quick) {
         AtomicBoolean lands = new AtomicBoolean();
-        return all.subList(0, Math.min(CORNERED, all.size())).parallelStream().map(plan -> {
+        List<Plan> whole = WHOLE_FIRST ? all.parallelStream().map(plan -> goes() ? plan.solved() : plan).sorted(Comparator.comparingDouble(Plan::miss)).collect(Collectors.toList()) : all;
+        return whole.subList(0, Math.min(CORNERED, whole.size())).parallelStream().map(plan -> {
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? fresh.get() : used;
             Plan out = new Plan(plan.runs, plan.legs);
-            out.end = flight.cornered(plan.end, goal, () -> lands.get() || !goes());
+            out.end = flight.cornered(plan.end, goal, quick, () -> lands.get() || !goes());
             if (out.end.miss <= most) {
                 lands.set(true);
             }

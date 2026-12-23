@@ -12,6 +12,8 @@ import java.util.Map;
 final class PlanWays {
 
     private static final int SHARE = 6;
+    private static final double NEAR = Double.parseDouble(System.getProperty("pkc.plan.waysNear", "3"));
+    private static final double CLOSE = 0.01;
 
     private static final class Way {
         final Deque<PlanDraft> waiting = new ArrayDeque<PlanDraft>();
@@ -47,7 +49,8 @@ final class PlanWays {
             return out;
         }
         open.sort(Comparator.comparingDouble(w -> w.miss));
-        for (int i = 0; i < open.size() && out.size() < most; i++) {
+        double near = open.isEmpty() ? 0.0 : Math.max(CLOSE, NEAR * open.get(0).miss);
+        for (int i = 0; i < open.size() && out.size() < most && (NEAR == 0.0 || i == 0 || open.get(i).miss <= near); i++) {
             take(open.get(i), SHARE, out);
         }
         return out;
