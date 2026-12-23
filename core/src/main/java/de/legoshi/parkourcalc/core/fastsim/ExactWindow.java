@@ -13,6 +13,11 @@ final class ExactWindow {
     static final int PASSES = 3;
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.rail.joins"));
     private static final double LED = Double.parseDouble(System.getProperty("pkc.rail.led", "0.4"));
+    private static final int TALL_FROM = Integer.getInteger("pkc.rail.tallFrom", 1);
+    private static final double TALL = Double.parseDouble(System.getProperty("pkc.rail.tall", "1.3"));
+    private static final double CLIMB = 0.05;
+    private static final double EVEN = 1.0e-6;
+    private static final double REST = Double.parseDouble(System.getProperty("pkc.rail.rest", "0.15"));
     private static final boolean CLIP = !"false".equals(System.getProperty("pkc.rail.clip"));
     private static final boolean DIRECT = !"false".equals(System.getProperty("pkc.rail.direct"));
     private static final boolean LAZY_TUBE = !"false".equals(System.getProperty("pkc.rail.lazyTube"));
@@ -106,11 +111,23 @@ final class ExactWindow {
         return most >> (ROUNDS - 1 - round);
     }
 
+    static long nanos(long most, int round, boolean climbs) {
+        return nanos(most, climbs ? Math.min(ROUNDS - 1, round + 1) : round);
+    }
+
     static int end(List<FastPlayer> path, int at, int wide) {
         int last = path.size() - 1;
         int end = Math.min(last, at + wide);
         for (int t = end; t <= Math.min(last, end + LANDING); t++) if (t == last || path.get(t).onGround) return t;
         return end;
+    }
+
+    static boolean climbs(List<FastPlayer> path, int at, int to) {
+        for (int t = Math.max(2, at); t <= Math.min(to, path.size() - 1); t++) {
+            double rise = path.get(t).posY - path.get(t - 1).posY;
+            if (rise > CLIMB && !path.get(t).onGround && Math.abs(rise - path.get(t - 1).posY + path.get(t - 2).posY) < EVEN) return true;
+        }
+        return false;
     }
 
     void ask(int from, int to, int less, long nanos) throws Exception {
@@ -287,9 +304,10 @@ final class ExactWindow {
         boolean led = guide != null && LED > 0.0;
         double beside = led ? LED : thin > 0.0 ? thin : tube ? TUBES[Math.min(round, TUBES.length - 1)] : TUBE;
         boolean close = led || tube || thin > 0.0 || close();
-        if (close) run.ahead.add(new ExactLandNear(Collections.singletonList(led ? guide : way), problem.horizon, led ? 0 : EARLY, beside, beside));
+        double tall = !led && tube && thin == 0.0 && (round >= TALL_FROM || climbs(way, from, to)) ? Math.max(beside, TALL) : beside;
+        if (close) run.ahead.add(new ExactLandNear(Collections.singletonList(led ? guide : way), problem.horizon, led ? 0 : EARLY, beside, tall));
         run.ahead.add(rail);
-        if (CLIP) run.cuts = rail.clip(close ? beside : BESIDE, close ? EARLY : -1);
+        if (CLIP) run.cuts = rail.clip(close ? beside : BESIDE, Math.min(REST, close ? beside : BESIDE), close ? EARLY : -1);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
         for (ExactRun.Pass pass : run.passes) if (!pass.paired && (!DIRECT || pass.box || !pass.rough()) && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < (DIRECT ? PASSES - 1 : PASSES))) passes.add(pass);
         run.passes = guide == null ? passes : Arrays.asList(passes.get(0), passes.get(passes.size() - 1));

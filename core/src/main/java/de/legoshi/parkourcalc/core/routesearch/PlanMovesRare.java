@@ -48,6 +48,9 @@ final class PlanMovesRare {
             return false;
         }
         PlanLadder ladder = map.ladders[climb.ladder];
+        if (ladder.wet()) {
+            return false;
+        }
         boolean turns = climb.beside >= 0 && (climb.beside >= map.plain || !climb.slips() && !map.ladders[climb.beside].inReach(map.origin, climb.turn));
         return turns || climb.ladder >= map.plain || PlanReach.height(climb.height, map) < ladder.usual;
     }
