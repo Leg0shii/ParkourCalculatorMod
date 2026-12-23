@@ -12,7 +12,7 @@ public final class ExactVerdict {
     public final String why;
     public final double seconds;
 
-    ExactVerdict(State state, int ticks, int refused, String why, double seconds) {
+    public ExactVerdict(State state, int ticks, int refused, String why, double seconds) {
         this.state = state;
         this.ticks = ticks;
         this.refused = refused;

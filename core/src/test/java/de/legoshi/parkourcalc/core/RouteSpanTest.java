@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.save.SaveFile;
 import de.legoshi.parkourcalc.core.save.SaveIO;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -28,6 +29,7 @@ import java.util.Set;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class RouteSpanTest {
@@ -85,6 +87,21 @@ public class RouteSpanTest {
         span.search();
         for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
         search.poll();
+    }
+
+    @Test
+    public void theLengthSaysOnlyWhatIsProven() {
+        assertEquals("Shortest possible", RouteSpan.lengthWords(verdict(ExactVerdict.State.SETTLED, 23), true, false, 24));
+        assertEquals("At least 21 ticks, still checking", RouteSpan.lengthWords(verdict(ExactVerdict.State.ASKING, 20), false, true, 24));
+        assertEquals("At least 22 ticks", RouteSpan.lengthWords(verdict(ExactVerdict.State.SPENT, 21), false, false, 24));
+        assertNull(RouteSpan.lengthWords(null, false, true, 24));
+        assertNull(RouteSpan.lengthWords(verdict(ExactVerdict.State.ASKING, 0), false, true, 24));
+        assertNull(RouteSpan.lengthWords(verdict(ExactVerdict.State.SPENT, 24), false, false, 24));
+        assertNull(RouteSpan.lengthWords(verdict(ExactVerdict.State.NOT_COVERED, 20), false, false, 24));
+    }
+
+    private static ExactVerdict verdict(ExactVerdict.State state, int refused) {
+        return new ExactVerdict(state, 24, refused, "", 1.0);
     }
 
     @Test

@@ -9,6 +9,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -17,6 +18,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 public class ExactLaneTest {
 
@@ -69,6 +71,40 @@ public class ExactLaneTest {
             if (probe.arrives(walk(ticks, 0))) return walk(ticks, 0);
         }
         return null;
+    }
+
+    @Test
+    public void aCheckAfterTheSearchGoesOnFromWhatTheHuntRefused() {
+        List<InputRow> rows = shortest();
+        ExactLane.Config hunting = new ExactLane.Config();
+        hunting.climbs = false;
+        hunting.memory.refuse(world, null, start, goal, rows.size() - 2, new double[] {-1, 0, -1, 2, 3, 4});
+        ExactLane hunt = lane(goal, rows, hunting);
+        hunt.cancel();
+        hunt.run();
+        assertFalse(hunt.verdict().state == ExactVerdict.State.SETTLED);
+        ExactLane.Config checking = new ExactLane.Config();
+        checking.memory = hunting.memory;
+        checking.longest = 70;
+        checking.door = (keys, yaws) -> false;
+        ExactLane check = lane(goal, rows, checking);
+        check.run();
+        assertEquals(ExactVerdict.State.SETTLED, check.verdict().state);
+        assertTrue(check.verdict().shortest(rows.size()));
+        assertTrue(check.note(), check.note().contains((rows.size() - 2) + " known"));
+    }
+
+    @Test
+    public void aFieldThatIsStoppedIsLeftOutAndTheAnswerStaysTheSame() {
+        ProofSearch.Goal to = new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, 1.0, ExactCase.GOAL_TOLERANCE);
+        ExactCase problem = new ExactCase(null, world, start, to, 9, true, null, () -> false, () -> 0);
+        AtomicInteger asked = new AtomicInteger();
+        try {
+            new ExactBackField(problem, null, () -> asked.incrementAndGet() > 0);
+            fail("not stopped");
+        } catch (CancellationException e) {
+            assertEquals(1, asked.get());
+        }
     }
 
     @Test

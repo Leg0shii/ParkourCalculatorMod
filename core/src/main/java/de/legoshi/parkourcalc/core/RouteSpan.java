@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.ConstraintText;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
+import de.legoshi.parkourcalc.core.fastsim.ExactLane;
 import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.render.ConstraintShapes;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
@@ -28,7 +29,6 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private static final int NONE = -1;
     private static final double NO_CLOCK = Double.NaN;
-    private static final boolean EXACT_WORDS = Boolean.getBoolean("pkc.route.exactWords");
 
     private final InputData inputData;
     private final AngleSolverState solverState;
@@ -390,16 +390,15 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     }
 
     private void length(RouteWindow.Panel panel, int ticks) {
-        String text = EXACT_WORDS ? lengthWords(search.exactVerdict(), search.shortestPossible(ticks), search.checksLength(), ticks) : null;
+        String text = ExactLane.WORDS ? lengthWords(search.exactVerdict(), search.shortestPossible(ticks), search.checksLength(), ticks) : null;
         if (text != null) panel.row("Length", text);
     }
 
     static String lengthWords(ExactVerdict verdict, boolean settled, boolean asking, int ticks) {
         if (settled) return "Shortest possible";
         if (verdict == null || verdict.state == ExactVerdict.State.NOT_COVERED || verdict.overtaken(ticks)) return null;
-        String least = verdict.refused > 0 ? String.format(Locale.ROOT, "At least %s", count(verdict.atLeast())) : null;
-        if (!asking) return least;
-        return least == null ? "Checks if fewer ticks are possible" : least + ", still checking";
+        if (verdict.refused <= 0) return null;
+        return String.format(Locale.ROOT, "At least %s%s", count(verdict.atLeast()), asking ? ", still checking" : "");
     }
 
     private RouteWindow.Panel found() {

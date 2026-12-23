@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -118,6 +119,7 @@ final class ExactRun {
     Pass cell = SPLIT == null ? null : passes(SPLIT, System.getProperty("pkc.proof.split.near", "0.01"), "1", System.getProperty("pkc.proof.split.tiles", "2"), SHAPES).get(0);
     static final boolean BACK = !"false".equals(System.getProperty("pkc.proof.back"));
     static final boolean FIELD = !"false".equals(System.getProperty("pkc.proof.field"));
+    private static final long FIELD_SHARE = 2L;
     private static final String SPLIT = System.getProperty("pkc.proof.split");
 
     private static final boolean RACES = !"false".equals(System.getProperty("pkc.proof.race"));
@@ -317,6 +319,15 @@ final class ExactRun {
         return Double.parseDouble(list[Math.min(i, list.length - 1)]);
     }
 
+    private ExactBackField field(long nanos) {
+        long until = System.nanoTime() + nanos;
+        try {
+            return new ExactBackField(problem, null, () -> System.nanoTime() - until > 0L || halted());
+        } catch (CancellationException e) {
+            return null;
+        }
+    }
+
     private ExactReport passes(long nanos) throws Exception {
         long deadline = System.nanoTime() + nanos;
         ExactReport report = new ExactReport();
@@ -326,10 +337,13 @@ final class ExactRun {
         ahead.add(new ExactDeepest(problem.deepest()));
         if (FIELD && problem.map != null && (ExactWater.ON || !problem.map.webbed())) {
             boolean shared = field != null && field.horizon >= problem.horizon;
-            if (!shared) field = new ExactBackField(problem);
-            ahead.add(field);
-            if (!shared) report.seconds += field.seconds;
-            tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
+            if (!shared) field = field(nanos / FIELD_SHARE);
+            if (field == null) tell("FIELD left out");
+            else {
+                ahead.add(field);
+                if (!shared) report.seconds += field.seconds;
+                tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
+            }
         }
         ExactSetShape usual = ExactSetShape.USUAL;
         if (!LEAD.isEmpty()) {

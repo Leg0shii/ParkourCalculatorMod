@@ -53,6 +53,7 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 
 public final class RouteSearchController {
 
@@ -215,7 +216,6 @@ public final class RouteSearchController {
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
-    private static final boolean EXACT_AFTER = ExactLane.WORDS || Boolean.getBoolean("pkc.route.exactAfter");
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
     private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 8_000L) * 1_000_000L;
@@ -231,6 +231,7 @@ public final class RouteSearchController {
     private volatile ExactLane exact;
     private volatile List<InputRow> exactRows;
     private volatile boolean exactClosed;
+    private boolean exactChecks;
     private volatile ExactVerdict exactVerdict;
     private volatile String exactNote = "";
     private volatile boolean planCovers;
@@ -661,32 +662,34 @@ public final class RouteSearchController {
         final FastRoute f = fast;
         final RouteFeed own = feed;
         exactClosed = false;
-        if (exact != null) return;
+        synchronized (exactLock) {
+            if (exact != null && !exactChecks) return;
+            stopExact();
+            exact = null;
+            exactChecks = false;
+        }
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         ExactLane.Config c = new ExactLane.Config();
         int total = workerCount();
         c.threads = EXACT_THREADS > 0 ? EXACT_THREADS : total < 8 ? 1 : total < 16 ? 2 : 4;
         c.alone = Math.max(c.threads, total / 2);
-        c.presses = EXACT_PRESSES && pressesButtons.getAsBoolean();
-        c.memory = c.presses ? exactPressMemory : exactMemory;
+        c.memory = exactMemory;
         c.landed = rows -> rows == exactPressed;
         c.anyHeight = !ConstraintGoal.hasHeight(goal.constraints());
-        if (!EXACT_AFTER) {
-            c.longest = EXACT_LONGEST;
-            c.climbs = false;
-            c.tailNanos = EXACT_TAIL_NANOS;
-            c.freeNanos = EXACT_FREE_NANOS;
-            c.nearNanos = EXACT_NEAR_NANOS;
-            c.thinNanos = EXACT_THIN_NANOS;
-            if (EXACT_OTHERS) c.others = this::otherRoutes;
-            c.beside = this::otherRoutes;
-            if (quiet) c.tailsOver = EXACT_WARM_TICKS;
-        }
+        c.longest = EXACT_LONGEST;
+        c.climbs = false;
+        c.tailNanos = EXACT_TAIL_NANOS;
+        c.freeNanos = EXACT_FREE_NANOS;
+        c.nearNanos = EXACT_NEAR_NANOS;
+        c.thinNanos = EXACT_THIN_NANOS;
+        if (EXACT_OTHERS) c.others = this::otherRoutes;
+        c.beside = this::otherRoutes;
+        if (quiet) c.tailsOver = EXACT_WARM_TICKS;
         c.searching = () -> {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
-        c.stopped = () -> feed != own || !EXACT_AFTER && !c.searching.getAsBoolean();
+        c.stopped = () -> feed != own || !c.searching.getAsBoolean();
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
@@ -699,29 +702,69 @@ public final class RouteSearchController {
             exactRows = rows;
             return true;
         };
-        final ExactLane lane = new ExactLane(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal.region(), () -> {
+        final FastWorld world = timeline != null ? timeline[0] : f.world;
+        final FastPlayer from = planStart(f, template);
+        final AABB region = goal.region();
+        final Supplier<List<InputRow>> route = () -> {
             List<InputRow> best = own.best();
             List<InputRow> pressed = exactPressed;
             if (pressed != null && (best == null || pressed.size() <= best.size())) return pressed;
             return best != null ? best : exactRows != null ? exactRows : first;
-        }, c);
+        };
+        final ExactLane lane = new ExactLane(world, timeline, from, region, route, c);
+        final Supplier<ExactLane> check = () -> new ExactLane(world, timeline, from, region, route, checking(c, own));
         synchronized (exactLock) {
             if (portfolioStopped || feed != own) return;
             exact = lane;
         }
         crew.thread(RouteCrew.Rank.REST, "pkc-route-exact", () -> {
+            ExactLane next = null;
             try {
                 lane.run();
+                if (checksAfter(lane.verdict(), route.get(), own)) next = check.get();
             } finally {
-                synchronized (exactLock) {
-                    if (exact == lane) {
-                        exactVerdict = lane.verdict();
-                        exactNote = lane.note();
-                        exact = null;
-                    }
-                }
+                next = follow(lane, next);
+            }
+            if (next == null) return;
+            try {
+                next.run();
+            } finally {
+                follow(next, null);
             }
         }).start();
+    }
+
+    private ExactLane follow(ExactLane lane, ExactLane next) {
+        synchronized (exactLock) {
+            if (exact != lane) return null;
+            exactVerdict = lane.verdict();
+            exactNote = (exactNote.isEmpty() ? "" : exactNote + " ") + lane.note();
+            exact = portfolioStopped ? null : next;
+            exactChecks = exact != null;
+            return exact;
+        }
+    }
+
+    private boolean checksAfter(ExactVerdict hunted, List<InputRow> rows, RouteFeed own) {
+        if (!ExactLane.WORDS || quiet || portfolioStopped || feed != own || rows == null || rows.size() > EXACT_LONGEST) return false;
+        if (pressesButtons.getAsBoolean() && !EXACT_PRESSES) return false;
+        return hunted.state != ExactVerdict.State.NOT_COVERED && !(hunted.state == ExactVerdict.State.SETTLED && hunted.shortest(rows.size()));
+    }
+
+    private ExactLane.Config checking(ExactLane.Config hunting, RouteFeed own) {
+        ExactLane.Config c = new ExactLane.Config();
+        c.threads = hunting.threads;
+        c.alone = hunting.threads;
+        c.presses = EXACT_PRESSES && pressesButtons.getAsBoolean();
+        c.memory = c.presses ? exactPressMemory : exactMemory;
+        c.landed = hunting.landed;
+        c.anyHeight = hunting.anyHeight;
+        c.longest = EXACT_LONGEST;
+        c.stopped = () -> feed != own || portfolioStopped;
+        c.memoryFull = hunting.memoryFull;
+        c.calming = hunting.calming;
+        c.door = (keys, yaws) -> false;
+        return c;
     }
 
     private void stopExact() {
@@ -735,6 +778,7 @@ public final class RouteSearchController {
             exact = null;
             exactVerdict = null;
             exactNote = "";
+            exactChecks = false;
         }
     }
 
@@ -4043,7 +4087,7 @@ public final class RouteSearchController {
             WaveRoute sw = swapping;
             if (sw != null) sw.cancel();
             exactClosed = true;
-            if (!EXACT_AFTER) stopExact();
+            stopExact();
             for (Thread t : lanes) t.join();
             shortener = null;
             compressor = null;

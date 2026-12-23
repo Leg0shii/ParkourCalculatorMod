@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -15,6 +16,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 
 final class ExactBackField implements ExactLookAhead {
@@ -110,6 +112,7 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     private final Check check;
+    private final BooleanSupplier stop;
     private final Map<Integer, Set<Long>> again = new ConcurrentHashMap<Integer, Set<Long>>();
 
     private static final class Pull {
@@ -145,7 +148,12 @@ final class ExactBackField implements ExactLookAhead {
     }
 
     ExactBackField(ExactCase problem, Check check) {
+        this(problem, check, () -> false);
+    }
+
+    ExactBackField(ExactCase problem, Check check, BooleanSupplier stop) {
         this.check = check;
+        this.stop = stop;
         long begin = System.nanoTime();
         map = problem.map;
         worlds = problem.worlds;
@@ -377,6 +385,7 @@ final class ExactBackField implements ExactLookAhead {
 
     private Way[] ways(int i) {
         if (pads[i].goal || pads[i].pool && !swims) return null;
+        goOn();
         long[] masks = new long[2];
         List<Way> own = new ArrayList<Way>();
         for (int j = 0; j < pads.length; j++) {
@@ -423,6 +432,7 @@ final class ExactBackField implements ExactLookAhead {
         } catch (InterruptedException e) {
             throw new IllegalStateException(e);
         } catch (ExecutionException e) {
+            if (e.getCause() instanceof CancellationException) throw new CancellationException();
             throw new IllegalStateException(e);
         } finally {
             if (pool != null) pool.shutdownNow();
@@ -465,10 +475,15 @@ final class ExactBackField implements ExactLookAhead {
             }
             needs[i][k] = needs[i][k - 1];
             if (easy(i, k)) continue;
+            goOn();
             for (int w : soaks[i]) if (needs[w][k] != null) join(i, k, needs[w][k]);
             taken += take(i, k, made, null);
         }
         return taken;
+    }
+
+    private void goOn() {
+        if (stop.getAsBoolean()) throw new CancellationException();
     }
 
     private boolean easy(int i, int k) {
