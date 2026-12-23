@@ -39,6 +39,8 @@ final class RouteOrderTune {
     private static final int IDLE = 3;
     private static final int CORNERED = 12;
     private static final int LOOKED = 60;
+    private static final int LOOKED_EACH = 6;
+    private static final int LISTED = 240;
     private static final int BEFORE = 4;
     private static final int AFTER = 3;
     private static final double FAR = 1.0;
@@ -214,7 +216,7 @@ final class RouteOrderTune {
             best = adopted(checked(best, false));
             Plan next = null;
             Plan from = best;
-            List<Plan> starts = solved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()));
+            List<Plan> starts = improved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()), Double.POSITIVE_INFINITY);
             Plan quick = together(best, starts);
             if (quick != null) {
                 best = further(best, quick);
@@ -226,7 +228,13 @@ final class RouteOrderTune {
                 continue;
             }
             widened();
-            starts = solved(promising(best, moved(best, true)));
+            long t0 = System.nanoTime();
+            List<Plan> ranked = promising(best, moved(best, true));
+            long t1 = System.nanoTime();
+            starts = improved(ranked, Double.POSITIVE_INFINITY);
+            if (note != null) {
+                note.accept(String.format(Locale.ROOT, "RANKED %d of %d in %.2f s, solved in %.2f s", ranked.size(), moved(best, true).size(), (t1 - t0) / 1.0e9, (System.nanoTime() - t1) / 1.0e9));
+            }
             if (note != null) {
                 note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
             }
@@ -476,10 +484,13 @@ final class RouteOrderTune {
                 Plan now = best;
                 all.sort(Comparator.comparingDouble(plan -> gain(plan, now, worths)));
                 near.sort(Comparator.comparingDouble(plan -> gain(plan, now, worths)));
-                all = apart(best, all);
-                all.addAll(kinds(near));
+                all = apart(best, all, WAYS_EACH, BEST);
+                near = kinds(near);
             }
             List<Plan> next = improved(all, best.miss());
+            if (worths != null && (next.isEmpty() || next.get(0).miss() >= WORTH * best.miss())) {
+                next = improved(near, best.miss());
+            }
             if (note != null) {
                 note.accept(String.format(Locale.ROOT, "%.1f s, SHIFT %d of %.4f with %d: ", (System.nanoTime() - begun) / 1.0e9, move, Math.sqrt(best.miss()), all.size()) + next.stream().limit(4).map(plan -> String.format(Locale.ROOT, "%.4f %s", Math.sqrt(plan.miss()), told(plan))).collect(Collectors.joining(", ")));
             }
@@ -491,7 +502,7 @@ final class RouteOrderTune {
         return best;
     }
 
-    private List<Plan> apart(Plan from, List<Plan> all) {
+    private List<Plan> apart(Plan from, List<Plan> all, int each, int most) {
         List<Plan> out = new ArrayList<Plan>();
         Set<List<Integer>> kinds = new HashSet<List<Integer>>();
         Map<List<Integer>, Integer> taken = new HashMap<List<Integer>, Integer>();
@@ -504,11 +515,11 @@ final class RouteOrderTune {
             }
             int changed = IntStream.range(0, hops).filter(i -> plan.legs[i] != from.legs[i]).findFirst().orElse(-1);
             List<Integer> share = changed < 0 ? Collections.singletonList(-1) : Arrays.asList(changed, touch(changed, plan));
-            if (taken.getOrDefault(share, 0) < (changed < 0 ? EXCHANGES : WAYS_EACH) && kinds.add(kind)) {
+            if (taken.getOrDefault(share, 0) < (changed < 0 ? EXCHANGES : each) && (each > WAYS_EACH || kinds.add(kind))) {
                 taken.merge(share, 1, Integer::sum);
                 out.add(plan);
             }
-            if (out.size() == BEST) {
+            if (out.size() == most) {
                 return out;
             }
         }
@@ -571,6 +582,11 @@ final class RouteOrderTune {
     private List<Plan> promising(Plan from, List<Plan> all) {
         if (all.size() <= LOOKED || from.end.x == null) {
             return all;
+        }
+        double[] worths = from.end.worths;
+        if (worths != null) {
+            all.sort(Comparator.comparingDouble(plan -> gain(plan, from, worths)));
+            all = apart(from, all, LOOKED_EACH, LISTED);
         }
         Map<Plan, Double> worth = new ConcurrentHashMap<Plan, Double>();
         all.parallelStream().forEach(plan -> {

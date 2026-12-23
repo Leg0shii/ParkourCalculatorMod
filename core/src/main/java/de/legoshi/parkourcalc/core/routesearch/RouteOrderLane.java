@@ -38,6 +38,7 @@ final class RouteOrderLane {
     double[][] known;
     FastPlayer[] states;
     private RouteOrderPast past;
+    private volatile int keeps;
     private List<RouteOrderLabel> traced = Collections.<RouteOrderLabel>emptyList();
     boolean wide;
     private PlanSearch.Given best;
@@ -174,20 +175,26 @@ final class RouteOrderLane {
             }
         }
         List<RouteOrderLabel> chain = end.settled().chain();
-        RouteOrderExact exact = exact(rects);
-        PlanSearch.Given way = exact.land(start, 0, chain.get(0).before, chain);
-        int failed = exact.reached;
-        for (int from = after(chain, failed); way == null && from >= 0 && !stopped.getAsBoolean(); from = after(chain, failed)) {
-            RouteOrderLabel at = chain.get(from);
-            if (note != null) {
+        int from = after(chain, keeps);
+        int failed = keeps;
+        int kept = keeps;
+        PlanSearch.Given way = null;
+        RouteOrderExact exact = null;
+        while (exact == null || way == null && from >= 0 && !stopped.getAsBoolean()) {
+            RouteOrderLabel at = from < 0 ? chain.get(0).before : chain.get(from);
+            if (note != null && exact != null) {
                 note.accept("KEEPS the first " + at.tick + " of " + end.tick + " after a miss at " + failed + ": " + exact.note().replaceAll("(?s).*steering ends", "steering ends"));
             }
             exact = exact(rects);
-            way = exact.land(past.at(at.tick), at.tick, at, chain.subList(from + 1, chain.size()));
-            way = way == null ? null : past.before(at.tick, way);
+            exact.quits = tick -> after(chain, at.tick + tick) >= 0;
+            way = exact.land(from < 0 ? start : past.at(at.tick), at.tick, at, chain.subList(from + 1, chain.size()));
+            way = way == null || from < 0 ? way : past.before(at.tick, way);
             failed = Math.max(at.tick + 1, at.tick + exact.reached);
+            from = after(chain, failed);
+            kept = way == null && from >= 0 ? failed : kept;
         }
         exact.reached = failed;
+        keeps = way == null ? keeps : Math.max(keeps, kept);
         if (note != null) {
             note.accept("at once: " + exact.note() + " of" + search.ticks(end) + search.order(end));
         }
@@ -205,6 +212,9 @@ final class RouteOrderLane {
     }
 
     private int after(List<RouteOrderLabel> chain, int failed) {
+        if (failed <= 0) {
+            return -1;
+        }
         for (int i = 0; past != null && i < Math.min(chain.size(), traced.size()) - 1; i++) {
             RouteOrderLabel to = chain.get(i);
             RouteOrderLabel was = traced.get(i);

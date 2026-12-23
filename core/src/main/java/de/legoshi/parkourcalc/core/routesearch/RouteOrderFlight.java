@@ -1208,7 +1208,7 @@ final class RouteOrderFlight {
             firmed++;
             lean *= relax.patient ? HEAVIER : 1.0;
             now = settle(wishX, wishZ, most);
-            if (now > most) {
+            if (now > most || relax.lost) {
                 soft++;
                 return now;
             }
@@ -1332,6 +1332,11 @@ final class RouteOrderFlight {
         glides();
     }
 
+    void gives(double miss) {
+        enough = miss;
+        relax.hopeless = 2.0 * miss;
+    }
+
     void bears(double miss) {
         relax.bears = miss;
     }
@@ -1342,13 +1347,14 @@ final class RouteOrderFlight {
         if (miss <= Math.max(fits, relax.bears)) {
             return miss;
         }
+        boolean lost = relax.lost;
         Object[] known = relax.saved();
         relax.open();
         sides.clear();
         Arrays.fill(trails, null);
         always();
         double anew = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
-        if (anew < miss) {
+        if (anew < miss || lost && relax.lost) {
             return anew;
         }
         relax.back(known);
