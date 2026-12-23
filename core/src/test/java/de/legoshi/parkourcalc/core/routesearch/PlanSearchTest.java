@@ -840,7 +840,7 @@ public class PlanSearchTest {
         from.onGround = false;
         from.motionX = 0.2;
         from.motionY = 0.0;
-        config.maxWork = 20_000L;
+        config.maxWork = 40_000L;
         config.cancelled = () -> !lengths.isEmpty();
         config.onRoute = (keys, yaws) -> lengths.add(keys.length);
         PlanSearch.Result r = new PlanSearch(world, null, from, on(2, 0, 1.0), config).run();

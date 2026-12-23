@@ -13,7 +13,10 @@ final class ProofRules {
     }
 
     Wanted wanted;
+    int heightMode;
+    double soft;
     boolean branches = Boolean.getBoolean("pkc.proof.branches");
+    int sectors;
     boolean unsupported;
     ProofLiquids liquids;
     final ExactWater water;
@@ -27,6 +30,7 @@ final class ProofRules {
     final ExactBlocksGame game;
     private final FastWorld[] timeline;
     private final FastWorld world;
+    private static final int[] PLAIN = {0};
     final ExactWorldsModes modes;
     int mode;
     ProofTiles tiles;
@@ -55,7 +59,7 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
-        this.water = ExactWater.ON && game == ExactBlocksGame.V1_8_9 && ExactWater.holdsLiquid(worlds, region) ? new ExactWater() : null;
+        this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater(worlds) : null;
         this.tiles.leap = effects.leap;
         if (start.inWater && water == null || buried(worldAt(0), start)) unsupported = true;
     }
@@ -114,6 +118,11 @@ final class ProofRules {
 
     FastWorld[] worldsAt(ProofNode node) {
         return modes == null ? new FastWorld[] {worldAt(node.tick)} : modes.worlds(node);
+    }
+
+    int[] modesOf(ProofNode node) {
+        unsupported |= modes != null && modes.crowded(node);
+        return modes == null ? PLAIN : modes.from(node);
     }
 
     FastWorld[] worldsBefore(int tick) {

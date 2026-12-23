@@ -48,6 +48,7 @@ final class RouteOrder {
     private static final int SHOWN = Integer.getInteger("pkc.order.shown", -1);
     private static final String TOWARDS = System.getProperty("pkc.order.towards");
     private static final int LONGEST = 120;
+    private static final int LATER = 2;
     private static final int FALLS = 40;
     private static final int MOST_RUN = 64;
     private static final double HARD_FROM = 1.0;
@@ -107,6 +108,7 @@ final class RouteOrder {
     final Map<String, Integer> skipped = new LinkedHashMap<String, Integer>();
     BooleanSupplier reached = () -> false;
     Consumer<RouteOrderLabel> solved = label -> { };
+    Runnable slower = () -> { };
     double[][] known;
     int made;
     int cut;
@@ -331,6 +333,7 @@ final class RouteOrder {
             }
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
             tune.stopped = config.stopped;
+            tune.slower = slower;
             tune.note = config.note;
             tune.others = this::others;
             tune.found = label -> {
@@ -356,6 +359,7 @@ final class RouteOrder {
         Leaving leaving = new Leaving(to.before);
         leaving.all = true;
         leaving.run = to.run;
+        leaving.longest = Math.min(LONGEST, to.tick - to.leaves() + RouteOrderTune.NEAR + LATER);
         leaving.fly(to.before.cells);
         for (RouteOrderLabel way : leaving.out) {
             if (way.surface == to.surface && way.ends == to.ends && way.bounce == to.bounce) {
@@ -396,6 +400,9 @@ final class RouteOrder {
             int most = 0;
             String other = "";
             for (RouteOrderLabel to : leaving.out) {
+                if (config.stopped.getAsBoolean()) {
+                    return at.before == null ? null : at;
+                }
                 int due = loose ? landing(real, to.leaves()) : to.tick;
                 boolean stands = due < real.length && due >= to.tick && due <= to.tick + EARLIER && (to.ends || Math.abs(real[due][1] - map.surfaces[to.surface].height) < PlanReach.SAME);
                 for (int t = at.tick; stands && at.surface >= 0 && at.bounce <= 0.0 && t <= to.leaves(); t++) {
@@ -1014,6 +1021,7 @@ final class RouteOrder {
         final List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         final Map<String, Integer> odd = new HashMap<String, Integer>();
         private int run;
+        private int longest = LONGEST;
         private boolean all;
         private double[][] real;
         private boolean loose;
@@ -1024,7 +1032,9 @@ final class RouteOrder {
         }
 
         private int limit() {
-            return Math.min(LONGEST, config.target - from.tick - run);
+            int leaves = from.tick + run;
+            int most = Math.min(longest, config.target - leaves);
+            return real == null || leaves + 1 >= real.length ? most : Math.min(most, landing(real, leaves) - leaves + LATER);
         }
 
         void go() {

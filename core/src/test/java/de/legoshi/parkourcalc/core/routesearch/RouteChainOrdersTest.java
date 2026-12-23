@@ -92,13 +92,14 @@ public class RouteChainOrdersTest {
             shortest.accumulateAndGet(k.length, Math::min);
         });
         FastPlayer[] states = states(world, start, keys, yaws);
-        assertTrue(orders.due(keys.length));
-        assertTrue(orders.step(map, states, keys, yaws));
+        orders.meet(keys, yaws, states);
+        assertFalse(orders.step());
+        orders.on(map);
+        assertTrue(orders.step());
         assertTrue(orders.note(), shortest.get() < keys.length);
         assertFalse(orders.busy());
-        assertFalse(orders.step(map, states, keys, yaws));
-        assertFalse(orders.due(shortest.get()));
-        assertTrue(orders.due(shortest.get() - 1));
+        orders.meet(keys, yaws, states);
+        assertFalse(orders.step());
     }
 
     private static FastPlayer[] states(FastWorld world, FastPlayer start, int[] keys, float[] yaws) {
