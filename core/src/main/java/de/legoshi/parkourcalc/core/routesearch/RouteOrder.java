@@ -93,6 +93,9 @@ final class RouteOrder {
     private static final boolean DUCKS = !"false".equals(System.getProperty("pkc.order.ducks"));
     private static final int DUCKS_MOST = 6;
     private static final boolean TURNS = !"false".equals(System.getProperty("pkc.order.turns"));
+    private static final boolean INSISTENT = !"false".equals(System.getProperty("pkc.order.careful"));
+    private static final int MOST_TOPS = 3;
+    private static final int LATER_RUNS = Integer.getInteger("pkc.order.laterRuns", 2);
     private static final int EACH_TURN = Integer.getInteger("pkc.order.turn", 4);
     private static final boolean INSISTS = !"false".equals(System.getProperty("pkc.order.insists"));
     private static final int WALKED = 5;
@@ -577,6 +580,7 @@ final class RouteOrder {
                         }
                         soonest.merge(swap.to.tick, swap.at.tick, Math::min);
                         landings.add(swap.at);
+                        landings.addAll(later(swap));
                         if (TELLS) {
                             StringBuilder way = new StringBuilder();
                             swap.way.forEach(step -> way.append(' ').append(step.ladder >= 0 ? "l" : "").append(chain.name(step.to)));
@@ -833,6 +837,38 @@ final class RouteOrder {
         }
     }
 
+    private boolean carefully(RouteOrderLabel to, RouteChainMap.Node at) {
+        List<double[]> tops = new ArrayList<double[]>(map.surfaces[to.surface].rects);
+        if (tops.size() == 1 || to.surface == to.before.surface) {
+            return proved(to, true);
+        }
+        tops.sort(Comparator.comparingDouble(top -> WindowScene.distance(top, at.x, at.z)));
+        for (double[] top : tops.subList(0, Math.min(MOST_TOPS, tops.size()))) {
+            to.top = top;
+            if (proved(to, false) || proved(to, true)) {
+                return true;
+            }
+        }
+        to.top = null;
+        return false;
+    }
+
+    private List<RouteOrderLabel> later(Swap swap) {
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
+        Step step = swap.way.get(swap.way.size() - 1);
+        RouteOrderLabel at = swap.at.before;
+        if (at.surface < 0 || at.bounce > 0.0 || at.surface == step.to.surface && step.ladder < 0) {
+            return out;
+        }
+        for (int run = swap.at.run + 1; run <= swap.at.run + LATER_RUNS && !config.stopped.getAsBoolean(); run++) {
+            RouteOrderLabel to = flies(at, step, run, swap.to.ends);
+            if (to != null && to.tick > swap.at.tick && to.tick < swap.to.tick + even && proved(to)) {
+                out.add(to);
+            }
+        }
+        return out;
+    }
+
     private RouteOrderLabel mended(Swap swap, Map<List<Object>, RouteOrderLabel> flown) {
         if (PROVED_MISS <= 0.0 || proved(swap.at)) {
             return swap.at;
@@ -869,6 +905,13 @@ final class RouteOrder {
                     changed = true;
                 }
             }
+            if (!proved && INSISTENT && to != null && to.tick < swap.to.tick + even) {
+                double miss = to.miss;
+                proved = carefully(to, step.to);
+                if (TELLS) {
+                    config.note.accept(String.format(Locale.ROOT, "CAREFUL %d %s to %s at %d run %d miss %.4f was %.4f%s", at.tick, at.node == null ? "?" : chain.name(at.node), chain.name(step.to), to.tick, to.run, Math.sqrt(to.miss), Math.sqrt(miss), proved ? " PROVED" : ""));
+                }
+            }
             if (!proved) {
                 if (!late) {
                     flown.put(key, NOWHERE);
@@ -902,9 +945,13 @@ final class RouteOrder {
     }
 
     private boolean proved(RouteOrderLabel to) {
+        return proved(to, false);
+    }
+
+    private boolean proved(RouteOrderLabel to, boolean hard) {
         RouteOrderFlight used = flights.poll();
         RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
-        flight.hard = false;
+        flight.hard = hard;
         boolean solves = flight.proves(to, recent(to), to.ends ? goalRects() : null, PROVED_MISS);
         flights.add(flight);
         return solves;
