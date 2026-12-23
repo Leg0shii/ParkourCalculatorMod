@@ -33,7 +33,8 @@ import java.util.function.Predicate;
 public final class PlanSearch {
 
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
-    private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 1);
+    private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
+    private static final int LATER_RANK = Integer.getInteger("pkc.plan.laterRank", 12);
     private static final boolean TO_LIMIT = !"false".equals(System.getProperty("pkc.plan.toLimit"));
     private static final double EXTRA_SHARE = Double.parseDouble(System.getProperty("pkc.plan.extraShare", "1.0"));
     private static final int MOST_PULLS = Integer.getInteger("pkc.route.pulls", 6);
@@ -234,6 +235,8 @@ public final class PlanSearch {
     private static final int ODD = 10;
     private static final double ODD_SHARE = Double.parseDouble(System.getProperty("pkc.plan.rareShare", "10"));
     private static final int DEEP = 11;
+    private static final int KNOWN = 12;
+    private static final double KNOWN_SHARE = Double.parseDouble(System.getProperty("pkc.route.knownShare", "3"));
     private static final double DEEP_SHARE = Double.parseDouble(System.getProperty("pkc.route.ladderHopDeep", "2.5"));
     private static final double LATE_SHARE = Double.parseDouble(System.getProperty("pkc.route.lateShare", "8"));
     private static final int MOST_WHOLE = Integer.getInteger("pkc.route.wholes", 2);
@@ -292,6 +295,7 @@ public final class PlanSearch {
         int lag;
         boolean waited;
         boolean whole;
+        boolean known;
         PlanCorners corner;
         boolean caught;
         PlanLeads.Near near;
@@ -318,7 +322,7 @@ public final class PlanSearch {
     private final FastPlayer origin;
     private final RouteGoal goal;
     private final Config config;
-    private final List<PriorityQueue<Task>> lanes = Arrays.asList(lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane());
+    private final List<PriorityQueue<Task>> lanes = Arrays.asList(lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane(), lane());
     private final long[] spent = new long[2];
     private long mainNanos;
     private long besideNanos;
@@ -326,6 +330,7 @@ public final class PlanSearch {
     private long leadingNanos;
     private long deepNanos;
     private long offeredNanos;
+    private long knownNanos;
     private long lateNanos;
     private long kinNanos;
     private long landedNanos;
@@ -1107,7 +1112,7 @@ public final class PlanSearch {
 
     private Task inOrder(final PlanRoot root, final int turn, final int ticks, final PlanWhole search) {
         int newer = knownOrders.size() - turn;
-        return new Task(Stage.SOLVE, new PlanLevel(root, ticks, (ticks - firstPossibleTick) / LENGTHS_PER_RANK + RANK_PER_NEWER * newer, BY_LADDER), 0) {
+        Task task = new Task(Stage.SOLVE, new PlanLevel(root, ticks, (ticks - firstPossibleTick) / LENGTHS_PER_RANK + RANK_PER_NEWER * newer, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 boolean lands = search.inOrder(root.offer.order, ticks, () -> ticks >= limit || abandoned());
@@ -1117,6 +1122,8 @@ public final class PlanSearch {
                 }
             }
         };
+        task.known = true;
+        return task;
     }
 
     private void caught(Given given) {
@@ -1176,7 +1183,7 @@ public final class PlanSearch {
     }
 
     private Task ahead(final int target) {
-        return new Task(Stage.MAP, new PlanLevel(first, target, 0, goalFrom < target ? TO_GOAL : BY_LADDER), 0) {
+        return new Task(Stage.MAP, new PlanLevel(first, target, behind(target), goalFrom < target ? TO_GOAL : BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 forward.remaining(target);
@@ -1226,7 +1233,7 @@ public final class PlanSearch {
 
     private void plan(int target, int lane, PlanAlive.Aim aim, long listed) {
         if (target < limit && target <= least + extra()) {
-            PlanLevel level = new PlanLevel(first, target, 0, lane, aim);
+            PlanLevel level = new PlanLevel(first, target, behind(target), lane, aim);
             level.before = listed;
             synchronized (levels) {
                 levels.add(level);
@@ -1297,6 +1304,10 @@ public final class PlanSearch {
         }
         if (!lanes.get(WHOLE).isEmpty() && (alone || wholeNanos * WHOLE_SHARE < mainNanos)) {
             return lanes.get(WHOLE).poll();
+        }
+        PriorityQueue<Task> known = lanes.get(KNOWN);
+        if (!known.isEmpty() && (knownNanos * KNOWN_SHARE <= mainNanos + offeredNanos || toGoal.isEmpty() && byLadder.isEmpty() && lanes.get(OFFERED).isEmpty())) {
+            return known.poll();
         }
         if (!lanes.get(OFFERED).isEmpty() && (offeredNanos <= PlanOffer.SHARE * mainNanos || toGoal.isEmpty() && byLadder.isEmpty())) {
             return lanes.get(OFFERED).poll();
@@ -1415,7 +1426,7 @@ public final class PlanSearch {
     private void queue(Task task) {
         task.leads = !task.whole && task.level.root.offer == null && !task.level.root.ways.beside && !task.level.leaps() && task.near.ahead() > 0.0;
         task.kin = !task.whole && task.level.root.offer == null && !task.level.root.ways.beside && !task.level.leaps() && task.level.root.lead.lands(task.level.root.offset);
-        lanes.get(task.whole ? WHOLE : task.level.root.offer != null ? OFFERED : task.level.root.rare ? ODD : task.level.root.ways.beside ? BESIDE : task.kin ? KIN : task.level.root.hopped > 0 && !task.level.leaps() ? DEEP : task.leads ? task.level.root.lead.late ? LATE : LEADING : task.level.leaps() ? task.level.leapLane() : SHARED ? task.level.lane : TO_GOAL).add(task);
+        lanes.get(task.whole ? WHOLE : task.known ? KNOWN : task.level.root.offer != null ? OFFERED : task.level.root.rare ? ODD : task.level.root.ways.beside ? BESIDE : task.kin ? KIN : task.level.root.hopped > 0 && !task.level.leaps() ? DEEP : task.leads ? task.level.root.lead.late ? LATE : LEADING : task.level.leaps() ? task.level.leapLane() : SHARED ? task.level.lane : TO_GOAL).add(task);
     }
 
     private synchronized Task take(boolean lead) {
@@ -1492,6 +1503,8 @@ public final class PlanSearch {
         if (task.caught) {
             catches.took(took);
             checks.ends(System.nanoTime(), took);
+        } else if (task.known) {
+            knownNanos += took;
         } else if (task.corner == null && task.level.root.offer != null) {
             offeredNanos += took;
         } else if (task.corner == null && task.level.root.rare) {
@@ -1936,6 +1949,10 @@ public final class PlanSearch {
 
     private int usualExtra() {
         return Math.max(config.extraTicks, (int) (EXTRA_SHARE * firstPossibleTick));
+    }
+
+    private int behind(int target) {
+        return target > least + usualExtra() ? LATER_RANK : 0;
     }
 
     private int extra() {
