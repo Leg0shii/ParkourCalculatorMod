@@ -54,6 +54,7 @@ final class ExactRivalWaist {
     private volatile boolean over;
     private Throwable fault;
     Consumer<String> say;
+    boolean rounded;
     List<ExactLand.Move> found;
     Predicate<List<List<ProofSearch.Entry>>> truth;
     String wrong;
@@ -133,7 +134,7 @@ final class ExactRivalWaist {
     private void look(Part part) throws Exception {
         long begin = System.nanoTime();
         int size = part.size();
-        ProofTrail trail = new ProofTrail(part.kept, true);
+        ProofTrail trail = trail(part.kept);
         List<List<ProofSearch.Entry>> kept = part.kept;
         for (int round = 0; round < ROUNDS; round++) {
             ProofSearch.Result r = pass(trail);
@@ -146,7 +147,7 @@ final class ExactRivalWaist {
                 return;
             }
             kept = alive(r.layers);
-            trail = new ProofTrail(kept, true);
+            trail = trail(kept);
             int now = new Part(kept, 0L, 0, "", 1.0).size();
             boolean worth = now < WORTH * size;
             size = now;
@@ -224,6 +225,12 @@ final class ExactRivalWaist {
         ExactRun.Pass shape = ExactRun.passes().get(1);
         ProofSearch.Result r = search.run(problem.first(problem.rules(), false, false, shape.shape));
         return r.stopped || search.unsupported || search.leftRegion ? null : r;
+    }
+
+    private ProofTrail trail(List<List<ProofSearch.Entry>> kept) {
+        ProofTrail out = new ProofTrail(kept, true);
+        out.rounded = rounded;
+        return out;
     }
 
     private static List<List<ProofSearch.Entry>> alive(List<List<ProofSearch.Entry>> layers) {

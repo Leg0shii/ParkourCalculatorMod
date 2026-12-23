@@ -446,6 +446,7 @@ final class ExactRun {
         long begin = System.nanoTime();
         ExactRivalWaist waist = new ExactRivalWaist(problem, ahead, this::halted, deadline);
         waist.say = say;
+        waist.rounded = trail.rounded;
         int verdict = waist.decide(r.layers, threads);
         report.seconds += (System.nanoTime() - begin) / 1e9;
         report.found = verdict == Decide.FOUND;
