@@ -15,7 +15,7 @@ final class RouteTailMend {
     }
 
     private static final long SLICE_NANOS = 200_000_000L;
-    private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 6_000L) * 1_000_000L;
+    private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 12_000L) * 1_000_000L;
     private static final long AHEAD_NANOS = Long.getLong("pkc.route.chainAheadMs", 3_000L) * 1_000_000L;
     static final int TURN = 8;
     private static final double SHARE = 0.75;

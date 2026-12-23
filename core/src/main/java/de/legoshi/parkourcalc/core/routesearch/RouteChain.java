@@ -214,6 +214,7 @@ public final class RouteChain {
     private static final int TURNS_COUNTED = 3;
     private static final boolean LESSONS = !"false".equals(System.getProperty("pkc.route.chainLessons"));
     private static final int LESSON_TRIES = 3;
+    private static final int LESSON_LONGEST = 40;
     private static final int LESSON_GAIN = 8;
     private static final boolean FOLLOWS_FIRST = !"false".equals(System.getProperty("pkc.route.chainFollowsFirst"));
     private static final boolean DOOR_BLAME = !"false".equals(System.getProperty("pkc.route.chainDoorBlame"));
@@ -1695,6 +1696,9 @@ public final class RouteChain {
                 continue;
             }
             for (Map.Entry<Integer, Integer> known : lessons.of(stop.node).entrySet()) {
+                if (known.getValue() > LESSON_LONGEST) {
+                    continue;
+                }
                 RouteChainMap.Node to = map.nodes.get(known.getKey());
                 int at = stop.tick + known.getValue();
                 double value = at + to.left;
