@@ -268,6 +268,10 @@ final class PlanLadder {
         return pool >= 0 && WindowScene.floor(feet + PlanPool.INSET) <= high && WindowScene.floor(feet + WindowScene.BODY - PlanPool.INSET) >= low;
     }
 
+    boolean kin(PlanLadder o) {
+        return sameColumn(o) || wet() && pool == o.pool;
+    }
+
     boolean sameColumn(PlanLadder o) {
         return !wet() && !o.wet() && x == o.x && z == o.z;
     }

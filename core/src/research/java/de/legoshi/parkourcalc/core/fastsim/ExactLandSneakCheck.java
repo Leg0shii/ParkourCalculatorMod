@@ -35,6 +35,11 @@ final class ExactLandSneakCheck {
                     FastPlayer a = p.copy();
                     model.tick(p, keys);
                     if (!ground || !p.sneaking) continue;
+                    final FastPlayer flat = a.copy();
+                    Movement189 plain = new Movement189(FLAT);
+                    plain.setPosition(flat, 0.5, 61.0, 0.5);
+                    flat.yaw = p.yaw;
+                    plain.tick(flat, keys);
                     double wx = p.motionX / 0.546;
                     boolean back = Math.abs(p.posX - a.posX - wx) > 1.0e-6 || Math.abs(p.posZ - a.posZ - p.motionZ / 0.546) > 1.0e-6;
                     sneaks++;
@@ -63,17 +68,16 @@ final class ExactLandSneakCheck {
                             seen[1]++;
                             return;
                         }
-                        String fault = fault(step, a, q);
+                        String fault = fault(step, a, q, flat);
                         seen[fault == null ? 0 : 2]++;
                         if (fault != null) last[0] = fault;
                     });
                     if (seen[0] > 0) exact++;
                     else if (seen[1] > 0) unknown++;
+                    else if (seen[3] > 0) whole++;
                     else if (seen[2] > 0) {
                         wrong++;
                         if (wrong < 8) System.out.println("FAULT " + round + " " + last[0] + " from " + a.describe() + " to " + q.describe());
-                    } else if (seen[3] > 0) {
-                        whole++;
                     } else {
                         lost++;
                         if (lost < 4) System.out.println("LOST " + round + " from " + a.describe() + " to " + q.describe());
@@ -81,12 +85,20 @@ final class ExactLandSneakCheck {
                 }
             }
         }
-        System.out.println("SNEAKS " + sneaks + " held back " + held + " with rows " + exact + " unknown " + unknown + " wrong " + wrong + " as whole step " + whole + " lost " + lost + " sides " + java.util.Arrays.toString(count));
+        System.out.println("SNEAKS " + sneaks + " held back " + held + " with rows " + exact + " unknown " + unknown + " wrong " + wrong + " as whole step " + whole + " lost " + lost + " sides " + java.util.Arrays.toString(count) + " stops " + stops);
     }
 
     private static final int[] count = new int[4];
+    private static final FastWorld FLAT = flat();
+    private static long stops;
 
-    private static String fault(ExactLandStep step, FastPlayer a, FastPlayer b) {
+    private static FastWorld flat() {
+        FastWorld out = new FastWorld(-8, 58, -8, 8, 70, 8);
+        for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) out.set(x, 60, z, ProofWalks.STONE);
+        return out;
+    }
+
+    private static String fault(ExactLandStep step, FastPlayer a, FastPlayer b, FastPlayer flat) {
         double push = 0.0;
         for (int axis = 0; axis < 2; axis++) {
             double from = axis == 0 ? a.posX : a.posZ;
@@ -96,6 +108,9 @@ final class ExactLandSneakCheck {
             if (Math.abs(v) < step.slow) v = 0.0;
             if (!step.free(axis)) {
                 if (Math.abs(to - step.stop[axis]) > 1.0e-6 || after != 0.0) return "stop " + axis + " " + step.stop[axis];
+                double wish = from + (axis == 0 ? flat.motionX : flat.motionZ) / 0.546;
+                if (wish < step.next[2 * axis] - 1.0e-6 || wish > step.next[2 * axis + 1] + 1.0e-6) return "wall " + axis + " wish " + wish + " stop " + step.stop[axis];
+                stops++;
                 continue;
             }
             double w = after / step.keep[axis];

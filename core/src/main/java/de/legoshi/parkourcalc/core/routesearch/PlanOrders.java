@@ -44,20 +44,20 @@ final class PlanOrders {
         Movement189 movement = Movement189.on(world);
         FastPlayer p = start.copy();
         List<int[]> out = new ArrayList<int[]>();
-        int last = under;
-        int climbed = PlanMap.NONE;
+        int climbed = !start.onGround && WindowScene.holds(start) ? map.ladderUnder(start) : PlanMap.NONE;
+        int last = climbed < 0 ? under : ladder(climbed);
         for (int t = 0; t < keys.length; t++) {
             boolean grounded = p.onGround;
             p.yaw = yaws[t];
             movement.world(worlds.apply(t));
             movement.tick(p, keys[t]);
-            int now = p.onGround ? map.surfaceUnder(p) : WindowScene.holds(p) ? map.ladderUnder(p) : PlanMap.NONE;
+            int now = p.onGround ? map.surfaceUnder(p) : WindowScene.holds(p) || WindowScene.kicked(p) ? map.ladderUnder(p) : PlanMap.NONE;
             if (now < 0) {
                 last = p.onGround ? last : PlanMap.NONE;
                 continue;
             }
             int contact = p.onGround ? now : ladder(now);
-            boolean turns = contact < 0 && climbed >= 0 && map.ladders[ladderOf(contact)].sameColumn(map.ladders[climbed]);
+            boolean turns = contact < 0 && climbed >= 0 && map.kin(contact) == map.kin(ladder(climbed));
             if (contact != last && !turns || p.onGround && !grounded) {
                 out.add(new int[]{contact, t + 1});
             }

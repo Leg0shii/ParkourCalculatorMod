@@ -62,6 +62,8 @@ final class RouteOrderFlight {
     private static final double HEAVIER = 3.0;
     private static final double FIRM = 0.93;
     private static final boolean FITTING = !"false".equals(System.getProperty("pkc.order.fitting"));
+    private static final boolean HELD = !"false".equals(System.getProperty("pkc.order.held"));
+    private static final double PRESSES = 0.01;
     private static final double WALKED = 0.3;
     private static final double LEANS = 1.0;
     private static final double STILL_ROOM = 2.0e-4;
@@ -305,6 +307,7 @@ final class RouteOrderFlight {
             double caught = climb == null ? 0.0 : PlanReach.height(climb.height, map);
             double vy = at.surface < 0 ? map.origin.motionY : leg.exit == WindowContact.Exit.JUMP ? map.effects.jump : at.bounce > 0.0 ? at.bounce : PlanReach.RESTING;
             boolean bumped = false;
+            boolean roofs = roofs(leg, y[k], vy, map);
             int ducks = -1;
             for (; k < end; k++) {
                 sneaks[k] = false;
@@ -324,7 +327,7 @@ final class RouteOrderFlight {
                 } else if (k >= touch && k <= release) {
                     move = k == loose ? PlanReach.falling(PlanReach.CLIMB) : PlanReach.CLIMB;
                     next = (k == touch ? caught(y[k], caught) : y[k]) + move;
-                } else if (leg.bumped() && !bumped && next > leg.roof) {
+                } else if (leg.bumped() && !bumped && next > leg.roof && (k > release || climb == null || roofs)) {
                     ducks = leg.floor == PlanHop.ROOF ? k + 1 : -1;
                     stands.set(k, ducks > 0 ? null : scene.under(leg.roof));
                     next = ducks > 0 ? y[k] : leg.roof;
@@ -381,6 +384,41 @@ final class RouteOrderFlight {
                 stands.set(ducks, stands.get(ducks) == null ? scene.under(leg.roof) : both(stands.get(ducks), scene.under(leg.roof)));
             }
         }
+    }
+
+    static boolean roofs(PlanReach.Leg leg, double from, double motion, PlanMap map) {
+        if (leg.climb == null || !leg.bumped()) {
+            return false;
+        }
+        double caught = PlanReach.height(leg.climb.height, map);
+        return Math.abs(fallen(leg, from, motion, leg.roof) - caught) < Math.abs(fallen(leg, from, motion, Double.POSITIVE_INFINITY) - caught);
+    }
+
+    boolean roofs(RouteOrderLabel to) {
+        RouteOrderLabel at = to.before;
+        double from = at.surface < 0 ? map.origin.posY : map.surfaces[at.surface].height;
+        return roofs(to.leg, from, at.surface < 0 ? map.origin.motionY : to.leg.exit == WindowContact.Exit.JUMP ? map.effects.jump : at.bounce > 0.0 ? at.bounce : PlanReach.RESTING, map);
+    }
+
+    private static double fallen(PlanReach.Leg leg, double from, double motion, double roof) {
+        PlanReach.Climb climb = leg.climb;
+        double y = from;
+        double vy = motion;
+        boolean bumped = false;
+        for (int t = leg.leave; t < climb.touch; t++) {
+            double move = leg.brushes(t) ? -PlanReach.SLIDE : PlanReach.settled(vy);
+            if (t >= climb.enter) {
+                move = PlanHangs.move(vy, (climb.presses >> Math.min(t - climb.enter, 31) & 1) != 0);
+            } else if (!bumped && y + move > roof) {
+                bumped = true;
+                y = roof;
+                vy = PlanReach.falling(0.0);
+                continue;
+            }
+            y += move;
+            vy = PlanReach.falling(move);
+        }
+        return y;
     }
 
     private static double caught(double fallen, double told) {
@@ -957,6 +995,55 @@ final class RouteOrderFlight {
         presses = true;
     }
 
+    boolean proves(RouteOrderLabel label, int hops, List<double[]> goal, double most) {
+        enough = most;
+        try {
+            return solve(label, hops, 0.0, 0.0, goal, most);
+        } finally {
+            enough = Double.POSITIVE_INFINITY;
+        }
+    }
+
+    double misses(RouteOrderLabel label, int hops, List<double[]> goal, double cut) {
+        presses = false;
+        hard = false;
+        proves(label, hops, goal, cut);
+        return label.miss;
+    }
+
+    double bends(RouteOrderLabel label, int hops, List<double[]> goal, double cut) {
+        double least = misses(label, hops, goal, cut);
+        List<RouteOrderLabel.Turn> before = label.turns;
+        turned(label, hops, 0.0, 0.0, goal, LOOSE);
+        if (label.miss >= least) {
+            label.turns = before;
+            return least;
+        }
+        return label.miss;
+    }
+
+    void screen(RouteOrderLabel label, int hops, List<double[]> goal, double cut) {
+        enough = cut;
+        presses = false;
+        hard = false;
+        try {
+            solve(label, hops, 0.0, 0.0, goal, cut);
+        } finally {
+            enough = Double.POSITIVE_INFINITY;
+            presses = true;
+        }
+    }
+
+    boolean holds(RouteOrderLabel end, List<double[]> goal, double room) {
+        hard = false;
+        exactly(room);
+        RouteOrderLabel next = end.settled();
+        solve(next, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
+        boolean out = next.miss <= fits;
+        coarse();
+        return out;
+    }
+
     RouteOrderLabel whole(RouteOrderLabel end, List<double[]> goal, double cut) {
         enough = cut;
         try {
@@ -1529,7 +1616,7 @@ final class RouteOrderFlight {
         double x = relax.placeX[t];
         double z = relax.placeZ[t - 1];
         for (double[] b : scene.at(x, z)) {
-            if (inside(b, x, z) && !inside(b, x, relax.placeZ[t]) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
+            if (inside(b, x, z) && !(HELD && pressed(t - 1, b)) && !inside(b, x, relax.placeZ[t]) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
                 boolean told = real != null && offset + t < real.length && Math.abs(real[offset + t][1] - y[t]) <= ALIKE;
                 int alongX = taken(b, t, 0, (told ? real[offset + t][0] : relax.placeX[t - 1]) < 0.5 * (b[0] + b[1]) ? 1 : 0, told);
                 int alongZ = taken(b, t, 2, (told ? real[offset + t - 1][2] : relax.placeZ[t]) < 0.5 * (b[2] + b[3]) ? 3 : 2, told);
@@ -1543,7 +1630,7 @@ final class RouteOrderFlight {
                 Integer known = told ? null : turns.get(corner(b, -t));
                 known = known != null && known >= 2 && t - 1 <= done ? null : known;
                 first = known == null ? first : known >= 2;
-                if (FITTING && shut(first ? t - 1 : t, first ? alongZ : alongX, b) && (first || t - 1 > done) && !shut(first ? t : t - 1, first ? alongX : alongZ, b)) {
+                if (FITTING && !told && shut(first ? t - 1 : t, first ? alongZ : alongX, b) && (first || t - 1 > done) && !shut(first ? t : t - 1, first ? alongX : alongZ, b)) {
                     first = !first;
                     known = null;
                 }
@@ -1885,16 +1972,32 @@ final class RouteOrderFlight {
         return best;
     }
 
+    private boolean pressed(int tick, double[] b) {
+        return halted(false, tick) && Math.min(Math.abs(relax.halt(false, tick) - face(b, 2)), Math.abs(relax.halt(false, tick) - face(b, 3))) < PRESSES;
+    }
+
+    private int held(int tick, double[] b) {
+        for (int t = Math.max(1, tick - 1); t <= Math.min(n, tick + 1); t++) {
+            for (int side = 0; side < RouteOrderDual.SIDES; side++) {
+                if (t != tick && halted(side < 2, t) && Math.abs(relax.halt(side < 2, t) - face(b, side)) < PRESSES) {
+                    return side;
+                }
+            }
+        }
+        return -1;
+    }
+
     private boolean out(int tick, double[] b, double x, double z) {
         List<Object> key = corner(b, hop[Math.min(tick, n - 1)]);
         Integer side = real == null ? turns.get(corner(b, tick)) : really(tick, b);
-        side = side == null ? (Integer) along(tick, b, false) : side;
+        int held = real == null && HELD ? held(tick, b) : -1;
+        side = held >= 0 ? (Integer) held : side == null ? (Integer) along(tick, b, false) : side;
         side = side < 0 ? sides.get(key) : side;
         if (side == null) {
             side = side(tick, b);
             sides.put(key, side);
         }
-        if (FITTING && shut(tick, side, b)) {
+        if (FITTING && real == null && shut(tick, side, b)) {
             side = open(tick, side, b, x, z);
         }
         double face = face(b, side);

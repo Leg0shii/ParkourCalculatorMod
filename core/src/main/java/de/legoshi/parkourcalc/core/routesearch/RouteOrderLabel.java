@@ -46,10 +46,12 @@ final class RouteOrderLabel {
     boolean sprints = true;
     boolean follows;
     boolean shy;
+    boolean sure;
     boolean hangs;
     List<Object> drop;
     List<Bump> bumps = Collections.emptyList();
     List<Turn> turns = Collections.emptyList();
+    boolean free;
     List<List<Turn>> sides;
     double[] jumps;
     String why = "";
@@ -80,6 +82,7 @@ final class RouteOrderLabel {
     RouteOrderLabel like(RouteOrderLabel o) {
         bumps = o.bumps;
         turns = o.turns;
+        free = o.free;
         jumps = o.jumps;
         warm = o.warm;
         paid = o.paid;
@@ -97,6 +100,7 @@ final class RouteOrderLabel {
     RouteOrderLabel caught() {
         RouteOrderLabel out = new RouteOrderLabel(before, surface, leaves() + leg.climb.touch, run, leg, cells, 0.0, false);
         out.hangs = true;
+        out.turns = turns;
         return out;
     }
 

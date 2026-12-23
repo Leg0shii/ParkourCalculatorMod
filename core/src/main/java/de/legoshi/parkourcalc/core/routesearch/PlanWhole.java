@@ -10,11 +10,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
@@ -26,6 +28,7 @@ public final class PlanWhole {
 
     private static final int LATER_TOUCH = 5;
     private static final int ANY_TICK = Integer.MAX_VALUE;
+    private static final int FIRST_STEPS = Integer.getInteger("pkc.whole.firstSteps", 12);
     private static final double WIDE = 1.0e6;
 
     public static final class Config {
@@ -105,6 +108,11 @@ public final class PlanWhole {
     private PlanWholeTrunks trunks;
     private PlanWholeTails tails;
     private PlanWholeList list;
+    private final Map<List<Object>, List<PlanCandidate>> alone = new HashMap<List<Object>, List<PlanCandidate>>();
+    private final Map<List<Integer>, PlanWholeTrunks> stems = new HashMap<List<Integer>, PlanWholeTrunks>();
+    private PlanWholeMap whole;
+    private String landedBy;
+    private String shape;
     private WindowScene scene;
     private PlanWholeSolver solver;
     private PlanWholeGround ground;
@@ -134,7 +142,7 @@ public final class PlanWhole {
         if (first < 0) {
             return "no way in the map";
         }
-        PlanWholeMap whole = new PlanWholeMap(map, forward, stopped);
+        whole = new PlanWholeMap(map, forward, stopped);
         scene = new WindowScene(this::worldAt, bounds());
         solver = new PlanWholeSolver(scene, new WindowRows.Target(rect(goal, origin)), origin, this::lands);
         solver.stops = config.walls;
@@ -243,6 +251,88 @@ public final class PlanWhole {
         return result.ticks > 0 && result.ticks <= ticks;
     }
 
+    boolean covers() {
+        return uncovered == null;
+    }
+
+    String note() {
+        return uncovered == null ? result.note : uncovered;
+    }
+
+    boolean inOrder(List<Integer> order, int ticks, BooleanSupplier until) {
+        config.cancelled = until;
+        if (!prepared) {
+            uncovered = prepare();
+            prepared = true;
+        }
+        if (uncovered != null) {
+            return false;
+        }
+        list.upTo(ticks);
+        List<Way> open = new ArrayList<Way>();
+        int[] tried = new int[2];
+        inOrder(new PlanOrders.Guide(order, 0), new ArrayList<PlanCandidate>(), list.start, ticks, new HashSet<List<Object>>(), open, tried);
+        open.sort(Comparator.comparingDouble(way -> way.miss));
+        repeatsLast(open);
+        boolean lands = false;
+        for (int i = 0; i < 2 * open.size() && !lands && !config.cancelled.getAsBoolean(); i++) {
+            Way way = open.get(i % open.size());
+            lands = i < open.size() ? landsFirst(way) : lands(way);
+        }
+        result.note = String.format(Locale.ROOT, "%d ticks: %d ways, %d open%s", ticks, tried[0], open.size(), lands ? ", lands by " + landedBy : "");
+        return lands;
+    }
+
+    private void inOrder(PlanOrders.Guide guide, List<PlanCandidate> before, PlanWholePlace from, int ticks, Set<List<Object>> seen, List<Way> open, int[] tried) {
+        List<Integer> kinds = new ArrayList<Integer>();
+        for (PlanCandidate piece : before) {
+            kinds.add(trunks.kind(piece));
+        }
+        if (!seen.add(Arrays.<Object>asList(kinds, guide.depth, ticks))) {
+            return;
+        }
+        PlanWholeTrunks joint = before.isEmpty() ? null : stems.computeIfAbsent(kinds, k -> trunks.after(before, from.trunks));
+        for (PlanCandidate next : alone(guide, from, ticks)) {
+            if (config.cancelled.getAsBoolean()) {
+                return;
+            }
+            if (joint != null && joint.refuses(next.path, () -> next)) {
+                continue;
+            }
+            List<PlanCandidate> way = new ArrayList<PlanCandidate>(before);
+            way.add(next);
+            if (next.grab == null) {
+                weigh(way, open, tried);
+            } else if (joint == null || joint.fits(next)) {
+                inOrder(guide.deeper(next.path.size()), way, list.at(next.grab.ladder, whole.forward.height(next.grab)), ticks - next.ticks, seen, open, tried);
+            }
+        }
+    }
+
+    private List<PlanCandidate> alone(PlanOrders.Guide guide, PlanWholePlace from, int ticks) {
+        List<Object> key = Arrays.<Object>asList(System.identityHashCode(from), guide.order, guide.depth, ticks);
+        List<PlanCandidate> known = alone.get(key);
+        if (known != null) {
+            return known;
+        }
+        PlanWholeTrunks own = from == list.start ? trunks : from.trunks;
+        PlanTree tree = whole.known(from.map, own, ticks, guide, config.mostPlans, config.laterWork);
+        List<PlanDraft> drafts = new ArrayList<PlanDraft>(tree.plans);
+        drafts.addAll(tree.grabs);
+        List<PlanCandidate> out = new ArrayList<PlanCandidate>();
+        for (PlanDraft draft : drafts) {
+            WindowPlan plan = PlanCandidate.plan(draft, from.map, scene);
+            PlanCandidate next = plan == null ? null : new PlanCandidate(plan, draft, from.map);
+            if (next != null && (own == null || own.fits(next))) {
+                out.add(next);
+            }
+        }
+        if (!config.cancelled.getAsBoolean()) {
+            alone.put(key, out);
+        }
+        return out;
+    }
+
     private Misses misses(int ticks, boolean lands, BooleanSupplier until) {
         config.cancelled = until;
         config.lands = lands;
@@ -292,6 +382,16 @@ public final class PlanWhole {
         }
     }
 
+    private boolean stroked(Way way) {
+        PlanWholeStrokes strokes = PlanWholeStrokes.inWater(way.pieces);
+        if (strokes.none() || !solver.begin(way.pieces) || solver.relax(config.possible) >= config.possible) {
+            return false;
+        }
+        boolean lands = strokes.lands(solver::plays, () -> solver.plays() && solver.land(40), config.cancelled);
+        solver.forget();
+        return lands;
+    }
+
     private double slowed(Way way) {
         if (config.cancelled.getAsBoolean()) {
             return way.miss;
@@ -328,34 +428,11 @@ public final class PlanWhole {
             if (!config.lands || config.cancelled.getAsBoolean() || landed > 0 && config.stopsAtFirst) {
                 break;
             }
-            if (map.kicks()) {
-                solver.inside(way.pieces);
-            } else {
-                solver.begin(way.pieces);
-                solver.relax(config.possible);
-            }
-            String shape = Boolean.getBoolean("pkc.whole.describe") ? solver.describe(false) : "";
-            double[] headings = solver.all();
-            byte[] eased = solver.eased();
-            boolean lands = solver.land(40);
-            if (!lands && !map.kicks() && slowed(way) < config.possible) {
-                headings = solver.all();
-                lands = solver.land(40);
-            }
-            String by = lands ? "whole" : "";
-            if (PlanWholeGround.covers(way.pieces) && !lands) {
-                boolean also = ground.land(way.pieces.get(0), headings, eased);
-                by += also ? ground.by : String.format(Locale.ROOT, "nearest %.1e", way.pieces.get(0).nearest());
-                lands |= also;
-            }
-            if (!lands && solver.landLater(way.pieces, config.slows ? NEARLY : config.possible, 40)) {
-                lands = true;
-                by = "later";
-            }
+            boolean lands = lands(way);
             if (lands) {
                 landed++;
             }
-            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, by + ", " + (System.nanoTime() - landing) / 1000000L + " ms", way.text()));
+            result.notes.add(String.format(Locale.ROOT, "   ticks: %d miss %.2e%s worst %.2e (%s) |%s", ticks, way.miss, lands ? " LANDS" : "", solver.worst, landedBy + ", " + (System.nanoTime() - landing) / 1000000L + " ms", way.text()));
             if (!shape.isEmpty()) {
                 result.notes.add(shape + "after the exact tries:" + solver.trace() + solver.describe(true));
             }
@@ -364,6 +441,42 @@ public final class PlanWhole {
                 ticks, touches, list.latest == ANY_TICK ? "" : " by " + list.latest, without, withoutOpen, list.pieces, tried[0] - without, open.size() - withoutOpen, list.cut ? ", list cut" : "", landed, 1.0e-9 * (System.nanoTime() - began),
                 1.0e-9 * listed, 1.0e-9 * solved, relaxes, 1.0e-3 * solved / Math.max(1L, relaxes), 1.0e-9 * (System.nanoTime() - landing)) + String.format(Locale.ROOT, " | unsettled %d stops %d shut %d of %d nodes %d passes %d rounds %d", unsettled, solver.stopped, solver.shut, solver.reaches, solver.allNodes, solver.passes, solver.chain.rounds));
         return tried[0];
+    }
+
+    private boolean landsFirst(Way way) {
+        return solver.begin(way.pieces) && solver.relax(config.possible) < config.possible && solver.landFirst(FIRST_STEPS);
+    }
+
+    private boolean lands(Way way) {
+        if (map.kicks()) {
+            solver.inside(way.pieces);
+        } else {
+            solver.begin(way.pieces);
+            solver.relax(config.possible);
+        }
+        shape = Boolean.getBoolean("pkc.whole.describe") ? solver.describe(false) : "";
+        double[] headings = solver.all();
+        byte[] eased = solver.eased();
+        boolean lands = solver.land(40);
+        if (!lands && !map.kicks() && slowed(way) < config.possible) {
+            headings = solver.all();
+            lands = solver.land(40);
+        }
+        landedBy = lands ? "whole" : "";
+        if (PlanWholeGround.covers(way.pieces) && !lands) {
+            boolean also = ground.land(way.pieces.get(0), headings, eased);
+            landedBy += also ? ground.by : String.format(Locale.ROOT, "nearest %.1e", way.pieces.get(0).nearest());
+            lands |= also;
+        }
+        if (!lands && solver.landLater(way.pieces, config.slows ? NEARLY : config.possible, 40)) {
+            lands = true;
+            landedBy = "later";
+        }
+        if (!lands && PlanWholeStrokes.ON && solver.unplayed() && stroked(way)) {
+            lands = true;
+            landedBy = "strokes";
+        }
+        return lands;
     }
 
     private void join(List<PlanCandidate> before, PlanWholePlace from, int ticks, int touches, List<Way> open, int[] tried) {

@@ -23,6 +23,9 @@ final class PlanAlive {
     final Aim aim;
     Predicate<PlanReach.Climb> refused = climb -> false;
     int until = Integer.MAX_VALUE;
+    PlanCells[][] beyond;
+    private PlanWants wantsBeyond;
+    private volatile PlanClimbs.Ends endsBeyond;
     private final PlanMap map;
     final PlanCells[][] remaining;
     final PlanEarlier.Late late;
@@ -100,7 +103,24 @@ final class PlanAlive {
         return now;
     }
 
+    synchronized PlanWants wantsBeyond() {
+        if (wantsBeyond == null) {
+            wantsBeyond = new PlanWants(map, beyond, beyond, target, climbs, until);
+        }
+        return wantsBeyond;
+    }
+
     boolean expects(PlanReach.Climb climb) {
-        return aim.ladders() && climbs.arrives(ends(), climb, target) && !refused.test(climb) && (late == null || !late.test(climb));
+        return expects(climb, ends());
+    }
+
+    boolean expectsBeyond(PlanReach.Climb climb) {
+        PlanClimbs.Ends now = climbs.fresh(endsBeyond, beyond, until);
+        endsBeyond = now;
+        return expects(climb, now);
+    }
+
+    private boolean expects(PlanReach.Climb climb, PlanClimbs.Ends by) {
+        return aim.ladders() && climbs.arrives(by, climb, target) && !refused.test(climb) && (late == null || !late.test(climb));
     }
 }
