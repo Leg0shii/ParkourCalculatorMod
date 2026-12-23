@@ -183,7 +183,7 @@ public final class ButtonRoutes {
 
     public ButtonAim.Pressed run(List<PressedBlocks> buttons) {
         List<PressedBlocks> order = new ArrayList<PressedBlocks>(buttons);
-        order.sort((x, y) -> Double.compare(detour(x), detour(y)));
+        order.sort((x, y) -> x.byHand() != y.byHand() ? Boolean.compare(x.byHand(), y.byHand()) : Double.compare(detour(x), detour(y)));
         for (PressedBlocks press : order) {
             double from = LATER * order.indexOf(press);
             open.add(Task.click(base, press, ButtonAim.ANY, from));
