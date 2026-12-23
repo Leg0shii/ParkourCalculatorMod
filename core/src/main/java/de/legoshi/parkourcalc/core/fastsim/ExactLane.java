@@ -99,6 +99,7 @@ public final class ExactLane implements Runnable {
     private static final int FREE_LAPS = 4;
     private static final boolean FREE_SLACK = !"false".equals(System.getProperty("pkc.route.exactSlack"));
     private static final int FREE_TWICE = Integer.getInteger("pkc.route.exactTwoLess", 2);
+    private static final boolean FREE_FIRST = !"false".equals(System.getProperty("pkc.route.exactFreeFirst"));
     private static final int FREE_CROWD = 6;
     private static final int FREE_MANY = Integer.getInteger("pkc.route.exactMany", 4);
     private static final double WHOLE_SHARE = 0.9;
@@ -321,7 +322,7 @@ public final class ExactLane implements Runnable {
         if (way == null || way.ticks() != best) return true;
         if (way != tailed) follow(way);
         boolean windows = tailsOver || left > config.tailFirst || freeHit >= 0 || best >= config.longFrom && freeLevel == 0;
-        if (windows && (freeHit < 0 && near(way) || frees(way))) return true;
+        if (windows && (freeHit < 0 && !freesFirst() && near(way) || frees(way))) return true;
         if ((reached > 0 || tailsOver) && others(way, tailsOver ? 2 : 1)) return true;
         if (tailsOver) {
             if (wholeAgain || way.clicks || best > config.longest || Math.max(refused, hopeless) >= best - 1) return false;
@@ -791,6 +792,10 @@ public final class ExactLane implements Runnable {
             open.add(free);
             return free;
         }
+    }
+
+    private boolean freesFirst() {
+        return FREE_FIRST && config.freeNanos > 0L && freeLevel == 0;
     }
 
     private boolean near(Way way) throws Exception {
