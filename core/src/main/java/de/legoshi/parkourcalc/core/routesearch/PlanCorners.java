@@ -41,6 +41,8 @@ final class PlanCorners {
     private static final double HOP_RANK = Double.parseDouble(System.getProperty("pkc.route.ladderHopRank", "8"));
     private static final double HOP_DEEPER = Double.parseDouble(System.getProperty("pkc.route.ladderHopDeeper", "12"));
     private static final double HOPPING = Double.parseDouble(System.getProperty("pkc.route.ladderHopShare", "0.5"));
+    private static final int HOPS_WAITING = 5000;
+    private static final double HOP_PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ladderHopPatience", "50"));
     private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
 
     interface Lander {
@@ -350,6 +352,9 @@ final class PlanCorners {
     }
 
     synchronized void askHop(WindowPlan plan, PlanDraft draft, PlanRoot root, int target, double miss) {
+        if (barren > HOP_PATIENCE && asks.size() >= HOPS_WAITING) {
+            return;
+        }
         if (fresh(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)), draft.ticks)) {
             Ask ask = new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, target, orders++, false);
             ask.rank = target + HOP_RANK * miss - HOP_DEEPER * root.hopped;
@@ -374,7 +379,7 @@ final class PlanCorners {
         while (!standing.isEmpty() && standing.peek().target >= limit) {
             standing.poll();
         }
-        double share = hops ? HOPPING : (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
+        double share = hops ? HOPPING * Math.max(1.0, barren / HOP_PATIENCE) : (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
         boolean none = asks.isEmpty() && later.isEmpty();
         boolean slow = !standing.isEmpty() && (none ? found || idle : found && spentSlowly <= SLOWLY * spent);
         if (none && !slow || !idle && (others < FROM || spent * share >= others)) {
