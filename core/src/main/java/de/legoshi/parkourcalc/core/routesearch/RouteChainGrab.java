@@ -39,6 +39,7 @@ final class RouteChainGrab {
     private static final int SPARE = 14;
     private static final int LATER = "false".equals(System.getProperty("pkc.route.grabLater")) ? 0 : 14;
     private static final int CLIMBS = 24;
+    private static final int REST_TICKS = 2;
 
     private final FastWorld[] worlds;
     private final int x;
@@ -127,13 +128,13 @@ final class RouteChainGrab {
 
     PlanSearch search(FastPlayer from, int least, boolean lands, BooleanSupplier stopped, Caught caught) {
         Map<FastWorld, FastWorld> stepped = new IdentityHashMap<FastWorld, FastWorld>();
-        FastWorld[] later = new FastWorld[worlds.length];
-        for (int i = 0; i < worlds.length; i++) {
-            later[i] = stepped.computeIfAbsent(worlds[i], this::stepped);
-        }
         PlanSearch.Config c = new PlanSearch.Config();
         stands = lands;
         c.maxTicks = least + (lands ? SPARE + extra : CLIMBS);
+        FastWorld[] later = new FastWorld[Math.min(worlds.length, c.maxTicks + REST_TICKS)];
+        for (int i = 0; i < later.length; i++) {
+            later[i] = stepped.computeIfAbsent(worlds[i], this::stepped);
+        }
         c.cancelled = stopped;
         c.slices = true;
         c.threads = 1;

@@ -186,7 +186,7 @@ final class RouteChainFirst {
     private static final double MOTION = 5.0;
     private static final double SLOWER = 1.5;
     private static final int PLACES = 2;
-    private static final int OPEN = 2;
+    private static final int OPEN = Integer.getInteger("pkc.route.chainOpenHeads", 0);
     private static final int OWN_SHARE = 5;
     private static final boolean BENDS = !"false".equals(System.getProperty("pkc.route.chainBends"));
     private static final int LEAST_REST = 3;

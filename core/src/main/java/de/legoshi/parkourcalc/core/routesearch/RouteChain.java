@@ -67,7 +67,7 @@ public final class RouteChain {
         public boolean onlyGiven = Boolean.getBoolean("pkc.chain.onlyGiven");
         public boolean guessed;
         public int heads = -1;
-        public int open = 8;
+        public int open = Integer.getInteger("pkc.route.chainOpen", 1);
         public int openWhenFound = 2;
         public int newest = Integer.getInteger("pkc.route.chainNewest", 2);
         public BooleanSupplier crowded = () -> false;
@@ -119,8 +119,9 @@ public final class RouteChain {
     private static final double CLOSE_END = 0.02;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final boolean VIAS = !"false".equals(System.getProperty("pkc.route.chainVias"));
-    private static final long GRAB_NANOS = Long.getLong("pkc.route.grabMillis", 3000L) * 1_000_000L;
+    private static final long GRAB_NANOS = Long.getLong("pkc.route.grabMillis", 2000L) * 1_000_000L;
     private static final boolean PAUSES = !"false".equals(System.getProperty("pkc.route.chainPauses"));
+    private static final boolean RUNGS_ALONE = !"false".equals(System.getProperty("pkc.route.grabAlone"));
     private static final int GRAB_FADES = Integer.getInteger("pkc.route.grabFades", 1);
     private static final double GRIP = 0.3;
     private static final double SWIFT = Double.parseDouble(System.getProperty("pkc.route.chainSwift", "0.05"));
@@ -209,7 +210,8 @@ public final class RouteChain {
     private static final double WAIT_NEAR = 2.0;
     private static final boolean CLIMBS_QUICKER = !"false".equals(System.getProperty("pkc.route.chainClimbsQuicker"));
     private static final double CLIMB_BESIDE = 1.5;
-    private static final int ENOUGH = Integer.getInteger("pkc.route.chainEnough", 0);
+    private static final double ENOUGH = Double.parseDouble(System.getProperty("pkc.route.chainEnough", "1"));
+    private static final double ENOUGH_SHARE = 0.125;
     private static final double TURN_COST = Double.parseDouble(System.getProperty("pkc.route.chainTurnCost", "20"));
     private static final int TURNS_COUNTED = 3;
     private static final boolean LESSONS = !"false".equals(System.getProperty("pkc.route.chainLessons"));
@@ -328,6 +330,7 @@ public final class RouteChain {
         int kepts;
         long landedAt;
         long keptAt;
+        long turnBegan;
 
         Leg(Stop from, RouteChainMap.Node to, int least, double hops) {
             this(from, to, least, hops, null);
@@ -378,6 +381,7 @@ public final class RouteChain {
 
         void close() {
             turns.clear();
+            names.clear();
             plates.clear();
             mapped = null;
             opened = false;
@@ -385,6 +389,9 @@ public final class RouteChain {
         }
 
         boolean waits() {
+            if (grabs && RUNGS_ALONE) {
+                return nanos > GRAB_LOOK_NANOS && !settled() && climbing(this);
+            }
             if (!swims || settled()) {
                 return false;
             }
@@ -393,6 +400,10 @@ public final class RouteChain {
                 return !opened && (config.crew.needs(config.threads) || config.crew.behind(to.surface, level));
             }
             return config.crew.full(to.surface, level, config.threads);
+        }
+
+        private long given() {
+            return RUNGS_ALONE && !settled() && RouteChain.this.missed.getOrDefault(RouteChain.this.missed(from, to), 0) > 1 ? Math.min(grabNanos, GRAB_LOOK_NANOS) : grabNanos;
         }
 
         boolean hopeless() {
@@ -641,6 +652,7 @@ public final class RouteChain {
                 long before = search.work();
                 long sliceBegan = System.nanoTime();
                 int had = landed;
+                turnBegan = before;
                 now = search;
                 kepts = 0;
                 search.slice(grabs ? work == 0L ? GRAB_FIRST : GRAB_WORK : swims ? RouteChainSwim.SLICE : config.sliceWork);
@@ -659,10 +671,11 @@ public final class RouteChain {
                     }
                 } else if (search.idle()) {
                     turns.remove(search);
+                    names.remove(search);
                     RouteChainGrab grab = plates.remove(search);
                     grab(grab == null ? null : grab.after(search));
                 }
-                done = turns.isEmpty() || grabs && nanos + System.nanoTime() - t0 > grabNanos;
+                done = turns.isEmpty() || grabs && nanos + System.nanoTime() - t0 > given();
             }
         }
     }
@@ -685,7 +698,7 @@ public final class RouteChain {
     private final Map<List<Object>, Integer> failed = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> blocked = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> climbs = new ConcurrentHashMap<List<Object>, Integer>();
-    private final Map<List<Object>, Integer> missed = new HashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> missed = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, List<double[]>> spreads = new HashMap<List<Object>, List<double[]>>();
     private final Map<List<Object>, Integer> joints = new HashMap<List<Object>, Integer>();
     private final long began = System.nanoTime();
@@ -1671,8 +1684,8 @@ public final class RouteChain {
         }
         leg.keptAt = System.nanoTime();
         leg.landedAt = leg.kepts++ == 0 ? leg.keptAt : leg.landedAt;
-        if (ENOUGH > 0 && !settled() && leg.kepts >= ENOUGH) {
-            now.rest();
+        if (ENOUGH > 0.0 && leg.kepts == 1 && !settled()) {
+            now.rest((long) (ENOUGH * Math.max(ENOUGH_SHARE * config.sliceWork, now.work() - leg.turnBegan)));
         }
     }
 
@@ -2508,6 +2521,16 @@ public final class RouteChain {
             Rung rung = new Rung(hop.to, before + hop.ticks, floor, via);
             rungs.merge(cell(hop.to), rung, (a, b) -> a.ticks <= b.ticks ? a : b);
         }
+    }
+
+    private boolean climbing(Leg leg) {
+        List<Object> key = missed(leg.from, leg.to);
+        for (Leg other : legs) {
+            if (other != leg && other.busy && other.grabs && other.from.node == leg.from.node && key.equals(missed(other.from, other.to))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean looked(Leg leg) {
