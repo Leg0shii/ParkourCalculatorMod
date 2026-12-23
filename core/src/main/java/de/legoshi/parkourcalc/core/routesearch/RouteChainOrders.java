@@ -43,7 +43,7 @@ final class RouteChainOrders {
         this.goal = goal;
         this.over = over;
         this.on = ASKED == null ? threads >= CREW : !"false".equals(ASKED);
-        this.threads = THREADS > 0 ? THREADS : Math.max(1, threads / 7);
+        this.threads = THREADS > 0 ? THREADS : threads < 3 ? 0 : Math.max(1, threads / 7);
         this.found = found;
     }
 
@@ -53,7 +53,7 @@ final class RouteChainOrders {
 
     synchronized boolean due(int ticks) {
         shortest = Math.min(shortest, ticks);
-        return running == 0 && (ticks < asked || WIDE > 0 && threads >= WIDE && ticks < widely) && !over.getAsBoolean();
+        return threads > 0 && running == 0 && (ticks < asked || WIDE > 0 && threads >= WIDE && ticks < widely) && !over.getAsBoolean();
     }
 
     synchronized boolean busy() {
