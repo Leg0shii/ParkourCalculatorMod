@@ -52,6 +52,8 @@ final class ExactWorldsModes implements Cloneable {
     private static final double WIDE_LOOK = 0.25;
     private static final double FINE_LOOK = 0.03;
     private static final double MOST_LOOK = 20.0;
+    private static final double RIM_LOOK = 1.0e-3;
+    private static final int RIM_LOOKS = 200;
     private static final double EYE_HIGH = 1.63;
     private static final double RIM = 1.31;
     private static final double STEP = 0.61;
@@ -613,7 +615,7 @@ final class ExactWorldsModes implements Cloneable {
         return true;
     }
 
-    double[] facing(ProofNode node, int mode, FastPlayer at) {
+    double[] facing(ProofNode node, int mode, FastPlayer at, double[] rim) {
         int found = -1;
         for (int i = 0; i < presses.length; i++) {
             if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN) continue;
@@ -635,6 +637,15 @@ final class ExactWorldsModes implements Cloneable {
             }
             if (Double.isNaN(low)) continue;
             return new double[] {edge(world, at, button, low, -step), edge(world, at, button, high, step)};
+        }
+        if (rim == null) return null;
+        double along = Math.toDegrees(Math.atan2(-rim[0], rim[1]));
+        if (Math.abs(Math.IEEEremainder(along - middle, 360.0)) > 90.0) along += 180.0;
+        for (int i = 0; i <= RIM_LOOKS; i++) {
+            for (int side = -1; side <= 1; side += 2) {
+                double yaw = along + side * i * RIM_LOOK;
+                if (sees(world, at, button, yaw)) return new double[] {edge(world, at, button, yaw, -FINE_LOOK), edge(world, at, button, yaw, FINE_LOOK)};
+            }
         }
         return null;
     }

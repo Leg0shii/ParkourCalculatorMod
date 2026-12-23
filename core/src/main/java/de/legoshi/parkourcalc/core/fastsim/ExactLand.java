@@ -358,7 +358,7 @@ final class ExactLand {
         double[] inner = ExactWorldsSight.inner(sights[t], spot, INNER);
         at.posX = inner[0];
         at.posZ = inner[1];
-        double[] seen = rules.modes.facing(node, way.modes[t], at);
+        double[] seen = rules.modes.facing(node, way.modes[t], at, ExactWorldsSight.along(sights[t], spot));
         if (seen == null) return;
         gaze[t] = seen;
         double[] to = held(t, c.aimX[t], c.aimZ[t]);
@@ -530,7 +530,7 @@ final class ExactLand {
         }
         double size = Math.hypot(ux, uz);
         double wanted = Math.toDegrees(Math.atan2(-ux, uz));
-        double[] seen = sights[t] == null ? null : rules.modes.facing(way.nodes.get(t), way.modes[t], p);
+        double[] seen = sights[t] == null ? null : rules.modes.facing(way.nodes.get(t), way.modes[t], p, ExactWorldsSight.along(sights[t], new double[] {p.posX, p.posZ}));
         for (int held : sights[t] == null ? HELD : LOOKING) {
             double[] rise = {Double.NaN, Double.NaN};
             for (int more = 0; more < (p.onGround || rules.water != null ? 4 : 2); more++) {
