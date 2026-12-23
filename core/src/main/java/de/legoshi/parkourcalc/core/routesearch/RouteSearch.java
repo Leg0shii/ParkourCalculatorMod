@@ -1282,7 +1282,10 @@ public final class RouteSearch {
 
     private void dropCandidates() {
         orphaned.clear();
-        for (Expander e : expanders) e.pending.clear();
+        for (Expander e : expanders) {
+            e.pending.clear();
+            Arrays.fill(e.nearRows, null);
+        }
         synchronized (chunkPool) {
             chunkPool.clear();
         }

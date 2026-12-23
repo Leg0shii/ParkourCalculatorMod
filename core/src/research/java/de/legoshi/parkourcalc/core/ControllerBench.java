@@ -229,6 +229,7 @@ public final class ControllerBench {
             c.poll();
         }
         if (c.pathChoice() != null) swaps(rig, c);
+        System.out.println("  work: " + c.workNote());
         boolean lands = last > 0 && rig.lands(c.insertedAt(), last);
         boolean valid = lands && rig.sameAfterSaving(c.insertedAt(), last);
         System.out.println(String.format(Locale.ROOT, "CTL %s %s threads %d | first %s | final %s | total %.1f s%s, real %.1f s | %s%s", name, how, threads,

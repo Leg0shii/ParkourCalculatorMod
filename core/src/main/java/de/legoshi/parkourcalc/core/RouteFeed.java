@@ -21,16 +21,18 @@ final class RouteFeed {
     private static final long QUICK_AFTER_NANOS = Long.getLong("pkc.route.calmQuietMs", 400L) * 1_000_000L;
     private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 1500L) * 1_000_000L;
 
+    private static final boolean QUICK_PASS = !"false".equals(System.getProperty("pkc.route.quickPass"));
+
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
     private static final int FULL_BESIDE = Integer.getInteger("pkc.route.calmFullShare", 2);
-    private static final long SETTLE_NANOS = Long.getLong("pkc.route.settleMs", 6000L) * 1_000_000L;
-    private static final long LAST_NANOS = Long.getLong("pkc.route.lastCalmMs", 1500L) * 1_000_000L;
-    private static final long LONGER_NANOS = Long.getLong("pkc.route.longerWaitMs", 7000L) * 1_000_000L;
+    private static final long CALM_ENDS_NANOS = Long.getLong("pkc.route.calmEndsMs", 8000L) * 1_000_000L;
     private static final long LONG_ROUTE_NANOS = Long.getLong("pkc.route.longCalmWaitMs", 18000L) * 1_000_000L;
     private static final int LONG_ROUTE_TICKS = 90;
     private static final double SAME_RATE = 1.0e-6;
 
     private static final long CUT_AGAIN_MILLIS = 100L;
+    private static final long LAST_LOOK_NANOS = Long.getLong("pkc.route.lastLookMs", 200L) * 1_000_000L;
+    private static final long LAST_WAIT_MILLIS = 400L;
     static final int RAW = 0;
     static final int FIRST = 1;
     static final int QUICK = 2;
@@ -96,7 +98,6 @@ final class RouteFeed {
     private boolean closing;
     private boolean cut;
     private boolean overdue;
-    private boolean evened;
     private int calming;
     private WaveRoute calmed;
     private List<InputRow> calmedRows;
@@ -105,6 +106,7 @@ final class RouteFeed {
     private Candidate pending;
     private List<InputRow> kept;
     private String keptSource = "";
+    private long calmEndsNanos = CALM_ENDS_NANOS;
     private CalmerLength.Result longer;
     private List<InputRow> slower;
 
@@ -180,7 +182,7 @@ final class RouteFeed {
         ticks = rows.size();
         cut();
         if (worker == null) {
-            worker = crew.urgent("pkc-route-feed", this::work);
+            worker = crew.calm("pkc-route-feed", this::work);
             worker.start();
         }
         notifyAll();
@@ -189,6 +191,11 @@ final class RouteFeed {
 
     RouteFeed on(RouteCrew threads) {
         crew = threads;
+        return this;
+    }
+
+    RouteFeed calmEndsAfter(long nanos) {
+        calmEndsNanos = nanos;
         return this;
     }
 
@@ -415,27 +422,17 @@ final class RouteFeed {
         }
         if (w == null) return;
         boolean interrupted = false;
-        long left = closingNanos();
-        boolean wentOn = false;
-        boolean waited = !CalmerLength.ON;
+        long end = System.nanoTime() + closingNanos();
         while (w.isAlive()) {
             try {
-                if (left > 0L) {
-                    w.join(Math.max(1L, left / 1_000_000L));
-                } else if (!wentOn) {
-                    wentOn = true;
-                    awaitLongRoute(w);
-                } else if (!waited) {
-                    waited = true;
-                    awaitLonger(w);
-                } else {
+                boolean late = System.nanoTime() >= end;
+                if (late) {
                     synchronized (this) {
                         overdue = true;
                         cut();
                     }
-                    w.join(CUT_AGAIN_MILLIS);
                 }
-                left = 0L;
+                w.join(late ? LAST_WAIT_MILLIS : CUT_AGAIN_MILLIS);
             } catch (InterruptedException e) {
                 interrupted = true;
             }
@@ -443,28 +440,8 @@ final class RouteFeed {
         if (interrupted) Thread.currentThread().interrupt();
     }
 
-    private void awaitLongRoute(Thread w) throws InterruptedException {
-        long end = System.nanoTime() + LONG_ROUTE_NANOS;
-        while (w.isAlive() && System.nanoTime() < end) {
-            synchronized (this) {
-                if (stops > 0 || best == null || best.size() <= LONG_ROUTE_TICKS || settled() || calming == FULL && evened) return;
-            }
-            w.join(CUT_AGAIN_MILLIS);
-        }
-    }
-
-    private void awaitLonger(Thread w) throws InterruptedException {
-        long end = System.nanoTime() + LONGER_NANOS;
-        while (w.isAlive() && System.nanoTime() < end) {
-            synchronized (this) {
-                if (stops > 0 || calming != FULL || settled() || CalmerLength.calm(shownRate)) return;
-            }
-            w.join(CUT_AGAIN_MILLIS);
-        }
-    }
-
     private synchronized long closingNanos() {
-        return Math.max(LAST_NANOS, SETTLE_NANOS - (System.nanoTime() - gainedAt));
+        return best != null && best.size() > LONG_ROUTE_TICKS ? LONG_ROUTE_NANOS : calmEndsNanos;
     }
 
     private void work() {
@@ -492,7 +469,6 @@ final class RouteFeed {
                     running = w;
                     widen();
                     calming = next;
-                    evened = false;
                     cut = false;
                 }
                 calm(w, rows, from, next);
@@ -510,7 +486,7 @@ final class RouteFeed {
     private int nextLevel() throws InterruptedException {
         if (stops > 1 || overdue && level >= QUICK) return -1;
         if (level < FIRST) return stops > 0 ? QUICK : FIRST;
-        if (level < QUICK) {
+        if (level < QUICK && (QUICK_PASS || stops > 0 || overdue)) {
             long left = QUICK_AFTER_NANOS - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || stops > 0) return QUICK;
             wait(Math.max(1L, left / 1_000_000L));
@@ -566,14 +542,15 @@ final class RouteFeed {
         final boolean[] early = new boolean[1];
         String told;
         try {
+            boolean last;
+            synchronized (this) {
+                last = next < FULL && (stops > 0 || overdue);
+                if (next < FULL) w.near = calmest;
+            }
+            if (last) w.lastNanos = LAST_LOOK_NANOS;
             w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
-            if (next == FIRST) w.quickCap = FIRST_LOOK_CAP;
-            w.onCalmed = () -> {
-                early[0] |= offered(w, rows, from);
-                synchronized (this) {
-                    evened = next == FULL;
-                }
-            };
+            if (next == FIRST || last) w.quickCap = FIRST_LOOK_CAP;
+            w.onCalmed = () -> early[0] |= offered(w, rows, from);
             if (next == FULL && calmedRows == rows) w.continues(calmed);
             w.slower = slower(rows);
             w.calm(rows, next < FULL);
