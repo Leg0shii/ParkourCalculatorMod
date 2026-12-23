@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 
 final class RouteChainOrders {
 
@@ -114,9 +115,10 @@ final class RouteChainOrders {
     private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
     private Map<List<Object>, Integer> taught = new ConcurrentHashMap<List<Object>, Integer>();
+    private static final int FAULTS = Integer.getInteger("pkc.route.ordersFaults", 8);
     private static final boolean TEACHES = !"false".equals(System.getProperty("pkc.route.ordersTaught"));
     private int running;
-    private boolean broken;
+    private int faults;
     private volatile int shortest = Integer.MAX_VALUE;
     private int calls;
     private long spent;
@@ -267,7 +269,7 @@ final class RouteChainOrders {
         int threads;
         Way way;
         synchronized (this) {
-            if (map == null || broken || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= most() || over.getAsBoolean()) {
+            if (map == null || faults > FAULTS || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= most() || over.getAsBoolean()) {
                 return false;
             }
             List<Order> due = due(false);
@@ -297,8 +299,11 @@ final class RouteChainOrders {
             search(order, way, threads, wide, now, yielded);
         } catch (RuntimeException e) {
             synchronized (this) {
-                note.append(" stopped by ").append(e).append(Arrays.stream(e.getStackTrace()).findFirst().map(at -> " in " + at).orElse(""));
-                broken = true;
+                note.append(" stopped by ").append(told(e));
+                if (TRACE) {
+                    trace("STOPPED by " + told(e));
+                }
+                faults++;
             }
         } finally {
             synchronized (this) {
@@ -315,6 +320,14 @@ final class RouteChainOrders {
             }
         }
         return true;
+    }
+
+    private static String told(Throwable problem) {
+        Throwable first = problem;
+        while (first.getCause() != null) {
+            first = first.getCause();
+        }
+        return first + Arrays.stream(first.getStackTrace()).filter(at -> at.getClassName().contains(".Route") || at.getClassName().contains(".Plan")).limit(4).map(at -> " in " + at).collect(Collectors.joining());
     }
 
     private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, boolean[] yielded, long since, boolean wide) {

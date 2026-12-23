@@ -1651,13 +1651,15 @@ final class RouteOrderFlight {
     }
 
     private void keep(RouteOrderLabel label, RouteOrderLabel known, int from) {
-        label.x = Arrays.copyOf(known.x, label.tick + 1);
-        label.z = Arrays.copyOf(known.z, label.tick + 1);
-        System.arraycopy(relax.placeX, 0, label.x, from, n + 1);
-        System.arraycopy(relax.placeZ, 0, label.z, from, n + 1);
+        double[] x = Arrays.copyOf(known.x, label.tick + 1);
+        double[] z = Arrays.copyOf(known.z, label.tick + 1);
+        System.arraycopy(relax.placeX, 0, x, from, n + 1);
+        System.arraycopy(relax.placeZ, 0, z, from, n + 1);
         label.drag = relax.drag[n - 1];
         label.moveX = relax.drag[n - 1] * (relax.placeX[n] - relax.placeX[n - 1]);
         label.moveZ = relax.drag[n - 1] * (relax.placeZ[n] - relax.placeZ[n - 1]);
+        label.z = z;
+        label.x = x;
     }
 
     private static int landing(double[][] known) {

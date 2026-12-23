@@ -38,7 +38,7 @@ final class RouteOrderLabel {
     final PlanCells cells;
     final double bounce;
     final boolean ends;
-    double[] x;
+    volatile double[] x;
     double[] z;
     double moveX;
     double moveZ;

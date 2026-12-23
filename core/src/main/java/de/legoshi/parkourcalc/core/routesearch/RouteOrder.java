@@ -2515,12 +2515,14 @@ final class RouteOrder {
         }
 
         private boolean near(PlanReach.Climb climb, PlanReach.Leg leg) {
-            if (from.x == null || from.surface < 0) {
+            double[] x = from.x;
+            double[] z = from.z;
+            if (x == null || z == null || from.surface < 0) {
                 return true;
             }
             PlanLadder ladder = map.ladders[climb.ladder];
-            double dx = outside(from.x[from.tick], ladder.x);
-            double dz = outside(from.z[from.tick], ladder.z);
+            double dx = outside(x[from.tick], ladder.x);
+            double dz = outside(z[from.tick], ladder.z);
             double away = Math.hypot(dx, dz);
             double speed = away <= SHIFT ? 0.0 : (from.moveX * dx + from.moveZ * dz) / away;
             double moved = SHIFT;
