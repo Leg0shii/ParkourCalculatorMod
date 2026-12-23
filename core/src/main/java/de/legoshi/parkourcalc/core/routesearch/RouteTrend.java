@@ -86,6 +86,11 @@ public final class RouteTrend {
     private static final double SPREAD = 0.25;
     private static final double[] SLACK = {-16.0, -8.0, 0.0, 8.0, 16.0};
     private static final double FREE_STEP = 15.0;
+    private static final int RAMP_LOOKS = Integer.getInteger("pkc.route.trendRampLooks", 30);
+    private static final double RAMP_FAR = Double.parseDouble(System.getProperty("pkc.route.trendRampFar", "1.0"));
+    private static final int RAMP_FIRST = Integer.getInteger("pkc.route.trendRampFirst", 16);
+    private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.trendRough", "3"));
+    private static final int RAMPS = Integer.getInteger("pkc.route.trendRamps", 2);
     private static final double[][] STENCILS = {{1.0, -1.0}, {1.0, -2.0, 1.0}, {1.0, -3.0, 3.0, -1.0}};
     private static final double NONE = Double.MAX_VALUE;
 
@@ -193,6 +198,7 @@ public final class RouteTrend {
     private long until;
     private long whole;
     private long quiet;
+    private boolean rough;
     private double leading;
     private volatile long gainedAt;
 
@@ -267,6 +273,7 @@ public final class RouteTrend {
             starts.retainAll(Collections.singleton(best));
         }
         leading = best.given.score;
+        rough = leading > ROUGH;
         gainedAt = System.nanoTime();
         double most = FAR * best.given.score + MERGE_WORTH;
         starts.removeIf(start -> start.given.score > most);
@@ -308,7 +315,7 @@ public final class RouteTrend {
 
     private boolean spent() {
         long now = System.nanoTime();
-        return now >= until || quiet > 0L && now - gainedAt > quiet || cancelled.getAsBoolean();
+        return now >= until || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= RAMP_FIRST * starts.size()) || cancelled.getAsBoolean();
     }
 
     private void work(AtomicInteger seeds) {
@@ -455,6 +462,7 @@ public final class RouteTrend {
         final int[] tightest;
         Result base;
         final RouteCells cells;
+        final PlanKeysRamp ramp;
         final boolean exact;
         final double led;
         double damping;
@@ -479,6 +487,7 @@ public final class RouteTrend {
             backs = new int[n][][];
             led = RouteStyle.ON ? origin.turnRate : 0.0;
             cells = new RouteCells(model);
+            ramp = new PlanKeysRamp(model, false);
             start = new double[2][n + 1];
             for (int t = 0; t <= n; t++) {
                 start[0][t] = from.trace[t].posX;
@@ -614,11 +623,14 @@ public final class RouteTrend {
             way = new int[n];
             rise = new int[n];
             this.least = new double[n];
-            if (seed >= CHAINS.length && (!windowed || seed % 3 != 0)) {
-                if (random.nextInt(HOLDS) == 0) {
+            boolean early = seed < RAMP_FIRST;
+            if (seed >= CHAINS.length && (early || !windowed || seed % 3 != 0)) {
+                if (!early && random.nextInt(HOLDS) == 0) {
                     hold(random);
                 }
-                rekey(random);
+                if (RAMPS <= 0 || !early && random.nextInt(RAMPS) != 0 || !evened(random)) {
+                    rekey(random);
+                }
             }
             tried.incrementAndGet();
             Weights[] chain = CHAINS[seed < CHAINS.length ? seed : random.nextInt(CHAINS.length)];
@@ -693,6 +705,34 @@ public final class RouteTrend {
                     out = land(last);
                 }
             }
+        }
+
+        private boolean evened(Random random) {
+            double[] known = yaw;
+            int[] pressed = set;
+            double[][] thrust = {path.thrust[0].clone(), path.thrust[1].clone()};
+            double far = Math.pow(10.0, RAMP_FAR + 2.0 * random.nextDouble());
+            double least = NONE;
+            double[] turned = null;
+            int[] picked = null;
+            for (int look = 0; look < RAMP_LOOKS && !spent(); look++) {
+                yaw = known.clone();
+                set = pressed.clone();
+                if (!ramp.lay(PlanKeysRamp.roughest(origin.yaw, led, known, open, shut, random), open, shut, yaw, set, thrust, random)) {
+                    continue;
+                }
+                model.run(yaw, set, path);
+                double cost = own() + far * path.missed;
+                if (cost < least) {
+                    least = cost;
+                    turned = yaw;
+                    picked = set;
+                }
+            }
+            yaw = turned == null ? known : turned;
+            set = turned == null ? pressed : picked;
+            model.run(yaw, set, path);
+            return turned != null;
         }
 
         private int[] keys() {

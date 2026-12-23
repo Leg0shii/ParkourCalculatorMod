@@ -241,6 +241,10 @@ public final class ControllerBench {
         for (Map.Entry<Integer, List<InputRow>> e : kept.entrySet()) {
             Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + "." + e.getKey()), rig.absolute(keptAt, e.getValue()).getBytes(StandardCharsets.UTF_8));
         }
+        if (last > 0 && System.getProperty("pkc.ctl.absOut") != null) {
+            int at = c.insertedAt();
+            Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + ".final"), rig.absolute(at, new ArrayList<InputRow>(rig.inputs.getRows().subList(at, at + last))).getBytes(StandardCharsets.UTF_8));
+        }
         if (TAIL > 0 && last > 0) System.out.println("  " + rig.afterwards(c.insertedAt(), last));
         if (c.pressedAt() >= 0) System.out.println("  " + rig.click(c.pressedAt()));
         System.out.println("  routes: " + (last == 0 ? "-" : trail.toString()));

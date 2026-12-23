@@ -265,6 +265,7 @@ public final class PlanCalm {
         newton = new PlanKeysNewton(model, origin.yaw);
         newton.after = config.after;
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
+        ramp = new PlanKeysRamp(model, true);
         relax = new PlanKeysRelax(model, newton);
         double[][] place = new double[2][n + 1];
         for (int t = 0; t <= n; t++) {
@@ -940,7 +941,32 @@ public final class PlanCalm {
         }
     }
 
-    private boolean mixes(Draft next, Random random) {
+    private static final double RAMPS = Double.parseDouble(System.getProperty("pkc.calm.ramps", "0.03"));
+    private static final int RAMP_LOOKS = Integer.getInteger("pkc.calm.rampLooks", 10);
+    private PlanKeysRamp ramp;
+
+    private boolean evened(Draft now, Draft next, double price, Random random) {
+        Draft best = null;
+        for (int look = 0; look < RAMP_LOOKS; look++) {
+            Draft turned = now.copy();
+            if (!ramp.lay(PlanKeysRamp.roughest(origin.yaw, 0.0, now.yaw, 0, n, random), 0, n, turned.yaw, turned.set, now.path.thrust, random)) {
+                continue;
+            }
+            judge(turned);
+            best = best == null || turned.worth(price) < best.worth(price) ? turned : best;
+        }
+        if (best == null) {
+            return false;
+        }
+        next.yaw = best.yaw;
+        next.set = best.set;
+        return true;
+    }
+
+    private boolean mixes(Draft now, Draft next, double price, Random random) {
+        if (random.nextDouble() < RAMPS && evened(now, next, price, random)) {
+            return true;
+        }
         boolean mixed = random.nextDouble() < MIX && mix(next, random);
         if (!mixed && random.nextDouble() < HOLD) {
             if (random.nextDouble() < CHAIN) {
@@ -1009,7 +1035,7 @@ public final class PlanCalm {
             }
             Draft next = now.copy();
             drafts++;
-            if (!mixes(next, random)) {
+            if (!mixes(now, next, price, random)) {
                 moves(now, next, random);
             }
             if (round % 50 == 49 && now.path.missed < CLOSE && !keeping) {

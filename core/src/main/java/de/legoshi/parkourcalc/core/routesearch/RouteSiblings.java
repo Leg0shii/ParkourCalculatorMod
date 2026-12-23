@@ -197,7 +197,8 @@ final class RouteSiblings {
     }
 
     private void around(Route own, PlanCalm.Result from) {
-        for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
+        long began = System.nanoTime();
+        for (int next = 0; !over() && !tired(began) && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
             PlanCalm.Result now = best;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
                 from = now;
@@ -374,6 +375,10 @@ final class RouteSiblings {
         }
     }
 
+    private boolean tired(long since) {
+        return config.roughNanos > 0L && System.nanoTime() - Math.max(since, Math.max(gained, newKind)) > Math.max(config.roughNanos, quietNanos);
+    }
+
     private boolean quiet() {
         return System.nanoTime() - gained > (rough() ? Math.max(config.roughNanos, quietNanos) : quietNanos);
     }
@@ -406,7 +411,7 @@ final class RouteSiblings {
             long nothing = catches == SHIFT || catches == CATCHES[0] && rough() ? ROUGH_WAIT * NOTHING_NANOS : NOTHING_NANOS;
             long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(nothing, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
             boolean goesOn = OWN_WIDE && catches != null && rough() && newKind > began && now - newKind < KIND_NANOS;
-            return over() || ready.get() != 0L && now - ready.get() > most && !goesOn || now - fresh > config.dryNanos && (catches == null || newKind == 0L || !rough());
+            return over() || ready.get() != 0L && (tired(ready.get()) || now - ready.get() > most && !goesOn || now - fresh > config.dryNanos && (catches == null || newKind == 0L || !rough()));
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {
