@@ -88,9 +88,7 @@ final class RouteOrder {
     private static final int LARGER = 2;
     private static final boolean SELF = !"false".equals(System.getProperty("pkc.order.self"));
     private static final double LOW_ROOF = 0.5;
-    private static final int PROVED = 24;
-    private static final int PROVED_EACH = 2;
-    private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0"));
+    private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0.1"));
     private static final int DUCKED = 3;
     private static final int JUMPED = 12;
     private static final int BEHIND = 2;
@@ -425,7 +423,7 @@ final class RouteOrder {
                         synchronized (queue) {
                             queue.add(swap);
                         }
-                    } else if (swap.at.tick < swap.to.tick + even) {
+                    } else if (swap.at.tick < swap.to.tick + even && (PROVED_MISS <= 0.0 || proved(swap.at))) {
                         soonest.merge(swap.to.tick, swap.at.tick, Math::min);
                         landings.add(swap.at);
                         if (TELLS) {
@@ -516,23 +514,8 @@ final class RouteOrder {
                 break;
             }
             List<RouteOrderLabel> all = flown(at, step, run, self ? JUMPED + EXTRA : step.ticks + (step.ladder >= 0 ? CLIMBS_ON : EXTRA), ends);
-            all.sort(Comparator.comparingInt(to -> to.tick));
-            int tick = -1;
-            int same = 0;
-            int tried = 0;
             for (RouteOrderLabel to : all) {
-                same = to.tick == tick ? same + 1 : 0;
-                tick = to.tick;
-                if (best != null && to.tick >= best.tick || tried >= PROVED) {
-                    break;
-                }
-                if (same >= PROVED_EACH) {
-                    continue;
-                }
-                tried++;
-                if (PROVED_MISS <= 0.0 || proved(to)) {
-                    best = to;
-                }
+                best = best == null || to.tick < best.tick ? to : best;
             }
             if (best != null) {
                 best.node = step.to;
@@ -590,7 +573,7 @@ final class RouteOrder {
         for (RouteOrderLabel from = to.before; from.before != null && (hops < RECENT || from.x == null); from = from.before) {
             hops++;
         }
-        boolean solves = flight.solve(to, hops, 0.0, 0.0, to.ends ? goalRects() : null, PROVED_MISS) || to.miss <= PROVED_MISS;
+        boolean solves = flight.proves(to, hops, to.ends ? goalRects() : null, PROVED_MISS);
         flights.add(flight);
         return solves;
     }

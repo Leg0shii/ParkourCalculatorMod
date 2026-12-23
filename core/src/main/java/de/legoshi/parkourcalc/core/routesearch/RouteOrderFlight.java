@@ -957,6 +957,15 @@ final class RouteOrderFlight {
         presses = true;
     }
 
+    boolean proves(RouteOrderLabel label, int hops, List<double[]> goal, double most) {
+        enough = most;
+        try {
+            return solve(label, hops, 0.0, 0.0, goal, most);
+        } finally {
+            enough = Double.POSITIVE_INFINITY;
+        }
+    }
+
     RouteOrderLabel whole(RouteOrderLabel end, List<double[]> goal, double cut) {
         enough = cut;
         try {
