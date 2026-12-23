@@ -444,6 +444,7 @@ public final class ExactLane implements Runnable {
             note("free %d to %d %s%s%s%s %.2fs", free.at, free.to, free.round > 0 ? "again " : "", free.less > 1 ? free.less + " less " : "", free.said, found && !open(free.moves, free.from, way) ? " but not taken" : "", free.seconds);
             if (!found) continue;
             freeNext = Math.max(0, free.at - free.wide);
+            for (Free other : open) if (other.broken() && other.at < freeNext && other.at > free.at - span / 2) freeNext = other.at;
             freeHit = free.at;
             freeBold = Math.min(FREE_BOLD, 2 * free.less);
             handed = best == handedAt ? handed + 1 : 1;
@@ -653,6 +654,10 @@ public final class ExactLane implements Runnable {
                 done.set(true);
             }
             seconds = (System.nanoTime() - since) / 1.0e9;
+        }
+
+        private boolean broken() {
+            return moves.isEmpty() && said.startsWith("cut") && !said.equals(ExactWindow.CLOSE) && seconds * 1.0e9 < WHOLE_SHARE * nanos;
         }
 
         private void ask(long since) throws Exception {
