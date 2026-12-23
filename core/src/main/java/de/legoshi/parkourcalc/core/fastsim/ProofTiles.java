@@ -29,6 +29,9 @@ final class ProofTiles {
     private static final int SLIP = 2;
     private static final int TOUCH = 3;
 
+    private static final double SAME_LINE = 1.0e-9;
+    private static final boolean UNTOUCHED = Boolean.getBoolean("pkc.proof.untouched");
+
     static final class Tile {
         final int id;
         final double x0;
@@ -51,6 +54,15 @@ final class ProofTiles {
         double high(int axis) {
             return axis == 0 ? x1 : z1;
         }
+    }
+
+    static boolean apart(Tile a, Tile b) {
+        if (!UNTOUCHED || a == null || b == null) return false;
+        return parted(a.x0, a.x1, b.x0, b.x1) || parted(a.z0, a.z1, b.z0, b.z1);
+    }
+
+    private static boolean parted(double a0, double a1, double b0, double b1) {
+        return a1 == b0 || b1 == a0 || a1 < b0 - SAME_LINE || b1 < a0 - SAME_LINE;
     }
 
     private static final class Item {
