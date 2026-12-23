@@ -36,6 +36,7 @@ final class RouteChainOrders {
 
     private static final class Order {
         double[][] places;
+        FastPlayer[] states;
         int asked = Integer.MAX_VALUE;
         int widely = Integer.MAX_VALUE;
         boolean runs;
@@ -114,6 +115,7 @@ final class RouteChainOrders {
         } else if (order.ticks() <= states.length - 1) {
             return;
         }
+        order.states = states;
         order.places = new double[states.length][];
         for (int t = 0; t < states.length; t++) {
             order.places[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
@@ -159,6 +161,7 @@ final class RouteChainOrders {
         boolean wide = false;
         int threads;
         double[][] places;
+        FastPlayer[] states;
         synchronized (this) {
             if (map == null || broken || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= searches || over.getAsBoolean()) {
                 return false;
@@ -176,13 +179,14 @@ final class RouteChainOrders {
             running += threads;
             order.runs = true;
             places = order.places;
+            states = order.states;
             calls++;
         }
         long t0 = System.nanoTime();
         int[] now = {places.length - 1};
         boolean[] yielded = {false};
         try {
-            search(order, places, threads, wide, now, yielded);
+            search(order, places, states, threads, wide, now, yielded);
         } catch (RuntimeException e) {
             synchronized (this) {
                 note.append(" stopped by ").append(e);
@@ -203,13 +207,14 @@ final class RouteChainOrders {
         return true;
     }
 
-    private void search(Order order, double[][] places, int threads, boolean wide, int[] now, boolean[] yielded) {
+    private void search(Order order, double[][] places, FastPlayer[] states, int threads, boolean wide, int[] now, boolean[] yielded) {
         long since = System.nanoTime();
         AtomicLong last = new AtomicLong(since);
         AtomicInteger planned = new AtomicInteger(now[0]);
         RouteOrderLane lane = new RouteOrderLane(worlds, goal, map, threads, () -> over.getAsBoolean() || overtaken(order, planned.get()) || yields(order, now[0] < places.length - 1, last, yielded)
                 || !wide && now[0] == places.length - 1 && System.nanoTime() - since > PATIENCE * 1.0e9);
         lane.wide = wide;
+        lane.states = states;
         if (TRACE) {
             lane.note = this::trace;
         }
