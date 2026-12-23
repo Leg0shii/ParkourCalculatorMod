@@ -1264,7 +1264,7 @@ final class ProofMap {
             List<double[]> open = new ArrayList<double[]>();
             open.add(new double[] {p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past});
             for (int i = 0; i < open.size(); i++) {
-                for (double[] place : ledges(worlds, open.get(i), Math.min(p.low, p.foot), p.high, move, body, outside)) {
+                for (double[] place : ledges(worlds, open.get(i), Math.min(p.low, p.foot), Math.max(p.high, p.low + SAG), move, body, outside)) {
                     if (held == null) held = held(around, p);
                     trim(place, held);
                     if (place[3] <= place[2] || inside(open, place) || twin(made, p, place)) continue;
@@ -1339,7 +1339,7 @@ final class ProofMap {
             if (q.touch() || Math.min(q.low, q.foot) > Math.min(p.low, p.foot) || q.high < p.high || p.slime && !q.slime) continue;
             if (p.hang > p.low && q.hang < p.hang || p.risen && !q.risen || p.near.length > 0 && !Arrays.equals(q.near, p.near)) continue;
             if (!q.snags && q.low != p.low) continue;
-            out.add(new double[] {q.x0 - past, q.x1 + past, q.z0 - past, q.z1 + past});
+            out.add(new double[] {q.x0 - dry.past, q.x1 + dry.past, q.z0 - dry.past, q.z1 + dry.past});
         }
         return out;
     }
@@ -1373,7 +1373,7 @@ final class ProofMap {
             if (past < -EDGE || past > move) continue;
             double x0 = turn > 0 ? stop - move : stop - EDGE;
             double x1 = turn > 0 ? stop + EDGE : stop + move;
-            if (p[0] > x1 - 2 * EDGE || p[1] < x0 + 2 * EDGE) continue;
+            if (p[0] > x1 - EDGE || p[1] < x0 + EDGE) continue;
             for (int z = 0; z < 2; z++) {
                 double side = b[2 + z];
                 double z0 = Math.max(p[2], Math.max(a[2], z == 0 ? side - move : side));
