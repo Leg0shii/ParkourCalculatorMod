@@ -31,6 +31,7 @@ final class RouteOrderLane {
     private static final int LANDED_EACH = 6;
     private static final int NEAR = 4;
     private static final int WORTH = 2;
+    private static final boolean REPAIRS = Boolean.getBoolean("pkc.order.repairs");
     private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.order.spreads"));
     private static final int LEVELS = Integer.getInteger("pkc.order.levels", 4);
     private static final int LONGER = Integer.getInteger("pkc.order.longer", 1);
@@ -217,7 +218,7 @@ final class RouteOrderLane {
             out = landed(start, rects, was, "CLOSE SWAPS " + count);
             out = out == was ? spread(start, rects, was) : out;
         }
-        return out == was ? early(start, rects, was, 0) : out;
+        return out == was && REPAIRS ? early(start, rects, was, 0) : out;
     }
 
     private RouteOrderLabel spread(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {

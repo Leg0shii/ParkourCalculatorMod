@@ -663,7 +663,7 @@ final class RouteOrder {
             run(crew, all.size(), piece -> {
                 Spread one = all.get(next.getAndIncrement());
                 if (System.nanoTime() < until) {
-                    one.goes(least);
+                    one.goes(least, until);
                 }
             });
         } finally {
@@ -803,7 +803,7 @@ final class RouteOrder {
             return at.surface >= 0 && at.bounce <= 0.0;
         }
 
-        private void goes(AtomicInteger least) {
+        private void goes(AtomicInteger least, long until) {
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
             List<int[]> beam = new ArrayList<int[]>(Collections.singletonList(runs));
@@ -812,7 +812,7 @@ final class RouteOrder {
             int wholes = 0;
             Set<List<Integer>> asked = new HashSet<List<Integer>>();
             Map<int[], List<RouteOrderLabel.Turn>> bent = new HashMap<int[], List<RouteOrderLabel.Turn>>();
-            for (more = 0; lands == null && idle < SPREAD_IDLE && wholes < SPREAD_WHOLES; more++) {
+            for (more = 0; lands == null && System.nanoTime() < until && idle < SPREAD_IDLE && wholes < SPREAD_WHOLES; more++) {
                 Map<int[], Double> misses = new HashMap<int[], Double>();
                 double cut = SPREAD_FAR;
                 if (more == 1) {
