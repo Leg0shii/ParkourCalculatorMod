@@ -49,6 +49,9 @@ final class ExactWorldsModes implements Cloneable {
     private static final double ABOVE = 2.5;
     private static final double ARM = 5.1;
     private static final double EYE_LOW = 1.2;
+    private static final double WIDE_LOOK = 0.25;
+    private static final double FINE_LOOK = 0.03;
+    private static final double MOST_LOOK = 20.0;
     private static final double EYE_HIGH = 1.63;
     private static final double RIM = 1.31;
     private static final double STEP = 0.61;
@@ -608,6 +611,47 @@ final class ExactWorldsModes implements Cloneable {
             if (Double.isNaN(ButtonRay.pitch(world, at, presses[i].button(), yaw, yaw))) return false;
         }
         return true;
+    }
+
+    double[] facing(ProofNode node, int mode, FastPlayer at) {
+        int found = -1;
+        for (int i = 0; i < presses.length; i++) {
+            if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN) continue;
+            if (found >= 0 || presses[i].target() == null) return null;
+            found = i;
+        }
+        if (found < 0) return null;
+        FastWorld world = at(mode(node), node.tick);
+        int[] button = presses[found].button();
+        double[] target = presses[found].target();
+        double middle = Math.toDegrees(Math.atan2(at.posX - 0.5 * (target[0] + target[3]), 0.5 * (target[2] + target[5]) - at.posZ));
+        for (double step = WIDE_LOOK; step > FINE_LOOK; step *= 0.4) {
+            double low = Double.NaN;
+            double high = Double.NaN;
+            for (double off = -MOST_LOOK; off <= MOST_LOOK; off += step) {
+                if (!sees(world, at, button, middle + off)) continue;
+                if (Double.isNaN(low)) low = middle + off;
+                high = middle + off;
+            }
+            if (Double.isNaN(low)) continue;
+            return new double[] {edge(world, at, button, low, -step), edge(world, at, button, high, step)};
+        }
+        return null;
+    }
+
+    private static double edge(FastWorld world, FastPlayer at, int[] button, double seen, double step) {
+        double in = seen;
+        double out = seen + step;
+        for (int i = 0; i < 9; i++) {
+            double half = 0.5 * (in + out);
+            if (sees(world, at, button, half)) in = half;
+            else out = half;
+        }
+        return in;
+    }
+
+    private static boolean sees(FastWorld world, FastPlayer at, int[] button, double yaw) {
+        return !Double.isNaN(ButtonRay.pitch(world, at, button, (float) yaw, (float) yaw));
     }
 
     private static boolean covers(double[] outer, double[] inner) {

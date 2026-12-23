@@ -18,6 +18,8 @@ final class ExactWorldsSight {
     private static final int[] COARSE = {8, 2, 1};
     private static final double SURE = 1.0e-6;
     private static final double FLAT = 1.0e-9;
+    private static final double SLANT = 1.0e-3;
+    private static final double NEAR_EDGE = 0.02;
     private static final int AROUND = 7;
     private static final int DEEPEST = 12;
     private static final int DEEPER = 60;
@@ -311,15 +313,81 @@ final class ExactWorldsSight {
         for (int i = 0; i < n; i++) {
             double[] out = edge(best, i, turn);
             if (out == null) continue;
-            double left = Math.max(0.0, out[2] - ProofSet.INWARD - out[0] * spot[0] - out[1] * spot[1]);
+            double left = out[2] - ProofSet.INWARD - out[0] * spot[0] - out[1] * spot[1];
             boolean both = Math.abs(out[0]) > FLAT && Math.abs(out[1]) > FLAT;
             for (int axis = 0; axis < 2; axis++) {
                 if (!both) continue;
-                double way = left / (2.0 * Math.abs(out[axis]));
+                double way = left < 0.0 ? left / (Math.abs(out[0]) + Math.abs(out[1])) : left / (2.0 * Math.abs(out[axis]));
                 if (out[axis] > 0.0) room[2 * axis + 1] = Math.min(room[2 * axis + 1], spot[axis] + way);
                 else room[2 * axis] = Math.max(room[2 * axis], spot[axis] - way);
             }
         }
+    }
+
+    static List<double[]> edges(Collection<double[]> places) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] own : places) {
+            if (own.length <= 4) return new ArrayList<double[]>();
+            double turn = area(own) < 0.0 ? -1.0 : 1.0;
+            for (int i = 0; i < own.length / 2 - 2; i++) {
+                double[] edge = edge(own, i, turn);
+                if (edge == null) continue;
+                for (double[] place : places) {
+                    for (int k = 4; k < place.length; k += 2) edge[2] = Math.max(edge[2], edge[0] * place[k] + edge[1] * place[k + 1]);
+                }
+                out.add(edge);
+            }
+        }
+        return out;
+    }
+
+    static double[] inner(double[][] places, double[] spot, double by) {
+        double[] best = null;
+        double most = Double.NEGATIVE_INFINITY;
+        for (double[] place : places) {
+            double own = deep(place, spot[0], spot[1]);
+            if (own <= most) continue;
+            most = own;
+            best = place;
+        }
+        double[] out = spot.clone();
+        if (best == null || best.length <= 4) return out;
+        double turn = area(best) < 0.0 ? -1.0 : 1.0;
+        for (int round = 0; round < 3; round++) {
+            for (int i = 0; i < best.length / 2 - 2; i++) {
+                double[] edge = edge(best, i, turn);
+                if (edge == null || Math.abs(edge[0]) < SLANT || Math.abs(edge[1]) < SLANT) continue;
+                double over = edge[0] * out[0] + edge[1] * out[1] - edge[2] + by;
+                if (over <= 0.0) continue;
+                out[0] -= over * edge[0];
+                out[1] -= over * edge[1];
+            }
+        }
+        return out;
+    }
+
+    static double[] along(double[][] places, double[] spot) {
+        double[] best = null;
+        double most = Double.NEGATIVE_INFINITY;
+        for (double[] place : places) {
+            double own = deep(place, spot[0], spot[1]);
+            if (own <= most) continue;
+            most = own;
+            best = place;
+        }
+        if (best == null) return null;
+        double turn = area(best) < 0.0 ? -1.0 : 1.0;
+        double least = NEAR_EDGE;
+        double[] out = null;
+        for (int i = 0; i < best.length / 2 - 2; i++) {
+            double[] edge = edge(best, i, turn);
+            if (edge == null || Math.abs(edge[0]) < SLANT || Math.abs(edge[1]) < SLANT) continue;
+            double left = Math.abs(edge[2] - edge[0] * spot[0] - edge[1] * spot[1]);
+            if (left >= least) continue;
+            least = left;
+            out = new double[] {-edge[1], edge[0]};
+        }
+        return out;
     }
 
     private static double deep(double[] place, double x, double z) {

@@ -48,6 +48,7 @@ final class ExactLearn {
     private static final double CLOSE = 1.0e-7;
     private static final double STRONG = Double.parseDouble(System.getProperty("pkc.learn.strong", "0.01"));
     private static final double WEAK = 2.0e-4;
+    private static final double EARLY = Double.parseDouble(System.getProperty("pkc.learn.early", "0"));
     private static final double STRIDE = 0.2;
     private static final double ABOUT = 2.0e-4;
     private static final double WALK_AIR = 0.02 * 1.00006;
@@ -147,6 +148,7 @@ final class ExactLearn {
         final double[] speed;
         ExactLandStep webbed;
         int mode;
+        double[] seen;
 
         Move(ProofNode from, double[] box, ProofTiles.Tile tile, ProofNode to, ExactLandStep step, double[] goal, double[] speed, double pad) {
             this.from = from;
@@ -355,11 +357,21 @@ final class ExactLearn {
                     out.add(new double[] {by * x / size, by * z / size, lead * x / size, lead * z / size, (-far - SAME) / size});
                 }
             }
+            for (double[] edge : seen()) out.add(new double[] {edge[0], edge[1], 0.0, 0.0, -edge[2] - SAME});
             double[] all = new double[5 * out.size()];
             for (int i = 0; i < out.size(); i++) System.arraycopy(out.get(i), 0, all, 5 * i, 5);
             slopeRows = all;
             slopes = out.toArray(new double[0][]);
             return slopes;
+        }
+
+        private List<double[]> seen() {
+            Set<double[]> places = Collections.newSetFromMap(new IdentityHashMap<double[], Boolean>());
+            for (Move m : moves) {
+                if (m.seen == null) return Collections.emptyList();
+                places.add(m.seen);
+            }
+            return ExactWorldsSight.edges(places);
         }
 
         static void hull(double[] into, double[] from) {
@@ -1508,6 +1520,7 @@ final class ExactLearn {
                     if (problem.goal.possible(bare, next.y, next.y)) {
                         Move m = new Move(at, room, tile, bare, step, goal, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                         m.mode = mode;
+                        m.seen = rules.pressing();
                         m.webbed = webbed;
                         kinds.computeIfAbsent("goal " + m.group(), k -> new ArrayList<Move>()).add(m);
                     }
@@ -1516,6 +1529,7 @@ final class ExactLearn {
                     if (to == null) return;
                     Move m = new Move(at, room, tile, bare, step, null, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                     m.mode = mode;
+                    m.seen = rules.pressing();
                     m.webbed = webbed;
                     String key = to.key() + " " + next.y + " " + next.vy + " " + next.ground + " " + (m.joins() ? "" : walked(next.gait)) + " " + m.group();
                     targets.put(key, to);
@@ -3454,7 +3468,8 @@ final class ExactLearn {
                 return DEAD;
             }
         }
-        Split s = next(length);
+        Split s = EARLY > 0.0 ? weak(length, EARLY) : null;
+        if (s == null) s = next(length);
         if (s == null) s = kinds(length);
         if (s == null) s = weak(length, STRONG);
         if (s == null) s = pulled(length);
