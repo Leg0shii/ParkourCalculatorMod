@@ -61,6 +61,7 @@ final class RouteOrderFlight {
     private static final int FIRMEST = 8;
     private static final double HEAVIER = 3.0;
     private static final double FIRM = 0.93;
+    private static final boolean FITTING = !"false".equals(System.getProperty("pkc.order.fitting"));
     private static final double WALKED = 0.3;
     private static final double LEANS = 1.0;
     private static final double STILL_ROOM = 2.0e-4;
@@ -1495,6 +1496,32 @@ final class RouteOrderFlight {
         return side;
     }
 
+    private int open(int tick, int side, double[] b, double x, double z) {
+        int best = side;
+        double least = Double.MAX_VALUE;
+        for (int way = 0; way < RouteOrderDual.SIDES; way++) {
+            double deep = Math.abs(face(b, way) - (way < 2 ? x : z));
+            if (way != side && deep < least && !shut(tick, way, b)) {
+                least = deep;
+                best = way;
+            }
+        }
+        return best;
+    }
+
+    private boolean shut(int tick, int side, double[] b) {
+        double limit = (side & 1) == 0 ? -(face(b, side) + clear) : face(b, side) - clear;
+        if (limit + relax.bound(tick, side ^ 1) < -SAME) {
+            return true;
+        }
+        boolean none = stands.get(tick) != null && (lands[tick] || runs[tick]);
+        for (double[] rect : none ? stands.get(tick) : Collections.<double[]>emptyList()) {
+            int low = side < 2 ? 0 : 2;
+            none &= (side & 1) == 0 ? rect[low + 1] - inside < -limit : rect[low] + inside > limit;
+        }
+        return none;
+    }
+
     private boolean crossed(int t) {
         if (!crosses || halted(true, t) || halted(false, t)) {
             return false;
@@ -1516,6 +1543,10 @@ final class RouteOrderFlight {
                 Integer known = told ? null : turns.get(corner(b, -t));
                 known = known != null && known >= 2 && t - 1 <= done ? null : known;
                 first = known == null ? first : known >= 2;
+                if (FITTING && shut(first ? t - 1 : t, first ? alongZ : alongX, b) && (first || t - 1 > done) && !shut(first ? t : t - 1, first ? alongX : alongZ, b)) {
+                    first = !first;
+                    known = null;
+                }
                 int side = known == null ? first ? alongZ : alongX : known;
                 double limit = (side & 1) == 0 ? -(face(b, side) + clear) : face(b, side) - clear;
                 if (bound(first ? t - 1 : t, side, limit, stands.get(first ? t - 1 : t) == null || !lands[first ? t - 1 : t] && !runs[first ? t - 1 : t])) {
@@ -1862,6 +1893,9 @@ final class RouteOrderFlight {
         if (side == null) {
             side = side(tick, b);
             sides.put(key, side);
+        }
+        if (FITTING && shut(tick, side, b)) {
+            side = open(tick, side, b, x, z);
         }
         double face = face(b, side);
         double deep = side < 2 ? Math.abs(face - x) : Math.abs(face - z);
