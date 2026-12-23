@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.TreeSet;
 
 final class RouteChainFirst {
 
@@ -27,8 +29,11 @@ final class RouteChainFirst {
         final FastPlayer[] states;
         final int head;
         final Map<Integer, Integer> breaks = new HashMap<Integer, Integer>();
+        final Set<Integer> through = new TreeSet<Integer>();
+        final RouteChain.Stop end;
 
-        Tail(int[] keys, float[] yaws, FastPlayer[] states, int head) {
+        Tail(int[] keys, float[] yaws, FastPlayer[] states, int head, RouteChain.Stop end) {
+            this.end = end;
             this.keys = keys;
             this.yaws = yaws;
             this.states = states;
@@ -79,6 +84,10 @@ final class RouteChainFirst {
         boolean dry;
         boolean dropped;
         final Set<Head> links = new HashSet<Head>();
+        volatile Tail behind;
+        Tail piece;
+        double least;
+        int merging;
         int workers;
         long nanos;
         long idle;
@@ -88,6 +97,7 @@ final class RouteChainFirst {
             this.node = node;
             this.root = root;
             this.since = since;
+            this.least = node.left;
         }
 
         double load(long now) {
@@ -136,6 +146,9 @@ final class RouteChainFirst {
     private static final int LONGEST_WAIT = 200;
     private static final int LEAST_WAIT = 4;
     private static final int WAITS_KEPT = 2;
+    private static final boolean MERGES = !"false".equals(System.getProperty("pkc.route.chainMerges"));
+    private static final double PIECE_STEP = 4.0;
+    private static final int MOST_MERGING = Integer.getInteger("pkc.route.chainMostMerging", 24);
 
     private final WaveSearch.Goal reach;
     private final RouteChain main;
@@ -157,6 +170,8 @@ final class RouteChainFirst {
     private int tries;
     private int joined;
     private int untimely;
+    private int merged;
+    private int overtaken;
     private boolean released;
 
     static int heads(RouteChain.Config config, double left) {
@@ -277,6 +292,61 @@ final class RouteChainFirst {
         for (Tail tail : tails) {
             pair(landing, tail);
         }
+        if (MERGES) {
+            pieces(landing);
+        }
+    }
+
+    private void pieces(Landing landing) {
+        Head own = heads.get(landing.head);
+        RouteChain.Stop stop = landing.stop;
+        for (Head ahead : heads.subList(landing.head + 1, heads.size())) {
+            if (!ahead.done && ahead.piece != null) {
+                pair(landing, ahead.piece);
+            }
+        }
+        if (stop.poor || own.done) {
+            return;
+        }
+        own.least = Math.min(own.least, stop.node.left);
+        for (Head ahead : heads.subList(landing.head + 1, heads.size())) {
+            if (!ahead.done && own.least < ahead.least) {
+                ahead.done = true;
+                overtaken++;
+            }
+        }
+        boolean further = own.piece == null || stop.node.left <= own.piece.end.node.left - PIECE_STEP;
+        if (landing.head > 0 && further && stop.before != null && stop.before.before != null) {
+            own.piece = piece(landing);
+            for (Landing other : landings) {
+                if (other.head < landing.head) {
+                    pair(other, own.piece);
+                }
+            }
+        }
+    }
+
+    private Tail piece(Landing landing) {
+        RouteChain.Stop root = landing.stop;
+        while (root.before != null) {
+            root = root.before;
+        }
+        int[] keys = RouteChain.keys(landing.stop);
+        float[] yaws = RouteChain.yaws(landing.stop);
+        return new Tail(keys, yaws, states(heads.get(landing.head).since, root.player.copy(), keys, yaws), landing.head, landing.stop);
+    }
+
+    private FastPlayer[] states(int since, FastPlayer p, int[] keys, float[] yaws) {
+        FastPlayer[] states = new FastPlayer[keys.length + 1];
+        Movement189 movement = Movement189.on(main.worldAt(since));
+        states[0] = p.copy();
+        for (int t = 0; t < keys.length; t++) {
+            p.yaw = yaws[t];
+            movement.world(main.worldAt(since + t));
+            movement.tick(p, keys[t]);
+            states[t + 1] = p.copy();
+        }
+        return states;
     }
 
     private void pair(Landing landing, Tail tail) {
@@ -294,7 +364,7 @@ final class RouteChainFirst {
                 double away = Math.hypot(o.posX - p.posX, o.posZ - p.posZ);
                 if (away < FAR && timed && breaks(tail, now - t) >= t) {
                     untimely++;
-                    early = Math.min(early, wait(tail, now, t));
+                    early = tail.end != null ? early : Math.min(early, wait(tail, now, t));
                 } else if (away < FAR) {
                     near.add(new Pair(landing, tail, t, away + MOTION * Math.hypot(o.motionX - p.motionX, o.motionZ - p.motionZ)));
                 }
@@ -367,16 +437,15 @@ final class RouteChainFirst {
         if (p == null) {
             return null;
         }
-        FastPlayer[] states = new FastPlayer[keys.length + 1];
-        Movement189 movement = Movement189.on(chain.worldAt(0));
-        states[0] = p.copy();
-        for (int t = 0; t < keys.length; t++) {
-            p.yaw = yaws[t];
-            movement.world(chain.worldAt(t));
-            movement.tick(p, keys[t]);
-            states[t + 1] = p.copy();
+        FastPlayer[] states = states(heads.get(head).since, p, keys, yaws);
+        if (!reach.reached(states[keys.length])) {
+            return null;
         }
-        return reach.reached(p) ? new Tail(keys, yaws, states, head) : null;
+        Tail out = new Tail(keys, yaws, states, head, null);
+        Tail behind = heads.get(head).behind;
+        out.through.add(head);
+        out.through.addAll(behind == null ? Collections.<Integer>emptySet() : behind.through);
+        return out;
     }
 
     private synchronized void add(Tail tail) {
@@ -391,7 +460,9 @@ final class RouteChainFirst {
     private synchronized Pair next() {
         while (joining < most && !pairs.isEmpty()) {
             Pair pair = pairs.poll();
-            if (!heads.get(pair.landing.head).done) {
+            Head ahead = heads.get(pair.tail.head);
+            boolean asks = pair.tail.end == null || !ahead.done && ahead.merging++ < MOST_MERGING;
+            if (!heads.get(pair.landing.head).done && asks) {
                 joining++;
                 tries++;
                 return pair;
@@ -410,7 +481,9 @@ final class RouteChainFirst {
         }
         try {
             RowsJoin.Result own = RowsJoin.join(heads.get(pair.landing.head).chain::worldAt, pair.tail.states, pair.tail.keys, pair.tail.yaws, pair.landing.stop.player, pair.landing.stop.tick, pair.onto, Integer.MAX_VALUE);
-            if (own.keys != null) {
+            if (own.keys != null && pair.tail.end != null) {
+                merged(pair, own);
+            } else if (own.keys != null) {
                 joined(pair, own);
             }
         } finally {
@@ -419,6 +492,21 @@ final class RouteChainFirst {
             }
         }
         return true;
+    }
+
+    private void merged(Pair pair, RowsJoin.Result rest) {
+        synchronized (this) {
+            if (heads.get(pair.tail.head).done || heads.get(pair.landing.head).done) {
+                return;
+            }
+            heads.get(pair.tail.head).done = true;
+        }
+        RouteChain chain = heads.get(pair.tail.head).chain;
+        int adopted = heads.get(pair.landing.head).chain.adopt(pair.landing.stop, rest.keys, rest.yaws, pair.tail.end, chain.known());
+        synchronized (this) {
+            merged++;
+            note.append(String.format(Locale.ROOT, " head %d takes over %d of head %d at %.1f, left %.0f", pair.landing.head, adopted, pair.tail.head, (System.nanoTime() - began) / 1.0e9, pair.tail.end.node.left));
+        }
     }
 
     private void joined(Pair pair, RowsJoin.Result rest) {
@@ -431,10 +519,11 @@ final class RouteChainFirst {
             joined++;
         }
         if (pair.landing.head > 0) {
+            heads.get(pair.landing.head).behind = pair.tail;
             heads.get(pair.landing.head).chain.joined(stop, keys, yaws);
         } else if (heads.get(0).chain.joined(stop, keys, yaws)) {
             synchronized (this) {
-                note.append(String.format(Locale.ROOT, " whole %d at %.1f", keys.length, (System.nanoTime() - began) / 1.0e9));
+                note.append(String.format(Locale.ROOT, " whole %d at %.1f through %s", keys.length, (System.nanoTime() - began) / 1.0e9, pair.tail.through));
                 heads.get(0).done = true;
             }
         }
@@ -546,6 +635,10 @@ final class RouteChainFirst {
 
     synchronized String note() {
         double worked = heads.stream().mapToLong(head -> head.nanos).sum();
-        return String.format(Locale.ROOT, "heads %d%s, %d landings, %d joins tried, %d joined, %d at a wrong time, %.0f%% of %d threads", heads.size(), note, landings.size(), tries, joined, untimely, 100.0 * worked / Math.max(1L, System.nanoTime() - began) / config.threads, config.threads);
+        StringBuilder shares = new StringBuilder();
+        for (Head head : heads) {
+            shares.append(String.format(Locale.ROOT, " %.1f", head.nanos / 1.0e9));
+        }
+        return String.format(Locale.ROOT, "heads %d%s, seconds%s, %d landings, %d joins tried, %d joined, %d at a wrong time, %d taken over, %d overtaken, %.0f%% of %d threads", heads.size(), note, shares, landings.size(), tries, joined, untimely, merged, overtaken, 100.0 * worked / Math.max(1L, System.nanoTime() - began) / config.threads, config.threads);
     }
 }
