@@ -24,6 +24,20 @@ import java.util.function.Predicate;
 
 final class RouteJointPool {
 
+    int betweens;
+    int nudges;
+    int nudgeLands;
+    private static final int NUDGES = Integer.getInteger("pkc.route.jointNudges", 24);
+    private static final int NUDGE_BACK = 12;
+    private static final double NUDGE = 1.0e-4;
+    private static final double NUDGE_UNDER = 3.0e-4;
+    int masked;
+    private static final int MASKS = Integer.getInteger("pkc.route.jointMasks", 8);
+    private static final int BACKS = Integer.getInteger("pkc.route.jointBacks", 4);
+    private static final int MASK_TICKS = Integer.getInteger("pkc.route.jointMaskTicks", 80);
+    private static final int BACK_TICKS = 12;
+    private static final double BACK_WIDE = 0.02;
+    private static final boolean BETWEEN = !"false".equals(System.getProperty("pkc.route.jointBetween"));
     private static final boolean LINKS = Boolean.getBoolean("pkc.route.jointLinks");
     int links;
     private static final int SAME_CLIMBS = Integer.getInteger("pkc.route.jointSameClimbs", 0);
@@ -1353,6 +1367,11 @@ final class RouteJointPool {
             branched += wide != null && (wide.landed || wide.land(to)) ? 1 : 0;
             land = wide != null && wide.landed ? wide : land;
         }
+        if (MASKS > 0 && plan.n <= MASK_TICKS && land != null && !land.landed && land.broke >= 0 && !land.land(to) && !over.getAsBoolean()) {
+            RouteJointLand full = fullLand(row, land.broke, to);
+            masked += full != null ? 1 : 0;
+            land = full != null ? full : land;
+        }
         for (int lean = 1; lean < LEANS && land != null && !land.landed && !land.land(to) && !over.getAsBoolean(); lean++) {
             RouteJointPlan other = plan(row, lean);
             if (other.settle(ENOUGH) < CLEAN && other.jumpsFull(ENOUGH) < CLEAN) {
@@ -1371,29 +1390,87 @@ final class RouteJointPool {
         return land;
     }
 
+    private RouteJointLand fullLand(Row row, int broke, RouteGoal to) {
+        RouteJointPlan like = plan(row, 0);
+        like.gentle = true;
+        if (like.settle(ENOUGH) >= CLEAN || like.jumpsFull(ENOUGH) >= CLEAN) {
+            return null;
+        }
+        List<Integer> parts = new ArrayList<Integer>();
+        for (int t = Math.max(0, broke - BACK_TICKS); t < like.n && t <= broke + BACK_TICKS; t++) {
+            RouteJointScript.Step s = like.steps[t];
+            double push = Math.hypot(like.chain.thrustX[t], like.chain.thrustZ[t]) / Math.max(1.0e-9, like.chain.radius[t]);
+            if (s.grounded && !s.jump && !s.sneaks && !s.wet && push < 0.995 && like.chain.radius[t] > 0.0) {
+                parts.add(t);
+            }
+        }
+        parts.sort((a, b) -> Math.abs(a - broke) - Math.abs(b - broke));
+        int m = Math.min(2, parts.size());
+        for (int mask = 0; m > 0 && mask < Math.pow(MASKS, m) && !over.getAsBoolean(); mask++) {
+            RouteJointPlan p = plan(row, 0);
+            p.from(like, null);
+            p.gentle = true;
+            for (int i = 0, k = mask; i < m; i++, k /= MASKS) {
+                p.forced.put(parts.get(i), 2.0 * Math.PI * (k % MASKS) / MASKS);
+            }
+            p.settle(ENOUGH);
+            p.jumpsFull(ENOUGH);
+            fixes++;
+            if (p.cost >= CLEAN) {
+                continue;
+            }
+            RouteJointLand land = land(row, p, to, 0, FIXES);
+            if (land != null && (land.landed || land.land(to))) {
+                return land;
+            }
+        }
+        return null;
+    }
+
     private final class Broken {
         final Row row;
         final int lean;
         final RouteJointPlan plan;
         final RouteJointLand land;
-        final double[] values;
+        final List<double[]> values = new ArrayList<double[]>();
         int at;
 
-        Broken(Row row, int lean, RouteJointPlan plan, RouteJointLand land) {
+        Broken(Row row, int lean, RouteJointPlan plan, RouteJointLand land, int backs) {
             this.row = row;
             this.lean = lean;
             this.plan = plan;
             this.land = land;
-            this.values = values(plan, land, lean);
+            if (!plan.forced.containsKey(land.broke)) {
+                for (double v : values(plan, land, lean)) {
+                    values.add(new double[]{land.broke, v});
+                }
+            }
+            int left = backs;
+            for (int t = land.broke - 1; t >= 0 && t >= land.broke - BACK_TICKS && left > 0; t--) {
+                if (land.openWide[t] < BACK_WIDE || plan.forced.containsKey(t)) {
+                    continue;
+                }
+                left--;
+                for (int side = -1; side <= 1; side += 2) {
+                    double v = land.openAt[t] + side * land.openWide[t];
+                    if (!(Math.abs(Math.IEEEremainder(v - land.turned(t), 2.0 * Math.PI)) < BACK_WIDE)) {
+                        values.add(new double[]{t, v});
+                    }
+                }
+                if (land.openRests[t]) {
+                    values.add(new double[]{t, RouteJointPlan.RESTS});
+                }
+            }
         }
 
         RouteJointPlan next() {
-            while (at < values.length && !over.getAsBoolean()) {
+            while (at < values.size() && !over.getAsBoolean()) {
                 RouteJointPlan p = plan(row, lean);
                 p.from(plan, null);
                 p.gentle = SOFT_FIXES || plan.gentle;
                 p.forced.putAll(plan.forced);
-                p.forced.put(land.broke, values[at++]);
+                double[] value = values.get(at++);
+                p.forced.put((int) value[0], value[1]);
                 p.settle(ENOUGH);
                 p.jumpsFull(ENOUGH);
                 fixes++;
@@ -1452,13 +1529,13 @@ final class RouteJointPool {
             now.spread(SPREADS);
             RouteJointLand land = new RouteJointLand(now);
             if (land.walk(to, last) || land.broke < 0) {
-                return land;
+                return land.landed || NUDGES <= 0 ? land : nudged(now, land, to);
             }
             farthest = farthest == null || land.broke > farthest.broke ? land : farthest;
             Integer times = broken.get(land.broke);
             broken.put(land.broke, times == null ? 1 : times + 1);
-            if (walks > FIXES ? !now.forced.containsKey(land.broke) : STUCK <= 0 || times == null || times < STUCK) {
-                open.add(new Broken(row, lean, now, land));
+            if (walks > FIXES ? BACKS > 0 || !now.forced.containsKey(land.broke) : STUCK <= 0 || times == null || times < STUCK) {
+                open.add(new Broken(row, lean, now, land, walks > FIXES ? BACKS : 0));
             } else if (walks <= FIXES) {
                 return land;
             }
@@ -1479,6 +1556,27 @@ final class RouteJointPool {
             }
         }
         return farthest;
+    }
+
+    private RouteJointLand nudged(RouteJointPlan plan, RouteJointLand land, RouteGoal to) {
+        if (land.land(to)) {
+            return land;
+        }
+        RouteJointLand now = land;
+        for (int i = 0; i < NUDGES && now.miss < NUDGE_UNDER && now.wrong > 0 && !over.getAsBoolean(); i++) {
+            int at = now.wrong - 1 - i / 2 % NUDGE_BACK;
+            if (at < 0) {
+                at = i % now.wrong;
+            }
+            RouteJointLand next = new RouteJointLand(plan);
+            nudges++;
+            if (next.nudged(to, now, at, (i % 2 == 0 ? NUDGE : -NUDGE) * (1 + i / 2)) || next.land(to)) {
+                nudgeLands++;
+                return next;
+            }
+            now = next.broke < 0 && next.miss < now.miss ? next : now;
+        }
+        return now;
     }
 
     private static List<Integer> names(Row row, int a, int b) {
@@ -1806,7 +1904,8 @@ final class RouteJointPool {
                         low = ones;
                     }
                     for (int k = a; k <= b; k++) {
-                        if (LEAPS && low[k] > 2 && !open(with(new Row(row.legs, low), k, 1), a, b, width <= CAREFUL)) {
+                        if (LEAPS && low[k] > 2 && !open(with(new Row(row.legs, low), k, 1), a, b, width <= CAREFUL)
+                                && (!BETWEEN || low[k] == 3 && !open(with(new Row(row.legs, low), k, 2), a, b, width <= CAREFUL) || low[k] > 3 && !open(with(new Row(row.legs, low), k, (1 + low[k]) / 2), a, b, width <= CAREFUL) && !open(with(new Row(row.legs, low), k, (3 + low[k]) / 4 + 1), a, b, width <= CAREFUL))) {
                             low[k] = 1;
                         }
                         while (low[k] > 1 && !open(with(new Row(row.legs, low), k, low[k] - 1), a, b, width <= CAREFUL)) {
@@ -1830,6 +1929,9 @@ final class RouteJointPool {
                         while (width <= (thin ? THIN_SURE : SURE) && high[k] < row.legs[k].to.highest && !open(with(new Row(row.legs, high), k, high[k] + 1), a, b, width <= CAREFUL)) {
                             high[k]++;
                         }
+                    }
+                    if (BETWEEN) {
+                        between(row, high, a, b, width <= CAREFUL);
                     }
                     while (!Arrays.equals(high, row.counts) && open(new Row(row.legs, high), a, b, true)) {
                         for (int k = a; k <= b; k++) {
@@ -1869,6 +1971,21 @@ final class RouteJointPool {
             }
         }
         return false;
+    }
+
+    private void between(Row row, int[] high, int a, int b, boolean patient) {
+        int wide = 0;
+        for (int k = a; k <= b; k++) {
+            wide += high[k] > row.counts[k] ? 1 : 0;
+        }
+        for (int k = b; wide > 1 && k > a; k--) {
+            for (int step = 1; row.counts[k] + step < high[k]; step *= 2) {
+                if (open(with(row, k, row.counts[k] + step), a, b, patient)) {
+                    high[k] = row.counts[k] + step - 1;
+                    betweens++;
+                }
+            }
+        }
     }
 
     private double cost(Row row, int[] counts, int a, int b) {
