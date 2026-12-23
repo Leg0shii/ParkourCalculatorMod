@@ -36,7 +36,6 @@ final class RouteOrderFlight {
     private static final double FINEST = 2.0e-5;
     private static final double STRAIGHTER = 0.95;
     private static final int QUICKLY = 2;
-    private static final boolean SETTLES = !"false".equals(System.getProperty("pkc.order.settles"));
     private static final double CLEARLY = 0.25;
     private static final int HOME = 8;
     static final int LATE = 9;
@@ -1427,14 +1426,6 @@ final class RouteOrderFlight {
 
     RouteOrderLabel cornered(RouteOrderLabel from, List<double[]> goal, boolean quick, BooleanSupplier stopped) {
         RouteOrderLabel best = from;
-        for (int round = 0; SETTLES && round < TURNS && best.miss > SURELY && best.sides != null && !stopped.getAsBoolean(); round++) {
-            RouteOrderLabel now = whole(best.settled(), goal);
-            boolean less = now.miss < STRAIGHTER * best.miss;
-            best = now.miss < best.miss ? now : best;
-            if (!less) {
-                break;
-            }
-        }
         for (int round = 0; round < TURNS && best.miss > SURELY && best.sides != null; round++) {
             RouteOrderLabel next = null;
             for (RouteOrderLabel other : RouteOrderCorners.moved(best, quick ? QUICKLY : Integer.MAX_VALUE)) {
