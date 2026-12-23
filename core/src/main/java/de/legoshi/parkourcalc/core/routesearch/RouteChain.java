@@ -113,6 +113,11 @@ public final class RouteChain {
     private static final double OWN_SEAMS = 0.3;
     private static final long GRAB_WORK = 250_000L;
     private static final long ALOFT_NANOS = 6_000_000_000L;
+    private static final boolean AGAIN_SWIMS = "true".equals(System.getProperty("pkc.route.chainSwimsAgain"));
+    private static final boolean TAKES_CLOSE = !"false".equals(System.getProperty("pkc.route.chainTakesClose"));
+    private static final double CLOSE_END = 0.02;
+    private static final double SAME_HEIGHT = 1.0e-6;
+    private static final boolean VIAS = !"false".equals(System.getProperty("pkc.route.chainVias"));
     private static final long GRAB_NANOS = Long.getLong("pkc.route.grabMillis", 3000L) * 1_000_000L;
     private static final boolean PAUSES = !"false".equals(System.getProperty("pkc.route.chainPauses"));
     private static final int GRAB_FADES = Integer.getInteger("pkc.route.grabFades", 1);
@@ -163,6 +168,9 @@ public final class RouteChain {
     private static final double CHASE_LEAST = -6.0;
     private static final int RUNS_LANDED = Integer.getInteger("pkc.route.chainRunsLanded", 2);
     private static final int RERUN_TRIES = 2;
+    private static final int RERUN_SCATTER = 4;
+    private static final int RERUN_APART = 4;
+    private static final int MOST_RERUNS = 8;
     private static final int RERUN_GAIN = Integer.getInteger("pkc.route.chainReruns", 3);
     private static final int RUN_FLIGHT = 30;
     private static final double RUN_DROP = 1.0;
@@ -280,6 +288,7 @@ public final class RouteChain {
         boolean joined;
         boolean grabs;
         long grabNanos = GRAB_NANOS;
+        RouteChainMap.Node via;
         boolean looked;
         double[] spot;
         boolean swims;
@@ -365,7 +374,7 @@ public final class RouteChain {
         }
 
         boolean hopeless() {
-            return beyond() || !stays && late(from) || !swims && map.slow(from.node, to);
+            return beyond() || !stays && late(from) || !swims && map.slow(from.node, to) || via != null && landed == Integer.MAX_VALUE && !settled() && !via.stops.isEmpty();
         }
 
         boolean beyond() {
@@ -667,6 +676,8 @@ public final class RouteChain {
     private final List<Leg> staying = new ArrayList<Leg>();
     private final Map<List<Object>, Integer> runs = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Long> chased = new HashMap<List<Object>, Long>();
+    private final Map<List<Object>, Integer> rerun = new HashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> quickest = new HashMap<List<Object>, Integer>();
     private final Map<Stop, Integer> reran = new HashMap<Stop, Integer>();
     private final RouteChainLate behindTime = new RouteChainLate();
     private int chaseTurn;
@@ -987,7 +998,7 @@ public final class RouteChain {
             }
         }
         notifyAll();
-        return own.size();
+        return own.containsKey(end) ? own.size() : 0;
     }
 
     private Stop adopt(Stop stop, Stop before, int[] keys, float[] yaws, FastPlayer player, Set<RouteChainMap.Node> tried) {
@@ -1026,7 +1037,11 @@ public final class RouteChain {
     }
 
     private static boolean same(FastPlayer a, FastPlayer b) {
-        return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionY == b.motionY && a.motionZ == b.motionZ && a.onGround == b.onGround;
+        if (!TAKES_CLOSE) {
+            return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionY == b.motionY && a.motionZ == b.motionZ && a.onGround == b.onGround;
+        }
+        return a.onGround == b.onGround && a.inWater == b.inWater && Math.abs(a.posY - b.posY) < (a.onGround ? SAME_HEIGHT : CLOSE_END) && Math.abs(a.motionY - b.motionY) < CLOSE_END
+                && Math.hypot(a.posX - b.posX, a.posZ - b.posZ) < CLOSE_END && Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ) < CLOSE_END;
     }
 
     public long idled() {
@@ -1576,26 +1591,34 @@ public final class RouteChain {
     }
 
     private Leg rerun() {
-        for (Leg old : ran.values()) {
-            List<Object> way = key(old.from, old.to);
-            if (legs.stream().anyMatch(leg -> leg.runs && leg.busy && key(leg.from, leg.to).equals(way))) {
+        for (Map.Entry<List<Object>, Leg> ran : this.ran.entrySet()) {
+            List<Object> way = ran.getKey();
+            Leg old = ran.getValue();
+            long busy = legs.stream().filter(leg -> leg.runs && key(leg.from, leg.to).equals(way)).count();
+            if (busy >= Math.max(1, config.threads / 2) || rerun.getOrDefault(way, 0) >= MOST_RERUNS) {
                 continue;
             }
+            int ends = old.from.tick + old.landed - quickest.get(way) + (behindTime.on() ? RERUN_SCATTER : 0);
             Stop from = null;
             for (Stop stop : stops) {
                 boolean same = stop.node.stands() && stop.player.onGround && stop.node.part == old.from.node.part && key(stop, old.to).equals(way);
-                boolean asks = same && stop.tick <= old.from.tick - RERUN_GAIN && reran.getOrDefault(stop, 0) < RERUN_TRIES;
-                from = asks && (from == null || stop.tick < from.tick) ? stop : from;
+                boolean asks = same && stop.tick < ends && reran.getOrDefault(stop, 0) < RERUN_TRIES;
+                from = asks && (from == null || turnOf(stop) < turnOf(from)) ? stop : from;
             }
             if (from != null) {
                 Leg out = new Leg(from, old.to, old.least, 1.0);
                 out.runs = true;
-                out.tries = MOST_RUNS + reran.merge(from, 1, Integer::sum);
+                out.tries = MOST_RUNS + rerun.merge(way, 1, Integer::sum);
+                reran.merge(from, 1, Integer::sum);
                 legs.add(out);
                 return out;
             }
         }
         return null;
+    }
+
+    private int turnOf(Stop stop) {
+        return stop.tick + RERUN_APART * reran.getOrDefault(stop, 0);
     }
 
     private Leg next() {
@@ -1607,13 +1630,13 @@ public final class RouteChain {
         if (ashore != null) {
             return ashore;
         }
-        Leg rerun = settled() || RERUN_GAIN <= 0 ? null : rerun();
-        if (rerun != null) {
-            return rerun;
-        }
         Leg chased = chase();
         if (chased != null) {
             return chased;
+        }
+        Leg rerun = settled() || RERUN_GAIN <= 0 ? null : rerun();
+        if (rerun != null) {
+            return rerun;
         }
         Leg landed = landedSwim();
         if (landed != null) {
@@ -1777,7 +1800,7 @@ public final class RouteChain {
     }
 
     private boolean past(RouteChainMap.Node to) {
-        return passed < to.left && !result.found();
+        return (passed < to.left || !AGAIN_SWIMS && passed == to.left && passed < Double.POSITIVE_INFINITY) && !result.found();
     }
 
     private double behind(Stop from) {
@@ -2108,7 +2131,10 @@ public final class RouteChain {
             }
             legs.remove(leg);
             Leg before = ran.get(key(leg.from, leg.to));
-            if (leg.landed < Integer.MAX_VALUE && leg.to.latest < Double.POSITIVE_INFINITY && (before == null || leg.from.tick <= before.from.tick)) {
+            if (leg.landed < Integer.MAX_VALUE && leg.to.latest < Double.POSITIVE_INFINITY) {
+                quickest.merge(key(leg.from, leg.to), leg.landed, Math::min);
+            }
+            if (leg.landed < Integer.MAX_VALUE && leg.to.latest < Double.POSITIVE_INFINITY && (before == null || leg.from.tick + leg.landed < before.from.tick + before.landed)) {
                 ran.put(key(leg.from, leg.to), leg);
             }
             note(leg, "ran up");
@@ -2248,11 +2274,11 @@ public final class RouteChain {
         double top = top(from);
         for (RouteChainMap.Hop hop : from.node.hops.values()) {
             if (hop.to.stands() || Math.floor(hop.to.height) <= top) {
-                rung(rungs, from, hop, 0, from.node.stands() ? from.node.height : Double.NaN);
+                rung(rungs, from, hop, 0, from.node.stands() ? from.node.height : Double.NaN, null);
             }
-            if (hop.to.stands() && hop.to != from.node && !map.slow(from.node, hop.to)) {
+            if (hop.to.stands() && hop.to != from.node && !map.slow(from.node, hop.to) && !(VIAS && !settled() && (map.map.surfaces[hop.to.surface].bouncy || !hop.to.stops.isEmpty()))) {
                 for (RouteChainMap.Hop next : hop.to.hops.values()) {
-                    rung(rungs, from, next, hop.ticks, hop.to.height);
+                    rung(rungs, from, next, hop.ticks, hop.to.height, hop.to);
                 }
             }
         }
@@ -2265,6 +2291,7 @@ public final class RouteChain {
                 leg.grabs = true;
                 leg.grabNanos = GRAB_NANOS >> Math.min(GRAB_FADES, missed.getOrDefault(missed(from, rung.node), 0));
                 leg.floor = rung.floor;
+                leg.via = VIAS ? rung.via : null;
                 legs.add(leg);
             }
         }
@@ -2308,9 +2335,9 @@ public final class RouteChain {
         return out;
     }
 
-    private void rung(Map<List<Object>, Rung> rungs, Stop from, RouteChainMap.Hop hop, int before, double floor) {
+    private void rung(Map<List<Object>, Rung> rungs, Stop from, RouteChainMap.Hop hop, int before, double floor, RouteChainMap.Node via) {
         if (!hop.to.stands() && hop.to.ladder != from.node.ladder && hop.to.left < from.node.left + GRAB_LOOSE) {
-            Rung rung = new Rung(hop.to, before + hop.ticks, floor);
+            Rung rung = new Rung(hop.to, before + hop.ticks, floor, via);
             rungs.merge(cell(hop.to), rung, (a, b) -> a.ticks <= b.ticks ? a : b);
         }
     }
@@ -2341,8 +2368,10 @@ public final class RouteChain {
         final RouteChainMap.Node node;
         final int ticks;
         final double floor;
+        final RouteChainMap.Node via;
 
-        Rung(RouteChainMap.Node node, int ticks, double floor) {
+        Rung(RouteChainMap.Node node, int ticks, double floor, RouteChainMap.Node via) {
+            this.via = via;
             this.node = node;
             this.ticks = ticks;
             this.floor = floor;

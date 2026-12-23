@@ -24,6 +24,29 @@ final class ChainBench {
         if (Boolean.getBoolean("pkc.chain.hand")) {
             System.out.println("HAND " + p.label + way(p, p.reference, p.target > 0 ? p.target : p.reference.size()));
         }
+        for (String state : System.getProperty("pkc.run.states", "").split(";")) {
+            if (!state.isEmpty()) {
+                String[] q = state.split(",");
+                FastPlayer at = start.copy();
+                at.posX = Double.parseDouble(q[0]);
+                at.posY = Double.parseDouble(q[1]);
+                at.posZ = Double.parseDouble(q[2]);
+                at.minX = at.posX - 0.30000001192092896;
+                at.maxX = at.posX + 0.30000001192092896;
+                at.minZ = at.posZ - 0.30000001192092896;
+                at.maxZ = at.posZ + 0.30000001192092896;
+                at.minY = at.posY;
+                at.maxY = at.posY + 1.7999999523162842;
+                at.motionX = Double.parseDouble(q[3]);
+                at.motionY = -0.0784000015258789;
+                at.motionZ = Double.parseDouble(q[4]);
+                at.onGround = true;
+                de.legoshi.parkourcalc.core.routesearch.RunProbe.run(p.world, p.timeline, at, Integer.parseInt(q[5]), p.goal, System.getProperty("pkc.chain.runTo", ""));
+            }
+        }
+        if (Boolean.getBoolean("pkc.chain.grabs")) {
+            de.legoshi.parkourcalc.core.routesearch.GrabProbe.run(p.world, start, p.goal);
+        }
         for (String file : System.getProperty("pkc.chain.list", "").split(",")) {
             if (!file.isEmpty()) {
                 System.out.println("LIST " + file + listed(p, start, file));

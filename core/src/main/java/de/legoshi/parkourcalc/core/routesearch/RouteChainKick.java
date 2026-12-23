@@ -1792,6 +1792,7 @@ final class RouteChainKick {
     }
 
     StringBuilder trace;
+    FastPlayer[] watch;
 
     boolean over() {
         return over;
@@ -1987,6 +1988,9 @@ final class RouteChainKick {
             double last = until - tick - 1 + room;
             next.values().removeIf(node -> node.left > last);
             layer = keep(next);
+            if (trace != null && watch != null && tick + 1 < watch.length) {
+                watched(new ArrayList<Node>(next.values()), last);
+            }
             guided();
             Set<Node> had = beside.isEmpty() ? null : new HashSet<Node>(layer);
             for (Node node : beside) {
@@ -2068,6 +2072,41 @@ final class RouteChainKick {
             ends.add(kept);
         } else {
             next.put(key, kept);
+        }
+    }
+
+    private void watched(List<Node> all, double last) {
+        FastPlayer q = watch[tick + 1];
+        Node own = new Node();
+        own.player.copyFrom(q);
+        for (int i = 1; i <= tick + 1; i++) {
+            own.kicked |= watch[i].motionY == KICK && watch[i].collidedHorizontally;
+            own.bathed |= watch[i].inWater;
+            own.pool = fall > 0.0 && watch[i].inWater ? bath(watch[i], own.pool) : own.pool;
+        }
+        own.push = q.jumpMovementFactor;
+        own.later = q.collidedHorizontally ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
+        own.left = left(q, own);
+        trace.append(String.format(java.util.Locale.ROOT, "%nWATCH %d stage %d left %.2f truly %d, cut at %.2f, at %.2f %.2f %.2f v %.3f %.3f %.3f", tick + 1, own.stage(), own.left, watch.length - tick - 2, last, q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ));
+        Set<Node> kept = new HashSet<Node>(layer);
+        for (int round = 0; round < 2; round++) {
+            Node near = null;
+            double least = NEVER;
+            for (Node node : round == 0 ? all : layer) {
+                FastPlayer p = node.player;
+                double away = Math.abs(p.posX - q.posX) + Math.abs(p.posY - q.posY) + Math.abs(p.posZ - q.posZ) + 5.0 * (Math.abs(p.motionX - q.motionX) + Math.abs(p.motionY - q.motionY) + Math.abs(p.motionZ - q.motionZ));
+                if (away < least) {
+                    least = away;
+                    near = node;
+                }
+            }
+            if (near != null) {
+                int rank = 0;
+                for (Node node : all) {
+                    rank += node.left < near.left && node.stage() == near.stage() ? 1 : 0;
+                }
+                trace.append(String.format(java.util.Locale.ROOT, "%n   %s %.3f off, left %.2f, stage %d rank %d of %d, %s", round == 0 ? "found" : "kept", least, near.left, near.stage(), rank, all.size(), kept.contains(near) ? "kept" : "dropped"));
+            }
         }
     }
 

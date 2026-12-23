@@ -91,12 +91,39 @@ public final class SwimProbe {
             long t0 = System.nanoTime();
             RouteChainKick kick = RouteChainSwim.kick(world, timeline, start, RouteChain.springy(map, from, to), tier);
             StringBuilder out = new StringBuilder();
+            if (kick != null && System.getProperty("pkc.swim.watch") != null) {
+                kick.trace = new StringBuilder();
+                kick.watch = watched(timeline == null ? new FastWorld[]{world} : timeline, start, System.getProperty("pkc.swim.watch"));
+            }
             while (kick != null && RouteChainSwim.slice(kick, tier, () -> System.nanoTime() - t0 > seconds * 1.0e9, (p, keys, yaws) -> out.append(String.format(Locale.ROOT, " [%d at %.2f s, %.2fM, %.2f %.2f v %.3f]", keys.length, (System.nanoTime() - t0) / 1.0e9, kick.work() / 1.0e6, p.posX, p.posZ, p.motionY)))) {
                 if (System.nanoTime() - t0 > seconds * 1.0e9) {
                     break;
                 }
             }
+            if (kick != null && kick.trace != null) {
+                System.out.println(kick.trace);
+            }
             System.out.println(String.format(Locale.ROOT, "LEG tier %d to %s:%s total %.2f s, %.2fM", tier, map.name(to), out, (System.nanoTime() - t0) / 1.0e9, kick == null ? 0.0 : kick.work() / 1.0e6));
+        }
+    }
+
+    private static FastPlayer[] watched(FastWorld[] worlds, FastPlayer start, String file) {
+        try {
+            java.util.List<String> text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(file.split("@")[0]), java.nio.charset.StandardCharsets.UTF_8);
+            FastPlayer[] out = new FastPlayer[Math.min(text.size(), Integer.parseInt(file.split("@")[1])) + 1];
+            FastPlayer p = start.copy();
+            de.legoshi.parkourcalc.core.fastsim.Movement189 movement = de.legoshi.parkourcalc.core.fastsim.Movement189.on(worlds[0]);
+            out[0] = p.copy();
+            for (int t = 0; t + 1 < out.length; t++) {
+                String[] q = text.get(t).trim().split(" ");
+                p.yaw = Float.parseFloat(q[q.length - 1]);
+                movement.world(worlds[Math.min(t, worlds.length - 1)]);
+                movement.tick(p, Integer.parseInt(q[0]));
+                out[t + 1] = p.copy();
+            }
+            return out;
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 

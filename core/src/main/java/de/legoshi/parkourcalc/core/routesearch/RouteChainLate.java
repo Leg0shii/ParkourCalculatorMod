@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -14,10 +16,15 @@ final class RouteChainLate {
         int tick;
         int lasts;
         RouteChain.Stop then;
+        private final RouteChain.Stop at;
+        private double rest;
+        private double spans;
 
-        private Step(Object place, int tick) {
+        private Step(Object place, RouteChain.Stop at) {
             this.place = place;
-            this.tick = tick;
+            this.at = at;
+            this.tick = at.tick;
+            this.rest = at.tick;
         }
     }
 
@@ -25,6 +32,9 @@ final class RouteChainLate {
     private static final double UNSEEN = 1.25;
     private static final int UNSEEN_TICKS = 2;
     private static final double AGAIN = 0.5;
+    private static final double RUN = 0.28;
+    private static final double CLIMB = 0.1176;
+    private static final double SOONER = 0.5;
 
     private final Map<Object, Step> steps = new HashMap<Object, Step>();
     private RouteChainMap.Node door;
@@ -50,11 +60,13 @@ final class RouteChainLate {
             if (before != null && before.place.equals(place)) {
                 continue;
             }
-            Step step = new Step(place, at.tick);
+            Step step = new Step(place, at);
             if (before != null) {
                 before.then = at;
+                before.rest = rest(before.at, at);
                 RouteChain.Stop other = at.before.before == null ? walked(at, stops) : null;
                 before.lasts = Math.max(1, (other == null ? at.tick : other.tick) - began);
+                before.spans = before.lasts - before.rest + before.at.tick;
             }
             steps.put(place, step);
             before = step;
@@ -107,10 +119,15 @@ final class RouteChainLate {
 
     Step sooner(RouteChain.Stop stop) {
         Step step = door == null ? null : steps.get(place(stop.node));
-        if (step == null || stop.tick >= step.tick) {
+        if (step == null) {
             return null;
         }
-        step.tick = stop.tick;
+        double rest = step.then == null ? stop.tick : rest(stop, step.then);
+        if (rest > step.rest - SOONER) {
+            return null;
+        }
+        step.rest = rest;
+        step.tick = Math.min(step.tick, stop.tick);
         return step.then == null ? null : step;
     }
 
@@ -123,8 +140,18 @@ final class RouteChainLate {
         if (landed < Integer.MAX_VALUE) {
             return Math.min(landed - least, end.tick - from.tick - least) * AGAIN;
         }
-        double lasts = start != null && start.then != null && place(start.then.node).equals(end.place) ? start.lasts : UNSEEN * least + UNSEEN_TICKS;
-        return end.tick - from.tick - Math.max(least, lasts);
+        double aside = to == end.at.node ? 0.0 : Math.hypot(to.x - end.at.player.posX, to.z - end.at.player.posZ) / RUN;
+        if (start != null && start.then != null && place(start.then.node).equals(end.place)) {
+            return end.tick - Math.max(from.tick + least, rest(from, start.then) + start.spans) - aside;
+        }
+        return end.tick - from.tick - Math.max(least, UNSEEN * least + UNSEEN_TICKS) - aside;
+    }
+
+    private static double rest(RouteChain.Stop stop, RouteChain.Stop then) {
+        FastPlayer p = stop.player;
+        FastPlayer o = then.player;
+        double away = Math.hypot(o.posX - p.posX - WindowRows.AHEAD * p.motionX, o.posZ - p.posZ - WindowRows.AHEAD * p.motionZ) / RUN;
+        return stop.tick + away + (stop.node.stands() ? 0.0 : Math.max(0.0, o.posY - p.posY) / CLIMB);
     }
 
     private static Object place(RouteChainMap.Node node) {

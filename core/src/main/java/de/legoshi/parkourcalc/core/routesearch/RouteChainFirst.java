@@ -126,6 +126,7 @@ final class RouteChainFirst {
         final FastPlayer root;
         final int since;
         volatile boolean done;
+        boolean taken;
         boolean dry;
         boolean dropped;
         final Set<Head> links = new HashSet<Head>();
@@ -566,15 +567,17 @@ final class RouteChainFirst {
 
     private void merged(Pair pair, RowsJoin.Result rest) {
         synchronized (this) {
-            if (heads.get(pair.tail.head).done || heads.get(pair.landing.head).done) {
+            if (heads.get(pair.tail.head).done || heads.get(pair.tail.head).taken || heads.get(pair.landing.head).done) {
                 return;
             }
-            heads.get(pair.tail.head).done = true;
+            heads.get(pair.tail.head).taken = true;
         }
         RouteChain chain = heads.get(pair.tail.head).chain;
         int adopted = heads.get(pair.landing.head).chain.adopt(pair.landing.stop, rest.keys, rest.yaws, pair.tail.end, chain.known());
         synchronized (this) {
-            merged++;
+            heads.get(pair.tail.head).taken = false;
+            heads.get(pair.tail.head).done |= adopted > 0;
+            merged += adopted > 0 ? 1 : 0;
             note.append(String.format(Locale.ROOT, " head %d takes over %d of head %d at %.1f, left %.0f", pair.landing.head, adopted, pair.tail.head, (System.nanoTime() - began) / 1.0e9, pair.tail.end.node.left));
         }
     }
