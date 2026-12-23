@@ -260,7 +260,7 @@ final class RouteOrderLane {
                 search.loops(was);
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, "LOOPS");
-                out = out == was ? fitted(start, rects, was, near.values(), CLOSELY, CLOSE_SECONDS, "CLOSE") : out;
+                out = out == was && !CLOSE_LATE ? fitted(start, rects, was, near.values(), CLOSELY, CLOSE_SECONDS, "CLOSE") : out;
             }
             if (out == was && windows != null && windows.size() > 0 && !stopped.getAsBoolean()) {
                 List<List<RouteOrderLabel>> chains = windows.chains(search, real, traced, was.chain(), WINDOWS, stopped);
@@ -274,6 +274,7 @@ final class RouteOrderLane {
                 double took = (System.nanoTime() - t0) / 1.0e9;
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
+                out = out == was && CLOSE_LATE ? fitted(start, rects, was, near.values(), CLOSELY, CLOSE_SECONDS, "CLOSE") : out;
                 boolean close = near.values().stream().anyMatch(label -> label.tick <= was.tick - SOON && label.miss < SOON_MISS * SOON_MISS);
                 out = out == was && SOON > 0 && close ? spread(start, rects, was) : out;
             }
@@ -283,6 +284,8 @@ final class RouteOrderLane {
         }
         return out;
     }
+
+    private static final boolean CLOSE_LATE = !"false".equals(System.getProperty("pkc.order.closeLate"));
 
     private RouteOrderLabel looser(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
         if (!CUTS || !DEEP_LOOPS) {
