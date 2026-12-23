@@ -798,6 +798,7 @@ public final class WaveRoute {
             config.roundNanos = shared(LEAN_ROUND);
             config.dryNanos = shared(LEAN_ROUND);
             config.roughNanos = shared(LEAN_ROUGH_QUIET);
+            config.touchesLast = LEAN_TOUCHES_LAST;
             config.rough = RouteStyle.ON ? PlanCalm.STYLE * LEAN_ROUGH_TICK * length : config.rough;
         }
         config.cancelled = () -> cancelled;
@@ -1250,6 +1251,8 @@ public final class WaveRoute {
 
     static final boolean LEAN = Boolean.parseBoolean(System.getProperty("pkc.route.calmLean", "true"));
     private static final long LEAN_PLAN = Long.getLong("pkc.route.leanPlanMs", 2000L) * 1_000_000L;
+    private static final double LEAN_LEAST = Double.parseDouble(System.getProperty("pkc.route.leanLeast", "1.0"));
+    private static final boolean LEAN_TOUCHES_LAST = Boolean.parseBoolean(System.getProperty("pkc.route.leanTouchesLast", "true"));
     private static final long LEAN_QUICK = Long.getLong("pkc.route.leanQuickMs", 1000L) * 1_000_000L;
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
@@ -1271,7 +1274,7 @@ public final class WaveRoute {
     private int length;
 
     private long shared(long coreNanos) {
-        return (long) (coreNanos * Math.max(1.0, length / LEAN_TICKS) / Math.max(1, crew()));
+        return (long) (coreNanos * Math.max(LEAN_LEAST, length / LEAN_TICKS) / Math.max(1, crew()));
     }
 
     static java.util.function.LongSupplier ledgerClock;

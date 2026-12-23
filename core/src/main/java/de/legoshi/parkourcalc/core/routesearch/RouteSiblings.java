@@ -28,6 +28,7 @@ final class RouteSiblings {
         long extraNanos;
         long quietNanos = QUIET_NANOS;
         long roughNanos;
+        boolean touchesLast;
         long roundNanos = ROUND_NANOS;
         long dryNanos = DRY_NANOS;
         double rough = ROUGH;
@@ -36,6 +37,7 @@ final class RouteSiblings {
         BooleanSupplier cancelled = () -> false;
     }
 
+    private static final int TOUCH_EACH = Integer.getInteger("pkc.route.touchEach", 6);
     private static final class Route {
         final int[] keys;
         final float[] yaws;
@@ -574,9 +576,10 @@ final class RouteSiblings {
             stretches(own);
         }
         boolean turn = true;
+        int idles = 0;
         while (!over()) {
             grow();
-            boolean touching = !touches.idle() && (turn || idle());
+            boolean touching = !touches.idle() && (config.touchesLast ? idle() && ++idles % TOUCH_EACH == 0 : turn || idle());
             turn = !touching;
             Route route = touching ? touched() : next();
             if (route == null) {
@@ -588,7 +591,7 @@ final class RouteSiblings {
             PlanCalm.Config look = new PlanCalm.Config();
             look.nanos = Math.max(LOOK_NANOS, LOOK_NANOS * route.keys.length * route.keys.length / LOOK_SQUARE);
             boolean second = SECOND > 0L && !longer && route.looks == 1;
-            look.cancelled = route.calm == null || second ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
+            look.cancelled = route.calm == null || second ? this::over : () -> over() || !waiting.isEmpty() || !config.touchesLast && !touches.idle();
             boolean fresh = route.calm == null;
             if (fresh && route.looks > 0) {
                 look.nanos *= Math.max(1L, SECOND) * route.looks;
