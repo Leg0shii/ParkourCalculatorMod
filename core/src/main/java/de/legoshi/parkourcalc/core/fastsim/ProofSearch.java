@@ -667,7 +667,7 @@ final class ProofSearch {
             node = gate.pin(node, from, to);
             if (node == null || gate.bans(node, from, to)) return;
         }
-        if (goal.possible(node, from, to)) {
+        if (goal.possible(node, from, to) && (gate == null || gate.due(node.tick))) {
             if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
             parent.hit = true;
             parent.alive = true;

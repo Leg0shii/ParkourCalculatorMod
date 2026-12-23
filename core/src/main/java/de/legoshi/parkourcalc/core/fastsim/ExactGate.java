@@ -12,13 +12,25 @@ final class ExactGate {
     ProofSearch.Goal banned;
     ProofSearch.Goal pinned;
     int pinTick = -1;
-    final Map<Integer, ProofSearch.Goal> pins = new TreeMap<Integer, ProofSearch.Goal>();
+    final TreeMap<Integer, ProofSearch.Goal> pins = new TreeMap<Integer, ProofSearch.Goal>();
     private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
     private Map<Integer, TreeMap<Double, ProofSet>> whole;
     private boolean strange;
 
     ExactGate(ProofSearch.Goal top) {
         this.top = top;
+    }
+
+    static ExactGate pinned(ExactGate from) {
+        if (from == null || from.pins.isEmpty()) return null;
+        ExactGate out = new ExactGate(null);
+        out.pins.putAll(from.pins);
+        out.banned = from.banned;
+        return out;
+    }
+
+    boolean due(int tick) {
+        return pins.isEmpty() || tick > pins.lastKey();
     }
 
     synchronized void begin() {
@@ -60,7 +72,7 @@ final class ExactGate {
     }
 
     boolean take(ProofNode node, double low, double high, double slowest, double fastest) {
-        if (!on(top, node, low, high)) return false;
+        if (top == null || !on(top, node, low, high)) return false;
         ProofSet part = node.set.cutPlace(ProofSet.X, top.minX, top.maxX);
         if (part != null) part = part.cutPlace(ProofSet.Z, top.minZ, top.maxZ);
         if (part == null || part.empty()) return false;

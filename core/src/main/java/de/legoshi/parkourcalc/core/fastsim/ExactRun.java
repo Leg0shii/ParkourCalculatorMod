@@ -450,6 +450,7 @@ final class ExactRun {
         ExactRivalWaist waist = new ExactRivalWaist(problem, ahead, this::halted, deadline);
         waist.say = say;
         waist.rounded = trail.rounded;
+        waist.gate = gate;
         if (decide instanceof ExactDuel) waist.learned = ((ExactDuel) decide).lines();
         int verdict = waist.decide(r.layers, threads);
         report.seconds += (System.nanoTime() - begin) / 1e9;
