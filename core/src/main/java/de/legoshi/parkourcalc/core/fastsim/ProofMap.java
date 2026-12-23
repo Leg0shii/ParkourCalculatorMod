@@ -66,9 +66,10 @@ final class ProofMap {
         int toGoal = NEVER;
         int toWater = NEVER;
         int fromStart = NEVER;
-        Bump[] bumps;
+        Bumps bumps;
         int kind;
         int spot = -1;
+        Head[] roof;
 
         Pad(double x0, double x1, double z0, double z1, double low, double high, boolean ladder, boolean slime) {
             this.x0 = x0;
@@ -106,6 +107,18 @@ final class ProofMap {
             this.z0 = z0;
             this.z1 = z1;
             this.y = y;
+        }
+    }
+
+    private static final class Bumps {
+        final double foot;
+        final double high;
+        final Bump[] all;
+
+        Bumps(double foot, double high, Bump[] all) {
+            this.foot = foot;
+            this.high = high;
+            this.all = all;
         }
     }
 
@@ -734,7 +747,7 @@ final class ProofMap {
     }
 
     private void lift() {
-        for (Pad p : pads) p.bumps = null;
+        for (Pad p : pads) if (p.bumps != null) for (Bump b : p.bumps.all) b.lands = null;
         for (Pad p : pads) {
             if (p.pool) p.sink = ExactWater.sink(LONGEST, Math.min(entry, 0.0D) + fallen(p), effects.game.speedCut);
             if (p.touch() || p.near.length == 0) continue;
@@ -1044,17 +1057,19 @@ final class ProofMap {
     }
 
     private Bump[] bumps(Pad from) {
-        Bump[] found = from.bumps;
-        if (found != null) return found;
+        Bumps found = from.bumps;
+        if (found != null && found.foot == from.foot && found.high == from.high) return found.all;
         List<Bump> out = new ArrayList<Bump>();
-        for (Head h : over(from)) {
+        for (Head h : roof(from)) {
             if (h.y < from.foot - EDGE || h.y > from.high + effects.apex) continue;
             double way = gap(from, h.x0, h.x1, h.z0, h.z1) - overrun - EDGE;
             for (int n = 1; n < LONGEST && jump[n] > jump[n - 1]; n++) {
                 if (walked[n] >= way && bumps(jump, jump, n, from.foot, from.high, h.y)) out.add(new Bump(h, n));
             }
         }
-        return from.bumps = out.isEmpty() ? FREE : out.toArray(new Bump[0]);
+        found = new Bumps(from.foot, from.high, out.isEmpty() ? FREE : out.toArray(new Bump[0]));
+        from.bumps = found;
+        return found.all;
     }
 
     private int bounce(Pad from, Pad to) {
@@ -1099,6 +1114,16 @@ final class ProofMap {
 
     private static long cell(int x, int z) {
         return (long) x << 32 ^ z & 0xFFFFFFFFL;
+    }
+
+    private Head[] roof(Pad p) {
+        Head[] out = p.roof;
+        if (out != null) return out;
+        List<Head> near = new ArrayList<Head>();
+        double reach = walked[effects.rises.length] + overrun + EDGE;
+        for (Head h : over(p)) if (gap(p, h.x0, h.x1, h.z0, h.z1) <= reach) near.add(h);
+        near.sort((a, b) -> Double.compare(a.y, b.y));
+        return p.roof = near.toArray(new Head[0]);
     }
 
     private Collection<Head> over(Pad p) {
@@ -1191,6 +1216,10 @@ final class ProofMap {
                 rounds = 2;
             } else {
                 feed(horizon, start);
+                if (share) {
+                    shared = new Heights(this, horizon);
+                    rounds = 0;
+                }
             }
             fedFor = horizon;
         }
@@ -1213,6 +1242,7 @@ final class ProofMap {
     }
 
     static volatile Heights shared;
+    static volatile boolean share;
 
     static final class Heights {
         final int horizon;
@@ -1237,10 +1267,6 @@ final class ProofMap {
                 p.fed = most == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : most;
             }
         }
-    }
-
-    Heights heights(int horizon) {
-        return new Heights(this, horizon);
     }
 
     private boolean feeding;
