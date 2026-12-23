@@ -30,6 +30,7 @@ public final class ExactLongTree {
     private final long deadline;
     private final long begin = System.nanoTime();
     private final Map<String, Part> known = new HashMap<String, Part>();
+    private final java.util.TreeSet<String> unseen = new java.util.TreeSet<String>();
     private int number;
     private int sets;
 
@@ -171,6 +172,8 @@ public final class ExactLongTree {
         prepare(p);
         FastPlayer own = begin(p);
         ExactCase given = new ExactCase(null, world, own, goal(p), p.limit, true);
+        String sides = given.unseen();
+        if (!sides.isEmpty()) unseen.add(sides);
         p.way.clear();
         int k = given.least();
         String way = "";
@@ -273,8 +276,7 @@ public final class ExactLongTree {
         int limit = before + p.step - 1;
         ask(p, limit, ASK);
         if (p.exact > limit) p.step = Math.min(16, 2 * p.step);
-        else if (p.exact > before && p.step > 1) p.step = 1;
-        else if (p.step > 1 && p.exact <= before) p.step = 1;
+        else if (p.step > 1) p.step = Math.max(1, p.step / 4);
         else p.asked = true;
     }
 
@@ -435,6 +437,7 @@ public final class ExactLongTree {
             if (!tree.work(root)) break;
         }
         say("BOUND %s at least %d of %d after %.1f s", p.label, root.value(), most + 1, (System.nanoTime() - tree.begin) / 1e9);
+        say("NOT COPIED %s", tree.unseen);
         tree.tell(root, "");
     }
 
