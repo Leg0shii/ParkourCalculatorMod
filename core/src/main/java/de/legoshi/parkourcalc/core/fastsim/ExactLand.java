@@ -26,10 +26,8 @@ final class ExactLand {
     private static final double DIVE_SHARE = 0.5;
     private static final int LAST = 10;
     private static final int LAST_WIDER = 8;
-    private static final int WIDER = 4;
-    private static final int WIDEST = 64;
-    private static final int BACK = 12;
-    private static final int MOST_BACK = 48;
+    private static final int PLANS = 4;
+    private static final int[][] HARDER = {{4, 12}, {16, 12}, {64, 12}};
     private static final double ALIKE = 1.0e-7;
     private static final double APART = 0.02;
     private static final int AGAIN = 6;
@@ -548,12 +546,14 @@ final class ExactLand {
         List<List<Move>> layers = new ArrayList<List<Move>>();
         layers.add(new ArrayList<Move>(Collections.singletonList(new Move(start.copy(), null, 0, start.yaw))));
         int wide = 1;
-        int back = BACK;
+        Choice settled = now;
+        int harder = 0;
         int until = -1;
         boolean fresh = true;
         for (int t = 0; !stop.getAsBoolean(); ) {
             List<Move> layer = layers.get(t);
             if (t > until) wide = 1;
+            if (fresh && t > 0 && !layer.isEmpty()) settles(layer.get(0).at, t);
             boolean open = !fresh && t % AGAIN != 0 || plans(layer, t, least);
             fresh = false;
             List<Move> next = open ? next(layer, t, n - t <= LAST ? LAST_WIDER * wide : wide, least) : new ArrayList<Move>();
@@ -569,27 +569,35 @@ final class ExactLand {
             }
             if (t > until) {
                 if (layer.size() > 0) stuck = stuck(layer.get(0), t, 0) + why();
-                wide = WIDER;
-                back = BACK;
-            } else if (wide < WIDEST) {
-                wide *= WIDER;
-            } else {
-                back *= 2;
-                if (back > MOST_BACK) {
-                    stuck = stuck(layer.get(0), t, 0);
-                    return null;
-                }
+                harder = 0;
             }
+            if (harder == HARDER.length) {
+                now = settled;
+                return null;
+            }
+            wide = HARDER[harder][0];
             until = Math.max(until, t + 1);
-            t = Math.max(0, t - back);
+            t = Math.max(0, t - HARDER[harder++][1]);
             fresh = true;
         }
         return null;
     }
 
+    private void settles(FastPlayer p, int from) {
+        Choice had = now;
+        double room = room(p, from, -1.0);
+        Choice open = had.copy();
+        for (int axis = 0; axis < 2; axis++) {
+            for (int t = from + 1; t <= Math.min(way.ticks() - 1, from + AHEAD); t++) open.rests[axis][t] = way.rests[axis][t];
+        }
+        solve(open, p, from);
+        Choice clear = dive(open, p, from);
+        now = clear != null && clear.room > room ? clear : had;
+    }
+
     private boolean plans(List<Move> layer, int t, double least) {
         planRoom = -1.0;
-        for (int i = 0; i < layer.size() && i < WIDER && planRoom < least; i++) plan(layer.get(i).at, t);
+        for (int i = 0; i < layer.size() && i < PLANS && planRoom < least; i++) plan(layer.get(i).at, t);
         if (planRoom < least) return false;
         for (Move m : layer) {
             m.room = soon(m.at, t, -1.0);

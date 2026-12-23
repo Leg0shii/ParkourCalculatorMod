@@ -4,11 +4,13 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -52,7 +54,7 @@ public final class ExactLane implements Runnable {
         public long freeNanos;
         public long nearNanos;
         public long thinNanos;
-        public double thin = 0.04;
+        public double[] thin = {0.04, 0.3, 1.0};
         public int thinLeast = QUICK_TICKS;
         public int nearMost = 110;
         public int[] freeWide = {18, 40, 30, 70};
@@ -62,6 +64,7 @@ public final class ExactLane implements Runnable {
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
         public BooleanSupplier quiet = () -> false;
+        public BooleanSupplier calming = () -> false;
         public BooleanSupplier memoryFull = () -> false;
         public Runnable changed = () -> { };
         public Door door;
@@ -86,6 +89,8 @@ public final class ExactLane implements Runnable {
     private static final double EQUAL = 1.0e-4;
     private static final int FREE_LEAST = 5;
     private static final int FREE_BOLD = 4;
+    private static final int THIN_MOST = 4;
+    private static final int THIN_SHARE = 4;
     private static final int FREE_ROOM = 6;
     private static final double WHOLE_SHARE = 0.9;
     private static final int NEAR_EARLY = 2;
@@ -146,8 +151,10 @@ public final class ExactLane implements Runnable {
     private int freeHit = -1;
     private int freeBold = 1;
     private int neared = NONE;
-    private Thin thin;
+    private final List<Thin> thins = new ArrayList<Thin>();
+    private final Deque<double[]> thinOpen = new ArrayDeque<double[]>();
     private int thinned = NONE;
+    private int thinLess = 1;
     private int own;
     private final Queue<int[]> freeCut = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(cut -> cut[1]).thenComparingInt(cut -> cut[2]).thenComparingInt(cut -> cut[0]));
     private final ExactAsked freeAsked = new ExactAsked();
@@ -197,7 +204,8 @@ public final class ExactLane implements Runnable {
             end = ExactVerdict.State.NOT_COVERED;
             why = e instanceof IllegalStateException ? e.getMessage() : String.valueOf(e.getCause() == null ? e : e.getCause());
         }
-        if (thin != null) thin.end();
+        for (Thin thin : thins) thin.ended = true;
+        for (Thin thin : thins) thin.end();
         List<InputRow> rows = route.get();
         if (rows != null && refused > 0 && !config.presses) config.memory.along(world, timeline, replay(rows), goal);
         say(end, end == ExactVerdict.State.SPENT && why.isEmpty() ? "time is over" : why);
@@ -401,11 +409,15 @@ public final class ExactLane implements Runnable {
         asked = best - 1;
         full = false;
         List<Free> open = Collections.synchronizedList(new ArrayList<Free>());
-        int hands = thin != null ? Math.max(1, crew - 1) : crew;
+        int hands = Math.max(1, crew - thins.size());
         AtomicBoolean done = new AtomicBoolean();
         long until = System.nanoTime() + ExactWindow.nanos(config.freeNanos, 0);
+        Thread chief = Thread.currentThread();
         Runnable worker = () -> {
-            for (Free next = next(way, level, span, crew, done, open, until); next != null; next = next(way, level, span, crew, done, open, until)) next.run();
+            for (Free next = next(way, level, span, crew, done, open, until); next != null; next = next(way, level, span, crew, done, open, until)) {
+                next.run();
+                if (config.calming.getAsBoolean() && Thread.currentThread() != chief) return;
+            }
         };
         List<Thread> helpers = new ArrayList<Thread>();
         for (int i = 1; i < hands; i++) {
@@ -442,28 +454,44 @@ public final class ExactLane implements Runnable {
 
     private boolean thins(Way way, int crew) throws Exception {
         int best = way.ticks();
-        if (thin != null && !thin.isAlive()) {
-            Thin last = thin;
-            thin = null;
+        for (Thin last : new ArrayList<Thin>(thins)) {
+            if (last.isAlive()) continue;
+            thins.remove(last);
             if (last.failed instanceof Error) throw (Error) last.failed;
-            boolean found = !last.moves.isEmpty() && last.way.ticks() == best;
-            note("beside %d %s%s %.2fs", last.way.ticks() - 1, last.failed != null ? "failed " + last.failed : last.said, found && !open(last.moves, 0, last.way) ? " but not taken" : "", last.seconds);
-            if (found) return true;
+            int ticks = last.way.ticks() - last.less;
+            boolean found = !last.moves.isEmpty();
+            boolean taken = found && ticks < best && open(last.moves, 0, last.way);
+            note("beside %d by %.2f %s%s %.2fs", ticks, last.wide, last.failed != null ? "failed " + last.failed : last.said, found && !taken ? " but not taken" : "", last.seconds);
+            if (!taken) continue;
+            thinLess = Math.min(FREE_BOLD, 2 * last.less);
+            return true;
         }
-        boolean alone = crew > 1 || freeLevel >= config.freeWide.length;
-        if (thin != null || config.thinNanos <= 0L || best <= config.thinLeast || best >= thinned || !alone) return false;
+        if (config.thinNanos <= 0L || best <= config.thinLeast) return false;
+        int most = Math.min(THIN_MOST, Math.max(1, crew / THIN_SHARE));
+        if (best < thinned) {
+            thinOpen.clear();
+            int bold = thinLess > 1 ? thinLess : most > 1 ? 2 : 1;
+            thinLess = 1;
+            if (bold > 1 && best > config.thinLeast + bold) thinOpen.add(new double[] {config.thin[0], bold});
+            for (double wide : config.thin) thinOpen.add(new double[] {wide, 1});
+        }
         thinned = best;
-        thin = new Thin(way, crew);
-        thin.setDaemon(true);
-        thin.setPriority(Thread.currentThread().getPriority());
-        thin.start();
+        boolean turn = crew > 1 || freeLevel > 0 || config.freeWide.length == 0;
+        while (turn && thins.size() < most && !thinOpen.isEmpty()) {
+            double[] next = thinOpen.poll();
+            Thin thin = new Thin(way, crew, next[0], (int) next[1]);
+            thin.setDaemon(true);
+            thin.setPriority(Thread.currentThread().getPriority());
+            thins.add(thin);
+            thin.start();
+        }
         return false;
     }
 
     private boolean thinks(Way way) throws Exception {
-        if (thin == null) return false;
+        if (thins.isEmpty()) return !thinOpen.isEmpty();
         asked = way.ticks() - 1;
-        thin.join(POLL_MILLIS);
+        thins.get(0).join(POLL_MILLIS);
         check();
         return true;
     }
@@ -472,14 +500,18 @@ public final class ExactLane implements Runnable {
 
         private final Way way;
         private final int crowd;
+        private final double wide;
+        private final int less;
         private volatile boolean ended;
         private List<ExactLand.Move> moves = Collections.emptyList();
         private String said = "cut";
         private double seconds;
         private Throwable failed;
 
-        private Thin(Way way, int crowd) {
+        private Thin(Way way, int crowd, double wide, int less) {
             super("route-exact-beside");
+            this.wide = wide;
+            this.less = less;
             this.way = way;
             this.crowd = crowd;
         }
@@ -489,12 +521,12 @@ public final class ExactLane implements Runnable {
             long since = System.nanoTime();
             int best = way.ticks();
             try {
-                BooleanSupplier stop = new Halt(() -> ended || over() || tooBig() || late() || ticks() != best);
+                BooleanSupplier stop = new Halt(() -> ended || over() || tooBig() || late() || ticks() <= best - less);
                 ExactWindow window = new ExactWindow(timeline, world, way.states, target(), stop);
-                window.thin = config.thin;
+                window.thin = wide;
                 window.decides = config.decides;
                 window.watch = new Load(crowd);
-                window.ask(0, best, 1, config.thinNanos);
+                window.ask(0, best, less, less > 1 ? config.thinNanos / 2L : config.thinNanos);
                 moves = window.moves;
                 said = window.said;
             } catch (CancellationException e) {
@@ -575,6 +607,7 @@ public final class ExactLane implements Runnable {
     }
 
     private int crew() {
+        if (config.calming.getAsBoolean()) return 1;
         return config.searching.getAsBoolean() && !config.quiet.getAsBoolean() && ticks() != own ? config.threads : Math.max(config.threads, config.alone);
     }
 

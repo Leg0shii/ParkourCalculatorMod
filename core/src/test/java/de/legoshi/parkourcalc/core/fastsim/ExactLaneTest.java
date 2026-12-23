@@ -243,7 +243,7 @@ public class ExactLaneTest {
         int slow = best.get().size();
         ExactLane lane = new ExactLane(world, null, start, goal, best::get, config);
         lane.run();
-        assertTrue(lane.note(), lane.note().contains("beside " + (slow - 1) + " found"));
+        assertTrue(lane.note(), lane.note().contains("beside " + (slow - 1) + " by 0.04 found"));
         assertTrue(lane.note(), best.get().size() < slow);
     }
 
