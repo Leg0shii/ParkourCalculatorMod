@@ -243,6 +243,8 @@ public final class PlanSearch {
     private static final int WHOLE_TOUCHES = Integer.getInteger("pkc.route.wholeTouches", 2);
     private static final boolean KNOWN_ORDER = !"false".equals(System.getProperty("pkc.route.knownOrder"));
     private static final int LENGTHS_PER_RANK = 4;
+    private static final int RANK_PER_NEWER = 2;
+    private static final int MOST_ORDERS = 4;
     private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "4"));
     private static final double SECOND_LOOK = 0.01;
     private static final boolean SLOW_LOOKS = !"false".equals(System.getProperty("pkc.route.slowLooks"));
@@ -1088,7 +1090,7 @@ public final class PlanSearch {
                     root.offer = offer;
                     PlanLevel level = new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order));
                     if (KNOWN_ORDER && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
-                        add(inOrder(root, firstPossibleTick, new PlanWhole(world, timeline, origin, goal, wholeInOrder())));
+                        add(inOrder(root, knownOrders.size(), firstPossibleTick, new PlanWhole(world, timeline, origin, goal, wholeInOrder())));
                     }
                     add(listing(level, 0));
                 }
@@ -1103,14 +1105,15 @@ public final class PlanSearch {
         return c;
     }
 
-    private Task inOrder(final PlanRoot root, final int ticks, final PlanWhole search) {
-        return new Task(Stage.SOLVE, new PlanLevel(root, ticks, (ticks - firstPossibleTick) / LENGTHS_PER_RANK, BY_LADDER), 0) {
+    private Task inOrder(final PlanRoot root, final int turn, final int ticks, final PlanWhole search) {
+        int newer = knownOrders.size() - turn;
+        return new Task(Stage.SOLVE, new PlanLevel(root, ticks, (ticks - firstPossibleTick) / LENGTHS_PER_RANK + RANK_PER_NEWER * newer, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 boolean lands = search.inOrder(root.offer.order, ticks, () -> ticks >= limit || abandoned());
                 inOrder = search.note();
-                if (!lands && search.covers()) {
-                    add(inOrder(root, ticks + 1, search));
+                if (!lands && search.covers() && knownOrders.size() - turn < MOST_ORDERS) {
+                    add(inOrder(root, turn, ticks + 1, search));
                 }
             }
         };
