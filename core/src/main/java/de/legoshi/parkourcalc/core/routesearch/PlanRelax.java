@@ -33,7 +33,7 @@ final class PlanRelax {
     private static final double PRESSED = 0.98;
     private static final int LINE_ROUNDS = 25;
     private static final int GAINS = 10;
-    private static final boolean LEAPS_STRAIGHT = !"false".equals(System.getProperty("pkc.plan.leapsStraight"));
+    private static final boolean LEAPS_STRAIGHT = Boolean.getBoolean("pkc.plan.leapsStraight");
     private static final double WEAK = 0.995;
     private static final int EVENED = 4;
 

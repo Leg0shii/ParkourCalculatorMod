@@ -808,11 +808,18 @@ public final class PlanSearch {
                 root.springs = true;
                 int possible = bounces.seekGoal();
                 if (possible >= 0) {
-                    open(root, Math.max(possible, least), 0);
+                    open(root, from(possible), 0);
                 }
                 listed = bounces.work();
             }
         };
+    }
+
+    private int from(int possible) {
+        if (possible < firstPossibleTick) {
+            result.bound.opens(possible);
+        }
+        return config.spare >= 0 ? Math.max(possible, least) : Math.max(config.leastTicks, Math.max(1, possible));
     }
 
     private Task strange() {
@@ -844,7 +851,7 @@ public final class PlanSearch {
                     return;
                 }
                 if (past.firstGoalTick >= 0) {
-                    open(root, Math.max(past.firstGoalTick, least), 0);
+                    open(root, from(past.firstGoalTick), 0);
                 }
                 List<PlanRoot> waiting;
                 synchronized (opened) {
@@ -869,7 +876,7 @@ public final class PlanSearch {
         final PlanRoot twin = rare(new PlanRoot(root.start, root.keys, root.yaws, rareWays, rareWays.map.holding(root.start, root.touch.ladder).since(root.offset), null, root.order));
         twin.lag = root.lag;
         twin.turn = root.turn;
-        add(new Task(Stage.LIST, new PlanLevel(twin, Math.max(least, root.offset + 1), 0, BY_LADDER), 0) {
+        add(new Task(Stage.LIST, new PlanLevel(twin, Math.max(from(rareWays.forward.firstGoalTick), root.offset + 1), 0, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 open(twin, level.target, 0);

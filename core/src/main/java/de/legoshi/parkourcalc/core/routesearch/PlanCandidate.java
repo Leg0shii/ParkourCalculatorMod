@@ -30,7 +30,7 @@ final class PlanCandidate {
     boolean walls;
     WindowSides.Side side;
     boolean finer;
-    double[] straight;
+    volatile double[] straight;
     boolean uneven;
     List<PlanPress.Start> pressed = Collections.emptyList();
     boolean blocked;

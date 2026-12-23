@@ -275,6 +275,9 @@ final class WindowRows {
         boolean lost = !end && !stepped && losesJump(t - 1);
         List<double[]> foreign = end || rollout.gripsOn[t] < 0 ? null : plan.contact(rollout.gripsOn[t]).foreign;
         List<double[]> webs = end ? Collections.<double[]>emptyList() : PlanWebs.around(scene.at(offset + t), rollout.states[t], !climbing && staysDry(plan.contact(rollout.heads[t])));
+        if (!end && !stands && !climbing) {
+            webs = PlanMovesPast.rungs(scene.at(offset + t), rollout.states[t], plan.contact(rollout.heads[t]), t, webs);
+        }
         if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
             return;
         }
