@@ -38,6 +38,9 @@ final class PlanCorners {
     private static final double STANDING = Double.parseDouble(System.getProperty("pkc.route.cornerStanding", "0.1"));
     private static final double WIDE = 2.0e-2;
     private static final double SLOWLY = Double.parseDouble(System.getProperty("pkc.route.cornerSlowly", "0.5"));
+    private static final double HOP_RANK = Double.parseDouble(System.getProperty("pkc.route.ladderHopRank", "8"));
+    private static final double HOP_DEEPER = Double.parseDouble(System.getProperty("pkc.route.ladderHopDeeper", "12"));
+    private static final double HOPPING = Double.parseDouble(System.getProperty("pkc.route.ladderHopShare", "0.5"));
     private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
 
     interface Lander {
@@ -63,6 +66,7 @@ final class PlanCorners {
         private final long order;
         private final boolean again;
         private double near;
+        private double rank;
         private boolean slowly;
 
         private Ask(PlanCorners by, PlanRoot root, PlanCandidate plan, List<PlanTree.Landing> path, int target, long order, boolean again) {
@@ -73,6 +77,7 @@ final class PlanCorners {
             this.path = path;
             this.target = target;
             this.order = order;
+            rank = target;
         }
     }
 
@@ -121,7 +126,7 @@ final class PlanCorners {
                 ask.by.put(ask.plan, ask.root, ask.target, whole.worst);
             }
             if (begun && !open && SLOWLY > 0 && whole.beside()) {
-                ask.by.putSlowly(ask.plan, ask.root);
+                ask.by.putSlowly(ask.plan, ask.root, ask.target);
             }
         }
 
@@ -134,7 +139,7 @@ final class PlanCorners {
                 answerAgain(ask);
                 return;
             }
-            if (ask.plan.held != null) {
+            if (ask.by.hops || ask.plan.held != null) {
                 answerOffLadder(ask);
                 return;
             }
@@ -175,7 +180,7 @@ final class PlanCorners {
         private void answerAgain(Ask ask) {
             long began = System.nanoTime();
             long workBefore = work();
-            PlanWholeSolver whole = ask.plan.held == null ? solver : from(ask.root);
+            PlanWholeSolver whole = !ask.by.hops && ask.plan.held == null ? solver : from(ask.root);
             boolean lands = whole.landLater(Collections.singletonList(ask.plan), POSSIBLE, LANDINGS);
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
@@ -185,7 +190,7 @@ final class PlanCorners {
         private void answerSlowly(Ask ask) {
             long began = System.nanoTime();
             long workBefore = work();
-            PlanWholeSolver whole = ask.plan.held == null ? solver : from(ask.root);
+            PlanWholeSolver whole = !ask.by.hops && ask.plan.held == null ? solver : from(ask.root);
             boolean open = whole.begin(Collections.singletonList(ask.plan)) && (ask.plan.held == null && stood(ask.root) ? whole.slowed(POSSIBLE) : whole.relax(WIDE)) < POSSIBLE;
             boolean lands = open && whole.land(LANDINGS);
             if (open && !lands && LATER > 0) {
@@ -225,7 +230,7 @@ final class PlanCorners {
             }
             boolean refused = !open && (!begun || solver.proven);
             if (begun && SLOWLY > 0 && (refused && stood(root) || !open && solver.beside())) {
-                putSlowly(plan, root);
+                putSlowly(plan, root, root.offset + plan.ticks);
             }
             return refused;
         }
@@ -278,11 +283,12 @@ final class PlanCorners {
     private final WindowRows.Target target;
     private final FastPlayer origin;
     private final boolean timed;
-    private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
+    private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingDouble(a -> a.rank).thenComparingLong(a -> a.order));
     private final PriorityQueue<Ask> standing = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final PriorityQueue<Ask> later = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingDouble(a -> a.near).thenComparingLong(a -> a.order));
     private final Map<List<Object>, Answer> answers = new ConcurrentHashMap<List<Object>, Answer>();
     private final Map<List<Object>, Integer> seen = new HashMap<List<Object>, Integer>();
+    boolean hops;
     private long orders;
     private long spent;
     private int answered;
@@ -329,6 +335,14 @@ final class PlanCorners {
         }
     }
 
+    synchronized void askHop(WindowPlan plan, PlanDraft draft, PlanRoot root, int target, double miss) {
+        if (fresh(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)), draft.ticks)) {
+            Ask ask = new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, target, orders++, false);
+            ask.rank = target + HOP_RANK * miss - HOP_DEEPER * root.hopped;
+            asks.add(ask);
+        }
+    }
+
     synchronized void ask(WindowPlan plan, PlanDraft draft, PlanRoot root) {
         List<Object> path = PlanDeadEnds.whole(draft.path);
         if (known(path, draft.ticks) == null && fresh(path, draft.ticks)) {
@@ -337,7 +351,7 @@ final class PlanCorners {
     }
 
     synchronized Ask next(long others, boolean idle, int limit, boolean found) {
-        while (!asks.isEmpty() && (asks.peek().target >= limit || asks.peek().plan.held == null && coveredByStem(asks.peek().path, PlanDeadEnds.whole(asks.peek().path), asks.peek().target))) {
+        while (!asks.isEmpty() && (asks.peek().target >= limit || !hops && asks.peek().plan.held == null && coveredByStem(asks.peek().path, PlanDeadEnds.whole(asks.peek().path), asks.peek().target))) {
             asks.poll();
         }
         while (!later.isEmpty() && later.peek().target >= limit) {
@@ -346,7 +360,7 @@ final class PlanCorners {
         while (!standing.isEmpty() && standing.peek().target >= limit) {
             standing.poll();
         }
-        double share = (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
+        double share = hops ? HOPPING : (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
         boolean none = asks.isEmpty() && later.isEmpty();
         boolean slow = !standing.isEmpty() && (none ? found || idle : found && spentSlowly <= SLOWLY * spent);
         if (none && !slow || !idle && (others < FROM || spent * share >= others)) {
@@ -400,8 +414,8 @@ final class PlanCorners {
         later.add(ask);
     }
 
-    private synchronized void putSlowly(PlanCandidate plan, PlanRoot root) {
-        Ask ask = new Ask(this, root, plan, plan.path, root.offset + plan.ticks, orders++, true);
+    private synchronized void putSlowly(PlanCandidate plan, PlanRoot root, int target) {
+        Ask ask = new Ask(this, root, plan, plan.path, target, orders++, true);
         ask.slowly = true;
         standing.add(ask);
     }

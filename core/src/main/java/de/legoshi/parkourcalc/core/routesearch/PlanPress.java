@@ -13,6 +13,7 @@ final class PlanPress {
     private static final int LATEST = 3;
     private static final int LONGEST = 3;
     private static final int MOST = 3;
+    private static final boolean PRESSES_LATE = !"false".equals(System.getProperty("pkc.plan.pressesLate"));
     private static final boolean AT_LANDING = !"false".equals(System.getProperty("pkc.plan.landingWalls"));
 
     static final class Start {
@@ -74,7 +75,8 @@ final class PlanPress {
         double into = Math.toDegrees(Math.atan2(-side[0], side[1]));
         int before = -1;
         int last = AT_LANDING ? end : end - 1;
-        for (int from = leave; from < Math.min(end, leave + LATEST); from++) {
+        int tried = 0;
+        for (int from = leave; from < (PRESSES_LATE ? end : Math.min(end, leave + LATEST)) && tried < LATEST; from++) {
             double[] headings = free.clone();
             Arrays.fill(headings, from, end, into);
             descent.against(null);
@@ -86,12 +88,16 @@ final class PlanPress {
                 hit++;
             }
             if (hit > last || hit > rollout.length) {
+                if (PRESSES_LATE) {
+                    continue;
+                }
                 return;
             }
             if (hit == before) {
                 continue;
             }
             before = hit;
+            tried++;
             FastPlayer p = rollout.states[hit];
             WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also) : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also);
             if (wall == also) {

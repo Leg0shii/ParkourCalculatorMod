@@ -100,6 +100,9 @@ public final class CalmerLength {
     }
 
     private PlanSearch.Given later(PlanSearch.Given route, int more) {
+        if (more == 0) {
+            return route;
+        }
         int[] keys = new int[route.keys.length + more];
         float[] yaws = new float[keys.length];
         Arrays.fill(yaws, 0, more, origin.yaw);
@@ -126,7 +129,9 @@ public final class CalmerLength {
             RouteSiblings siblings = new RouteSiblings(world, worlds, origin, goal, solver, c);
             List<PlanSearch.Given> from = new ArrayList<PlanSearch.Given>();
             for (PlanSearch.Given route : routes) {
-                from.add(later(route, ticks - least));
+                if (route.keys.length <= ticks) {
+                    from.add(later(route, ticks - route.keys.length));
+                }
             }
             PlanCalm.Result calm = siblings.longer(from, ticks, most, ways, MOST_TURN);
             ways = ways == null ? siblings.ways() : ways;

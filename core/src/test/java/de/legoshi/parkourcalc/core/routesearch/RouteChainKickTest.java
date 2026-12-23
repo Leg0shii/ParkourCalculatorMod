@@ -89,7 +89,8 @@ public class RouteChainKickTest {
     }
 
     private static void lands(FastWorld world, double height, ConstraintGoal goal, boolean chained) {
-        RouteChainKick kick = new RouteChainKick(new FastWorld[]{world}, start(height), goal, 400, 24);
+        RouteChainKick kick = new RouteChainKick(new FastWorld[]{world}, start(height), goal, 150, 24);
+        kick.quick = true;
         assertTrue(kick.possible());
         assertEquals(chained, kick.chained());
         List<FastPlayer> ends = new ArrayList<FastPlayer>();

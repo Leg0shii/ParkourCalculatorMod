@@ -58,13 +58,18 @@ final class RouteSiblings {
     private static final int LONG = Integer.getInteger("pkc.route.stretchFrom", 45);
     private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 0L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
-    private static final double ROUGH = 300.0;
+    private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.siblingRough", "300"));
+    private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 3L);
     private static final double GAIN = 0.97;
     private static final long KIND_NANOS = 2_500_000_000L;
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
     private static final int MOST_WAITING = 512;
+    private static final int SHIFTED = -1;
     private static final int[][] CATCHES = {{0, 0, 0}, {1, 0, 0}, {0, 1, 2}, {1, 1, 2}};
+    private static final int[] SHIFT = {SHIFTED, 0, 1};
+    private static final double SHIFT_WORTH = 150.0;
+    private static final boolean SHIFTS = !"false".equals(System.getProperty("pkc.route.siblingShifts"));
     private static final long AGAIN = 40L;
     private static final double TIRED = 1.08;
     private static final double HEIGHTS = 100.0;
@@ -146,6 +151,11 @@ final class RouteSiblings {
         }
         PlanCalm.Result from = known;
         round(known == null ? own : new Route(known.keys, known.yaws), ROUND_NANOS, null);
+        boolean shifts = SHIFTS && shifts(own);
+        if (shifts && alone() && !over()) {
+            round(own, OWN_NANOS, SHIFT);
+            shifts = false;
+        }
         for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
             PlanCalm.Result now = best;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
@@ -154,6 +164,9 @@ final class RouteSiblings {
             } else {
                 round(own, OWN_NANOS, CATCHES[next++]);
             }
+        }
+        if (shifts && !over() && (best == null || best.cost > SHIFT_WORTH)) {
+            round(own, OWN_NANOS, SHIFT);
         }
         hire(config.threads / 2, null);
         gained = Math.max(gained, System.nanoTime() - quietNanos + (stretched ? STRETCH_NANOS / 2 : LAST_NANOS));
@@ -274,6 +287,10 @@ final class RouteSiblings {
         return waiting.isEmpty();
     }
 
+    private synchronized boolean alone() {
+        return landed == 0;
+    }
+
     private synchronized int kinds() {
         return kinds.size();
     }
@@ -318,12 +335,19 @@ final class RouteSiblings {
             if (ready.get() == 0L && running[0] != null && running[0].firstPossibleTick() >= 0) {
                 ready.compareAndSet(0L, now);
             }
-            long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(NOTHING_NANOS, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
+            long nothing = catches == SHIFT || catches == CATCHES[0] && rough() ? ROUGH_WAIT * NOTHING_NANOS : NOTHING_NANOS;
+            long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(nothing, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
             return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS && (catches == null || newKind == 0L || !rough());
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {
             c.given.add(given);
+        } else if (catches[0] == SHIFTED) {
+            FastPlayer[] states = states(from);
+            c.shifted = contacts(states);
+            c.shiftedWide = catches[2];
+            c.shiftedOpen = !states[from.keys.length].onGround;
+            c.guide = new PlanGuide(states, from.keys, from.yaws, c.shifted);
         } else {
             c.near = given;
             c.nearCatch = catches[0];
@@ -333,7 +357,7 @@ final class RouteSiblings {
         if (search(c, running)) {
             gained = Math.max(gained, ready.get());
         }
-        note.append(String.format(Locale.ROOT, ", %s%.0f at %.1fs", catches == null ? "" : "own " + catches[0] + catches[1] + " ", best == null ? -1.0 : best.cost, (System.nanoTime() - began) / 1e9));
+        note.append(String.format(Locale.ROOT, ", %s%.0f at %.1fs", catches == null ? "" : catches[0] == SHIFTED ? "shifted " : "own " + catches[0] + catches[1] + " ", best == null ? -1.0 : best.cost, (System.nanoTime() - began) / 1e9));
     }
 
     private static void finish(Thread thread) {
@@ -426,8 +450,11 @@ final class RouteSiblings {
         if (own != null) {
             stretches(own);
         }
+        boolean turn = true;
         while (!over()) {
-            Route route = touches.idle() ? next() : touched();
+            boolean touching = !touches.idle() && (turn || idle());
+            turn = !touching;
+            Route route = touching ? touched() : next();
             if (route == null) {
                 if (!pause()) {
                     return;
@@ -504,6 +531,46 @@ final class RouteSiblings {
         Route route = new Route(free.keys, free.yaws);
         play(route);
         return route;
+    }
+
+    private boolean shifts(Route route) {
+        FastPlayer[] states = states(route);
+        for (FastPlayer at : states) {
+            if (at.inWater) {
+                return false;
+            }
+        }
+        return contacts(states).size() > (states[route.keys.length].onGround ? 1 : 0);
+    }
+
+    private static List<PlanKept.Contact> contacts(FastPlayer[] states) {
+        List<PlanKept.Contact> out = new ArrayList<PlanKept.Contact>();
+        FastPlayer held = !states[0].onGround && WindowScene.holds(states[0]) ? states[0] : null;
+        for (int t = 0, leave = 0; t < states.length; t++) {
+            FastPlayer at = states[t];
+            boolean holds = !at.onGround && WindowScene.holds(at);
+            boolean grabs = holds && (held == null || Math.floor(held.posX) != Math.floor(at.posX) || Math.floor(held.posZ) != Math.floor(at.posZ));
+            if (at.onGround && (t - leave > 1 || held != null) || grabs) {
+                out.add(new PlanKept.Contact(leave, t, at));
+            }
+            held = at.onGround ? null : holds ? at : held;
+            leave = at.onGround ? t : leave;
+        }
+        return out;
+    }
+
+    private FastPlayer[] states(Route route) {
+        Movement189 movement = Movement189.on(world);
+        FastPlayer p = origin.copy();
+        FastPlayer[] out = new FastPlayer[route.keys.length + 1];
+        out[0] = p.copy();
+        for (int i = 0; i < route.keys.length; i++) {
+            p.yaw = route.yaws[i];
+            movement.world(worlds == null || worlds.length == 0 ? world : worlds[Math.min(i, worlds.length - 1)]);
+            movement.tick(p, route.keys[i]);
+            out[i + 1] = p.copy();
+        }
+        return out;
     }
 
     private void play(Route route) {
