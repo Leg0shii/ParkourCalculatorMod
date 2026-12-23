@@ -31,6 +31,9 @@ final class RouteOrderLane {
     private static final int LANDED_EACH = 6;
     private static final int NEAR = 4;
     private static final int WORTH = 2;
+    private static final int LEVELS = Integer.getInteger("pkc.order.levels", 4);
+    private final Set<String> levels = new HashSet<String>();
+    private final List<RouteOrderLabel> others = new ArrayList<RouteOrderLabel>();
     private static final int CLOSER = 2;
     private static final double SLACK = 1.0;
     private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
@@ -112,6 +115,7 @@ final class RouteOrderLane {
                 }
                 if (search.shortest() >= was && !stopped.getAsBoolean()) {
                     nearly(end, was);
+                    level(start, rects, end, was);
                 }
                 if (wide && search.shortest() >= was) {
                     search.detours(end);
@@ -188,6 +192,42 @@ final class RouteOrderLane {
     private void nearly(RouteOrderLabel end, int was) {
         repaired(near, was);
         search.nearly.clear();
+        if (search.ends.isEmpty()) {
+            search.ends.add(end);
+        }
+    }
+
+    private void level(FastPlayer start, List<double[]> rects, RouteOrderLabel end, int was) {
+        for (int round = 0; round < LEVELS && search.shortest() >= was && !stopped.getAsBoolean(); round++) {
+            RouteOrderLabel from = round == 0 ? end : others.get(round - 1);
+            if (round == 0) {
+                others.clear();
+            }
+            search.level(from, SWAPS);
+            search.ends.removeIf(label -> !levels.add(search.order(label)));
+            others.addAll(search.ends);
+            search.nearly.clear();
+            int count = search.ends.size();
+            if (count > 0) {
+                steers(start, rects, was - 1);
+                config.once = true;
+                int tuned = config.tuned;
+                int target = config.target;
+                config.tuned = count;
+                config.target = was + config.spare;
+                search.tune();
+                config.tuned = tuned;
+                config.target = target;
+                config.once = false;
+            }
+            if (note != null) {
+                note.accept("LEVEL " + round + " of " + was + ": " + count + " orders, shortest " + search.shortest());
+            }
+            if (round >= others.size()) {
+                break;
+            }
+        }
+        search.ends.removeIf(label -> label.tick >= was);
         if (search.ends.isEmpty()) {
             search.ends.add(end);
         }
