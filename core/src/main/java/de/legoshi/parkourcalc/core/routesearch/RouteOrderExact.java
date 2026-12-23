@@ -37,6 +37,9 @@ final class RouteOrderExact {
     private static final int AHEAD = 14;
     private static final double STRAYS = 3.0e-4;
     private static final double LOST_WAY = 4.0e-4;
+    private static final double BEARS = Double.parseDouble(System.getProperty("pkc.order.bears", "4"));
+    private static final double BEARS_FROM = 1.0e-7;
+    private static final double BEARS_MOST = 1.0e-4;
 
     private final RouteOrderFlight flight;
     private final boolean tells;
@@ -80,6 +83,7 @@ final class RouteOrderExact {
             double room = ROOMS[i / 2];
             double wish = (1.0 - i % 2) / far;
             flight.exactly(room);
+            flight.bears(0.0);
             boolean solves = flight.solve(last, Integer.MAX_VALUE, wish * wishX, wish * wishZ, goalRects, SLACK);
             text.append(String.format(Locale.ROOT, " | %d for %d, room %.5f wish %b miss %.6f", last.tick, due, room, wish > 0.0, Math.sqrt(last.miss)));
             boolean clean = solves && last.miss <= 0.25 * room * room;
@@ -129,11 +133,24 @@ final class RouteOrderExact {
             double z = flight.thrustZ(k);
             double much = Math.hypot(x, z);
             boolean must = flight.jumps(k);
+            double bears = BEARS > 0.0 ? Math.min(BEARS_MOST, Math.max(BEARS_FROM, BEARS * known)) : 0.0;
+            flight.bears(BEARS > 0.0 ? BEARS_MOST : 0.0);
+            boolean careful = BEARS <= 0.0;
             FastPlayer best = null;
             double least = Double.MAX_VALUE;
             double cheapest = Double.MAX_VALUE;
             String refused = "";
-            for (int way = 0; way < WAYS.length && cheapest > flight.fits; way++) {
+            for (int next = 0; next < 2 * WAYS.length && cheapest > flight.fits; next++) {
+                int way = next % WAYS.length;
+                if (next == WAYS.length) {
+                    if (careful || cheapest <= bears) {
+                        break;
+                    }
+                    careful = true;
+                    cheapest = Double.MAX_VALUE;
+                    best = null;
+                    flight.bears(bears);
+                }
                 boolean goes = way == 0 ? must || much > HALF : way != 1 || !must && much <= HALF;
                 if (way >= SLANTED && !(must && much > HALF) || must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
                     continue;
@@ -194,6 +211,7 @@ final class RouteOrderExact {
                 return null;
             }
             last = was;
+            flight.bears(bears);
             flight.passed(k + 1, best);
             if (k + 1 < n) {
                 known = slowed(k + 1, best, flight.again(wishX, wishZ, SLACK), wishX, wishZ);

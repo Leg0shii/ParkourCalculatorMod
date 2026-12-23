@@ -1332,10 +1332,14 @@ final class RouteOrderFlight {
         glides();
     }
 
+    void bears(double miss) {
+        relax.bears = miss;
+    }
+
     double again(double wishX, double wishZ, double most) {
         Object[] before = relax.saved();
         double miss = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
-        if (miss <= fits) {
+        if (miss <= Math.max(fits, relax.bears)) {
             return miss;
         }
         Object[] known = relax.saved();
