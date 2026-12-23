@@ -564,6 +564,17 @@ public final class RouteChain {
         return System.nanoTime() - t0;
     }
 
+    private void swumBetter(int[] keys, float[] yaws) {
+        synchronized (this) {
+            int before = limit;
+            shorten(keys, yaws);
+            if (limit < before) {
+                finds(result.keys, result.yaws);
+            }
+        }
+        tellFinds();
+    }
+
     private boolean swum() {
         int[] keys;
         float[] yaws;
@@ -601,7 +612,7 @@ public final class RouteChain {
             map = RouteChainMap.withPerches(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
             map.aim(goal.region());
             seams.map(map.map, map.fallen, map);
-            water = RouteChainWater.ON && head == 0 ? new RouteChainWater(this, map, goal, origin, config.threads, this::over, this::shortened) : null;
+            water = RouteChainWater.ON && head == 0 ? new RouteChainWater(this, map, goal, origin, config.threads, this::over, this::swumBetter) : null;
         }
         return map.start.left;
     }
