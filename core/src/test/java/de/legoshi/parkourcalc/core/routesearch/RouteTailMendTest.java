@@ -61,7 +61,7 @@ public class RouteTailMendTest {
         int[][] found = new int[1][];
         FastPlayer[] end = new FastPlayer[1];
         long began = System.nanoTime();
-        RouteTailMend mend = new RouteTailMend(world, null, start, map, 1, () -> found[0] != null || System.nanoTime() - began > LONGEST_NANOS, (node, player, k, y) -> {
+        RouteTailMend mend = new RouteTailMend(world, null, start, map, 1, () -> found[0] != null || System.nanoTime() - began > LONGEST_NANOS, () -> false, (node, player, k, y) -> {
             found[0] = k;
             end[0] = player;
         });

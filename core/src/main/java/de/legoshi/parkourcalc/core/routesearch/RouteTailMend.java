@@ -27,6 +27,7 @@ final class RouteTailMend {
     private final RouteChainMap map;
     private final int threads;
     private final BooleanSupplier over;
+    private final BooleanSupplier full;
     private final Mended mended;
     private final Map<RouteChainMap.Node, Integer> tired = new HashMap<RouteChainMap.Node, Integer>();
     private RouteChainMap.Node node;
@@ -36,13 +37,14 @@ final class RouteTailMend {
     private int running;
     private long spent;
 
-    RouteTailMend(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteChainMap map, int threads, BooleanSupplier over, Mended mended) {
+    RouteTailMend(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteChainMap map, int threads, BooleanSupplier over, BooleanSupplier full, Mended mended) {
         this.world = world;
         this.timeline = timeline;
         this.origin = origin;
         this.map = map;
         this.threads = threads;
         this.over = over;
+        this.full = full;
         this.mended = mended;
     }
 
@@ -63,6 +65,7 @@ final class RouteTailMend {
         RouteChainSeams.Config config = new RouteChainSeams.Config();
         config.threads = threads;
         config.cancelled = () -> over.getAsBoolean() || node != at;
+        config.full = full;
         config.onRoute = (k, y) -> sooner(at, k, y);
         RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(map.whole(at)), config);
         next.map(map.map, map.fallen, map);
@@ -73,7 +76,7 @@ final class RouteTailMend {
         seams = next;
         if (!next.add(keys, yaws)) {
             tired.put(at, 0);
-            node = null;
+            leave();
             return false;
         }
         return true;
@@ -86,7 +89,12 @@ final class RouteTailMend {
     }
 
     synchronized boolean asks() {
-        return node != null && running < Math.max(1, (ticks > latest ? SHARE : REST) * threads);
+        return node != null && !full.getAsBoolean() && running < Math.max(1, (ticks > latest ? SHARE : REST) * threads);
+    }
+
+    private void leave() {
+        node = null;
+        seams = null;
     }
 
     synchronized void begins() {
@@ -108,7 +116,7 @@ final class RouteTailMend {
             spent += System.nanoTime() - began;
             if (now == seams && node != null && (spent > MOST_NANOS || !more && running == 0 && !now.working())) {
                 tired.put(node, ticks);
-                node = null;
+                leave();
             }
         }
     }
