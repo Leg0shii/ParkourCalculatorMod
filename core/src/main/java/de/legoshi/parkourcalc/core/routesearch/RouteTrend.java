@@ -137,6 +137,9 @@ public final class RouteTrend {
     private long until;
     private long whole;
 
+    private int viaTick;
+    private double[] via;
+
     RouteTrend(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal goal, double[] rect,
                BooleanSupplier cancelled) {
         this.world = world;
@@ -153,6 +156,11 @@ public final class RouteTrend {
 
     String note() {
         return note;
+    }
+
+    void via(int tick, double[] region) {
+        viaTick = tick;
+        via = region;
     }
 
     void start(int[] keys, float[] yaws) {
@@ -232,6 +240,8 @@ public final class RouteTrend {
         List<Worker> workers = new ArrayList<Worker>();
         for (Start start : starts) {
             PlanCalmModel model = new PlanCalmModel(world, worlds, start.trace, start.given.keys, start.given.yaws, rect);
+            model.viaTick = viaTick;
+            model.via = via;
             if (model.gap.isEmpty()) {
                 workers.add(new Worker(model, start));
             } else {

@@ -390,6 +390,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     }
 
     private void length(RouteWindow.Panel panel, int ticks) {
+        if (search.turnedBefore() > 0) return;
         String text = EXACT_WORDS ? lengthWords(search.exactVerdict(), search.shortestPossible(ticks), search.checksLength(), ticks) : null;
         if (text != null) panel.row("Length", text);
     }
@@ -411,6 +412,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         if (before == 0) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks));
         length(panel, ticks);
         panel.row("Turns", turns(from, ticks));
+        if (search.turnedBefore() > 0) panel.row("Before", count(search.turnedBefore()) + " turn differently");
         if (search.pressedAt() >= 0) panel.row("Button", String.format(Locale.ROOT, "Click at tick %d", search.pressedAt() + 1));
         if (settings.routeCalmer && search.pressedAt() < 0 && search.pathChoice() == null && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
         if (extended) {

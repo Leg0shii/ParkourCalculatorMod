@@ -1244,6 +1244,7 @@ public final class RouteSearchController {
     public static final class PathChoice {
         private final List<Path> paths = new ArrayList<Path>();
         private int first;
+        private int lead;
         private int shown;
 
         public int count() {
@@ -1251,7 +1252,7 @@ public final class RouteSearchController {
         }
 
         public int ticks(int path) {
-            return paths.get(path).rows.size();
+            return paths.get(path).rows.size() - lead;
         }
 
         public double turned(int path) {
@@ -1305,6 +1306,13 @@ public final class RouteSearchController {
 
     private PathChoice pathChoice;
     private LongerJob longerJob;
+    private RouteJoint.Written written;
+    private RouteJoint joining;
+    private Checkpoint joinStart;
+    private ConstraintGoal joinBetween;
+    private int joinLead;
+    private long joinSignature;
+    private int turnedBefore;
 
     public PathChoice pathChoice() {
         return phase == Phase.FOUND && pathChoice != null && tasSignature() == rowsSignature ? pathChoice : null;
@@ -1355,6 +1363,82 @@ public final class RouteSearchController {
         rowsSignature = tasSignature();
     }
 
+    private void rememberWritten() {
+        if (insertedAt < 0 || insertedAt + liveTicks > inputData.size()) return;
+        written = new RouteJoint.Written(inputData.getRows().subList(insertedAt, insertedAt + liveTicks));
+    }
+
+    private void readJoint(int e) {
+        RouteJoint.Written last = written;
+        if (joining != null) joining.cancel();
+        joining = null;
+        joinLead = 0;
+        turnedBefore = 0;
+        if (!RouteJoint.ON || !fastModel || spanFirst < 0 || !isBlankLanding(e)) return;
+        int lead = RouteJoint.lead(last, inputData.getRows(), e);
+        for (int i = 1; i < lead; i++) {
+            TickConstraints at = solverState.tickConstraintsOrNull(e - i);
+            if (at != null && !at.getConstraints().isEmpty()) lead = i;
+        }
+        TickConstraints landing = solverState.tickConstraintsOrNull(e);
+        if (lead == 0 || landing == null) return;
+        joinStart = checkpointAt.apply(e - lead);
+        joinBetween = new ConstraintGoal(landing.getConstraints());
+        joinLead = joinStart == null ? 0 : lead;
+    }
+
+    private boolean smoothsJoint() {
+        if (joinLead == 0 || stops > 1 || pressedAt >= 0 || fast == null) return false;
+        int next = searchEnd + liveTicks;
+        if (next < inputData.size() && !isClosing(next)) return false;
+        List<InputRow> all = inputData.getRows();
+        List<InputRow> route = all.subList(searchEnd, next);
+        if (joinLead + liveTicks > RouteJoint.MOST_TICKS || !RouteJoint.rough(route)) return false;
+        int first = searchEnd - joinLead;
+        List<InputRow> longer = null;
+        CalmerLength.Result calmer = feed.longer();
+        if (calmer != null && calmer.rows.size() > liveTicks && verify(calmer.rows) == null) {
+            longer = copies(all.subList(first, searchEnd));
+            longer.addAll(copies(calmer.rows));
+        }
+        joining = new RouteJoint(mc, simulator, joinStart, first, joinLead, copies(all.subList(first, next)), longer,
+                searchPatches, joinBetween, goal, workerCount());
+        joinLead = 0;
+        joinSignature = rowsSignature;
+        joining.begin();
+        return true;
+    }
+
+    private boolean showJoint(RouteJoint done) {
+        RouteJoint.Smooth shortest = done.calm();
+        stage("joint [" + done.note() + "]", System.nanoTime(), 0, shortest == null ? 0 : done.lead);
+        if (shortest == null || rowsSignature != joinSignature) return false;
+        List<InputRow> all = inputData.getRows();
+        List<InputRow> fresh = copies(shortest.rows);
+        for (int i = 0; i < fresh.size(); i++) all.set(done.first + i, fresh.get(i));
+        liveRows = shortest.rows.subList(done.lead, shortest.rows.size());
+        turnedBefore = done.lead;
+        RouteJoint.Smooth longer = done.longer();
+        if (longer != null && CalmerLength.worthATick(longer.turns, shortest.turns)) {
+            List<BlockOverride> overrides = new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
+            List<InputRow> none = Collections.emptyList();
+            PathChoice choice = new PathChoice();
+            choice.first = done.first;
+            choice.lead = done.lead;
+            choice.paths.add(new Path(shortest.turns, shortest.rows, none, overrides, 0));
+            choice.paths.add(new Path(longer.turns, longer.rows, none,
+                    shifted(overrides, searchEnd, searchEnd + liveTicks - 1, longer.rows.size() - done.lead), 0));
+            pathChoice = choice;
+        }
+        onUserChange.accept(done.first);
+        rowsSignature = tasSignature();
+        return true;
+    }
+
+    int turnedBefore() {
+        return mode == Mode.ROUTE ? turnedBefore : 0;
+    }
+
     private void turnAfter(List<InputRow> all, int next, int first, List<InputRow> shortest, List<InputRow> longer, RowsBack.Fit fit) {
         RowsBack back = rowsBack;
         if (back != null) back.putOld(all, next);
@@ -1394,12 +1478,13 @@ public final class RouteSearchController {
         for (int i = 0; i < to.after.size(); i++) all.set(next + i, to.after.get(i).copy());
         inputData.getBlockOverrides().replaceAll(to.overrides);
         choice.shown = path;
-        liveTicks = fresh.size();
-        foundTicks = fresh.size();
+        liveTicks = fresh.size() - choice.lead;
+        foundTicks = liveTicks;
         if (mode == Mode.SHORTEN) trimBest = fresh.size();
-        liveRows = to.rows;
+        liveRows = to.rows.subList(choice.lead, to.rows.size());
         backTicks = to.ticksBack;
-        if (spanFirst >= 0) spanCurrent = fresh.size();
+        if (spanFirst >= 0) spanCurrent = liveTicks;
+        if (mode == Mode.ROUTE) rememberWritten();
         onUserChange.accept(first);
         rowsSignature = tasSignature();
         resultNoted = false;
@@ -1648,6 +1733,7 @@ public final class RouteSearchController {
         endAt = e;
         searchEnd = e;
         searchStart = cp;
+        readJoint(e);
         replaced = 0;
         retryRow = -1;
         retries = null;
@@ -3316,6 +3402,7 @@ public final class RouteSearchController {
         stopPress();
         stopSearches();
         if (!calmGoesOn) feed.stop(true);
+        if (!calmGoesOn && joining != null) joining.cancel();
         if (phase == Phase.RUNNING && mode == Mode.ROUTE && search != null) search.cancel();
         RouteShortener sh = shortener;
         if (sh != null) sh.cancel();
@@ -3536,7 +3623,18 @@ public final class RouteSearchController {
         if (changed) backJob = null;
         if (backJob != null || !changed && rowsBack != null && feed.waiting()) return;
         if (liveTicks > 0) {
-            if (!changed && pressedAt < 0) offerCalmerPath(searchEnd);
+            boolean joined = false;
+            if (joining != null) {
+                if (changed) joining.cancel();
+                else if (joining.running()) return;
+                else joined = showJoint(joining);
+                joining = null;
+            } else if (!changed && smoothsJoint()) {
+                return;
+            }
+            if (!changed && pressedAt < 0 && !joined) offerCalmerPath(searchEnd);
+            if (changed) written = null;
+            else rememberWritten();
             search = null;
             compressor = null;
             shortener = null;
@@ -4851,7 +4949,7 @@ public final class RouteSearchController {
     }
 
     public boolean calmingAfterStop() {
-        return phase == Phase.RUNNING && userStopped && (feed.calming() || calming != null);
+        return phase == Phase.RUNNING && userStopped && (feed.calming() || calming != null || joining != null);
     }
 
     public int improvingTicks() {
