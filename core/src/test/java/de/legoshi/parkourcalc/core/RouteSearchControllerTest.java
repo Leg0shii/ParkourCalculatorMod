@@ -528,6 +528,19 @@ public class RouteSearchControllerTest {
     }
 
     @Test
+    public void aFlickedLeverCountsAsAPress() {
+        Rig rig = new Rig(6);
+        rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);
+        BlockOverride hatch = new BlockOverride(4, BlockOverride.NO_END, 9, 9, 9, "minecraft:iron_trapdoor[open=true]", "minecraft:iron_trapdoor[open=false]");
+        BlockOverride lever = new BlockOverride(4, BlockOverride.NO_END, 9, 10, 9, "minecraft:lever[facing=west,powered=true]", "minecraft:lever[facing=west,powered=false]", true);
+        rig.inputs.getBlockOverrides().add(hatch);
+        assertFalse(rig.controller.pressesIn(1, 4));
+        rig.inputs.getBlockOverrides().add(lever);
+        assertTrue(rig.controller.pressesIn(1, 4));
+        assertFalse(rig.controller.pressesIn(4, 5));
+    }
+
+    @Test
     public void shortenRefusesASelectionThatClicks() {
         Rig rig = new Rig(6);
         rig.inputs.get(3).setKeyActive(InputRow.Key.RIGHT_CLICK, true);

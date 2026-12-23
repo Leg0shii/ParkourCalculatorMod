@@ -118,4 +118,48 @@ public class ButtonRoutesTest {
         assertNotNull(routes.note(), route);
         assertTrue(routes.holds(route));
     }
+
+    private ConstraintGoal leverCourse(int leverMeta, boolean open) {
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 2; z++) {
+                world.set(x, 0, z, STONE);
+            }
+        }
+        for (int y = 0; y <= 4; y++) {
+            world.set(5, y, 0, STONE);
+        }
+        double[] box = open ? new double[]{0.8125, 0, 0, 1, 1, 1} : new double[]{0, 0, 0, 1, 0.1875, 1};
+        world.set(4, 1, 0, BlockKind.of("minecraft:iron_trapdoor", open ? 6 : 2, 0.6F, box));
+        world.set(4, 2, 0, BlockKind.of("minecraft:lever", leverMeta, 0.6F, new double[0]));
+        List<Constraint> goal = new ArrayList<Constraint>();
+        goal.add(open ? Constraint.range(Constraint.Field.X, 3.7, 4.7, true, true) : Constraint.range(Constraint.Field.X, 4.5125, 4.7, true, true));
+        goal.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true));
+        goal.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, open ? 1.1875 : 2.0));
+        return new ConstraintGoal(goal, open ? 1.1875 : 2.0);
+    }
+
+    private ButtonAim.Pressed routeOn(ConstraintGoal goal) {
+        ButtonRoutes.Config config = new ButtonRoutes.Config();
+        config.maxTicks = 60;
+        long until = System.nanoTime() + 20_000_000_000L;
+        List<ButtonAim.Pressed> seen = new ArrayList<ButtonAim.Pressed>();
+        config.cancelled = () -> !seen.isEmpty() || System.nanoTime() > until;
+        config.onRoute = seen::add;
+        ButtonRoutes routes = new ButtonRoutes(world, null, from, goal, config);
+        ButtonAim.Pressed route = routes.run(ButtonRoutes.buttons(world, from, goal));
+        assertNotNull(routes.note(), route);
+        assertTrue(routes.holds(route));
+        assertTrue(route.press.stays());
+        return route;
+    }
+
+    @Test
+    public void aRouteStandsOnTheTrapdoorFlicksTheLeverAndLandsOnItsEdge() {
+        assertTrue(routeOn(leverCourse(2, false)).press.opens());
+    }
+
+    @Test
+    public void aLeverThatIsOnClosesTheTrapdoorForTheRoute() {
+        assertFalse(routeOn(leverCourse(10, true)).press.opens());
+    }
 }

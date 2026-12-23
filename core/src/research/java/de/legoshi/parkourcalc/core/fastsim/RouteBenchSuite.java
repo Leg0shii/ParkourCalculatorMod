@@ -2591,6 +2591,9 @@ public class RouteBenchSuite {
             out.setYaw(r.yaw);
             out.setYawLocked(r.yawLocked);
         }
+        out.setSpeedAmplifier(r.speedAmplifier);
+        out.setJumpBoostAmplifier(r.jumpBoostAmplifier);
+        out.setSlownessAmplifier(r.slownessAmplifier);
         return out;
     }
 }

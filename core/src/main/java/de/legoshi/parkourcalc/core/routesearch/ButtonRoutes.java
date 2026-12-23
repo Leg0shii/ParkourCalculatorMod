@@ -172,7 +172,7 @@ public final class ButtonRoutes {
             low[i] = (int) Math.floor(Math.min(from[i], a[i])) - AROUND;
             high[i] = (int) Math.floor(Math.max(from[i], b[i])) + AROUND;
         }
-        return PressedBlocks.find(world, low, high);
+        return PressedBlocks.findSwitches(world, low, high);
     }
 
     public ButtonAim.Pressed run(List<PressedBlocks> buttons) {

@@ -25,6 +25,7 @@ public final class PressedBlocks {
     private static final String[] FACING = {"north", "south", "west", "east"};
     private static final String[] GATE_FACING = {"south", "west", "north", "east"};
     private static final String[] DOOR_FACING = {"east", "south", "west", "north"};
+    private static final String[] LEVER_FACING = {"down_x", "east", "west", "south", "north", "up_z", "up_x", "down_z"};
     private static final Set<String> NO_POWER_THROUGH = new HashSet<String>(Arrays.asList("tnt", "redstone_block", "farmland"));
     private static final Set<String> SOURCES = new HashSet<String>(Arrays.asList("redstone_block", "redstone_torch", "powered_repeater"));
 
@@ -46,6 +47,12 @@ public final class PressedBlocks {
 
     public static List<PressedBlocks> find(FastWorld world, int[] low, int[] high) {
         return find(world, low, high, false);
+    }
+
+    public static List<PressedBlocks> findSwitches(FastWorld world, int[] low, int[] high) {
+        List<PressedBlocks> out = find(world, low, high, true);
+        out.removeIf(press -> !isButton(kind(world, press.button)) && !isLever(kind(world, press.button)));
+        return out;
     }
 
     public static List<PressedBlocks> findAll(FastWorld world, int[] low, int[] high) {
@@ -126,10 +133,18 @@ public final class PressedBlocks {
         return k != null && name(k).equals("lever");
     }
 
+    public static boolean isLever(String spec) {
+        return id(spec).endsWith("lever");
+    }
+
     public static boolean isHatch(String spec) {
-        int states = spec.indexOf('[');
-        String id = states < 0 ? spec : spec.substring(0, states);
+        String id = id(spec);
         return id.endsWith("trapdoor") || id.endsWith("_door") || id.endsWith("fence_gate");
+    }
+
+    private static String id(String spec) {
+        int states = spec.indexOf('[');
+        return states < 0 ? spec : spec.substring(0, states);
     }
 
     private static boolean isTrapdoor(BlockKind k) {
@@ -351,6 +366,19 @@ public final class PressedBlocks {
             return id + "[facing=" + DOOR_FACING[k.meta & 3] + ",half=lower,open=" + open + "]";
         }
         return id + "[facing=" + FACING[k.meta & 3] + ",half=" + ((k.meta & TOP) != 0 ? "top" : "bottom") + ",open=" + open + "]";
+    }
+
+    public static String leverSpec(BlockKind k, boolean powered) {
+        String id = k.id.startsWith("minecraft:") ? k.id : "minecraft:" + k.id;
+        return id + "[facing=" + LEVER_FACING[k.meta & 7] + ",powered=" + powered + "]";
+    }
+
+    public boolean opens() {
+        return opens;
+    }
+
+    public boolean stays() {
+        return ticks == FOREVER;
     }
 
     public boolean staysOpen() {

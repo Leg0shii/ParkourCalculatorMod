@@ -47,8 +47,10 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.function.IntConsumer;
@@ -1662,8 +1664,13 @@ public final class RouteSearchController {
     private List<BlockOverride> pressedIn(int first, int last) {
         List<BlockOverride> out = new ArrayList<BlockOverride>();
         if (inputData.getBlockOverrides() == null) return out;
+        Set<Integer> levers = new HashSet<Integer>();
         for (BlockOverride o : inputData.getBlockOverrides().all()) {
-            if (o.endTick == BlockOverride.NO_END || !PressedBlocks.isHatch(o.block)) continue;
+            if (PressedBlocks.isLever(o.block)) levers.add(o.startTick);
+        }
+        for (BlockOverride o : inputData.getBlockOverrides().all()) {
+            boolean lever = levers.contains(o.startTick);
+            if (o.endTick == BlockOverride.NO_END && !lever || !PressedBlocks.isHatch(o.block) && !PressedBlocks.isLever(o.block)) continue;
             for (int i = Math.max(first, o.startTick - 2); i <= Math.min(last, o.startTick - 1); i++) {
                 if (inputData.get(i).isKeyActive(InputRow.Key.RIGHT_CLICK)) {
                     out.add(o);

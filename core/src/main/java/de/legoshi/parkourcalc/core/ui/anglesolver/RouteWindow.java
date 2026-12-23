@@ -136,9 +136,9 @@ public final class RouteWindow implements RenderInterface {
             "Up to one tick longer, but the camera turns less. Without such a path the shortest one stays."};
     private static final String[] PRESSES = {"Ignore", "Press"};
     private static final String[] PRESS_TIPS = {
-            "Route leaves buttons alone. Trapdoors stay as they are.",
-            "Route may press a button on the way when that opens a trapdoor it needs."
-                    + " It turns the camera to the button, clicks and goes on over the open trapdoor."
+            "Route leaves buttons and levers alone. Trapdoors stay as they are.",
+            "Route may press a button or flick a lever on the way when that moves a trapdoor it needs."
+                    + " It turns the camera there, clicks and goes on over the moved trapdoor."
                     + " The shorter path wins, with or without a press."};
     private static final String EXTEND_TICKS_TIP = "Extend goes on from the end of your TAS. Pick Improve or Recalculate to choose the ticks.";
     private static final String START_TIP = "The search begins where your path stands at this tick, with its speed and facing."

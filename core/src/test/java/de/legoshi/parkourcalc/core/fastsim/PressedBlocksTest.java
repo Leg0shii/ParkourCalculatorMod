@@ -7,6 +7,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -201,11 +202,25 @@ public class PressedBlocksTest {
         assertTrue(buttons().isEmpty());
         PressedBlocks on = at(0, 0, 0);
         assertEquals(PressedBlocks.FOREVER, on.ticks);
+        assertTrue(on.stays() && on.opens());
+        assertEquals(1, PressedBlocks.findSwitches(world, new int[]{0, 0, 0}, new int[]{0, 0, 0}).size());
         assertEquals(4, on.timeline(forever(), 5)[59].at(0, 2, 0).meta);
         set(0, 0, 0, "lever", 15);
         set(0, 2, 0, "iron_trapdoor", 4);
         PressedBlocks off = at(0, 0, 0);
+        assertFalse(off.opens());
         assertEquals(0, off.timeline(forever(), 5)[59].at(0, 2, 0).meta);
+    }
+
+    @Test
+    public void aLeverNamesItsWallAndItsState() {
+        String[] facing = {"down_x", "east", "west", "south", "north", "up_z", "up_x", "down_z"};
+        for (int meta = 0; meta < 16; meta++) {
+            String spec = PressedBlocks.leverSpec(kind("lever", meta), meta >= 8);
+            assertEquals("minecraft:lever[facing=" + facing[meta & 7] + ",powered=" + (meta >= 8) + "]", spec);
+            assertTrue(PressedBlocks.isLever(spec));
+        }
+        assertFalse(PressedBlocks.isLever("minecraft:iron_trapdoor[open=true]"));
     }
 
     @Test

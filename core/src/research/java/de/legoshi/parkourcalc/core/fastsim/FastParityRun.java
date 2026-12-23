@@ -148,6 +148,9 @@ public class FastParityRun {
             }
         } else if (id.endsWith("door")) {
             box = doorBox(props.get("facing"), "true".equals(props.get("open")), "left".equals(props.get("hinge")));
+        } else if (id.endsWith("lever")) {
+            int side = java.util.Arrays.asList("down_x", "east", "west", "south", "north", "up_z", "up_x", "down_z").indexOf(props.get("facing"));
+            return BlockKind.of(id, side | ("true".equals(props.get("powered")) ? 8 : 0), 0.6F, new double[0]);
         } else {
             box = new double[] {0, 0, 0, 1, 1, 1};
         }

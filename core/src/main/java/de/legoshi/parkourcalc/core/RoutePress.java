@@ -186,9 +186,16 @@ final class RoutePress {
     private List<BlockOverride> blocks(ButtonAim.Pressed route) {
         List<BlockOverride> out = new ArrayList<BlockOverride>();
         int first = firstRow + route.click + 1;
-        for (int[] at : route.press.hatches) {
+        PressedBlocks press = route.press;
+        int last = press.stays() ? BlockOverride.NO_END : first + press.ticks - 1;
+        for (int[] at : press.hatches) {
             BlockKind k = world.at(at[0], at[1], at[2]);
-            out.add(new BlockOverride(first, first + route.press.ticks - 1, at[0], at[1], at[2], PressedBlocks.spec(k, true), PressedBlocks.spec(k, false)));
+            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.spec(k, press.opens()), PressedBlocks.spec(k, !press.opens())));
+        }
+        if (press.stays()) {
+            int[] at = press.button;
+            BlockKind k = world.at(at[0], at[1], at[2]);
+            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
         }
         return out;
     }
