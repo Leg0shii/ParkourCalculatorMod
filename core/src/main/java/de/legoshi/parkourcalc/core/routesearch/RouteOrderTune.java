@@ -34,6 +34,7 @@ final class RouteOrderTune {
     private final Supplier<RouteOrderFlight> fresh;
     Consumer<String> note;
     BooleanSupplier stopped = () -> false;
+    Runnable slower = () -> { };
     private final List<double[]> goal;
     private final double most;
     private final Map<List<Integer>, RouteOrderLabel> known = new ConcurrentHashMap<List<Integer>, RouteOrderLabel>();
@@ -169,6 +170,7 @@ final class RouteOrderTune {
                 best = further(best, quick);
                 continue;
             }
+            slower.run();
             widened();
             starts = solved(moved(best, true));
             if (note != null) {

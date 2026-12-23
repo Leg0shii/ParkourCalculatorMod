@@ -108,6 +108,7 @@ final class RouteOrder {
     final Map<String, Integer> skipped = new LinkedHashMap<String, Integer>();
     BooleanSupplier reached = () -> false;
     Consumer<RouteOrderLabel> solved = label -> { };
+    Runnable slower = () -> { };
     double[][] known;
     int made;
     int cut;
@@ -332,6 +333,7 @@ final class RouteOrder {
             }
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
             tune.stopped = config.stopped;
+            tune.slower = slower;
             tune.note = config.note;
             tune.others = this::others;
             tune.found = label -> {

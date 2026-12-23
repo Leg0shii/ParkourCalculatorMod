@@ -11,8 +11,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
 final class RouteOrderLane {
@@ -29,11 +31,13 @@ final class RouteOrderLane {
     private final BooleanSupplier stopped;
     Consumer<String> note;
     Consumer<PlanSearch.Given> found = route -> { };
+    IntConsumer planned = ticks -> { };
     RouteOrder.Config config = new RouteOrder.Config();
     RouteOrder search;
     double[][] known;
     boolean wide;
     private PlanSearch.Given best;
+    private final AtomicReference<RouteOrderLabel> waits = new AtomicReference<RouteOrderLabel>();
     private long steered;
     private int plannedTicks;
     private final Set<String> seen = new HashSet<String>();
@@ -67,6 +71,14 @@ final class RouteOrderLane {
                 int was = end.tick;
                 search.solved = label -> {
                     if (due(label)) {
+                        land(start, rects, label, was - 1);
+                    } else {
+                        waits.set(label);
+                    }
+                };
+                search.slower = () -> {
+                    RouteOrderLabel label = waits.getAndSet(null);
+                    if (label != null) {
                         land(start, rects, label, was - 1);
                     }
                 };
@@ -105,6 +117,7 @@ final class RouteOrderLane {
             long now = System.nanoTime();
             boolean due = steered == 0L || now - steered > EVERY * 1.0e9 || plannedTicks - end.tick <= FEW;
             plannedTicks = end.tick;
+            planned.accept(end.tick);
             steered = due ? now : steered;
             return due;
         }
