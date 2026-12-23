@@ -71,6 +71,8 @@ final class ExactLearn {
     private static final double LINE = 1.0e-6;
     private static final double ROOM = Double.parseDouble(System.getProperty("pkc.learn.room", "0"));
     private static final int THIN = Integer.getInteger("pkc.learn.thin", 31);
+    private static final boolean UPRIGHT = Boolean.getBoolean("pkc.learn.upright");
+    private static final double SNEAKS = 0.1 * Math.sqrt(2.0) * 0.3 * 0.98;
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
     private static final double INSIDE = Double.parseDouble(System.getProperty("pkc.learn.inside", "1.0e-7"));
@@ -286,10 +288,9 @@ final class ExactLearn {
 
         double[] beyond(double[] state) {
             if (moves.length == 0) return null;
-            if (slopes == null) slope();
             double most = SURE;
             double[] best = null;
-            for (double[] row : slopes) {
+            for (double[] row : slopes()) {
                 double over = at(row, state);
                 if (over <= most) continue;
                 most = over;
@@ -305,11 +306,8 @@ final class ExactLearn {
             return false;
         }
 
-        private synchronized void slope() {
-            if (slopes == null) slopes = slopes();
-        }
-
-        private double[][] slopes() {
+        private synchronized double[][] slopes() {
+            if (slopes != null) return slopes;
             ProofSet whole = place();
             ExactSetShape shape = whole.shape;
             List<double[]> out = new ArrayList<double[]>();
@@ -325,7 +323,8 @@ final class ExactLearn {
                     out.add(new double[] {by * x / size, by * z / size, lead * x / size, lead * z / size, (-far - SAME) / size});
                 }
             }
-            return out.toArray(new double[0][]);
+            slopes = out.toArray(new double[0][]);
+            return slopes;
         }
 
         static void hull(double[] into, double[] from) {
@@ -1251,7 +1250,7 @@ final class ExactLearn {
                 rules.step(from, next -> {
                     if (next.set == null || next.set.empty()) return;
                     ProofSet plain = ExactLandSet.inner(next.set);
-                    ProofNode bare = new ProofNode(next.tick, next.y, next.vy, next.ground, next.cellX, next.cellZ, next.gait, plain, next.tile);
+                    ProofNode bare = ExactLandWay.unwrapped(next);
                     ExactLandStep step = ExactLandSet.step(next.set);
                     double[] speed = null;
                     if (step == null || step.unknown) {
@@ -1262,6 +1261,7 @@ final class ExactLearn {
                             if (seeks && (THIN & 16) != 0) return;
                         }
                     }
+                    if (seeks && UPRIGHT && n.ground && Math.abs(step.push - SNEAKS) < 1.0e-4) return;
                     if (seeks && (THIN & 1) != 0 && touches(step, box(plain))) return;
                     if (problem.goal.possible(bare, next.y, next.y)) {
                         Move m = new Move(n, box, tile, bare, step, goal, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
@@ -2877,6 +2877,29 @@ final class ExactLearn {
         StringBuilder line = new StringBuilder();
         for (int t = 1; t < count.length; t++) line.append(' ').append(t).append(':').append(count[t][0]).append('/').append(count[t][1]).append('/').append(count[t][2]).append('/').append(count[t][3]).append('/').append(count[t][4]);
         say.accept("  spots/visits/edges/cuts/dead" + line);
+    }
+
+    List<String> busiest(int most) {
+        List<Spot> all = new ArrayList<Spot>();
+        for (Spot s : spots.values()) if (s != null && s.edges != null) all.add(s);
+        all.sort((a, b) -> Long.compare(b.visits, a.visits));
+        List<String> out = new ArrayList<String>();
+        for (Spot s : all.subList(0, Math.min(most, all.size()))) {
+            out.add(String.format(Locale.ROOT, "SPOT tick %d visits %d y %.4f vy %.4f ground %s gait %d tiles %d box %s", s.tick, s.visits, s.y, s.vy, s.ground, s.gait, s.tiles.size(), brief(s.box)));
+            for (Edge e : s.edges) {
+                int[] claims = new int[6];
+                for (double[][] rows : e.later.claims) claims[Math.min(5, rows.length)]++;
+                out.add(String.format(Locale.ROOT, "  EDGE %sto %s push %.4f moves %d cuts %d claims %s options %d fixed %s after %s next %s", e.closed ? "closed " : "", e.to == null ? "goal" : String.format(Locale.ROOT, "y %.4f %s gait %d", e.to.y, e.to.ground, e.to.gait),
+                        e.all.step.push, e.all.moves.length, e.cuts.size(), Arrays.toString(claims), e.later.options.size(), Arrays.toString(e.fixed), brief(e.all.after), brief(e.all.next)));
+            }
+        }
+        return out;
+    }
+
+    private static String brief(double[] of) {
+        StringBuilder out = new StringBuilder();
+        for (double v : of) out.append(String.format(Locale.ROOT, out.length() == 0 ? "%.3f" : " %.3f", v));
+        return out.toString();
     }
 
     String state() {
