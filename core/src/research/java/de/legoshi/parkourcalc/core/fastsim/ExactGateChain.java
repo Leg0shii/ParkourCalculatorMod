@@ -68,6 +68,19 @@ public final class ExactGateChain {
         return all.firstEntry().getValue();
     }
 
+    static void write(StringBuilder out, int tick, TreeMap<Double, ProofSet> rises) {
+        for (Map.Entry<Double, ProofSet> e : rises.entrySet()) {
+            out.append(tick);
+            if (e.getKey() != ExactGate.REST) out.append('@').append(e.getKey());
+            ProofSet set = e.getValue();
+            for (int a = 0; a < ProofSet.ANGLES; a++) {
+                for (int k = 0; k < ProofSet.COUNT; k++) out.append(' ').append(set.at(a, ProofSet.LEADS[k]));
+                out.append(' ').append(set.supportSpeed(ProofSet.PX[a], ProofSet.PZ[a]));
+            }
+            out.append('\n');
+        }
+    }
+
     static String describe(ProofSet s) {
         return String.format(Locale.ROOT, "x %.3f..%.3f z %.3f..%.3f vx %+.3f..%+.3f vz %+.3f..%+.3f", -s.support(-1, 0, 0), s.support(1, 0, 0), -s.support(0, -1, 0), s.support(0, 1, 0),
                 -s.supportSpeed(-1, 0), s.supportSpeed(1, 0), -s.supportSpeed(0, -1), s.supportSpeed(0, 1));
@@ -121,16 +134,9 @@ public final class ExactGateChain {
             StringBuilder out = new StringBuilder("# " + from + " " + tick + " rise " + rise + " to " + to + " by " + limit + "\n");
             if (!none) {
                 for (Map.Entry<Integer, TreeMap<Double, ProofSet>> at : found.entrySet()) {
+                    write(out, tick + at.getKey(), at.getValue());
                     for (Map.Entry<Double, ProofSet> e : at.getValue().entrySet()) {
                         System.out.println(String.format(Locale.ROOT, "   %d rise %+.4f %s", tick + at.getKey(), e.getKey(), describe(e.getValue())));
-                        out.append(tick + at.getKey());
-                        if (e.getKey() != ExactGate.REST) out.append('@').append(e.getKey());
-                        ProofSet set = e.getValue();
-                        for (int a = 0; a < ProofSet.ANGLES; a++) {
-                            for (int k = 0; k < ProofSet.COUNT; k++) out.append(' ').append(set.at(a, ProofSet.LEADS[k]));
-                            out.append(' ').append(set.supportSpeed(ProofSet.PX[a], ProofSet.PZ[a]));
-                        }
-                        out.append('\n');
                     }
                 }
             }
