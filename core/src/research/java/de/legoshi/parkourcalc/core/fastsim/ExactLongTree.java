@@ -16,7 +16,8 @@ public final class ExactLongTree {
     private static final Pattern PASS = Pattern.compile("PASS .* first (-?\\d+) stopped false .*");
     private static final double SPEED = 0.68;
     private static final double WIDEST = Double.parseDouble(System.getProperty("pkc.tree.widest", "8"));
-    private static final int CANDIDATES = Integer.getInteger("pkc.tree.candidates", 3);
+    private static final int WIDE = Integer.getInteger("pkc.tree.tops", 12);
+    private static final int ROUNDS = Integer.getInteger("pkc.tree.rounds", 5);
     private static final double ASK = Double.parseDouble(System.getProperty("pkc.tree.ask", "20"));
     private static final int SHORT = Integer.getInteger("pkc.tree.short", 45);
     private static final int CLASSES = Integer.getInteger("pkc.tree.classes", 2);
@@ -31,7 +32,6 @@ public final class ExactLongTree {
     private final long begin = System.nanoTime();
     private final Map<String, Part> known = new HashMap<String, Part>();
     private final java.util.TreeSet<String> unseen = new java.util.TreeSet<String>();
-    private final List<double[]> hints = new ArrayList<double[]>();
     private int number;
     private int sets;
 
@@ -71,6 +71,30 @@ public final class ExactLongTree {
         }
     }
 
+    private static final class Cut {
+        final double[] top;
+        final Part first;
+        final Part any;
+        final List<Late> late = new ArrayList<Late>();
+        int reach;
+        int turn = 1;
+        boolean refined;
+
+        Cut(double[] top, Part first, Part any) {
+            this.top = top;
+            this.first = first;
+            this.any = any;
+        }
+
+        int value() {
+            int plain = first.value() + any.value();
+            if (late.isEmpty()) return plain;
+            int out = reach + 1 + any.value();
+            for (Late l : late) out = Math.min(out, Math.max(l.tick, first.value()) + l.part.value());
+            return Math.max(plain, out);
+        }
+    }
+
     private static final class Part {
         int id;
         From from;
@@ -84,31 +108,23 @@ public final class ExactLongTree {
         boolean asked;
         boolean walked;
         boolean split;
-        boolean refined;
         List<Stop> way = new ArrayList<Stop>();
-        final List<Stop> known = new ArrayList<Stop>();
-        double[] gate;
+        final List<Stop> tops = new ArrayList<Stop>();
         Part without;
-        Part first;
-        Part any;
-        int reach;
-        int turn = 1;
-        final List<Late> late = new ArrayList<Late>();
+        final List<Cut> cuts = new ArrayList<Cut>();
 
         int own() {
             return Math.max(table, exact);
         }
 
-        int after() {
-            int plain = first.value() + any.value();
-            if (late.isEmpty()) return plain;
-            int out = reach + 1 + any.value();
-            for (Late l : late) out = Math.min(out, Math.max(l.tick, first.value()) + l.part.value());
-            return Math.max(plain, out);
+        int over() {
+            int out = Integer.MAX_VALUE;
+            for (Cut c : cuts) out = Math.min(out, c.value());
+            return out;
         }
 
         int value() {
-            return gate == null ? own() : Math.max(own(), Math.min(without.value(), after()));
+            return without == null ? own() : Math.max(own(), Math.min(without.value(), over()));
         }
     }
 
@@ -201,24 +217,25 @@ public final class ExactLongTree {
             if (top != null && apart(p, top)) p.way.add(new Stop(tick, top));
         }
         if (p.way.isEmpty() && !p.over) guess(p, given);
-        hinted(p, given);
+        if (!p.over) tops(p, given);
         say("TABLE %d from %s to %s bans %d limit %d at least %d%s stops %d in %.1f s", p.id, told(p.from), told(p.to), p.bans.size(), p.limit, p.table, p.over ? " or more" : "", p.way.size(), (System.nanoTime() - since) / 1e9);
     }
 
-    private void hinted(Part p, ExactCase given) {
-        p.known.clear();
-        for (double[] h : hints) {
-            ProofMap.Pad best = null;
-            for (ProofMap.Pad q : given.map.useful()) {
-                if (q.touch() || q.slime || Math.abs(q.low - h[4]) > 1.0e-6 || q.x1 <= h[0] + 0.8 || q.x0 >= h[1] - 0.8 || q.z1 <= h[2] + 0.8 || q.z0 >= h[3] - 0.8) continue;
-                if (best == null || q.fromStart + q.toGoal < best.fromStart + best.toGoal) best = q;
+    private void tops(Part p, ExactCase given) {
+        p.tops.clear();
+        for (ProofMap.Pad q : given.map.useful()) {
+            if (q.touch() || q.slime || q.goal || p.tops.size() >= 400) continue;
+            int whole = Math.max(1, q.fromStart + q.toGoal);
+            int tick = p.table * q.fromStart / whole;
+            boolean in = false;
+            for (int i = 0; i < p.tops.size() && !in; i++) {
+                Stop o = p.tops.get(i);
+                in = Math.abs(o.top[0] - q.low) < 0.001 && q.x0 >= o.top[1] && q.x1 <= o.top[2] && q.z0 >= o.top[3] && q.z1 <= o.top[4];
+                if (in && Math.abs(2 * tick - p.table) < Math.abs(2 * o.tick - p.table)) p.tops.set(i, new Stop(tick, o.top));
             }
-            if (best == null) continue;
-            double[] top = gate(given, h[4], h[0] + 0.8, h[1] - 0.8, h[2] + 0.8, h[3] - 0.8);
-            if (top == null || !apart(p, top)) continue;
-            boolean same = false;
-            for (Stop o : p.known) same |= meets(o.top, top);
-            if (!same) p.known.add(new Stop(p.table * best.fromStart / Math.max(1, best.fromStart + best.toGoal), top));
+            if (in) continue;
+            double[] top = gate(given, q.low, q.x0, q.x1, q.z0, q.z1);
+            if (top != null && apart(p, top)) p.tops.add(new Stop(tick, top));
         }
     }
 
@@ -273,10 +290,7 @@ public final class ExactLongTree {
         double[] exact = {Double.NaN, out[1] - past, out[2] + past, out[3] - past, out[4] + past};
         for (ProofMap.Pad q : given.map.useful()) if (!q.touch() && Math.abs(q.low - y) < 0.001) exact[0] = q.low;
         if (Double.isNaN(exact[0])) return null;
-        for (int x = (int) Math.floor(exact[1]); x <= (int) Math.floor(exact[2]); x++) {
-            for (int z = (int) Math.floor(exact[3]); z <= (int) Math.floor(exact[4]); z++) if (world.at(x, (int) Math.floor(exact[0]), z).has(BlockKind.LADDER)) return null;
-        }
-        return new From(exact, null, "").stand().plain(world) ? exact : null;
+        return !foot(exact) && new From(exact, null, "").stand().plain(world) ? exact : null;
     }
 
     private ExactGate ask(Part p, int limit, double seconds) {
@@ -357,45 +371,126 @@ public final class ExactLongTree {
         one.clear();
     }
 
-    private void split(Part p) {
-        p.split = true;
-        int middle = p.table / 2;
-        List<Stop> near = new ArrayList<Stop>();
-        for (Stop s : p.known.isEmpty() ? p.way : p.known) {
-            boolean same = false;
-            for (Stop o : near) same |= told(o.top).equals(told(s.top));
-            if (!same) near.add(s);
-        }
-        near.sort((a, b) -> Integer.compare(Math.abs(a.tick - middle), Math.abs(b.tick - middle)));
-        Part best = null;
-        Stop chosen = null;
-        for (int i = 0; i < Math.min(CANDIDATES, near.size()) && System.nanoTime() < deadline; i++) {
-            List<double[]> bans = new ArrayList<double[]>(p.bans);
-            bans.add(near.get(i).top);
-            Part without = part(p.from, p.to, bans, Math.min(p.limit, p.own() + 12));
-            if (best != null && without.value() <= best.value()) continue;
-            best = without;
-            chosen = near.get(i);
-        }
-        if (best == null) return;
-        int left = chosen.tick + chosen.tick / 4 + 8;
-        int right = p.table - chosen.tick + (p.table - chosen.tick) / 4 + 8;
-        Part first = part(p.from, chosen.top, p.bans, Math.min(p.limit, left));
-        Part any = part(new From(chosen.top, null, "any " + told(chosen.top)), p.to, p.bans, Math.min(p.limit, right));
-        p.without = best;
-        p.first = first;
-        p.any = any;
-        p.gate = chosen.top;
-        say("SPLIT %d at %s tick %d: without %d (%d), %d + %d (%d, %d), now %d", p.id, told(p.gate), chosen.tick, best.value(), best.id, first.value(), any.value(), first.id, any.id, p.value());
+    private double[] middle(Part p, boolean begin) {
+        double[] t = begin ? p.from == null ? null : p.from.top : p.to;
+        if (t != null) return new double[] {(t[1] + t[2]) / 2, t[0], (t[3] + t[4]) / 2};
+        return begin ? new double[] {start.posX, start.posY, start.posZ} : new double[] {(goal.minX + goal.maxX) / 2, goal.y, (goal.minZ + goal.maxZ) / 2};
     }
 
-    private void refine(Part p) {
-        p.refined = true;
-        int from = p.first.value();
-        int limit = Math.min(most, Math.max(from + 2, Math.min(p.without.value() - p.any.value(), from + LATE * p.turn)));
-        ExactGate gate = ask(p.first, limit, 2 * ASK);
+    private static double along(double[] top, int axis, double side) {
+        return side * (axis == 0 ? (top[1] + top[2]) / 2 : axis == 1 ? top[0] : (top[3] + top[4]) / 2);
+    }
+
+    private static boolean add(List<Stop> band, Stop s) {
+        for (Stop o : band) if (o == s || told(o.top).equals(told(s.top))) return false;
+        band.add(s);
+        return true;
+    }
+
+    private boolean join(Part p, List<Stop> clear, Stop s) {
+        double[] top = s.top;
+        int tick = s.tick;
+        List<Stop> gone = new ArrayList<Stop>();
+        for (int i = 0; i < clear.size(); i++) {
+            Stop o = clear.get(i);
+            if (gone.contains(o) || !meets(o.top, top)) continue;
+            top = new double[] {top[0], Math.min(top[1], o.top[1]), Math.max(top[2], o.top[2]), Math.min(top[3], o.top[3]), Math.max(top[4], o.top[4])};
+            tick = Math.abs(2 * o.tick - p.table) < Math.abs(2 * tick - p.table) ? o.tick : tick;
+            gone.add(o);
+            i = -1;
+        }
+        if (!gone.isEmpty()) {
+            if (top[2] - top[1] > 2 * WIDEST || top[4] - top[3] > 2 * WIDEST || !apart(p, top) || foot(top) || !new From(top, null, "").stand().plain(world)) return false;
+            clear.removeAll(gone);
+        }
+        clear.add(new Stop(tick, top));
+        return true;
+    }
+
+    private boolean foot(double[] top) {
+        for (int x = (int) Math.floor(top[1]); x <= (int) Math.floor(top[2]); x++) {
+            for (int z = (int) Math.floor(top[3]); z <= (int) Math.floor(top[4]); z++) if (world.at(x, (int) Math.floor(top[0]), z).has(BlockKind.LADDER)) return true;
+        }
+        return false;
+    }
+
+    private void split(Part p) {
+        p.split = true;
+        double[] here = middle(p, true);
+        double[] there = middle(p, false);
+        List<Stop> band = null;
+        int axis = 0;
+        double side = 1;
+        double plane = 0;
+        double best = Double.MAX_VALUE;
+        for (int a = 0; a < 3; a++) {
+            double way = there[a] - here[a];
+            if (Math.abs(way) < (a == 1 ? 2.0 : 4.0)) continue;
+            double s = Math.signum(way);
+            for (Stop first : p.tops) {
+                double at = along(first.top, a, s) - 0.01;
+                if (at <= s * here[a] + (a == 1 ? 0.5 : 1.0) || at >= s * there[a] - (a == 1 ? 0.2 : 1.0)) continue;
+                List<Stop> in = new ArrayList<Stop>();
+                double tick = 0;
+                for (Stop o : p.tops) {
+                    double c = along(o.top, a, s);
+                    if (c < at || c > at + (a == 1 ? 1.3 : 4.0)) continue;
+                    in.add(o);
+                    tick += o.tick;
+                }
+                double off = Math.abs(2 * tick / in.size() / Math.max(1, p.table) - 1);
+                double cost = in.size() * (1 + 2 * off);
+                if (off > 0.7 || cost >= best) continue;
+                best = cost;
+                band = in;
+                axis = a;
+                side = s;
+                plane = at;
+            }
+        }
+        if (band == null) band = new ArrayList<Stop>();
+        if (band.size() > WIDE) band.clear();
+        for (Stop s : p.way) if (along(s.top, axis, side) >= plane && Math.abs(2 * s.tick - p.table) < p.table * 0.7) add(band, s);
+        if (band.isEmpty()) band.addAll(p.way.isEmpty() ? p.tops.subList(0, Math.min(1, p.tops.size())) : p.way.subList(p.way.size() / 2, p.way.size() / 2 + 1));
+        if (band.isEmpty()) return;
+        List<Stop> clear = new ArrayList<Stop>();
+        for (Stop s : band) join(p, clear, s);
+        Part without = null;
+        for (int round = 0; round < ROUNDS && System.nanoTime() < deadline; round++) {
+            List<double[]> bans = new ArrayList<double[]>(p.bans);
+            for (Stop s : clear) bans.add(s.top);
+            without = part(p.from, p.to, bans, Math.min(most, p.own() + Math.max(8, p.own() / 4)));
+            if (without.over) break;
+            boolean more = false;
+            for (Stop s : without.way) {
+                if (along(s.top, axis, side) < plane) continue;
+                more = join(p, clear, s);
+                if (more) break;
+            }
+            if (!more) break;
+        }
+        say("BAND %d axis %d from %.1f tops %d of %d without %d%s (%d)", p.id, axis, side * plane, clear.size(), p.tops.size(), without.value(), without.over ? " or more" : "", without.id);
+        for (Stop s : clear) {
+            List<double[]> bans = new ArrayList<double[]>(p.bans);
+            for (Stop o : clear) if (o != s) bans.add(o.top);
+            int left = s.tick + s.tick / 4 + 8;
+            int right = Math.max(0, p.table - s.tick) + p.table / 4 + 8;
+            Part first = part(p.from, s.top, bans, Math.min(p.limit, left));
+            Part any = part(new From(s.top, null, "any " + told(s.top)), p.to, p.bans, Math.min(p.limit, right));
+            p.cuts.add(new Cut(s.top, first, any));
+            say("  CUT %s tick %d: %d%s + %d%s (%d, %d)", told(s.top), s.tick, first.value(), first.over ? "+" : "", any.value(), any.over ? "+" : "", first.id, any.id);
+        }
+        p.without = without;
+        say("SPLIT %d now %d", p.id, p.value());
+    }
+
+    private void refine(Part p, Cut c) {
+        c.refined = true;
+        int from = c.first.value();
+        int limit = Math.min(most, Math.max(from + 2, Math.min(p.without.value() - c.any.value(), from + LATE * c.turn)));
+        ExactGate gate = ask(c.first, limit, 2 * ASK);
         if (gate == null) {
-            p.refined = p.first.exact <= limit;
+            c.refined = c.first.exact <= limit;
             return;
         }
         Map<Integer, java.util.TreeMap<Double, ProofSet>> found = gate.arrivals();
@@ -405,7 +500,7 @@ public final class ExactLongTree {
             least = Math.min(least, e.getKey());
             for (double rise : e.getValue().keySet()) if (Math.abs(rise - ExactGate.REST) > 1.0e-9) return;
         }
-        p.first.exact = Math.max(p.first.exact, least);
+        c.first.exact = Math.max(c.first.exact, least);
         double[] ends = new double[CLASSES];
         for (int i = 0; i < CLASSES; i++) ends[i] = least + (limit - least + 1) * (i + 1) / (double) CLASSES;
         List<Late> late = new ArrayList<Late>();
@@ -421,19 +516,19 @@ public final class ExactLongTree {
                 }
             }
             if (all == null) continue;
-            From own = new From(p.gate, all, "set" + ++sets + " " + told(p.gate));
+            From own = new From(c.top, all, "set" + ++sets + " " + told(c.top));
             if (!own.stand().plain(world)) return;
             say("SET %d of part %d from tick %d: %s", sets, p.id, tick, ExactGateChain.describe(all));
-            late.add(new Late(tick, part(own, p.to, p.bans, p.any.limit)));
+            late.add(new Late(tick, part(own, p.to, p.bans, c.any.limit)));
         }
-        p.late.clear();
-        p.late.addAll(late);
-        p.reach = limit;
+        c.late.clear();
+        c.late.addAll(late);
+        c.reach = limit;
         say("LATE %d by %d now %d", p.id, limit, p.value());
     }
 
     private boolean work(Part p) {
-        if (p.gate != null && p.own() < Math.min(p.without.value(), p.after())) return deeper(p);
+        if (p.without != null && p.own() < Math.min(p.without.value(), p.over())) return deeper(p);
         if (p.over && p.table >= p.exact && p.limit < most) {
             p.limit = Math.min(most, p.limit + Math.max(6, p.limit / 4));
             table(p);
@@ -455,31 +550,37 @@ public final class ExactLongTree {
             split(p);
             return true;
         }
-        return p.gate != null && deeper(p);
+        return p.without != null && deeper(p);
     }
 
     private boolean deeper(Part p) {
-        if (p.without.value() <= p.after()) return work(p.without);
-        if (!p.refined) {
-            refine(p);
+        if (p.without.value() <= p.over()) return work(p.without);
+        Cut c = p.cuts.get(0);
+        for (Cut o : p.cuts) if (o.value() < c.value()) c = o;
+        if (c.first.over && c.first.table >= c.first.exact || c.any.over && c.any.table >= c.any.exact) {
+            boolean left = c.first.over && c.first.table >= c.first.exact && (c.first.limit <= c.any.limit || !c.any.over);
+            if (work(left ? c.first : c.any)) return true;
+        }
+        if (!c.refined) {
+            refine(p, c);
             return true;
         }
-        if (p.late.isEmpty()) return p.any.value() >= p.first.value() ? work(p.any) || work(p.first) : work(p.first) || work(p.any);
-        Part hold = p.any;
-        int least = p.reach + 1 + p.any.value();
-        for (Late l : p.late) {
-            int here = Math.max(l.tick, p.first.value()) + l.part.value();
+        if (c.late.isEmpty()) return c.any.value() >= c.first.value() ? work(c.any) || work(c.first) : work(c.first) || work(c.any);
+        Part hold = c.any;
+        int least = c.reach + 1 + c.any.value();
+        for (Late l : c.late) {
+            int here = Math.max(l.tick, c.first.value()) + l.part.value();
             if (here >= least) continue;
             least = here;
             hold = l.part;
         }
         if (work(hold)) return true;
-        if (hold == p.any && p.turn < 4) {
-            p.turn++;
-            refine(p);
+        if (hold == c.any && c.turn < 4) {
+            c.turn++;
+            refine(p, c);
             return true;
         }
-        return work(p.first);
+        return work(c.first);
     }
 
     public static void main(String[] args) throws Exception {
@@ -514,15 +615,6 @@ public final class ExactLongTree {
             tree.ask(one, most, Double.parseDouble(System.getProperty("pkc.long.seconds", "150")));
             return;
         }
-        if (System.getProperty("pkc.tree.hints") != null) {
-            List<FastPlayer> way = ProofMain.route(p, System.getProperty("pkc.tree.hints"));
-            for (int i = 1; i < way.size(); i++) {
-                if (!way.get(i).onGround || way.get(i - 1).onGround) continue;
-                double[] top = ExactLongGates.top(p, way.get(i));
-                if (top != null) tree.hints.add(top);
-            }
-            say("HINTS %d", tree.hints.size());
-        }
         Part root = tree.part(null, end, bans, Math.min(most, Integer.getInteger("pkc.tree.first", most)));
         int shown = 0;
         while (System.nanoTime() < deadline) {
@@ -540,11 +632,14 @@ public final class ExactLongTree {
 
     private void tell(Part p, String in) {
         if (in.length() > 24) return;
-        say("%sPART %d %d (table %d exact %d) %s to %s bans %d%s", in, p.id, p.value(), p.table, p.exact, told(p.from), told(p.to), p.bans.size(), p.gate == null ? "" : " gate " + told(p.gate));
-        if (p.gate == null) return;
+        say("%sPART %d %d (table %d exact %d) %s to %s bans %d%s", in, p.id, p.value(), p.table, p.exact, told(p.from), told(p.to), p.bans.size(), p.without == null ? "" : " cuts " + p.cuts.size());
+        if (p.without == null) return;
         tell(p.without, in + "  ");
-        tell(p.first, in + "  ");
-        for (Late l : p.late) tell(l.part, in + "  ");
-        tell(p.any, in + "  ");
+        for (Cut c : p.cuts) {
+            say("%s CUT %s %d", in, told(c.top), c.value());
+            tell(c.first, in + "  ");
+            for (Late l : c.late) tell(l.part, in + "  ");
+            tell(c.any, in + "  ");
+        }
     }
 }
