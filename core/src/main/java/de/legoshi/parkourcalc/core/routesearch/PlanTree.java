@@ -37,6 +37,7 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     private static final int GRABS_PER_PLAN = 4;
+    private static final boolean HOPS_APART = !"false".equals(System.getProperty("pkc.plan.hopsApart"));
     private static final int[] WAITS = {0, 1, 2, 3, 4, 6, 8, 11, 14, 18, 23};
     private static final int TICK_SPAN = 1000;
     private static final double BOUNCE_SCALE = 1000.0;
@@ -303,6 +304,9 @@ final class PlanTree implements PlanReach.Landings {
         way.add(climb == null ? 0L : climb.slack);
         if (shares && mostRepeats < Integer.MAX_VALUE) {
             way.add(-1L - PlanSpread.repeats(stood, path));
+        }
+        if (HOPS_APART) {
+            way.add(-1000L - path.size());
         }
         int last = PlanMap.NONE;
         for (Landing landing : path) {
