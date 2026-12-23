@@ -25,6 +25,8 @@ final class RouteJointScript {
     private static final boolean SOFT = !"false".equals(System.getProperty("pkc.route.jointSoft"));
     private static final double W_PART = MovementRules.INPUT_SCALE;
     private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.jointPasses"));
+    private static final boolean KICKS = !"false".equals(System.getProperty("pkc.route.jointKicks"));
+    private static final double WATER_KICK = 0.30000001192092896;
     private static final int CLOSED_WITHIN = 40;
     private static final double SIDEWAYS = Math.sqrt(0.5);
 
@@ -62,6 +64,7 @@ final class RouteJointScript {
         boolean soft;
         boolean sneaks;
         boolean skewed;
+        boolean kicks;
         double[] cell;
         double[] cellAfter;
         double[] slime;
@@ -124,6 +127,7 @@ final class RouteJointScript {
             s.soft = soft;
             s.sneaks = sneaks;
             s.skewed = skewed;
+            s.kicks = kicks;
             s.cell = cell;
             s.cellAfter = cellAfter;
             s.slime = slime;
@@ -215,7 +219,7 @@ final class RouteJointScript {
             double[] flow = movement.waterPush(b);
             movement.tick(p, keys[i]);
             path[i + 1] = new double[]{p.posX, p.posZ};
-            steps[i] = read(i, keys[i], b, p, at(i), i == 0 ? !b.sprinting && b.jumpMovementFactor < 0.021F : collidedEarlier);
+            steps[i] = read(i, keys[i], b, p, at(i), i == 0 ? b.jumpMovementFactor < 0.021F : collidedEarlier);
             if (steps[i].wet && Math.abs(flow[0]) + Math.abs(flow[1]) > 1.0e-9) {
                 Step before = i == 0 ? null : steps[i - 1];
                 double x = before == null ? b.motionX : before.stopX ? 0.0 : before.carry * (path[i][0] - path[i - 1][0]);
@@ -493,6 +497,7 @@ final class RouteJointScript {
             s.drag = MovementRules.WATER_DRAG;
             s.carry = MovementRules.WATER_DRAG;
             s.radius = MovementRules.AIR_PUSH;
+            s.kicks = KICKS && p.collidedHorizontally && Math.abs(p.motionY - WATER_KICK) < 1.0e-6;
         } else if (s.jump) {
             s.radius = b.collidedHorizontally || s.soft ? groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
         } else if (b.onGround) {
@@ -651,6 +656,30 @@ final class RouteJointScript {
 
     double[][] pools(Step s, double x, double z, int tick) {
         return around(s, s.pools, 6, x, z, tick);
+    }
+
+    double[][] kicked(Step s, double x, double z, int tick) {
+        int cx = floor(x);
+        int cz = floor(z);
+        FastWorld w = at(tick);
+        double low = s.from + MovementRules.STEP_HEIGHT + (s.to - s.from) * MovementRules.WATER_DRAG - 0.02;
+        double high = low + MovementRules.HEIGHT;
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] b : boxes(w, cx, cz, low, high)) {
+            if (b[4] > low + SAME && b[1] < high - SAME) {
+                out.add(wide(b));
+            }
+        }
+        for (int bx = cx - 2; bx <= cx + 2; bx++) {
+            for (int bz = cz - 2; bz <= cz + 2; bz++) {
+                for (int y = floor(low); y <= floor(high); y++) {
+                    if (w.at(bx, y, bz).has(BlockKind.WATER)) {
+                        out.add(new double[]{bx - HALF, bx + 1 + HALF, bz - HALF, bz + 1 + HALF});
+                    }
+                }
+            }
+        }
+        return widest(out).toArray(new double[0][]);
     }
 
     private double[][] around(Step s, Map<Long, double[][]> known, int what, double x, double z, int tick) {

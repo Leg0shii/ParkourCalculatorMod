@@ -222,6 +222,9 @@ final class RouteJointLand {
             c.goneZ[t + 1] = vz;
             sum += square(over(x, c.low[k], c.high[k])) + square(over(z, c.low[k + 1], c.high[k + 1]))
                     + square(over(vx, c.lowMove[k], c.highMove[k])) + square(over(vz, c.lowMove[k + 1], c.highMove[k + 1]));
+            if (c.lead[t + 1] != 0.0) {
+                sum += square(c.leadMiss(t, true)) + square(c.leadMiss(t, false));
+            }
             if (s.stopX) {
                 x = s.wallX;
                 vx = 0.0;
@@ -564,6 +567,11 @@ final class RouteJointLand {
         int k = 2 * (t + 1);
         double off = square(over(state[0] + vx, c.low[k], c.high[k])) + square(over(state[1] + vz, c.low[k + 1], c.high[k + 1]))
                 + square(over(vx, c.lowMove[k], c.highMove[k])) + square(over(vz, c.lowMove[k + 1], c.highMove[k + 1]));
+        double by = c.lead[t + 1];
+        if (by != 0.0) {
+            off += s.stopX ? 0.0 : square(over(state[0] + vx + by * vx, c.lowLead[k], c.highLead[k]));
+            off += s.stopZ ? 0.0 : square(over(state[1] + vz + by * vz, c.lowLead[k + 1], c.highLead[k + 1]));
+        }
         state[0] = s.stopX ? s.wallX : state[0] + vx;
         state[1] = s.stopZ ? s.wallZ : state[1] + vz;
         state[2] = s.stopX ? 0.0 : vx * s.carry;
@@ -616,6 +624,23 @@ final class RouteJointLand {
             if (e != 0.0) {
                 p33 += 1.0;
                 q3 += e;
+            }
+            double by = c.lead[j + 1];
+            double m = by == 0.0 ? 0.0 : c.leadMiss(j, true);
+            double o = by == 0.0 ? 0.0 : c.leadMiss(j, false);
+            if (m != 0.0) {
+                p00 += 1.0;
+                p01 += by;
+                p11 += by * by;
+                q0 += m;
+                q1 += by * m;
+            }
+            if (o != 0.0) {
+                p22 += 1.0;
+                p23 += by;
+                p33 += by * by;
+                q2 += o;
+                q3 += by * o;
             }
             double bx = c.heldX[j] ? 0.0 : dirX[j];
             double bz = c.heldZ[j] ? 0.0 : dirZ[j];

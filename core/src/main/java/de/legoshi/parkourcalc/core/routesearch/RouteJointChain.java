@@ -31,6 +31,9 @@ final class RouteJointChain {
     final double[] high;
     final double[] lowMove;
     final double[] highMove;
+    final double[] lowLead;
+    final double[] highLead;
+    final double[] lead;
     final boolean[] full;
     final boolean[] clamps;
     final boolean[] heldX;
@@ -73,6 +76,9 @@ final class RouteJointChain {
         high = new double[2 * most + 2];
         lowMove = new double[2 * most + 2];
         highMove = new double[2 * most + 2];
+        lowLead = new double[2 * most + 2];
+        highLead = new double[2 * most + 2];
+        lead = new double[most + 1];
         full = new boolean[most];
         clamps = new boolean[most];
         heldX = new boolean[most];
@@ -99,10 +105,20 @@ final class RouteJointChain {
         Arrays.fill(high, OPEN);
         Arrays.fill(lowMove, -OPEN);
         Arrays.fill(highMove, OPEN);
+        Arrays.fill(lead, 0.0);
     }
 
     private static double miss(double at, double low, double high) {
         return at < low ? at - low : at > high ? at - high : 0.0;
+    }
+
+    double leadMiss(int j, boolean alongX) {
+        int k = 2 * (j + 1) + (alongX ? 0 : 1);
+        if (alongX ? stopX[j] : stopZ[j]) {
+            return 0.0;
+        }
+        double at = alongX ? meantX[j + 1] + lead[j + 1] * goneX[j + 1] : meantZ[j + 1] + lead[j + 1] * goneZ[j + 1];
+        return miss(at, lowLead[k], highLead[k]);
     }
 
     double follow() {
@@ -137,6 +153,11 @@ final class RouteJointChain {
             double c = miss(mx, lowMove[k], highMove[k]);
             double d = miss(mz, lowMove[k + 1], highMove[k + 1]);
             sum += a * a + b * b + c * c + d * d;
+            if (lead[t + 1] != 0.0) {
+                double e = stopX[t] ? 0.0 : miss(x + lead[t + 1] * mx, lowLead[k], highLead[k]);
+                double f = stopZ[t] ? 0.0 : miss(z + lead[t + 1] * mz, lowLead[k + 1], highLead[k + 1]);
+                sum += e * e + f * f;
+            }
             double over = Math.sqrt(ux * ux + uz * uz) - radius[t];
             if (over > 0.0) {
                 sum += DISK_WEIGHT * over * over;
@@ -195,6 +216,14 @@ final class RouteJointChain {
             q2 += 2.0 * miss(meantZ[j + 1], low[k + 1], high[k + 1]);
             q1 += 2.0 * miss(goneX[j + 1], lowMove[k], highMove[k]);
             q3 += 2.0 * miss(goneZ[j + 1], lowMove[k + 1], highMove[k + 1]);
+            if (lead[j + 1] != 0.0) {
+                double e = 2.0 * leadMiss(j, true);
+                double f = 2.0 * leadMiss(j, false);
+                q0 += e;
+                q1 += lead[j + 1] * e;
+                q2 += f;
+                q3 += lead[j + 1] * f;
+            }
             onX[j] = clamps[j] && heldX[j] ? 0.0 : q0 + q1;
             onZ[j] = clamps[j] && heldZ[j] ? 0.0 : q2 + q3;
             q1 = carryX[j] * onX[j];
@@ -219,6 +248,14 @@ final class RouteJointChain {
             q2 += 2.0 * miss(meantZ[j + 1], low[k + 1], high[k + 1]);
             q1 += 2.0 * miss(goneX[j + 1], lowMove[k], highMove[k]);
             q3 += 2.0 * miss(goneZ[j + 1], lowMove[k + 1], highMove[k + 1]);
+            if (lead[j + 1] != 0.0) {
+                double e = 2.0 * leadMiss(j, true);
+                double f = 2.0 * leadMiss(j, false);
+                q0 += e;
+                q1 += lead[j + 1] * e;
+                q2 += f;
+                q3 += lead[j + 1] * f;
+            }
             q1 = clamps[j] && heldX[j] ? 0.0 : carryX[j] * (q0 + q1);
             q3 = clamps[j] && heldZ[j] ? 0.0 : carryZ[j] * (q2 + q3);
         }
@@ -323,6 +360,25 @@ final class RouteJointChain {
             if (b != 0.0) {
                 p22 += 2.0;
                 q2 += 2.0 * b;
+            }
+            if (lead[j + 1] != 0.0) {
+                double by = lead[j + 1];
+                double e = leadMiss(j, true);
+                double f = leadMiss(j, false);
+                if (e != 0.0) {
+                    p00 += 2.0;
+                    p01 += 2.0 * by;
+                    p11 += 2.0 * by * by;
+                    q0 += 2.0 * e;
+                    q1 += 2.0 * by * e;
+                }
+                if (f != 0.0) {
+                    p22 += 2.0;
+                    p23 += 2.0 * by;
+                    p33 += 2.0 * by * by;
+                    q2 += 2.0 * f;
+                    q3 += 2.0 * by * f;
+                }
             }
             boolean heldNowX = clamps[j] && heldX[j];
             boolean heldNowZ = clamps[j] && heldZ[j];
