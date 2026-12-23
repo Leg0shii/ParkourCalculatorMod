@@ -22,6 +22,10 @@ final class ExactWorldsModes {
         FastWorld opened(FastWorld world);
 
         FastWorld used(FastWorld world);
+
+        default double[][] places(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+            return new double[][] {{minX, maxX, minZ, maxZ}};
+        }
     }
 
     static final int SHIFT = 11;
@@ -41,6 +45,7 @@ final class ExactWorldsModes {
     private static final double EYE_HIGH = 1.63;
     private static final double RIM = 1.31;
     private static final double FINE = 100.0;
+    private static final double[][] NOWHERE = {};
     private static final int UNTOUCHED = 0;
     private static final int USED = 1;
     private static final int OPEN = 2;
@@ -355,7 +360,7 @@ final class ExactWorldsModes {
             for (int k = out.size() - 1; k >= 0; k--) out.add(with(out.get(k), i, stays[i] ? USED : UNTOUCHED));
         }
         for (int i = 0; i < presses.length; i++) {
-            if (!reaches(node, presses[i].button())) continue;
+            if (places(node, presses[i]).length == 0) continue;
             int digit = open(i, node.tick + presses[i].ticks());
             for (int k = out.size() - 1; k >= 0; k--) if (digit(out.get(k), i) < OPEN) out.add(with(out.get(k), i, digit));
         }
@@ -427,11 +432,39 @@ final class ExactWorldsModes {
         return RIM - 1.0 + (reach == null ? speed + PUSH : reach.farthest(1, speed));
     }
 
-    private static boolean reaches(ProofNode node, int[] button) {
-        double dx = gap(-node.set.support(-1, 0, 0), node.set.support(1, 0, 0), button[0]);
-        double dy = gap(node.low + EYE_LOW, node.high + EYE_HIGH, button[1]);
-        double dz = gap(-node.set.support(0, -1, 0), node.set.support(0, 1, 0), button[2]);
-        return dx * dx + dy * dy + dz * dz <= ARM * ARM;
+    double[][] clicked(ProofNode node, int mode) {
+        double[][] out = null;
+        for (int i = 0; i < presses.length; i++) {
+            if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN) continue;
+            double[][] own = places(node, presses[i]);
+            out = out == null ? own : both(out, own);
+        }
+        return out;
+    }
+
+    private static double[][] both(double[][] some, double[][] others) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] a : some) {
+            for (double[] b : others) {
+                double[] c = {Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
+                if (c[0] <= c[1] && c[2] <= c[3]) out.add(c);
+            }
+        }
+        return out.toArray(new double[0][]);
+    }
+
+    private static double[][] places(ProofNode node, Press press) {
+        int[] button = press.button();
+        double minX = -node.set.support(-1, 0, 0);
+        double maxX = node.set.support(1, 0, 0);
+        double minY = node.low + EYE_LOW;
+        double maxY = node.high + EYE_HIGH;
+        double minZ = -node.set.support(0, -1, 0);
+        double maxZ = node.set.support(0, 1, 0);
+        double dx = gap(minX, maxX, button[0]);
+        double dy = gap(minY, maxY, button[1]);
+        double dz = gap(minZ, maxZ, button[2]);
+        return dx * dx + dy * dy + dz * dz > ARM * ARM ? NOWHERE : press.places(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
     private static double gap(double low, double high, int block) {

@@ -65,6 +65,7 @@ final class ExactRivalWaist {
     List<ExactLand.Move> found;
     Predicate<List<List<ProofSearch.Entry>>> truth;
     String wrong;
+    boolean rounded = ExactRun.ROUNDED;
     int parts;
     double closed;
     int bySets;
@@ -136,6 +137,12 @@ final class ExactRivalWaist {
                 notifyAll();
             }
         }
+    }
+
+    private ProofTrail trail(List<List<ProofSearch.Entry>> kept) {
+        ProofTrail out = new ProofTrail(kept, true);
+        out.rounded = rounded;
+        return out;
     }
 
     private void look(Part part) throws Exception {
