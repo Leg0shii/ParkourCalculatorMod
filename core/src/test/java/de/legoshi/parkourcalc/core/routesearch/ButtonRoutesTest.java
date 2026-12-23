@@ -190,6 +190,13 @@ public class ButtonRoutesTest {
     }
 
     @Test
+    public void aStoneButtonBesideAHangingWoodenTrapdoorDoesNotHoldTheHandClickBack() {
+        ButtonAim.Pressed route = routeOn(hangingCourse("minecraft:trapdoor", 0));
+        assertTrue(route.press.byHand());
+        assertArrayEquals(new int[]{4, 0, 0}, route.press.button);
+    }
+
+    @Test
     public void aButtonFoldsAHangingTrapdoorUpOnlyWhenItComesBack() {
         hangingCourse("minecraft:iron_trapdoor", 0);
         List<PressedBlocks> found = PressedBlocks.findReleases(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8});

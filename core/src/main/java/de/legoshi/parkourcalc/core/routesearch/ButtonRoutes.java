@@ -72,6 +72,10 @@ public final class ButtonRoutes {
             return new Task(at, press, start.click, from, 1.0, null, start);
         }
 
+        void refused(long since) {
+            spent += (System.nanoTime() - since) / NANOS_PER_WORK;
+        }
+
         double rank() {
             return from + lag + spent / share / SLICE;
         }
@@ -108,6 +112,7 @@ public final class ButtonRoutes {
     private static final int HANDS = 4;
     private static final double FASTEST = 0.45;
     private static final long SLICE = 300_000L;
+    private static final long NANOS_PER_WORK = 300L;
     private static final double ANY_SHARE = 4.0;
     private static final double LATER = 5.0;
     private static final long QUICK_NANOS = 500_000_000L;
@@ -183,7 +188,7 @@ public final class ButtonRoutes {
 
     public ButtonAim.Pressed run(List<PressedBlocks> buttons) {
         List<PressedBlocks> order = new ArrayList<PressedBlocks>(buttons);
-        order.sort((x, y) -> x.byHand() != y.byHand() ? Boolean.compare(x.byHand(), y.byHand()) : Double.compare(detour(x), detour(y)));
+        order.sort((x, y) -> turn(x) != turn(y) ? Integer.compare(turn(x), turn(y)) : Double.compare(detour(x), detour(y)));
         for (PressedBlocks press : order) {
             double from = LATER * order.indexOf(press);
             open.add(Task.click(base, press, ButtonAim.ANY, from));
@@ -213,6 +218,10 @@ public final class ButtonRoutes {
             throw new IllegalStateException(failure);
         }
         return best;
+    }
+
+    private static int turn(PressedBlocks press) {
+        return press.after > 0 ? 2 : press.byHand() ? 1 : 0;
     }
 
     private Step onto(PressedBlocks press, int[] hatch, double from) {
@@ -678,9 +687,17 @@ public final class ButtonRoutes {
         if (keys.length >= left(t.at)) {
             return false;
         }
+        long before = System.nanoTime();
+        if (!aim.seesOnTheWay(t.at.plain, keys, yaws, t.click)) {
+            t.refused(before);
+            return settled(t, null, keys.length);
+        }
         ButtonAim.Pressed route = aim.aim(t.at.plain, keys, yaws, Math.min(t.click, keys.length - 1), t.click == ButtonAim.ANY ? 2 * AIMS : AIMS, config.cancelled);
         if (route == null) {
             route = again(aim, t, keys, yaws);
+        }
+        if (route == null) {
+            t.refused(before);
         }
         return settled(t, route, keys.length);
     }

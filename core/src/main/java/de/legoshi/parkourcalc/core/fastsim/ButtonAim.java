@@ -72,6 +72,7 @@ public final class ButtonAim {
     private static final int SPOTS = 16;
     private static final int[] LEADS = {0, 5, 12, 24};
     private static final int STEPS = 60;
+    private static final double[][] BESIDE = {{0.0, 0.0}, {0.1, 0.0}, {-0.1, 0.0}, {0.0, 0.1}, {0.0, -0.1}};
     private static final double INSIDE = 0.2;
     private static final int EASED_BEFORE = 8;
     private static final int EASED_TICKS = 7;
@@ -456,6 +457,25 @@ public final class ButtonAim {
             }
         }
         return out;
+    }
+
+    public boolean seesOnTheWay(FastWorld[] plain, int[] keys, float[] yaws, int planned) {
+        FastWorld[] now = Arrays.copyOf(planned == ANY ? press.openFrom(plain, OPEN_FROM) : press.timeline(plain, planned), keys.length);
+        FastPlayer[] states = play(now, origin, keys, yaws);
+        Movement189 movement = new Movement189(plain[0]);
+        for (int click = 0; click < keys.length; click++) {
+            if (!ButtonRay.near(states[click], press.button, 0.0)) {
+                continue;
+            }
+            for (double[] off : BESIDE) {
+                FastPlayer at = states[click].copy();
+                movement.setPosition(at, at.posX + off[0], at.posY, at.posZ + off[1]);
+                if (sees(plain[Math.max(0, click - 1)], at)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean sees(FastWorld world, FastPlayer at) {

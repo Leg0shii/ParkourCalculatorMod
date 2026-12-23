@@ -144,7 +144,7 @@ public final class ButtonChain {
             if (until != null && until > at.ticks()) {
                 continue;
             }
-            double from = at.ticks() + PER_PRESS * at.presses();
+            double from = at.ticks() + press.after + PER_PRESS * at.presses();
             if (at.way != null) {
                 more.add(new Task(at, press, null, null, from + PER_BLOCK * distance(at.origin.posX, at.origin.posY, at.origin.posZ)));
             }
