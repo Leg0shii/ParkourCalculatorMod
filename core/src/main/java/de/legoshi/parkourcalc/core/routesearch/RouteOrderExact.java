@@ -39,6 +39,7 @@ final class RouteOrderExact {
     private static final double STRAYS = 3.0e-4;
     private static final double LOST_WAY = 4.0e-4;
     private static final double BEARS = Double.parseDouble(System.getProperty("pkc.order.bears", "4"));
+    private static final double GIVES = Double.parseDouble(System.getProperty("pkc.order.gives", "2.0e-6"));
     private static final double BEARS_FROM = 1.0e-7;
     private static final double BEARS_MOST = 1.0e-4;
 
@@ -51,6 +52,7 @@ final class RouteOrderExact {
     private String note = "";
     int reached;
     private int ended;
+    private boolean strayed;
     BooleanSupplier stopped = () -> false;
     IntPredicate quits = tick -> false;
 
@@ -95,13 +97,15 @@ final class RouteOrderExact {
                 continue;
             }
             long t0 = System.nanoTime();
+            flight.gives(GIVES);
             PlanSearch.Given steered = steer(from, begins, last.tick, wish * wishX, wish * wishZ, text);
+            flight.gives(Double.POSITIVE_INFINITY);
             text.append(String.format(Locale.ROOT, " in %.2f s", (System.nanoTime() - t0) / 1.0e9));
             if (steered != null) {
                 note = text.toString();
                 return steered;
             }
-            if (quits.test(ended)) {
+            if (strayed || quits.test(ended)) {
                 break;
             }
             same = ended == before ? same + 1 : 0;
@@ -173,6 +177,7 @@ final class RouteOrderExact {
                 FastPlayer p = at.copy();
                 p.yaw = yaw;
                 movement.tick(p, press);
+                yaw = p.yaw;
                 if (reach.reached(p)) {
                     keys[k] = press;
                     yaws[k] = yaw;
@@ -203,6 +208,7 @@ final class RouteOrderExact {
             }
             if (best == null || least > Math.pow(flight.room() + STRAYS, 2)) {
                 ended = k + 1;
+                strayed = best != null && least > 2.0 * GIVES;
                 reached = Math.max(reached, ended);
                 if (tells) {
                     refused += String.format(Locale.ROOT, " at %.6f %.4f %.6f hits %s%s%s was%s", at.posX, at.posY, at.posZ, at.collidedHorizontally, flight.limits(k), flight.limits(k + 1), last);
