@@ -55,7 +55,7 @@ public final class ExactLandPieces {
         ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
         decide.walk.anew = LAZY ? ANEW : 0L;
-        if (LAZY) decide.walk.orders = lap -> turned(aside == null || lap > 0 ? rail.along((kind + lap) % ExactRail.KINDS) : rail.beside(aside[0], aside[1]), lap / ExactRail.KINDS);
+        if (LAZY) decide.walk.orders = lap -> turned(aside == null || lap > 0 ? rail.along((kind + lap) % ExactRail.KINDS, 0) : rail.beside(aside[0], aside[1]), lap / ExactRail.KINDS);
         else decide.walk.before = walk -> rail.lead(walk, kind, stop);
         if (DICE != 0) decide.walk.before = walk -> {
             walk.dice = new Random(DICE);
@@ -98,7 +98,7 @@ public final class ExactLandPieces {
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
         decide.walk.anew = ANEW;
         ExactLearn.Order along = ExactLandNear.along(Collections.singletonList(rest), c.horizon);
-        decide.walk.orders = lap -> lap == 0 ? along : turned(rail.along((KIND + lap - 1) % ExactRail.KINDS), (lap - 1) / ExactRail.KINDS);
+        decide.walk.orders = lap -> lap == 0 ? along : turned(rail.along((KIND + lap - 1) % ExactRail.KINDS, 0), (lap - 1) / ExactRail.KINDS);
         if (LOUD) decide.walk.say = System.out::println;
         ExactRun run = new ExactRun(c);
         run.threads = 1;

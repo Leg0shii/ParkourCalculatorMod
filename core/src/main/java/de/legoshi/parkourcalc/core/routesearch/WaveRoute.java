@@ -102,6 +102,8 @@ public final class WaveRoute {
     private volatile TurnTrack.Config tracking;
     private double[][] guides = GUIDES;
     private int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
+    private int started = threads;
+    private volatile int wide;
     private volatile boolean cancelled;
     private volatile int depth;
     private volatile WaveSearch.Result last;
@@ -117,6 +119,11 @@ public final class WaveRoute {
     public WaveRoute timeline(FastWorld[] worlds) {
         this.worlds = worlds;
         standKnown = false;
+        return this;
+    }
+
+    public WaveRoute planned(PlanSearch search) {
+        planned = search;
         return this;
     }
 
@@ -654,13 +661,17 @@ public final class WaveRoute {
     private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
     private static final long SECTION_NANOS = Long.getLong("pkc.route.sectionMs", 6000L) * 1_000_000L;
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
+    private static final boolean SHARES_WAYS = !"false".equals(System.getProperty("pkc.route.sharesWays"));
+    private static final long SIBLING_EXTRA_NANOS = Long.getLong("pkc.route.siblingExtraMs", 5000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile String evenNote = "";
     public volatile List<List<InputRow>> calmChoices = new ArrayList<List<InputRow>>();
     public volatile CalmerLength.Result calmerLength;
     public volatile boolean seeksCalmerLength = CalmerLength.ON;
+    public volatile List<InputRow> slower;
     public volatile Runnable onCalmed = () -> {};
     private PlanForward lately;
+    private PlanSearch planned;
     public volatile String guideNote = "";
     public volatile String guideProfile = "";
 
@@ -690,7 +701,7 @@ public final class WaveRoute {
 
     private PlanCalm.Result windowCalm(int[] keys, float[] yaws, boolean quick, StringBuilder note) {
         RouteChainCalm.Config config = new RouteChainCalm.Config();
-        config.threads = Math.max(1, threads);
+        config.threads = crew();
         config.nanos = quick ? Math.min(quickNanos, RouteChainCalm.QUICK_NANOS) : RouteChainCalm.FULL_NANOS;
         config.cancelled = () -> cancelled;
         PlanCalm.Result plan = new RouteChainCalm(world, worlds, origin(), goal, config).calm(keys, yaws);
@@ -700,7 +711,7 @@ public final class WaveRoute {
 
     private PlanCalm.Result sectioned(PlanCalm.Result plan, StringBuilder note) {
         RouteSections sections = new RouteSections(world, worlds, origin(), reach(), calmRect(), SECTION_NANOS, () -> cancelled);
-        PlanCalm.Result out = sections.calm(plan, threads);
+        PlanCalm.Result out = sections.calm(plan, crew());
         note.append(String.format(Locale.ROOT, " | sections rate %.0f to %.0f: %s", plan.cost, out.cost, sections.note()));
         return out;
     }
@@ -708,7 +719,7 @@ public final class WaveRoute {
     private PlanCalm.Result settled(PlanCalm.Result first, long nanos, int rounds, int seed, StringBuilder note) {
         PlanCalm.Result best = first;
         for (int round = 0; best != null && !cancelled && round < rounds; round++) {
-            PlanCalm.Result calmer = plannedCalm(best.keys, best.yaws, nanos, true, seed, threads, note);
+            PlanCalm.Result calmer = plannedCalm(best.keys, best.yaws, nanos, true, seed, crew(), note);
             boolean settled = calmer == null || calmer.cost > SETTLED * best.cost;
             best = calmer != null && calmer.cost < best.cost ? calmer : best;
             if (settled) {
@@ -746,7 +757,7 @@ public final class WaveRoute {
             boolean on = AGAIN_WARM && (run - AGAIN_FROM) % 2 == 0 && !kept.isEmpty();
             int[] fromKeys = on ? kept.get(0).keys : keys;
             float[] fromYaws = on ? kept.get(0).yaws : yaws;
-            PlanCalm.Result next = plannedCalm(fromKeys, fromYaws, Math.min(look, end - System.nanoTime()), on, run, threads, note);
+            PlanCalm.Result next = plannedCalm(fromKeys, fromYaws, Math.min(look, end - System.nanoTime()), on, run, crew(), note);
             note.append(String.format(Locale.ROOT, "again score %.2f to %.2f", before, shelf.least()));
             best = next != null && next.cost < best.cost ? next : best;
             still = shelf.least() < SETTLED * before ? 0 : still + 1;
@@ -757,10 +768,13 @@ public final class WaveRoute {
 
     private PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result plan, StringBuilder note) {
         RouteSiblings.Config config = new RouteSiblings.Config();
-        config.threads = Math.max(1, threads);
+        config.threads = crew();
         long most = SECTION_NANOS > 0L && keys.length >= RouteSections.WORTH_TICKS ? SIBLING_NANOS / 2 : SIBLING_NANOS;
         config.nanos = Math.max(most / 2, most - AGAIN_NANOS);
+        config.extraNanos = SIBLING_EXTRA_NANOS;
+        config.crew = this::crew;
         config.cancelled = () -> cancelled;
+        config.ways = planned == null || !SHARES_WAYS ? null : planned.waysFor(world, worlds, origin(), goal, keys.length);
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();
         PlanCalm.Result best = siblings.calmest(keys, yaws, plan);
@@ -780,14 +794,17 @@ public final class WaveRoute {
 
         LongerBeside(PlanCalm.Result plan, int[] keys, float[] yaws) {
             List<PlanSearch.Given> routes = new ArrayList<PlanSearch.Given>();
-            routes.add(new PlanSearch.Given(plan.keys, plan.yaws));
+            if (plan != null) {
+                routes.add(new PlanSearch.Given(plan.keys, plan.yaws));
+            }
             for (RouteShelf.Route route : shelf.best()) {
                 routes.add(new PlanSearch.Given(route.keys, route.yaws));
             }
             routes.add(new PlanSearch.Given(keys, yaws));
+            addSlower(routes);
             PlanForward known = lately;
             lately = null;
-            int crew = Math.max(1, threads / 2);
+            int crew = Math.max(1, crew() / 2);
             threads -= crew;
             CalmerLength.Config config = new CalmerLength.Config();
             config.threads = crew;
@@ -810,6 +827,10 @@ public final class WaveRoute {
             } catch (RuntimeException | Error e) {
                 thrown = e;
             }
+        }
+
+        boolean over() {
+            return !worker.isAlive();
         }
 
         void drop() {
@@ -839,11 +860,50 @@ public final class WaveRoute {
             }
             List<InputRow> plain = calm == null ? null : calmRows(calm.keys, calm.yaws);
             List<InputRow> turned = even == null ? null : calmRows(even.keys, even.yaws);
-            return turned == null || plain != null && worth(plain) <= worth(turned) ? plain : turned;
+            if (turned == null || plain == null) {
+                return turned == null ? plain : turned;
+            }
+            boolean wild = turns(turned)[2] > CalmerLength.MOST_TURN;
+            boolean alike = turns(plain)[2] > CalmerLength.MOST_TURN == wild;
+            return alike ? worth(plain) <= worth(turned) ? plain : turned : wild ? plain : turned;
         }
     }
 
-    private void offer(CalmerLength longer, List<InputRow> rows, List<InputRow> shown, double[] shortest) {
+    private static boolean flicks(FastPlayer origin, float[] yaws) {
+        return CalmerLength.largest(origin.yaw, yaws) > CalmerLength.MOST_TURN;
+    }
+
+    private void regain(int all) {
+        if (beside != null && beside.over()) {
+            threads = all;
+        }
+    }
+
+    private boolean slowerCalm() {
+        List<InputRow> known = slower;
+        return known != null && CalmerLength.calm(turns(known)) && lands(known);
+    }
+
+    private void addSlower(List<PlanSearch.Given> routes) {
+        List<InputRow> known = slower;
+        if (known != null && lands(known)) {
+            int[] keys = new int[known.size()];
+            float[] yaws = new float[known.size()];
+            played(known, keys, yaws);
+            routes.add(new PlanSearch.Given(keys, yaws));
+        }
+    }
+
+    private List<InputRow> calmer(List<InputRow> rows) {
+        List<InputRow> known = slower;
+        if (known == null || !lands(known) || turns(known)[2] > CalmerLength.MOST_TURN) {
+            return rows;
+        }
+        return rows == null || turns(rows)[2] > CalmerLength.MOST_TURN || worth(known) < worth(rows) ? known : rows;
+    }
+
+    private void offer(CalmerLength longer, List<InputRow> made, List<InputRow> shown, double[] shortest) {
+        List<InputRow> rows = calmer(made);
         double[] turns = rows == null ? null : turns(rows);
         if (rows != null && CalmerLength.worthATick(turns, shortest)) {
             calmerLength = new CalmerLength.Result(rows, turns, shown, shortest);
@@ -855,7 +915,7 @@ public final class WaveRoute {
     private void lengthen(List<List<InputRow>> found) {
         List<InputRow> shown = found.get(0);
         LongerBeside running = beside;
-        if (running != null && !cancelled) {
+        if (running != null) {
             double[] turned = turns(shown);
             if (!CalmerLength.calm(turned)) {
                 offer(running.longer, running.rows(), shown, turned);
@@ -864,11 +924,15 @@ public final class WaveRoute {
         }
         PlanForward known = lately;
         lately = null;
-        if (!seeksCalmerLength || cancelled) {
+        if (!seeksCalmerLength) {
             return;
         }
         double[] shortest = turns(shown);
         if (CalmerLength.calm(shortest)) {
+            return;
+        }
+        if (cancelled || slowerCalm()) {
+            offer(new CalmerLength(world, worlds, origin(), goal, this::planCalm, new CalmerLength.Config()), null, shown, shortest);
             return;
         }
         List<PlanSearch.Given> routes = new ArrayList<PlanSearch.Given>();
@@ -878,8 +942,9 @@ public final class WaveRoute {
             played(route, keys, yaws);
             routes.add(new PlanSearch.Given(keys, yaws));
         }
+        addSlower(routes);
         CalmerLength.Config config = new CalmerLength.Config();
-        config.threads = Math.max(1, threads);
+        config.threads = crew();
         config.cancelled = () -> cancelled;
         CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, this::planCalm, config);
         PlanCalm.Result calm = longer.seek(routes, known);
@@ -891,7 +956,7 @@ public final class WaveRoute {
         List<InputRow> plain = calmRows(keys, yaws);
         RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
         trend.start(keys, yaws);
-        RouteTrend.Result out = TREND_NANOS > 0L && !cancelled ? trend.smooth(TREND_NANOS, Math.max(1, threads)) : null;
+        RouteTrend.Result out = TREND_NANOS > 0L && !cancelled ? trend.smooth(TREND_NANOS, crew()) : null;
         List<InputRow> even = out == null ? null : calmRows(out.keys, out.yaws);
         return even == null || plain != null && worth(plain) <= worth(even) ? plain : even;
     }
@@ -972,7 +1037,7 @@ public final class WaveRoute {
         }
         RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
         trend.start(keys, yaws);
-        RouteTrend.Result out = trend.smooth(nanos, Math.max(1, threads));
+        RouteTrend.Result out = trend.smooth(nanos, crew());
         if (out == null) {
             return null;
         }
@@ -983,7 +1048,7 @@ public final class WaveRoute {
     public float[] evenTurns(int[] keys, float[] yaws, long nanos) {
         FastPlayer origin = origin();
         double before = RouteTrend.worth(world, worlds, origin, keys, yaws);
-        EvenTurns.Result out = EvenTurns.calm(world, worlds, origin, keys, yaws, reach(), nanos, Math.max(1, threads), () -> cancelled);
+        EvenTurns.Result out = EvenTurns.calm(world, worlds, origin, keys, yaws, reach(), nanos, crew(), () -> cancelled);
         double after = out == null ? before : RouteTrend.worth(world, worlds, origin, out.keys, out.yaws);
         evenNote = out == null ? "no gain" : String.format(Locale.ROOT, "watch %.2f to %.2f, own %.0f to %.0f, tried %d, taken %d",
                 before, after, out.before, out.after, out.tried, out.taken);
@@ -1080,10 +1145,19 @@ public final class WaveRoute {
         return Math.sqrt(widest);
     }
 
+    public void widen(int count) {
+        wide = count;
+    }
+
+    private int crew() {
+        return Math.max(1, threads + Math.max(0, wide - started));
+    }
+
     public List<InputRow> calm(List<InputRow> rows, boolean quick) {
         int all = threads;
+        started = all;
         try {
-            return calmed(rows, quick);
+            return calmed(rows, quick, all);
         } finally {
             threads = all;
             LongerBeside running = beside;
@@ -1094,7 +1168,7 @@ public final class WaveRoute {
         }
     }
 
-    private List<InputRow> calmed(List<InputRow> rows, boolean quick) {
+    private List<InputRow> calmed(List<InputRow> rows, boolean quick, int all) {
         calmChoices = new ArrayList<List<InputRow>>();
         calmerLength = null;
         lately = null;
@@ -1145,13 +1219,14 @@ public final class WaveRoute {
         if (windows && !cancelled) {
             plan = windowCalm(idleKeys, yaws, quick, note);
         } else if (PLAN_CALM && !cancelled) {
+            PlanCalm.Result before = quick ? null : known(origin, keys.length);
             boolean sought = quick || SIBLING_NANOS <= 0L;
             for (int from = 0; from < (quick ? 1 : STARTS) && !cancelled; from++) {
                 boolean own = from == 0 || plan != null;
-                PlanCalm.Result next = quick || from > 0 ? null : known(origin, keys.length);
-                next = next == null ? plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, planNanos, false, from, threads, note) : next;
+                PlanCalm.Result next = from > 0 ? null : before;
+                next = next == null ? plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, planNanos, false, from, crew(), note) : next;
                 if (!quick && FLICK_NANOS > 0L && !cancelled && PlanCalm.largest(origin.yaw, next == null ? yaws : next.yaws) > PlanCalm.FLICK) {
-                    PlanCalm.Result calmer = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, FLICK_NANOS, false, from + 1, threads, note, true);
+                    PlanCalm.Result calmer = plannedCalm(own ? idleKeys : nowKeys, own ? yaws : nowYaws, FLICK_NANOS, false, from + 1, crew(), note, true);
                     next = calmer != null && (next == null || calmer.cost < next.cost) ? calmer : next;
                 }
                 if (quick || from > 0) {
@@ -1174,7 +1249,7 @@ public final class WaveRoute {
         }
         if (!cancelled && (plan == null || tracks)) {
             TurnTrack.Config config = new TurnTrack.Config();
-            config.threads = Math.max(1, threads);
+            config.threads = crew();
             config.worlds = worlds;
             config.nanos = quick ? Math.min(quickNanos, TRACK_QUICK_NANOS) : tracks ? TRACK_BESIDE_NANOS : TRACK_NANOS;
             if (quick) {
@@ -1204,9 +1279,9 @@ public final class WaveRoute {
             }
         }
         if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
-            plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, threads, note), planNanos / 2, ROUNDS, 0, note);
+            plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, crew(), note), planNanos / 2, ROUNDS, 0, note);
         }
-        if (LONGER_BESIDE && !quick && !windows && plan != null && threads > 1 && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least())) {
+        if (LONGER_BESIDE && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least()) && !slowerCalm()) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
         if (!quick && !windows && plan != null) {
@@ -1233,6 +1308,7 @@ public final class WaveRoute {
                 yawSteps.add(nowYaws);
             }
         }
+        regain(all);
         if (TREND_NANOS > 0L && !cancelled) {
             RouteTrend trend = new RouteTrend(world, worlds, origin, reach, calmRect(), () -> cancelled);
             trend.start(nowKeys, nowYaws);
@@ -1244,7 +1320,7 @@ public final class WaveRoute {
             calmedNow = shelf == null ? calmedNow : shelf.best();
             shelf = null;
             trend.start(idleKeys, yaws);
-            RouteTrend.Result even = trend.smooth(quick ? Math.min(TREND_NANOS, planNanos / 2) : TREND_NANOS, Math.max(1, threads));
+            RouteTrend.Result even = trend.smooth(quick ? Math.min(TREND_NANOS, planNanos / 2) : RouteTrend.scaled(TREND_NANOS, keys.length), crew());
             note.append(" | trend ").append(trend.note());
             if (even != null) {
                 nowKeys = even.keys;

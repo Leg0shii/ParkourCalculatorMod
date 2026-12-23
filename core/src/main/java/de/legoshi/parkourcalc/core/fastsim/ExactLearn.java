@@ -76,7 +76,6 @@ final class ExactLearn {
     private static final double LINE = 1.0e-6;
     private static final double ROOM = Double.parseDouble(System.getProperty("pkc.learn.room", "0"));
     private static final int THIN = Integer.getInteger("pkc.learn.thin", 31);
-    private static final boolean UPRIGHT = Boolean.getBoolean("pkc.learn.upright");
     private static final double SNEAKS = 0.1 * Math.sqrt(2.0) * 0.3 * 0.98;
     private static final boolean SEEKS = Boolean.getBoolean("pkc.learn.seek");
     private static final boolean LEAPS = Boolean.getBoolean("pkc.learn.leaps");
@@ -1159,7 +1158,7 @@ final class ExactLearn {
     private static final boolean MIXED = !"false".equals(System.getProperty("pkc.learn.mixed"));
     private static final int MOST_CLAIMS = Integer.getInteger("pkc.learn.claims", 400);
     private static final int TAIL = Integer.getInteger("pkc.learn.tail", 0);
-    private static final int ENDING = Integer.getInteger("pkc.learn.loose", 0);
+    private static final int LOOSE = Integer.getInteger("pkc.learn.loose", 0);
     private static final int PATIENT = Integer.getInteger("pkc.learn.patient", 60);
     private static final double DEEP = Double.parseDouble(System.getProperty("pkc.learn.deep", "0.0"));
     private int groups;
@@ -1206,6 +1205,8 @@ final class ExactLearn {
     private Spot origin;
     private int base;
     private int off;
+    int tail = TAIL;
+    int loose = LOOSE;
     private double[] point;
     private double[] firm = new double[0];
     private int firmTo;
@@ -1241,6 +1242,7 @@ final class ExactLearn {
     int widest;
     boolean unsure;
     boolean seeks = SEEKS;
+    boolean upright = Boolean.getBoolean("pkc.learn.upright");
     int skip = SKIP;
     private final int width;
     long deadline;
@@ -1297,6 +1299,9 @@ final class ExactLearn {
             start = chief.start;
             home();
             seeks = chief.seeks;
+            upright = chief.upright;
+            tail = chief.tail;
+            loose = chief.loose;
             skip = chief.skip;
             return;
         }
@@ -1308,7 +1313,7 @@ final class ExactLearn {
     }
 
     boolean refused(int end) {
-        return end == DEAD && sound() && !seeks;
+        return end == DEAD && sound() && !seeks && margin == 0.0;
     }
 
     boolean sound() {
@@ -1438,7 +1443,7 @@ final class ExactLearn {
                             if (seeks && (THIN & 16) != 0) return;
                         }
                     }
-                    if (seeks && UPRIGHT && n.ground && Math.abs(step.push - SNEAKS) < 1.0e-4) return;
+                    if (seeks && upright && n.ground && Math.abs(step.push - SNEAKS) < 1.0e-4) return;
                     if (seeks && (THIN & 1) != 0 && touches(step, box(plain))) return;
                     if (problem.goal.possible(bare, next.y, next.y)) {
                         Move m = new Move(n, box, tile, bare, step, goal, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
@@ -1556,7 +1561,7 @@ final class ExactLearn {
     }
 
     private boolean none(int length) {
-        if (TAIL <= 0 || base > 0) return solve(length);
+        if (tail <= 0 || base > 0) return solve(length);
         if (quick(length)) return false;
         if (ending(length)) return true;
         if (solve(length)) return true;
@@ -1571,8 +1576,8 @@ final class ExactLearn {
     }
 
     private boolean quick(int length) {
-        int from = Math.min(length - TAIL, firmTo - 1);
-        if (wideStart || from < 1 || length - from > 2 * TAIL || !levels.isEmpty()) return false;
+        int from = Math.min(length - tail, firmTo - 1);
+        if (wideStart || from < 1 || length - from > 2 * tail || !levels.isEmpty()) return false;
         point = Arrays.copyOfRange(firm, 4 * from, 4 * from + 4);
         quicks++;
         base = from;
@@ -1595,8 +1600,8 @@ final class ExactLearn {
 
     private boolean ending(int length) {
         Edge last = path[length - 1];
-        int from = length - (Math.min(4 * ENDING, ENDING << Math.min(9, last.turns / PATIENT)));
-        if (ENDING <= 0 || from < 2 || !levels.isEmpty()) return false;
+        int from = length - (Math.min(4 * loose, loose << Math.min(9, last.turns / PATIENT)));
+        if (loose <= 0 || from < 2 || !levels.isEmpty()) return false;
         endings++;
         if (!apart(length, from, null, null)) return false;
         ended++;
@@ -2367,7 +2372,7 @@ final class ExactLearn {
     }
 
     private boolean later(int length) {
-        if (!LATE || base > 0 || replays || length < 3) return false;
+        if (!LATE || base > 0 || replays || ready != null || length < 3) return false;
         int low = 1;
         while (low < length - 1 && path[low].least(weighed(low - off)) > 0.0) low++;
         solver.recall();
@@ -2562,7 +2567,7 @@ final class ExactLearn {
         take(t, e);
         boolean ask = e.to == null || base > 0 || (t + 1) % skip == 0 || CHOICES && choice(t == 0 ? start : path[t - 1].to);
         solver.deep = e.to == null ? 0.0 : DEEP;
-        boolean none = ask && (e.to == null ? base == 0 && ending(t + 1) || arrives(t + 1) : none(t + 1));
+        boolean none = ask && (e.to == null ? base == 0 && ending(t + 1) || arrives(t + 1) : tail > 0 ? none(t + 1) : arrives(t + 1));
         solver.deep = 0.0;
         if (none) {
             refused++;

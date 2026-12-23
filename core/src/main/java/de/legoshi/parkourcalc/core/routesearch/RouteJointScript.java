@@ -21,6 +21,7 @@ final class RouteJointScript {
     private static final double WET_HIGH = MovementRules.HEIGHT - 0.401;
     private static final double SAME = 1.0e-7;
     static final double SNEAK_PART = Math.sqrt(2.0) * MovementRules.INPUT_SCALE * MovementRules.SNEAK_SCALE;
+    private static final boolean SOFT = !"false".equals(System.getProperty("pkc.route.jointSoft"));
     private static final double W_PART = MovementRules.INPUT_SCALE;
 
     static final class Step {
@@ -54,6 +55,7 @@ final class RouteJointScript {
         boolean cutX;
         boolean cutZ;
         boolean walks;
+        boolean soft;
         boolean sneaks;
         double[] cell;
         double[] cellAfter;
@@ -92,6 +94,7 @@ final class RouteJointScript {
             s.cutX = cutX;
             s.cutZ = cutZ;
             s.walks = walks;
+            s.soft = soft;
             s.sneaks = sneaks;
             s.cell = cell;
             s.cellAfter = cellAfter;
@@ -193,7 +196,7 @@ final class RouteJointScript {
             double[] go = motion(b, flow);
             thrust[i] = new double[]{p.posX - b.posX - go[0], p.posZ - b.posZ - go[1]};
             dry &= (p.medium & Movement189.MEDIUM_LAVA) == 0;
-            collidedEarlier = b.collidedHorizontally || steps[i].sneaks;
+            collidedEarlier = b.collidedHorizontally || steps[i].sneaks || steps[i].soft;
         }
         whole = dry;
         if (p.onGround) {
@@ -227,6 +230,8 @@ final class RouteJointScript {
         }
     }
 
+    Step[][] plain;
+
     RouteJointScript(RouteJointPool pool, RouteJointPool.Row row, int lean) {
         world = pool.world;
         worlds = pool.worlds;
@@ -239,6 +244,7 @@ final class RouteJointScript {
         path = new double[n + 1][];
         thrust = new double[n][];
         stayOf = new int[n];
+        plain = new Step[row.legs.length][];
         int t = 0;
         double[][] ended = null;
         for (int k = 0; k < row.legs.length; k++) {
@@ -277,7 +283,12 @@ final class RouteJointScript {
                     steps[t++] = stay.run;
                 }
             }
-            Step[] own = k > 0 && count == 1 && ends(row.legs[k - 1].steps) ? leg.walked(start) : leg.steps;
+            boolean walks = k > 0 && (ends(row.legs[k - 1].steps) || k == 1 && offset == 0 && row.legs[0].steps.length == 0 && start.collidedHorizontally);
+            if (walks && count > 1 && stays.get(k - 1).run.radius > steps[t - count + 1].stroll) {
+                steps[t - count + 1] = slowed(stays.get(k - 1).run);
+            }
+            Step[] own = walks && count == 1 ? leg.walked(start) : leg.steps;
+            plain[k] = leg.steps;
             for (int j = 0; j < leg.steps.length; j++) {
                 stayOf[t] = k > 0 && j == 0 ? k - 1 : -1;
                 path[t] = shape[0][j].clone();
@@ -351,7 +362,7 @@ final class RouteJointScript {
     }
 
     static Step[] paced(FastPlayer start, Step[] steps, boolean walks) {
-        if (steps.length == 0 || !steps[0].grounded || steps[0].walks == walks) {
+        if (steps.length == 0 || !steps[0].grounded || steps[0].soft || steps[0].walks == walks) {
             return steps;
         }
         Step[] out = steps.clone();
@@ -363,6 +374,23 @@ final class RouteJointScript {
             out[1] = steps[1].copy();
             out[1].radius = walks ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
         }
+        return out;
+    }
+
+    private Step slowed(Step run) {
+        Step s = run.copy();
+        s.walks = true;
+        s.radius = groundPush(run.drag, true);
+        return s;
+    }
+
+    static Step[] soft(FastPlayer start, Step[] steps) {
+        if (steps.length < 2 || !steps[0].jump || steps[0].soft || steps[0].wet || steps[0].slips) {
+            return null;
+        }
+        Step[] out = paced(start, paced(start, steps, false), true);
+        out[0].soft = true;
+        out[0].walks = false;
         return out;
     }
 
@@ -394,6 +422,12 @@ final class RouteJointScript {
         s.bumps = p.collidedVertically && !p.onGround;
         s.ladder = !s.wet && (p.medium & Movement189.MEDIUM_LADDER) != 0;
         s.slips = s.bumps && s.jump && !roofed(w, b, p.posY + MovementRules.HEIGHT);
+        if (s.slips && Math.abs(s.to - s.from) < SAME && !lowered(w, p, s.to + MovementRules.HEIGHT)) {
+            s.slips = false;
+            s.bumps = false;
+            s.rises = true;
+            s.floor = s.from + JUMP_RISE;
+        }
         s.bumps &= !s.slips;
         s.bounces = p.onGround && p.motionY > 0.1;
         double wideX = p.posX - b.posX;
@@ -401,6 +435,7 @@ final class RouteJointScript {
         s.cutX = b.motionX != 0.0 && Math.abs(b.motionX) < MovementRules.SPEED_CUT_1_8;
         s.cutZ = b.motionZ != 0.0 && Math.abs(b.motionZ) < MovementRules.SPEED_CUT_1_8;
         s.walks = b.collidedHorizontally;
+        s.soft = SOFT && s.jump && !s.walks && !p.sprinting;
         double slip = (double) w.at(floor(b.posX), floor(b.posY) - 1, floor(b.posZ)).slipperiness * (double) MovementRules.AIR_DRAG;
         double drag = b.onGround ? slip : (double) MovementRules.AIR_DRAG;
         s.drag = drag;
@@ -417,7 +452,7 @@ final class RouteJointScript {
             s.carry = MovementRules.WATER_DRAG;
             s.radius = MovementRules.AIR_PUSH;
         } else if (s.jump) {
-            s.radius = b.collidedHorizontally ? W_PART * groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
+            s.radius = b.collidedHorizontally || s.soft ? W_PART * groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
         } else if (b.onGround) {
             s.radius = groundPush(slip, b.collidedHorizontally);
             s.stroll = W_PART * groundPush(slip, true);
@@ -455,6 +490,15 @@ final class RouteJointScript {
     private static boolean roofed(FastWorld w, FastPlayer b, double at) {
         for (double[] box : boxes(w, floor(b.posX), floor(b.posZ), at - 0.1, at + 0.1)) {
             if (Math.abs(box[1] - at) < SAME && b.posX > box[0] - HALF && b.posX < box[3] + HALF && b.posZ > box[2] - HALF && b.posZ < box[5] + HALF) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean lowered(FastWorld w, FastPlayer p, double head) {
+        for (double[] box : boxes(w, floor(p.posX), floor(p.posZ), head - 0.1, head + JUMP_RISE)) {
+            if (box[1] > head - SAME && box[1] < head + JUMP_RISE && p.posX > box[0] - HALF && p.posX < box[3] + HALF && p.posZ > box[2] - HALF && p.posZ < box[5] + HALF) {
                 return true;
             }
         }
@@ -581,7 +625,7 @@ final class RouteJointScript {
 
     private static double[][] gather(Step s, int what, int cx, int cz, FastWorld w) {
         List<double[]> out = new ArrayList<double[]>();
-        double low = what == 1 ? s.to : Math.min(Math.min(s.from, s.to), s.floor);
+        double low = what == 1 ? s.jump && s.rises ? s.to + MovementRules.STEP_HEIGHT : s.to : Math.min(Math.min(s.from, s.to), s.floor);
         double high = (what == 1 ? s.to : Math.max(s.from, s.to)) + MovementRules.HEIGHT;
         if (what < 2) {
             for (double[] b : boxes(w, cx, cz, low, high)) {
@@ -610,8 +654,8 @@ final class RouteJointScript {
                 }
             }
         } else if (what == 7) {
-            for (double[] b : boxes(w, cx, cz, s.floor, s.from)) {
-                if (b[4] > s.floor + SAME && b[1] < s.from && b[4] <= s.from + MovementRules.STEP_HEIGHT) {
+            for (double[] b : boxes(w, cx, cz, Math.min(s.floor, s.from), Math.max(s.floor, s.from))) {
+                if (b[4] > s.floor + SAME && b[1] < Math.max(s.floor, s.from) && b[4] <= s.from + MovementRules.STEP_HEIGHT) {
                     out.add(wide(b));
                 }
             }

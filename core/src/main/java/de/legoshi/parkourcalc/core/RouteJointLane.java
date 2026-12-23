@@ -23,16 +23,23 @@ final class RouteJointLane {
     private final Queue<List<InputRow>> waiting = new ConcurrentLinkedQueue<List<InputRow>>();
     private final StringBuilder gains = new StringBuilder();
     private volatile boolean busy;
+    private volatile boolean closed;
     private String note = "";
 
     void offer(List<InputRow> rows) {
-        if (rows != null && !rows.isEmpty() && waiting.size() < MOST_WAITING) {
+        if (!closed && rows != null && !rows.isEmpty() && waiting.size() < MOST_WAITING) {
             waiting.add(rows);
         }
     }
 
     boolean busy() {
-        return busy || !waiting.isEmpty();
+        return !closed && (busy || !waiting.isEmpty());
+    }
+
+    private void close() {
+        closed = true;
+        busy = false;
+        waiting.clear();
     }
 
     String note() {
@@ -41,7 +48,7 @@ final class RouteJointLane {
 
     void run(WaveRoute build, FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, BooleanSupplier resting, BooleanSupplier stopped, Consumer<List<InputRow>> onRoute) {
         if (start.speed != 0 || start.slowness != 0 || start.jumpBoost != 0) {
-            waiting.clear();
+            close();
             return;
         }
         long began = System.nanoTime();
@@ -77,7 +84,7 @@ final class RouteJointLane {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
-            busy = false;
+            close();
             note = whole.note() + (gains.length() == 0 ? "" : ", rows" + gains);
         }
     }

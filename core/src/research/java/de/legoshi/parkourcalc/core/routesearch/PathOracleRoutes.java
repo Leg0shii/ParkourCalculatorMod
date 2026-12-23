@@ -15,13 +15,26 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class PathOracleRoutes {
 
     private static final int BEFORE = 4;
     private static final int AFTER = 3;
+    private static final Map<InputRow.Key, Integer> MASKS = new EnumMap<InputRow.Key, Integer>(InputRow.Key.class);
+
+    static {
+        MASKS.put(InputRow.Key.W, FastMovement.W);
+        MASKS.put(InputRow.Key.A, FastMovement.A);
+        MASKS.put(InputRow.Key.S, FastMovement.S);
+        MASKS.put(InputRow.Key.D, FastMovement.D);
+        MASKS.put(InputRow.Key.JUMP, FastMovement.JUMP);
+        MASKS.put(InputRow.Key.SNEAK, FastMovement.SNEAK);
+        MASKS.put(InputRow.Key.SPRINT, FastMovement.SPRINT);
+    }
 
     private final String label;
     private final FastWorld[] timeline;
@@ -37,6 +50,20 @@ public final class PathOracleRoutes {
         this.goal = goal;
     }
 
+    private static String[] names(String keys) {
+        if (!keys.matches("\\d+")) {
+            return keys.split("\\+");
+        }
+        int mask = Integer.parseInt(keys);
+        List<String> out = new ArrayList<String>();
+        for (Map.Entry<InputRow.Key, Integer> key : MASKS.entrySet()) {
+            if ((mask & key.getValue()) != 0) {
+                out.add(key.getKey().name());
+            }
+        }
+        return out.toArray(new String[0]);
+    }
+
     public static List<InputRow> read(String path) throws IOException {
         List<String> lines = Files.readAllLines(Paths.get(path), StandardCharsets.UTF_8);
         if (lines.get(0).trim().startsWith("{")) {
@@ -50,7 +77,7 @@ public final class PathOracleRoutes {
         for (String line : lines) {
             String[] f = line.trim().split("\\s+");
             InputRow row = new InputRow();
-            for (String name : f.length < 2 ? new String[0] : f[0].split("\\+")) {
+            for (String name : f.length < 2 ? new String[0] : names(f[0])) {
                 for (InputRow.Key key : InputRow.Key.values()) {
                     if (key.name().equals(name)) {
                         row.setKeyActive(key, true);

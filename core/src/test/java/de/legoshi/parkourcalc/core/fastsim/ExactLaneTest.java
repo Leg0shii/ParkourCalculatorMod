@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
@@ -216,6 +217,59 @@ public class ExactLaneTest {
         lane.run();
         assertTrue(lane.note(), lane.note().contains("near") && lane.note().contains("found"));
         assertEquals(lane.note(), least, best.get().size());
+    }
+
+    @Test
+    public void aWalkThatEndsBeforeItsTimeIsNotBegunAnew() throws Exception {
+        ProofSearch.Goal there = new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, goal.max.y, ExactCase.GOAL_TOLERANCE);
+        ExactCase problem = new ExactCase(null, world, start, there, shortest().size(), true);
+        AtomicInteger walks = new AtomicInteger();
+        AtomicInteger asked = new AtomicInteger();
+        ExactRun run = new ExactRun(problem);
+        run.threads = 1;
+        run.decide = (trail, open, nanos) -> {
+            ExactLandDecide decide = new ExactLandDecide(problem, () -> false, nanos);
+            decide.anew = 200_000_000L;
+            decide.before = learn -> learn.rules.leftRegion = true;
+            decide.orders = lap -> {
+                walks.incrementAndGet();
+                return ExactLandDecide.shuffled(lap);
+            };
+            asked.incrementAndGet();
+            return decide.decide(trail, open, nanos);
+        };
+        run.run(500_000_000L);
+        assertTrue(asked.get() > 0);
+        assertEquals(asked.get(), walks.get());
+    }
+
+    @Test
+    public void aWaitIsFoundCloseBesideTheWholeRoute() {
+        int least = shortest().size();
+        ExactLane judge = judge(least);
+        AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>(waitsOnTheWay(judge));
+        ExactLane.Config config = new ExactLane.Config();
+        config.climbs = false;
+        config.tailNanos = 5_000_000_000L;
+        config.freeNanos = config.tailNanos;
+        config.thinNanos = config.tailNanos;
+        config.thinLeast = 4;
+        config.freeWide = new int[0];
+        config.tailFirst = 3;
+        config.longest = 3;
+        config.tailsOver = 4;
+        config.threads = 2;
+        config.door = (keys, yaws) -> {
+            List<InputRow> rows = rows(keys, yaws);
+            if (!judge.arrives(rows) || rows.size() >= best.get().size()) return false;
+            best.set(rows);
+            return true;
+        };
+        int slow = best.get().size();
+        ExactLane lane = new ExactLane(world, null, start, goal, best::get, config);
+        lane.run();
+        assertTrue(lane.note(), lane.note().contains("beside " + (slow - 1) + " by 0.04 found"));
+        assertTrue(lane.note(), best.get().size() < slow);
     }
 
     private ExactLane judge(int least) {

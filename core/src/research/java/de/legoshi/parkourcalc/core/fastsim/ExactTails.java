@@ -51,13 +51,24 @@ final class ExactTails {
         config.nanos = (long) (Double.parseDouble(System.getProperty("pkc.tails.seconds", "60")) * 1e9);
         config.tailNanos = (long) (Double.parseDouble(System.getProperty("pkc.tails.each", "8")) * 1e9);
         config.alone = Integer.getInteger("pkc.probe.threads", 2);
+        config.freeNanos = Long.getLong("pkc.route.exactFreeMs", 12_000L) * 1_000_000L;
+        config.nearNanos = Long.getLong("pkc.route.exactNearMs", 8_000L) * 1_000_000L;
+        config.thinNanos = Long.getLong("pkc.route.exactThinMs", 24_000L) * 1_000_000L;
+        long begin = System.nanoTime();
         config.bytes = Runtime.getRuntime().maxMemory() / 3;
         AtomicReference<ExactLane> lane = new AtomicReference<ExactLane>();
         config.door = (found, turned) -> {
             List<InputRow> rows = rows(found, turned, start);
-            boolean lands = lane.get().arrives(rows);
-            if (lands) best.set(rows);
-            return lands;
+            if (!lane.get().arrives(rows)) {
+                System.out.println("TAILS replay failed " + rows.size());
+                return false;
+            }
+            synchronized (best) {
+                if (rows.size() >= best.get().size()) return false;
+                best.set(rows);
+            }
+            System.out.println(String.format(java.util.Locale.ROOT, "TAILS %d at %.1f s", rows.size(), (System.nanoTime() - begin) / 1.0e9));
+            return true;
         };
         lane.set(new ExactLane(p.timeline == null ? p.world : p.timeline[0], p.timeline, start, p.goal.region(), best::get, config));
         lane.get().run();

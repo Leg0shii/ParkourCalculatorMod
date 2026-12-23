@@ -16,6 +16,7 @@ final class PlanWholeSides {
         double[] aim;
         boolean feet;
         boolean stops;
+        boolean met;
 
         Choice(int tick, double[] aim) {
             this(tick, null, 0);
@@ -83,6 +84,9 @@ final class PlanWholeSides {
         Arrays.fill(asked, false);
         hereTick = -1;
         stands.forget();
+        for (Choice c : made) {
+            c.met = false;
+        }
     }
 
     boolean takes(WindowRows rows, int t, FastPlayer p, double[] rects, int at, boolean atFeet, double[] box) {
@@ -278,6 +282,34 @@ final class PlanWholeSides {
         return r;
     }
 
+    private static void stop(WindowRows rows, int t, FastPlayer p, Choice c) {
+        c.met = true;
+        double[] r = c.rect;
+        FastPlayer from = rows.before(t);
+        boolean alongX = c.side < NORTH;
+        int way = c.side % 2 == 0 ? 1 : -1;
+        double past = way * ((alongX ? from.posX : from.posZ) - r[c.side]);
+        if (t > 1) {
+            rows.add(t - 1, alongX ? way : 0, alongX ? 0 : way, past);
+        }
+        FastPlayer q = c.side < NORTH ? rows.before(t) : p;
+        double at = c.side < NORTH ? q.posZ : q.posX;
+        int across = c.side < NORTH ? 2 : 0;
+        int tick = c.side < NORTH ? t - 1 : t;
+        if (tick > 0) {
+            rows.add(tick, across == 0 ? 1 : 0, across / 2, at - r[across + 1]);
+            rows.add(tick, across == 0 ? -1 : 0, -across / 2, r[across] - at);
+        }
+    }
+
+    void stops(WindowRows rows, FastPlayer[] states) {
+        for (Choice c : made) {
+            if (c.stops && !c.met) {
+                stop(rows, c.tick - from, states[c.tick - from], c);
+            }
+        }
+    }
+
     private static void limit(WindowRows rows, int t, FastPlayer p, Choice c, boolean atFeet, double[] box) {
         double[] r = c.rect;
         if (c.side == WEST) {
@@ -290,21 +322,7 @@ final class PlanWholeSides {
             box[2] = Math.max(box[2], r[3]);
         }
         if (c.stops) {
-            FastPlayer from = rows.before(t);
-            boolean alongX = c.side < NORTH;
-            int way = c.side % 2 == 0 ? 1 : -1;
-            double past = way * ((alongX ? from.posX : from.posZ) - r[c.side]);
-            if (t > 1) {
-                rows.add(t - 1, alongX ? way : 0, alongX ? 0 : way, past);
-            }
-            FastPlayer q = c.side < NORTH ? rows.before(t) : p;
-            double at = c.side < NORTH ? q.posZ : q.posX;
-            int across = c.side < NORTH ? 2 : 0;
-            int tick = c.side < NORTH ? t - 1 : t;
-            if (tick > 0) {
-                rows.add(tick, across == 0 ? 1 : 0, across / 2, at - r[across + 1]);
-                rows.add(tick, across == 0 ? -1 : 0, -across / 2, r[across] - at);
-            }
+            stop(rows, t, p, c);
         }
         if (c.side >= NORTH && atFeet && t > 1 && p.posX > r[0] - BESIDE && p.posX < r[1] + BESIDE) {
             double before = rows.before(t).posZ;

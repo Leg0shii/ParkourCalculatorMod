@@ -1,0 +1,36 @@
+WITNESS two-steps-from-beyond-the-edge
+WORLD 4093 56 -6 4106 72 7
+TIME 0
+BLOCK 4097 60 -2 minecraft:stone 921712 0.6 0.0625 0.0 0.0 1.0 0.25 1.0
+BLOCK 4097 61 3 minecraft:stone 610947 0.6 0.0 0.0 0.0 1.0 0.25 0.4375
+BLOCK 4098 59 -4 minecraft:stone 998881 0.6 0.0 0.0 0.4375 0.75 0.8125 1.0
+BLOCK 4098 59 -2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4098 62 -2 minecraft:ice 452864 0.98 0.3125 0.0 0.0 0.8125 0.875 1.0 0.0 0.0 0.0 0.875 0.625 1.0
+BLOCK 4099 61 -2 minecraft:stone 617014 0.6 0.0 0.0 0.6875 0.5625 0.0625 1.0
+BLOCK 4099 64 -2 minecraft:stone 409991 0.6 0.0 0.0 0.0 1.0 0.9375 0.4375
+BLOCK 4100 59 3 minecraft:stone 108205 0.6 0.375 0.5625 0.3125 1.0 0.9375 1.0 0.0 0.0 0.0 0.875 0.25 1.0
+BLOCK 4100 60 -3 minecraft:ice 520017 0.98 0.25 0.0 0.0 1.0 0.25 1.0 0.0 0.0 0.0 1.0 0.9375 0.25
+BLOCK 4100 61 -1 minecraft:ice 641705 0.98 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4100 64 -1 minecraft:slime 775315 0.8 0.0 0.0 0.0 1.0 0.8125 1.0
+BLOCK 4101 59 3 minecraft:stone 513281 0.6 0.0 0.75 0.125 1.0 0.875 1.0
+BLOCK 4101 62 3 minecraft:stone 667768 0.6 0.0 0.0 0.0 1.0 0.5625 1.0
+BLOCK 4103 59 2 minecraft:slime 415036 0.8 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK 4103 60 -1 minecraft:slime 994352 0.8 0.0 0.0 0.5 1.0 0.5 1.0
+BLOCK 4103 62 2 minecraft:stone 744712 0.6 0.0 0.875 0.0 1.0 1.0 1.0
+START posX=4099.423429377085 posY=61.05419546767876 posZ=-3.0021344374276753 minX=4099.123429365164 minY=61.05419546767876 minZ=-3.3021344493486042 maxX=4099.723429389006 maxY=62.854195419995044 maxZ=-2.7021344255067463 motionX=-0.018525409765633147 motionY=-0.09091650332752779 motionZ=0.0285893941914726 yaw=122.945404 onGround=false collidedHorizontally=false collidedVertically=false inWater=false inWeb=false sprinting=false sneaking=false lowBox=false jumpTicks=0 jumpMovementFactor=0.02 fallDistance=0.012771941 prevSneak=false prevMoveForward=0.0 sprintToggleTimer=0 sprintingTicksLeft=0 speed=0 slowness=0 jumpBoost=0 moveForward=0.0 moveStrafe=1.0 medium=0 turnCost=0.0 turnRate=0.0
+KEYS 69 136.0908
+KEYS 69 134.5928
+KEYS 69 132.41896
+KEYS 69 128.68285
+KEYS 69 122.91663
+KEYS 69 112.2232
+KEYS 69 85.07361
+KEYS 69 43.637066
+KEYS 73 -90.26918
+KEYS 69 -106.588
+KEYS 81 -86.05029
+KEYS 6 53.865967
+KEYS 73 224.98949
+KEYS 69 315.00012
+GOAL 4099.95 4101.3 -3.3 -1.7 60.25
+END
