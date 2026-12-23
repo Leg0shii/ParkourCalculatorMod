@@ -110,7 +110,7 @@ final class PlanMovesFloorWalls {
         rollout.realWalls = true;
         descent.play(c.plan, headings);
         rollout.realWalls = false;
-        for (int t = from + 1; t <= Math.min(last, rollout.length); t++) {
+        for (int t = from + 1; t <= Math.min(last, rollout.reached()); t++) {
             FastPlayer p = rollout.states[t];
             if (p.collidedHorizontally && (side[0] != 0 ? p.motionX : p.motionZ) == 0.0) {
                 return t;

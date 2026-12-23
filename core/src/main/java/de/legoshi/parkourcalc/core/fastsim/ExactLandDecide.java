@@ -21,10 +21,13 @@ final class ExactLandDecide implements ExactRun.Decide {
     long failed;
     private static final boolean ALIKE = Boolean.getBoolean("pkc.learn.alike");
     long anew;
+    BooleanSupplier hard;
+    private static final long GRACE = Long.getLong("pkc.land.graceMs", 1500L) * 1000000L;
     int threads = Integer.getInteger("pkc.learn.threads", 1);
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 
     private static final int LAPS = 3;
+    private static final int STEADY = Integer.getInteger("pkc.rail.steadyFrom", 2);
     private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
     private ExactLearn last;
@@ -42,6 +45,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         final long end = System.nanoTime() + Math.min(nanos, most);
         final AtomicInteger verdict = new AtomicInteger(ExactLearn.OVER);
         final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end || verdict.get() != ExactLearn.OVER;
+        final BooleanSupplier late = hard == null ? over : () -> hard.getAsBoolean() || System.nanoTime() > end + GRACE || verdict.get() != ExactLearn.OVER;
         final ExactLearn learn = new ExactLearn(problem, trail, open);
         if (HANDED) learn.older = last;
         if (before != null) before.accept(learn);
@@ -53,18 +57,19 @@ final class ExactLandDecide implements ExactRun.Decide {
         final Tally tally = new Tally(problem.horizon);
         for (int i = 0; i < threads; i++) {
             final int worker = i;
+            final long again = worker == 0 && threads >= STEADY ? 0L : anew;
             final ExactLearn first = walks.set(i, null);
             Runnable job = () -> {
                 ExactLearn walk = first;
                 for (int lap = 0; ; lap++) {
                     final ExactLearn now = walk;
                     now.stop = over;
-                    now.lander = way -> lands(now, way, over);
+                    now.lander = way -> lands(now, way, late);
                     long left = end - System.nanoTime();
-                    int answer = now.run(anew > 0L ? Math.min(left, anew << Math.min(20, lap / LAPS)) : left);
+                    int answer = now.run(again > 0L ? Math.min(left, again << Math.min(20, lap / LAPS)) : left);
                     if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
                     tally.add(now);
-                    if (anew <= 0L || over.getAsBoolean() || System.nanoTime() < now.deadline) return;
+                    if (again <= 0L || over.getAsBoolean() || System.nanoTime() < now.deadline) return;
                     walk = new ExactLearn(learn);
                     walk.order = orders.apply(worker + (lap + 1) * threads);
                 }

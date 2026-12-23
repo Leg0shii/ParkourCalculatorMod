@@ -36,6 +36,9 @@ final class RouteOrderTune {
     private static final boolean SHIFTS_FIRST = !"false".equals(System.getProperty("pkc.order.shiftsFirst"));
     private static final int MOST_TRIED = 20000;
     static final int NEAR = 1;
+    private static final int ROOMY = 3;
+    private static final double EASES = 0.9;
+    private static final int GIVEN = 5;
     private static final int CLIMBS_SOONER = Integer.getInteger("pkc.order.climbsSooner", 16);
     private static final int IDLE = 3;
     private static final int CORNERED = 12;
@@ -43,8 +46,8 @@ final class RouteOrderTune {
     private static final int LOOKED = 60;
     private static final int EDGY = 2;
     private static final double ROOM = 5.0e-4;
-    private static final int GIVEN = 4;
-    private static final int GIVEN_EACH = 8;
+    private static final int RETURNS = 4;
+    private static final int RETURNS_EACH = 8;
     private static final int LEAPS = Integer.getInteger("pkc.order.leaps", 8);
     private static final double PER_BLOCK = 100.0;
     private static final int LOOKED_EACH = 6;
@@ -150,8 +153,10 @@ final class RouteOrderTune {
         }
     }
 
+    int limit = MOST_TRIED;
+
     private boolean goes() {
-        return asked.get() <= MOST_TRIED && !stopped.getAsBoolean();
+        return asked.get() <= limit && !stopped.getAsBoolean();
     }
 
     private List<Plan> solved(List<Plan> all) {
@@ -212,13 +217,32 @@ final class RouteOrderTune {
         double was = best.miss();
         best = best.miss() > most ? cornered(Collections.singletonList(best)).get(0) : best;
         double turned = best.miss();
+        int given = 0;
+        while (best.miss() > most && spare - given >= ROOMY && goes()) {
+            Plan base = best;
+            double[] worths = base.end.worths;
+            List<Plan> more = IntStream.range(0, hops).mapToObj(i -> base.with(-1, 0, -1, i)).filter(plan -> plan != null).collect(Collectors.toList());
+            if (worths != null) {
+                more.sort(Comparator.comparingDouble(plan -> gain(plan, base, worths)));
+                more = more.subList(0, Math.min(GIVEN, more.size()));
+            }
+            List<Plan> next = solved(more);
+            if (next.isEmpty() || next.get(0).miss() >= EASES * best.miss()) {
+                break;
+            }
+            best = next.get(0);
+            given++;
+            if (note != null) {
+                note.accept(String.format(Locale.ROOT, "GIVES %d %.4f %s%s", best.end.tick, Math.sqrt(best.miss()), Arrays.toString(best.runs), best.end.why.substring(0, Math.min(120, best.end.why.length()))));
+            }
+        }
         best = settled(adopted(best));
         best = best.miss() > most ? cornered(Collections.singletonList(best)).get(0) : best;
         if (note != null) {
             note.accept(String.format(Locale.ROOT, "NEAR %d was %.4f cornered %.4f shifted %.4f %s%s", best.end.tick, Math.sqrt(was), Math.sqrt(turned), Math.sqrt(best.miss()), Arrays.toString(best.runs), best.end.why));
         }
         int idle = 0;
-        for (int more = 0; more < spare && idle < IDLE && best.miss() > most && goes(); more++) {
+        for (int more = given; more < spare && idle < IDLE && best.miss() > most && goes(); more++) {
             double before = best.miss();
             widened();
             List<Plan> next = solved(moved(best, false));
@@ -409,7 +433,7 @@ final class RouteOrderTune {
     }
 
     private void widened() {
-        if (wide || !goes()) {
+        if (wide || limit < MOST_TRIED || !goes()) {
             return;
         }
         wide = true;
@@ -518,13 +542,13 @@ final class RouteOrderTune {
     private Plan given(List<Plan> starts, Plan from, Plan found) {
         Plan out = found;
         int bar = total(out == null ? from : out);
-        List<Plan> all = starts.stream().filter(plan -> plan.miss() > most && plan.miss() < NEARLY).sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(plan.miss()))).limit(GIVEN).collect(Collectors.toList());
+        List<Plan> all = starts.stream().filter(plan -> plan.miss() > most && plan.miss() < NEARLY).sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(plan.miss()))).limit(RETURNS).collect(Collectors.toList());
         for (Plan plan : all) {
             Plan now = plan;
             while (now.miss() > most && total(now) + 1 < bar && goes()) {
                 Plan base = now;
                 double[] worths = now.end.worths;
-                List<Plan> more = moved(now, false).stream().filter(to -> Arrays.equals(to.legs, base.legs)).sorted(Comparator.comparingDouble(to -> worths == null ? 0.0 : gain(to, base, worths))).limit(GIVEN_EACH).collect(Collectors.toList());
+                List<Plan> more = moved(now, false).stream().filter(to -> Arrays.equals(to.legs, base.legs)).sorted(Comparator.comparingDouble(to -> worths == null ? 0.0 : gain(to, base, worths))).limit(RETURNS_EACH).collect(Collectors.toList());
                 List<Plan> next = improved(more, now.miss());
                 if (next.isEmpty() || next.get(0).miss() > WORTH * now.miss()) {
                     break;

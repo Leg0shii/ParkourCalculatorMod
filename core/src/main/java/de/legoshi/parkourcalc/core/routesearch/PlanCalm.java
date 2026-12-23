@@ -286,6 +286,7 @@ public final class PlanCalm {
             model.forget();
             model.freeze(place);
             tried++;
+            startYaws = sided(seed);
             Result known = isle.lead.get();
             boolean again = seed >= COLD && seed % 2 != 0 && known != null;
             if (known != null && seed >= SWEEPS && known.swept.compareAndSet(false, true)) {
@@ -337,7 +338,7 @@ public final class PlanCalm {
             if (route == null && stern && seed % 2 != 0 && known == null) {
                 route = new Result();
                 route.keys = routeKeys;
-                route.yaws = routeYaws;
+                route.yaws = startYaws;
             }
             anneal(random, again ? known : route, lead);
         }
@@ -379,6 +380,9 @@ public final class PlanCalm {
 
     private final Random shaker = new Random(11L);
     private static final double NEARLY = 0.5;
+    private static final boolean SIDES = !"false".equals(System.getProperty("pkc.calm.sides"));
+    private static final float BACKWARD = 179.5F;
+    private float[] startYaws;
     private static final double FRESH = 0.97;
 
     private void nearly(Draft least) {
@@ -565,6 +569,18 @@ public final class PlanCalm {
 
     private Draft first() {
         return draft(routeKeys, routeYaws);
+    }
+
+    private float[] sided(int seed) {
+        float[] out = routeYaws.clone();
+        float before = origin.yaw;
+        for (int t = 0; t < n; t++) {
+            if (SIDES && Math.abs(wrap(routeYaws[t] - before)) > BACKWARD) {
+                out[t] = before + ((seed / 2 + seed / 4) % 2 == 0 ? -BACKWARD : BACKWARD);
+            }
+            before = routeYaws[t];
+        }
+        return out;
     }
 
     private Draft draft(int[] keys, float[] yaws) {
@@ -858,7 +874,7 @@ public final class PlanCalm {
     }
 
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
-        Draft now = from == null ? first() : resume(from);
+        Draft now = from == null ? draft(routeKeys, startYaws) : resume(from);
         if (model.held != null) {
             model.held = null;
             judge(now);
