@@ -228,6 +228,12 @@ public final class ProofMain {
             System.out.println("HUNT known route followed to tick " + judge.follow(path));
         };
         run.decide = decide;
+        double[] pin = numbers("pkc.gate.pin");
+        if (pin != null) {
+            run.gate = new ExactGate(goal);
+            run.gate.pinTick = (int) pin[0];
+            run.gate.pinned = new ProofSearch.Goal(pin[2], pin[3], pin[4], pin[5], pin[1], ExactCase.GOAL_TOLERANCE);
+        }
         ExactReport report = run.run(nanos);
         if (decide != null) for (ExactLand.Move m : decide.found()) System.out.println("ROW " + m.keys + " " + m.yaw);
         if (Boolean.getBoolean("pkc.proof.follow") && run.trail != null && report.open != null) {

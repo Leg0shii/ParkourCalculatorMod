@@ -10,6 +10,8 @@ final class ExactGate {
 
     final ProofSearch.Goal top;
     ProofSearch.Goal banned;
+    ProofSearch.Goal pinned;
+    int pinTick = -1;
     private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
     private Map<Integer, TreeMap<Double, ProofSet>> whole;
     private boolean strange;
@@ -42,6 +44,17 @@ final class ExactGate {
 
     boolean bans(ProofNode node, double low, double high) {
         return banned != null && on(banned, node, low, high) && inside(banned, node, low, high);
+    }
+
+    ProofNode pin(ProofNode node, double low, double high) {
+        if (pinned == null || node.tick != pinTick) return node;
+        if (!on(pinned, node, low, high)) return null;
+        ProofSet part = node.set.cutPlace(ProofSet.X, pinned.minX, pinned.maxX);
+        if (part != null) part = part.cutPlace(ProofSet.Z, pinned.minZ, pinned.maxZ);
+        if (part == null || part.empty()) return null;
+        ProofTiles.Tile own = node.tile == null ? new ProofTiles.Tile(-1, pinned.minX, pinned.maxX, pinned.minZ, pinned.maxZ)
+                : new ProofTiles.Tile(node.tile.id, Math.max(node.tile.x0, pinned.minX), Math.min(node.tile.x1, pinned.maxX), Math.max(node.tile.z0, pinned.minZ), Math.min(node.tile.z1, pinned.maxZ));
+        return new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, own);
     }
 
     boolean take(ProofNode node, double low, double high, double slowest, double fastest) {
