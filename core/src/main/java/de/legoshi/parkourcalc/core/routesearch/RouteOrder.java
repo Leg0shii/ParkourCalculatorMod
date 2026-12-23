@@ -83,6 +83,8 @@ final class RouteOrder {
     private static final int SWAPS = 7;
     private static final int DEEP = 4;
     private static final boolean MENDS = !"false".equals(System.getProperty("pkc.order.mends"));
+    private static final int AGAIN = 3;
+    private static final double ALIKE = Double.parseDouble(System.getProperty("pkc.order.alike", "3"));
     private static final double FALSE = Double.parseDouble(System.getProperty("pkc.order.false", "8"));
     private static final int NEVER = 10000;
     private static final boolean CLIMBS = !"false".equals(System.getProperty("pkc.order.swapsClimb"));
@@ -140,6 +142,7 @@ final class RouteOrder {
     private double[] lefts;
     private List<RouteOrderLabel> route;
     private final Map<RouteChainMap.Node, List<Step>> steps = new HashMap<RouteChainMap.Node, List<Step>>();
+    private final Map<List<Object>, Integer> broken = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> refuted = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> learned = new ConcurrentHashMap<List<Object>, Integer>();
     List<RouteOrderLabel> asked = Collections.emptyList();
@@ -345,35 +348,66 @@ final class RouteOrder {
         final RouteOrderLabel to;
         final List<Step> way;
         final List<Object> key = new ArrayList<Object>();
+        final List<Object> blocks = new ArrayList<Object>();
         RouteOrderLabel at;
         int flown;
         double gain;
+        double rank;
 
         private Swap(RouteOrderLabel from, RouteOrderLabel to, List<Step> way, double gain) {
             this.from = from;
             this.to = to;
             this.way = way;
             this.gain = gain;
+            this.rank = gain;
             this.at = from;
             key.add(from.tick);
+            blocks.add(from.surface);
+            way.forEach(step -> blocks.add(step.to.surface));
+        }
+
+        private double alike() {
+            double out = broken.getOrDefault(blocks, 0);
+            RouteChainMap.Node before = at.node;
+            int again = again(at);
+            for (Step step : way.subList(flown, way.size())) {
+                out += broken.getOrDefault(Arrays.<Object>asList(before, again), 0);
+                again = again(before, again, step);
+                before = step.to;
+            }
+            return ALIKE * out;
         }
 
         private double hoped() {
             double out = (even > 0 ? to.tick - slack * way.size() : Math.min(to.tick - slack * way.size(), soonest.getOrDefault(to.tick, to.tick) + BEHIND)) - at.tick + extra();
             RouteChainMap.Node before = at.node;
+            int again = again(at);
             for (Step step : way.subList(flown, way.size())) {
-                out -= cost(before, step);
+                out -= cost(before, again, step);
+                again = again(before, again, step);
                 before = step.to;
             }
             return out;
         }
     }
 
-    private double cost(RouteChainMap.Node from, Step step) {
+    private static int again(RouteOrderLabel label) {
+        int out = 0;
+        for (RouteOrderLabel at = label; at.before != null && at.surface >= 0 && at.before.surface == at.surface && out < AGAIN; at = at.before) {
+            out++;
+        }
+        return out;
+    }
+
+    private static int again(RouteChainMap.Node from, int again, Step step) {
+        return from != null && step.ladder < 0 && from.surface == step.to.surface ? Math.min(AGAIN, again + 1) : 0;
+    }
+
+    private double cost(RouteChainMap.Node from, int again, Step step) {
         if (from == null) {
             return step.ticks;
         }
-        List<Object> hop = Arrays.<Object>asList(from, step.ladder, step.to);
+        List<Object> hop = Arrays.<Object>asList(from, again, step.ladder, step.to);
         boolean self = from.surface == step.to.surface && step.ladder < 0;
         return (self ? step.ticks : Math.max(step.ticks, learned.getOrDefault(hop, 0))) + FALSE * refuted.getOrDefault(hop, 0);
     }
@@ -402,7 +436,7 @@ final class RouteOrder {
         List<RouteOrderLabel> known = placed(end);
         for (RouteOrderLabel label : known) {
             if (label.before != null && label.node != null && label.before.node != null && (label.leg == null || label.leg.climb == null)) {
-                learned.merge(Arrays.<Object>asList(label.before.node, PlanMap.NONE, label.node), label.tick - label.before.tick, Math::min);
+                learned.merge(Arrays.<Object>asList(label.before.node, again(label.before), PlanMap.NONE, label.node), label.tick - label.before.tick, Math::min);
             }
         }
         RouteOrderLabel start = known.get(0).before;
@@ -429,10 +463,10 @@ final class RouteOrder {
                 for (int k = i + 1; k <= j; k++) {
                     now.add(known.get(k).surface);
                 }
-                swaps(from, to, now, new ArrayList<Step>(), from.node, 0, Math.min(DEEP, j - i + 1), all);
+                swaps(from, to, now, new ArrayList<Step>(), from.node, again(from), 0, Math.min(DEEP, j - i + 1), all);
             }
         }
-        PriorityQueue<Swap> queue = new PriorityQueue<Swap>(Comparator.comparingDouble((Swap swap) -> -swap.gain));
+        PriorityQueue<Swap> queue = new PriorityQueue<Swap>(Comparator.comparingDouble((Swap swap) -> -swap.rank));
         queue.addAll(all.values());
         AtomicInteger asked = new AtomicInteger();
         Set<RouteOrderLabel> landings = Collections.synchronizedSet(new LinkedHashSet<RouteOrderLabel>());
@@ -448,7 +482,12 @@ final class RouteOrder {
                         synchronized (queue) {
                             queue.add(swap);
                         }
-                    } else if (swap.at.tick < swap.to.tick + even && (swap.at = mended(swap, flown)) != null) {
+                    } else if (swap.at.tick < swap.to.tick + even) {
+                        swap.at = mended(swap, flown);
+                        if (swap.at == null) {
+                            broken.merge(swap.blocks, 1, Integer::sum);
+                            continue;
+                        }
                         soonest.merge(swap.to.tick, swap.at.tick, Math::min);
                         landings.add(swap.at);
                         if (TELLS) {
@@ -466,9 +505,9 @@ final class RouteOrder {
         return landings.size();
     }
 
-    private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, double ticks, int left, Map<List<Object>, Swap> all) {
+    private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, int again, double ticks, int left, Map<List<Object>, Swap> all) {
         for (Step step : steps(at)) {
-            double then = ticks + (step.ladder >= 0 ? step.ticks + FALSE * refuted.getOrDefault(Arrays.<Object>asList(at, step.ladder, step.to), 0) : cost(at, step));
+            double then = ticks + (step.ladder >= 0 ? step.ticks + FALSE * refuted.getOrDefault(Arrays.<Object>asList(at, again, step.ladder, step.to), 0) : cost(at, again, step));
             double gain = to.tick - from.tick - then - slack * (way.size() + 1) + extra();
             if (gain <= 0.0 || step.to != at && way.stream().anyMatch(other -> other.to == step.to)) {
                 continue;
@@ -489,7 +528,7 @@ final class RouteOrder {
                     all.put(key, new Swap(from, to, new ArrayList<Step>(way), gain));
                 }
             } else if (left > 1) {
-                swaps(from, to, now, way, step.to, then, left - 1, all);
+                swaps(from, to, now, way, step.to, again(at, again, step), then, left - 1, all);
             }
             way.remove(way.size() - 1);
         }
@@ -500,10 +539,12 @@ final class RouteOrder {
             while (!queue.isEmpty()) {
                 Swap swap = queue.poll();
                 double now = swap.hoped();
-                if (now >= swap.gain || queue.isEmpty() && now > 0.0) {
+                double rank = now - swap.alike();
+                if (now > 0.0 && (rank >= swap.rank || queue.isEmpty())) {
                     return swap;
                 }
                 swap.gain = now;
+                swap.rank = rank;
                 if (now > 0.0) {
                     queue.add(swap);
                 }
@@ -526,7 +567,7 @@ final class RouteOrder {
                 config.note.accept(String.format(Locale.ROOT, "FLIES %d %s to %s%s hoped %d takes %d%s", swap.at.tick, swap.at.node == null ? "?" : chain.name(swap.at.node), step.ladder >= 0 ? "l" + step.ladder + " " : "", chain.name(step.to), step.ticks, best == null ? -1 : best.tick - swap.at.tick, ends ? " end" : ""));
             }
             if (swap.at.node != null) {
-                learned.merge(Arrays.<Object>asList(swap.at.node, step.ladder, step.to), best == null ? NEVER : best.tick - swap.at.tick, Math::min);
+                learned.merge(Arrays.<Object>asList(swap.at.node, again(swap.at), step.ladder, step.to), best == null ? NEVER : best.tick - swap.at.tick, Math::min);
             }
             flown.put(new ArrayList<Object>(swap.key), best == null ? NOWHERE : best);
         }
@@ -642,7 +683,8 @@ final class RouteOrder {
                     flown.put(key, NOWHERE);
                 }
                 if (at.node != null) {
-                    refuted.merge(Arrays.<Object>asList(at.node, step.ladder, step.to), 1, Integer::sum);
+                    broken.merge(Arrays.<Object>asList(at.node, again(at)), 1, Integer::sum);
+                    refuted.merge(Arrays.<Object>asList(at.node, again(at), step.ladder, step.to), 1, Integer::sum);
                 }
                 if (TELLS) {
                     config.note.accept(String.format(Locale.ROOT, "FALSE %d %s to %s%s", at.tick, at.node == null ? "?" : chain.name(at.node), step.ladder >= 0 ? "l" + step.ladder + " " : "", chain.name(step.to)));
@@ -703,6 +745,8 @@ final class RouteOrder {
                 Spread one = all.get(next.getAndIncrement());
                 if (System.nanoTime() < until) {
                     one.goes(least, until);
+                } else if (TELLS) {
+                    config.note.accept("SPREAD late " + one.end().tick);
                 }
             });
         } finally {
@@ -864,6 +908,9 @@ final class RouteOrder {
                         }
                         RouteOrderLabel label = made(then, to, bent.get(now));
                         if (config.stopped.getAsBoolean() || end().tick + more >= least.get()) {
+                            if (TELLS) {
+                                config.note.accept(String.format(Locale.ROOT, "SPREAD %d given up at +%d of %d with %d solves %.4f", end().tick, more, least.get(), solves, Math.sqrt(before)));
+                            }
                             flights.add(flight);
                             return;
                         }
@@ -898,6 +945,9 @@ final class RouteOrder {
                 }
                 beam.sort(Comparator.comparingDouble(misses::get));
                 double miss = misses.get(beam.get(0));
+                if (TELLS) {
+                    config.note.accept(String.format(Locale.ROOT, "SPREAD %d +%d miss %.4f", end().tick, more, Math.sqrt(miss)));
+                }
                 idle = miss < SPREAD_GAINS * before ? 0 : idle + 1;
                 before = Math.min(before, miss);
                 for (int[] now : beam) {
