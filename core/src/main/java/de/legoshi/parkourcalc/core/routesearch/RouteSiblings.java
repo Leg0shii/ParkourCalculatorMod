@@ -106,6 +106,8 @@ final class RouteSiblings {
     private boolean longer;
     private volatile PlanCalm.Result best;
     private int landed;
+    private int moved;
+    private Aside aside;
     private int seen;
     private int calmed;
     private int again;
@@ -154,8 +156,8 @@ final class RouteSiblings {
         PlanCalm.Result from = known;
         round(known == null ? own : new Route(known.keys, known.yaws), ROUND_NANOS, null);
         boolean shifts = SHIFTS && shifts(own);
-        if (shifts && alone() && !over()) {
-            round(own, OWN_NANOS, SHIFT);
+        if (shifts && base != null && alone() && !over()) {
+            aside = new Aside(own);
             shifts = false;
         }
         for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
@@ -223,6 +225,10 @@ final class RouteSiblings {
 
     private PlanCalm.Result settle() {
         settled = true;
+        if (aside != null) {
+            finish(aside.thread);
+            note.append(aside.told);
+        }
         for (Thread t : crew) {
             finish(t);
         }
@@ -290,7 +296,11 @@ final class RouteSiblings {
     }
 
     private synchronized boolean alone() {
-        return landed == 0;
+        return landed == moved;
+    }
+
+    private synchronized void move() {
+        moved++;
     }
 
     private synchronized int kinds() {
@@ -330,6 +340,9 @@ final class RouteSiblings {
         AtomicLong ready = new AtomicLong(base == null ? 0L : began);
         PlanSearch.Config c = searching(() -> roundOver.getAsBoolean());
         c.ownOrders = catches != null;
+        if (aside != null && aside.thread.isAlive()) {
+            c.threads = Math.max(1, c.threads - config.threads / 4);
+        }
         fresh = Long.MAX_VALUE;
         PlanSearch[] running = new PlanSearch[1];
         roundOver = () -> {
@@ -345,11 +358,7 @@ final class RouteSiblings {
         if (catches == null) {
             c.given.add(given);
         } else if (catches[0] == SHIFTED) {
-            FastPlayer[] states = states(from);
-            c.shifted = contacts(states);
-            c.shiftedWide = catches[2];
-            c.shiftedOpen = !states[from.keys.length].onGround;
-            c.guide = new PlanGuide(states, from.keys, from.yaws, c.shifted);
+            shift(c, from);
         } else {
             c.near = given;
             c.nearCatch = catches[0];
@@ -360,6 +369,49 @@ final class RouteSiblings {
             gained = Math.max(gained, ready.get());
         }
         note.append(String.format(Locale.ROOT, ", %s%.0f at %.1fs", catches == null ? "" : catches[0] == SHIFTED ? "shifted " : "own " + catches[0] + catches[1] + " ", best == null ? -1.0 : best.cost, (System.nanoTime() - began) / 1e9));
+    }
+
+    private void shift(PlanSearch.Config c, Route from) {
+        FastPlayer[] states = states(from);
+        c.ownOrders = true;
+        c.shifted = contacts(states);
+        c.shiftedWide = SHIFT[2];
+        c.shiftedOpen = !states[from.keys.length].onGround;
+        c.guide = new PlanGuide(states, from.keys, from.yaws, c.shifted);
+    }
+
+    private final class Aside {
+        final Thread thread;
+        private volatile String told = "";
+
+        Aside(Route from) {
+            thread = new Thread(() -> run(from), "pkc-route-sibling-aside");
+            thread.setDaemon(true);
+            thread.start();
+        }
+
+        private void run(Route from) {
+            long began = System.nanoTime();
+            int[] found = new int[1];
+            try {
+                PlanSearch.Config c = searching(() -> over() || !alone());
+                shift(c, from);
+                c.threads = Math.max(1, config.threads / 4);
+                c.onRoute = (keys, yaws) -> {
+                    if (keys.length == ticks) {
+                        synchronized (RouteSiblings.this) {
+                            move();
+                            found[0]++;
+                            offer(keys, yaws);
+                        }
+                    }
+                };
+                new PlanSearch(world, worlds, origin, goal, c).run();
+                told = String.format(Locale.ROOT, ", shifted beside %d land in %.1fs", found[0], (System.nanoTime() - began) / 1e9);
+            } catch (RuntimeException e) {
+                told = ", shifted beside threw " + e;
+            }
+        }
     }
 
     private static void finish(Thread thread) {
