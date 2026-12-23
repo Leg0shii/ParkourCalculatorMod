@@ -43,7 +43,7 @@ public class PlanTreeTest {
     }
 
     private PlanTree fromTheLadder(boolean first, BooleanSupplier stopped) {
-        PlanTree tree = new PlanTree(map, ways.remaining(TICKS), ways.remainingWithoutLadders(TICKS), TICKS, ways.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> false,
+        PlanTree tree = new PlanTree(map, ways.remaining(TICKS), ways.remainingWithoutLadders(TICKS), TICKS, ways.climbs, new PlanDeadEnds(), new HashSet<PlanKey>(), grab -> false,
                 1 << 20, Long.MAX_VALUE, stopped);
         tree.first = first;
         tree.grow();

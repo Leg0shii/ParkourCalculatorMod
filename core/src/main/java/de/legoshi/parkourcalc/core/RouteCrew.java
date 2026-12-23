@@ -2,21 +2,14 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
-import java.util.LinkedHashMap;
-import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 final class RouteCrew {
 
-    private static final class Lane {
-        long spent;
-        int running;
-    }
+    private static final String PREFIX = "pkc-route-";
 
     private RunGroup group = new RunGroup("pkc-route-run");
-    private final Map<String, Lane> lanes = new LinkedHashMap<String, Lane>();
 
     private synchronized RunGroup group() {
         RunGroup.check();
@@ -28,10 +21,10 @@ final class RouteCrew {
         return group;
     }
 
-    <T> T make(Supplier<T> maker) {
+    <T> T make(String lane, Supplier<T> maker) {
         AtomicReference<T> made = new AtomicReference<T>();
         AtomicReference<Throwable> failed = new AtomicReference<Throwable>();
-        Thread t = thread("pkc-route-make", () -> {
+        Thread t = group().thread(lane, PREFIX + "make-" + lane, () -> {
             try {
                 made.set(maker.get());
             } catch (Throwable e) {
@@ -55,32 +48,31 @@ final class RouteCrew {
     }
 
     Thread thread(String name, Runnable body) {
-        return group().thread(name, body);
+        return group().thread(lane(name), name, body);
+    }
+
+    Thread thread(String lane, String name, Runnable body) {
+        return group().thread(lane, name, body);
     }
 
     Thread urgent(String name, Runnable body) {
-        return group().urgent(name, body);
+        return group().urgent(lane(name), name, body);
     }
 
-    synchronized long enter(String lane) {
-        Lane l = lanes.get(lane);
-        if (l == null) lanes.put(lane, l = new Lane());
-        l.running++;
-        return System.nanoTime();
+    Thread calm(String name, Runnable body) {
+        RunGroup own = group();
+        return own.limited() ? own.thread("calm", name, body) : own.urgent("calm", name, body);
     }
 
-    synchronized void leave(String lane, long since, int threads) {
-        Lane l = lanes.get(lane);
-        l.running--;
-        l.spent += (System.nanoTime() - since) * threads;
+    private static String lane(String name) {
+        return name.startsWith(PREFIX) ? name.substring(PREFIX.length()) : name;
     }
 
-    synchronized String ledger() {
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, Lane> e : lanes.entrySet()) {
-            sb.append(sb.length() == 0 ? "" : ", ").append(e.getKey()).append(String.format(Locale.ROOT, " %.1f", e.getValue().spent / 1e9));
-            if (e.getValue().running > 0) sb.append('+');
-        }
-        return sb.toString();
+    double coreSeconds() {
+        return running().ledger().seconds();
+    }
+
+    String ledger() {
+        return running().ledger().text();
     }
 }

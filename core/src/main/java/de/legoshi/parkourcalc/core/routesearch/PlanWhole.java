@@ -28,6 +28,7 @@ public final class PlanWhole {
 
     private static final int LATER_TOUCH = 5;
     private static final int ANY_TICK = Integer.MAX_VALUE;
+    private static final int MOST_ALONE = Integer.getInteger("pkc.whole.mostAlone", 6000);
     private static final int FIRST_STEPS = Integer.getInteger("pkc.whole.firstSteps", 12);
     private static final double WIDE = 1.0e6;
 
@@ -110,6 +111,7 @@ public final class PlanWhole {
     private PlanWholeTails tails;
     private PlanWholeList list;
     private final Map<List<Object>, List<PlanCandidate>> alone = new HashMap<List<Object>, List<PlanCandidate>>();
+    private int aloneHeld;
     private final Map<List<Integer>, PlanWholeTrunks> stems = new HashMap<List<Integer>, PlanWholeTrunks>();
     private PlanWholeMap whole;
     private String landedBy;
@@ -330,6 +332,11 @@ public final class PlanWhole {
             }
         }
         if (!config.cancelled.getAsBoolean()) {
+            aloneHeld += out.size();
+            if (aloneHeld > MOST_ALONE) {
+                alone.clear();
+                aloneHeld = out.size();
+            }
             alone.put(key, out);
         }
         return out;

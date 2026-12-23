@@ -161,112 +161,116 @@ public final class BandQp {
         int m = rows.size();
         Scratch ws = SCRATCH.get();
         ws.ensure(Math.max(1, m), n);
-        double[] hg = ws.hg;
-        factor.solveInto(gradient, 0, hg);
+        factor.solveInto(gradient, 0, ws.hg);
         double[] step = new double[n];
-        for (int i = 0; i < n; i++) {
-            step[i] = -hg[i];
-        }
+        negate(ws.hg, step, n);
         if (m == 0) {
             return step;
         }
+        for (int i = 0; i < m; i++) {
+            load(ws, i, rows.get(i), rhs.get(i).doubleValue(), n);
+        }
+        int count = 0;
+        for (int round = 0; round < MAX_ROUNDS; round++) {
+            int prevCount = count;
+            count = activate(factor, ws, step, m, n, count);
+            if (count == prevCount) {
+                break;
+            }
+            for (int i = prevCount; i < count; i++) {
+                couple(ws, i, m);
+            }
+            for (int i = 0; i < count; i++) {
+                ws.res[i] = residual(ws.lin[i], ws.qFlat, i * m, ws.cur, prevCount);
+            }
+            dualSolve(ws.qFlat, m, ws.lin, ws.cur, ws.res, ws.invQ, ws.sqrtQ, count, multiplierCap, ws);
+            negate(ws.hg, step, n);
+            for (int w = 0; w < count; w++) {
+                double l = ws.cur[w];
+                if (l != 0.0) {
+                    addScaled(step, l, ws.ha[ws.work[w]], n);
+                }
+            }
+        }
+        return step;
+    }
+
+    private static void negate(double[] from, double[] to, int n) {
+        for (int i = 0; i < n; i++) {
+            to[i] = -from[i];
+        }
+    }
+
+    private static void addScaled(double[] to, double scale, double[] from, int n) {
+        for (int x = 0; x < n; x++) {
+            to[x] += scale * from[x];
+        }
+    }
+
+    private static void load(Scratch ws, int i, double[] row, double rhs, int n) {
+        int len = n;
+        while (len > 0 && row[len - 1] == 0.0) {
+            len--;
+        }
+        int first = 0;
+        while (first < len && row[first] == 0.0) {
+            first++;
+        }
+        ws.rowArr[i] = row;
+        ws.rhsArr[i] = rhs;
+        ws.rowFirst[i] = first;
+        ws.rowLen[i] = len;
+        ws.active[i] = false;
+    }
+
+    private static int activate(Factor factor, Scratch ws, double[] step, int m, int n, int count) {
         double[][] rowArr = ws.rowArr;
         double[] rhsArr = ws.rhsArr;
         int[] rowFirst = ws.rowFirst;
         int[] rowLen = ws.rowLen;
         boolean[] active = ws.active;
         for (int i = 0; i < m; i++) {
-            double[] r = rows.get(i);
-            rowArr[i] = r;
-            rhsArr[i] = rhs.get(i).doubleValue();
-            int len = n;
-            while (len > 0 && r[len - 1] == 0.0) {
-                len--;
+            if (!active[i] && dot(rowArr[i], step, rowFirst[i], rowLen[i]) < rhsArr[i] - ROW_TOL) {
+                active[i] = true;
+                double[] dst = ws.haSlot(count, n);
+                factor.solveInto(rowArr[i], rowFirst[i], dst);
+                ws.ha[i] = dst;
+                ws.work[count++] = i;
             }
-            int first = 0;
-            while (first < len && r[first] == 0.0) {
-                first++;
-            }
-            rowFirst[i] = first;
-            rowLen[i] = len;
-            active[i] = false;
         }
+        return count;
+    }
+
+    private static void couple(Scratch ws, int i, int qStride) {
+        int wi = ws.work[i];
+        double[] ai = ws.rowArr[wi];
+        int first = ws.rowFirst[wi];
+        int len = ws.rowLen[wi];
+        double[] qFlat = ws.qFlat;
         double[][] ha = ws.ha;
         int[] work = ws.work;
-        double[] qFlat = ws.qFlat;
-        int qStride = m;
-        double[] lin = ws.lin;
-        double[] cur = ws.cur;
-        double[] res = ws.res;
-        double[] invQ = ws.invQ;
-        double[] sqrtQ = ws.sqrtQ;
-        int count = 0;
-        for (int round = 0; round < MAX_ROUNDS; round++) {
-            int prevCount = count;
-            for (int i = 0; i < m; i++) {
-                if (active[i]) {
-                    continue;
-                }
-                if (dot(rowArr[i], step, rowFirst[i], rowLen[i]) < rhsArr[i] - ROW_TOL) {
-                    active[i] = true;
-                    double[] dst = ws.haSlot(count, n);
-                    factor.solveInto(rowArr[i], rowFirst[i], dst);
-                    ha[i] = dst;
-                    work[count++] = i;
-                }
-            }
-            if (count == prevCount) {
-                break;
-            }
-            for (int i = prevCount; i < count; i++) {
-                int wi = work[i];
-                double[] ai = rowArr[wi];
-                int first = rowFirst[wi];
-                int len = rowLen[wi];
-                lin[i] = dot(ai, hg, first, len) + rhsArr[wi];
-                cur[i] = 0.0;
-                int iOff = i * qStride;
-                for (int k = 0; k <= i; k++) {
-                    double v = dot(ai, ha[work[k]], first, len);
-                    qFlat[iOff + k] = v;
-                    qFlat[k * qStride + i] = v;
-                }
-                double diag = qFlat[iOff + i];
-                if (diag > 1.0e-18) {
-                    invQ[i] = 1.0 / diag;
-                    sqrtQ[i] = StrictMath.sqrt(diag);
-                } else {
-                    invQ[i] = 0.0;
-                    sqrtQ[i] = 0.0;
-                }
-            }
-            for (int i = 0; i < count; i++) {
-                double r = lin[i];
-                int iOff = i * qStride;
-                for (int k = 0; k < prevCount; k++) {
-                    double ck = cur[k];
-                    if (ck != 0.0) {
-                        r -= qFlat[iOff + k] * ck;
-                    }
-                }
-                res[i] = r;
-            }
-            dualSolve(qFlat, qStride, lin, cur, res, invQ, sqrtQ, count, multiplierCap, ws);
-            for (int x = 0; x < n; x++) {
-                step[x] = -hg[x];
-            }
-            for (int w = 0; w < count; w++) {
-                double l = cur[w];
-                if (l == 0.0) {
-                    continue;
-                }
-                double[] hi = ha[work[w]];
-                for (int x = 0; x < n; x++) {
-                    step[x] += l * hi[x];
-                }
+        ws.lin[i] = dot(ai, ws.hg, first, len) + ws.rhsArr[wi];
+        ws.cur[i] = 0.0;
+        int iOff = i * qStride;
+        for (int k = 0; k <= i; k++) {
+            double v = dot(ai, ha[work[k]], first, len);
+            qFlat[iOff + k] = v;
+            qFlat[k * qStride + i] = v;
+        }
+        double diag = qFlat[iOff + i];
+        boolean usable = diag > 1.0e-18;
+        ws.invQ[i] = usable ? 1.0 / diag : 0.0;
+        ws.sqrtQ[i] = usable ? StrictMath.sqrt(diag) : 0.0;
+    }
+
+    private static double residual(double r, double[] qFlat, int iOff, double[] cur, int count) {
+        for (int k = 0; k < count; k++) {
+            double ck = cur[k];
+            if (ck != 0.0) {
+                r -= qFlat[iOff + k] * ck;
             }
         }
-        return step;
+        return r;
     }
 
     private static void dualSolve(double[] qFlat, int qStride, double[] lin, double[] cur, double[] res,

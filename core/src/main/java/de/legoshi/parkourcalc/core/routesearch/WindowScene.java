@@ -41,7 +41,7 @@ final class WindowScene {
     final WindowShuts shuts;
     private final PlanTimed timed;
     private final Map<List<Object>, FastWorld[]> planes = new HashMap<List<Object>, FastWorld[]>();
-    private final Map<List<Object>, WindowContact> contacts = new HashMap<List<Object>, WindowContact>();
+    private final Map<Spot, WindowContact> contacts = new HashMap<Spot, WindowContact>();
     private final Map<List<Object>, FastWorld> roofs = new HashMap<List<Object>, FastWorld>();
     private final Map<List<Object>, WindowContact.Ceiling> ceilings = new HashMap<List<Object>, WindowContact.Ceiling>();
     private final Map<FastWorld, FastWorld> stills = new IdentityHashMap<FastWorld, FastWorld>();
@@ -250,8 +250,13 @@ final class WindowScene {
     }
 
     synchronized WindowContact contactAt(double x, double height, double z, boolean bounces, float grip) {
-        List<Object> key = Arrays.<Object>asList(floor(x), height, floor(z), bounces, grip);
-        return contacts.computeIfAbsent(key, k -> widest(x, height, z, bounces, grip)).copy();
+        Spot key = new Spot(floor(x), height, floor(z), bounces, grip);
+        WindowContact known = contacts.get(key);
+        if (known == null) {
+            known = widest(x, height, z, bounces, grip);
+            contacts.put(key, known);
+        }
+        return known.copy();
     }
 
     private WindowContact widest(double x, double height, double z, boolean bounces, float grip) {
@@ -370,6 +375,33 @@ final class WindowScene {
         }
         return ladder(contact, new Rung(world, x, y, z, nx, nz, wall), states[from].onGround ? entry - from - 1 : entry - from,
                 sneaks(states, keys, entry, to), new HashMap<List<Object>, FastWorld>());
+    }
+
+    private static final class Spot {
+        final int x;
+        final int z;
+        final double height;
+        final boolean bounces;
+        final float grip;
+
+        Spot(int x, double height, int z, boolean bounces, float grip) {
+            this.x = x;
+            this.z = z;
+            this.height = height;
+            this.bounces = bounces;
+            this.grip = grip;
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * (31 * (31 * x + z) + Double.hashCode(height)) + Float.hashCode(grip)) + (bounces ? 1 : 0);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            Spot s = o instanceof Spot ? (Spot) o : null;
+            return s != null && s.x == x && s.z == z && s.bounces == bounces && Double.compare(s.height, height) == 0 && Float.compare(s.grip, grip) == 0;
+        }
     }
 
     static final class Rung {

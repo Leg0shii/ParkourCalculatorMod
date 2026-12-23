@@ -241,7 +241,7 @@ public final class RouteChainCalm {
     }
 
     private boolean better(Route next) {
-        Route played = next.ticks() == route.ticks() && PlanCalm.rate(origin.yaw, next.yaws) < rate ? play(next) : null;
+        Route played = next.ticks() == route.ticks() && (RouteStyle.ON || PlanCalm.rate(origin.yaw, next.yaws) < rate) ? play(next) : null;
         double now = played == null ? PlanCalm.NONE : rate(played);
         if (now >= rate) {
             return false;
@@ -252,7 +252,7 @@ public final class RouteChainCalm {
     }
 
     private double rate(Route on) {
-        return PlanCalm.rate(origin.yaw, on.yaws, on.states);
+        return RouteStyle.ON ? PlanCalm.STYLE * RouteStyle.whole(origin, on.yaws, on.keys, on.states) : PlanCalm.rate(origin.yaw, on.yaws, on.states);
     }
 
     private static Route mixed(Route head, int until, Route tail, int from) {

@@ -134,9 +134,11 @@ final class PlanHop {
 
     PlanCells forward(PlanReach reach, PlanCells cells, double distance, double speed) {
         double floor = reach.map.surfaces[surface].height;
-        PlanCells from = reach.within(reach.within(cells, before), reach.map.free(floor, top + WindowScene.BODY));
-        PlanCells past = from == null ? null : reach.within(reach.moved(from, distance, speed, floor), after);
-        return past == null ? null : reach.within(past, reach.map.free(floor, floor + WindowScene.BODY));
+        PlanCells from = reach.kept(reach.within(cells, before), reach.map.free(floor, top + WindowScene.BODY));
+        PlanCells wide = from == null ? null : reach.movedOn(from, distance, speed, floor);
+        PlanCells past = wide == null ? null : reach.within(wide, after);
+        reach.back(wide);
+        return past == null ? null : reach.kept(past, reach.map.free(floor, floor + WindowScene.BODY));
     }
 
     void apply(WindowContact from) {

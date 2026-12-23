@@ -98,8 +98,19 @@ final class PlanDrift {
         if (a == null || b == null || a == b) {
             return a == null ? null : b;
         }
+        if (a.holds(b)) {
+            return a;
+        }
+        if (b.holds(a)) {
+            return b;
+        }
         return new PlanDrift(Math.min(a.west, b.west), Math.max(a.east, b.east), Math.min(a.north, b.north), Math.max(a.south, b.south),
                 Math.min(a.slowX, b.slowX), Math.max(a.fastX, b.fastX), Math.min(a.slowZ, b.slowZ), Math.max(a.fastZ, b.fastZ));
+    }
+
+    private boolean holds(PlanDrift o) {
+        return west <= o.west && east >= o.east && north <= o.north && south >= o.south
+                && slowX <= o.slowX && fastX >= o.fastX && slowZ <= o.slowZ && fastZ >= o.fastZ;
     }
 
     static boolean covers(PlanDrift wide, PlanDrift narrow) {

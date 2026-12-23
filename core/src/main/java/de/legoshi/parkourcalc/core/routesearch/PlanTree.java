@@ -79,7 +79,7 @@ final class PlanTree implements PlanReach.Landings {
     static final boolean HAD = !"false".equals(System.getProperty("pkc.plan.hadGrabs"));
     private static final int SLACK_GRABS = Integer.getInteger("pkc.route.slackGrabs", 64);
     private final PlanReach reach;
-    private final Map<Long, long[]> arrivals = new HashMap<Long, long[]>();
+    private final PlanKeyed<long[]> arrivals = new PlanKeyed<long[]>();
     private final Map<Long, List<PlanCells>> fruitless = new HashMap<Long, List<PlanCells>>();
     Map<Long, List<PlanCells>> barren;
     private int revisited;
@@ -93,7 +93,7 @@ final class PlanTree implements PlanReach.Landings {
     private boolean plunging;
     private PlanWants wantsBeyond;
     private PlanClimbs.Ends endsBeyond;
-    private final Map<Long, long[]> arrivalsBeyond = new HashMap<Long, long[]>();
+    private final PlanKeyed<long[]> arrivalsBeyond = new PlanKeyed<long[]>();
     private PlanClimbs.Ends ends;
     private PlanClimbs.Ends straight;
     private PlanReach.Leg shutLeg;
@@ -109,7 +109,7 @@ final class PlanTree implements PlanReach.Landings {
     PlanLadder left;
     private long asked;
 
-    PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
+    PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<PlanKey> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
         this(map, remaining, direct, target, climbs, deadEnds, PlanGrabs.in(grabbed), known, mostPlans, mostWork, stopped);
     }
 
@@ -143,6 +143,14 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     void grow() {
+        try {
+            grows();
+        } finally {
+            reach.rest();
+        }
+    }
+
+    private void grows() {
         budget = mostWork;
         wants = alive == null ? new PlanWants(map, remaining, remaining, target, climbs, until) : alive.wants();
         wantsBeyond = beyond == null ? null : new PlanWants(map, beyond, beyond, target, climbs, until);
@@ -176,6 +184,15 @@ final class PlanTree implements PlanReach.Landings {
     private PlanCells useful(int surface, int tick, PlanCells cells) {
         PlanCells left = tick > target ? null : remaining[target - tick][surface];
         return reach.within(cells, left);
+    }
+
+    private PlanCells stays(int surface, int tick, PlanCells now) {
+        PlanCells there = reach.stay(surface, now);
+        PlanCells out = useful(surface, tick, there);
+        if (out != there) {
+            reach.back(there);
+        }
+        return out;
     }
 
     private void follow(List<Landing> landings) {
@@ -290,7 +307,11 @@ final class PlanTree implements PlanReach.Landings {
                     reach.leave(surface, t, now, target);
                 }
             }
-            now = map.landsAt(surface, t + 1) ? useful(surface, t + 1, reach.stay(surface, now)) : null;
+            PlanCells next = map.landsAt(surface, t + 1) ? stays(surface, t + 1, now) : null;
+            if (now != cells) {
+                reach.back(now);
+            }
+            now = next;
         }
         follow(landings);
         if ((shares ? broken == brokenBefore : !cut) && plans.size() == before && refused == refusedBefore) {
@@ -402,7 +423,7 @@ final class PlanTree implements PlanReach.Landings {
     @Override
     public long[] later(int ladder, int height) {
         long key = PlanClimbs.key(ladder, height);
-        Map<Long, long[]> asked = plunging ? arrivalsBeyond : arrivals;
+        PlanKeyed<long[]> asked = plunging ? arrivalsBeyond : arrivals;
         long[] ticks = asked.get(key);
         if (ticks == null) {
             long[] found = climbs.arrivals(plunging ? endsBeyond() : ends(), ladder, height);
@@ -475,6 +496,11 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     @Override
+    public boolean keepsLanded() {
+        return false;
+    }
+
+    @Override
     public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
         PlanCells kept = guide != null && !guide.allows(path.size(), surface) ? null : useful(surface, tick, cells);
         if (kept == null) {
@@ -483,6 +509,7 @@ final class PlanTree implements PlanReach.Landings {
         for (Landing o : found) {
             if (o.surface == surface && o.tick == tick && o.bounce == bounce && o.leg.same(leg) && leavesTheWaterAlike(o.leg, leg)) {
                 o.cells.add(kept);
+                reach.back(kept);
                 return;
             }
         }

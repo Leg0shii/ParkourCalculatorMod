@@ -153,7 +153,7 @@ final class PlanCorners {
                 answerOffLadder(ask);
                 return;
             }
-            List<Object> path = PlanDeadEnds.whole(ask.path);
+            PlanKey path = PlanDeadEnds.whole(ask.path);
             if (known(path, ask.plan.ticks) == null) {
                 answer(ask.plan, path, ask.root);
             }
@@ -161,8 +161,8 @@ final class PlanCorners {
 
         private boolean refusesStem(PlanCandidate plan, int landings) {
             int leave = plan.path.get(landings).leg.leave;
-            List<Object> stem = stem(plan.path, landings);
-            if (leave < SHORTEST_STEM || !fitting.add(Arrays.<Object>asList(stem, leave))) {
+            PlanKey stem = stem(plan.path, landings);
+            if (leave < SHORTEST_STEM || !fitting.add(stem.with(leave))) {
                 return false;
             }
             solver.guesses = stemsAsked.incrementAndGet() > GUESSES_FROM;
@@ -216,7 +216,7 @@ final class PlanCorners {
             ask.by.tellSlowly(open, lands, cost(work() - workBefore, System.nanoTime() - began));
         }
 
-        private boolean answer(PlanCandidate plan, List<Object> path, PlanRoot root) {
+        private boolean answer(PlanCandidate plan, PlanKey path, PlanRoot root) {
             if (coveredByStem(plan.path, path, plan.ticks)) {
                 return true;
             }
@@ -255,16 +255,13 @@ final class PlanCorners {
         return Math.hypot(root.start.motionX, root.start.motionZ) < STANDING;
     }
 
-    private static List<Object> stem(List<PlanTree.Landing> path, int landings) {
+    private static PlanKey stem(List<PlanTree.Landing> path, int landings) {
         PlanReach.Leg next = path.get(landings).leg;
         return stem(path, landings, PlanMovesDucks.roof(PlanMovesHopLifts.hop(next.floor)) ? Double.NaN : next.roof);
     }
 
-    private static List<Object> stem(List<PlanTree.Landing> path, int landings, double roof) {
-        List<Object> out = PlanDeadEnds.whole(path.subList(0, landings));
-        out.add(path.get(landings).leg.exit);
-        out.add(roof);
-        return out;
+    private static PlanKey stem(List<PlanTree.Landing> path, int landings, double roof) {
+        return PlanDeadEnds.whole(path.subList(0, landings)).more().add(path.get(landings).leg.exit).add(roof).key();
     }
 
     private boolean refusedFrom(List<PlanTree.Landing> path, int landings) {
@@ -278,7 +275,7 @@ final class PlanCorners {
         return !refusedStems.isEmpty() && refusedFrom(path, path.size() - 1);
     }
 
-    private boolean coveredByStem(List<PlanTree.Landing> path, List<Object> whole, int ticks) {
+    private boolean coveredByStem(List<PlanTree.Landing> path, PlanKey whole, int ticks) {
         for (int i = 1; i < path.size() && !refusedStems.isEmpty(); i++) {
             if (refusedFrom(path, i)) {
                 answers.put(whole, new Answer(ticks, true));
@@ -289,8 +286,8 @@ final class PlanCorners {
         return false;
     }
 
-    private final Map<List<Object>, Integer> refusedStems = new ConcurrentHashMap<List<Object>, Integer>();
-    private final Set<List<Object>> fitting = ConcurrentHashMap.newKeySet();
+    private final Map<PlanKey, Integer> refusedStems = new ConcurrentHashMap<PlanKey, Integer>();
+    private final Set<PlanKey> fitting = ConcurrentHashMap.newKeySet();
     private final AtomicInteger stemsAsked = new AtomicInteger();
     private final AtomicInteger stemsRefused = new AtomicInteger();
     private final AtomicInteger covered = new AtomicInteger();
@@ -301,8 +298,8 @@ final class PlanCorners {
     private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingDouble(a -> a.rank).thenComparingLong(a -> a.order));
     private final PriorityQueue<Ask> standing = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final PriorityQueue<Ask> later = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingDouble(a -> a.near).thenComparingLong(a -> a.order));
-    private final Map<List<Object>, Answer> answers = new ConcurrentHashMap<List<Object>, Answer>();
-    private final Map<List<Object>, Integer> seen = new HashMap<List<Object>, Integer>();
+    private final Map<PlanKey, Answer> answers = new ConcurrentHashMap<PlanKey, Answer>();
+    private final Map<Object, Integer> seen = new HashMap<Object, Integer>();
     boolean hops;
     private long orders;
     private long spent;
@@ -330,12 +327,12 @@ final class PlanCorners {
         this.origin = origin;
     }
 
-    private Boolean known(List<Object> path, int ticks) {
+    private Boolean known(PlanKey path, int ticks) {
         Answer last = answers.get(path);
         return last == null || SHORTER && last.ticks > ticks ? null : last.refused;
     }
 
-    private boolean fresh(List<Object> path, int ticks) {
+    private boolean fresh(Object path, int ticks) {
         Integer last = seen.get(path);
         if (last != null && (!SHORTER || last <= ticks)) {
             return false;
@@ -366,7 +363,7 @@ final class PlanCorners {
     }
 
     synchronized void ask(WindowPlan plan, PlanDraft draft, PlanRoot root) {
-        List<Object> path = PlanDeadEnds.whole(draft.path);
+        PlanKey path = PlanDeadEnds.whole(draft.path);
         if (known(path, draft.ticks) == null && fresh(path, draft.ticks)) {
             asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, draft.ticks, orders++, false));
         }
@@ -395,7 +392,7 @@ final class PlanCorners {
     }
 
     boolean first(Desk desk, WindowPlan plan, PlanDraft draft, PlanRoot root, long others) {
-        List<Object> path = PlanDeadEnds.whole(draft.path);
+        PlanKey path = PlanDeadEnds.whole(draft.path);
         Boolean known = known(path, draft.ticks);
         if (known != null) {
             return known;

@@ -2,7 +2,9 @@ package de.legoshi.parkourcalc.core.concurrent;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.LockSupport;
 
 public final class RunGroup {
@@ -14,38 +16,54 @@ public final class RunGroup {
         private volatile boolean halted;
         private volatile int turns;
         private final boolean keepsPace;
+        private final RunGroup run;
+        private final RunGate.Share share = new RunGate.Share();
+        private final Map<String, Members> lanes = new ConcurrentHashMap<String, Members>();
 
-        Members(ThreadGroup parent, String name, boolean keepsPace) {
+        Members(RunGroup run, ThreadGroup parent, String name, boolean keepsPace) {
             super(parent, name);
+            this.run = run;
             this.keepsPace = keepsPace;
             setMaxPriority(PRIORITY);
         }
 
+        private Members lane(String name) {
+            return lanes.computeIfAbsent(name, n -> new Members(run, this, n, keepsPace));
+        }
+
         @Override
         public void uncaughtException(Thread thread, Throwable error) {
-            if (!(halted && error instanceof CancellationException)) super.uncaughtException(thread, error);
+            if (!(inHalted() && error instanceof CancellationException)) super.uncaughtException(thread, error);
         }
     }
 
+    private static final long LOOK_NANOS = Long.getLong("pkc.run.ledgerMs", 50L) * 1_000_000L;
+    private static final int QUIET_LOOKS = 40;
     private static final long TURN_NANOS = 10_000_000L;
     private static final List<RunGroup> ENDING = new ArrayList<RunGroup>();
     private static final List<RunGroup> SLOWED = new ArrayList<RunGroup>();
+    private static final RunGate.Pace FREE = new RunGate.Pace(null, null);
+    private static final ThreadLocal<RunGate.Pace> PACE = ThreadLocal.withInitial(RunGroup::ownPace);
     private static volatile boolean watched;
 
     private final Members members;
     private final Members urgent;
+    private final LaneLedger ledger = new LaneLedger();
+    private final RunGate gate = new RunGate();
+    private boolean looking;
+    private boolean joined;
 
     public RunGroup(String name) {
-        members = new Members(outside(), name, false);
-        urgent = new Members(members, name + "-urgent", true);
+        members = new Members(this, outside(), name, false);
+        urgent = new Members(this, members, name + "-urgent", true);
     }
 
     private static ThreadGroup outside() {
-        ThreadGroup group = Thread.currentThread().getThreadGroup();
-        for (ThreadGroup g = group; g != null; g = g.getParent()) {
-            if (g instanceof Members) return g.getParent();
+        ThreadGroup outside = Thread.currentThread().getThreadGroup();
+        for (ThreadGroup g = outside; g != null; g = g.getParent()) {
+            if (g instanceof Members) outside = g.getParent();
         }
-        return group;
+        return outside;
     }
 
     public static void check() {
@@ -53,19 +71,26 @@ public final class RunGroup {
     }
 
     private static void checkOwn() {
-        if (inHalted()) throw new CancellationException("stopped");
-        int turns = ownTurns();
-        if (turns > 1) awaitTurn(turns);
+        RunGate.Pace own = PACE.get();
+        RunGroup run = own.run;
+        if (run == null) return;
+        if (run.members.halted) throw new CancellationException("stopped");
+        if (own.share == null) return;
+        if (run.gate.most() > 0) {
+            if (RunGate.clock - own.until >= 0L) run.gate.await(own, run);
+        } else {
+            int turns = run.members.turns;
+            if (turns > 1) awaitTurn(turns);
+        }
     }
 
-    private static int ownTurns() {
+    private static RunGate.Pace ownPace() {
         for (ThreadGroup g = Thread.currentThread().getThreadGroup(); g != null; g = g.getParent()) {
             if (!(g instanceof Members)) continue;
             Members m = (Members) g;
-            if (m.keepsPace) return 0;
-            if (m.turns > 0) return m.turns;
+            return new RunGate.Pace(m.run, m.keepsPace ? null : m.share);
         }
-        return 0;
+        return FREE;
     }
 
     private static void awaitTurn(int turns) {
@@ -89,19 +114,74 @@ public final class RunGroup {
         return members.halted;
     }
 
-    public Thread thread(String name, Runnable body) {
-        return thread(members, name, body);
+    public Thread thread(String lane, String name, Runnable body) {
+        return thread(members.lane(lane), name, body);
     }
 
-    public Thread urgent(String name, Runnable body) {
-        return thread(urgent, name, body);
+    public Thread urgent(String lane, String name, Runnable body) {
+        return thread(urgent.lane(lane), name, body);
     }
 
-    private Thread thread(Members members, String name, Runnable body) {
-        Thread t = new Thread(members, body, name);
+    private Thread thread(Members lane, String name, Runnable body) {
+        Thread t = new Thread(lane, () -> {
+            startLooking();
+            try {
+                body.run();
+            } finally {
+                ledger.look(Thread.currentThread(), lane.getName());
+            }
+        }, name);
         t.setDaemon(true);
-        t.setPriority(members.getMaxPriority());
+        t.setPriority(lane.getMaxPriority());
         return t;
+    }
+
+    public LaneLedger ledger() {
+        return ledger;
+    }
+
+    private void startLooking() {
+        synchronized (ledger) {
+            joined = true;
+            if (looking) return;
+            looking = true;
+        }
+        Thread t = new Thread(outside(), this::look, "pkc-run-ledger");
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY);
+        t.start();
+    }
+
+    private void look() {
+        int quiet = 0;
+        long looked = 0L;
+        while (true) {
+            List<Thread> living = living();
+            boolean gated = gate.most() > 0;
+            if (gated) gate.step(living);
+            long now = System.nanoTime();
+            if (living.isEmpty() || now - looked >= LOOK_NANOS) {
+                looked = now;
+                List<String> lanes = new ArrayList<String>(living.size());
+                for (Thread t : living) lanes.add(laneOf(t));
+                ledger.look(living, lanes);
+                quiet = living.isEmpty() ? quiet + 1 : 0;
+                synchronized (ledger) {
+                    if (joined) quiet = 0;
+                    joined = false;
+                    if (quiet > 0 && members.halted || quiet > QUIET_LOOKS) {
+                        looking = false;
+                        return;
+                    }
+                }
+            }
+            LockSupport.parkNanos(gated && quiet == 0 ? RunGate.STEP_NANOS : LOOK_NANOS);
+        }
+    }
+
+    private static String laneOf(Thread t) {
+        ThreadGroup g = t.getThreadGroup();
+        return g == null ? "ended" : g.getName();
     }
 
     public void halt() {
@@ -120,9 +200,27 @@ public final class RunGroup {
         synchronized (ENDING) {
             members.turns = turns;
             SLOWED.remove(this);
-            if (turns > 1 && !members.halted) SLOWED.add(this);
+            if ((turns > 1 || gate.most() > 0) && !members.halted) SLOWED.add(this);
             watched = !ENDING.isEmpty() || !SLOWED.isEmpty();
         }
+    }
+
+    public void limit(int threads) {
+        if (gate.most() == threads) return;
+        gate.most(threads);
+        synchronized (ENDING) {
+            SLOWED.remove(this);
+            if (threads > 0 && !members.halted) SLOWED.add(this);
+            watched = !ENDING.isEmpty() || !SLOWED.isEmpty();
+        }
+    }
+
+    public boolean limited() {
+        return gate.most() > 0;
+    }
+
+    public void weigh(String lane, double weight) {
+        members.lane(lane).share.weight = weight;
     }
 
     public static boolean sweep() {

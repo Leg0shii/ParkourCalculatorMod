@@ -47,7 +47,7 @@ final class ExactWorldsSight {
     private final Map<Long, Boolean> known = new ConcurrentHashMap<Long, Boolean>();
 
     ExactWorldsSight(Collection<FastWorld> worlds, int[] button) {
-        eyes = worlds.iterator().next().rules() == MovementRules.V26_3 ? LATER_EYES : EYES;
+        eyes = worlds.iterator().next().rules().carriedPosition ? LATER_EYES : EYES;
         target = target(worlds, button);
         walls = walls(worlds, button);
         rims = rims(walls, target);

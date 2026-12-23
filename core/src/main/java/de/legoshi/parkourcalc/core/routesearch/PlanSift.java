@@ -58,6 +58,14 @@ final class PlanSift implements PlanReach.Landings {
     }
 
     PlanSift sift(BooleanSupplier stop) {
+        try {
+            return sifted(stop);
+        } finally {
+            reach.rest();
+        }
+    }
+
+    private PlanSift sifted(BooleanSupplier stop) {
         if (map.origin.onGround) {
             arrive(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
         } else {
@@ -100,11 +108,14 @@ final class PlanSift implements PlanReach.Landings {
             reach.leave(surface, tick, cells, target);
         }
         from = PlanMap.NONE;
-        PlanCells later = reach.within(reach.stay(surface, cells), mask[target - tick - 1][surface]);
+        PlanCells stays = reach.stay(surface, cells);
+        PlanCells later = reach.within(stays, mask[target - tick - 1][surface]);
+        reach.back(stays);
         if (later != null) {
             int older = state % ages == ages - 1 ? state : state + 1;
-            stays.set(place(older, tick + 1));
+            this.stays.set(place(older, tick + 1));
             join(older, tick + 1, later);
+            reach.back(later);
         }
     }
 
@@ -177,6 +188,25 @@ final class PlanSift implements PlanReach.Landings {
     }
 
     @Override
+    public boolean keepsLanded() {
+        return false;
+    }
+
+    @Override
+    public boolean sharesTouch() {
+        return true;
+    }
+
+    @Override
+    public boolean tells(PlanReach.Leg leg, int ladder, int touch, int height) {
+        if (from < 0) {
+            return map.held == null || leg.climb != null;
+        }
+        int place = place(from, tick);
+        return kept.get(place) && leaves.get(place / ages) || !alive.mayExpect(ladder, touch, height, plunging);
+    }
+
+    @Override
     public void plunging(boolean on) {
         plunging = on && alive.beyond != null && alive.aim.ladders();
     }
@@ -203,6 +233,7 @@ final class PlanSift implements PlanReach.Landings {
         PlanCells useful = at > target ? null : reach.within(cells, mask[target - at][surface]);
         if (useful != null) {
             arrive(surface, at, useful, bounce);
+            reach.back(useful);
         }
     }
 }

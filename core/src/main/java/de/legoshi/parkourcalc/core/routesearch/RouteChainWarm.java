@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +30,11 @@ final class RouteChainWarm {
     RouteChain.Result result;
 
     RouteChainWarm(int round) {
+        this(round, MovementRules.V1_8_9);
+    }
+
+    RouteChainWarm(int round, MovementRules rules) {
+        world.play(rules);
         Random random = new Random(SEEDS[round % SEEDS.length]);
         int x = 0;
         int y = 0;

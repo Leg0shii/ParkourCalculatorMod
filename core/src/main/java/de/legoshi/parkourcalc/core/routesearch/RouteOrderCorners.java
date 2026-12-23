@@ -15,14 +15,16 @@ final class RouteOrderCorners {
     private static final int[] NEXT = {1, -1};
     private static final int CROSSING = RouteOrderDual.SIDES;
 
+    private final RouteOrderFlight.Scene scene;
     private final List<RouteOrderLabel> chain;
     private final Map<Integer, Map<List<Double>, Integer>> sides = new HashMap<Integer, Map<List<Double>, Integer>>();
     private final Map<Integer, Map<List<Double>, Integer>> crossings = new HashMap<Integer, Map<List<Double>, Integer>>();
 
-    private RouteOrderCorners(RouteOrderLabel end) {
+    private RouteOrderCorners(RouteOrderFlight.Scene scene, RouteOrderLabel end) {
+        this.scene = scene;
         chain = end.chain();
         for (RouteOrderLabel to : chain) {
-            for (RouteOrderLabel.Turn turn : to.turns) {
+            for (RouteOrderLabel.Turn turn : scene.spread(to.turns)) {
                 if (turn.side < 2 * CROSSING) {
                     (turn.side < CROSSING ? sides : crossings).computeIfAbsent(to.leaves() + turn.tick, t -> new HashMap<List<Double>, Integer>()).put(key(turn.block), turn.side);
                 }
@@ -34,15 +36,18 @@ final class RouteOrderCorners {
         return Arrays.stream(block).boxed().collect(Collectors.toList());
     }
 
-    static List<RouteOrderLabel> moved(RouteOrderLabel label, int most) {
+    static List<RouteOrderLabel> moved(RouteOrderFlight.Scene scene, RouteOrderLabel label, int most) {
         RouteOrderLabel end = label.settled();
-        RouteOrderCorners corners = new RouteOrderCorners(end);
+        RouteOrderCorners corners = new RouteOrderCorners(scene, end);
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         Set<List<Object>> made = new HashSet<List<Object>>();
         for (int[] load : label.loads.length > most ? Arrays.copyOf(label.loads, most) : label.loads) {
             if (load[2] > 0) {
                 corners.adds(load[0], load[2] == 1 ? RouteOrderFlight.LATE : RouteOrderFlight.SLOWS + load[2] - 2, out);
                 continue;
+            }
+            if (BRAKES) {
+                corners.brakes(label.rows, load[0], load[1], out);
             }
             for (int shift : most < label.loads.length ? NEXT : SHIFTS) {
                 for (int way = 0; way < 2; way++) {
@@ -51,6 +56,29 @@ final class RouteOrderCorners {
             }
         }
         return out;
+    }
+
+    private static final boolean BRAKES = !"false".equals(System.getProperty("pkc.order.brakes"));
+
+    private void brakes(List<List<RouteOrderLabel.Turn>> rows, int tick, int side, List<RouteOrderLabel> out) {
+        RouteOrderLabel at = chain.get(0).before;
+        boolean brakes = false;
+        for (int i = 0; i < chain.size(); i++) {
+            RouteOrderLabel to = chain.get(i);
+            RouteOrderLabel next = copy(at, to);
+            next.turns = to.turns;
+            int t = tick - to.leaves();
+            double[] block = rows == null || t <= 0 || tick > to.tick ? null : rows.get(i).stream().filter(turn -> turn.tick == t && turn.side == side).map(turn -> turn.block).findFirst().orElse(null);
+            if (block != null && to.bumps.stream().noneMatch(bump -> bump.tick == t && bump.side < 2 == side < 2)) {
+                next.bumps = new ArrayList<RouteOrderLabel.Bump>(to.bumps);
+                next.bumps.add(new RouteOrderLabel.Bump(t, side, RouteOrderFlight.face(block, side)));
+                brakes = true;
+            }
+            at = next;
+        }
+        if (brakes) {
+            out.add(at);
+        }
     }
 
     private void adds(int tick, int side, List<RouteOrderLabel> out) {
@@ -100,7 +128,7 @@ final class RouteOrderCorners {
         RouteOrderLabel at = chain.get(0).before;
         for (RouteOrderLabel to : chain) {
             RouteOrderLabel next = copy(at, to);
-            next.turns = to.turns.stream().map(turn -> changed(turn, to.leaves(), changes)).collect(Collectors.toList());
+            next.turns = scene.spread(to.turns).stream().map(turn -> changed(turn, to.leaves(), changes)).collect(Collectors.toList());
             at = next;
         }
         out.add(at);
