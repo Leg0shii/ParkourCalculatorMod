@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -164,7 +165,14 @@ final class RouteOrderTune {
     }
 
     int limit = MOST_TRIED;
+    boolean cheap;
     boolean brief;
+    private static final int EARNS = Integer.getInteger("pkc.order.earns", 10);
+    private static final int EARNS_BEFORE = 3;
+    private static final int EARNS_MORE = 5;
+    private static final double EARNS_BLOCK = 20.0;
+    private List<Grab> grabbed = Collections.emptyList();
+    private Plan grabbedOf;
     private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
 
@@ -295,6 +303,9 @@ final class RouteOrderTune {
                 best = sure;
                 continue;
             }
+            if (cheap) {
+                return best.end;
+            }
             widened();
             Plan before = base;
             base = best;
@@ -370,6 +381,14 @@ final class RouteOrderTune {
             if (all != null) {
                 best = further(best, all);
                 continue;
+            }
+            if (EARNS > 0) {
+                List<Plan> earned = improved(earned(best), Double.POSITIVE_INFINITY);
+                all = given(earned, best, together(best, earned));
+                if (all != null) {
+                    best = further(best, all);
+                    continue;
+                }
             }
             if (brief) {
                 return best.end;
@@ -601,7 +620,7 @@ final class RouteOrderTune {
                 return now;
             }
             Plan next = new Plan(runs, now.legs);
-            if (!fine(next) || next.solved().miss() > most) {
+            if (total(next) >= total(now) || !fine(next) || next.solved().miss() > most) {
                 return now;
             }
             before = now;
@@ -781,6 +800,8 @@ final class RouteOrderTune {
             flights.add(own);
         });
         List<Plan> out = new ArrayList<Plan>();
+        grabbed = grabs;
+        grabbedOf = best;
         Map<Integer, Integer> each = new HashMap<Integer, Integer>();
         grabs.stream().filter(grab -> grab.miss < NEARLY).sorted(Comparator.comparingDouble(grab -> time(grab.hop, grab.leg) + grab.before - time(grab.hop, best.legs[grab.hop]) + PER_BLOCK * Math.sqrt(grab.miss))).filter(grab -> each.merge(grab.hop, 1, Integer::sum) <= GRABS).forEach(grab -> {
             Set<Integer> releases = new HashSet<Integer>();
@@ -793,6 +814,110 @@ final class RouteOrderTune {
         out.removeIf(plan -> plan == null);
         if (note != null) {
             note.accept(String.format(Locale.ROOT, "CLIMBS %d of %d catches, %d near, in %.2f s", out.size(), grabs.size(), grabs.stream().filter(grab -> grab.miss < NEARLY).count(), (System.nanoTime() - t0) / 1.0e9));
+        }
+        return out;
+    }
+
+    private static final class Earned {
+        final int hop;
+        final List<Integer> legs;
+        final Plan plan;
+        double miss = FAR;
+        boolean free;
+
+        private Earned(int hop, List<Integer> legs, Plan plan) {
+            this.hop = hop;
+            this.legs = legs;
+            this.plan = plan;
+        }
+    }
+
+    private void paid(Plan best, int hop, int leg, int more, List<Integer> grab, List<Earned> out) {
+        int sooner = time(hop, best.legs[hop]) - time(hop, leg) - more;
+        for (int a = Math.max(0, hop - EARNS_BEFORE); a < hop; a++) {
+            for (int b = a; b <= hop; b++) {
+                int[] runs = best.runs.clone();
+                int[] legs = best.legs.clone();
+                legs[hop] = leg;
+                runs[hop] += more;
+                runs[a]++;
+                if (b < hop) {
+                    runs[b]++;
+                }
+                Plan plan = sooner - (b < hop ? 2 : 1) > 0 ? best.checked(runs, legs) : null;
+                if (plan != null) {
+                    out.add(new Earned(hop, grab, plan));
+                }
+            }
+        }
+    }
+
+    private List<Plan> earned(Plan best) {
+        if (best.end.x == null) {
+            return new ArrayList<Plan>();
+        }
+        long t0 = System.nanoTime();
+        List<Earned> all = new ArrayList<Earned>();
+        if (grabbedOf != null && same(best, grabbedOf)) {
+            Map<Integer, Integer> each = new HashMap<Integer, Integer>();
+            grabbed.stream().filter(grab -> grab.miss >= NEARLY && grab.miss < FAR).sorted(Comparator.comparingDouble(grab -> time(grab.hop, grab.leg) + grab.before - time(grab.hop, best.legs[grab.hop]) + EARNS_BLOCK * Math.sqrt(grab.miss))).filter(grab -> each.merge(grab.hop, 1, Integer::sum) <= EARNS).forEach(grab -> {
+                paid(best, grab.hop, grab.leg, grab.before, grab.legs, all);
+                for (int more = 1; grab.before == 0 && more <= EARNS_MORE; more++) {
+                    Plan plan = more != MOST_BEFORE && time(grab.hop, grab.leg) + more < time(grab.hop, best.legs[grab.hop]) ? best.later(grab.hop, grab.leg, more) : null;
+                    if (plan != null) {
+                        all.add(new Earned(grab.hop, grab.legs, plan));
+                    }
+                }
+            });
+        }
+        for (int hop = 0; hop < hops; hop++) {
+            int run = best.runs[hop];
+            for (int less : new TreeSet<Integer>(Arrays.asList(run, run - 1, (run + 1) / 2, 2))) {
+                if (less >= 2 && less <= run) {
+                    paid(best, hop, best.legs[hop], -less, Collections.<Integer>emptyList(), all);
+                }
+            }
+        }
+        all.parallelStream().forEach(earned -> {
+            if (!goes()) {
+                return;
+            }
+            RouteOrderFlight used = flights.poll();
+            RouteOrderFlight own = used == null ? fresh.get() : used;
+            int anchor = Math.max(-1, earned.hop - EARNS_BEFORE - 1);
+            PlanReach.Leg leg = ways.get(earned.hop).get(earned.plan.legs[earned.hop]).leg;
+            boolean climbs = leg != null && leg.climb != null;
+            int until = climbs ? earned.hop + 1 : Math.min(hops, earned.hop + 2);
+            for (int free = 0; free < (earned.legs.isEmpty() ? 1 : 2) && earned.miss >= NEARLY; free++) {
+                RouteOrderLabel to = built(earned.plan.runs, earned.plan.legs, until, anchor, best.end);
+                to = climbs ? to.caught() : to;
+                to.turns = free > 0 ? Collections.<RouteOrderLabel.Turn>emptyList() : to.turns;
+                own.screen(to, until - 1 - anchor, !climbs && until == hops ? goal : null, NEARLY);
+                earned.miss = Math.min(earned.miss, to.miss);
+                earned.free = free > 0;
+            }
+            flights.add(own);
+        });
+        List<Plan> out = new ArrayList<Plan>();
+        all.stream().filter(earned -> earned.miss < NEARLY).sorted(Comparator.comparingDouble(earned -> total(earned.plan) + PER_BLOCK * Math.sqrt(earned.miss))).limit(FITS).forEach(earned -> {
+            Set<Integer> releases = new HashSet<Integer>();
+            int hop = earned.hop;
+            if (earned.legs.isEmpty()) {
+                out.add(earned.plan);
+            }
+            for (int leg : earned.legs) {
+                if (out.size() < FITS && releases.size() < RELEASES_EACH && releases.add(ways.get(hop).get(leg).leg.climb.release)) {
+                    int[] legs = earned.plan.legs.clone();
+                    legs[hop] = earned.free ? freed(hop, leg) : leg;
+                    Plan plan = new Plan(earned.plan.runs, legs);
+                    if (total(plan) < total(best)) {
+                        out.add(plan);
+                    }
+                }
+            }
+        });
+        if (note != null) {
+            note.accept(String.format(Locale.ROOT, "EARNED %d plans, %d of %d near, best %s, in %.2f s", out.size(), all.stream().filter(earned -> earned.miss < NEARLY).count(), all.size(), all.stream().sorted(Comparator.comparingDouble(earned -> earned.miss)).limit(4).map(earned -> total(earned.plan) + String.format(Locale.ROOT, " %.3f hop %d", Math.sqrt(earned.miss), earned.hop)).collect(Collectors.toList()), (System.nanoTime() - t0) / 1.0e9));
         }
         return out;
     }

@@ -20,6 +20,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 final class RouteJointPool {
 
@@ -54,6 +55,7 @@ final class RouteJointPool {
     private static final int FIXES = 12;
     private static final int MORE = Integer.getInteger("pkc.route.jointMore", 12);
     private static final double SAME_PLACE = 2.5;
+    private static final int MOST_BESIDE = Integer.getInteger("pkc.route.jointMostBeside", 6);
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.jointRuns"));
     private static final double ODD = Double.parseDouble(System.getProperty("pkc.route.jointOdd", "3"));
     private static final int LEAST_HOP = 9;
@@ -148,6 +150,7 @@ final class RouteJointPool {
     }
 
     static final class Row {
+        boolean beside;
         final Leg[] legs;
         final int[] counts;
         final int offset;
@@ -208,6 +211,13 @@ final class RouteJointPool {
     final Map<List<Integer>, double[][][]> ground = new ConcurrentHashMap<List<Integer>, double[][][]>();
     private final List<Leg> byId = new ArrayList<Leg>();
     private int asked;
+    private static final int NEAR_EACH = Integer.getInteger("pkc.route.jointNearEach", 2);
+    volatile Row near;
+    private static final int STRIDE_MOST = Integer.getInteger("pkc.route.jointStride", 32);
+    private static final int STRIDE_TRIES = Integer.getInteger("pkc.route.jointStrideTries", 3);
+    private int stride = 1;
+    private int strideMisses;
+    int nearAsked;
     int askedAgain;
     int shaken;
     int putOff;
@@ -281,9 +291,11 @@ final class RouteJointPool {
         return row(keys, yaws, arrives) != null;
     }
 
+    Predicate<FastPlayer> reached = p -> true;
+
     synchronized Row row(int[] keys, float[] yaws, boolean arrives) {
         RouteJointScript s = new RouteJointScript(world, worlds, start, keys, yaws);
-        if (!s.whole || s.stays.isEmpty() || !arrives && s.last == null) {
+        if (!s.whole || s.stays.isEmpty() || !arrives && s.last == null || arrives && !reached.test(s.end)) {
             return null;
         }
         int m = s.stays.size();
@@ -342,6 +354,48 @@ final class RouteJointPool {
         return row;
     }
 
+    synchronized int beside(FastPlayer from, int[] keys, float[] yaws, boolean arrives) {
+        RouteJointScript s = new RouteJointScript(world, worlds, from, keys, yaws);
+        int m = s.stays.size();
+        if (!s.whole || m == 0) {
+            return 0;
+        }
+        Node[] at = new Node[m + 1];
+        for (int k = 0; k < m; k++) {
+            RouteJointScript.Stay stay = s.stays.get(k);
+            at[k] = near(null, stay.height, stay.springs, s.path[stay.first][0], s.path[stay.first][1]);
+        }
+        at[m] = arrives && reached.test(s.end) ? sink : null;
+        int before = legs();
+        int last = -1;
+        for (int k = 0; k <= m; k++) {
+            if (at[k] == null) {
+                continue;
+            }
+            if (last >= 0 && k - last <= MOST_BESIDE && at[k] != at[last] && !reaches(at[k], at[last])) {
+                beside(s, last, k, at[last], at[k]);
+            }
+            last = k;
+        }
+        return legs() - before;
+    }
+
+    private void beside(RouteJointScript s, int a, int b, Node first, Node end) {
+        Node at = first;
+        for (int k = a; k < b; k++) {
+            RouteJointScript.Stay stay = s.stays.get(k);
+            at.highest = Math.max(at.highest, at.springs ? 1 : stay.ticks + MORE);
+            RouteJointScript.Stay after = k + 1 < b ? s.stays.get(k + 1) : null;
+            int to = k + 1 < s.stays.size() ? s.stays.get(k + 1).first : s.steps.length;
+            Node next = after == null ? end : node(at, after.height, after.springs, s.path[to][0], s.path[to][1], after.run);
+            if (next == at || reaches(next, at)) {
+                return;
+            }
+            leg(at, next, s, stay.first + stay.ticks - 1, to);
+            at = next;
+        }
+    }
+
     boolean runs() {
         List<Row> rows;
         synchronized (hopped) {
@@ -371,6 +425,109 @@ final class RouteJointPool {
             }
         }
     }
+
+    synchronized boolean chains(Row row) {
+        int before = legs();
+        int stays = row.counts.length;
+        for (int i = 0; i < stays; ) {
+            Node a = row.legs[i].to;
+            int j = i;
+            while (j + 1 < stays && level(a, row.legs[j + 1])) {
+                j++;
+            }
+            if (!a.springs && a.run != null) {
+                chain(row, i, j);
+            }
+            i = j + 1;
+        }
+        return legs() > before;
+    }
+
+    private static boolean level(Node from, Leg hop) {
+        if (hop.to.springs || hop.to.run == null || from.run == null || from.run.drag != hop.to.run.drag || Math.abs(from.height - hop.to.height) > SAME_HEIGHT) {
+            return false;
+        }
+        for (RouteJointScript.Step s : hop.steps) {
+            if (s.wet || s.ladder || s.climbs) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void chain(Row row, int i, int j) {
+        List<double[]> way = new ArrayList<double[]>();
+        int ticks = 0;
+        for (int k = i; k <= j; k++) {
+            double[][][] walked = ground(row.legs[k], row.legs[k + 1]);
+            way.add(row.legs[k].path[row.legs[k].steps.length]);
+            if (walked != null) {
+                way.addAll(Arrays.asList(walked[0]));
+            }
+            way.add(row.legs[k + 1].path[0]);
+            if (k < j) {
+                way.addAll(Arrays.asList(row.legs[k + 1].path));
+            }
+            ticks += row.counts[k] + (k < j ? row.legs[k + 1].steps.length : 0);
+        }
+        double far = 0.0;
+        double[] along = new double[way.size()];
+        for (int k = 1; k < along.length; k++) {
+            far += Math.hypot(way.get(k)[0] - way.get(k - 1)[0], way.get(k)[1] - way.get(k - 1)[1]);
+            along[k] = far;
+        }
+        Node at = row.legs[i].to;
+        Leg next = row.legs[j + 1];
+        for (double s = 0.0; s < far - CHAIN_LEAST; ) {
+            double[] from = place(way, along, s);
+            double[] to = place(way, along, Math.min(far, s + CHAIN_STEP));
+            List<RouteJointCatch.Way> hops = new ArrayList<RouteJointCatch.Way>();
+            RouteJointHop.ways(hops, world, at.run, at.height, RouteJointHop.line(from, to), 0);
+            if (hops.isEmpty()) {
+                s += CHAIN_RUN;
+                continue;
+            }
+            Node c = near(at, at.height, false, to[0], to[1], CHAIN_NEAR);
+            if (c == null) {
+                c = new Node(nodes.size(), at.height, false, to[0], to[1], at.run);
+                nodes.add(c);
+            }
+            if (c == at || c == next.to || reaches(c, at) || reaches(next.to, c)) {
+                return;
+            }
+            c.highest = Math.max(c.highest, ticks);
+            for (RouteJointCatch.Way hop : hops) {
+                odd(leg(at, c, hop.steps, hop.path, hop.thrust, -1));
+            }
+            odd(leg(c, next.to, next.steps, next.path, next.thrust, -1));
+            at = c;
+            s += CHAIN_STEP;
+        }
+    }
+
+    private void odd(Leg leg) {
+        if (leg.id == byId.size() - 1 && !leg.varied) {
+            leg.odd = true;
+            chained++;
+        }
+    }
+
+    private static double[] place(List<double[]> way, double[] along, double s) {
+        int k = 1;
+        while (k < along.length - 1 && along[k] < s) {
+            k++;
+        }
+        double part = along[k] - along[k - 1] < 1.0e-9 ? 1.0 : Math.max(0.0, Math.min(1.0, (s - along[k - 1]) / (along[k] - along[k - 1])));
+        double[] a = way.get(k - 1);
+        double[] b = way.get(k);
+        return new double[]{a[0] + part * (b[0] - a[0]), a[1] + part * (b[1] - a[1])};
+    }
+
+    int chained;
+    private static final double CHAIN_LEAST = 0.4;
+    private static final double CHAIN_STEP = 1.45;
+    private static final double CHAIN_NEAR = 0.7;
+    private static final double CHAIN_RUN = 0.7;
 
     private static boolean flat(Node from, Leg hop) {
         return !from.springs && !hop.to.springs && Math.abs(from.height - hop.to.height) <= SAME_HEIGHT && hop.steps.length >= LEAST_HOP
@@ -899,21 +1056,30 @@ final class RouteJointPool {
     }
 
     private Node node(Node before, double height, boolean springs, double x, double z, RouteJointScript.Step run) {
+        Node near = near(before, height, springs, x, z);
+        if (near == null) {
+            near = new Node(nodes.size(), height, springs, x, z, run);
+            nodes.add(near);
+        }
+        return near;
+    }
+
+    private Node near(Node before, double height, boolean springs, double x, double z) {
+        return near(before, height, springs, x, z, SAME_PLACE);
+    }
+
+    private Node near(Node before, double height, boolean springs, double x, double z, double most) {
         Node near = null;
-        double best = SAME_PLACE;
+        double best = most;
         for (Node node : nodes) {
             if (node == source || node == sink || node == before || node.springs != springs || Math.abs(node.height - height) > SAME_HEIGHT) {
                 continue;
             }
             double far = Math.hypot(node.x - x, node.z - z);
-            if (far < best && !reaches(node, before)) {
+            if (far < best && (before == null || !reaches(node, before))) {
                 best = far;
                 near = node;
             }
-        }
-        if (near == null) {
-            near = new Node(nodes.size(), height, springs, x, z, run);
-            nodes.add(near);
         }
         return near;
     }
@@ -969,12 +1135,30 @@ final class RouteJointPool {
 
     Row next(int below) {
         synchronized (picking) {
+            Row told = suggested(below);
+            if (told != null) {
+                return told;
+            }
+            Row beside = NEAR_EACH > 0 && asked % NEAR_EACH == NEAR_EACH - 1 ? near : null;
             double price = PRICES[asked++ % PRICES.length];
             while (true) {
                 List<RouteJointCut> all = all();
-                RouteJointPick pick = new RouteJointPick(this, all, price, below);
+                int under = beside == null ? below : Math.min(below, beside.ticks() + 1 - stride);
+                RouteJointPick pick = new RouteJointPick(this, all, price, under, beside);
                 Row row = pick.row();
                 lookSum += pick.looks;
+                if (beside != null) {
+                    nearAsked++;
+                    if (row == null && stride > 1 && beside.ticks() + 1 - stride < below) {
+                        strides(false, STRIDE_TRIES);
+                        continue;
+                    }
+                    if (row == null) {
+                        beside = null;
+                        continue;
+                    }
+                    row.beside = true;
+                }
                 if (row == null) {
                     return null;
                 }
@@ -986,6 +1170,24 @@ final class RouteJointPool {
                     }
                 }
             }
+        }
+    }
+
+    void strides(Row row, boolean solved) {
+        if (row.beside) {
+            synchronized (picking) {
+                strides(solved, 1);
+            }
+        }
+    }
+
+    private void strides(boolean solved, int misses) {
+        strideMisses = solved ? 0 : strideMisses + misses;
+        if (solved) {
+            stride = Math.min(STRIDE_MOST, 2 * stride);
+        } else if (strideMisses >= STRIDE_TRIES) {
+            stride = Math.max(1, stride / 2);
+            strideMisses = 0;
         }
     }
 
@@ -1113,52 +1315,145 @@ final class RouteJointPool {
     }
 
     RouteJointLand land(Row row, RouteJointPlan plan, RouteGoal to) {
-        RouteJointLand land = land(row, plan, to, 0);
+        return land(row, plan, to, true);
+    }
+
+    RouteJointLand land(Row row, RouteJointPlan plan, RouteGoal to, boolean deep) {
+        RouteJointLand land = land(row, plan, to, 0, FIXES);
+        if (!deep) {
+            return land;
+        }
+        if (WALKS > FIXES && land != null && !land.landed && !land.land(to) && !over.getAsBoolean()) {
+            RouteJointLand wide = land(row, plan, to, 0, WALKS);
+            branched += wide != null && (wide.landed || wide.land(to)) ? 1 : 0;
+            land = wide != null && wide.landed ? wide : land;
+        }
         for (int lean = 1; lean < LEANS && land != null && !land.landed && !land.land(to) && !over.getAsBoolean(); lean++) {
             RouteJointPlan other = plan(row, lean);
             if (other.settle(ENOUGH) < CLEAN && other.jumpsFull(ENOUGH) < CLEAN) {
-                land = land(row, other, to, lean);
+                land = land(row, other, to, lean, FIXES);
+            }
+        }
+        if (GENTLE_LANDS && land != null && !land.landed && !land.land(to) && !over.getAsBoolean()) {
+            RouteJointPlan other = plan(row, 0);
+            other.gentle = true;
+            if (other.settle(ENOUGH) < CLEAN && other.jumpsFull(ENOUGH) < CLEAN) {
+                RouteJointLand soft = land(row, other, to, 0, FIXES);
+                gentleLands += soft != null && (soft.landed || soft.land(to)) ? 1 : 0;
+                land = soft != null && soft.landed ? soft : land;
             }
         }
         return land;
     }
 
-    private RouteJointLand land(Row row, RouteJointPlan plan, RouteGoal to, int lean) {
-        RouteJointPlan now = plan;
-        RouteJointLand land = null;
-        Map<Integer, Integer> broken = new HashMap<Integer, Integer>();
-        for (int round = 0; round < FIXES && now != null && !over.getAsBoolean(); round++) {
-            now.spread(SPREADS);
-            RouteJointLand last = land;
-            land = new RouteJointLand(now);
-            if (land.walk(to, last) || land.broke < 0) {
-                return land;
-            }
-            Integer times = broken.get(land.broke);
-            if (STUCK > 0 && times != null && times >= STUCK) {
-                return land;
-            }
-            broken.put(land.broke, times == null ? 1 : times + 1);
-            Map<Integer, Double> forced = new TreeMap<Integer, Double>(now.forced);
-            RouteJointPlan next = null;
-            for (int side = -1; side <= 1; side += 2) {
-                if (side > 0 && land.brokeWide < 1.0e-6) {
-                    continue;
-                }
+    private final class Broken {
+        final Row row;
+        final int lean;
+        final RouteJointPlan plan;
+        final RouteJointLand land;
+        final double[] values;
+        int at;
+
+        Broken(Row row, int lean, RouteJointPlan plan, RouteJointLand land) {
+            this.row = row;
+            this.lean = lean;
+            this.plan = plan;
+            this.land = land;
+            this.values = values(plan, land, lean);
+        }
+
+        RouteJointPlan next() {
+            while (at < values.length && !over.getAsBoolean()) {
                 RouteJointPlan p = plan(row, lean);
-                p.from(now, null);
-                p.forced.putAll(forced);
-                p.forced.put(land.broke, land.brokeAt + side * land.brokeWide);
+                p.from(plan, null);
+                p.gentle = SOFT_FIXES || plan.gentle;
+                p.forced.putAll(plan.forced);
+                p.forced.put(land.broke, values[at++]);
                 p.settle(ENOUGH);
                 p.jumpsFull(ENOUGH);
                 fixes++;
-                if (next == null || p.cost < next.cost) {
-                    next = p;
+                if (p.cost < CLEAN) {
+                    return p;
                 }
             }
-            now = next.cost < CLEAN ? next : null;
+            return null;
         }
-        return land;
+    }
+
+    private static double[] values(RouteJointPlan plan, RouteJointLand land, int lean) {
+        List<Double> out = new ArrayList<Double>();
+        List<Double> slim = new ArrayList<Double>();
+        RouteJointScript.Step s = plan.steps[land.broke];
+        if (RouteJointLand.SLIMS && land.brokePart > RouteJointLand.SLIM_FROM && !s.jump && !s.sneaks) {
+            double wide = Math.acos(Math.min(1.0, land.brokePart / RouteJointPlan.SLIM_PART));
+            slim.add(RouteJointPlan.SLIM + land.brokeAt - wide);
+            if (wide > 1.0e-6) {
+                slim.add(RouteJointPlan.SLIM + land.brokeAt + wide);
+            }
+        }
+        boolean slimFirst = land.brokePart > SLIM_FIRST;
+        if (slimFirst) {
+            out.addAll(slim);
+        }
+        boolean rests = REST_FIXES && land.brokeRests;
+        boolean restFirst = rests && lean % 2 == 0 && land.brokePart < REST_UNDER;
+        if (restFirst) {
+            out.add(RouteJointPlan.RESTS);
+        }
+        out.add(land.brokeAt - land.brokeWide);
+        if (land.brokeWide > 1.0e-6) {
+            out.add(land.brokeAt + land.brokeWide);
+        }
+        if (rests && !restFirst) {
+            out.add(RouteJointPlan.RESTS);
+        }
+        if (!slimFirst) {
+            out.addAll(slim);
+        }
+        double[] all = new double[out.size()];
+        for (int i = 0; i < all.length; i++) {
+            all[i] = out.get(i);
+        }
+        return all;
+    }
+
+    private RouteJointLand land(Row row, RouteJointPlan plan, RouteGoal to, int lean, int walks) {
+        RouteJointPlan now = plan;
+        RouteJointLand last = null;
+        RouteJointLand farthest = null;
+        Map<Integer, Integer> broken = new HashMap<Integer, Integer>();
+        List<Broken> open = new ArrayList<Broken>();
+        for (int round = 0; round < walks && !over.getAsBoolean(); round++) {
+            now.spread(SPREADS);
+            RouteJointLand land = new RouteJointLand(now);
+            if (land.walk(to, last) || land.broke < 0) {
+                return land;
+            }
+            farthest = farthest == null || land.broke > farthest.broke ? land : farthest;
+            Integer times = broken.get(land.broke);
+            broken.put(land.broke, times == null ? 1 : times + 1);
+            if (walks > FIXES ? !now.forced.containsKey(land.broke) : STUCK <= 0 || times == null || times < STUCK) {
+                open.add(new Broken(row, lean, now, land));
+            } else if (walks <= FIXES) {
+                return land;
+            }
+            now = null;
+            while (now == null && !open.isEmpty() && !over.getAsBoolean()) {
+                Broken least = open.get(open.size() - 1);
+                last = least.land;
+                now = least.next();
+                if (now == null) {
+                    if (walks <= FIXES) {
+                        return land;
+                    }
+                    open.remove(open.size() - 1);
+                }
+            }
+            if (now == null) {
+                break;
+            }
+        }
+        return farthest;
     }
 
     private static List<Integer> names(Row row, int a, int b) {
@@ -1264,6 +1559,15 @@ final class RouteJointPool {
         return false;
     }
 
+    private static final boolean TOTALS = !"false".equals(System.getProperty("pkc.route.jointTotals"));
+    private static final int TOTALS_FROM = Integer.getInteger("pkc.route.jointTotalsFrom", 3);
+    private static final int TOTAL_LOOKS = Integer.getInteger("pkc.route.jointTotalLooks", 150);
+    private static final double TOTAL_GAIN = 0.97;
+    private static final int TOTAL_JUMP = 24;
+    private static final double TOTAL_FAR = 4.0;
+    private final List<Row> suggested = new ArrayList<Row>();
+    int totals;
+    int totalLooks;
     double lastCost;
     RouteJointPlan lastPlan;
 
@@ -1313,6 +1617,16 @@ final class RouteJointPool {
             if (best.cost > leaning) {
                 break;
             }
+        }
+        if (GENTLE && best.cost < hopeless) {
+            RouteJointPlan p = plan(part, 0);
+            p.gentle = true;
+            shape.accept(p);
+            if (clean(p)) {
+                gentle++;
+                return p;
+            }
+            best = p.cost < best.cost ? p : best;
         }
         if (!told.isEmpty() && best.cost < hopeless) {
             RouteJointPlan p = plan(part, 0);
@@ -1393,6 +1707,16 @@ final class RouteJointPool {
         return true;
     }
 
+    private static final boolean GENTLE = !"false".equals(System.getProperty("pkc.route.jointGentle"));
+    long gentle;
+    private static final boolean GENTLE_LANDS = !"false".equals(System.getProperty("pkc.route.jointGentleLands"));
+    long gentleLands;
+    private static final int WALKS = Integer.getInteger("pkc.route.jointWalks", 40);
+    int branched;
+    private static final double SLIM_FIRST = 0.96;
+    private static final boolean REST_FIXES = !"false".equals(System.getProperty("pkc.route.jointRestFixes"));
+    private static final double REST_UNDER = 0.5;
+    private static final boolean SOFT_FIXES = !"false".equals(System.getProperty("pkc.route.jointSoftFixes"));
     private static final int DEEPEST = Integer.getInteger("pkc.route.jointDeepest", 3);
     private static final int SHAKES = Integer.getInteger("pkc.route.jointShakes", 6);
     private static final double SHAKE_WIDE = 0.15;
@@ -1492,6 +1816,11 @@ final class RouteJointPool {
                         legs[i] = row.legs[a + i].id;
                     }
                     RouteJointCut own = new RouteJointCut(legs, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1));
+                    RouteJointCut sum = TOTALS && width >= TOTALS_FROM && off >= FAR_OFF ? total(row, a, b, own, off) : own;
+                    if (sum != own) {
+                        cut(sum);
+                        return true;
+                    }
                     if (STRETCHED && width > SURE && off >= FAR_OFF) {
                         int[] far = stretched(row, high, a, b);
                         if (far != null) {
@@ -1515,6 +1844,205 @@ final class RouteJointPool {
             }
         }
         return false;
+    }
+
+    private double cost(Row row, int[] counts, int a, int b) {
+        Row asked = new Row(row.legs, counts);
+        if (told(asked, a, b)) {
+            return 0.0;
+        }
+        int from = Math.max(0, a - 1);
+        RouteJointPlan p = plan(asked.part(from, Math.min(row.legs.length - 1, b + 2)), 0);
+        p.window(a - from, b - from);
+        windows++;
+        if (clean(p)) {
+            knows(asked, a, b + 1);
+            return 0.0;
+        }
+        return p.cost;
+    }
+
+    private static int[] moved(int[] counts, int from, int to) {
+        int[] out = counts.clone();
+        if (from >= 0) {
+            out[from]--;
+        }
+        if (to >= 0) {
+            out[to]++;
+        }
+        return out;
+    }
+
+    private RouteJointCut total(Row row, int a, int b, RouteJointCut own, double off) {
+        int size = b - a + 1;
+        int[] now = row.counts.clone();
+        int[] closed = null;
+        double cost = off;
+        int looks = 0;
+        boolean rising = true;
+        while (looks < TOTAL_LOOKS && !over.getAsBoolean()) {
+            double[] more = new double[size];
+            int best = -1;
+            for (int k = 0; k < size; k++) {
+                boolean fixed = row.legs[a + k].to.springs || now[a + k] >= row.legs[a + k].to.highest;
+                more[k] = fixed ? Double.MAX_VALUE : cost(row, moved(now, -1, a + k), a, b);
+                looks++;
+                best = !fixed && (best < 0 || more[k] < more[best]) ? k : best;
+            }
+            if (best < 0) {
+                break;
+            }
+            double gain = Math.sqrt(cost) - Math.sqrt(more[best]);
+            int jump = gain <= 0.0 ? 1 : (int) (Math.sqrt(more[best]) / gain);
+            if (rising && more[best] > 0.0 && jump > 1) {
+                now = now.clone();
+                int left = Math.min(jump, TOTAL_JUMP);
+                double[] order = more.clone();
+                while (left > 0) {
+                    int to = -1;
+                    for (int k = 0; k < size; k++) {
+                        to = order[k] < cost && (to < 0 || order[k] < order[to]) ? k : to;
+                    }
+                    if (to < 0) {
+                        break;
+                    }
+                    order[to] = Double.MAX_VALUE;
+                    int add = Math.min((left + 1) / 2, row.legs[a + to].to.highest - now[a + to]);
+                    now[a + to] += add;
+                    left -= add;
+                }
+                double before = cost;
+                cost = cost(row, now, a, b);
+                looks++;
+                if (cost > 0.0 && cost < before) {
+                    continue;
+                }
+                if (cost > 0.0) {
+                    break;
+                }
+            } else if (more[best] == 0.0) {
+                now = moved(now, -1, a + best);
+                cost = 0.0;
+            }
+            rising = false;
+            if (cost > 0.0) {
+                now = moved(now, -1, a + best);
+                cost = more[best];
+                continue;
+            }
+            boolean lower = true;
+            while (lower && looks < TOTAL_LOOKS) {
+                lower = false;
+                double[] less = new double[size];
+                int least = -1;
+                for (int k = 0; k < size && !lower; k++) {
+                    less[k] = row.legs[a + k].to.springs || now[a + k] < 2 ? Double.MAX_VALUE : cost(row, moved(now, a + k, -1), a, b);
+                    looks++;
+                    least = less[k] < Double.MAX_VALUE && (least < 0 || less[k] < less[least]) ? k : least;
+                    lower = less[k] == 0.0;
+                }
+                if (lower) {
+                    now = moved(now, a + least, -1);
+                    continue;
+                }
+                if (least < 0) {
+                    break;
+                }
+                int[] under = moved(now, a + least, -1);
+                double at = less[least];
+                while (looks < TOTAL_LOOKS && at > 0.0) {
+                    int[] next = null;
+                    double nextCost = at * TOTAL_GAIN;
+                    for (int j = 0; j < size; j++) {
+                        if (row.legs[a + j].to.springs || under[a + j] >= row.legs[a + j].to.highest) {
+                            continue;
+                        }
+                        int[] up = moved(under, -1, a + j);
+                        for (int i = 0; i < size; i++) {
+                            if (i == j || row.legs[a + i].to.springs || under[a + i] < 2 || less[i] >= TOTAL_FAR * at) {
+                                continue;
+                            }
+                            int[] other = moved(up, a + i, -1);
+                            double c = cost(row, other, a, b);
+                            looks++;
+                            if (c < nextCost) {
+                                next = other;
+                                nextCost = c;
+                            }
+                        }
+                    }
+                    if (next == null) {
+                        closed = under;
+                        break;
+                    }
+                    under = next;
+                    at = nextCost;
+                }
+                if (at == 0.0) {
+                    now = under;
+                    lower = true;
+                }
+            }
+            suggest(row, now, a, b);
+            break;
+        }
+        totals++;
+        totalLooks += looks;
+        if (closed == null) {
+            return own;
+        }
+        int sum = 0;
+        int had = 0;
+        for (int k = a; k <= b; k++) {
+            sum += closed[k];
+            had += row.counts[k];
+        }
+        if (had > sum) {
+            return own;
+        }
+        double[][][] value = new double[own.legs.length][1][];
+        value[0][0] = new double[]{sum + 0.5};
+        for (int i = 1; i < value.length; i++) {
+            double[] v = new double[Math.min(sum, row.legs[a + i - 1].to.highest)];
+            for (int c = 1; c <= v.length; c++) {
+                v[c - 1] = -c;
+            }
+            value[i][0] = v;
+        }
+        RouteJointCut out = new RouteJointCut(own.legs, value);
+        out.guess = true;
+        out.own = own;
+        return FAMILIES ? family(new Row(row.legs.clone(), closed), a, b, out) : out;
+    }
+
+    private synchronized void suggest(Row row, int[] counts, int a, int b) {
+        suggested.add(new Row(row.legs, counts));
+        for (Row real : landed) {
+            for (int at = 0; at + b + 1 - a < real.legs.length; at++) {
+                boolean same = true;
+                for (int i = 0; i <= b + 1 - a && same; i++) {
+                    same = real.legs[at + i] == row.legs[a + i];
+                }
+                if (same) {
+                    int[] own = real.counts.clone();
+                    System.arraycopy(counts, a, own, at, b + 1 - a);
+                    suggested.add(new Row(real.legs, own));
+                }
+            }
+        }
+    }
+
+    private synchronized Row suggested(int below) {
+        Row best = null;
+        for (Row row : suggested) {
+            best = row.ticks() < below && (best == null || row.ticks() < best.ticks()) && open(row) ? row : best;
+        }
+        suggested.clear();
+        if (best != null) {
+            best.claim = claim(best, 0, best.counts.length - 1);
+            taken.add(best.claim);
+        }
+        return best;
     }
 
     private int[] stretched(Row row, int[] high, int a, int b) {

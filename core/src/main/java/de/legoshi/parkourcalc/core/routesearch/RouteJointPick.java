@@ -28,6 +28,11 @@ final class RouteJointPick {
     private final Map<Integer, State> begins = new HashMap<Integer, State>();
     private final Map<Integer, List<Label>> seen = new HashMap<Integer, List<Label>>();
     private final PriorityQueue<Label> open = new PriorityQueue<Label>(64, (a, b) -> a.guess != b.guess ? Double.compare(a.guess, b.guess) : b.depth - a.depth);
+    private static final double CHANGE = 1.0;
+    private static final double DEEPER = Double.parseDouble(System.getProperty("pkc.route.jointNearDeeper", "0.5"));
+    private static final double STRANGE = 0.5;
+    private static final double TICK = 0.02;
+    private final Map<Long, Integer> base;
     int looks;
 
     private static final class State {
@@ -66,13 +71,13 @@ final class RouteJointPick {
         final State state;
         boolean beaten;
 
-        Label(Label before, RouteJointPool.Leg leg, int count, double cost, int ticks, State state) {
+        Label(Label before, RouteJointPool.Leg leg, int count, double cost, int ticks, State state, double rush) {
             this.before = before;
             this.leg = leg;
             this.count = count;
             this.depth = before == null ? 0 : before.depth + 1;
             this.cost = cost;
-            this.guess = cost + RUSH * leg.rest;
+            this.guess = cost + rush * leg.rest;
             this.ticks = ticks;
             this.state = state;
         }
@@ -93,6 +98,11 @@ final class RouteJointPick {
     }
 
     RouteJointPick(RouteJointPool pool, List<RouteJointCut> cuts, double price, int below) {
+        this(pool, cuts, price, below, null);
+    }
+
+    RouteJointPick(RouteJointPool pool, List<RouteJointCut> cuts, double price, int below, RouteJointPool.Row near) {
+        this.base = near == null ? null : base(near);
         this.pool = pool;
         this.cuts = cuts;
         this.price = price;
@@ -101,6 +111,19 @@ final class RouteJointPick {
         for (RouteJointPool.Leg leg : pool.source.out) {
             ahead(leg);
         }
+    }
+
+    private static Map<Long, Integer> base(RouteJointPool.Row row) {
+        Map<Long, Integer> out = new HashMap<Long, Integer>();
+        for (int i = 0; i < row.counts.length; i++) {
+            out.put((long) row.legs[i].id << 32 | row.legs[i + 1].id, row.counts[i]);
+        }
+        return out;
+    }
+
+    private int usual(RouteJointPool.Leg leg, RouteJointPool.Leg next) {
+        Integer count = base == null ? null : base.get((long) leg.id << 32 | next.id);
+        return count == null ? 0 : count;
     }
 
     int least() {
@@ -114,7 +137,7 @@ final class RouteJointPick {
     RouteJointPool.Row row() {
         for (RouteJointPool.Leg leg : pool.source.out) {
             if (leg.rest < CLOSED && !single.contains(leg.id) && leg.steps.length + leg.ticks < below) {
-                offer(new Label(null, leg, 0, leg.steps.length, leg.steps.length, begin(leg)));
+                offer(new Label(null, leg, 0, base == null ? leg.steps.length : 0.0, leg.steps.length, begin(leg), base == null ? RUSH : 1.0));
             }
         }
         for (looks = 0; !open.isEmpty() && looks < MOST_LOOKS; looks++) {
@@ -137,14 +160,15 @@ final class RouteJointPick {
 
     private void follow(Label now, RouteJointPool.Leg next, int highest) {
         int known = seen(now.leg, next);
+        int usual = usual(now.leg, next);
         State last = null;
         for (int c = 1; c <= highest; c++) {
             State state = step(now.state, next, c);
-            if (state != null && (c == 1 || c == known || last == null || !last.freer(state))) {
-                offer(new Label(now, next, c, now.cost + after(now.leg, c, next), now.ticks + c - 1 + next.steps.length, state));
+            if (state != null && (c == 1 || c == known || c <= usual || last == null || !last.freer(state))) {
+                offer(new Label(now, next, c, now.cost + after(now.leg, c, next), now.ticks + c - 1 + next.steps.length, state, base == null ? RUSH : 1.0));
                 last = state;
             }
-            if (state != null && c >= known && state.halves.length == begin(next).halves.length) {
+            if (state != null && c >= known && c >= usual && state.halves.length == begin(next).halves.length) {
                 return;
             }
         }
@@ -220,6 +244,11 @@ final class RouteJointPick {
 
     private double after(RouteJointPool.Leg leg, int count, RouteJointPool.Leg next) {
         int known = seen(leg, next);
+        if (base != null) {
+            int usual = usual(leg, next);
+            double change = usual == 0 ? CHANGE : count >= usual ? 0.0 : CHANGE + DEEPER * (usual - count - 1);
+            return change + TICK * (count - 1 + next.steps.length) + (known > 0 && count >= known ? 0.0 : STRANGE);
+        }
         return count - 1 + next.steps.length + (known > 0 && count >= known ? 0.0 : price * pool.doubt(leg, next));
     }
 
@@ -293,9 +322,9 @@ final class RouteJointPick {
                 continue;
             }
             List<double[]> pair = pairs.get((long) leg.id << 32 | next.id);
-            int known = seen(leg, next);
+            int known = Math.max(seen(leg, next), usual(leg, next));
             boolean any = false;
-            for (int c = 1; c <= leg.to.highest; c = any && c < known ? known : c + 1) {
+            for (int c = 1; c <= leg.to.highest; c = any && c < known && base == null ? known : c + 1) {
                 if (refused(pair, c)) {
                     continue;
                 }
