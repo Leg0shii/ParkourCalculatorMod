@@ -38,6 +38,7 @@ final class RouteChainOrders {
     private static final double YIELDS = Double.parseDouble(System.getProperty("pkc.route.ordersYields", "3"));
     private static final double LOOKS = 0.5;
     private static final int SPLITS = 2;
+    private static final int SPLITS_FROM = Integer.getInteger("pkc.route.ordersSplitsFrom", 6);
     private static final int SEARCHES = Integer.getInteger("pkc.route.ordersThreads", 0);
     private static final int WIDE = Integer.getInteger("pkc.route.ordersWide", 2);
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ordersPatience", "12"));
@@ -404,7 +405,7 @@ final class RouteChainOrders {
                 return false;
             }
             order = due.get(0);
-            int split = Math.min(SPLITS, due.size());
+            int split = most() < SPLITS_FROM ? 1 : Math.min(SPLITS, due.size());
             threads = wide ? searches : Math.max(1, (most() - running + split - 1) / split);
             running += threads;
             lent += threads - 1;

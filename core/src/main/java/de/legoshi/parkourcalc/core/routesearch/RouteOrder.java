@@ -1219,9 +1219,19 @@ final class RouteOrder {
         joined(end, RouteOrderWindows.landings(chains, end.chain()), SPARE);
     }
 
+    private static final double HASTE = Double.parseDouble(System.getProperty("pkc.order.haste", "1.0"));
+    private long hastens = Long.MAX_VALUE;
+
+    private boolean enough(int least, int now) {
+        return least < now && System.nanoTime() > hastens;
+    }
+
     void loops(RouteOrderLabel end) {
+        hastens = HASTE > 0.0 ? System.nanoTime() + (long) (HASTE * 1.0e9) : Long.MAX_VALUE;
         joined(end, null, LOOSER);
-        if (FILLS > 0 && !config.stopped.getAsBoolean()) {
+        boolean goes = !enough(ends.stream().mapToInt(label -> label.tick).min().orElse(end.tick), end.tick);
+        hastens = Long.MAX_VALUE;
+        if (FILLS > 0 && goes && !config.stopped.getAsBoolean()) {
             filled(end);
         }
         combined(end);
@@ -2502,6 +2512,9 @@ final class RouteOrder {
         List<RouteOrderLabel> all = Collections.synchronizedList(new ArrayList<RouteOrderLabel>());
         run(crew, pairs.size(), piece -> {
             Pair pair = pairs.get(next.getAndIncrement());
+            if (enough(least.get(), end)) {
+                return;
+            }
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
             int lands = pair.spare;
@@ -2536,14 +2549,14 @@ final class RouteOrder {
             flights.add(flight);
         });
         joins += pairs.size();
-        if (REGRABS > 0) {
+        if (REGRABS > 0 && !enough(least.get(), end)) {
             regrabbed(crew, missed, all, least);
         }
         List<RouteOrderLabel> near = all.stream().filter(this::bends).sorted(Comparator.comparingInt(label -> label.tick)).collect(Collectors.toList());
         AtomicInteger bend = new AtomicInteger();
         run(crew, near.size(), piece -> {
             RouteOrderLabel was = near.get(bend.getAndIncrement());
-            if (config.stopped.getAsBoolean() || was.tick >= least.get() || !bends(was)) {
+            if (config.stopped.getAsBoolean() || was.tick >= least.get() || !bends(was) || enough(least.get(), end)) {
                 return;
             }
             RouteOrderFlight used = flights.poll();
