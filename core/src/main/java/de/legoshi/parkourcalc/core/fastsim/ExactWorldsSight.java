@@ -11,13 +11,15 @@ import java.util.concurrent.ConcurrentHashMap;
 final class ExactWorldsSight {
 
     private static final double[] CUBE = {0.0, 0.0, 0.0, 1.0, 1.0, 1.0};
+    private static final double[] EYES = {1.54, 1.62};
     private static final double ARM = 5.1;
-    private static final double CELL = 0.125;
+    private static final double CELL = 1.0 / 32.0;
+    private static final int[] COARSE = {8, 2, 1};
     private static final double SURE = 1.0e-6;
     private static final int AROUND = 7;
     private static final int DEEPEST = 12;
-    private static final int MOST_CELLS = 20000;
-    private static final int MOST_BOXES = 4;
+    private static final int MOST_CELLS = 60000;
+    private static final int MOST_BOXES = 8;
     private static final int[][] ORDERS = {{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}};
 
     private final double[] target;
@@ -29,18 +31,16 @@ final class ExactWorldsSight {
         walls = walls(worlds, button);
     }
 
-    double[][] places(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
-        int[] low = {cell(minX), cell(minY), cell(minZ)};
-        int[] high = {cell(maxX), cell(maxY), cell(maxZ)};
-        double cells = (high[0] - low[0] + 1.0) * (high[1] - low[1] + 1.0) * (high[2] - low[2] + 1.0);
+    double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
+        int[] low = {cell(minX), cell(minZ)};
+        int[] high = {cell(maxX), cell(maxZ)};
+        double cells = (high[0] - low[0] + 1.0) * (high[1] - low[1] + 1.0) * EYES.length * ((maxFeet - minFeet) / CELL + 2.0);
         if (!(cells <= MOST_CELLS)) return new double[][] {{minX, maxX, minZ, maxZ}};
         List<int[]> alongX = new ArrayList<int[]>();
         List<int[]> alongZ = new ArrayList<int[]>();
         for (int x = low[0]; x <= high[0]; x++) {
-            for (int z = low[2]; z <= high[2]; z++) {
-                boolean any = false;
-                for (int y = low[1]; y <= high[1] && !any; y++) any = seen(x, y, z);
-                if (!any) continue;
+            for (int z = low[1]; z <= high[1]; z++) {
+                if (!seen(x, z, minFeet, maxFeet)) continue;
                 widen(alongX, 0, x, z);
                 widen(alongZ, 2, x, z);
             }
@@ -99,16 +99,29 @@ final class ExactWorldsSight {
         return out;
     }
 
-    private boolean seen(int x, int y, int z) {
-        double[] eye = {x * CELL, y * CELL, z * CELL, (x + 1) * CELL, (y + 1) * CELL, (z + 1) * CELL};
+    private boolean seen(int x, int z, double minFeet, double maxFeet) {
+        for (double eye : EYES) {
+            for (int y = cell(minFeet + eye - SURE); y <= cell(maxFeet + eye + SURE); y++) if (seen(x, y, z, 0)) return true;
+        }
+        return false;
+    }
+
+    private boolean seen(int x, int y, int z, int level) {
+        int many = COARSE[level];
+        int i = Math.floorDiv(x, many);
+        int j = Math.floorDiv(y, many);
+        int k = Math.floorDiv(z, many);
+        double wide = many * CELL;
+        double[] eye = {i * wide, j * wide, k * wide, (i + 1) * wide, (j + 1) * wide, (k + 1) * wide};
         double far = 0.0;
         for (int axis = 0; axis < 3; axis++) {
             double gap = Math.max(0.0, Math.max(target[axis] - eye[axis + 3], eye[axis] - target[axis + 3]));
             far += gap * gap;
         }
         if (far > ARM * ARM) return false;
-        long key = (x - cell(target[0]) + 512L) << 40 | (y - cell(target[1]) + 512L) << 20 | z - cell(target[2]) + 512L;
-        return known.computeIfAbsent(key, k -> open(eye, target, 0));
+        long key = (long) level << 60 | (i - Math.floorDiv(cell(target[0]), many) + 1024L) << 40 | (j - Math.floorDiv(cell(target[1]), many) + 1024L) << 20 | k - Math.floorDiv(cell(target[2]), many) + 1024L;
+        if (!known.computeIfAbsent(key, any -> open(eye, target, 0))) return false;
+        return level + 1 == COARSE.length || seen(x, y, z, level + 1);
     }
 
     private boolean open(double[] eye, double[] aim, int depth) {

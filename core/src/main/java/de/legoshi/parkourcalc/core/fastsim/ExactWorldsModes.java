@@ -23,7 +23,7 @@ final class ExactWorldsModes {
 
         FastWorld used(FastWorld world);
 
-        default double[][] places(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        default double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
             return new double[][] {{minX, maxX, minZ, maxZ}};
         }
     }
@@ -464,7 +464,7 @@ final class ExactWorldsModes {
         double dx = gap(minX, maxX, button[0]);
         double dy = gap(minY, maxY, button[1]);
         double dz = gap(minZ, maxZ, button[2]);
-        return dx * dx + dy * dy + dz * dz > ARM * ARM ? NOWHERE : press.places(minX, minY, minZ, maxX, maxY, maxZ);
+        return dx * dx + dy * dy + dz * dz > ARM * ARM ? NOWHERE : press.places(minX, node.low, minZ, maxX, node.high, maxZ);
     }
 
     private static double gap(double low, double high, int block) {
