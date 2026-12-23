@@ -744,6 +744,7 @@ public final class ExactLane implements Runnable {
                 int[] hot = freeHot.poll();
                 if (hot != null) {
                     if (hot[0] == way.ticks() && hot[1] >= 0 && hot[1] < span && (hot[3] != 2 || freeTwo.add(hot[1]))) free = new Free(way, hot[1], hot[2], 0, hot[3], crew, done);
+                    if (free != null && twice(open, free)) free = null;
                     continue;
                 }
                 boolean sorted = slack(way.ticks());
@@ -768,6 +769,11 @@ public final class ExactLane implements Runnable {
             open.add(free);
             return free;
         }
+    }
+
+    private static boolean twice(List<Free> open, Free next) {
+        for (Free free : open) if (free.way == next.way && free.at == next.at && free.to == next.to && free.less == next.less && free.round == next.round) return true;
+        return false;
     }
 
     private boolean freesFirst() {
