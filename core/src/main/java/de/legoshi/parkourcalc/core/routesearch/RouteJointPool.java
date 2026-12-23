@@ -24,6 +24,9 @@ import java.util.function.Predicate;
 
 final class RouteJointPool {
 
+    private static final boolean LINKS = Boolean.getBoolean("pkc.route.jointLinks");
+    int links;
+    private static final int SAME_CLIMBS = Integer.getInteger("pkc.route.jointSameClimbs", 0);
     private static final double[] PRICES = prices(System.getProperty("pkc.route.jointPrices", "9,30"));
     private static final boolean STEPPED = !"false".equals(System.getProperty("pkc.route.jointStepped"));
     private static final boolean HELD = !"false".equals(System.getProperty("pkc.route.jointHeld"));
@@ -440,6 +443,13 @@ final class RouteJointPool {
             }
             i = j + 1;
         }
+        if (LINKS) {
+            Set<Node> on = new HashSet<Node>();
+            for (int i = 0; i < stays; i++) {
+                on.add(row.legs[i].to);
+            }
+            hop(new ArrayList<Leg>(known.values()), row.ticks(), on);
+        }
         return legs() > before;
     }
 
@@ -664,6 +674,7 @@ final class RouteJointPool {
         int usual;
         int rank;
         boolean on;
+        boolean link;
         private int failed = -1;
         private int passed;
         private int left;
@@ -793,7 +804,7 @@ final class RouteJointPool {
             on.add(row.legs[i].to);
         }
         for (Climbs c : climbs) {
-            c.on = on.contains(c.from) && on.contains(c.to);
+            c.on = c.link || on.contains(c.from) && on.contains(c.to);
             c.usual = NEVER;
             for (Leg leg : c.from.out) {
                 c.usual = leg.to == c.to ? Math.min(c.usual, leg.steps.length) : c.usual;
@@ -802,12 +813,12 @@ final class RouteJointPool {
         }
     }
 
-    private synchronized void hop(List<Leg> found, int below) {
+    private synchronized void hop(List<Leg> found, int below, Set<Node> on) {
         reach(found);
         for (Node a : nodes) {
             for (Node b : nodes) {
                 int at = a.soonest;
-                if (a == b || a.run == null || b.run == null || a.springs || b.springs || at >= NEVER || b.rest >= NEVER || at + b.rest >= below || reaches(b, a)) {
+                if (a == b || on != null && on.contains(a) == on.contains(b) || a.run == null || b.run == null || a.springs || b.springs || at >= NEVER || b.rest >= NEVER || at + b.rest >= below || reaches(b, a)) {
                     continue;
                 }
                 double[] from = {a.x, a.z};
@@ -846,7 +857,10 @@ final class RouteJointPool {
                     }
                 }
                 if (!ways.isEmpty()) {
-                    climbs.add(new Climbs(a, b, -1, ways));
+                    Climbs link = new Climbs(a, b, -1, ways);
+                    link.link = on != null;
+                    links += on == null ? 0 : ways.size();
+                    climbs.add(link);
                 }
             }
         }
@@ -893,7 +907,7 @@ final class RouteJointPool {
         varyNanos.addAndGet(System.nanoTime() - began);
         synchronized (this) {
             if (last && hops && nearest(below) == null) {
-                hop(found, below);
+                hop(found, below, null);
             }
             return known.size() > before || nearest(below) != null;
         }
@@ -901,7 +915,14 @@ final class RouteJointPool {
 
     private void vary(Leg leg) {
         RouteJointCatch.Way bare = RouteJointCatch.bare(leg.steps, leg.path, leg.thrust);
-        List<RouteJointCatch.Way> ways = RouteJointCatch.others(world, leg.steps, leg.path, leg.thrust, leg.from == source && start.motionY < 0.0 && !start.onGround ? start.motionY : Double.NaN, leg.steps.length - 1);
+        List<RouteJointCatch.Way> ways = RouteJointCatch.others(world, leg.steps, leg.path, leg.thrust, leg.from == source && start.motionY < 0.0 && !start.onGround ? start.motionY : Double.NaN, leg.steps.length - 1 + SAME_CLIMBS);
+        List<RouteJointCatch.Way> same = new ArrayList<RouteJointCatch.Way>();
+        for (RouteJointCatch.Way way : ways) {
+            if (way.steps.length >= leg.steps.length) {
+                same.add(way);
+            }
+        }
+        ways.removeAll(same);
         if (roofs && leg.from != source) {
             ways.addAll(RouteJointHop.roofed(world, leg.steps, leg.path, leg.from.run));
         }
@@ -929,6 +950,10 @@ final class RouteJointPool {
             ways.removeIf(way -> ONCE && (known.containsKey(sign(leg.from, leg.to, way.steps)) || !tried.add(sign(leg.from, leg.to, way.steps))));
             if (!ways.isEmpty()) {
                 climbs.add(new Climbs(leg.from, leg.to, leg.id, ways));
+            }
+            same.removeIf(way -> known.containsKey(sign(leg.from, leg.to, way.steps)) || !tried.add(sign(leg.from, leg.to, way.steps)));
+            if (!same.isEmpty()) {
+                climbs.add(new Climbs(leg.from, leg.to, leg.id, same));
             }
         }
     }
