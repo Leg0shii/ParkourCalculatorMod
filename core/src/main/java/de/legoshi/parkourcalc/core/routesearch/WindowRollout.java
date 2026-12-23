@@ -733,15 +733,12 @@ final class WindowRollout {
             boolean walls = hitsWalls(i);
             boolean hitX = walls && b.collidedHorizontally && b.motionX == 0.0;
             boolean hitZ = walls && b.collidedHorizontally && b.motionZ == 0.0;
-            boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
-            boolean stopsX = hitX || slides && Math.abs(dx) >= SLIDE;
-            boolean stopsZ = hitZ || slides && Math.abs(dz) >= SLIDE;
             thrustX[i] = pushed[i] ? pushX(i) : hitX ? pushed(i, true) : dx - keepX * a.motionX;
             thrustZ[i] = pushed[i] ? pushZ(i) : hitZ ? pushed(i, false) : dz - keepZ * a.motionZ;
-            chain.freeX[i] = stopsX ? 0.0 : 1.0;
-            chain.freeZ[i] = stopsZ ? 0.0 : 1.0;
-            chain.carryX[i] = stopsX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
-            chain.carryZ[i] = stopsZ ? 0.0 : passes(gates, i, false, a.motionZ, keepZ) * dragZ;
+            chain.freeX[i] = hitX ? 0.0 : 1.0;
+            chain.freeZ[i] = hitZ ? 0.0 : 1.0;
+            chain.carryX[i] = hitX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
+            chain.carryZ[i] = hitZ ? 0.0 : passes(gates, i, false, a.motionZ, keepZ) * dragZ;
             double drag = drag(a, b);
             dragX = !hitX && Math.abs(dx) > 1.0e-4 ? b.motionX / dx : drag;
             dragZ = !hitZ && Math.abs(dz) > 1.0e-4 ? b.motionZ / dz : drag;
@@ -769,17 +766,14 @@ final class WindowRollout {
             boolean walls = hitsWalls(i);
             boolean hitX = walls && b.collidedHorizontally && b.motionX == 0.0;
             boolean hitZ = walls && b.collidedHorizontally && b.motionZ == 0.0;
-            boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
-            boolean stopsX = hitX || slides && Math.abs(dx) >= SLIDE;
-            boolean stopsZ = hitZ || slides && Math.abs(dz) >= SLIDE;
             thrustX[i] = pushed[i] ? pushX(i) : hitX ? pushed(i, true) : dx - keepX * a.motionX;
             thrustZ[i] = pushed[i] ? pushZ(i) : hitZ ? pushed(i, false) : dz - keepZ * a.motionZ;
-            double carryX = stopsX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
-            double carryZ = stopsZ ? 0.0 : passes(gates, i, false, a.motionZ, keepZ) * dragZ;
+            double carryX = hitX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
+            double carryZ = hitZ ? 0.0 : passes(gates, i, false, a.motionZ, keepZ) * dragZ;
             carry(gainX[i], gainX[i + 1], moveX, carryX, i);
             carry(gainZ[i], gainZ[i + 1], moveZ, carryZ, i);
-            moveX[i] = stopsX ? 0.0 : 1.0;
-            moveZ[i] = stopsZ ? 0.0 : 1.0;
+            moveX[i] = hitX ? 0.0 : 1.0;
+            moveZ[i] = hitZ ? 0.0 : 1.0;
             gainX[i + 1][i] = moveX[i];
             gainZ[i + 1][i] = moveZ[i];
             double drag = drag(a, b);
@@ -812,14 +806,16 @@ final class WindowRollout {
         double dz = b.posZ - a.posZ;
         boolean walls = hitsWalls(i);
         boolean slides = capped && (b.medium & Movement189.MEDIUM_LADDER) != 0;
-        boolean stopsX = walls && b.collidedHorizontally && b.motionX == 0.0 || slides && Math.abs(dx) >= SLIDE;
-        boolean stopsZ = walls && b.collidedHorizontally && b.motionZ == 0.0 || slides && Math.abs(dz) >= SLIDE;
+        boolean slowedX = slides && Math.abs(dx) >= SLIDE;
+        boolean slowedZ = slides && Math.abs(dz) >= SLIDE;
+        boolean stopsX = walls && b.collidedHorizontally && b.motionX == 0.0 || slowedX && !ignoreInertia;
+        boolean stopsZ = walls && b.collidedHorizontally && b.motionZ == 0.0 || slowedZ && !ignoreInertia;
         out[0] = stopsX || i == 0 ? 0.0 : (ignoreInertia ? 1.0 : passes(NO_GATES, i, true, a.motionX, keepX)) * dragged(i - 1, true);
         out[1] = stopsZ || i == 0 ? 0.0 : (ignoreInertia ? 1.0 : passes(NO_GATES, i, false, a.motionZ, keepZ)) * dragged(i - 1, false);
         out[2] = stopsX ? 0.0 : 1.0;
         out[3] = stopsZ ? 0.0 : 1.0;
-        out[4] = pushed[i] ? pushX(i) : stopsX ? pushed(i, true) : dx - keepX * a.motionX;
-        out[5] = pushed[i] ? pushZ(i) : stopsZ ? pushed(i, false) : dz - keepZ * a.motionZ;
+        out[4] = pushed[i] ? pushX(i) : stopsX || slowedX ? pushed(i, true) : dx - keepX * a.motionX;
+        out[5] = pushed[i] ? pushZ(i) : stopsZ || slowedZ ? pushed(i, false) : dz - keepZ * a.motionZ;
     }
 
     private double pushed(int tick, boolean alongX) {
