@@ -318,6 +318,7 @@ final class ExactRun {
         report.problem = problem;
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
+        ahead.add(new ExactDeepest(problem.deepest()));
         if (FIELD && problem.map != null && (ExactWater.ON || !problem.map.webbed())) {
             boolean shared = field != null && field.horizon >= problem.horizon;
             if (!shared) field = new ExactBackField(problem);

@@ -300,7 +300,7 @@ final class ExactCase {
         heights = new double[] {inside[1], inside[4], 0.0};
         liquids = null;
         region = inside;
-        deepest = inside[1];
+        deepest = Double.NEGATIVE_INFINITY;
         highest = inside[4];
         enclosed = false;
         margin = 0.0;
@@ -463,6 +463,10 @@ final class ExactCase {
             }
         }
         return enclosed;
+    }
+
+    double deepest() {
+        return deepest;
     }
 
     ProofRules rules() {
