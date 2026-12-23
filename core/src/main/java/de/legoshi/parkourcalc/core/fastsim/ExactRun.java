@@ -81,6 +81,7 @@ final class ExactRun {
     Decide decide;
     ProofSearch.Watch watch;
     double[][] cuts;
+    ExactGate gate;
     Consumer<String> say;
     BooleanSupplier stopped;
     ProofSearch.Result last;
@@ -307,6 +308,10 @@ final class ExactRun {
             if (!shared) report.seconds += field.seconds;
             tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
         }
+        if (decide != null && ExactRivalWaist.stored(problem)) {
+            waist(report, null, deadline);
+            return report;
+        }
         int turns = passes.size() + (refine == null ? 0 : rounds);
         int before = Integer.MAX_VALUE;
         int again = AGAIN;
@@ -321,6 +326,7 @@ final class ExactRun {
                     pass.sets, pass.near * Math.pow(LEAN_FINER, rise), prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
             search.cuts = cuts;
+            search.gate = gate;
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
@@ -333,7 +339,7 @@ final class ExactRun {
             search.frame = problem.region;
             search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
-            search.through = i + 1 < turns || cell != null || decide != null || LEAN > 0;
+            search.through = gate != null || i + 1 < turns || cell != null || decide != null || LEAN > 0;
             double joined = speeds(i);
             search.speeds = joined;
             search.rough = pass.rough();
@@ -448,9 +454,9 @@ final class ExactRun {
         long begin = System.nanoTime();
         ExactRivalWaist waist = new ExactRivalWaist(problem, ahead, this::halted, deadline);
         waist.say = say;
-        waist.rounded = trail.rounded;
+        waist.rounded |= trail != null && trail.rounded;
         if (decide instanceof ExactDuel) waist.learned = ((ExactDuel) decide).lines();
-        int verdict = waist.decide(r.layers, threads);
+        int verdict = waist.decide(r == null ? null : r.layers, threads);
         report.seconds += (System.nanoTime() - begin) / 1e9;
         report.found = verdict == Decide.FOUND;
         landed = waist.found;

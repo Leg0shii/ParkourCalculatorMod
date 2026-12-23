@@ -26,6 +26,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
     ExactRivalField rest;
     List<ExactRivalPlace> places;
     boolean probing;
+    boolean shaves;
     private boolean thinned;
     private int dull;
 
@@ -55,6 +56,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
         tree.lander = this::land;
         if (!rival.unsure) tree.walker = (kept, seconds) -> walk(problem, rival.entries, kept, trail, seconds, stop, found);
         tree.probing = probing;
+        tree.shaves |= shaves;
         tell("RIVAL graph places %d ways %d open %d %d unsure %s crept %d grazed %d of %d seconds %.2f", field.nodes, field.edges, field.openNodes(), field.openEdges(), rival.unsure, rival.crept, rival.grazed, rival.asked, (System.nanoTime() - begin) / 1.0e9);
         tree.truth = truth;
         if (truth != null) tell("TRUTH in the graph %s after tick %d", tree.holds(field), tree.deepest);
@@ -210,10 +212,24 @@ final class ExactRivalDecide implements ExactRun.Decide {
             at[t][0] += start.posX;
             at[t][1] += start.posZ;
         }
+        if (ExactStart.top != null) {
+            start = start.copy();
+            start.posX = at[0][0];
+            start.posZ = at[0][1];
+            start.motionX = at[0][2];
+            start.motionZ = at[0][3];
+        }
         ProofNode first = new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start),
                 ProofSet.point(start.posX, start.posZ, start.motionX, start.motionZ), null);
         List<List<Option>> open = new ArrayList<List<Option>>();
         int[] taken = new int[at.length];
+        if (ExactStart.top != null && Boolean.getBoolean("pkc.rival.show")) {
+            for (int i = 0; i < at.length; i++) tell("CHAIN %d x %.5f z %.5f v %.5f %.5f %s", i, at[i][0], at[i][1], at[i][2], at[i][3], places.get(i));
+            for (int mode : rules.modesOf(first)) {
+                rules.mode = mode;
+                rules.step(ExactLandWay.wrapped(first), next -> tell("  STEP y %.4f vy %.4f ground %s flags %d tile %s set %s", next.y, next.vy, next.ground, ExactRivalPlace.flags(next), rules.tile(next), next.set == null || next.set.empty() ? "none" : ExactGate.class.getSimpleName()));
+            }
+        }
         int looked = 0;
         int far = -1;
         String lost = "";
@@ -253,6 +269,10 @@ final class ExactRivalDecide implements ExactRun.Decide {
             if (way.modes != null) way.modes[t] = own.mode;
             way.steps.add(own.step);
             way.nodes.add(own.node);
+        }
+        if (ExactStart.top != null) {
+            for (t = 0; t < at.length; t++) tell("START WAY %d y %.4f vy %.4f ground %s x %.5f z %.5f v %.5f %.5f", t, way.nodes.get(t).y, way.nodes.get(t).vy, way.nodes.get(t).ground, at[t][0], at[t][1], at[t][2], at[t][3]);
+            return null;
         }
         way.free();
         return way;

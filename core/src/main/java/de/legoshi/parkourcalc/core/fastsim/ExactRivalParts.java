@@ -31,7 +31,7 @@ import java.util.zip.GZIPOutputStream;
 
 final class ExactRivalParts {
 
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
     private static final int BESIDE = 3;
 
     static final class Part {
@@ -61,18 +61,20 @@ final class ExactRivalParts {
     double closed;
     int refused;
     int runs;
+    boolean rounded;
 
     final List<String> history = new ArrayList<String>();
 
     private ExactRivalParts() {
     }
 
-    static ExactRivalParts of(List<Part> open, double closed, int refused, int runs, List<String> history) {
+    static ExactRivalParts of(List<Part> open, double closed, int refused, int runs, boolean rounded, List<String> history) {
         ExactRivalParts out = new ExactRivalParts();
         out.open.addAll(open);
         out.closed = closed;
         out.refused = refused;
         out.runs = runs;
+        out.rounded = rounded;
         out.history.addAll(history);
         return out;
     }
@@ -118,7 +120,7 @@ final class ExactRivalParts {
             }
             StringBuilder out = new StringBuilder(text(sum));
             for (String key : new TreeSet<String>(System.getProperties().stringPropertyNames())) {
-                if (!key.startsWith("pkc.proof") && !key.startsWith("pkc.rival") && !key.startsWith("pkc.learn") && !key.startsWith("pkc.exact")) continue;
+                if (!key.startsWith("pkc.") || key.startsWith("pkc.probe.") || key.startsWith("pkc.suite.")) continue;
                 if (key.startsWith("pkc.proof.waist") || key.endsWith(".threads") || key.endsWith(".seconds") || key.equals("pkc.rival.all")) continue;
                 out.append(' ').append(key).append('=').append(System.getProperty(key));
             }
@@ -160,8 +162,10 @@ final class ExactRivalParts {
 
     static Part again(Part part, String question, ExactSetShape shape) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        of(Collections.singletonList(part), 0.0, 0, 0, Collections.<String>emptyList()).write(bytes, question, shape);
-        return read(new ByteArrayInputStream(bytes.toByteArray()), "memory", question, shape).open.get(0);
+        of(Collections.singletonList(part), 0.0, 0, 0, false, Collections.<String>emptyList()).write(bytes, question, shape);
+        Part out = read(new ByteArrayInputStream(bytes.toByteArray()), "memory", question, shape).open.get(0);
+        out.learned = part.learned;
+        return out;
     }
 
     private void write(OutputStream to, String question, ExactSetShape shape) throws IOException {
@@ -174,6 +178,7 @@ final class ExactRivalParts {
             out.writeDouble(closed);
             out.writeInt(refused);
             out.writeInt(runs);
+            out.writeBoolean(rounded);
             out.writeInt(history.size());
             for (String line : history) out.writeUTF(line);
             out.writeInt(open.size());
@@ -239,6 +244,7 @@ final class ExactRivalParts {
             out.closed = in.readDouble();
             out.refused = in.readInt();
             out.runs = in.readInt();
+            out.rounded = in.readBoolean();
             int lines = in.readInt();
             for (int i = 0; i < lines; i++) out.history.add(in.readUTF());
             int parts = in.readInt();
