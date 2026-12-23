@@ -739,6 +739,9 @@ final class RouteOrderFlight {
         return sides().get(chain.size() - 1);
     }
 
+    private static final int GROWS = 1;
+    private static final double GROWS_OFF = 0.09;
+
     private double[][] leaps() {
         double[][] out = new double[chain.size()][];
         for (int i = 0; i < out.length; i++) {
@@ -1004,6 +1007,34 @@ final class RouteOrderFlight {
         } finally {
             enough = Double.POSITIVE_INFINITY;
         }
+    }
+
+    double grown(RouteOrderLabel label, int hops, List<double[]> goal) {
+        double least = label.miss;
+        List<RouteOrderLabel.Turn> known = label.turns;
+        List<RouteOrderLabel.Turn> now = Collections.<RouteOrderLabel.Turn>emptyList();
+        RouteOrderLabel anchor = label.before;
+        int solves = 0;
+        for (int more = 1; more <= hops && anchor != null; more++, anchor = anchor.before) {
+            if (anchor.x == null) {
+                continue;
+            }
+            label.turns = now;
+            misses(label, more, goal, LOOSE);
+            now = lastSides();
+            solves++;
+            if (label.miss < least) {
+                least = label.miss;
+                known = now;
+            }
+            if (least <= SURELY || solves > GROWS && label.miss > GROWS_OFF) {
+                break;
+            }
+        }
+        presses = true;
+        label.turns = known;
+        label.miss = least;
+        return least;
     }
 
     double misses(RouteOrderLabel label, int hops, List<double[]> goal, double cut) {

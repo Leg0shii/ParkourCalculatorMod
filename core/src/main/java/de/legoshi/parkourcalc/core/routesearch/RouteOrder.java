@@ -173,6 +173,7 @@ final class RouteOrder {
     private Map<List<Object>, RouteOrderLabel> reaches;
     private Map<Integer, Integer> soonest = new ConcurrentHashMap<Integer, Integer>();
     private static final double EVEN = 0.5;
+    private static final double GROWN = Double.parseDouble(System.getProperty("pkc.order.grown", "0.012"));
     private static final boolean HOPPED = !"false".equals(System.getProperty("pkc.order.hopped"));
     private final Set<List<Object>> hoppedBefore = Collections.synchronizedSet(new HashSet<List<Object>>());
     private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
@@ -855,6 +856,9 @@ final class RouteOrder {
             hops++;
         }
         boolean solves = flight.proves(to, hops, to.ends ? goalRects() : null, PROVED_MISS);
+        if (!solves && GROWN > 0.0) {
+            solves = flight.grown(to, hops, to.ends ? goalRects() : null) <= GROWN * GROWN;
+        }
         flights.add(flight);
         return solves;
     }
