@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
 import java.lang.reflect.Array;
 import java.util.ArrayList;
@@ -9,12 +11,14 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 
 final class RouteOrderFlight {
@@ -93,6 +97,8 @@ final class RouteOrderFlight {
     private static final double FAR = 0.5;
     private static final double SAME_CATCH = 0.0101;
     private static final double GIVE_UP = 0.0225;
+    private static final boolean CHANGES = !"false".equals(System.getProperty("pkc.order.changes"));
+    private static final boolean NEARER = !"false".equals(System.getProperty("pkc.order.besides"));
     private static final double LESS = 0.8;
     private static final double PRESSED = 1.0e-6;
     private static final double TOUCHES = 1.0e-5;
@@ -111,6 +117,8 @@ final class RouteOrderFlight {
         final PlanMap map;
         private static final int MOST_CELLS = 1 << 20;
         private final Map<Long, List<double[]>> near = new HashMap<Long, List<double[]>>();
+        private final Map<Long, Set<List<Integer>>> changing = new HashMap<Long, Set<List<Integer>>>();
+        IntFunction<FastWorld> worlds;
         private int gridX;
         private int gridZ;
         private int gridWide;
@@ -131,6 +139,30 @@ final class RouteOrderFlight {
                 }
             }
             grid();
+            for (int[] cell : map.timed == null || !CHANGES ? Collections.<int[]>emptyList() : map.timed.cells()) {
+                for (int x = cell[0] - 1; x <= cell[0] + 1; x++) {
+                    for (int z = cell[2] - 1; z <= cell[2] + 1; z++) {
+                        changing.computeIfAbsent(key(x, z), k -> new LinkedHashSet<List<Integer>>()).add(Arrays.asList(cell[0], cell[1], cell[2]));
+                    }
+                }
+            }
+        }
+
+        List<double[]> at(double x, double z, int tick) {
+            Set<List<Integer>> cells = changing.isEmpty() || worlds == null || tick < 1 ? null : changing.get(key(x, z));
+            if (cells == null) {
+                return at(x, z);
+            }
+            List<double[]> out = new ArrayList<double[]>(at(x, z));
+            FastWorld world = worlds.apply(tick - 1);
+            for (List<Integer> cell : cells) {
+                BlockKind kind = world.at(cell.get(0), cell.get(1), cell.get(2));
+                for (int q = 0; q < kind.boxCount; q++) {
+                    double[] r = WindowScene.grown(kind.boxes, q * 6, cell.get(0), cell.get(2));
+                    out.add(new double[]{r[0], r[1], r[2], r[3], cell.get(1) + kind.boxes[q * 6 + 1], cell.get(1) + kind.boxes[q * 6 + 4]});
+                }
+            }
+            return out;
         }
 
         @SuppressWarnings("unchecked")
@@ -1801,13 +1833,57 @@ final class RouteOrderFlight {
         return none;
     }
 
+    private boolean beside(int t) {
+        if (t - 1 <= done || halted(false, t - 1)) {
+            return false;
+        }
+        double x = relax.halt(true, t);
+        double z = relax.placeZ[t - 1];
+        for (double[] b : scene.at(x, z, offset + t)) {
+            if (inside(b, x, z) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
+                Integer known = real == null ? turns.get(corner(b, t - 1)) : null;
+                double at = real != null && offset + t < real.length ? real[offset + t - 1][2] : z;
+                int side = known != null && known >= 2 ? known : at < 0.5 * (b[2] + b[3]) ? 3 : 2;
+                double limit = (side & 1) == 0 ? -(face(b, side) + clear) : face(b, side) - clear;
+                if (bound(t - 1, side, limit, stands.get(t - 1) == null || !lands[t - 1] && !runs[t - 1])) {
+                    walls[side][t - 1] = b;
+                    worst = Math.max(worst, -clear(b, side, z));
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean along(int t) {
+        double x = relax.placeX[t];
+        double z = relax.halt(false, t);
+        for (double[] b : scene.at(x, z, offset + t)) {
+            if (inside(b, x, z) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
+                Integer known = real == null ? turns.get(corner(b, t)) : null;
+                double at = real != null && offset + t < real.length ? real[offset + t][0] : relax.placeX[t - 1];
+                int side = known != null && known < 2 ? known : at < 0.5 * (b[0] + b[1]) ? 1 : 0;
+                double limit = (side & 1) == 0 ? -(face(b, side) + clear) : face(b, side) - clear;
+                if (bound(t, side, limit)) {
+                    walls[side][t] = b;
+                    worst = Math.max(worst, -clear(b, side, x));
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private boolean crossed(int t) {
+        if (NEARER && crosses && t < n && (halted(true, t) || halted(false, t))) {
+            return halted(true, t) ? beside(t) : along(t);
+        }
         if (!crosses || halted(true, t) || halted(false, t)) {
             return false;
         }
         double x = relax.placeX[t];
         double z = relax.placeZ[t - 1];
-        for (double[] b : scene.at(x, z)) {
+        for (double[] b : scene.at(x, z, offset + t)) {
             if (inside(b, x, z) && !(HELD && pressed(t - 1, b)) && !inside(b, x, relax.placeZ[t]) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
                 boolean told = real != null && offset + t < real.length && Math.abs(real[offset + t][1] - y[t]) <= ALIKE;
                 int alongX = taken(b, t, 0, (told ? real[offset + t][0] : relax.placeX[t - 1]) < 0.5 * (b[0] + b[1]) ? 1 : 0, told);
@@ -1868,7 +1944,7 @@ final class RouteOrderFlight {
             }
             more |= t < n && holds[t] && hangs(t) && slowed(t);
             double off = t < n && holds[t] && !bars[t] && hangs(t) ? -0.5 * inside : SAME;
-            for (double[] b : halted(true, t) || halted(false, t) ? Collections.<double[]>emptyList() : scene.at(x, z)) {
+            for (double[] b : halted(true, t) || halted(false, t) ? Collections.<double[]>emptyList() : scene.at(x, z, offset + t)) {
                 if (inside(b, x, z, off) && b[4] < to - SAME && b[5] > from + SAME) {
                     more |= out(t, b, x, z);
                     break;
@@ -2044,7 +2120,7 @@ final class RouteOrderFlight {
         double into = (side & 1) == 0 ? -DEEP : DEEP;
         double x = side < 2 ? known[t][0] + into : known[t][0];
         double z = side < 2 ? known[t - 1][2] : known[t][2] + into;
-        for (double[] b : scene.at(x, z)) {
+        for (double[] b : scene.at(x, z, t)) {
             if (inside(b, x, z) && b[4] < known[t][1] + BODY - SAME && b[5] > known[t][1] + SAME && Math.abs(known[t][side < 2 ? 0 : 2] - face(b, side)) < TOUCHES) {
                 return b;
             }

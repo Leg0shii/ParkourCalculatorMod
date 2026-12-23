@@ -103,6 +103,7 @@ final class RouteOrderLane {
         config.note = config.note == null ? note : config.note;
         search = new RouteOrder(map, region, config);
         search.from = same(start, map.map.origin) ? map.map.origin : start;
+        search.scene.worlds = worlds;
         RouteOrderLabel end = search.trace(real);
         if (end == null || !end.ends) {
             return null;
@@ -480,6 +481,7 @@ final class RouteOrderLane {
         config.stopped = stopped;
         search = new RouteOrder(map, region, config);
         search.from = same(start, map.map.origin) ? map.map.origin : start;
+        search.scene.worlds = worlds;
         search.known = known;
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {

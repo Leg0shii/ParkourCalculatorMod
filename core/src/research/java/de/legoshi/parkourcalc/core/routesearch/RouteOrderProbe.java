@@ -24,7 +24,7 @@ public final class RouteOrderProbe {
 
     public static void run(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal) throws IOException {
         long t0 = System.nanoTime();
-        RouteChainMap map = new RouteChainMap(world, start, Collections.singletonList(goal.region()), 4, () -> false);
+        RouteChainMap map = RouteChainMap.withPerches(world, timeline, start, Collections.singletonList(goal.region()), 4, () -> false);
         map.aim(goal.region());
         System.out.println(String.format(Locale.ROOT, "MAP %s left %.0f in %.1f s", map, map.start.left, (System.nanoTime() - t0) / 1.0e9));
         double[] there = there(map);

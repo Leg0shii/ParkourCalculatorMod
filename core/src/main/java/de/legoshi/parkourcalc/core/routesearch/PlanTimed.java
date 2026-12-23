@@ -121,6 +121,12 @@ final class PlanTimed {
         return out;
     }
 
+    List<int[]> cells() {
+        List<int[]> out = new ArrayList<int[]>();
+        cells.forEach(out::addAll);
+        return out;
+    }
+
     List<FastWorld> versions() {
         return versions;
     }
