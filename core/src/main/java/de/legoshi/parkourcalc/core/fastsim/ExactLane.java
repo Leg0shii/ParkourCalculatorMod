@@ -607,7 +607,7 @@ public final class ExactLane implements Runnable {
     }
 
     private int crew() {
-        if (config.calming.getAsBoolean()) return 1;
+        if (config.calming.getAsBoolean() || ticks() <= 0 && config.searching.getAsBoolean()) return 1;
         return config.searching.getAsBoolean() && !config.quiet.getAsBoolean() && ticks() != own ? config.threads : Math.max(config.threads, config.alone);
     }
 

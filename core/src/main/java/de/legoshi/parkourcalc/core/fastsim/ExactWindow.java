@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 final class ExactWindow {
 
     static final int PASSES = 3;
+    private static final boolean LAZY_TUBE = Boolean.getBoolean("pkc.rail.lazyTube");
     private static final boolean LAZY = !"false".equals(System.getProperty("pkc.rail.lazy"));
     static final int ROUNDS = 3;
     private static final boolean UPRIGHT = !"false".equals(System.getProperty("pkc.rail.upright"));
@@ -38,6 +39,7 @@ final class ExactWindow {
     boolean tube;
     boolean near = true;
     double thin;
+    int walkers = 1;
     ProofSearch.Watch watch;
     Consumer<String> say;
     List<ExactLand.Move> moves = Collections.emptyList();
@@ -61,6 +63,10 @@ final class ExactWindow {
 
     static boolean tube(int wide) {
         return wide >= WIDE;
+    }
+
+    private boolean lazy() {
+        return LAZY && (thin > 0.0 || tube && LAZY_TUBE);
     }
 
     private boolean close() {
@@ -157,9 +163,12 @@ final class ExactWindow {
         if (end.walk != null) end.walk.before = walk -> {
             walk.seeks = SEEKS;
             walk.upright = UPRIGHT;
-            if (thin == 0.0 || !LAZY) rail.lead(walk, round % ExactRail.KINDS, over);
+            if (!lazy()) rail.lead(walk, round % ExactRail.KINDS, over);
         };
-        if (end.walk != null && thin > 0.0 && LAZY) end.walk.orders = worker -> rail.along(ExactRail.NEAREST);
+        if (end.walk != null && lazy()) {
+            end.walk.orders = worker -> rail.along((round + worker) % ExactRail.KINDS);
+            end.walk.threads = walkers;
+        }
         if (end.walk != null) end.walk.say = say;
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
