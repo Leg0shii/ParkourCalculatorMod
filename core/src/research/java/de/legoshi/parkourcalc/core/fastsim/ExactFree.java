@@ -27,6 +27,8 @@ public final class ExactFree {
     private static final boolean ALL = Boolean.getBoolean("pkc.free.all");
     private static final boolean LOUD = Boolean.getBoolean("pkc.free.say");
 
+    private static List<String> rows;
+
     private ExactFree() {
     }
 
@@ -85,6 +87,13 @@ public final class ExactFree {
             window.walkers = Integer.getInteger("pkc.free.walkers", 1);
             window.decides = System.getProperty("pkc.proof.decide", ExactDuel.WALK);
             if (LOUD) window.say = System.out::println;
+            window.keys = new int[path.size() - 1 - from];
+            window.yaws = new float[window.keys.length];
+            for (int i = 0; i < window.keys.length; i++) {
+                String[] f = rows.get(from + i).trim().split("\\s+");
+                window.keys[i] = Integer.parseInt(f[0]);
+                window.yaws[i] = Float.parseFloat(f[1]);
+            }
             window.ask(at - from, to - from, less, (long) (seconds * 1e9) - (System.nanoTime() - since));
             moves = window.moves;
             said = moves.isEmpty() ? window.said : "FOUND";
@@ -106,7 +115,7 @@ public final class ExactFree {
         double total = Double.parseDouble(args[4]);
         String out = args[5];
         RouteBenchSuite.Problem p = ProofMain.load();
-        List<String> rows = Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8);
+        rows = Files.readAllLines(Paths.get(file), StandardCharsets.UTF_8);
         List<FastPlayer> path = ProofMain.route(p, file);
         ProofSearch.Goal goal = ProofMain.problem(p, 1).goal;
         int ticks = path.size() - 1;
