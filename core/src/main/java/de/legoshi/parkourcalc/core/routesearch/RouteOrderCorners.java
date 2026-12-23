@@ -15,14 +15,16 @@ final class RouteOrderCorners {
     private static final int[] NEXT = {1, -1};
     private static final int CROSSING = RouteOrderDual.SIDES;
 
+    private final RouteOrderFlight.Scene scene;
     private final List<RouteOrderLabel> chain;
     private final Map<Integer, Map<List<Double>, Integer>> sides = new HashMap<Integer, Map<List<Double>, Integer>>();
     private final Map<Integer, Map<List<Double>, Integer>> crossings = new HashMap<Integer, Map<List<Double>, Integer>>();
 
-    private RouteOrderCorners(RouteOrderLabel end) {
+    private RouteOrderCorners(RouteOrderFlight.Scene scene, RouteOrderLabel end) {
+        this.scene = scene;
         chain = end.chain();
         for (RouteOrderLabel to : chain) {
-            for (RouteOrderLabel.Turn turn : to.turns) {
+            for (RouteOrderLabel.Turn turn : scene.spread(to.turns)) {
                 if (turn.side < 2 * CROSSING) {
                     (turn.side < CROSSING ? sides : crossings).computeIfAbsent(to.leaves() + turn.tick, t -> new HashMap<List<Double>, Integer>()).put(key(turn.block), turn.side);
                 }
@@ -34,9 +36,9 @@ final class RouteOrderCorners {
         return Arrays.stream(block).boxed().collect(Collectors.toList());
     }
 
-    static List<RouteOrderLabel> moved(RouteOrderLabel label, int most) {
+    static List<RouteOrderLabel> moved(RouteOrderFlight.Scene scene, RouteOrderLabel label, int most) {
         RouteOrderLabel end = label.settled();
-        RouteOrderCorners corners = new RouteOrderCorners(end);
+        RouteOrderCorners corners = new RouteOrderCorners(scene, end);
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         Set<List<Object>> made = new HashSet<List<Object>>();
         for (int[] load : label.loads.length > most ? Arrays.copyOf(label.loads, most) : label.loads) {
@@ -100,7 +102,7 @@ final class RouteOrderCorners {
         RouteOrderLabel at = chain.get(0).before;
         for (RouteOrderLabel to : chain) {
             RouteOrderLabel next = copy(at, to);
-            next.turns = to.turns.stream().map(turn -> changed(turn, to.leaves(), changes)).collect(Collectors.toList());
+            next.turns = scene.spread(to.turns).stream().map(turn -> changed(turn, to.leaves(), changes)).collect(Collectors.toList());
             at = next;
         }
         out.add(at);
