@@ -133,6 +133,7 @@ final class PlanWholeSolver {
 
     final PlanWholeChain chain = new PlanWholeChain(WindowRollout.MAX_TICKS);
     double worst;
+    boolean runs;
     int nodes;
     private double done = DONE;
     boolean proven;
@@ -269,6 +270,7 @@ final class PlanWholeSolver {
     boolean begin(List<PlanCandidate> plans) {
         take(plans);
         for (Piece piece : pool) {
+            piece.rollout.runs(runs);
             Arrays.fill(piece.rollout.eased, (byte) 0);
         }
         if (known == null) {
@@ -414,7 +416,7 @@ final class PlanWholeSolver {
 
     private static boolean slack(Piece piece, int j) {
         PlanReach.Climb held = piece.plan.held;
-        return PlanSlack.RUNS && held != null && !held.slips() && held.slack > 0 && j == held.slack - 1;
+        return piece.rollout.runs() && held != null && !held.slips() && held.slack > 0 && j == held.slack - 1;
     }
 
     private static boolean letsGo(Piece piece, int j) {

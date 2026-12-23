@@ -86,6 +86,7 @@ final class WindowRollout {
     PlanWholeWorlds whole;
     double[] heights;
     WindowSides.Side stop;
+    private boolean runs;
     boolean ignoreInertia;
     boolean capped;
     long ticks;
@@ -158,6 +159,17 @@ final class WindowRollout {
         rests[alongX ? 0 : 1][tick] = true;
         resting = true;
         knownPlan = null;
+    }
+
+    void runs(boolean on) {
+        if (runs != on) {
+            runs = on;
+            knownPlan = null;
+        }
+    }
+
+    boolean runs() {
+        return runs;
     }
 
     void moveOn() {
@@ -389,7 +401,7 @@ final class WindowRollout {
         if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
             keys[t] = eased(keys[t], eased[t]);
         }
-        if (!PlanSlack.RUNS && contact.climbedTo && t == contact.slack) {
+        if (!runs && contact.climbedTo && t == contact.slack) {
             keys[t] &= ~(FastMovement.W | FastMovement.A);
         }
         pushed[t] = GRIPS && climbsTo[t] >= 0 && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
@@ -594,7 +606,7 @@ final class WindowRollout {
         }
         double along = Math.max(low, Math.min(high, alongX ? way[0] : way[1]));
         double most = 1.0 - LEAST_PRESS;
-        if (PlanSlack.RUNS) {
+        if (runs) {
             double off = alongX ? face.normalZ * (face.wall - p.posZ - p.motionZ) : face.normalX * (face.wall - p.posX - p.motionX);
             double need = off / push + LEAST_PRESS;
             most = need > LEAST_PRESS && need < 1.0 ? Math.min(most, Math.sqrt(1.0 - need * need)) : most;

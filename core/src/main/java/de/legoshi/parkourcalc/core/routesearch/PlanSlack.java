@@ -4,9 +4,13 @@ final class PlanSlack {
 
     static final int TICKS = 2;
     private static final boolean ON = !"false".equals(System.getProperty("pkc.route.slackClimbs"));
-    static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.slackRuns"));
+    private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.slackRuns"));
 
     private PlanSlack() {
+    }
+
+    static boolean mayRun(PlanCandidate plan) {
+        return RUNS && plan.held != null && plan.held.slack > 0 && !plan.held.slips() && !plan.ladder.wet();
     }
 
     static void leave(PlanReach reach, PlanReach.Leg leg, PlanReach.Climb held, int face, PlanCells cells, int tick, double y, int limit) {
