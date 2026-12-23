@@ -23,7 +23,7 @@ final class ProofMap {
 
     static final int NEVER = 1 << 20;
     private static final double STEP = 0.6F;
-    private static final double EDGE = 1.0e-5;
+    static final double EDGE = 1.0e-5;
     private static final double CLIMB = 0.1177;
     private static final double RUNG = 0.1181;
     private static final double AIR_PUSH = 0.02601;
@@ -1215,7 +1215,11 @@ final class ProofMap {
 
     boolean trips(ProofNode node, double x0, double x1, double z0, double z1) {
         if (!node.ground) return false;
-        for (Pad q : pads) if ((above(q, node.low, node.high) || snagged(q, node.low, node.high)) && gap(q, x0, x1, z0, z1) <= walked[1] + EDGE) return true;
+        if (node.slow == node.fast) {
+            for (Pad q : view(node).over(this)) if (gap(q, x0, x1, z0, z1) <= walked[1] + EDGE) return true;
+        } else {
+            for (Pad q : pads) if ((above(q, node.low, node.high) || snagged(q, node.low, node.high)) && gap(q, x0, x1, z0, z1) <= walked[1] + EDGE) return true;
+        }
         return under(x0, x1, z0, z1, node.low, node.high, walked[1] + EDGE);
     }
 
@@ -2443,20 +2447,27 @@ final class ProofMap {
         return out;
     }
 
+    Window view(ProofNode node) {
+        return window(node.low, node.high, node.slow, node.fast, node.ground);
+    }
+
     private long[] ways(Window window, int index, ProofNode node, boolean trips) {
-        long[] out = new long[2];
+        return ways(window, index, node.ground, trips, new long[2]);
+    }
+
+    long[] ways(Window window, int index, boolean ground, boolean trips, long[] out) {
         Pad to = useful[index];
-        if (to.slowest > 0.0 && swiftest(window.arc, window.high, node.ground, to) < to.slowest) return out;
+        if (to.slowest > 0.0 && swiftest(window.arc, window.high, ground, to) < to.slowest) return out;
         out[0] = lands(window.arc, window.under, 0, window.low, window.high, to);
         out[1] = 0;
-        if (node.ground) {
+        if (ground) {
             out[0] |= lands(DROP, 0, window.low, window.high, to);
             if (!to.touch() && to.low <= window.high + STEP + EDGE && to.high >= window.low - EDGE) {
                 out[0] |= 2L;
             }
             out[1] |= leaps(window.low, window.high, to, trips);
         }
-        for (Hit hit : window.hits) out[node.ground ? 1 : 0] |= hit.falls(index);
+        for (Hit hit : window.hits) out[ground ? 1 : 0] |= hit.falls(index);
         return out;
     }
 
@@ -2669,7 +2680,7 @@ final class ProofMap {
         return wanted;
     }
 
-    private static final class Window {
+    static final class Window {
         final double low;
         final double high;
         final double slow;
@@ -2683,6 +2694,7 @@ final class ProofMap {
         Hit[] hits = CLEAR;
         volatile int ready;
         AtomicReferenceArray<long[]> own;
+        private volatile Pad[] over;
 
         Window(double low, double high, double slow, double vy, boolean ground) {
             this.slow = slow;
@@ -2706,6 +2718,14 @@ final class ProofMap {
             falls = new long[pads];
             out.sort((a, b) -> Integer.compare(a.tick, b.tick));
             hits = out.toArray(new Hit[0]);
+        }
+
+        Pad[] over(ProofMap map) {
+            Pad[] out = over;
+            if (out != null) return out;
+            List<Pad> found = new ArrayList<Pad>();
+            for (Pad q : map.pads) if (map.above(q, low, high) || map.snagged(q, low, high)) found.add(q);
+            return over = found.toArray(new Pad[0]);
         }
 
         synchronized void fill(ProofMap map, int until) {
