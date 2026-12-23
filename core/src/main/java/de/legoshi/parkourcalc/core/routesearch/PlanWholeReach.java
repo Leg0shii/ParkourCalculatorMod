@@ -77,8 +77,7 @@ final class PlanWholeReach {
         anywhere();
         for (int t = n; t > 0; t--) {
             int j = t - 1;
-            clip(1.0, 0.0, high[axis][t] + slack - free[t]);
-            clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
+            between(high[axis][t] + slack - free[t], free[t] - low[axis][t] + slack);
             if (behind[axis][t].length < 2 * size) {
                 behind[axis][t] = new double[4 * size];
             }
@@ -312,8 +311,7 @@ final class PlanWholeReach {
             thrust(chain, axis, j, slack);
             shift(push[j] * 0.5 * (far[0] + far[1]));
             spread(push[j] * 0.5 * (far[1] - far[0]));
-            clip(1.0, 0.0, high[axis][t] + slack - free[t]);
-            clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
+            between(high[axis][t] + slack - free[t], free[t] - low[axis][t] + slack);
             if (size == 0) {
                 return false;
             }
@@ -330,8 +328,7 @@ final class PlanWholeReach {
         }
         for (int t = w.backTo; t > 1; t--) {
             int j = t - 1;
-            clip(1.0, 0.0, high[axis][t] + slack - free[t]);
-            clip(-1.0, 0.0, free[t] - low[axis][t] + slack);
+            between(high[axis][t] + slack - free[t], free[t] - low[axis][t] + slack);
             thrust(chain, axis, j, slack);
             shift(-push[j] * 0.5 * (far[0] + far[1]));
             spread(push[j] * 0.5 * (far[1] - far[0]));
@@ -709,6 +706,24 @@ final class PlanWholeReach {
         from = to;
         to = was;
         size = count;
+    }
+
+    private void between(double most, double least) {
+        if (most > FAR && least > FAR || holds(from, size, -least, most)) {
+            return;
+        }
+        clip(1.0, 0.0, most);
+        clip(-1.0, 0.0, least);
+    }
+
+    private static boolean holds(double[] shape, int corners, double low, double high) {
+        for (int i = 0; i < corners; i++) {
+            double x = shape[2 * i];
+            if (!(x <= high && x >= low)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void clip(double x, double v, double limit) {

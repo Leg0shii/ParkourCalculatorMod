@@ -30,8 +30,21 @@ final class PlanWholePlace {
         }
     }
 
+    static final class Sifted {
+        final PlanAlive alive;
+        final Set<Long> listed;
+        final Map<Long, Boolean> wanted;
+
+        Sifted(PlanAlive alive, Set<Long> listed, Map<Long, Boolean> wanted) {
+            this.alive = alive;
+            this.listed = new HashSet<Long>(listed);
+            this.wanted = new HashMap<Long, Boolean>(wanted);
+        }
+    }
+
     final PlanMap map;
     final PlanWholePlace shared;
+    final Map<List<Object>, Sifted> sifted = new HashMap<List<Object>, Sifted>();
     int wet = PlanMap.NONE;
     PlanWholeSpread spread;
     PlanWholeTrunks trunks;
