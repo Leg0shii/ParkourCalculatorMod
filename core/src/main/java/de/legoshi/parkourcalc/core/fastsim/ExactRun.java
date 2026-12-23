@@ -98,6 +98,7 @@ final class ExactRun {
     private static final double THIN_SHARE = Double.parseDouble(System.getProperty("pkc.proof.thinShare", "0.25"));
     private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", PARTED ? 600 : 20000);
     private static final int LEAN = Integer.getInteger("pkc.proof.lean", 0);
+    private static final int LEAN_LEVEL = Integer.getInteger("pkc.proof.leanLevel", 0);
     private static final int LEAN_SETS = Integer.getInteger("pkc.proof.leanSets", 16);
     private static final double LEAN_RISE = Double.parseDouble(System.getProperty("pkc.proof.leanRise", "2"));
     private static final double LEAN_FINER = Double.parseDouble(System.getProperty("pkc.proof.leanFiner", "0.6"));
@@ -277,16 +278,26 @@ final class ExactRun {
     private int rise;
     private int[] leaned;
 
+    private int[] leanedLevel;
+
     private int[] lean(int sets) {
         if (LEAN <= 0 || trail == null) return null;
+        return leaned = lean(sets, LEAN, trail.kept, leaned);
+    }
+
+    private int[] leanLevel(int sets) {
+        if (LEAN <= 0 || LEAN_LEVEL <= 0 || trail == null) return null;
+        return leanedLevel = lean(sets, LEAN_LEVEL, trail.level, leanedLevel);
+    }
+
+    private int[] lean(int sets, int budget, List<Integer> kept, int[] before) {
         int[] out = new int[problem.horizon + 2];
-        double room = LEAN * Math.pow(LEAN_RISE, rise);
+        double room = budget * Math.pow(LEAN_RISE, rise);
         for (int t = 0; t < out.length; t++) {
-            int places = t < trail.kept.size() ? trail.kept.get(t) : 0;
+            int places = t < kept.size() ? kept.get(t) : 0;
             out[t] = Math.max(sets, places == 0 ? sets : (int) Math.min(LEAN_SETS, room / places));
-            if (leaned != null) out[t] = Math.max(out[t], leaned[t]);
+            if (before != null) out[t] = Math.max(out[t], before[t]);
         }
-        leaned = out;
         return out;
     }
 
@@ -325,6 +336,7 @@ final class ExactRun {
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
             search.setsAt = pass.box ? null : lean(pass.sets);
+            search.levelSetsAt = pass.box ? null : leanLevel(pass.sets);
             search.stop = this::halted;
             search.branches = pass.parted;
             search.sectors = pass.parted ? SECTORS : 0;
