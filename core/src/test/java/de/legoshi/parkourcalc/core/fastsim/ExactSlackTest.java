@@ -95,4 +95,20 @@ public class ExactSlackTest {
         for (ExactSlack.Spot next = slack.take(); next != null && asked < 1000; next = slack.take(), asked++) slack.answered(next, false, true);
         assertTrue(asked > 6 && asked < 1000);
     }
+
+    @Test
+    public void twoRoutesThatEachSaveATickElsewhereMakeOneThatSavesBoth() {
+        List<FastPlayer> way = way(0);
+        List<FastPlayer> early = ExactTimed.without(way, 20);
+        List<FastPlayer> late = ExactTimed.without(way, 90);
+        List<FastPlayer> both = ExactTimed.mix(early, late);
+        assertEquals(way.size() - 2, both.size());
+        assertEquals(way.get(way.size() - 1).posZ, both.get(both.size() - 1).posZ, 0.0);
+    }
+
+    @Test
+    public void aRouteMixedWithItselfSavesNothing() {
+        List<FastPlayer> way = way(0);
+        assertTrue(ExactTimed.mix(way.subList(0, 10), way.subList(0, 10)) == null);
+    }
 }
