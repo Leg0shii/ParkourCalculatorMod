@@ -666,6 +666,7 @@ final class RouteOrder {
         flew = end;
         soonest = new ConcurrentHashMap<Integer, Integer>();
         aside.clear();
+        modest = false;
         hoppedBefore.clear();
         Map<List<Object>, RouteOrderLabel> flown = reaches;
         Map<List<Object>, Swap> all = new LinkedHashMap<List<Object>, Swap>();
@@ -703,6 +704,13 @@ final class RouteOrder {
             }
             queue.addAll(aside);
             aside.clear();
+            if (MODEST > 0.0 && even == 0 && ends.isEmpty() && !modest) {
+                modest = true;
+                List<Swap> waits = new ArrayList<Swap>(queue);
+                queue.clear();
+                waits.forEach(swap -> swap.rank = likely(swap.gain));
+                queue.addAll(waits);
+            }
             goes = INSISTS && ends.isEmpty() && asked.get() < BARREN * most && !queue.isEmpty() && !config.stopped.getAsBoolean();
             if (ends.isEmpty()) {
                 landings.forEach(label -> futile.merge(arrivals.getOrDefault(label, label.tick), label.tick, Math::max));
@@ -1094,6 +1102,13 @@ final class RouteOrder {
     private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.order.aside"));
     private final List<Swap> aside = new ArrayList<Swap>();
 
+    private static final double MODEST = Double.parseDouble(System.getProperty("pkc.order.modest", "3"));
+    private boolean modest;
+
+    private double likely(double gain) {
+        return modest && gain > MODEST ? 2.0 * MODEST - gain : gain;
+    }
+
     private Swap next(PriorityQueue<Swap> queue) {
         synchronized (queue) {
             while (!queue.isEmpty()) {
@@ -1102,7 +1117,7 @@ final class RouteOrder {
                     return swap;
                 }
                 double now = swap.hoped();
-                double rank = now - swap.alike();
+                double rank = likely(now) - swap.alike();
                 int turn = turn(swap.spent);
                 if (now > 0.0 && (rank >= swap.rank && turn == swap.turn || queue.isEmpty())) {
                     return swap;
