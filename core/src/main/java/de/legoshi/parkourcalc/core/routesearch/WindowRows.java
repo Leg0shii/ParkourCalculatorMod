@@ -29,6 +29,7 @@ final class WindowRows {
     private static final double HAIR = 1.0e-9;
     private static final double STUCK = 1.0e-10;
     private static final boolean STEP_CORNERS = !"false".equals(System.getProperty("pkc.plan.stepCorners"));
+    private static final boolean STUCK_ROWS = !"false".equals(System.getProperty("pkc.plan.stuckRows"));
     private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.plan.aside"));
     private static final double CLEAR = 1.0e-3;
     private static final double GROUND_DRAG = 0.546;
@@ -1334,7 +1335,7 @@ final class WindowRows {
         }
         boolean stuckX = p.collidedHorizontally && p.motionX == 0.0 && (box[0] > p.posX || box[1] < p.posX);
         boolean stuckZ = p.collidedHorizontally && p.motionZ == 0.0 && (box[2] > p.posZ || box[3] < p.posZ);
-        boolean aside = stuckX != stuckZ && t < rollout.length;
+        boolean aside = stuckX != stuckZ && t < rollout.length && (!STUCK_ROWS || (stuckZ ? leaves(box[0], box[1], p.posX) : leaves(box[2], box[3], p.posZ)));
         double clearX = aside && stuckZ ? CLEAR : 0.0;
         double clearZ = aside && stuckX ? CLEAR : 0.0;
         if (box[0] - p.posX > -RELEVANT && !(aside && stuckX)) {
@@ -1349,6 +1350,10 @@ final class WindowRows {
         if (p.posZ - box[3] > -RELEVANT && !(aside && stuckZ)) {
             add(t, 0, 1, p.posZ - box[3] + clearZ);
         }
+    }
+
+    private static boolean leaves(double low, double high, double at) {
+        return low + CLEAR > at || high - CLEAR < at;
     }
 
     private static boolean haltedAlong(FastPlayer p, boolean alongX) {
