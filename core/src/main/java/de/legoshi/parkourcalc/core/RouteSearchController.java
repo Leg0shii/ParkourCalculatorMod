@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.fastsim.ExactLane;
@@ -64,6 +65,7 @@ public final class RouteSearchController {
 
     public enum Mode { ROUTE, SHORTEN }
 
+    private static final long REFUSED_NANOS = 3_000_000_000L;
     private static final int FIELD_MARGIN = 16;
     private static final int FIELD_BELOW = 24;
     private static final long UNLOOP_NANOS = 3_000_000_000L;
@@ -328,6 +330,7 @@ public final class RouteSearchController {
     private long wideStart;
     private boolean raceWidths = !"false".equals(System.getProperty("pkc.route.race"));
     private final java.util.concurrent.atomic.AtomicBoolean warmupCancel = new java.util.concurrent.atomic.AtomicBoolean();
+    private long refusedSince;
     private boolean warmupStarted;
     private volatile String warmupNote = "no warm-up";
     private volatile String p0Note = "";
@@ -1869,6 +1872,7 @@ public final class RouteSearchController {
         planned = null;
         search = null;
         fast = null;
+        refusedSince = 0L;
         phase = Phase.RUNNING;
         resultNoted = false;
         gainTicks = 0;
@@ -3384,6 +3388,7 @@ public final class RouteSearchController {
             SimTrace.enter(was);
             stage("snapshot", snapshotStart, 0, 0);
         }
+        if (fast != null && !fastPlaysLikeTheGame()) fast = null;
         beamStage = 0;
         baseExpanded = expanded;
         baseElapsed = elapsedNanos;
@@ -3764,6 +3769,7 @@ public final class RouteSearchController {
             if (rcx != null) rcx.cancel();
             stopPress();
         }
+        if (!changed && gameRefuses() && searchesInTheGame()) return;
         boolean pressing = pressing(changed);
         final RouteSearch s = search;
         if (fast == null) {
@@ -4924,8 +4930,10 @@ public final class RouteSearchController {
         List<InputRow> rows = verified(c);
         if (rows == null) {
             if (!keptShown) refused(c);
+            if (liveTicks == 0 && refusedSince == 0L) refusedSince = System.nanoTime();
             return;
         }
+        refusedSince = 0L;
         dropPress();
         int e = searchEnd;
         place(rows, c.source);
@@ -5781,6 +5789,9 @@ public final class RouteSearchController {
                 }
                 String parted = verify(rows);
                 if (parted != null) {
+                    search = s;
+                    if (searchesInTheGame()) return;
+                    search = null;
                     fail(parted);
                     return;
                 }
@@ -5809,6 +5820,34 @@ public final class RouteSearchController {
                 ? String.format(Locale.ROOT, "No route found. The search starts in the air at tick %d, check the row before it",
                         searchEnd + 1)
                 : searchedNote(planned == null ? 0 : planned.firstPossibleTick(), planned == null ? 0 : planned.longestTried(), deepest));
+    }
+
+    private boolean fastPlaysLikeTheGame() {
+        final FastRoute f = fast;
+        final Checkpoint cp = searchStart;
+        final int index = searchEnd;
+        final RouteSearch.Patches p = searchPatches;
+        final InputRow template = templateAt(index);
+        long started = System.nanoTime();
+        boolean same = mc.runOnServerThread(() -> f.playsLikeTheGame(simulator, cp, template, p, index));
+        if (!same) stage("the game moves differently", started, 0, 0);
+        return same;
+    }
+
+    private boolean searchesInTheGame() {
+        if (fast.world.rules() == MovementRules.V1_8_9 || userStopped || liveTicks > 0 || spanCap < Integer.MAX_VALUE) return false;
+        stopPortfolio();
+        search.cancel();
+        crew.running().halt();
+        refusedSince = 0L;
+        fast = null;
+        beamStage = 0;
+        launch();
+        return true;
+    }
+
+    private boolean gameRefuses() {
+        return fast != null && refusedSince != 0L && liveTicks == 0 && System.nanoTime() - refusedSince > REFUSED_NANOS;
     }
 
     private String verify(List<InputRow> rows) {
