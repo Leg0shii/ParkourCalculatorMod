@@ -379,7 +379,7 @@ final class RouteOrderTune {
     }
 
     private void widened() {
-        if (wide || !goes()) {
+        if (wide || limit < MOST_TRIED || !goes()) {
             return;
         }
         wide = true;

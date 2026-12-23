@@ -89,6 +89,9 @@ final class RouteOrder {
     private static final boolean TELLS = Boolean.getBoolean("pkc.order.swapsTrace");
     private static final int EXTRA = 4;
     private static final int CLIMBS_ON = 16;
+    private static final int APART = 3;
+    private static final int EACH = 2;
+    private static final double HEIGHTS = 4.0;
     private static final double SLACK = 1.0;
     private static final int ABOVE = 3;
     private static final int RECENT = 6;
@@ -362,6 +365,7 @@ final class RouteOrder {
         queue.addAll(all.values());
         AtomicInteger asked = new AtomicInteger();
         Set<RouteOrderLabel> landings = Collections.synchronizedSet(new LinkedHashSet<RouteOrderLabel>());
+        Set<RouteOrderLabel> climbs = Collections.synchronizedSet(new LinkedHashSet<RouteOrderLabel>());
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
             run(crew, config.threads, i -> {
@@ -376,6 +380,9 @@ final class RouteOrder {
                         }
                     } else if (swap.at.tick < swap.to.tick) {
                         landings.add(swap.at);
+                        if (swap.way.size() == 1 && swap.way.get(0).ladder >= 0) {
+                            climbs.addAll(catches(swap));
+                        }
                         if (TELLS) {
                             StringBuilder way = new StringBuilder();
                             swap.way.forEach(step -> way.append(' ').append(step.ladder >= 0 ? "l" : "").append(chain.name(step.to)));
@@ -387,8 +394,8 @@ final class RouteOrder {
         } finally {
             crew.shutdown();
         }
-        joined(end, landings, LOOSE);
-        return landings.size();
+        joined(end, landings, LOOSE, climbs);
+        return landings.size() + climbs.size();
     }
 
     private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, double ticks, int left, Map<List<Object>, Swap> all) {
@@ -447,6 +454,9 @@ final class RouteOrder {
         if (best == null) {
             asked.incrementAndGet();
             best = soonest(swap.at, step, ends);
+            if (TELLS) {
+                config.note.accept(String.format(Locale.ROOT, "FLIES %d %s to %s%s hoped %d takes %d%s", swap.at.tick, swap.at.node == null ? "?" : chain.name(swap.at.node), step.ladder >= 0 ? "l" + step.ladder + " " : "", chain.name(step.to), step.ticks, best == null ? -1 : best.tick - swap.at.tick, ends ? " end" : ""));
+            }
             learned.merge(Arrays.asList(swap.at.surface, step.ladder, step.to.surface), best == null ? NEVER : best.tick - swap.at.tick, Math::min);
             flown.put(new ArrayList<Object>(swap.key), best == null ? NOWHERE : best);
         }
@@ -459,15 +469,8 @@ final class RouteOrder {
             if (best != null && (step.ladder < 0 || run + step.ticks > best.tick - at.tick)) {
                 break;
             }
-            Leaving leaving = new Leaving(at);
-            leaving.all = true;
-            leaving.aim = step.to.surface;
-            leaving.over = step.ladder;
-            leaving.soonest = step.ticks;
-            leaving.run = run;
-            leaving.fly(leaving.after(run));
-            for (RouteOrderLabel to : leaving.out) {
-                best = to.surface == step.to.surface && to.leg.climb != null == step.ladder >= 0 && (ends || to.bounce <= 0.0) && to.ends == ends && (best == null || to.tick < best.tick) ? to : best;
+            for (RouteOrderLabel to : flown(at, step, run, step.ticks + (step.ladder >= 0 ? CLIMBS_ON : EXTRA), ends)) {
+                best = best == null || to.tick < best.tick ? to : best;
             }
             if (best != null) {
                 best.node = step.to;
@@ -489,7 +492,48 @@ final class RouteOrder {
         joined(end, null, LOOPS);
     }
 
+    private List<RouteOrderLabel> catches(Swap swap) {
+        Step step = swap.way.get(0);
+        Map<List<Object>, RouteOrderLabel> out = new LinkedHashMap<List<Object>, RouteOrderLabel>();
+        int last = swap.to.tick - swap.from.tick;
+        for (int run : RUN_UPS) {
+            if (run + step.ticks >= last || config.stopped.getAsBoolean()) {
+                break;
+            }
+            for (RouteOrderLabel to : flown(swap.from, step, run, last - run, swap.to.ends)) {
+                int sooner = swap.to.tick - to.tick;
+                List<Object> key = Arrays.<Object>asList(sooner, Math.round(PlanReach.height(to.leg.climb.height, map) * HEIGHTS));
+                if (sooner > 0 && sooner % APART == 1 && !out.containsKey(key)) {
+                    to.node = step.to;
+                    to.left = step.to.left;
+                    out.put(key, to);
+                }
+            }
+        }
+        List<RouteOrderLabel> sorted = new ArrayList<RouteOrderLabel>(out.values());
+        sorted.sort(Comparator.comparingInt((RouteOrderLabel to) -> to.run).thenComparingDouble(to -> to.leg.climb.height));
+        Map<Integer, Integer> each = new HashMap<Integer, Integer>();
+        sorted.removeIf(to -> each.merge(to.tick, 1, Integer::sum) > EACH);
+        return sorted;
+    }
+
+    private List<RouteOrderLabel> flown(RouteOrderLabel at, Step step, int run, int limit, boolean ends) {
+        Leaving leaving = new Leaving(at);
+        leaving.all = true;
+        leaving.aim = step.to.surface;
+        leaving.over = step.ladder;
+        leaving.within = limit;
+        leaving.run = run;
+        leaving.fly(leaving.after(run));
+        leaving.out.removeIf(to -> to.surface != step.to.surface || to.leg.climb != null != step.ladder >= 0 || to.ends != ends || !ends && to.bounce > 0.0);
+        return leaving.out;
+    }
+
     private void joined(RouteOrderLabel end, Set<RouteOrderLabel> landings, int spare) {
+        joined(end, landings, spare, Collections.<RouteOrderLabel>emptySet());
+    }
+
+    private void joined(RouteOrderLabel end, Set<RouteOrderLabel> landings, int spare, Set<RouteOrderLabel> climbs) {
         int target = config.target;
         route = placed(end);
         config.target = end.tick - 1;
@@ -498,6 +542,9 @@ final class RouteOrder {
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
             join(crew, landings != null ? landings : route.subList(0, route.size() - 1).stream().filter(label -> label.surface >= 0).collect(Collectors.toCollection(LinkedHashSet::new)), spare, true);
+            if (!climbs.isEmpty()) {
+                join(crew, climbs, 0, true);
+            }
         } finally {
             crew.shutdown();
             route = null;
@@ -1399,7 +1446,7 @@ final class RouteOrder {
         private RouteOrderLabel like;
         private int aim = PlanMap.NONE;
         private int over = PlanMap.NONE;
-        private int soonest;
+        private int within;
 
         private Leaving(RouteOrderLabel from) {
             this.from = from;
@@ -1427,7 +1474,7 @@ final class RouteOrder {
                 return like.tick - like.leaves() + 1;
             }
             if (aim >= 0) {
-                return soonest + (over >= 0 ? CLIMBS_ON : EXTRA);
+                return within;
             }
             int most = Math.min(LONGEST, config.target - leaves);
             return real == null || leaves + 1 >= real.length ? most : Math.min(most, landing(real, leaves) - leaves + LATER);
@@ -1486,7 +1533,7 @@ final class RouteOrder {
         @Override
         public boolean wants(int contact, int tick) {
             if (aim >= 0) {
-                return contact == aim;
+                return contact == aim || contact < 0 && over >= 0;
             }
             return contact < 0 || real != null || beside != null && lands(contact) || beside == null && like != null && contact == like.surface || beside == null && like == null && from.tick + run + tick + least[contact] <= config.target;
         }
