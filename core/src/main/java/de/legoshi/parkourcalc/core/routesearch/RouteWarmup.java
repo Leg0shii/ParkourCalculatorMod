@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.RouteWarmupPress;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -64,13 +65,17 @@ public final class RouteWarmup {
         return Math.max(1, Math.min(MOST_THREADS, Runtime.getRuntime().availableProcessors() / 2));
     }
 
-    public static int run(final long budgetNanos, final int threads, final AtomicBoolean cancel) {
+    public static int run(long budgetNanos, int threads, AtomicBoolean cancel) {
+        return run(MovementRules.V1_8_9, budgetNanos, threads, cancel);
+    }
+
+    public static int run(final MovementRules rules, final long budgetNanos, final int threads, final AtomicBoolean cancel) {
         final ThreadGroup group = new ThreadGroup("pkc-route-warmup");
         final int[] found = new int[1];
         Thread driver = new Thread(group, new Runnable() {
             @Override
             public void run() {
-                found[0] = courses(group, budgetNanos, Math.max(1, threads), cancel);
+                found[0] = courses(group, rules, budgetNanos, Math.max(1, threads), cancel);
             }
         }, "pkc-route-warmup-driver");
         driver.setDaemon(true);
@@ -84,11 +89,11 @@ public final class RouteWarmup {
         return found[0];
     }
 
-    private static int courses(ThreadGroup group, long budgetNanos, int threads, AtomicBoolean cancel) {
+    private static int courses(ThreadGroup group, MovementRules rules, long budgetNanos, int threads, AtomicBoolean cancel) {
         long end = System.nanoTime() + budgetNanos;
         int planners = !PLANS ? 0 : threads < 4 ? 1 : threads / 4;
         for (int i = 0; i < planners; i++) {
-            plans(new ThreadGroup(group.getParent(), "pkc-route-warmup-plans"), i, end, cancel);
+            plans(new ThreadGroup(group.getParent(), "pkc-route-warmup-plans"), rules, i, end, cancel);
         }
         threads = Math.max(1, threads - planners);
         int found = 0;
@@ -97,17 +102,25 @@ public final class RouteWarmup {
             boolean solvable = course == Course.HOPS || course == Course.LINE;
             long share = Math.min(solvable ? SOLVED_COURSE_NANOS : COURSE_NANOS, budgetNanos / FIRST.length);
             long improve = course == Course.LINE ? IMPROVE_NANOS : COURSE_NANOS / 2;
-            RouteWarmupPress press = press(group, course, threads);
+            RouteWarmupPress press = press(group, rules, course, threads);
             if (press.run(Math.min(end, System.nanoTime() + share), improve, end, cancel)) found++;
             if (LOG) System.out.println("WARM " + course + " " + press.describe());
         }
         return found;
     }
 
-    private static void plans(ThreadGroup group, final int first, final long end, final AtomicBoolean cancel) {
+    private static void plans(ThreadGroup group, final MovementRules rules, final int first, final long end, final AtomicBoolean cancel) {
         Thread planner = new Thread(group, new Runnable() {
             @Override
             public void run() {
+                try {
+                    practise();
+                } catch (RuntimeException e) {
+                    if (!cancel.get()) throw e;
+                }
+            }
+
+            private void practise() {
                 BooleanSupplier over = () -> cancel.get() || System.nanoTime() >= end;
                 WarmCourse.Kind[] fixed = WarmCourse.Kind.values();
                 int known = fixed.length - 1;
@@ -115,12 +128,12 @@ public final class RouteWarmup {
                     boolean mixed = round >= known && round % MIX_EVERY != 0;
                     int turn = first + round;
                     if (CHAINS && first == 0 && round % CHAIN_EVERY == CHAIN_FROM) {
-                        RouteChainWarm chain = new RouteChainWarm(round / CHAIN_EVERY);
+                        RouteChainWarm chain = new RouteChainWarm(round / CHAIN_EVERY, rules);
                         chain.run(CHAIN_NANOS, CHAIN_AFTER_NANOS, over);
                         if (LOG) System.out.println("WARM " + chain.describe());
                     }
-                    WarmCourse course = mixed ? new WarmCourse(WarmCourse.Kind.MIX, first * MIX_APART + round)
-                            : new WarmCourse(fixed[turn % known], turn / known);
+                    WarmCourse course = mixed ? new WarmCourse(WarmCourse.Kind.MIX, first * MIX_APART + round, rules)
+                            : new WarmCourse(fixed[turn % known], turn / known, rules);
                     course.run(mixed ? MIX_WORK : PLAN_WORK, PLAN_CALM_NANOS, over);
                     if (LOG) System.out.println("WARM " + course.describe());
                 }
@@ -131,8 +144,8 @@ public final class RouteWarmup {
         planner.start();
     }
 
-    private static RouteWarmupPress press(ThreadGroup group, Course course, int threads) {
-        FastWorld world = new FastWorld(-8, 0, -12, 24, 24, 12);
+    private static RouteWarmupPress press(ThreadGroup group, MovementRules rules, Course course, int threads) {
+        FastWorld world = new FastWorld(-8, 0, -12, 24, 24, 12).play(rules);
         clutter(world);
         fill(world, -2, 1, -2, 1, 1, 2, STONE);
         Vec3dCore start = new Vec3dCore(0.5, 2.0, 0.5);

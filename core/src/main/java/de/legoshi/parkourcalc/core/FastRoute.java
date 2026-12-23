@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.RouteGoal;
@@ -36,6 +37,16 @@ final class FastRoute {
     private static final double PART = 1.0e-9;
     private static final long MOST_CELLS = 32_000_000L;
     private static final int MOST_SIDE = 1024;
+    private static final int TRIAL_TICKS = 26;
+    private static final int TRIAL_JUMP_EVERY = 14;
+    private static final int TRIAL_JUMP_AT = 3;
+    private static final float TRIAL_TURN = 7.0F;
+    private static final InputRow.Key[][] TRIAL_WALKS = {
+            {InputRow.Key.W, InputRow.Key.SPRINT},
+            {InputRow.Key.W, InputRow.Key.A, InputRow.Key.SPRINT},
+            {InputRow.Key.S, InputRow.Key.D},
+            {InputRow.Key.W, InputRow.Key.D, InputRow.Key.SNEAK}
+    };
 
     final FastSimulator sim;
     final FastWorld world;
@@ -249,9 +260,7 @@ final class FastRoute {
                 real.tick();
                 sim.tick();
                 if (parted < 0) {
-                    Vec3dCore a = real.getCurrentPosition();
-                    Vec3dCore b = sim.getCurrentPosition();
-                    double d = Math.max(Math.abs(a.x - b.x), Math.max(Math.abs(a.y - b.y), Math.abs(a.z - b.z)));
+                    double d = apart(real.getCurrentPosition(), sim.getCurrentPosition());
                     if (d > PART) {
                         parted = i + 1;
                         gap = d;
@@ -265,6 +274,52 @@ final class FastRoute {
         if (goal.reached(RouteProbe.read(real))) return null;
         if (parted < 0) return "The game does not reach the End row on the found route";
         return String.format(Locale.ROOT, "The found route parts from the game at tick %d (%.4f blocks)", parted, gap);
+    }
+
+    boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
+        if (world.rules() == MovementRules.V1_8_9) return true;
+        int parted = 0;
+        for (InputRow.Key[] walk : TRIAL_WALKS) {
+            if (partsOnWalk(real, realStart, template, walk, patches, startRow)) parted++;
+        }
+        return 2 * parted <= TRIAL_WALKS.length;
+    }
+
+    private boolean partsOnWalk(Simulator real, Checkpoint realStart, InputRow template, InputRow.Key[] keys,
+                                RouteSearch.Patches patches, int startRow) {
+        real.restoreCheckpoint(realStart);
+        sim.restoreCheckpoint(start);
+        try {
+            for (int i = 0; i < TRIAL_TICKS; i++) {
+                InputRow row = trialRow(template, keys, i);
+                List<BlockPatch> p = patches.at(startRow + i);
+                real.setBlockPatches(p);
+                sim.setBlockPatches(p);
+                real.applyInput(row);
+                sim.applyInput(row);
+                real.tick();
+                sim.tick();
+                if (apart(real.getCurrentPosition(), sim.getCurrentPosition()) > PART) return true;
+            }
+            return false;
+        } finally {
+            real.setBlockPatches(Collections.<BlockPatch>emptyList());
+            sim.setBlockPatches(Collections.<BlockPatch>emptyList());
+        }
+    }
+
+    private static InputRow trialRow(InputRow template, InputRow.Key[] keys, int tick) {
+        InputRow row = new InputRow();
+        row.copyEffectsFrom(template);
+        row.setHotbarSlot(template.getHotbarSlot());
+        for (InputRow.Key key : keys) row.setKeyActive(key, true);
+        row.setKeyActive(InputRow.Key.JUMP, tick % TRIAL_JUMP_EVERY == TRIAL_JUMP_AT);
+        row.setYaw(TRIAL_TURN);
+        return row;
+    }
+
+    private static double apart(Vec3dCore a, Vec3dCore b) {
+        return Math.max(Math.abs(a.x - b.x), Math.max(Math.abs(a.y - b.y), Math.abs(a.z - b.z)));
     }
 
     FastPlayer startPlayer() {
