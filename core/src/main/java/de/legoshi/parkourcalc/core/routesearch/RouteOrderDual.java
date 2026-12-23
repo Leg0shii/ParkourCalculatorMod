@@ -761,7 +761,7 @@ final class RouteOrderDual {
         }
     }
 
-    String broken() {
+    private int worst() {
         int worst = -1;
         double most = 0.0;
         for (int i = 0; i < rows; i++) {
@@ -769,6 +769,16 @@ final class RouteOrderDual {
             worst = over > most ? i : worst;
             most = Math.max(most, over);
         }
-        return worst < 0 ? "none" : String.format(Locale.ROOT, "row %d side %d %s limit %.3f over %.4f", tick[worst], side[worst], moves[worst] ? "step" : "", limit[worst], most);
+        return worst;
+    }
+
+    int brokenAt() {
+        int worst = worst();
+        return worst < 0 ? 0 : tick[worst];
+    }
+
+    String broken() {
+        int worst = worst();
+        return worst < 0 ? "none" : String.format(Locale.ROOT, "row %d side %d %s limit %.3f over %.4f", tick[worst], side[worst], moves[worst] ? "step" : "", limit[worst], at(worst) - limit[worst]);
     }
 }
