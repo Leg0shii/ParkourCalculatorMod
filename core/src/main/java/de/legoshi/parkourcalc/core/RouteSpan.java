@@ -138,8 +138,11 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private int pendingStart() {
         int last = lastRow();
-        boolean stored = solverState.getRouteEndTick() == last && solverState.getRouteStartTick() == last - 1;
-        return last > 0 && (stored || isLanding(last - 1)) && search.isIdle(last - 1) ? last - 1 : last;
+        return startsRightBefore(last) || last > 0 && isLanding(last - 1) ? last - 1 : last;
+    }
+
+    private boolean startsRightBefore(int end) {
+        return end > 0 && solverState.getRouteEndTick() == end && solverState.getRouteStartTick() == end - 1 && search.isIdle(end - 1);
     }
 
     @Override
@@ -171,12 +174,12 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         if (!shown() || search.isRunning()) return NONE;
         if (keepsSelection(selectedRows)) return NONE;
         if (mode != RouteWindow.Mode.EXTEND) return end();
-        return hasPendingGoal() ? lastRow() : nextGoal();
+        return hasPendingGoal() || isLanding(lastRow()) && startsRightBefore(lastRow()) ? lastRow() : nextGoal();
     }
 
     @Override
-    public boolean wantsBlock(int row) {
-        return mode == RouteWindow.Mode.EXTEND && goalConstraints(row).isEmpty();
+    public boolean marksBlocks() {
+        return shown() && mode == RouteWindow.Mode.EXTEND;
     }
 
     private boolean keepsSelection(Set<Integer> selectedRows) {

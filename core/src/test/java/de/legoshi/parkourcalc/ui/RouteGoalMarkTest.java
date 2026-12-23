@@ -27,7 +27,6 @@ public class RouteGoalMarkTest {
     private final Set<List<Integer>> plates = new HashSet<List<Integer>>();
     private final Set<List<Integer>> vines = new HashSet<List<Integer>>();
     private final AngleSolverState state = new AngleSolverState();
-    private boolean wantsBlock = true;
     private FakeMinecraftAccess mc;
     private ConstraintKeyController controller;
 
@@ -54,8 +53,8 @@ public class RouteGoalMarkTest {
             }
 
             @Override
-            public boolean wantsBlock(int row) {
-                return wantsBlock;
+            public boolean marksBlocks() {
+                return true;
             }
         });
     }
@@ -143,12 +142,35 @@ public class RouteGoalMarkTest {
     }
 
     @Test
-    public void aGoalThatStandsGetsTheWallAsALimit() {
-        wantsBlock = false;
-        block(0, 65, 4);
-        press(0.5, 65.62, 0.5, 0.5, 65.5, 4.5);
-        assertNull(only(Constraint.Field.X));
-        assertEquals(Constraint.Op.LE, only(Constraint.Field.Z).getOp());
+    public void theUndersideMarksTheBlockToo() {
+        block(0, 69, 4);
+        press(0.5, 65.62, 0.5, 0.5, 69.0, 4.5);
+        assertBlock(-0.3, 1.3, 70.0, 3.7, 5.3);
+    }
+
+    @Test
+    public void aWallBesideTheGoalLimitsIt() {
+        block(0, 63, 4);
+        press(0.5, 65.62, 0.5, 0.5, 64.0, 4.5);
+        assertBlock(-0.3, 1.3, 64.0, 3.7, 5.3);
+        block(1, 66, 4);
+        press(0.5, 66.5, 4.5, 1.0, 66.5, 4.5);
+        Constraint limit = state.tickConstraints(GOAL).getConstraints().get(3);
+        assertEquals(Constraint.Field.X, limit.getField());
+        assertEquals(Constraint.Op.LE, limit.getOp());
+        assertEquals(0.7, limit.getValue(), 1.0e-6);
+    }
+
+    @Test
+    public void theSideOfAnotherBlockMovesTheGoal() {
+        block(0, 63, 4);
+        press(0.5, 65.62, 0.5, 0.5, 64.0, 4.5);
+        block(1, 66, 4);
+        press(0.5, 66.5, 4.5, 1.0, 66.5, 4.5);
+        block(4, 65, 9);
+        press(4.5, 65.62, 0.5, 4.5, 65.5, 9.5);
+        assertBlock(3.7, 5.3, 66.0, 8.7, 10.3);
+        assertEquals("the limit of the old goal is gone", 3, state.tickConstraints(GOAL).getConstraints().size());
     }
 
     @Test
