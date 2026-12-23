@@ -75,6 +75,7 @@ final class RouteOrderDual {
     boolean fresh = true;
     boolean patient;
     double bears;
+    boolean lost;
     double roughly;
     long again;
     double hopeless = Double.POSITIVE_INFINITY;
@@ -337,7 +338,7 @@ final class RouteOrderDual {
         smooth = SMOOTH;
         climb(wishX, wishZ);
         double miss = miss();
-        if (patient && miss > Math.max(SURE, bears)) {
+        if (patient && !lost && miss > Math.max(SURE, bears)) {
             Arrays.fill(price, 0, rows, 0.0);
             ramp(wishX, wishZ, LONG);
             smooth = SMOOTH;
@@ -373,6 +374,7 @@ final class RouteOrderDual {
     }
 
     private void climb(double wishX, double wishZ) {
+        lost = false;
         Arrays.fill(next, 0, rows, 0.0);
         double base = value(next, wishX, wishZ);
         double now = value(price, wishX, wishZ);
@@ -392,6 +394,7 @@ final class RouteOrderDual {
                 }
             }
             if (worst < (roughly > 0.0 ? roughly : patient ? FINE : SETTLED) || base - now > stiff * hopeless) {
+                lost = base - now > stiff * hopeless;
                 return;
             }
             newton(free);
