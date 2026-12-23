@@ -208,6 +208,7 @@ final class ProofMap {
 
     private static final int BITS = 63;
     private static final double HAIR = 0.01;
+    private static final double POOL_RISE = 2.01;
     private static final int MOST_RISES = 12;
     private static final boolean RISES = !"false".equals(System.getProperty("pkc.map.rises"));
     private static final double BODY = 1.8F;
@@ -704,9 +705,10 @@ final class ProofMap {
         return ways == 0 ? LONGEST : Long.numberOfTrailingZeros(ways);
     }
 
-    private boolean chained(Pad from, List<Pad> open, double margin) {
+    private static boolean chained(Pad from, List<Pad> open, double margin) {
+        if (from.near.length > 0) return true;
         for (Pad q : open) {
-            if (q.touch() || q.foot >= q.low || q.low >= from.low - EDGE || q.low < from.low - STEP - EDGE) continue;
+            if (q.touch() || q.foot >= q.low || q.low >= from.low || q.low < from.low - STEP - EDGE) continue;
             if (gap(from, q.x0, q.x1, q.z0, q.z1) <= margin) return true;
         }
         return false;
@@ -1615,7 +1617,7 @@ final class ProofMap {
 
     private double topmost() {
         double top = apex;
-        for (Pad p : useful) top = Math.max(top, p.high + effects.apex);
+        for (Pad p : useful) top = Math.max(top, p.high + (p.pool ? Math.max(effects.apex, POOL_RISE) : effects.apex));
         return top + HAIR;
     }
 
@@ -1811,6 +1813,7 @@ final class ProofMap {
     }
 
     private void weave(int horizon) {
+        for (Pad p : pads) for (Pad w : p.soaks) w.fromStart = Math.min(w.fromStart, p.fromStart);
         List<Head> wet = new ArrayList<Head>();
         List<int[]> ways = new ArrayList<int[]>();
         for (int i = 0; i < woven.size(); i += SLICES) {
