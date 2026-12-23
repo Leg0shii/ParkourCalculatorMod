@@ -646,4 +646,12 @@ public class RouteSearchControllerTest {
             assertFalse(controller.isRunning());
         }
     }
+
+    @Test
+    public void theWaitForAShorterRouteGrowsWithTheTimeTheLastGainTook() {
+        assertEquals(2.5, RouteSearchController.earlyQuiet(0.5) / 1.0e9, 1.0e-6);
+        assertEquals(5.0, RouteSearchController.earlyQuiet(2.0) / 1.0e9, 1.0e-6);
+        assertEquals(6.5, RouteSearchController.earlyQuiet(6.5) / 1.0e9, 1.0e-6);
+        assertEquals(8.0, RouteSearchController.earlyQuiet(20.0) / 1.0e9, 1.0e-6);
+    }
 }
