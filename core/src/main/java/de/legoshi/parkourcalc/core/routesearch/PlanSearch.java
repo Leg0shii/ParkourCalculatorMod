@@ -234,6 +234,7 @@ public final class PlanSearch {
     private static final double LEADING_SHARE = Double.parseDouble(System.getProperty("pkc.route.leadShare", "4"));
     private static final int OFFERED = 9;
     private static final int ODD = 10;
+    private static final boolean ODD_CORNERS = !"false".equals(System.getProperty("pkc.route.rareCorners"));
     private static final double ODD_SHARE = Double.parseDouble(System.getProperty("pkc.plan.rareShare", "10"));
     private static final int DEEP = 11;
     private static final int KNOWN = 12;
@@ -385,6 +386,7 @@ public final class PlanSearch {
     private static final int STEMMED_RANK = Integer.getInteger("pkc.route.stemRank", 30);
     private static final boolean STEMS_BY_LADDERS = "true".equals(System.getProperty("pkc.route.stemLadders"));
     private PlanCorners corners;
+    private PlanCorners oddCorners;
     private PlanCatchCorners catches;
     private PlanCorners offLadder;
     private PlanCorners hops;
@@ -655,6 +657,7 @@ public final class PlanSearch {
         first = new PlanRoot(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
         corners = PlanCorners.ON && config.ownOrders && !config.siblings && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, config.threads > 1) : null;
+        oddCorners = corners == null || !ODD_CORNERS ? null : new PlanCorners(scene, new WindowRows.Target(target()), origin, config.threads > 1);
         catches = PlanCatchCorners.ON && corners != null && map.ladders.length > 0 ? new PlanCatchCorners(scene, new WindowRows.Target(target()), origin, new PlanWholeMap(map, forward, this::abandoned), timed != null, config.threads, () -> limit, this::abandoned) : null;
         settledFrom = timed == null ? 0 : timed.settled();
         WindowScene settled = timed == null || corners == null ? scene : new WindowScene(t -> worldAt(settledFrom), new FastPlayer[]{low, high});
@@ -1364,6 +1367,7 @@ public final class PlanSearch {
         PlanCorners.Ask ask = offLadder == null ? null : offLadder.next(mainNanos, waits, limit, result.found);
         ask = ask == null && hops != null ? hops.next(mainNanos, waits, limit, result.found) : ask;
         ask = ask == null && corners != null ? corners.next(mainNanos, waits, limit, result.found) : ask;
+        ask = ask == null && oddCorners != null ? oddCorners.next(oddNanos, waits, limit, result.found) : ask;
         if (ask != null) {
             return corner(ask);
         }
@@ -1428,7 +1432,7 @@ public final class PlanSearch {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 if (ask.plan.grab == null) {
-                    replay.corners().answer(ask);
+                    replay.corners(ask.by).answer(ask);
                     return;
                 }
                 replay.toward(ask.plan);
@@ -2250,7 +2254,7 @@ public final class PlanSearch {
                 boolean turns = turns(level.root, draft);
                 boolean catching = catches != null && catches(level.root, draft.grab) && !PlanMovesRungs.brushed(draft);
                 WindowPlan plan = known != null || dead && !turns ? null : PlanCandidate.plan(draft, level.root.map, scene);
-                boolean refused = REFUSED_RANK > 0 && turns && !dead && !level.late && plan != null && corners.first(replay.corners(), plan, draft, level.root, mainNanos);
+                boolean refused = REFUSED_RANK > 0 && turns && !dead && !level.late && plan != null && corners(level.root).first(replay.corners(corners(level.root)), plan, draft, level.root, level.root.rare ? oddNanos : mainNanos) && !PlanMovesRungs.brushed(draft);
                 PlanCandidate candidate = known != null ? known.passed : plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null && known == null) {
                     candidate.draft = draft;
@@ -2291,7 +2295,7 @@ public final class PlanSearch {
                     }
                 }
                 if (turns && !refused && plan != null && level.target < limit) {
-                    corners.ask(plan, draft, level.root);
+                    corners(level.root).ask(plan, draft, level.root);
                 }
                 if (offLadder != null && level.root.offset >= settledFrom && !level.root.rare && plan != null && candidate != null && draft.grab == null && candidate.held != null && level.root.climbs() && !candidate.brushes() && !map.ladders[candidate.held.ladder].wet()
                         && candidate.miss < OFF_LADDER_MISS && level.target < limit) {
@@ -2406,7 +2410,15 @@ public final class PlanSearch {
     }
 
     private boolean turns(PlanRoot root, PlanDraft draft) {
-        return corners != null && draft != null && draft.grab == null && !PlanMovesRungs.brushed(draft) && root.offset == 0 && root.map.held == null && (!root.ways.beside || root.rare && root.map.surfaces.length == first.map.surfaces.length) && root.kick == null;
+        return corners != null && draft != null && draft.grab == null && (oddCorners != null && root.rare || !PlanMovesRungs.brushed(draft)) && root.offset == 0 && root.map.held == null && (!root.ways.beside || root.rare && (oddCorners != null || sameFloors(root))) && root.kick == null;
+    }
+
+    private boolean sameFloors(PlanRoot root) {
+        return root.map.surfaces.length == first.map.surfaces.length;
+    }
+
+    private PlanCorners corners(PlanRoot root) {
+        return oddCorners == null || !root.rare ? corners : oddCorners;
     }
 
     private boolean catches(PlanRoot root, PlanReach.Climb grab) {
@@ -2779,11 +2791,20 @@ public final class PlanSearch {
         PlanTouch touch;
         long ticks;
         private PlanCorners.Desk corners;
+        private PlanCorners.Desk oddCorners;
         private PlanCatchCorners.Desk catches;
 
         PlanCorners.Desk corners() {
             corners = corners == null ? PlanSearch.this.corners.new Desk(this::plays, () -> level.target >= limit || abandoned()) : corners;
             return corners;
+        }
+
+        PlanCorners.Desk corners(PlanCorners by) {
+            if (by != PlanSearch.this.oddCorners || by == null) {
+                return corners();
+            }
+            oddCorners = oddCorners == null ? by.new Desk(this::plays, () -> level.target >= limit || abandoned()) : oddCorners;
+            return oddCorners;
         }
 
         PlanCatchCorners.Desk catches() {
@@ -2792,7 +2813,7 @@ public final class PlanSearch {
         }
 
         long work() {
-            return ticks + (corners == null ? 0L : corners.work()) + (catches == null ? 0L : catches.work());
+            return ticks + (corners == null ? 0L : corners.work()) + (oddCorners == null ? 0L : oddCorners.work()) + (catches == null ? 0L : catches.work());
         }
 
         void start(PlanLevel level) {
@@ -2872,6 +2893,7 @@ public final class PlanSearch {
         StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "first possible %d, reached %d, %d surfaces, %d ladders, %d dead ends, %d grabs, %d touched, %d put back, %.1fM work", firstPossibleTick, reached,
                 map.surfaces.length, map.ladders.length, first == null ? 0 : first.deadEnds.size(), grabs.get(), roots.get(), put.get(), result.work / 1.0e6));
         out.append(corners == null ? "" : ", " + corners);
+        out.append(oddCorners == null || oddCorners.idle() ? "" : ", rare " + oddCorners);
         out.append(offLadder == null ? "" : ", off ladder " + offLadder);
         out.append(hops == null ? "" : String.format(Locale.ROOT, ", hops %.2f s deep, ", 1.0e-9 * deepNanos) + hops);
         out.append(catches == null ? "" : ", " + catches);
