@@ -84,6 +84,7 @@ final class RouteOrderFlight {
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.order.rough", "0.003"));
     private static final boolean LEAST = !"false".equals(System.getProperty("pkc.order.least"));
     private static final double SAME_SPEED = 2.0e-5;
+    private static final boolean CLAMPS_NOW = !"false".equals(System.getProperty("pkc.order.clampsNow"));
     private static final boolean WARM = !"false".equals(System.getProperty("pkc.order.warm"));
     private static final double TURNS_FROM = 1.0;
     private static final int EARLIER = 1;
@@ -1745,6 +1746,7 @@ final class RouteOrderFlight {
     private boolean rows() {
         boolean more = false;
         worst = 0.0;
+        more |= CLAMPS_NOW && done > 0 && done < n && holds[done] && hangs(done) && slowed(done);
         for (int t = done + 1; t <= n; t++) {
             double x = relax.placeX[t];
             double z = relax.placeZ[t];

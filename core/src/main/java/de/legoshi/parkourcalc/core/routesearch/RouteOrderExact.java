@@ -22,6 +22,9 @@ final class RouteOrderExact {
     private static final boolean RESTS = !"false".equals(System.getProperty("pkc.order.rests"));
     private static final double TOUCHES = 1.0e-4;
     private static final double STILL = 0.005;
+    private static final double NEARLY = 0.005;
+    private static final double LEANS = Double.parseDouble(System.getProperty("pkc.order.leans", "0.5"));
+    private static final double[] LEANINGS = {1.0, -1.0, 4.0, -4.0};
     private static final double SAME_HEIGHT = 1.0e-3;
     private static final double WALKING = 0.021;
     private static final double GOAL_ROOM = 1.0e-3;
@@ -133,6 +136,10 @@ final class RouteOrderExact {
         return null;
     }
 
+    private boolean near(int k, FastPlayer p) {
+        return (!flight.halted(true, k) || Math.abs(p.posX - flight.placeX(k)) < NEARLY) && (!flight.halted(false, k) || Math.abs(p.posZ - flight.placeZ(k)) < NEARLY);
+    }
+
     private boolean rests(int k, FastPlayer p) {
         return RESTS && (!flight.halted(true, k) || Math.abs(p.posX - flight.placeX(k)) < TOUCHES && Math.abs(p.motionX) < STILL) && (!flight.halted(false, k) || Math.abs(p.posZ - flight.placeZ(k)) < TOUCHES && Math.abs(p.motionZ) < STILL);
     }
@@ -201,6 +208,13 @@ final class RouteOrderExact {
                 FastPlayer p = at.copy();
                 p.yaw = yaw;
                 movement.tick(p, press);
+                boolean halts = flight.halted(true, k + 1) || flight.halted(false, k + 1);
+                for (int lean = 0; LEANS > 0.0 && lean < LEANINGS.length && goes && halts && !p.collidedHorizontally && near(k + 1, p); lean++) {
+                    FastPlayer leaned = at.copy();
+                    leaned.yaw = yaw + (float) (LEANS * LEANINGS[lean]);
+                    movement.tick(leaned, press);
+                    p = leaned.collidedHorizontally ? leaned : p;
+                }
                 yaw = p.yaw;
                 if (reach.reached(p)) {
                     keys[k] = press;
@@ -208,7 +222,6 @@ final class RouteOrderExact {
                     text.append(String.format(Locale.ROOT, " | steered, worst %.5f at %d, asked %d", Math.sqrt(worst), worstAt, asked));
                     return new PlanSearch.Given(Arrays.copyOf(keys, k + 1), Arrays.copyOf(yaws, k + 1));
                 }
-                boolean halts = flight.halted(true, k + 1) || flight.halted(false, k + 1);
                 if (Math.abs(p.posY - flight.height(k + 1)) > SAME_HEIGHT || halts && !p.collidedHorizontally && !rests(k + 1, p) || p.collidedHorizontally && !p.onGround && flight.climbs(k + 1, p.motionY)) {
                     refused += !tells ? "" : String.format(Locale.ROOT, " way %d y %.4f for %.4f at %.4f %.4f planned %.4f %.4f halts %s hits %s", way, p.posY, flight.height(k + 1), p.posX, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), halts, p.collidedHorizontally);
                     continue;
@@ -237,6 +250,7 @@ final class RouteOrderExact {
                 if (tells) {
                     refused += String.format(Locale.ROOT, " at %.6f %.4f %.6f hits %s%s%s was%s", at.posX, at.posY, at.posZ, at.collidedHorizontally, flight.limits(k), flight.limits(k + 1), last);
                     refused += " NOW" + was;
+                    refused += best == null ? "" : String.format(Locale.ROOT, " PLAYED %.6f %.6f moves %.6f %.6f factor %.4f keys %d known %.6f room %.6f", best.posX, best.posZ, best.motionX, best.motionZ, best.jumpMovementFactor, keys[k], Math.sqrt(known), flight.room());
                     text.append(" WALLS").append(flight.prices()).append(" PLACE");
                     for (int t = Math.max(0, k - 2); t < Math.min(n, k + 12); t++) {
                         text.append(String.format(Locale.ROOT, " %d %.4f %.4f %.4f", t, flight.placeX(t), flight.height(t), flight.placeZ(t)));
