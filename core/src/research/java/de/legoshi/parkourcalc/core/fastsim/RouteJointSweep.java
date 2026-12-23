@@ -30,6 +30,8 @@ public final class RouteJointSweep {
     private static final int INNER = Integer.getInteger("pkc.joint.inner", 0);
     private static final int ORDER = Integer.getInteger("pkc.joint.order", 0);
     private static final String ASK = System.getProperty("pkc.joint.ask");
+    private static final String DUMP = System.getProperty("pkc.joint.dump");
+    private static final String FEED = System.getProperty("pkc.joint.feed");
     private static final int DRIP = Integer.getInteger("pkc.joint.drip", 0);
 
     private RouteJointSweep() {
@@ -108,8 +110,23 @@ public final class RouteJointSweep {
                 yaws[t] = Float.parseFloat(rows.get(t).substring(gap + 1));
             }
             boolean part = file.getFileName().toString().matches(".*(head|part).*");
+            int there = part ? -1 : RouteJointFeed.arrives(p.world, p.timeline, start, keys, yaws, p.goal);
+            if (there > 0 && there < keys.length) {
+                System.out.println("CUT " + file.getFileName() + " " + keys.length + " to " + there);
+                keys = java.util.Arrays.copyOf(keys, there);
+                yaws = java.util.Arrays.copyOf(yaws, there);
+            }
             (part ? parts : known).add(keys);
             (part ? partTurns : turns).add(yaws);
+        }
+        if (DUMP != null) {
+            for (int i = 0; i < known.size(); i++) {
+                RouteJointFeed.write(Paths.get(DUMP), start, known.get(i), turns.get(i));
+            }
+            for (int i = 0; i < parts.size(); i++) {
+                RouteJointFeed.write(Paths.get(DUMP), start, parts.get(i), partTurns.get(i));
+            }
+            return;
         }
         int shortest = Integer.MAX_VALUE;
         for (int[] keys : known) {
@@ -150,6 +167,15 @@ public final class RouteJointSweep {
             while (System.nanoTime() < until && pool.slice(found)) {
                 continue;
             }
+        }
+        if (FEED != null) {
+            List<double[]> spots = new ArrayList<double[]>();
+            for (int i : order) {
+                if (i >= parts.size()) {
+                    spots.addAll(RouteJointFeed.spots(p.timeline != null ? p.timeline[0] : p.world, start, known.get(i - parts.size()), turns.get(i - parts.size())));
+                }
+            }
+            RouteJointFeed.feed(Paths.get(FEED), p.timeline != null ? p.timeline[0] : p.world, start, spots, p.goal, pool);
         }
         int first = ONE ? known.get(alone).length : shortest;
         List<Thread> helpers = new ArrayList<Thread>();

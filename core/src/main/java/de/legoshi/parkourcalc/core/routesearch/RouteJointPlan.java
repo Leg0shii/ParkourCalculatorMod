@@ -38,6 +38,8 @@ final class RouteJointPlan {
     final RouteJointScript script;
     final RouteJointChain chain;
     private double[][] closeBy = new double[16][];
+    private double[][] across = new double[16][];
+    private double[] acrossX = new double[33];
     final double[] goal;
     static final class Choice {
         final int tick;
@@ -864,7 +866,7 @@ final class RouteJointPlan {
             if (offX * offX + offZ * offZ > best) {
                 continue;
             }
-            double far = nearest(walls, px, pz, before.stopX, before.stopZ);
+            double far = nearest(walls, px, pz, before.stopX, before.stopZ, best < Double.MAX_VALUE ? best + 2.0e-12 : best);
             double wide = Math.min(Math.min(px - r[0], r[1] - px), Math.min(pz - r[2], r[3] - pz));
             if (far < best - 1.0e-12 || far <= best + 1.0e-12 && wide > room) {
                 best = far;
@@ -921,6 +923,10 @@ final class RouteJointPlan {
     }
 
     private double nearest(double[][] walls, double px, double pz, boolean fixedX, boolean fixedZ) {
+        return nearest(walls, px, pz, fixedX, fixedZ, Double.MAX_VALUE);
+    }
+
+    private double nearest(double[][] walls, double px, double pz, boolean fixedX, boolean fixedZ, double most) {
         double lowX = box[0] + INSET;
         double highX = box[1] - INSET;
         double lowZ = box[2] + INSET;
@@ -941,13 +947,25 @@ final class RouteJointPlan {
         double best = Double.MAX_VALUE;
         for (double wide = NEARBY; best > wide * wide && wide < FAR_OFF; wide *= 2.0) {
             if (toX >= px - wide && toX <= px + wide && toZ >= pz - wide && toZ <= pz + wide) {
-                best = near(walls, px, pz, toX, toZ, fixedX, fixedZ, wide);
+                best = near(walls, px, pz, toX, toZ, fixedX, fixedZ, wide, most);
+            }
+            if (wide * wide >= most) {
+                break;
             }
         }
         return best == Double.MAX_VALUE ? best : best + off;
     }
 
-    private double near(double[][] all, double px, double pz, double toX, double toZ, boolean fixedX, boolean fixedZ, double wide) {
+    private boolean open(int most, double qz, boolean fixedZ) {
+        for (int i = 0; i < most; i++) {
+            if (Math.min(qz - across[i][2], across[i][3] - qz) > (fixedZ ? 1.0e-7 : -0.9 * INSET)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private double near(double[][] all, double px, double pz, double toX, double toZ, boolean fixedX, boolean fixedZ, double wide, double most) {
         double lowX = Math.max(box[0] + INSET, px - wide);
         double highX = Math.min(box[1] - INSET, px + wide);
         double lowZ = Math.max(box[2] + INSET, pz - wide);
@@ -958,6 +976,7 @@ final class RouteJointPlan {
         double z1 = fixedZ ? pz : highZ;
         if (closeBy.length < all.length) {
             closeBy = new double[2 * all.length][];
+            across = new double[2 * all.length][];
         }
         int m = 0;
         for (double[] r : all) {
@@ -965,24 +984,43 @@ final class RouteJointPlan {
                 closeBy[m++] = r;
             }
         }
-        double[][] walls = Arrays.copyOf(closeBy, m);
-        double best = Double.MAX_VALUE;
+        double[][] walls = closeBy;
+        if (acrossX.length < 2 * m + 1) {
+            acrossX = new double[4 * m + 1];
+        }
+        int open = 0;
         for (int i = -1; i < 2 * m; i++) {
             double cx = i < 0 ? toX : walls[i >> 1][i & 1] + ((i & 1) == 0 ? -INSET : INSET);
-            if (fixedX && i >= 0 || !fixedX && (cx < lowX || cx > highX)) {
-                continue;
+            if ((!fixedX || i < 0) && (fixedX || cx >= lowX && cx <= highX) && (cx - px) * (cx - px) < most) {
+                acrossX[open++] = cx;
             }
+        }
+        double best = Double.MAX_VALUE;
+        while (open > 0) {
+            int nearby = 0;
+            for (int i = 1; i < open; i++) {
+                nearby = Math.abs(acrossX[i] - px) < Math.abs(acrossX[nearby] - px) ? i : nearby;
+            }
+            double cx = acrossX[nearby];
+            acrossX[nearby] = acrossX[--open];
             double dx = (cx - px) * (cx - px);
-            if (dx >= best) {
-                continue;
+            if (dx >= Math.min(best, most)) {
+                break;
             }
-            for (int j = -1; j < 2 * m; j++) {
-                double cz = j < 0 ? toZ : walls[j >> 1][2 + (j & 1)] + ((j & 1) == 0 ? -INSET : INSET);
+            int k = 0;
+            for (int w = 0; w < m; w++) {
+                double inX = Math.min(cx - walls[w][0], walls[w][1] - cx);
+                if (inX > (fixedX ? 1.0e-7 : -0.9 * INSET)) {
+                    across[k++] = walls[w];
+                }
+            }
+            for (int j = -1; j < 2 * k; j++) {
+                double cz = j < 0 ? toZ : across[j >> 1][2 + (j & 1)] + ((j & 1) == 0 ? -INSET : INSET);
                 if (fixedZ && j >= 0 || !fixedZ && (cz < lowZ || cz > highZ)) {
                     continue;
                 }
                 double far = dx + (cz - pz) * (cz - pz);
-                if (far < best && free(walls, cx, cz, fixedX, fixedZ)) {
+                if (far < best && far < most && open(k, cz, fixedZ)) {
                     best = far;
                     nearX = cx;
                     nearZ = cz;

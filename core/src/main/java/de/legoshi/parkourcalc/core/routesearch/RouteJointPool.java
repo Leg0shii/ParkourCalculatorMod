@@ -54,6 +54,7 @@ final class RouteJointPool {
     private static final int FIXES = 12;
     private static final int MORE = Integer.getInteger("pkc.route.jointMore", 12);
     private static final double SAME_PLACE = 2.5;
+    private static final int MOST_BESIDE = Integer.getInteger("pkc.route.jointMostBeside", 6);
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.jointRuns"));
     private static final double ODD = Double.parseDouble(System.getProperty("pkc.route.jointOdd", "3"));
     private static final int LEAST_HOP = 9;
@@ -340,6 +341,48 @@ final class RouteJointPool {
             wrong(thinCuts, row);
         }
         return row;
+    }
+
+    synchronized int beside(FastPlayer from, int[] keys, float[] yaws, boolean arrives) {
+        RouteJointScript s = new RouteJointScript(world, worlds, from, keys, yaws);
+        int m = s.stays.size();
+        if (!s.whole || m == 0) {
+            return 0;
+        }
+        Node[] at = new Node[m + 1];
+        for (int k = 0; k < m; k++) {
+            RouteJointScript.Stay stay = s.stays.get(k);
+            at[k] = near(null, stay.height, stay.springs, s.path[stay.first][0], s.path[stay.first][1]);
+        }
+        at[m] = arrives ? sink : null;
+        int before = legs();
+        int last = -1;
+        for (int k = 0; k <= m; k++) {
+            if (at[k] == null) {
+                continue;
+            }
+            if (last >= 0 && k - last <= MOST_BESIDE && at[k] != at[last] && !reaches(at[k], at[last])) {
+                beside(s, last, k, at[last], at[k]);
+            }
+            last = k;
+        }
+        return legs() - before;
+    }
+
+    private void beside(RouteJointScript s, int a, int b, Node first, Node end) {
+        Node at = first;
+        for (int k = a; k < b; k++) {
+            RouteJointScript.Stay stay = s.stays.get(k);
+            at.highest = Math.max(at.highest, at.springs ? 1 : stay.ticks + MORE);
+            RouteJointScript.Stay after = k + 1 < b ? s.stays.get(k + 1) : null;
+            int to = k + 1 < s.stays.size() ? s.stays.get(k + 1).first : s.steps.length;
+            Node next = after == null ? end : node(at, after.height, after.springs, s.path[to][0], s.path[to][1], after.run);
+            if (next == at || reaches(next, at)) {
+                return;
+            }
+            leg(at, next, s, stay.first + stay.ticks - 1, to);
+            at = next;
+        }
     }
 
     boolean runs() {
@@ -899,6 +942,15 @@ final class RouteJointPool {
     }
 
     private Node node(Node before, double height, boolean springs, double x, double z, RouteJointScript.Step run) {
+        Node near = near(before, height, springs, x, z);
+        if (near == null) {
+            near = new Node(nodes.size(), height, springs, x, z, run);
+            nodes.add(near);
+        }
+        return near;
+    }
+
+    private Node near(Node before, double height, boolean springs, double x, double z) {
         Node near = null;
         double best = SAME_PLACE;
         for (Node node : nodes) {
@@ -906,14 +958,10 @@ final class RouteJointPool {
                 continue;
             }
             double far = Math.hypot(node.x - x, node.z - z);
-            if (far < best && !reaches(node, before)) {
+            if (far < best && (before == null || !reaches(node, before))) {
                 best = far;
                 near = node;
             }
-        }
-        if (near == null) {
-            near = new Node(nodes.size(), height, springs, x, z, run);
-            nodes.add(near);
         }
         return near;
     }
@@ -969,6 +1017,10 @@ final class RouteJointPool {
 
     Row next(int below) {
         synchronized (picking) {
+            Row told = suggested(below);
+            if (told != null) {
+                return told;
+            }
             double price = PRICES[asked++ % PRICES.length];
             while (true) {
                 List<RouteJointCut> all = all();
@@ -1264,6 +1316,15 @@ final class RouteJointPool {
         return false;
     }
 
+    private static final boolean TOTALS = !"false".equals(System.getProperty("pkc.route.jointTotals"));
+    private static final int TOTALS_FROM = Integer.getInteger("pkc.route.jointTotalsFrom", 3);
+    private static final int TOTAL_LOOKS = Integer.getInteger("pkc.route.jointTotalLooks", 150);
+    private static final double TOTAL_GAIN = 0.97;
+    private static final int TOTAL_JUMP = 24;
+    private static final double TOTAL_FAR = 4.0;
+    private final List<Row> suggested = new ArrayList<Row>();
+    int totals;
+    int totalLooks;
     double lastCost;
     RouteJointPlan lastPlan;
 
@@ -1492,6 +1553,11 @@ final class RouteJointPool {
                         legs[i] = row.legs[a + i].id;
                     }
                     RouteJointCut own = new RouteJointCut(legs, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1));
+                    RouteJointCut sum = TOTALS && width >= TOTALS_FROM && off >= FAR_OFF ? total(row, a, b, own, off) : own;
+                    if (sum != own) {
+                        cut(sum);
+                        return true;
+                    }
                     if (STRETCHED && width > SURE && off >= FAR_OFF) {
                         int[] far = stretched(row, high, a, b);
                         if (far != null) {
@@ -1515,6 +1581,205 @@ final class RouteJointPool {
             }
         }
         return false;
+    }
+
+    private double cost(Row row, int[] counts, int a, int b) {
+        Row asked = new Row(row.legs, counts);
+        if (told(asked, a, b)) {
+            return 0.0;
+        }
+        int from = Math.max(0, a - 1);
+        RouteJointPlan p = plan(asked.part(from, Math.min(row.legs.length - 1, b + 2)), 0);
+        p.window(a - from, b - from);
+        windows++;
+        if (clean(p)) {
+            knows(asked, a, b + 1);
+            return 0.0;
+        }
+        return p.cost;
+    }
+
+    private static int[] moved(int[] counts, int from, int to) {
+        int[] out = counts.clone();
+        if (from >= 0) {
+            out[from]--;
+        }
+        if (to >= 0) {
+            out[to]++;
+        }
+        return out;
+    }
+
+    private RouteJointCut total(Row row, int a, int b, RouteJointCut own, double off) {
+        int size = b - a + 1;
+        int[] now = row.counts.clone();
+        int[] closed = null;
+        double cost = off;
+        int looks = 0;
+        boolean rising = true;
+        while (looks < TOTAL_LOOKS && !over.getAsBoolean()) {
+            double[] more = new double[size];
+            int best = -1;
+            for (int k = 0; k < size; k++) {
+                boolean fixed = row.legs[a + k].to.springs || now[a + k] >= row.legs[a + k].to.highest;
+                more[k] = fixed ? Double.MAX_VALUE : cost(row, moved(now, -1, a + k), a, b);
+                looks++;
+                best = !fixed && (best < 0 || more[k] < more[best]) ? k : best;
+            }
+            if (best < 0) {
+                break;
+            }
+            double gain = Math.sqrt(cost) - Math.sqrt(more[best]);
+            int jump = gain <= 0.0 ? 1 : (int) (Math.sqrt(more[best]) / gain);
+            if (rising && more[best] > 0.0 && jump > 1) {
+                now = now.clone();
+                int left = Math.min(jump, TOTAL_JUMP);
+                double[] order = more.clone();
+                while (left > 0) {
+                    int to = -1;
+                    for (int k = 0; k < size; k++) {
+                        to = order[k] < cost && (to < 0 || order[k] < order[to]) ? k : to;
+                    }
+                    if (to < 0) {
+                        break;
+                    }
+                    order[to] = Double.MAX_VALUE;
+                    int add = Math.min((left + 1) / 2, row.legs[a + to].to.highest - now[a + to]);
+                    now[a + to] += add;
+                    left -= add;
+                }
+                double before = cost;
+                cost = cost(row, now, a, b);
+                looks++;
+                if (cost > 0.0 && cost < before) {
+                    continue;
+                }
+                if (cost > 0.0) {
+                    break;
+                }
+            } else if (more[best] == 0.0) {
+                now = moved(now, -1, a + best);
+                cost = 0.0;
+            }
+            rising = false;
+            if (cost > 0.0) {
+                now = moved(now, -1, a + best);
+                cost = more[best];
+                continue;
+            }
+            boolean lower = true;
+            while (lower && looks < TOTAL_LOOKS) {
+                lower = false;
+                double[] less = new double[size];
+                int least = -1;
+                for (int k = 0; k < size && !lower; k++) {
+                    less[k] = row.legs[a + k].to.springs || now[a + k] < 2 ? Double.MAX_VALUE : cost(row, moved(now, a + k, -1), a, b);
+                    looks++;
+                    least = less[k] < Double.MAX_VALUE && (least < 0 || less[k] < less[least]) ? k : least;
+                    lower = less[k] == 0.0;
+                }
+                if (lower) {
+                    now = moved(now, a + least, -1);
+                    continue;
+                }
+                if (least < 0) {
+                    break;
+                }
+                int[] under = moved(now, a + least, -1);
+                double at = less[least];
+                while (looks < TOTAL_LOOKS && at > 0.0) {
+                    int[] next = null;
+                    double nextCost = at * TOTAL_GAIN;
+                    for (int j = 0; j < size; j++) {
+                        if (row.legs[a + j].to.springs || under[a + j] >= row.legs[a + j].to.highest) {
+                            continue;
+                        }
+                        int[] up = moved(under, -1, a + j);
+                        for (int i = 0; i < size; i++) {
+                            if (i == j || row.legs[a + i].to.springs || under[a + i] < 2 || less[i] >= TOTAL_FAR * at) {
+                                continue;
+                            }
+                            int[] other = moved(up, a + i, -1);
+                            double c = cost(row, other, a, b);
+                            looks++;
+                            if (c < nextCost) {
+                                next = other;
+                                nextCost = c;
+                            }
+                        }
+                    }
+                    if (next == null) {
+                        closed = under;
+                        break;
+                    }
+                    under = next;
+                    at = nextCost;
+                }
+                if (at == 0.0) {
+                    now = under;
+                    lower = true;
+                }
+            }
+            suggest(row, now, a, b);
+            break;
+        }
+        totals++;
+        totalLooks += looks;
+        if (closed == null) {
+            return own;
+        }
+        int sum = 0;
+        int had = 0;
+        for (int k = a; k <= b; k++) {
+            sum += closed[k];
+            had += row.counts[k];
+        }
+        if (had > sum) {
+            return own;
+        }
+        double[][][] value = new double[own.legs.length][1][];
+        value[0][0] = new double[]{sum + 0.5};
+        for (int i = 1; i < value.length; i++) {
+            double[] v = new double[Math.min(sum, row.legs[a + i - 1].to.highest)];
+            for (int c = 1; c <= v.length; c++) {
+                v[c - 1] = -c;
+            }
+            value[i][0] = v;
+        }
+        RouteJointCut out = new RouteJointCut(own.legs, value);
+        out.guess = true;
+        out.own = own;
+        return FAMILIES ? family(new Row(row.legs.clone(), closed), a, b, out) : out;
+    }
+
+    private synchronized void suggest(Row row, int[] counts, int a, int b) {
+        suggested.add(new Row(row.legs, counts));
+        for (Row real : landed) {
+            for (int at = 0; at + b + 1 - a < real.legs.length; at++) {
+                boolean same = true;
+                for (int i = 0; i <= b + 1 - a && same; i++) {
+                    same = real.legs[at + i] == row.legs[a + i];
+                }
+                if (same) {
+                    int[] own = real.counts.clone();
+                    System.arraycopy(counts, a, own, at, b + 1 - a);
+                    suggested.add(new Row(real.legs, own));
+                }
+            }
+        }
+    }
+
+    private synchronized Row suggested(int below) {
+        Row best = null;
+        for (Row row : suggested) {
+            best = row.ticks() < below && (best == null || row.ticks() < best.ticks()) && open(row) ? row : best;
+        }
+        suggested.clear();
+        if (best != null) {
+            best.claim = claim(best, 0, best.counts.length - 1);
+            taken.add(best.claim);
+        }
+        return best;
     }
 
     private int[] stretched(Row row, int[] high, int a, int b) {

@@ -560,4 +560,8 @@ public final class RouteJointProbe {
         t.setDaemon(true);
         t.start();
     }
+
+    public static boolean arrives(RouteGoal goal, de.legoshi.parkourcalc.core.fastsim.FastPlayer p) {
+        return WaveRoute.reach(goal).reached(p);
+    }
 }

@@ -29,6 +29,7 @@ public final class RouteJointRows {
         final int[] keys;
         final float[] yaws;
         final boolean arrives;
+        FastPlayer from;
 
         Given(int[] keys, float[] yaws, boolean arrives) {
             this.keys = keys;
@@ -60,6 +61,7 @@ public final class RouteJointRows {
     private final AtomicInteger rounds = new AtomicInteger();
     private int routes;
     private int refused;
+    private int besides;
     private int landings;
     private final long born = System.nanoTime();
     private long nanos;
@@ -114,6 +116,12 @@ public final class RouteJointRows {
         }
     }
 
+    public synchronized void beside(FastPlayer from, int[] keys, float[] yaws, boolean arrives) {
+        Given given = new Given(keys.clone(), yaws.clone(), arrives);
+        given.from = from.copy();
+        waiting.add(given);
+    }
+
     private synchronized List<Given> take() {
         if (alone && !climbing || running >= THREADS || stopped.getAsBoolean() || waiting.isEmpty() && (done || best == Integer.MAX_VALUE)) {
             return null;
@@ -146,6 +154,13 @@ public final class RouteJointRows {
                 pool.thin(false);
             }
             for (Given g : fresh) {
+                if (g.from != null) {
+                    int more = pool.beside(g.from, g.keys, g.yaws, g.arrives);
+                    synchronized (this) {
+                        besides += more;
+                    }
+                    continue;
+                }
                 RouteJointPool.Row row = pool.row(g.keys, g.yaws, g.arrives);
                 synchronized (this) {
                     routes++;
@@ -313,7 +328,7 @@ public final class RouteJointRows {
     }
 
     public String note() {
-        return String.format(Locale.ROOT, "whole route: at least %d, %d routes (%d refused), %d flights, %d of %d own climbs, %d of %d own landings, %d landings in %.1f s, picks %.1f s (%d looks), whole %.1f s, learning %.1f s, climbs %.1f s, places %.1f s, %d cuts %s, %d put off, %s, %d asked again, deep %d shaken %d, %d windows, %.1f s, found%s",
-                pool.least(), routes, refused, pool.legs(), pool.catchKept, pool.catchTried, pool.freshKept, pool.freshTried, landings, landNanos / 1.0e9, pickNanos / 1.0e9, pool.lookSum(), pool.wholeNanos.get() / 1.0e9, pool.learnNanos.get() / 1.0e9, pool.varyNanos.get() / 1.0e9, pool.freshNanos.get() / 1.0e9, pool.cutCount, Arrays.toString(pool.widths), pool.putOff, pool.lift.note(), pool.askedAgain, pool.level, pool.shaken, pool.windows, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
+        return String.format(Locale.ROOT, "whole route: at least %d, %d routes (%d refused), %d flights (%d from beside), %d of %d own climbs, %d of %d own landings, %d landings in %.1f s, picks %.1f s (%d looks), whole %.1f s, learning %.1f s, climbs %.1f s, places %.1f s, %d cuts %s, %d put off, %s, %d asked again, deep %d shaken %d, %d windows, %d totals with %d looks, %.1f s, found%s",
+                pool.least(), routes, refused, pool.legs(), besides, pool.catchKept, pool.catchTried, pool.freshKept, pool.freshTried, landings, landNanos / 1.0e9, pickNanos / 1.0e9, pool.lookSum(), pool.wholeNanos.get() / 1.0e9, pool.learnNanos.get() / 1.0e9, pool.varyNanos.get() / 1.0e9, pool.freshNanos.get() / 1.0e9, pool.cutCount, Arrays.toString(pool.widths), pool.putOff, pool.lift.note(), pool.askedAgain, pool.level, pool.shaken, pool.windows, pool.totals, pool.totalLooks, nanos / 1.0e9, note.length() == 0 ? " nothing" : note);
     }
 }

@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -231,6 +232,10 @@ final class RouteJointScript {
     }
 
     Step[][] plain;
+    private static final int MOST_INSIDE = 4;
+    private static final boolean BLIPS = !"false".equals(System.getProperty("pkc.route.jointBlips"));
+    private static final List<double[]> NONE = new ArrayList<double[]>();
+    private List<double[]> inside;
 
     RouteJointScript(RouteJointPool pool, RouteJointPool.Row row, int lean) {
         world = pool.world;
@@ -417,6 +422,11 @@ final class RouteJointScript {
             s.stands = false;
             s.rises = true;
             s.floor = b.posY + b.motionY;
+        }
+        if (BLIPS && !b.onGround && p.onGround && b.motionY < 0.0 && !s.wet && Math.abs(p.posY - b.posY) < SAME && !held(w, b) && !held(w, p)) {
+            s.stands = false;
+            s.rises = true;
+            s.floor = Math.max(b.posY + b.motionY, under(w, b));
         }
         s.jump = s.grounded && (keys & FastMovement.JUMP) != 0 && b.jumpTicks <= 1 && !p.onGround;
         s.bumps = p.collidedVertically && !p.onGround;
@@ -614,22 +624,46 @@ final class RouteJointScript {
     private double[][] around(Step s, Map<Long, double[][]> known, int what, double x, double z, int tick) {
         int cx = floor(x);
         int cz = floor(z);
-        long key = ((long) era(tick) << 48) ^ ((long) (cx & 0xffffff) << 24) ^ (cz & 0xffffff);
+        List<double[]> free = what < 2 && tick + offset <= MOST_INSIDE ? inside() : NONE;
+        long key = ((long) era(tick) << 48) ^ ((long) (cx & 0xffffff) << 24) ^ (cz & 0xffffff) ^ (free.isEmpty() ? 0L : 1L << 62);
         double[][] out = known.get(key);
         if (out == null) {
-            out = gather(s, what, cx, cz, at(tick));
+            out = gather(s, what, cx, cz, at(tick), free);
             known.put(key, out);
         }
         return out;
     }
 
-    private static double[][] gather(Step s, int what, int cx, int cz, FastWorld w) {
+    private List<double[]> inside() {
+        if (inside == null) {
+            List<double[]> out = new ArrayList<double[]>();
+            for (double[] b : boxes(at(-offset), floor(start.posX), floor(start.posZ), start.posY, start.posY + MovementRules.HEIGHT)) {
+                double[] r = wide(b);
+                if (b[4] > start.posY + SAME && b[1] < start.posY + MovementRules.HEIGHT - SAME && r[0] + SAME < start.posX && r[1] - SAME > start.posX && r[2] + SAME < start.posZ && r[3] - SAME > start.posZ) {
+                    out.add(b);
+                }
+            }
+            inside = out;
+        }
+        return inside;
+    }
+
+    private static boolean among(List<double[]> all, double[] box) {
+        for (double[] other : all) {
+            if (Arrays.equals(other, box)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double[][] gather(Step s, int what, int cx, int cz, FastWorld w, List<double[]> free) {
         List<double[]> out = new ArrayList<double[]>();
         double low = what == 1 ? s.jump && s.rises ? s.to + MovementRules.STEP_HEIGHT : s.to : Math.min(Math.min(s.from, s.to), s.floor);
         double high = (what == 1 ? s.to : Math.max(s.from, s.to)) + MovementRules.HEIGHT;
         if (what < 2) {
             for (double[] b : boxes(w, cx, cz, low, high)) {
-                if (b[4] > low + 1.0e-9 && b[1] < high - 1.0e-9) {
+                if (b[4] > low + 1.0e-9 && b[1] < high - 1.0e-9 && !among(free, b)) {
                     out.add(wide(b));
                 }
             }
