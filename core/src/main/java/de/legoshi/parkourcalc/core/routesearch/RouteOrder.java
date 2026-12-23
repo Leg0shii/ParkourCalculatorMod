@@ -2918,6 +2918,7 @@ final class RouteOrder {
     }
 
     FastPlayer from;
+    int lost = PlanMap.NONE;
 
     private RouteOrderLabel start() {
         RouteOrderLabel start = new RouteOrderLabel(null, from == map.origin ? map.start : map.surfaceUnder(from), 0, 0, null, from == map.origin ? map.origin() : map.at(from), 0.0, false);
@@ -3110,6 +3111,7 @@ final class RouteOrder {
                 if (config.note != null) {
                     lost(at, real, leaving, most, other, asked, near, why);
                 }
+                lost = at.tick;
                 return at.before == null ? null : at;
             }
             if (config.note != null) {

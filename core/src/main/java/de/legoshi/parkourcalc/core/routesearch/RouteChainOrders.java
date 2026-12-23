@@ -52,6 +52,7 @@ final class RouteChainOrders {
     private static final int LEAST = 20;
     private static final double AROUND = 0.3;
     private static final int BEFORE_WATER = -1000;
+    private static final int BEHIND = -1001;
     private static final boolean BETWEEN = !"false".equals(System.getProperty("pkc.route.ordersBetween"));
 
     private static final class Way {
@@ -209,14 +210,18 @@ final class RouteChainOrders {
     }
 
     private void add(Way way) {
-        List<Integer> landings = landings(way.states);
+        List<Integer> landings = landings(way.begins == 0 && way.ends() ? way.states : Arrays.copyOfRange(way.states, way.begins, way.until + 1));
+        if (way.begins > 0) {
+            RouteChainMap.Node node = map.under(way.states[way.begins]);
+            landings.add(0, node == null ? PlanMap.NONE : node.surface);
+            landings.add(BEHIND);
+        }
         if (!way.ends()) {
-            landings = landings(Arrays.copyOf(way.states, way.until + 1));
             landings.add(BEFORE_WATER);
         }
         Order order = orders.get(landings);
         for (Order finder : new ArrayList<Order>(orders.values())) {
-            if (finder.runs && finder != order && finder.way.ends() == way.ends() && Arrays.equals(finder.latest, way.keys)) {
+            if (finder.runs && finder != order && finder.way.begins == way.begins && Arrays.equals(finder.latest, way.keys)) {
                 if (order == null || !order.runs) {
                     finder.way = way;
                     orders.put(landings, finder);
@@ -440,6 +445,22 @@ final class RouteChainOrders {
         };
         lane.states = Arrays.copyOfRange(from.states, from.begins, from.until + 1);
         lane.better(from.begins == 0 ? origin.copy() : from.states[from.begins].copy(), from.places());
+        if (BETWEEN && lane.search != null && lane.search.lost >= 0) {
+            parted(from, from.begins + lane.search.lost);
+        }
+    }
+
+    private synchronized void parted(Way way, int lost) {
+        int next = lost + 1;
+        while (next < way.until && !(way.states[next].onGround && !way.states[next - 1].onGround)) {
+            next++;
+        }
+        if (way.until - next >= LEAST) {
+            add(new Way(way.keys, way.yaws, way.states, next, way.until));
+        }
+        if (lost - way.begins >= LEAST) {
+            add(new Way(way.keys, way.yaws, way.states, way.begins, lost));
+        }
     }
 
     private RouteGoal top(Way way) {
