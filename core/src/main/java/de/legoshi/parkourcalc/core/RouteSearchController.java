@@ -159,6 +159,7 @@ public final class RouteSearchController {
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
+    private static final long HEAP_SETTLE_NANOS = 3_000_000_000L;
     private static final String HEAP_FULL = "Stopped: the game is almost out of memory";
     private static final int[] FAST_HOLDS = {4, 8};
     private static final double FAST_GROUP_MARGIN = 15.0;
@@ -386,6 +387,7 @@ public final class RouteSearchController {
     private boolean spent;
     private boolean heapStopped;
     private volatile boolean chainTooBig;
+    private long beamsStoppedAt;
     private volatile boolean beamsTooBig;
     private double shareAtStart;
     private boolean searchKept;
@@ -3591,8 +3593,10 @@ public final class RouteSearchController {
         if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
         if (share > HEAP_SWAP_SHARE && share != shareAtStart && !beamsTooBig && chainLanes.get() > 0 && feed.ticks() == 0) {
             stopBeams();
+            beamsStoppedAt = now;
             shareAtStart = share;
         }
+        if (beamsTooBig && now - beamsStoppedAt < HEAP_SETTLE_NANOS && share <= HEAP_STOP_SHARE) shareAtStart = share;
         if (share > HEAP_CHAIN_SHARE && share != shareAtStart && !chainTooBig && chainLanes.get() > 0) {
             chainTooBig = true;
             shareAtStart = share;
