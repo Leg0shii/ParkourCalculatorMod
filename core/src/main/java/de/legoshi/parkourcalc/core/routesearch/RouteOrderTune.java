@@ -69,6 +69,11 @@ final class RouteOrderTune {
     private static final double CLOSE = 0.02 * 0.02;
     private static final int CLOSE_EACH = 4;
     private static final int FITS = 24;
+    private static final int JOINED = 6;
+    private static final int LESS = 3;
+    private static final int ASIDE = 1;
+    private static final boolean JOINS = !"false".equals(System.getProperty("pkc.order.joins"));
+    private static final boolean LATELY = !"false".equals(System.getProperty("pkc.order.lately"));
     private static final boolean CLIMBS_FIRST = !"false".equals(System.getProperty("pkc.order.climbsFirst"));
 
     private final ConcurrentLinkedQueue<RouteOrderFlight> flights = new ConcurrentLinkedQueue<RouteOrderFlight>();
@@ -274,6 +279,7 @@ final class RouteOrderTune {
         good = best;
         List<Plan> ranked = null;
         Plan rankedOf = null;
+        Plan base = null;
         while (goes()) {
             best = adopted(checked(best, false));
             Plan next = null;
@@ -290,6 +296,27 @@ final class RouteOrderTune {
                 continue;
             }
             widened();
+            Plan before = base;
+            base = best;
+            if (LATELY && before != null && best.end.x != null) {
+                Plan now = best;
+                List<Plan> same = IntStream.range(0, hops).filter(i -> before.legs[i] != now.legs[i]).boxed().flatMap(i -> IntStream.range(0, ways.get(i).size()).filter(leg -> time(i, leg) < time(i, now.legs[i]) && time(i, leg) >= time(i, now.legs[i]) - LESS && beside(i, leg, now.legs[i])).mapToObj(leg -> now.later(i, leg, 0))).filter(plan -> plan != null).collect(Collectors.toList());
+                if (!same.isEmpty()) {
+                    long begins = System.nanoTime();
+                    judged.clear();
+                    int listed = same.size();
+                    same = ranked(best, same);
+                    List<Plan> tried = improved(same.stream().filter(plan -> judged.getOrDefault(plan, FAR) <= NEARLY).limit(FITS).collect(Collectors.toList()), Double.POSITIVE_INFINITY);
+                    Plan less = together(best, tried);
+                    if (note != null) {
+                        note.accept(String.format(Locale.ROOT, "SAME HOPS %d ways, %d fit, in %.2f s, now %d", listed, tried.size(), (System.nanoTime() - begins) / 1.0e9, less == null ? 0 : total(less)));
+                    }
+                    if (less != null) {
+                        best = further(best, less);
+                        continue;
+                    }
+                }
+            }
             long t0 = System.nanoTime();
             boolean again = ranked != null && same(best, rankedOf);
             List<Plan> sooner = again ? ranked : moved(best, true);
@@ -509,10 +536,49 @@ final class RouteOrderTune {
         List<Plan> sure = solved(all).stream().filter(plan -> plan.miss() <= most).sorted(Comparator.comparingInt(plan -> plan.end.tick)).collect(Collectors.toList());
         for (Plan plan : sure) {
             if (goes() && plan.end.tick <= sure.get(0).end.tick + EDGY && plan.end.tick < from.end.tick && holds(plan)) {
-                return plan;
+                return joined(from, plan, lands);
             }
         }
-        return sure.isEmpty() ? null : sure.get(0);
+        return sure.isEmpty() ? null : joined(from, sure.get(0), lands);
+    }
+
+    private boolean beside(int hop, int leg, int now) {
+        PlanReach.Leg a = ways.get(hop).get(leg).leg;
+        PlanReach.Leg b = ways.get(hop).get(now).leg;
+        if (a == null || b == null || a.climb == null || b.climb == null) {
+            return (a == null || a.climb == null) == (b == null || b.climb == null);
+        }
+        return a.climb.ladder == b.climb.ladder && a.exit == b.exit && Math.abs(a.climb.touch - b.climb.touch) <= ASIDE && Math.abs(a.climb.enter - b.climb.enter) <= ASIDE;
+    }
+
+    private Plan joined(Plan from, Plan to, List<Plan> lands) {
+        Plan out = to;
+        int tried = 0;
+        for (Plan plan : lands) {
+            if (!JOINS || tried >= JOINED || !goes()) {
+                return out;
+            }
+            int[] runs = out.runs.clone();
+            int[] legs = out.legs.clone();
+            boolean fits = false;
+            boolean clash = false;
+            for (int i = 0; i < hops; i++) {
+                boolean changes = plan.legs[i] != from.legs[i] || plan.runs[i] < from.runs[i];
+                clash |= changes && (out.legs[i] != from.legs[i] || out.runs[i] < from.runs[i]);
+                fits |= changes;
+                runs[i] += plan.runs[i] - from.runs[i];
+                legs[i] = plan.legs[i] != from.legs[i] ? plan.legs[i] : legs[i];
+                clash |= runs[i] < 0;
+            }
+            Plan next = new Plan(runs, legs);
+            if (!fits || clash || total(next) >= total(out) || !fine(next)) {
+                continue;
+            }
+            tried++;
+            next = next.solved();
+            out = next.miss() <= most ? next : out;
+        }
+        return out;
     }
 
     private boolean holds(Plan plan) {
