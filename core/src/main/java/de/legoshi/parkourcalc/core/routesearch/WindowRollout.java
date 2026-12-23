@@ -125,6 +125,7 @@ final class WindowRollout {
     private int knownStopAt;
     private int knownMost;
     private int known;
+    private final double[] way = new double[2];
     private int repeated;
     int fresh;
     private boolean following;
@@ -548,9 +549,8 @@ final class WindowRollout {
             }
             return Angles.deg(Math.atan2(Math.sin(Angles.rad(heading)), Math.cos(Angles.rad(heading))));
         }
-        double x = -Math.sin(Angles.rad(heading));
-        double z = Math.cos(Angles.rad(heading));
-        double[] way = {x, z};
+        way[0] = -Math.sin(Angles.rad(heading));
+        way[1] = Math.cos(Angles.rad(heading));
         if (t < contact.release && t != contact.slack && (t < contact.slipAt || t >= contact.slipTo)) {
             boolean slipped = PlanMovesSlips.slipped(contact, t);
             boolean turned = slipped || t >= contact.turn - SOONER && contact.beside.within(p, push);
@@ -561,8 +561,8 @@ final class WindowRollout {
             letGo(contact.beside, p, push, way);
             letGo(contact.then, p, push, way);
         }
-        x = way[0];
-        z = way[1];
+        double x = way[0];
+        double z = way[1];
         pushX[t] = push * x;
         pushZ[t] = push * z;
         return Angles.deg(Math.atan2(-x, z));

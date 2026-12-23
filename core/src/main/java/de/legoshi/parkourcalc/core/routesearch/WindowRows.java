@@ -238,7 +238,8 @@ final class WindowRows {
 
     private void collectBase() {
         count = 0;
-        for (Gate g : gates) {
+        for (int i = 0; i < gates.size(); i++) {
+            Gate g = gates.get(i);
             if (g.tick >= 1 && g.tick < Math.min(rollout.length, until)) {
                 if (g.sign == 0) {
                     addMotion(g.tick, g.alongX, 1, -rest);
@@ -304,7 +305,8 @@ final class WindowRows {
             return;
         }
         own();
-        for (double[] rect : rects) {
+        for (int i = 0; i < rects.size(); i++) {
+            double[] rect = rects.get(i);
             obstacle(rect, false);
         }
     }
@@ -1232,7 +1234,8 @@ final class WindowRows {
         double inset = margin + EDGE + HAIR;
         double best = FAR;
         double found = 0.0;
-        for (double[] r : support) {
+        for (int i = 0; i < support.size(); i++) {
+            double[] r = support.get(i);
             double low = (stuckX ? r[2] : r[0]) + inset;
             double high = (stuckX ? r[3] : r[1]) - inset;
             double at = stuckX ? p.posZ : p.posX;
@@ -1389,7 +1392,8 @@ final class WindowRows {
         }
         FastPlayer p = rollout.states[t];
         boolean held = false;
-        for (double[] r : footing) {
+        for (int i = 0; i < footing.size(); i++) {
+            double[] r = footing.get(i);
             if (p.posX > r[0] - HALF_BODY && p.posX < r[1] + HALF_BODY && p.posZ > r[2] - HALF_BODY && p.posZ < r[3] + HALF_BODY) {
                 if (north ? r[2] + EDGE + 2.0 * margin < low : r[3] - EDGE - 2.0 * margin > high) {
                     return false;
@@ -1542,7 +1546,8 @@ final class WindowRows {
         }
         double[] held = null;
         double room = -1.0;
-        for (double[] r : rects) {
+        for (int i = 0; i < rects.size(); i++) {
+            double[] r = rects.get(i);
             double d = Math.min(Math.min(nearX - r[0], r[1] - nearX), Math.min(nearZ - r[2], r[3] - nearZ));
             if (d >= margin - 1.0e-12 && d > room) {
                 room = d;
