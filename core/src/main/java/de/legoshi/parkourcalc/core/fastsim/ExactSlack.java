@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
@@ -12,6 +13,7 @@ final class ExactSlack {
     private static final int STEP = 15;
     private static final int SHORT = 20;
     private static final double ROOM = 6.0;
+    private static final long PATIENCE_NANOS = Long.getLong("pkc.route.exactSlackMs", 500L) * 1_000_000L;
     private static final double SAME = 0.3;
     private static final double FADE = 0.7;
     private static final int LESS = 4;
@@ -27,6 +29,7 @@ final class ExactSlack {
         int wide = NARROW;
         double open = 1.0;
         boolean busy;
+        boolean measured;
 
         double overlap(int a, int b) {
             return (Math.min(b, to) - Math.max(a, from)) / (double) Math.max(1, Math.max(b, to) - Math.min(a, from));
@@ -37,7 +40,7 @@ final class ExactSlack {
     private List<FastPlayer> route = Collections.emptyList();
 
     void follow(List<FastPlayer> way, FastWorld[] timeline, FastWorld world, int hands, BooleanSupplier stop) throws InterruptedException {
-        if (way == route) return;
+        if (way == route && spots.stream().allMatch(s -> s.measured)) return;
         int last = way.size() - 1;
         int shift = route.size() - way.size();
         int same = 0;
@@ -55,6 +58,7 @@ final class ExactSlack {
         }
         List<Spot> open = new ArrayList<Spot>();
         for (int at = 0; at + SHORT <= last; at += STEP) {
+            if (way == route) break;
             Spot s = new Spot();
             s.from = at;
             s.to = ExactWindow.end(way, at, WIDE);
@@ -62,12 +66,16 @@ final class ExactSlack {
             for (Spot k : kept) known |= k.overlap(s.from, s.to) > FADE;
             if (!known) open.add(s);
         }
+        List<Spot> asked = new ArrayList<Spot>(open);
+        for (Spot s : kept) if (!s.measured) asked.add(s);
+        long until = System.nanoTime() + PATIENCE_NANOS;
+        BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > until;
         AtomicInteger next = new AtomicInteger();
         Runnable work = () -> {
-            for (int i = next.getAndIncrement(); i < open.size(); i = next.getAndIncrement()) measure(open.get(i), way, timeline, world, stop);
+            for (int i = next.getAndIncrement(); i < asked.size() && !over.getAsBoolean(); i = next.getAndIncrement()) measure(asked.get(i), way, timeline, world, over);
         };
         List<Thread> helpers = new ArrayList<Thread>();
-        for (int i = 1; i < Math.min(hands, open.size()); i++) {
+        for (int i = 1; i < Math.min(hands, asked.size()); i++) {
             Thread helper = new Thread(work, "route-exact-slack-" + i);
             helper.setDaemon(true);
             helper.setPriority(Thread.currentThread().getPriority());
@@ -90,8 +98,12 @@ final class ExactSlack {
         try {
             int least = new ExactRail(timeline, world, way, s.from, s.to, 1, stop, ROOM, null).window.least();
             s.ratio = (s.to - s.from) / (double) Math.max(1, least);
+            s.measured = true;
+        } catch (CancellationException e) {
+            s.ratio = 1.0;
         } catch (RuntimeException e) {
             s.ratio = 1.0;
+            s.measured = true;
         }
     }
 
