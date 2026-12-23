@@ -10,6 +10,7 @@ final class ExactGate {
 
     final ProofSearch.Goal top;
     ProofSearch.Goal banned;
+    ProofSearch.Goal[] barred = {};
     private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
     private Map<Integer, TreeMap<Double, ProofSet>> whole;
     private boolean strange;
@@ -41,6 +42,7 @@ final class ExactGate {
     }
 
     boolean bans(ProofNode node, double low, double high) {
+        for (ProofSearch.Goal b : barred) if (on(b, node, low, high) && inside(b, node, low, high)) return true;
         return banned != null && on(banned, node, low, high) && inside(banned, node, low, high);
     }
 

@@ -20,6 +20,7 @@ public final class ExactLongTree {
     private static final double ASK = Double.parseDouble(System.getProperty("pkc.tree.ask", "20"));
     private static final int SHORT = Integer.getInteger("pkc.tree.short", 45);
     private static final int CLASSES = Integer.getInteger("pkc.tree.classes", 2);
+    private static final boolean TOLD = Boolean.getBoolean("pkc.tree.told");
     private static final int LATE = Integer.getInteger("pkc.tree.late", 10);
 
     private final FastWorld world;
@@ -243,8 +244,14 @@ public final class ExactLongTree {
         final int[] first = {0};
         ExactRun run = new ExactRun(new ExactCase(null, world, own, to, limit, true));
         run.gate = new ExactGate(to);
+        run.gate.barred = new ProofSearch.Goal[p.bans.size()];
+        for (int i = 0; i < p.bans.size(); i++) {
+            double[] b = p.bans.get(i);
+            run.gate.barred[i] = new ProofSearch.Goal(b[1], b[2], b[3], b[4], b[0], ExactCase.GOAL_TOLERANCE);
+        }
         run.say = text -> {
             Matcher m = PASS.matcher(text);
+            if (TOLD && text.startsWith("PASS")) say("  %s", text.substring(0, Math.min(170, text.length())));
             if (m.matches()) first[0] = Math.max(first[0], Integer.parseInt(m.group(1)));
         };
         ExactReport report;
@@ -394,7 +401,30 @@ public final class ExactLongTree {
         AABB box = p.goal.region();
         ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, ExactCase.GOAL_TOLERANCE);
         ExactLongTree tree = new ExactLongTree(p.timeline == null ? p.world : p.timeline[0], start, goal, most, deadline);
-        Part root = tree.part(null, null, new ArrayList<double[]>(), Math.min(most, Integer.getInteger("pkc.tree.first", most)));
+        List<double[]> bans = new ArrayList<double[]>();
+        for (String ban : System.getProperty("pkc.tree.bans", "").split("/")) {
+            if (ban.isEmpty()) continue;
+            String[] f = ban.split(",");
+            double[] b = new double[5];
+            for (int i = 0; i < 5; i++) b[i] = Double.parseDouble(f[i]);
+            bans.add(b);
+        }
+        String to = System.getProperty("pkc.tree.goal");
+        double[] end = null;
+        if (to != null) {
+            end = new double[5];
+            for (int i = 0; i < 5; i++) end[i] = Double.parseDouble(to.split(",")[i]);
+        }
+        if (Boolean.getBoolean("pkc.tree.once")) {
+            Part one = new Part();
+            one.id = 1;
+            one.to = end;
+            one.bans = bans;
+            one.limit = most;
+            tree.ask(one, most, Double.parseDouble(System.getProperty("pkc.long.seconds", "150")));
+            return;
+        }
+        Part root = tree.part(null, end, bans, Math.min(most, Integer.getInteger("pkc.tree.first", most)));
         int shown = 0;
         while (System.nanoTime() < deadline) {
             if (root.value() > shown) {
