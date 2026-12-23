@@ -174,7 +174,7 @@ final class RouteJointCatch {
                 coasts = Math.max(COASTS, like.length - t + 1);
             }
         }
-        return (entry > 0 || entry == 0 && !Double.isNaN(startFall)) && hit >= entry - 1;
+        return (entry > 0 || entry == 0 && !Double.isNaN(startFall)) && wall >= 0 && hit >= entry - 1;
     }
 
     private double fall(int t) {

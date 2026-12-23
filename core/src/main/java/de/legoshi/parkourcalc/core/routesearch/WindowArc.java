@@ -106,6 +106,14 @@ final class WindowArc {
             gainZ = laterZ + (j + 1 < size ? chain.carryZ[j + 1] * gainZ : 0.0);
             pullX[j] = chain.freeX[j] * gainX;
             pullZ[j] = chain.freeZ[j] * gainZ;
+            if (WindowChain.STOPS_HOLD && chain.freeX[j] == 0.0) {
+                laterX = 0.0;
+                gainX = 0.0;
+            }
+            if (WindowChain.STOPS_HOLD && chain.freeZ[j] == 0.0) {
+                laterZ = 0.0;
+                gainZ = 0.0;
+            }
         }
     }
 
@@ -201,6 +209,20 @@ final class WindowArc {
             czz += pzz;
             rx += qx;
             rz += qz;
+            if (WindowChain.STOPS_HOLD && chain.freeX[j] == 0.0) {
+                pxx = 0.0;
+                pxz = 0.0;
+                cxx = 0.0;
+                cxz = 0.0;
+                qx = 0.0;
+            }
+            if (WindowChain.STOPS_HOLD && chain.freeZ[j] == 0.0) {
+                pzz = 0.0;
+                pxz = 0.0;
+                czx = 0.0;
+                czz = 0.0;
+                qz = 0.0;
+            }
             double bx = -chain.freeX[j] * rollout.thrustZ[j];
             double bz = chain.freeZ[j] * rollout.thrustX[j];
             double kx = cxx * bx + cxz * bz;
@@ -249,8 +271,8 @@ final class WindowArc {
             step[j] = s;
             moveX = chain.carryX[j] * moveX - chain.freeX[j] * rollout.thrustZ[j] * s;
             moveZ = chain.carryZ[j] * moveZ + chain.freeZ[j] * rollout.thrustX[j] * s;
-            x += moveX;
-            z += moveZ;
+            x = WindowChain.STOPS_HOLD && chain.freeX[j] == 0.0 ? 0.0 : x + moveX;
+            z = WindowChain.STOPS_HOLD && chain.freeZ[j] == 0.0 ? 0.0 : z + moveZ;
             movedX[j + 1] = x;
             movedZ[j + 1] = z;
         }
@@ -270,8 +292,8 @@ final class WindowArc {
             double tz = rollout.thrustZ[j] * cos + rollout.thrustX[j] * sin;
             moveX = chain.carryX[j] * moveX + chain.freeX[j] * (tx - rollout.thrustX[j]);
             moveZ = chain.carryZ[j] * moveZ + chain.freeZ[j] * (tz - rollout.thrustZ[j]);
-            x += moveX;
-            z += moveZ;
+            x = WindowChain.STOPS_HOLD && chain.freeX[j] == 0.0 ? 0.0 : x + moveX;
+            z = WindowChain.STOPS_HOLD && chain.freeZ[j] == 0.0 ? 0.0 : z + moveZ;
             movedX[j + 1] = x;
             movedZ[j + 1] = z;
         }

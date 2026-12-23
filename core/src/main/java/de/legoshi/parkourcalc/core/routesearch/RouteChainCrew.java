@@ -11,10 +11,14 @@ final class RouteChainCrew {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainCrew"));
 
+    static final boolean ALONE = !"false".equals(System.getProperty("pkc.route.chainOneSearch"));
+
     private static final boolean ONE = !"false".equals(System.getProperty("pkc.route.chainOneKick"));
     private static final int MOST_HELPERS = 7;
     private static final int THREADS_PER_KICK = 4;
     private static final int LEVELS = 3;
+    private static final int HANDS_FROM = Integer.getInteger("pkc.route.chainHandsFrom", 8);
+    private static final int THREADS_PER_SHARED_KICK = Integer.getInteger("pkc.route.chainKickThreads", 8);
     private static final long ASKED_NANOS = 1_000_000_000L;
     private static final long NAP_MILLIS = 2L;
 
@@ -25,6 +29,8 @@ final class RouteChainCrew {
     private final AtomicLong idled = new AtomicLong();
     private final AtomicInteger kicking = new AtomicInteger();
     private final AtomicInteger helped = new AtomicInteger();
+    private final AtomicInteger climbing = new AtomicInteger();
+    private final AtomicInteger hands = new AtomicInteger();
 
     interface Hand {
         void take(int part);
@@ -71,16 +77,42 @@ final class RouteChainCrew {
         return ON && resting.get() > 0;
     }
 
-    void kicking(int surface, int more) {
-        kicking.addAndGet(more);
+    boolean shares(int threads) {
+        return ON && threads >= HANDS_FROM;
+    }
+
+    private int most(int threads) {
+        return Math.max(1, threads / (ALONE && shares(threads) ? THREADS_PER_SHARED_KICK : THREADS_PER_KICK));
+    }
+
+    boolean seeks(int surface, int threads, boolean free) {
         synchronized (sought) {
-            sought.merge(surface, more, Integer::sum);
+            if (!free && ONE && sought.getOrDefault(surface, 0) >= most(threads)) {
+                return false;
+            }
+            sought.merge(surface, 1, Integer::sum);
+            return true;
+        }
+    }
+
+    void leaves(int surface) {
+        synchronized (sought) {
+            sought.merge(surface, -1, Integer::sum);
+        }
+    }
+
+    void kicking(int surface, boolean held, int more) {
+        kicking.addAndGet(more);
+        if (!held) {
+            synchronized (sought) {
+                sought.merge(surface, more, Integer::sum);
+            }
         }
     }
 
     boolean full(int surface, int level, int threads) {
         synchronized (sought) {
-            boolean full = ONE && sought.getOrDefault(surface, 0) >= Math.max(1, threads / THREADS_PER_KICK);
+            boolean full = ONE && sought.getOrDefault(surface, 0) >= most(threads);
             if (full && !behind(surface, level)) {
                 asked.computeIfAbsent(surface, k -> new long[LEVELS])[level] = System.nanoTime();
             }
@@ -102,6 +134,27 @@ final class RouteChainCrew {
 
     boolean needs(int threads) {
         return ON && kicking.get() * (MOST_HELPERS + 1) >= threads;
+    }
+
+    void climbing(int more) {
+        climbing.addAndGet(more);
+    }
+
+    boolean serve(int threads, long millis) {
+        int kicks = kicking.get() + climbing.get();
+        if (kicks == 0 || !shares(threads)) {
+            return false;
+        }
+        if (hands.incrementAndGet() > Math.min(kicks * MOST_HELPERS, threads / 2)) {
+            hands.decrementAndGet();
+            return false;
+        }
+        try {
+            help(millis);
+        } finally {
+            hands.decrementAndGet();
+        }
+        return true;
     }
 
     int helped() {

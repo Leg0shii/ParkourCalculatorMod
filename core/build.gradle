@@ -287,6 +287,7 @@ tasks.register('testWeights') {
 }
 
 tasks.named('test') {
+	maxHeapSize = '1g'
 	systemProperties providers.systemPropertiesPrefixedBy('pkc.').get()
 	configureTestShard(it)
 	useJUnit {
@@ -307,6 +308,7 @@ tasks.named('test') {
 
 tasks.register('testJava8', Test) {
 	group = 'verification'
+	maxHeapSize = '1g'
 	description = 'Runs the core tests on a Java 8 runtime, the JVM the Forge loaders ship on.'
 	testClassesDirs = sourceSets.test.output.classesDirs
 	classpath = sourceSets.test.runtimeClasspath

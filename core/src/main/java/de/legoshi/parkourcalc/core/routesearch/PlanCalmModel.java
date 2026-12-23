@@ -281,10 +281,11 @@ final class PlanCalmModel {
                     return;
                 }
                 boolean again = t > 0 && hit[i][t - 1] != 0 && Math.abs(moved) < SAME;
-                if (Math.abs(move - moved) <= SAME && !again) {
+                boolean grazed = slows[t] == 1.0 && Math.abs(moved) > inertia;
+                if (Math.abs(move - moved) <= SAME && !again && !grazed) {
                     continue;
                 }
-                hit[i][t] = again ? hit[i][t - 1] : move > moved ? 1 : -1;
+                hit[i][t] = again ? hit[i][t - 1] : (Math.abs(move - moved) <= SAME ? moved > 0.0 : move > moved) ? 1 : -1;
                 wall[i][t] = x(b, i);
                 press[i][t] = Math.abs(move - moved) <= SAME ? 0.0 : PUSH;
             }

@@ -1494,7 +1494,7 @@ final class RouteOrderFlight {
         }
         all.sort((a, b) -> Double.compare(relax.price(b[0], b[1]), relax.price(a[0], a[1])));
         for (int[] row : all.subList(0, Math.min(24, all.size()))) {
-            out.append(String.format(Locale.ROOT, " | %d side %d limit %.6f price %.4f", offset + row[0], row[1], relax.bound(row[0], row[1]), relax.price(row[0], row[1])));
+            out.append(String.format(Locale.ROOT, " | %d side %d limit %.6f price %.4f%s", offset + row[0], row[1], relax.bound(row[0], row[1]), relax.price(row[0], row[1]), row[1] < RouteOrderDual.SIDES && walls[row[1]][row[0]] != null ? " " + Arrays.toString(walls[row[1]][row[0]]) : ""));
         }
         return out.toString();
     }

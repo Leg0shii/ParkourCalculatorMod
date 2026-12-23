@@ -31,7 +31,7 @@ public class PlanMovesWorldsTest {
                 "walk-onto-another-grip", "sneak-onto-slime", "wall-while-landing", "hang-beside-a-floor", "hang-while-passing-a-ladder", "start-on-the-line-of-a-roof", "jump-past-a-roof-and-step-up", "over-a-gap-in-the-floor",
                 "two-steps-from-beyond-the-edge", "over-a-low-slab-against-its-side", "off-a-ladder-sideways", "sneak-twice-past-a-ladder", "climb-on-a-plate-beside-the-ladder",
                 "climb-on-a-pane-over-the-ladder", "stop-at-a-wall-and-jump-along-it", "stop-at-a-wall-and-pass-its-corner", "bump-into-a-pane-beside-the-way", "hang-until-past-a-corner", "kick-out-of-the-water-onto-a-ladder",
-                "wall-on-the-floor-then-wall-in-the-jump"};
+                "wall-on-the-floor-then-wall-in-the-jump", "stop-at-a-wall-and-jump-back", "slide-along-a-wall-onto-the-floor"};
     }
 
     @Parameterized.Parameter
@@ -89,11 +89,22 @@ public class PlanMovesWorldsTest {
     @Test
     public void landsAsSoonAsTheKnownRoute() throws Exception {
         read();
+        lands(new PlanSearch.Config());
+    }
+
+    @Test
+    public void landsWhenNoLongerRouteIsAskedFor() throws Exception {
+        read();
+        PlanSearch.Config config = new PlanSearch.Config();
+        config.maxTicks = known;
+        lands(config);
+    }
+
+    private void lands(PlanSearch.Config config) {
         List<Constraint> box = new ArrayList<Constraint>();
         box.add(Constraint.range(Constraint.Field.X, goal[0], goal[1], true, true));
         box.add(Constraint.range(Constraint.Field.Z, goal[2], goal[3], true, true));
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, goal[4]));
-        PlanSearch.Config config = new PlanSearch.Config();
         config.maxWork = WORK;
         config.proves = true;
         PlanSearch.Result r = new PlanSearch(world, null, start.copy(), new ConstraintGoal(box, goal[4]), config).run();
