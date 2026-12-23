@@ -138,9 +138,6 @@ final class RouteJointLift {
         }
         RouteJointCut out = new RouteJointCut(legs, value);
         out.prices = prices;
-        if (Boolean.getBoolean("pkc.joint.debug") && tried < 60) {
-            System.out.println("LIFT " + pool.exact() + " " + plan.cost + " sum " + sum + " " + Arrays.toString(Arrays.copyOfRange(row.counts, a, b + 1)) + " " + row + out);
-        }
         return out;
     }
 
@@ -186,9 +183,6 @@ final class RouteJointLift {
             parts[slot] = p;
         }
         least[0] = Math.min(least[0], p.cost);
-        if (Boolean.getBoolean("pkc.joint.debug") && tried < 60) {
-            System.out.println(String.format(Locale.ROOT, "BLOCK %d of %d own %b start %d c %d first %d n %d passes %d value %.3e cost %.3e left %.1e lost %s of %.1e", slot, prices.length - 1, leg == row.legs[at], start, count, p.first, p.n, p.passes, out, p.cost, p.chain.left, p.lost(), plan.cost));
-        }
         return out;
     }
 
