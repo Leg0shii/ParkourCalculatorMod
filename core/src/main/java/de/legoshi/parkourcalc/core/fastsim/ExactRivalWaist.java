@@ -16,6 +16,8 @@ final class ExactRivalWaist {
     private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "15"));
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
+    private static final double QUICK = Double.parseDouble(System.getProperty("pkc.proof.waistQuick", "1"));
+    private static final int ASKS = Integer.getInteger("pkc.proof.waistAsks", 0);
     private static final double COARSE = Double.parseDouble(System.getProperty("pkc.proof.waistCoarse", "1"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.proof.waistNear", "0.01"));
     private static final int SETS = Integer.getInteger("pkc.proof.waistSets", 1);
@@ -136,6 +138,37 @@ final class ExactRivalWaist {
         ProofTrail trail = new ProofTrail(part.kept, true);
         List<List<ProofSearch.Entry>> kept = part.kept;
         for (int round = 0; round < ROUNDS; round++) {
+            ProofSearch.Result r = pass(trail);
+            if (r == null) {
+                over = true;
+                return;
+            }
+            if (r.goal == null || !ExactRun.pulled(new ExactBack(problem.rules(), problem.goal), r.layers, false)) {
+                done(part, true, size, begin);
+                return;
+            }
+            kept = alive(r.layers);
+            trail = new ProofTrail(kept, true);
+            int now = new Part(kept, 0L, 0, "", 1.0).size();
+            boolean worth = now < WORTH * size;
+            size = now;
+            if (!worth) break;
+        }
+        for (int round = 0; round < ASKS && size <= TREE_MOST && !late(); round++) {
+            ExactRivalDecide quick = new ExactRivalDecide(problem, this::late, (long) (QUICK * 1.0e9));
+            quick.probing = true;
+            quick.threads = 1;
+            if (say != null && part.depth >= LOUD) quick.say = say;
+            if (quick.decide(trail, kept, (long) (QUICK * 1.0e9)) == ExactRun.Decide.REFUSED) {
+                synchronized (this) {
+                    byTree++;
+                }
+                done(part, false, size, begin);
+                return;
+            }
+            if (!quick.thinned()) break;
+            kept = alive(kept);
+            trail = new ProofTrail(kept, true);
             ProofSearch.Result r = pass(trail);
             if (r == null) {
                 over = true;
