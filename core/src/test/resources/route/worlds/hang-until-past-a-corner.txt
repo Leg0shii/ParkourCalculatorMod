@@ -1,0 +1,33 @@
+WITNESS hang-until-past-a-corner
+WORLD 5 0 0 20 12 14
+TIME 0
+BLOCK 11 6 8 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 12 6 8 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 12 6 2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 12 6 3 minecraft:vine 4 0.6
+BLOCK 13 4 2 minecraft:stone 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+START posX=11.596448635369597 posY=7.0 posZ=7.937616702651212 minX=11.296448623448669 minY=7.0 minZ=7.637616690730283 maxX=11.896448647290526 maxY=8.799999952316384 maxZ=8.237616714572141 motionX=0.012604583367789943 motionY=-0.0784000015258789 motionZ=-0.18758204638096154 yaw=-482.06516 onGround=true collidedHorizontally=false collidedVertically=true inWater=false inWeb=false sprinting=true sneaking=false lowBox=false jumpTicks=0 jumpMovementFactor=0.025999999 fallDistance=0.0 prevSneak=false prevMoveForward=1.0 sprintToggleTimer=0 sprintingTicksLeft=593 speed=0 slowness=0 jumpBoost=0 moveForward=1.0 moveStrafe=1.0 medium=0 turnCost=0.0 turnRate=0.0 follows=false facing=0.0
+KEYS 81 -525.0068
+KEYS 69 -477.2438
+KEYS 69 -476.81726
+KEYS 69 -476.2891
+KEYS 69 -475.6395
+KEYS 69 -474.8336
+KEYS 69 -473.79233
+KEYS 69 -472.40436
+KEYS 69 -470.4963
+KEYS 69 -467.73026
+KEYS 69 -463.36227
+KEYS 69 -455.71216
+KEYS 69 -440.07013
+KEYS 101 -404.9995
+KEYS 101 -439.62137
+KEYS 101 -441.46774
+KEYS 101 -444.33582
+KEYS 69 -449.48642
+KEYS 69 -460.78198
+KEYS 69 -494.99756
+KEYS 69 -494.99988
+KEYS 0 -494.99988
+GOAL 12.7 14.3 1.7 3.3 5.0
+END
