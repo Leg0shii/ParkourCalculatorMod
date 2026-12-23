@@ -41,6 +41,8 @@ final class PlanCorners {
     private static final double HOP_RANK = Double.parseDouble(System.getProperty("pkc.route.ladderHopRank", "8"));
     private static final double HOP_DEEPER = Double.parseDouble(System.getProperty("pkc.route.ladderHopDeeper", "12"));
     private static final double HOPPING = Double.parseDouble(System.getProperty("pkc.route.ladderHopShare", "0.5"));
+    private static final int HOPS_WAITING = 5000;
+    private static final double HOP_PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ladderHopPatience", "50"));
     private static final boolean SHORTER = !"false".equals(System.getProperty("pkc.route.cornerShorter"));
 
     interface Lander {
@@ -119,6 +121,13 @@ final class PlanCorners {
             boolean begun = whole.begin(Collections.singletonList(ask.plan));
             boolean open = begun && whole.relax(POSSIBLE) < POSSIBLE;
             boolean landed = open && whole.land(LANDINGS);
+            if (!landed && PlanSlack.mayRun(ask.plan)) {
+                whole.runs = true;
+                boolean fits = whole.begin(Collections.singletonList(ask.plan)) && whole.relax(POSSIBLE) < POSSIBLE;
+                landed = fits && whole.land(LANDINGS);
+                open |= fits;
+                whole.runs = false;
+            }
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
             ask.by.tell(open, landed);
@@ -182,6 +191,11 @@ final class PlanCorners {
             long workBefore = work();
             PlanWholeSolver whole = !ask.by.hops && ask.plan.held == null ? solver : from(ask.root);
             boolean lands = whole.landLater(Collections.singletonList(ask.plan), POSSIBLE, LANDINGS);
+            if (!lands && PlanSlack.mayRun(ask.plan)) {
+                whole.runs = true;
+                lands = whole.landLater(Collections.singletonList(ask.plan), POSSIBLE, LANDINGS);
+                whole.runs = false;
+            }
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
             ask.by.tellAgain(lands, cost(work() - workBefore, System.nanoTime() - began));
@@ -329,13 +343,18 @@ final class PlanCorners {
         return true;
     }
 
-    synchronized void askOffLadder(WindowPlan plan, PlanDraft draft, PlanRoot root) {
+    synchronized void askOffLadder(WindowPlan plan, PlanDraft draft, PlanRoot root, double miss) {
         if (fresh(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)), draft.ticks)) {
-            asks.add(new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, root.offset + draft.ticks, orders++, false));
+            PlanCandidate asked = new PlanCandidate(plan, draft, root.map);
+            asked.miss = miss;
+            asks.add(new Ask(this, root, asked, draft.path, root.offset + draft.ticks, orders++, false));
         }
     }
 
     synchronized void askHop(WindowPlan plan, PlanDraft draft, PlanRoot root, int target, double miss) {
+        if (barren > HOP_PATIENCE && asks.size() >= HOPS_WAITING) {
+            return;
+        }
         if (fresh(Arrays.<Object>asList(root, PlanDeadEnds.whole(draft.path)), draft.ticks)) {
             Ask ask = new Ask(this, root, new PlanCandidate(plan, draft, root.map), draft.path, target, orders++, false);
             ask.rank = target + HOP_RANK * miss - HOP_DEEPER * root.hopped;
@@ -360,7 +379,7 @@ final class PlanCorners {
         while (!standing.isEmpty() && standing.peek().target >= limit) {
             standing.poll();
         }
-        double share = hops ? HOPPING : (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
+        double share = hops ? HOPPING * Math.max(1.0, barren / HOP_PATIENCE) : (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
         boolean none = asks.isEmpty() && later.isEmpty();
         boolean slow = !standing.isEmpty() && (none ? found || idle : found && spentSlowly <= SLOWLY * spent);
         if (none && !slow || !idle && (others < FROM || spent * share >= others)) {
