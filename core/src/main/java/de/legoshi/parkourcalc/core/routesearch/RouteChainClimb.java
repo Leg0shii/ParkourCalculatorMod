@@ -102,7 +102,7 @@ final class RouteChainClimb {
         long steps;
     }
 
-    private static final int PIECE = 128;
+    private static final int PIECE = 32;
     private static final double PLACE = 50.0;
     private static final double SPEED = 100.0;
     private static final int[][] SIDES = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
