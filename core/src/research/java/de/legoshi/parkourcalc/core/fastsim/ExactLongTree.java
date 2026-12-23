@@ -35,6 +35,7 @@ public final class ExactLongTree {
     private final long begin = System.nanoTime();
     private final Map<String, Part> known = new HashMap<String, Part>();
     private final java.util.TreeSet<String> unseen = new java.util.TreeSet<String>();
+    private final List<Hint> hints = new ArrayList<Hint>();
     private int number;
     private int sets;
 
@@ -45,6 +46,20 @@ public final class ExactLongTree {
         Stop(int tick, double[] top) {
             this.tick = tick;
             this.top = top;
+        }
+    }
+
+    private static final class Hint {
+        final int tick;
+        final double x;
+        final double y;
+        final double z;
+
+        Hint(int tick, double x, double y, double z) {
+            this.tick = tick;
+            this.x = x;
+            this.y = y;
+            this.z = z;
         }
     }
 
@@ -204,8 +219,11 @@ public final class ExactLongTree {
         p.way.clear();
         int k = given.least();
         String way = "";
+        long mapped = System.nanoTime();
+        long built = mapped;
         if (k <= p.limit) {
             ExactBackField field = new ExactBackField(given);
+            built = System.nanoTime();
             ProofNode at = node(own);
             for (; k <= p.limit; k++) {
                 if (field.dead(at, k)) continue;
@@ -213,6 +231,7 @@ public final class ExactLongTree {
                 if (!way.endsWith(" none")) break;
             }
         }
+        long tried = System.nanoTime();
         p.told = way;
         p.over = k > p.limit;
         p.table = Math.max(p.table, Math.min(k, p.limit + 1));
@@ -226,7 +245,8 @@ public final class ExactLongTree {
         }
         if (p.way.isEmpty() && !p.over) guess(p, given);
         if (!p.over) tops(p, given);
-        say("TABLE %d from %s to %s bans %d limit %d at least %d%s stops %d in %.1f s", p.id, told(p.from), told(p.to), p.bans.size(), p.limit, p.table, p.over ? " or more" : "", p.way.size(), (System.nanoTime() - since) / 1e9);
+        say("TABLE %d from %s to %s bans %d limit %d at least %d%s stops %d in %.1f s (map %.1f, table %.1f, tries %.1f, cut %.1f), places %d, map says %d", p.id, told(p.from), told(p.to), p.bans.size(), p.limit, p.table, p.over ? " or more" : "", p.way.size(), (System.nanoTime() - since) / 1e9, (mapped - since) / 1e9, (built - mapped) / 1e9, (tried - built) / 1e9, (System.nanoTime() - tried) / 1e9, given.map.useful().length, given.least());
+        if (TOLD && !p.over) say("  TOLD %d: %s", p.id, p.told);
     }
 
     private void tops(Part p, ExactCase given) {
@@ -260,6 +280,8 @@ public final class ExactLongTree {
         for (int i = 0; i < price.length; i++) {
             double off = Math.abs(2.0 * p.tops.get(i).tick / Math.max(1, p.table) - 1);
             price[i] = off > 0.8 ? ExactLongCut.NEVER : 10 + (int) (60 * off * off);
+            double own = hinted(p, p.tops.get(i).top);
+            if (own < 0.9) price[i] = 1 + (int) (12 * own * own);
         }
         double[] here = middle(p, true);
         double half = p.from == null ? 0.01 : 0.5 * (p.from.top[2] - p.from.top[1]);
@@ -276,6 +298,34 @@ public final class ExactLongTree {
             last = spot;
         }
         say("  GRAPH of %d places %d tops %d cut %s", p.id, graph.size(), price.length, cut == null ? "none" : String.valueOf(cut.length));
+        for (Stop b : p.band) say("    AT %s tick %d known %.2f", told(b.top), b.tick, hinted(p, b.top));
+    }
+
+    private static boolean on(double[] top, Hint h) {
+        return Math.abs(top[0] - h.y) < 1.0e-6 && h.x >= top[1] && h.x <= top[2] && h.z >= top[3] && h.z <= top[4];
+    }
+
+    private double hinted(Part p, double[] top) {
+        if (hints.isEmpty()) return 1.0;
+        int begin = 0;
+        int end = hints.get(hints.size() - 1).tick;
+        if (p.from != null) for (Hint h : hints) if (begin == 0 && on(p.from.top, h)) begin = h.tick;
+        if (p.to != null) for (Hint h : hints) if (h.tick > begin && on(p.to, h)) {
+            end = h.tick;
+            break;
+        }
+        double out = 1.0;
+        for (Hint h : hints) if (h.tick > begin && h.tick < end && on(top, h)) out = Math.min(out, Math.abs(2.0 * h.tick - begin - end) / (end - begin));
+        return out;
+    }
+
+    private void hint(List<FastPlayer> route) {
+        for (int i = 1; i < route.size(); i++) {
+            FastPlayer at = route.get(i);
+            if (at.onGround) hints.add(new Hint(i, at.posX, at.posY, at.posZ));
+        }
+        FastPlayer last = route.get(route.size() - 1);
+        hints.add(new Hint(route.size() - 1, last.posX, last.posY, last.posZ));
     }
 
     private void guess(Part p, ExactCase given) {
@@ -623,6 +673,8 @@ public final class ExactLongTree {
         AABB box = p.goal.region();
         ProofSearch.Goal goal = new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, ExactCase.GOAL_TOLERANCE);
         ExactLongTree tree = new ExactLongTree(p.timeline == null ? p.world : p.timeline[0], start, goal, most, deadline);
+        String route = System.getProperty("pkc.tree.route");
+        if (route != null) tree.hint(ProofMain.route(p, route));
         List<double[]> bans = new ArrayList<double[]>();
         for (String ban : System.getProperty("pkc.tree.bans", "").split("/")) {
             if (ban.isEmpty()) continue;
