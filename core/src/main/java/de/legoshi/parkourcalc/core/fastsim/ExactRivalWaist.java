@@ -15,13 +15,10 @@ import java.util.function.Predicate;
 final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
-    private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
-    private static final int FINE = Integer.getInteger("pkc.proof.waistFine", 0);
-    private static final int FINE_MOST = Integer.getInteger("pkc.proof.waistFineMost", 400);
+    private static final double EACH = Double.parseDouble(System.getProperty("pkc.proof.waistEach", "0.006"));
     private static final int FINE_SETS = Integer.getInteger("pkc.proof.waistFineSets", 4);
     private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "2"));
     private static final double LONG = Double.parseDouble(System.getProperty("pkc.proof.waistLong", "1.5"));
-    private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 150);
     private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "4"));
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
@@ -173,13 +170,10 @@ final class ExactRivalWaist {
         List<List<ProofSearch.Entry>> kept = part.kept;
         double before = 0.0;
         double finest = Double.POSITIVE_INFINITY;
-        int fine = 0;
-        for (int round = 0; round < ROUNDS + FINE; round++) {
-            if (round >= ROUNDS && fine == 0) fine = 1;
-            if (fine > 0 && (fine > FINE || size > FINE_MOST)) break;
-            double coarse = coarse(size) / (1 << 2 * part.level);
-            finest = Math.min(finest, coarse);
-            ProofSearch.Result r = pass(trail, coarse, part.level > 0 ? 4 : size > FEW ? SETS : MORE_SETS, fine);
+        for (int round = 0; round < ROUNDS; round++) {
+            double coarse = coarse(size);
+            finest = Math.min(finest, coarse / Math.pow(4.0, part.level));
+            ProofSearch.Result r = pass(trail, coarse, size > FEW ? SETS : MORE_SETS, part.level);
             if (r == null) {
                 over = true;
                 return;
@@ -194,7 +188,7 @@ final class ExactRivalWaist {
             boolean worth = now < WORTH * size || coarse != before && round > 0 || coarse(now) < coarse(size);
             before = coarse;
             size = now;
-            if (fine > 0 || !worth) fine++;
+            if (!worth) break;
         }
         List<ExactLand.Move> way = null;
         ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
@@ -217,7 +211,7 @@ final class ExactRivalWaist {
             divide(next);
             return;
         }
-        int answer = walk.decide(trail, kept, (long) ((last ? LAST * (1 << 2 * part.level) : size <= SMALL ? LONG : WALK) * 1.0e9));
+        int answer = walk.decide(trail, kept, (long) ((last ? LAST * (1 << 2 * part.level) : Math.min(LONG, 0.1 + EACH * size)) * 1.0e9));
         if (answer == ExactRun.Decide.UNKNOWN && size <= TREE_MOST && TREE > 0.0 && !late()) {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
             if (say != null && part.depth >= LOUD) tree.say = say;
@@ -259,6 +253,7 @@ final class ExactRivalWaist {
                 stuck++;
             }
             tell(part, "stuck", size, begin);
+            chain(kept);
             return;
         }
         synchronized (this) {
@@ -296,6 +291,16 @@ final class ExactRivalWaist {
 
     private void tell(Part part, String what, int size, long begin) {
         if (say != null) say.accept(String.format(Locale.ROOT, "PART %.5f closed%s from %d places, %d left, %s, seconds %.2f", closed, part.name, part.size(), size, what, (System.nanoTime() - begin) / 1e9));
+    }
+
+    private void chain(List<List<ProofSearch.Entry>> kept) {
+        if (say == null) return;
+        for (int t = 0; t < kept.size(); t++) {
+            for (ProofSearch.Entry e : kept.get(t)) {
+                ProofSet set = e.node.set;
+                say.accept(String.format(Locale.ROOT, "STUCK %d y %.4f vy %.4f ground %b kind %d x %.6f..%.6f z %.6f..%.6f vx %.5f..%.5f vz %.5f..%.5f", t, e.node.y, e.node.vy, e.node.ground, e.node.gait, -set.support(-1, 0, 0), set.support(1, 0, 0), -set.support(0, -1, 0), set.support(0, 1, 0), -set.supportSpeed(-1, 0), set.supportSpeed(1, 0), -set.supportSpeed(0, -1), set.supportSpeed(0, 1)));
+            }
+        }
     }
 
     private static double coarse(int size) {
