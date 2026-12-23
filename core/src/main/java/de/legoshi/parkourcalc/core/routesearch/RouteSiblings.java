@@ -60,9 +60,11 @@ final class RouteSiblings {
     private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 0L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.siblingRough", "300"));
+    private static final double WILD = 900.0;
     private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 3L);
     private static final double GAIN = 0.97;
     private static final long KIND_NANOS = 2_500_000_000L;
+    private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
     private static final int MOST_WAITING = 512;
@@ -313,7 +315,12 @@ final class RouteSiblings {
 
     private boolean rough() {
         PlanCalm.Result now = best;
-        return !longer && now != null && now.cost > ROUGH;
+        return !longer && (now == null || now.cost > ROUGH);
+    }
+
+    private boolean wild() {
+        PlanCalm.Result now = best;
+        return !longer && (now == null || now.cost > WILD);
     }
 
     private void hire(int threads, Route own) {
@@ -335,7 +342,7 @@ final class RouteSiblings {
 
     private long left() {
         long now = System.nanoTime();
-        long extra = config.extraNanos > 0L && newKind != 0L && rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
+        long extra = config.extraNanos <= 0L ? 0L : wild() ? config.extraNanos : newKind != 0L && rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
         return end + Math.max(0L, extra) - now;
     }
 
@@ -344,8 +351,8 @@ final class RouteSiblings {
         AtomicLong ready = new AtomicLong(base == null ? 0L : began);
         PlanSearch.Config c = searching(() -> roundOver.getAsBoolean());
         c.ownOrders = catches != null;
-        if (aside != null && aside.thread.isAlive()) {
-            c.threads = Math.max(1, c.threads - config.threads / 4);
+        if (OWN_WIDE && catches != null && rough()) {
+            c.threads = Math.max(1, config.threads);
         }
         fresh = Long.MAX_VALUE;
         PlanSearch[] running = new PlanSearch[1];
@@ -356,7 +363,8 @@ final class RouteSiblings {
             }
             long nothing = catches == SHIFT || catches == CATCHES[0] && rough() ? ROUGH_WAIT * NOTHING_NANOS : NOTHING_NANOS;
             long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(nothing, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
-            return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS && (catches == null || newKind == 0L || !rough());
+            boolean goesOn = OWN_WIDE && catches != null && rough() && newKind > began && now - newKind < KIND_NANOS;
+            return over() || ready.get() != 0L && now - ready.get() > most && !goesOn || now - fresh > DRY_NANOS && (catches == null || newKind == 0L || !rough());
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {
