@@ -417,6 +417,22 @@ final class RouteOrderTune {
                     continue;
                 }
             }
+            if (BRAKES) {
+                long begins = System.nanoTime();
+                List<Plan> braked = improved(braked(best), Double.POSITIVE_INFINITY);
+                all = given(braked, best, together(best, braked));
+                for (int i = 0; all == null && i < Math.min(BRAKES_EACH, braked.size()) && braked.get(i).miss() < BRAKES_MISS; i++) {
+                    Plan bends = settled(braked.get(i));
+                    all = bends.miss() <= most ? bends : null;
+                }
+                if (note != null && !braked.isEmpty()) {
+                    note.accept(String.format(Locale.ROOT, "BRAKED %d in %.2f s, best %s, now %d", braked.size(), (System.nanoTime() - begins) / 1.0e9, braked.stream().limit(4).map(plan -> total(plan) + String.format(Locale.ROOT, " %.4f ", Math.sqrt(plan.miss())) + told(plan)).collect(Collectors.joining(", ")), all == null ? 0 : total(all)));
+                }
+                if (all != null) {
+                    best = further(best, all);
+                    continue;
+                }
+            }
             Plan now = best;
             List<Plan> close = starts.stream().filter(plan -> plan.miss() > most && plan.miss() < CLOSE && total(plan) < total(now) - 1 && bent.add(Arrays.toString(plan.runs) + Arrays.toString(plan.legs))).sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(plan.miss()))).limit(CLOSE_EACH).collect(Collectors.toList());
             all = close.isEmpty() ? null : together(best, cornered(close));
@@ -1105,6 +1121,56 @@ final class RouteOrderTune {
             out.sort(Comparator.comparingDouble(plan -> gain(plan, from, worths)));
         }
         return out.subList(0, Math.min(SWINGS, out.size()));
+    }
+
+    private static final boolean BRAKES = !"false".equals(System.getProperty("pkc.order.brakes"));
+    private static final int BRAKES_EACH = 1;
+    private static final double BRAKES_MISS = 0.1 * 0.1;
+    private static final int BRAKES_LATER = 1;
+    private static final int BRAKES_SOONER = 2;
+    private final Map<List<Object>, Integer> walled = new HashMap<List<Object>, Integer>();
+
+    private List<Plan> braked(Plan from) {
+        List<Plan> out = new ArrayList<Plan>();
+        if (from.end.sides == null || from.end.x == null) {
+            return out;
+        }
+        List<RouteOrderLabel> chain = from.end.settled().chain();
+        RouteOrderFlight used = flights.poll();
+        RouteOrderFlight flight = used == null ? fresh.get() : used;
+        for (int i = 0; i + 1 < hops; i++) {
+            for (RouteOrderLabel.Bump bump : flight.brakes(chain.get(i), chain.get(i + 1), from.end.x, from.end.z)) {
+                int leg = walled.computeIfAbsent(Arrays.asList(i, from.legs[i], bump.side, bump.wall), key -> braked((Integer) key.get(0), (Integer) key.get(1), bump));
+                int next = walled.computeIfAbsent(Arrays.asList(i + 1, from.legs[i + 1]), key -> braked((Integer) key.get(0), (Integer) key.get(1), null));
+                for (int more = -BRAKES_SOONER; more <= BRAKES_LATER; more++) {
+                    for (int run = 0; run <= from.runs[i + 1] + 1; run++) {
+                        int[] runs = from.runs.clone();
+                        int[] legs = from.legs.clone();
+                        runs[i] += more;
+                        runs[i + 1] = run;
+                        legs[i] = leg;
+                        legs[i + 1] = next;
+                        Plan plan = from.checked(runs, legs);
+                        if (plan != null && total(plan) < total(from) && swings.add(Arrays.toString(runs) + Arrays.toString(legs))) {
+                            out.add(plan);
+                        }
+                    }
+                }
+            }
+        }
+        flights.add(flight);
+        return out;
+    }
+
+    private int braked(int hop, int leg, RouteOrderLabel.Bump bump) {
+        int made = freed(hop, leg);
+        RouteOrderLabel way = ways.get(hop).get(made);
+        way.turns = Collections.emptyList();
+        if (bump != null) {
+            way.bumps = new ArrayList<RouteOrderLabel.Bump>(way.bumps);
+            way.bumps.add(bump);
+        }
+        return made;
     }
 
     private Plan settled(Plan from) {

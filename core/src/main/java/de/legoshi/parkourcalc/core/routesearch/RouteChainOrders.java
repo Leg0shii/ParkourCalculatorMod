@@ -555,17 +555,32 @@ final class RouteChainOrders {
         }
     }
 
-    private static final int ALOFT = Integer.getInteger("pkc.route.ordersAloft", 12);
+    private static final int ALOFT = Integer.getInteger("pkc.route.ordersAloft", 30);
 
     private static int aloft(Way way, int lands, int lost) {
-        int out = lands;
-        while (lands - out < ALOFT && out - 1 > lost && free(way.states[out - 1])) {
-            out--;
+        int leaves = lands;
+        while (leaves - 1 > lost && free(way.states[leaves - 1])) {
+            leaves--;
         }
-        while (lands - out < ALOFT && out - 1 > lost && climbs(way.states[out - 1], way.states[out])) {
-            out--;
+        int climbs = leaves;
+        while (climbs - 1 > lost && climbs(way.states[climbs - 1], way.states[climbs])) {
+            climbs--;
         }
-        return out;
+        int flies = climbs;
+        while (climbs < leaves && flies - 1 > lost && falls(way.states[flies - 1])) {
+            flies--;
+        }
+        int[] starts = {flies, climbs, leaves};
+        for (int start : starts) {
+            if (start < lands && lands - start <= ALOFT) {
+                return start;
+            }
+        }
+        return lands;
+    }
+
+    private static boolean falls(FastPlayer p) {
+        return !p.onGround && !p.inWater && !WindowScene.holds(p);
     }
 
     private static boolean free(FastPlayer p) {
