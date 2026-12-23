@@ -49,7 +49,7 @@ final class RoutePress {
 
     private static final long MOST_NANOS = 60_000_000_000L;
     private static final long LEAST_MORE_NANOS = 3_000_000_000L;
-    private static final long ALONE_NANOS = 10_000_000_000L;
+    private static final long ALONE_NANOS = 4_000_000_000L;
     private static final int RAMP = 4;
     private static final int RAMP_BACK = 12;
 
@@ -65,9 +65,9 @@ final class RoutePress {
     private final ButtonChain chain;
     private final IntSupplier shortest;
     private volatile int shown;
-    private volatile long aloneUntil = Long.MAX_VALUE;
     private final long began = System.nanoTime();
     private volatile long firstAt;
+    private volatile boolean single;
     private volatile boolean cancelled;
     private volatile boolean searched;
     private volatile Found ready;
@@ -91,14 +91,17 @@ final class RoutePress {
         config.threads = threads - beside;
         config.maxTicks = maxTicks;
         config.shortest = this::least;
-        config.cancelled = () -> over() || System.nanoTime() > aloneUntil;
+        config.cancelled = this::over;
         this.routes = new ButtonRoutes(world, timeline, start, goal, config);
-        config.onRoute = r -> landed(routes.alone(r));
+        config.onRoute = r -> {
+            landed(routes.alone(r));
+            single = true;
+        };
         ButtonChain.Config several = new ButtonChain.Config();
         several.threads = Math.max(1, beside);
         several.maxTicks = maxTicks;
         several.shortest = this::least;
-        several.cancelled = this::over;
+        several.cancelled = () -> over() || threads < 2 && single;
         several.onRoute = this::landed;
         this.chain = new ButtonChain(world, timeline, start, goal, several);
     }
@@ -152,22 +155,13 @@ final class RoutePress {
                 nothing = true;
                 return;
             }
-            ButtonAim.Pressed one;
-            PressRoute several = null;
-            if (threads < 2) {
-                aloneUntil = began + ALONE_NANOS;
-                one = routes.run(buttons);
-                aloneUntil = Long.MAX_VALUE;
-                several = one == null ? chain.run() : null;
-            } else {
-                PressRoute[] found = new PressRoute[1];
-                Thread other = new Thread(() -> found[0] = severalPresses(), "pkc-route-presses");
-                other.setDaemon(true);
-                other.start();
-                one = routes.run(buttons);
-                other.join();
-                several = found[0];
-            }
+            PressRoute[] found = new PressRoute[1];
+            Thread other = new Thread(() -> found[0] = severalPresses(), "pkc-route-presses");
+            other.setDaemon(true);
+            other.start();
+            ButtonAim.Pressed one = routes.run(buttons);
+            other.join();
+            PressRoute several = found[0];
             searched = true;
             if (cancelled) {
                 return;
@@ -186,7 +180,13 @@ final class RoutePress {
 
     private PressRoute severalPresses() {
         try {
+            while (threads < 2 && !single && !over() && System.nanoTime() - began < ALONE_NANOS) {
+                Thread.sleep(20L);
+            }
             return chain.run();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
         } catch (RuntimeException e) {
             problem = ", several presses failed: " + e;
             return null;
