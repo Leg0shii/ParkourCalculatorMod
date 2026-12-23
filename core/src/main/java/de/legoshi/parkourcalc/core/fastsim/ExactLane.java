@@ -295,7 +295,8 @@ public final class ExactLane implements Runnable {
         Way way = way();
         if (way == null || way.ticks() != best) return true;
         if (way != tailed) follow(way);
-        if ((tailsOver || left > config.tailFirst || freeHit >= 0) && (freeHit < 0 && near(way) || frees(way))) return true;
+        boolean windows = tailsOver || left > config.tailFirst || freeHit >= 0 || best >= config.longFrom && freeLevel == 0;
+        if (windows && (freeHit < 0 && near(way) || frees(way))) return true;
         if ((reached > 0 || tailsOver) && others(way, tailsOver ? 2 : 1)) return true;
         if (tailsOver) {
             if (wholeAgain || way.clicks || best > config.longest || Math.max(refused, hopeless) >= best - 1) return false;
