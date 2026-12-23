@@ -7,7 +7,14 @@ final class ExactLandStep {
     private static final double STRAIGHT = 0.98;
     private static final double SNEAK = 0.294;
     private static final double SNEAK_ASIDE = 0.294 * Math.sqrt(2.0);
-    private static final double[] PARTS = {0.0, SNEAK / 1.3, SNEAK, SNEAK_ASIDE / 1.3, SNEAK_ASIDE, Math.sqrt(0.5) / 1.3, Math.sqrt(0.5), STRAIGHT / 1.3, 1.0 / 1.3, STRAIGHT, 1.0};
+    private static final double[] PARTS = {0.0, SNEAK / 1.3, SNEAK, SNEAK_ASIDE / 1.3, SNEAK_ASIDE, STRAIGHT / 1.3, 1.0 / 1.3, STRAIGHT, 1.0};
+    private static final double[] WALKING = {0.0, SNEAK, SNEAK_ASIDE, STRAIGHT, 1.0};
+    private static final double[] RUNNING = {0.0, SNEAK / 1.3, SNEAK_ASIDE / 1.3, STRAIGHT / 1.3, 1.0 / 1.3, STRAIGHT, 1.0};
+    private static final double[] SNEAKING = {0.0, Math.sqrt(0.5) / 1.3, Math.sqrt(0.5), 1.0 / 1.3, 1.0};
+    static final int ANY = 0;
+    static final int WALKS = 1;
+    static final int RUNS = 2;
+    static final int SNEAKS = 3;
     private static final double[] NONE = new double[0];
 
     final double[] place = {-FAR, FAR, -FAR, FAR};
@@ -20,6 +27,7 @@ final class ExactLandStep {
     double push;
     double clamp = FAR;
     boolean crept;
+    int pace;
     boolean unknown;
     boolean web;
     final double[] past = {-FAR, FAR, -FAR, FAR};
@@ -50,6 +58,7 @@ final class ExactLandStep {
         out.push = push;
         out.clamp = clamp;
         out.crept = crept;
+        out.pace = pace;
         out.unknown = unknown;
         out.web = web;
         System.arraycopy(past, 0, out.past, 0, 4);
@@ -61,9 +70,10 @@ final class ExactLandStep {
         if (unknown) return NONE;
         double most = push / 1.00006;
         if (crept) return new double[] {0.0, most * Math.sqrt(0.5), most};
-        if (most <= 0.2) {
-            double[] out = new double[PARTS.length];
-            for (int i = 0; i < out.length; i++) out[i] = PARTS[i] * most;
+        if (pace != ANY || most <= 0.2) {
+            double[] parts = pace == WALKS ? WALKING : pace == RUNS ? RUNNING : pace == SNEAKS ? SNEAKING : PARTS;
+            double[] out = new double[parts.length];
+            for (int i = 0; i < out.length; i++) out[i] = parts[i] * most;
             return out;
         }
         double run = (most - 0.2) / STRAIGHT;
@@ -86,7 +96,7 @@ final class ExactLandStep {
     }
 
     boolean sameMove(ExactLandStep o) {
-        return push == o.push && slow == o.slow && clamp == o.clamp && crept == o.crept && unknown == o.unknown && same(stop[0], o.stop[0]) && same(stop[1], o.stop[1])
+        return push == o.push && slow == o.slow && clamp == o.clamp && crept == o.crept && pace == o.pace && unknown == o.unknown && same(stop[0], o.stop[0]) && same(stop[1], o.stop[1])
                 && keep[0] == o.keep[0] && keep[1] == o.keep[1];
     }
 
