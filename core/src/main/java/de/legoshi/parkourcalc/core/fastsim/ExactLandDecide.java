@@ -22,7 +22,7 @@ final class ExactLandDecide implements ExactRun.Decide {
     private static final boolean ALIKE = Boolean.getBoolean("pkc.learn.alike");
     long anew;
     BooleanSupplier hard;
-    private static final long GRACE = Long.getLong("pkc.land.graceMs", 1500L) * 1000000L;
+    static final long GRACE = Long.getLong("pkc.land.graceMs", 1500L) * 1000000L;
     int threads = Integer.getInteger("pkc.learn.threads", 1);
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 
@@ -196,7 +196,15 @@ final class ExactLandDecide implements ExactRun.Decide {
         solves = land.solves;
         settled = System.nanoTime();
         if (out == null && !hopeless) {
+            ExactLand.Choice held = land.held();
             out = land.land(LEAST);
+            if (out == null && REAL && room > LEAST) {
+                String stuck = land.stuck;
+                land.again(held);
+                out = land.real(LEAST);
+                if (say != null) tell(String.format(Locale.ROOT, "LANDING real strengths %s at %d ticks, room %.6f reached %d", out != null, land.rims, land.held().room, land.reached));
+                if (out == null && land.stuck.isEmpty()) land.stuck = stuck;
+            }
             if (say != null) tell(String.format(Locale.ROOT, "LANDING wide %s reached %d, %d solves %.3f s", out != null, land.reached, land.solves - solves, (System.nanoTime() - settled) / 1.0e9));
         }
         way.reached = Math.max(quick, land.reached);
@@ -205,6 +213,7 @@ final class ExactLandDecide implements ExactRun.Decide {
     }
 
     private static final boolean QUICK = !"false".equals(System.getProperty("pkc.land.quick"));
+    private static final boolean REAL = !"false".equals(System.getProperty("pkc.land.real"));
     private static final boolean SHOW = Boolean.getBoolean("pkc.land.show");
 
     private void show(ExactLearn learn, ExactLandWay way) {

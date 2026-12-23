@@ -19,6 +19,10 @@ final class PlanPress {
     private static final int MOST = 3;
     private static final double LATE_WORK = 300.0;
     private static final boolean PRESSES_LATE = !"false".equals(System.getProperty("pkc.plan.pressesLate"));
+    private static final boolean AIMS = !"false".equals(System.getProperty("pkc.plan.pressAims"));
+    private static final double ASIDE = 0.7;
+    private static final double AHEAD = 1.2;
+    private static final double INSIDE = 0.05;
     private static final boolean AT_LANDING = !"false".equals(System.getProperty("pkc.plan.landingWalls"));
 
     static final class Start {
@@ -98,6 +102,9 @@ final class PlanPress {
                         flight.late = true;
                         press(c, free, flight, flight.end, below, also, out);
                     }
+                    if (AIMS && flight.tried == 0) {
+                        aim(c, free, flight, below, also, out);
+                    }
                 }
                 later.tell(0.0, false, Math.max(1.0, (work() - began) / LATE_WORK));
             }
@@ -174,19 +181,92 @@ final class PlanPress {
                 return;
             }
             descent.against(wall);
-            for (int off = hit; off == hit || off < Math.min(end, hit + LONGEST); off++) {
-                System.arraycopy(free, off, headings, off, end - off);
-                if (descent.play(c.plan, headings) && rollout.length == c.ticks) {
-                    double[] start = descent.relaxQuickly(c.plan, headings, null);
-                    if (start != null && descent.relaxedMiss < below) {
-                        Start press = new Start(start, descent.relaxedMiss, wall);
-                        press.late = flight.late;
-                        out.add(press);
-                    }
+            pressed(c, free, headings, flight, hit, wall, below, out);
+            Arrays.fill(headings, from, end, into);
+        }
+    }
+
+    private void pressed(PlanCandidate c, double[] free, double[] into, Flight flight, int hit, WindowSides.Side wall, double below, List<Start> out) {
+        for (int off = hit; off == hit || off < Math.min(flight.end, hit + LONGEST); off++) {
+            double[] headings = into.clone();
+            System.arraycopy(free, off, headings, off, flight.end - off);
+            if (descent.play(c.plan, headings) && rollout.length == c.ticks) {
+                double[] start = descent.relaxQuickly(c.plan, headings, null);
+                if (start != null && descent.relaxedMiss < below) {
+                    Start press = new Start(start, descent.relaxedMiss, wall);
+                    press.late = flight.late;
+                    out.add(press);
                 }
-                Arrays.fill(headings, from, end, into);
             }
         }
+    }
+
+    private void aim(PlanCandidate c, double[] free, Flight flight, double below, WindowSides.Side also, List<Start> out) {
+        descent.against(also);
+        if (!descent.play(c.plan, free)) {
+            return;
+        }
+        double[] nearest = null;
+        for (int t = flight.leave + 1; t <= Math.min(flight.end, rollout.length); t++) {
+            nearest = nearest(rollout.states[t], flight, nearest);
+        }
+        if (nearest == null) {
+            return;
+        }
+        int[] side = flight.side;
+        FastPlayer from = rollout.states[flight.leave];
+        double into = Math.toDegrees(Math.atan2(from.posX - nearest[1], nearest[2] - from.posZ));
+        WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, nearest[1], also, flight.leave + 1, flight.end)
+                : WindowSides.joined(side[1] > 0 ? 2 : 3, nearest[2], also, flight.leave + 1, flight.end);
+        if (wall == also) {
+            return;
+        }
+        double[] headings = free.clone();
+        Arrays.fill(headings, flight.leave, flight.end, into);
+        descent.against(wall);
+        if (!descent.play(c.plan, headings)) {
+            return;
+        }
+        int hit = flight.leave + 1;
+        while (hit <= rollout.length && hit <= flight.end && !stops(rollout.states[hit], side)) {
+            hit++;
+        }
+        if (hit <= rollout.length && hit <= flight.end) {
+            flight.late = true;
+            pressed(c, free, headings, flight, hit, wall, below, out);
+        }
+    }
+
+    private double[] nearest(FastPlayer p, Flight flight, double[] best) {
+        int[] side = flight.side;
+        boolean alongX = side[0] != 0;
+        int sign = side[0] + side[1];
+        double front = alongX ? p.posX : p.posZ;
+        double across = alongX ? p.posZ : p.posX;
+        for (int x = WindowScene.floor(p.posX) - 1; x <= WindowScene.floor(p.posX) + 1; x++) {
+            for (int z = WindowScene.floor(p.posZ) - 1; z <= WindowScene.floor(p.posZ) + 1; z++) {
+                for (int y = WindowScene.floor(p.posY) - 1; y <= WindowScene.floor(p.posY + WindowScene.BODY); y++) {
+                    BlockKind kind = rollout.scene.real.at(x, y, z);
+                    for (int i = 0; i < kind.boxCount; i++) {
+                        if (y + kind.boxes[6 * i + 1] >= p.posY + WindowScene.BODY || y + kind.boxes[6 * i + 4] <= Math.max(p.posY, flight.height + PlanReach.SAME)) {
+                            continue;
+                        }
+                        double face = alongX ? x + kind.boxes[6 * i + (sign > 0 ? 0 : 3)] : z + kind.boxes[6 * i + (sign > 0 ? 2 : 5)];
+                        double low = (alongX ? z + kind.boxes[6 * i + 2] : x + kind.boxes[6 * i]) - WindowScene.HALF_WIDTH + INSIDE;
+                        double high = (alongX ? z + kind.boxes[6 * i + 5] : x + kind.boxes[6 * i + 3]) + WindowScene.HALF_WIDTH - INSIDE;
+                        double stop = face - sign * WindowScene.HALF_WIDTH;
+                        double ahead = Math.abs(stop - front);
+                        double aside = Math.max(0.0, Math.max(low - across, across - high));
+                        double away = Math.hypot(ahead, aside);
+                        if (ahead <= AHEAD && aside <= ASIDE && (best == null || away < best[0])) {
+                            double to = Math.max(low, Math.min(high, across));
+                            best = new double[]{away, alongX ? stop : to, alongX ? to : stop};
+                        }
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     private static boolean beyond(List<double[]> floor, int[] side, FastPlayer p) {

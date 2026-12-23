@@ -95,6 +95,9 @@ final class RouteChainBeam {
     }
 
     private static final int KINDS = 22;
+    private static final boolean KNOWN_ARRIVALS = !"false".equals(System.getProperty("pkc.beam.knownArrivals"));
+    private static final int KNOWN_SHARE = Integer.getInteger("pkc.beam.knownShare", 1);
+    private static final boolean KNOWN_WINDOWS = !"false".equals(System.getProperty("pkc.beam.knownWindows"));
     private static final boolean BY_ROOM = !"false".equals(System.getProperty("pkc.beam.byRoom"));
     private static final double TIGHT_ROOM = 6.0;
     private static final double WIDEST_ROOM = 22.0;
@@ -1113,6 +1116,8 @@ final class RouteChainBeam {
         }
         look.goesOn(longest);
         c.pauses = PAUSED > 0;
+        c.knownShare = KNOWN_WINDOWS && old ? KNOWN_SHARE : c.knownShare;
+        c.knownGiven = KNOWN_WINDOWS && KNOWN_ARRIVALS;
         c.cancelled = look;
         c.onRoute = look;
         double drawing = 0.0;
@@ -1145,6 +1150,10 @@ final class RouteChainBeam {
         }
         if (look.search == null) {
             look.search = new PlanSearch(worlds.apply(begins), later.apply(begins), a.at.copy(), goal(to, a.deep), c);
+            if (KNOWN_WINDOWS && old && own) {
+                PlanSearch.Given known = part(begins, to, a.at);
+                look.search.offer(known.keys, known.yaws);
+            }
         }
         if (look.drawer != null) {
             look.drawer.now = look;

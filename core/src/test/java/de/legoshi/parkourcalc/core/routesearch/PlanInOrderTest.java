@@ -104,6 +104,24 @@ public class PlanInOrderTest {
     }
 
     @Test
+    public void aLongerRouteOfTheSameOrderEndsAtTheShortestLength() {
+        int[] keys = new int[shortest.ticks + 3];
+        float[] yaws = new float[keys.length];
+        System.arraycopy(shortest.keys, 0, keys, 3, shortest.ticks);
+        System.arraycopy(shortest.yaws, 0, yaws, 3, shortest.ticks);
+        PlanSearch.Config config = new PlanSearch.Config();
+        config.threads = 1;
+        config.maxTicks = keys.length - 1;
+        config.ownOrders = false;
+        config.knownShare = 0.0;
+        PlanSearch search = new PlanSearch(world, null, from, goal(), config);
+        search.offer(keys, yaws);
+        PlanSearch.Result result = search.run();
+        assertTrue(result.note, result.found);
+        assertEquals(shortest.ticks, result.ticks);
+    }
+
+    @Test
     public void aCancelledSolveFindsNothing() {
         List<int[]> found = new ArrayList<int[]>();
         assertFalse(new PlanWhole(world, null, from, goal(), into(found)).inOrder(order, shortest.ticks, () -> true));

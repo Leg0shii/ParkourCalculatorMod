@@ -59,6 +59,10 @@ final class ExactLandSet extends ProofSet {
         return step;
     }
 
+    static void pace(ProofSet set, int pace) {
+        if (set instanceof ExactLandSet) ((ExactLandSet) set).step.pace = pace;
+    }
+
     ExactLandStep sneaked(ProofSet after) {
         if (sneak.clamped || sneak.pushed == null || Double.isNaN(sneak.keep) || sneak.step.unknown) return null;
         ExactLandStep out = new ExactLandStep();
@@ -187,7 +191,7 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet cutNext(int axis, double low, double high) {
         ExactLandStep next = step.copy();
-        if (!moved) ExactLandStep.cut(next.next, axis, low, high);
+        ExactLandStep.cut(moved ? next.ahead : next.next, axis, low, high);
         return with(own.cutNext(axis, low, high), next);
     }
 

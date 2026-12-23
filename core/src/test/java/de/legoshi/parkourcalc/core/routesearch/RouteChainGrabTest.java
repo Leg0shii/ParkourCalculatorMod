@@ -80,6 +80,25 @@ public class RouteChainGrabTest {
     }
 
     @Test
+    public void aLadderBehindABounceIsCaughtFromTheAir() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        world.set(2, 0, 0, BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1}));
+        for (int y = 3; y <= 4; y++) {
+            world.set(5, y, 0, LADDER);
+            world.set(6, y, 0, STONE);
+        }
+        FastPlayer start = start();
+        new Movement189(world).setPosition(start, 0.5, 8.0, 0.5);
+        start.motionY = 0.0;
+        start.onGround = false;
+        long end = System.nanoTime() + 10_000_000_000L;
+        List<FastPlayer> caught = new ArrayList<FastPlayer>();
+        new RouteChainGrab(new FastWorld[]{world}, 5, 3, 0, 1.0).search(start, 28, true, () -> !caught.isEmpty() || System.nanoTime() > end, (player, keys, yaws) -> caught.add(player)).run();
+        assertFalse(caught.isEmpty());
+        assertEquals(3.0, Math.floor(caught.get(0).posY + caught.get(0).motionY), 0.0);
+    }
+
+    @Test
     public void aLadderBehindAWallIsNotGrabbed() {
         FastWorld world = world();
         for (int y = 0; y <= 8; y++) {
