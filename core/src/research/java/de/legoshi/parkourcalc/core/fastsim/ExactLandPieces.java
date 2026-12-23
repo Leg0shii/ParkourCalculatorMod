@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 import java.util.function.BooleanSupplier;
 
 public final class ExactLandPieces {
@@ -17,6 +18,7 @@ public final class ExactLandPieces {
     private static final int KIND = Integer.getInteger("pkc.pieces.kind", ExactRail.NEAREST);
     private static final boolean LOUD = Boolean.getBoolean("pkc.pieces.say");
     private static final boolean LAZY = !"false".equals(System.getProperty("pkc.pieces.lazy"));
+    private static final int DICE = Integer.getInteger("pkc.pieces.dice", 0);
     private static final double TALLEST = 1.3;
     private static final int LEAST = 6;
 
@@ -37,6 +39,10 @@ public final class ExactLandPieces {
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
         if (LAZY) decide.walk.orders = worker -> rail.along(KIND);
         else decide.walk.before = walk -> rail.lead(walk, KIND, stop);
+        if (DICE != 0) decide.walk.before = walk -> {
+            walk.dice = new Random(DICE);
+            walk.guide = rest;
+        };
         if (LOUD) decide.walk.say = System.out::println;
         ExactRun run = new ExactRun(c);
         run.threads = 1;
