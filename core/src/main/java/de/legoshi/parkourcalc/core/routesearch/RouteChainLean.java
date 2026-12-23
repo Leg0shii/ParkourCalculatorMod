@@ -5,8 +5,8 @@ final class RouteChainLean {
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.lean"));
     static final double SEAMS = Double.parseDouble(System.getProperty("pkc.lean.seams", "0.9"));
     private static final int FEW = Integer.getInteger("pkc.lean.threads", 4);
-    private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.lean.patience", "30"));
-    private static final double PATIENCE_SHARE = Double.parseDouble(System.getProperty("pkc.lean.patienceShare", "0.4"));
+    private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.lean.patience", "15"));
+    private static final double PATIENCE_SHARE = Double.parseDouble(System.getProperty("pkc.lean.patienceShare", "0.15"));
     private static final long WAITS_MILLIS = 100L;
 
     private final int few;
