@@ -12,8 +12,10 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
@@ -28,7 +30,8 @@ final class RouteOrderDives {
     private static final double[] TURNS = {0.0, 8.0, -8.0, 20.0, -20.0, 40.0, -40.0};
 
     private static final boolean FINISHES = !"false".equals(System.getProperty("pkc.route.orderDiveFinishes"));
-    private static final int MOST_FINISHES = 8;
+    private static final int MOST_FINISHES = 3;
+    private static final double HEIGHTS = 10.0;
     private static final long FINISH_WORK = 2_000_000L;
     private static final long FINISH_NANOS = 1_500_000_000L;
     private static final double CLIMB = 0.1176;
@@ -140,9 +143,10 @@ final class RouteOrderDives {
     private void finishes(Fall fall, BiConsumer<int[], float[]> found) {
         double top = states[fall.until].posY;
         held.sort(Comparator.comparingDouble(at -> at.keys.length + Math.max(0.0, top - at.player.posY) / CLIMB));
-        for (Catch at : held.subList(0, Math.min(MOST_FINISHES, held.size()))) {
+        Set<List<Long>> asked = new HashSet<List<Long>>();
+        for (Catch at : held) {
             int most = best() - 1 - (keys.length - fall.until) - fall.from - at.keys.length;
-            if (most > 0 && !over.getAsBoolean()) {
+            if (most > 0 && asked.size() < MOST_FINISHES && asked.add(Arrays.asList((long) at.keys.length, Math.round(at.player.posY * HEIGHTS))) && !over.getAsBoolean()) {
                 finish(fall, at, most, found);
             }
         }

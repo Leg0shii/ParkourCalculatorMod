@@ -443,6 +443,38 @@ final class RouteOrderLane {
         config.patience = Integer.MAX_VALUE;
     }
 
+    private static final int EVENLY = Integer.getInteger("pkc.order.evenly", 600);
+    private static final double EVENLY_SECONDS = Double.parseDouble(System.getProperty("pkc.order.evenlySeconds", "3"));
+
+    private void evenly(FastPlayer start, List<double[]> rects, int was, int longer) {
+        if (EVENLY <= 0 || longer > 0 || search.shortest() < was || stopped.getAsBoolean()) {
+            return;
+        }
+        List<RouteOrderLabel> all = new ArrayList<RouteOrderLabel>(search.ends);
+        List<RouteOrderLabel> same = all.stream().filter(label -> label.tick == was && label.miss <= RouteOrder.SOLVED).limit(threads).collect(Collectors.toList());
+        if (same.isEmpty()) {
+            return;
+        }
+        long t0 = System.nanoTime();
+        int quickly = config.quickly;
+        double seconds = config.quickSeconds;
+        search.nearly.clear();
+        search.ends.clear();
+        search.ends.addAll(same);
+        config.quickly = EVENLY;
+        config.quickSeconds = EVENLY_SECONDS;
+        tuned(start, rects, was, 0, same.size(), true);
+        config.quickly = quickly;
+        config.quickSeconds = seconds;
+        if (note != null) {
+            note.accept(String.format(Locale.ROOT, "EVENLY %d of %d in %.1f s, shortest %d", same.size(), was, (System.nanoTime() - t0) / 1.0e9, search.shortest()));
+        }
+        if (search.shortest() >= was) {
+            search.ends.clear();
+            search.ends.addAll(all);
+        }
+    }
+
     private void level(FastPlayer start, List<double[]> rects, RouteOrderLabel end, int was, int longer) {
         for (int round = 0; round < LEVELS && search.shortest() >= was && !stopped.getAsBoolean(); round++) {
             RouteOrderLabel from = round == 0 ? end : others.get(round - 1);
@@ -457,12 +489,14 @@ final class RouteOrderLane {
             int count = search.ends.size();
             if (count > 0) {
                 tuned(start, rects, was, longer, count, true);
+                evenly(start, rects, was, longer);
             }
             if (!close.isEmpty() && search.shortest() >= was && !stopped.getAsBoolean()) {
                 List<RouteOrderLabel> before = new ArrayList<RouteOrderLabel>(search.ends);
                 search.ends.clear();
                 close.forEach(label -> search.nearly.put(label.tick + search.order(label), label));
                 tuned(start, rects, was, longer, close.size(), true);
+                evenly(start, rects, was, longer);
                 search.nearly.clear();
                 List<RouteOrderLabel> settled = search.ends.stream().filter(label -> levels.add(label.tick + search.order(label))).collect(Collectors.toList());
                 others.addAll(settled);
