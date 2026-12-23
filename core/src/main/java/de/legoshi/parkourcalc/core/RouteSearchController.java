@@ -144,8 +144,8 @@ public final class RouteSearchController {
             "press:16,plan:3,exact:2,hop:1,staged:1,front-narrow:0.5,chain:0.5,search:0.5,tails:0.5,front-beam:0.3,front-retry:0.3");
     private static final Map<String, Double> SHARES_AFTER = shares("pkc.route.sharesAfter",
             "calm:20,plan:8,press:8,swap-lane:5,splice-lane:3,window-lane:2,chain:4,unloop:4,squeeze-lane:1,exact:2,front-beam:0.5,front-narrow:0.5,front-retry:0.5,staged:0.5,search:1");
-    private static final Map<String, Double> SHARES_QUIET = shares("pkc.route.sharesQuiet",
-            "calm:20,plan:6,press:6,swap-lane:5,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
+    private static final Map<String, Double> SHARES_LOOSE = shares("pkc.route.sharesLoose",
+            "calm:8,plan:8,press:8,swap-lane:12,splice-lane:2,window-lane:3,chain:4,unloop:4,squeeze-lane:0.5,exact:2,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
     private static final Map<String, Double> SHARES_LATE = shares("pkc.route.sharesLate",
             "calm:20,plan:6,press:6,swap-lane:1,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
     private static final Map<String, Double> SHARES_LONG = shares("pkc.route.sharesLong",
@@ -3727,8 +3727,8 @@ public final class RouteSearchController {
         boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < (tight() ? GAINS_COME_NANOS : LOOSE_GAINS_NANOS);
         boolean pressed = none && pressedAt >= 0;
         own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT
-                : Math.min(SEARCH_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
-        Map<String, Double> shares = pressed ? SHARES_PRESSED : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? tight() ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
+                : Math.min(FIRST_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
+        Map<String, Double> shares = pressed ? SHARES_PRESSED : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : !tight() ? SHARES_LOOSE : rare ? SHARES_LATE : SHARES_AFTER;
         if (shares == shared) return;
         shared = shares;
         for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
@@ -3736,7 +3736,7 @@ public final class RouteSearchController {
 
     private int working(boolean rare) {
         int turns = slower(rare);
-        return turns == 1 ? SEARCH_LIMIT : Math.max(Math.min(2, LIMIT), LIMIT / turns);
+        return turns == 1 ? tight() ? SEARCH_LIMIT : Math.max(SEARCH_LIMIT, leadingWorkers()) : Math.max(Math.min(2, LIMIT), LIMIT / turns);
     }
 
     private int slower(boolean rare) {
@@ -3746,7 +3746,7 @@ public final class RouteSearchController {
     }
 
     private boolean tight() {
-        return planQuiet() > 0L;
+        return feed.ticks() >= CALM_TAKES_LONG || planQuiet() > 0L;
     }
 
     private boolean gainsGrowRare() {
@@ -4494,6 +4494,7 @@ public final class RouteSearchController {
 
     private int swapShare(int total) {
         if (chainAlone()) return 1;
+        if (LIMIT > 0 && !tight()) return Math.max(1, leadingWorkers() / 2);
         if (tailLanes.get() == 0) return Math.max(1, total * 3 / 4);
         String source = laneSource;
         boolean planLeads = source != null && (source.startsWith("plan") || source.startsWith("loose"));
