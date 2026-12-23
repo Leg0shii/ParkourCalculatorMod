@@ -57,7 +57,7 @@ public final class ExactLane implements Runnable {
         public double[] thin = {0.04, 0.3, 1.0};
         public int thinLeast = QUICK_TICKS;
         public int nearMost = 110;
-        public int[] freeWide = {18, 40, 30, 70};
+        public int[] freeWide = {40, 70, 18, 30};
         public Supplier<List<List<InputRow>>> others = Collections::emptyList;
         public Supplier<List<List<InputRow>>> beside = Collections::emptyList;
         public BooleanSupplier stopped = () -> false;
@@ -526,7 +526,7 @@ public final class ExactLane implements Runnable {
                 window.thin = wide;
                 window.decides = config.decides;
                 window.watch = new Load(crowd);
-                window.ask(0, best, less, less > 1 ? config.thinNanos / 2L : config.thinNanos);
+                window.ask(0, best, less, less > 1 && crowd < 2 * THIN_SHARE ? config.thinNanos / 2L : config.thinNanos);
                 moves = window.moves;
                 said = window.said;
             } catch (CancellationException e) {

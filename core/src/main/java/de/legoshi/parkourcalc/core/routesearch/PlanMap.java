@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +24,7 @@ import java.util.stream.IntStream;
 final class PlanMap implements Cloneable {
 
     static final int PER_BLOCK = 10;
+    private static final PlanLift[] NO_LIFTS = new PlanLift[0];
     static final int NONE = -1;
     private static final double LADDERS_BELOW = Integer.getInteger("pkc.route.laddersBelow", 3);
     private static final double PERCH_REACH = 0.05;
@@ -55,6 +57,8 @@ final class PlanMap implements Cloneable {
     final PlanSurface[] surfaces;
     private final List<Map<List<double[]>, List<double[]>>> standing = new ArrayList<Map<List<double[]>, List<double[]>>>();
     PlanLift[] lifts;
+    private PlanShelf shelf;
+    private PlanShelf liftShelf;
     PlanLadder[] ladders;
     PlanPool[] pools;
     long[][] columns;
@@ -113,6 +117,10 @@ final class PlanMap implements Cloneable {
     }
 
     PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, int deeper, boolean springs, boolean rare, PlanStop stop) {
+        this(first, timed, origin, goal, swims, wider, deeper, springs, rare, Collections.<PlanSurface>emptyList(), stop);
+    }
+
+    PlanMap(FastWorld first, PlanTimed timed, FastPlayer origin, AABB goal, boolean swims, int wider, int deeper, boolean springs, boolean rare, List<PlanSurface> more, PlanStop stop) {
         this.timed = timed;
         this.rare = rare;
         FastWorld world = timed == null ? first : timed.loose;
@@ -149,6 +157,7 @@ final class PlanMap implements Cloneable {
         slows = slows(world, near, high);
         stop.check();
         stands.addAll(PlanLift.perches(stands, blocks, new double[]{origin.posX, origin.posY, origin.posZ}, new double[]{goalX, goal.min.y, goalZ}, effects.jump, PlanMovesRests.falls(world, origin)));
+        stands.addAll(more);
         if (origin.onGround && under(stands, origin, world) < 0) {
             double[] here = {origin.posX - START_AREA, origin.posX + START_AREA, origin.posZ - START_AREA, origin.posZ + START_AREA};
             stands.add(PlanSurface.perch(origin.posY, new BitSet(), Collections.singletonList(here)));
@@ -161,6 +170,8 @@ final class PlanMap implements Cloneable {
         }
         present = timed == null ? null : present(surfaces, times);
         lifts = PlanLift.collect(surfaces, stop);
+        shelf = new PlanShelf(Arrays.stream(surfaces).mapToDouble(s -> s.height).toArray());
+        liftShelf = shelved(lifts);
         floors = Arrays.stream(surfaces).mapToDouble(s -> s.height).sorted().toArray();
         bottoms = heights(4);
         tops = heights(5);
@@ -333,9 +344,10 @@ final class PlanMap implements Cloneable {
     private long[][] grips(FastWorld world, int[] low, int[] high) {
         long[][] out = new long[surfaces.length][];
         Map<Integer, Map<Float, long[]>> levels = new HashMap<Integer, Map<Float, long[]>>();
+        Set<Integer> changing = IntStream.range(0, surfaces.length).filter(this::changes).mapToObj(s -> PlanGrip.cell(surfaces[s].height)).collect(Collectors.toSet());
         for (int s = 0; s < surfaces.length; s++) {
             Map<Float, long[]> level = levels.computeIfAbsent(PlanGrip.cell(surfaces[s].height), cell -> level(world, cell, low, high));
-            out[s] = surfaces[s].perch || changes(s) ? null : level.get(surfaces[s].slipperiness);
+            out[s] = surfaces[s].perch || changing.contains(PlanGrip.cell(surfaces[s].height)) ? null : level.get(surfaces[s].slipperiness);
         }
         return out;
     }
@@ -367,6 +379,14 @@ final class PlanMap implements Cloneable {
 
     boolean presentIn(int surface, int version) {
         return present == null || present[surface] == null || present[surface].get(version);
+    }
+
+    List<PlanSurface> tops() {
+        List<PlanSurface> out = new ArrayList<PlanSurface>();
+        for (int i = 0; i < springsFrom && !surfaces[i].perch; i++) {
+            out.add(surfaces[i]);
+        }
+        return out;
     }
 
     PlanMap atAnyTick() {
@@ -442,6 +462,7 @@ final class PlanMap implements Cloneable {
             out.hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
             out.floors = IntStream.range(0, surfaces.length).filter(i -> stands[i]).mapToDouble(i -> surfaces[i].height).sorted().toArray();
             out.lifts = Arrays.stream(lifts).filter(lift -> stands[lift.floor] && stands[lift.onto]).toArray(PlanLift[]::new);
+            out.liftShelf = shelved(out.lifts);
             out.goalX = (goal.min.x + goal.max.x) / 2.0;
             out.goalZ = (goal.min.z + goal.max.z) / 2.0;
             out.goalCells = area(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
@@ -652,25 +673,20 @@ final class PlanMap implements Cloneable {
     }
 
     int[] landings(double from, double to, boolean leaving) {
-        int[] out = new int[surfaces.length];
-        int n = 0;
-        for (int s = 0; s < surfaces.length; s++) {
-            double top = surfaces[s].height;
-            if (keeps(s) && !surfaces[s].perch && top <= from + HAIR && top >= to - HAIR && !(leaving && top >= from - HAIR)) {
-                out[n++] = s;
-            }
-        }
-        return Arrays.copyOf(out, n);
+        return shelf.between(to - HAIR, from + HAIR, s -> keeps(s) && !surfaces[s].perch && !(leaving && surfaces[s].height >= from - HAIR));
     }
 
     PlanLift[] liftsBetween(double from, double to) {
-        List<PlanLift> out = new ArrayList<PlanLift>();
-        for (PlanLift lift : lifts) {
-            if (lift.fits(surfaces, from, to)) {
-                out.add(lift);
-            }
+        int[] fitting = liftShelf.between(to - HAIR, from + SAME, i -> lifts[i].fits(surfaces, from, to));
+        PlanLift[] out = fitting.length == 0 ? NO_LIFTS : new PlanLift[fitting.length];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = lifts[fitting[i]];
         }
-        return out.toArray(new PlanLift[0]);
+        return out;
+    }
+
+    private PlanShelf shelved(PlanLift[] all) {
+        return new PlanShelf(Arrays.stream(all).mapToDouble(lift -> surfaces[lift.floor].height).toArray());
     }
 
     boolean topBetween(double above, double upTo) {
