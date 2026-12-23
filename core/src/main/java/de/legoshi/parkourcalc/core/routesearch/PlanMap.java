@@ -907,7 +907,15 @@ final class PlanMap implements Cloneable {
     }
 
     PlanCells strip(int ladder, double height) {
-        PlanCells out = tight(strips[ladder]);
+        return grasped(strips[ladder], ladder, height);
+    }
+
+    PlanCells face(int ladder, double height) {
+        return grasped(faces[ladder], ladder, height);
+    }
+
+    private PlanCells grasped(long[] mask, int ladder, double height) {
+        PlanCells out = tight(mask);
         out.speed = ladders[ladder].wet() ? KICKED_SPEED : PlanReach.SLIDE;
         out.spill = START_SPILL;
         out.height = height;

@@ -56,10 +56,7 @@ final class PlanWholeMap {
         p.jumpTicks = 0;
         p.collidedHorizontally = true;
         PlanMap out = map.holding(p, ladder);
-        out.anywhere = map.strip(ladder, height);
-        if (wall.wet()) {
-            System.arraycopy(map.faces[ladder], 0, out.anywhere.bits, 0, map.size());
-        }
+        out.anywhere = wall.wet() ? map.face(ladder, height) : map.strip(ladder, height);
         return out;
     }
 
