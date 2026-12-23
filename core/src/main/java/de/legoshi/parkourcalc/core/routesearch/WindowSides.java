@@ -13,32 +13,41 @@ final class WindowSides {
         private final int edge;
         private final double at;
         private final Side also;
+        private final int first;
+        private final int last;
 
         Side(int edge, double at) {
-            this(edge, at, null);
+            this(edge, at, null, 0, Integer.MAX_VALUE);
         }
 
-        Side(int edge, double at, Side also) {
+        Side(int edge, double at, Side also, int first, int last) {
             this.edge = edge;
             this.at = at;
             this.also = also;
+            this.first = first;
+            this.last = last;
         }
 
-        void stops(FastWorld world, FastPlayer p, double fromX, double fromZ) {
-            hits(true, world, p, fromX, fromZ);
-            hits(false, world, p, fromX, fromZ);
+        void stops(FastWorld world, FastPlayer p, double fromX, double fromZ, int tick) {
+            hits(true, world, p, fromX, fromZ, tick);
+            hits(false, world, p, fromX, fromZ, tick);
         }
 
-        private void hits(boolean alongX, FastWorld world, FastPlayer p, double fromX, double fromZ) {
+        private boolean during(int tick) {
+            return tick >= first && tick <= last;
+        }
+
+        private void hits(boolean alongX, FastWorld world, FastPlayer p, double fromX, double fromZ, int tick) {
             for (Side side = this; side != null; side = side.also) {
-                if (side.edge < 2 == alongX) {
+                if (side.edge < 2 == alongX && side.during(tick)) {
                     side.hit(world, p, fromX, fromZ);
                 }
             }
         }
 
-        private boolean opens(double[] obstacles, int at, FastPlayer p, boolean anywhere) {
-            return Math.abs(obstacles[at + edge] - this.at) < SAME && (anywhere || past(edge < 2 ? p.posX : p.posZ) <= SAME) || also != null && also.opens(obstacles, at, p, anywhere);
+        private boolean opens(double[] obstacles, int at, FastPlayer p, boolean anywhere, int tick) {
+            return during(tick) && Math.abs(obstacles[at + edge] - this.at) < SAME && (anywhere || past(edge < 2 ? p.posX : p.posZ) <= SAME)
+                    || also != null && also.opens(obstacles, at, p, anywhere, tick);
         }
 
         private double past(double place) {
@@ -97,12 +106,16 @@ final class WindowSides {
     Side passed;
 
     static Side joined(int edge, double at, Side also) {
+        return joined(edge, at, also, 0, Integer.MAX_VALUE);
+    }
+
+    static Side joined(int edge, double at, Side also, int first, int last) {
         for (Side s = also; s != null; s = s.also) {
-            if (s.edge == edge && Math.abs(s.at - at) < SAME) {
+            if (s.edge == edge && Math.abs(s.at - at) < SAME && s.first <= last && first <= s.last) {
                 return also;
             }
         }
-        return new Side(edge, at, also);
+        return new Side(edge, at, also, first, last);
     }
 
     List<Side> touched(WindowRows rows, WindowPlan plan) {
@@ -141,13 +154,13 @@ final class WindowSides {
         }
     }
 
-    int without(double[] obstacles, boolean[] atFeet, int count, FastPlayer p, boolean stopped) {
+    int without(double[] obstacles, boolean[] atFeet, int count, FastPlayer p, boolean stopped, int tick) {
         if (passed == null) {
             return count;
         }
         int kept = 0;
         for (int i = 0; i < count; i++) {
-            if (!passed.opens(obstacles, i * 4, p, relaxed || !stopped)) {
+            if (!passed.opens(obstacles, i * 4, p, relaxed || !stopped, tick)) {
                 System.arraycopy(obstacles, i * 4, obstacles, kept * 4, 4);
                 atFeet[kept++] = atFeet[i];
             }

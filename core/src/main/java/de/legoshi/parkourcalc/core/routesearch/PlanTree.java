@@ -314,13 +314,27 @@ final class PlanTree implements PlanReach.Landings {
         return way;
     }
 
+    private boolean guided(int contact) {
+        int next = guide.next(path.size());
+        return next == contact || next != PlanMap.NONE && map.kin(next) == map.kin(contact);
+    }
+
+    private double guidedLowest(int tick) {
+        int next = guide.next(path.size());
+        double out = wants.lowest(next, tick);
+        for (int i = 0; next <= PlanOrders.ladder(0) && i < map.ladders.length; i++) {
+            out = map.ladders[i].kin(map.ladders[PlanOrders.ladderOf(next)]) ? Math.min(out, wants.lowest(PlanOrders.ladder(i), tick)) : out;
+        }
+        return out;
+    }
+
     private boolean returns(int contact) {
         return left != null && !path.isEmpty() && contact <= PlanOrders.ladder(0) && PlanOrders.ladderOf(contact) < map.ladders.length && left.sameColumn(map.ladders[PlanOrders.ladderOf(contact)]);
     }
 
     @Override
     public boolean wants(int contact, int tick) {
-        return tick <= lastCatch && !returns(contact) && (guide == null || guide.next(path.size()) == contact) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
+        return tick <= lastCatch && !returns(contact) && (guide == null || guided(contact)) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
     }
 
     @Override
@@ -342,12 +356,12 @@ final class PlanTree implements PlanReach.Landings {
         if (tick > lastCatch) {
             return Double.MAX_VALUE;
         }
-        return guide == null ? wants.lowest(tick) : guide.next(path.size()) == PlanMap.NONE ? Double.MAX_VALUE : wants.lowest(guide.next(path.size()), tick);
+        return guide == null ? wants.lowest(tick) : guide.next(path.size()) == PlanMap.NONE ? Double.MAX_VALUE : guidedLowest(tick);
     }
 
     @Override
     public boolean expects(PlanReach.Climb climb) {
-        return (only == null || only.test(climb)) && (alive == null || alive.aim.ladders()) && (leaves == null || !PlanLeaps.CATCHES || leaves.lands(path.size() + 1, climb.touch)) && (kept == null || kept.catches(path, climb)) && (guide == null || guide.allows(path.size(), PlanOrders.ladder(climb.ladder)))
+        return (only == null || only.test(climb)) && (alive == null || alive.aim.ladders()) && (leaves == null || !PlanLeaps.CATCHES || leaves.lands(path.size() + 1, climb.touch)) && (kept == null || kept.catches(path, climb)) && (guide == null || guided(PlanOrders.ladder(climb.ladder)))
                 && climb.touch <= target && PlanTicks.has(later(climb.ladder, climb.height), target - climb.touch) && !known.test(climb)
                 && (late == null || !late.test(climb)) && arrives(climb);
     }

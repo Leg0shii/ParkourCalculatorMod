@@ -46,6 +46,7 @@ final class RouteOrderLabel {
     boolean sprints = true;
     boolean follows;
     boolean shy;
+    boolean sure;
     boolean hangs;
     List<Object> drop;
     List<Bump> bumps = Collections.emptyList();

@@ -314,6 +314,26 @@ public class RouteFeedTest {
     }
 
     @Test
+    public void aLongRouteFinishesItsCalmPassWhenTheSearchHasEnded() throws Exception {
+        List<InputRow> shown = route(95, 500.0);
+        List<InputRow> calmer = route(95, 400.0);
+        plays.add(c -> { });
+        plays.add(c -> { });
+        plays.add(c -> {
+            Thread.sleep(2500L);
+            c.choose(calmer);
+        });
+        feed.found(shown, "a");
+        feed.take();
+        awaitCalm(0);
+        quietFor(LONG_QUIET_NANOS);
+        feed.finish();
+        assertEquals(3, calms.size());
+        assertFalse(calms.get(2).cancelled());
+        assertSame(calmer, feed.calmest());
+    }
+
+    @Test
     public void aGainAfterFinishIsStillCalmed() throws Exception {
         List<InputRow> first = route(10, 100.0);
         List<InputRow> shorter = route(8, 50.0);

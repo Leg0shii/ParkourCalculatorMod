@@ -102,6 +102,12 @@ public final class ExactLane implements Runnable {
     private static final int FREE_CROWD = 6;
     private static final int FREE_MANY = Integer.getInteger("pkc.route.exactMany", 4);
     private static final double WHOLE_SHARE = 0.9;
+    private static final long TIMED_NANOS = Long.getLong("pkc.route.exactTimedMs", 15_000L) * 1_000_000L;
+    private static final int TIMED_MISSES = 2;
+    private static final int TIMED_LEVEL = Integer.getInteger("pkc.route.exactTimedLevel", 1);
+    private static final boolean FAR_PART = !"false".equals(System.getProperty("pkc.route.exactFarPart"));
+    private static final int FAR_SHARE = Integer.getInteger("pkc.route.exactFar", 3);
+    private static final long FAR_NANOS = Long.getLong("pkc.route.exactFarMs", 12_000L) * 1_000_000L;
     private static final int NEAR_EARLY = 2;
     private static final int NEAR_MOST = 5;
     private static final double NEAR_WIDE = 0.6;
@@ -166,7 +172,13 @@ public final class ExactLane implements Runnable {
     private final Deque<double[]> thinOpen = new ArrayDeque<double[]>();
     private int thinned = NONE;
     private int thinLess = 1;
-    private int own;
+    private final Deque<int[]> timedOpen = new ArrayDeque<int[]>();
+    private final Map<String, Integer> timedMissed = new HashMap<String, Integer>();
+    private final List<Timer> timers = new ArrayList<Timer>();
+    private Way timedWay;
+    private volatile boolean timed;
+    private volatile boolean dry;
+    private volatile int own;
     private final Queue<int[]> freeCut = new PriorityQueue<int[]>(Comparator.<int[]>comparingInt(cut -> cut[1]).thenComparingInt(cut -> cut[2]).thenComparingInt(cut -> cut[0]));
     private final ExactAsked freeAsked = new ExactAsked();
     private final ExactSlack freeSlack = new ExactSlack();
@@ -220,6 +232,8 @@ public final class ExactLane implements Runnable {
         }
         for (Thin thin : thins) thin.ended = true;
         for (Thin thin : thins) thin.end();
+        timed = true;
+        for (Timer timer : timers) timer.end();
         List<InputRow> rows = route.get();
         if (rows != null && refused > 0 && !config.presses) config.memory.along(world, timeline, replay(rows), goal);
         say(end, end == ExactVerdict.State.SPENT && why.isEmpty() ? "time is over" : why);
@@ -476,7 +490,13 @@ public final class ExactLane implements Runnable {
             if (last.failed instanceof Error) throw (Error) last.failed;
             int ticks = last.way.ticks() - last.less;
             boolean found = !last.moves.isEmpty();
-            boolean taken = found && ticks < best && open(last.moves, 0, last.way);
+            boolean taken = found && ticks < best && open(last.moves, last.from, last.way);
+            if (last.spot != null) {
+                freeSlack.answered(last.spot, found, last.failed != null || last.seconds * 1.0e9 >= WHOLE_SHARE * FAR_NANOS || !last.said.startsWith("cut") || last.said.equals(ExactWindow.CLOSE));
+                note("open %d to %d %d less %s%s %.2fs", last.at, last.to, last.less, last.failed != null ? "failed " + last.failed : last.said, found && !taken ? " but not taken" : "", last.seconds);
+                if (taken) return true;
+                continue;
+            }
             note("beside %d by %.2f %s%s %.2fs", ticks, last.wide, last.failed != null ? "failed " + last.failed : last.said, found && !taken ? " but not taken" : "", last.seconds);
             if (!found && last.waited && last.way.ticks() == best) thinOpen.addFirst(new double[] {last.wide, last.less});
             if (!taken) continue;
@@ -493,16 +513,111 @@ public final class ExactLane implements Runnable {
             for (double wide : config.thin) thinOpen.add(new double[] {wide, 1});
         }
         thinned = best;
+        dry = freeLevel >= TIMED_LEVEL;
+        if (TIMED_NANOS > 0L && slack(best) && !late() && !tooBig()) {
+            timers.removeIf(timer -> !timer.isAlive());
+            for (int i = timers.size(); dry && i < Math.max(1, crew / 2) && timings(); i++) {
+                Timer timer = new Timer(crew);
+                timers.add(timer);
+                timer.start();
+            }
+            crew -= timers.size();
+        }
+        int fars = FAR_SHARE > 0 && slack(best) && !late() && !tooBig() ? crew / FAR_SHARE : 0;
+        if (fars > 0) freeSlack.follow(way.states, timeline, world, crew, new Halt(() -> over() || tooBig() || late()));
+        int running = 0;
+        for (Thin thin : thins) if (thin.spot != null) running++;
+        for (; running < fars; running++) {
+            ExactSlack.Spot spot = freeSlack.take();
+            if (spot == null) break;
+            begin(new Thin(way, crew, spot));
+        }
+        crew -= running;
+        int whole = 0;
+        for (Thin thin : thins) if (thin.spot == null) whole++;
         boolean turn = (freeLevel > 0 || crew >= 2 * THIN_SHARE || config.freeWide.length == 0) && !smooths();
-        while (turn && thins.size() < most && !thinOpen.isEmpty()) {
+        for (; turn && whole < most && !thinOpen.isEmpty(); whole++) {
             double[] next = thinOpen.poll();
-            Thin thin = new Thin(way, crew, next[0], (int) next[1], Math.max(1, crew / 2 / most));
-            thin.setDaemon(true);
-            thin.setPriority(Thread.currentThread().getPriority());
-            thins.add(thin);
-            thin.start();
+            begin(new Thin(way, crew, next[0], (int) next[1], Math.max(1, crew / 2 / most)));
         }
         return false;
+    }
+
+    private boolean timings() {
+        synchronized (timers) {
+            List<InputRow> rows = route.get();
+            if (rows == null || rows.size() < config.longFrom) return false;
+            if (timedWay == null || timedWay.rows != rows) {
+                timedWay = new Way(rows);
+                timedOpen.clear();
+                if (!timedWay.clicks) timedOpen.addAll(ExactTimed.sets(timedWay.states, place -> timedMissed.getOrDefault(place, 0), TIMED_MISSES));
+            }
+            return !timedOpen.isEmpty();
+        }
+    }
+
+    private final class Timer extends Thread {
+
+        private final int crowd;
+
+        private Timer(int crowd) {
+            super("route-exact-timed");
+            this.crowd = crowd;
+            setDaemon(true);
+            setPriority(Thread.currentThread().getPriority());
+        }
+
+        @Override
+        public void run() {
+            while (dry && !timed && !over() && !tooBig() && !late()) {
+                Way way;
+                int[] drops;
+                synchronized (timers) {
+                    if (!timings()) return;
+                    way = timedWay;
+                    drops = timedOpen.poll();
+                }
+                ask(way, drops);
+            }
+        }
+
+        private void end() {
+            try {
+                join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        private void ask(Way way, int[] drops) {
+            long since = System.nanoTime();
+            ExactTimed asking = new ExactTimed(ExactTimed.without(way.states, drops));
+            asking.decides = config.decides;
+            asking.watch = new Load(crowd);
+            int ticks = way.ticks() - drops.length;
+            String said;
+            try {
+                said = asking.ask(timeline, world, target(), new Halt(() -> timed || over() || tooBig() || late() || overtaken(ticks)), TIMED_NANOS);
+            } catch (CancellationException e) {
+                said = "cut in the setup";
+            } catch (Exception e) {
+                said = "failed " + e;
+            }
+            boolean found = !asking.moves.isEmpty();
+            boolean taken = found && !overtaken(ticks) && open(asking.moves, 0, way);
+            note("timed %s of %d %s%s %.2fs", Arrays.toString(drops), way.ticks(), said, found && !taken ? " but not taken" : "", (System.nanoTime() - since) / 1.0e9);
+            if (found || drops.length > 1 || overtaken(ticks)) return;
+            synchronized (timers) {
+                timedMissed.merge(ExactTimed.place(way.states, drops[0]), said.startsWith("cut") ? 1 : TIMED_MISSES, Integer::sum);
+            }
+        }
+    }
+
+    private void begin(Thin thin) {
+        thin.setDaemon(true);
+        thin.setPriority(Thread.currentThread().getPriority());
+        thins.add(thin);
+        thin.start();
     }
 
     private boolean thinks(Way way) throws Exception {
@@ -525,6 +640,10 @@ public final class ExactLane implements Runnable {
         private final double wide;
         private final int less;
         private final int walkers;
+        private final ExactSlack.Spot spot;
+        private final int at;
+        private final int to;
+        private final int from;
         private volatile boolean ended;
         private volatile boolean waited;
         private List<ExactLand.Move> moves = Collections.emptyList();
@@ -539,6 +658,23 @@ public final class ExactLane implements Runnable {
             this.less = less;
             this.way = way;
             this.crowd = crowd;
+            spot = null;
+            at = 0;
+            to = way.ticks();
+            from = 0;
+        }
+
+        private Thin(Way way, int crowd, ExactSlack.Spot spot) {
+            super("route-exact-open");
+            this.way = way;
+            this.crowd = crowd;
+            this.spot = spot;
+            walkers = 1;
+            wide = 0.0;
+            at = spot.from;
+            to = ExactWindow.end(way.states, at, spot.wide);
+            from = Math.max(0, at - FREE_BEFORE);
+            less = Math.max(1, Math.min(spot.less, (to - at) / FREE_ROOM));
         }
 
         @Override
@@ -547,12 +683,15 @@ public final class ExactLane implements Runnable {
             int best = way.ticks();
             try {
                 BooleanSupplier stop = new Halt(() -> ended || over() || tooBig() || late() || ticks() <= best - less || waits());
-                ExactWindow window = new ExactWindow(timeline, world, way.states, target(), stop);
+                FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
+                ExactWindow window = new ExactWindow(later, later == null ? world : later[0], way.states.subList(from, best + 1), target(), stop);
                 window.thin = wide;
+                if (spot != null) window.round = 1;
+                if (spot != null) window.near = FAR_PART;
                 window.walkers = walkers;
                 window.decides = config.decides;
                 window.watch = new Load(crowd);
-                window.ask(0, best, less, less > 1 && crowd < 2 * THIN_SHARE ? config.thinNanos / 2L : config.thinNanos);
+                window.ask(at - from, to - from, less, spot != null ? FAR_NANOS : less > 1 && crowd < 2 * THIN_SHARE ? config.thinNanos / 2L : config.thinNanos);
                 moves = window.moves;
                 said = window.said;
             } catch (CancellationException e) {
