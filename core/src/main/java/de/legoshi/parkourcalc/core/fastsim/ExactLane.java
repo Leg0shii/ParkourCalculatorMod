@@ -96,7 +96,9 @@ public final class ExactLane implements Runnable {
     private static final double REST_NEAR = 0.3;
     private static final double EQUAL = 1.0e-4;
     private static final int FREE_LEAST = 5;
-    private static final int FREE_BOLD = 4;
+    private static final int SLACK_FROM = Integer.getInteger("pkc.route.exactSlackFrom", 1000000);
+    private static final int FREE_BOLD = Integer.getInteger("pkc.route.exactBold", 8);
+    private static final int THIN_BOLD = 4;
     private static final int THIN_MOST = 4;
     private static final int THIN_SHARE = 4;
     private static final int FREE_ROOM = 6;
@@ -437,7 +439,10 @@ public final class ExactLane implements Runnable {
         for (Thin thin : thins) busy += thin.walkers;
         for (Walker walker : walkers) if (walker.isAlive()) busy++;
         int hands = Math.max(1, crew - busy);
+        long ranked = System.nanoTime();
         if (slack(best)) freeSlack.follow(way.states, timeline, world, hands, new Halt(() -> over() || tooBig() || late()));
+        ranked = System.nanoTime() - ranked;
+        if (ranked > POLL_MILLIS * 5_000_000L) note("ranked %.2fs", ranked / 1.0e9);
         AtomicBoolean done = new AtomicBoolean();
         long until = System.nanoTime() + (hands > 1 ? FREE_LAPS : 1) * ExactWindow.nanos(config.freeNanos, 0);
         List<Walker> now = new ArrayList<Walker>();
@@ -544,7 +549,7 @@ public final class ExactLane implements Runnable {
             note("beside %d by %.2f %s%s %.2fs", last.way.ticks() - last.less, last.wide, last.failed != null ? "failed " + last.failed : last.said, found && !taken ? " but not taken" : "", last.seconds);
             if (!found && last.waited && last.way.ticks() == best) thinOpen.addFirst(new double[] {last.wide, last.less});
             if (!taken) continue;
-            thinLess = Math.min(FREE_BOLD, 2 * last.less);
+            thinLess = Math.min(THIN_BOLD, 2 * last.less);
             return true;
         }
         if (config.thinNanos <= 0L || best <= config.thinLeast) return false;
@@ -700,15 +705,16 @@ public final class ExactLane implements Runnable {
 
     private void hot(int ticks, int at, int wide, int less, int hands) {
         freeHot.clear();
-        freeHot.add(new int[] {ticks, at, wide, Math.min(FREE_BOLD, 2 * less)});
-        if (less > 1) freeHot.add(new int[] {ticks, at, wide, less});
+        int bold = Math.min(FREE_BOLD, 2 * less);
+        freeHot.add(new int[] {ticks, at, wide, bold});
+        if (less > 1 && less < bold) freeHot.add(new int[] {ticks, at, wide, less});
         if (hands < FREE_MANY) return;
         freeHot.add(new int[] {ticks, at - wide / 3, wide, 2});
         freeHot.add(new int[] {ticks, at + wide / 3, wide, 2});
     }
 
     private boolean slack(int best) {
-        return FREE_SLACK && best >= config.longFrom;
+        return FREE_SLACK && best >= Math.min(SLACK_FROM, config.longFrom);
     }
 
     private void plan(Way way, int span, int wide) {
@@ -804,7 +810,8 @@ public final class ExactLane implements Runnable {
     }
 
     private boolean improving() {
-        return ticks() != own && config.improving.getAsBoolean();
+        int best = ticks();
+        return best != own && best < config.longFrom && config.improving.getAsBoolean();
     }
 
     private boolean smooths() {

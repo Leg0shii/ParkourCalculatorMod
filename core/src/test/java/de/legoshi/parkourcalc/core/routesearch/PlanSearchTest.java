@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -18,6 +19,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class PlanSearchTest {
+
+    @BeforeClass
+    public static void everyStepCounts() {
+        PlanSearch.strict = true;
+    }
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
 
@@ -411,6 +417,32 @@ public class PlanSearchTest {
         config.cancelled = () -> !lengths.isEmpty();
         PlanSearch.Result r = new PlanSearch(world, null, from, on(8, 0, 6.0), config).run();
         assertTrue(r.note, r.found);
+        assertLands(r, 8, 0, 6.0);
+    }
+
+    @Test
+    public void bouncesWhereEveryOtherWayIsLonger() {
+        for (int y = 1; y <= 9; y++) {
+            world.set(0, y, 0, STONE);
+        }
+        world.set(8, 5, 0, STONE);
+        new Movement189(world).setPosition(from, 0.5, 10.0, 0.5);
+        for (int z = -1; z <= 1; z++) {
+            for (int x = 3; x <= 5; x++) {
+                world.set(x, 0, z, SLIME);
+            }
+        }
+        config.cancelled = () -> !lengths.isEmpty();
+        PlanSearch.Result alone = new PlanSearch(world, null, from, on(8, 0, 6.0), config).run();
+        assertTrue(alone.note, alone.found);
+        lengths.clear();
+        world.set(1, 8, -6, STONE);
+        world.set(7, 6, -5, STONE);
+        config.maxTicks = alone.ticks;
+        config.mapTicks = 3 * alone.ticks;
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(8, 0, 6.0), config).run();
+        assertTrue(alone.ticks + " ticks, then " + r.note, r.found);
+        assertTrue(alone.ticks + " ticks, then " + r.note, r.firstPossibleTick > alone.ticks);
         assertLands(r, 8, 0, 6.0);
     }
 

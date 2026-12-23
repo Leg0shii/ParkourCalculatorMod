@@ -121,7 +121,8 @@ final class PlanWholeReach {
             int k = i + 1 == corners ? 0 : i + 1;
             double dx = shape[2 * k] - shape[2 * i];
             double dv = shape[2 * k + 1] - shape[2 * i + 1];
-            if (dv * (x - shape[2 * i]) - dx * (v - shape[2 * i + 1]) > slack * Math.hypot(dx, dv)) {
+            double out = dv * (x - shape[2 * i]) - dx * (v - shape[2 * i + 1]);
+            if (out > 0.0 && out * out > slack * slack * (dx * dx + dv * dv)) {
                 return false;
             }
         }
