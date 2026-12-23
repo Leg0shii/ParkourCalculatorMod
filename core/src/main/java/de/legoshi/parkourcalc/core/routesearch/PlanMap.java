@@ -814,6 +814,10 @@ final class PlanMap implements Cloneable {
         if (anywhere != null) {
             return anywhere.copy();
         }
+        return at(origin);
+    }
+
+    PlanCells at(FastPlayer origin) {
         int west = column(origin.posX, -START_EDGE);
         int east = column(origin.posX, START_EDGE);
         int far = row(origin.posZ, START_EDGE);
