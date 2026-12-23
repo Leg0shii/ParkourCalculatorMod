@@ -560,4 +560,149 @@ public final class RouteJointProbe {
         t.setDaemon(true);
         t.start();
     }
+
+    public static String real(RouteJointRows rows, int[] keys, float[] yaws) {
+        RouteJointPool pool = rows.pool;
+        RouteJointScript own = new RouteJointScript(pool.world, pool.worlds, pool.start, keys, yaws);
+        RouteJointPool.Row row = pool.row(keys, yaws, true);
+        if (row == null) {
+            return " no row";
+        }
+        pool.exact(true);
+        RouteJointPlan p = pool.plan(row, 0);
+        if (p.n != own.steps.length) {
+            return " other length " + p.n + " " + own.steps.length;
+        }
+        for (int t = 0; t <= p.n; t++) {
+            p.x[t] = own.path[t][0];
+            p.z[t] = own.path[t][1];
+        }
+        for (int t = 1; t < p.n; t++) {
+            RouteJointScript.Step b = p.steps[t - 1];
+            p.cutX[t] = !b.stopX && Math.abs(b.carry * (p.x[t] - p.x[t - 1]) + p.steps[t].driftX) < 0.005;
+            p.cutZ[t] = !b.stopZ && Math.abs(b.carry * (p.z[t] - p.z[t - 1]) + p.steps[t].driftZ) < 0.005;
+        }
+        p.collect();
+        StringBuilder out = new StringBuilder();
+        if (p.lost() > 0) {
+            out.append(" lost ").append(p.lost());
+        }
+        double mx = p.chain.moveX;
+        double mz = p.chain.moveZ;
+        for (int t = 0; t < p.n; t++) {
+            RouteJointScript.Step s = p.steps[t];
+            RouteJointScript.Step o = own.steps[t];
+            double gx = p.x[t + 1] - p.x[t];
+            double gz = p.z[t + 1] - p.z[t];
+            double ux = s.stopX ? 0.0 : gx - p.chain.carryX[t] * mx - p.chain.driftX[t];
+            double uz = s.stopZ ? 0.0 : gz - p.chain.carryZ[t] * mz - p.chain.driftZ[t];
+            double push = Math.hypot(ux, uz);
+            String kind = String.format(Locale.ROOT, "%s%s%s%s%s%s%s%s", s.grounded ? "g" : "a", s.jump ? "j" : "", s.ladder ? "L" : "", s.climbs ? "c" : "", s.wet ? "w" : "", s.stopX ? "X" : "", s.stopZ ? "Z" : "", s.walks ? "v" : "");
+            if (Math.abs(o.radius - s.radius) > 1.0e-6 || Math.abs(o.carry - s.carry) > 1.0e-6 || o.stopX != s.stopX || o.stopZ != s.stopZ) {
+                out.append(String.format(Locale.ROOT, " | %d%s other step r %.4f/%.4f c %.3f/%.3f", t, kind, s.radius, o.radius, s.carry, o.carry));
+            }
+            if (push > s.radius + 2.0e-6 && !s.ladder) {
+                out.append(String.format(Locale.ROOT, " | %d%s push %.5f of %.5f", t, kind, push, s.radius));
+            }
+            if (s.jump && s.radius > 0.1 && !s.stopX && !s.stopZ && push < s.radius - 1.0e-5) {
+                out.append(String.format(Locale.ROOT, " | %d%s jump push only %.5f of %.5f", t, kind, push, s.radius));
+            }
+            for (int i = 0; i < 2; i++) {
+                int k = 2 * t + 2 + i;
+                double at = i == 0 ? p.x[t + 1] : p.z[t + 1];
+                if (!(i == 0 ? s.stopX : s.stopZ) && (at < p.chain.low[k] - 3.0e-5 || at > p.chain.high[k] + 3.0e-5)) {
+                    out.append(String.format(Locale.ROOT, " | %d%s %s %.5f out of %.5f %.5f", t + 1, kind, i == 0 ? "x" : "z", at, p.chain.low[k], p.chain.high[k]));
+                }
+                if (p.chain.low[k] > p.chain.high[k]) {
+                    out.append(String.format(Locale.ROOT, " | %d%s %s crossed %.5f %.5f", t + 1, kind, i == 0 ? "x" : "z", p.chain.low[k], p.chain.high[k]));
+                }
+                double go = i == 0 ? gx : gz;
+                if (!(i == 0 ? s.stopX : s.stopZ) && (go < p.chain.lowMove[k] - 1.0e-6 || go > p.chain.highMove[k] + 1.0e-6)) {
+                    out.append(String.format(Locale.ROOT, " | %d%s %s move %.5f out of %.5f %.5f", t + 1, kind, i == 0 ? "x" : "z", go, p.chain.lowMove[k], p.chain.highMove[k]));
+                }
+            }
+            FastWorld w = own.at(t);
+            for (double[] b : RouteJointScript.boxes(w, (int) Math.floor(p.x[t + 1]), (int) Math.floor(p.z[t + 1]), o.to, o.to + 1.8)) {
+                double[] r = RouteJointScript.wide(b);
+                if (p.x[t + 1] > r[0] + 1.0e-4 && p.x[t + 1] < r[1] - 1.0e-4 && p.z[t + 1] > r[2] + 1.0e-4 && p.z[t + 1] < r[3] - 1.0e-4 && b[1] < o.to + 1.8 - 1.0e-4 && b[4] > o.to + 1.0e-4) {
+                    out.append(String.format(Locale.ROOT, " | %d%s INSIDE %s of %s at y %.4f", t + 1, kind, java.util.Arrays.toString(b), w.at((int) Math.floor(b[0]), (int) Math.floor(b[1]), (int) Math.floor(b[2])), o.to));
+                }
+            }
+            String[] span = System.getProperty("pkc.joint.path", "1-0").split("-");
+            if (t >= Integer.parseInt(span[0]) && t <= Integer.parseInt(span[1])) {
+                String cell = System.getProperty("pkc.joint.cell");
+                if (cell != null) {
+                    String[] c = cell.split(",");
+                    out.append(String.format(Locale.ROOT, "%n    cell %s", java.util.Arrays.toString(own.at(t).at(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2])).boxes)));
+                }
+                out.append(String.format(Locale.ROOT, "%n  %d%s from %.5f %.5f %.5f to y %.5f thrust %.4f/%.4f stands %b bumps %b rises %b walls %.4f %.4f box x %.5f %.5f z %.5f %.5f", t, kind, p.x[t], o.from, p.z[t], o.to, push, s.radius, o.stands, o.bumps, o.rises, o.wallX, o.wallZ, p.chain.low[2 * t + 2], p.chain.high[2 * t + 2], p.chain.low[2 * t + 3], p.chain.high[2 * t + 3]));
+            }
+            if (Boolean.getBoolean("pkc.joint.pushes")) {
+                out.append(String.format(Locale.ROOT, " %d%s:%.3f/%d", t, kind, push / s.radius, keys[t]));
+            }
+            mx = gx;
+            mz = gz;
+        }
+        p.gentle = Boolean.getBoolean("pkc.joint.gentle");
+        double settled = p.settle(1.0e-14);
+        out.append(String.format(Locale.ROOT, " || from the real path %.1e%s", settled, settled >= RouteJointPool.CLEAN ? p.where(3) : ""));
+        double full = p.jumpsFull(1.0e-14);
+        out.append(String.format(Locale.ROOT, " full jumps %.1e%s", full, full >= RouteJointPool.CLEAN ? p.where(3) : ""));
+        pool.exact(false);
+        return out.toString();
+    }
+
+    public static String lands(RouteJointRows rows, RouteGoal goal, int[] keys, float[] yaws) {
+        rows.pool.thin(false);
+        String wide = lands(rows, goal, keys, yaws, "");
+        if (wide.startsWith("LANDS") || wide.startsWith("no row")) {
+            return wide;
+        }
+        rows.pool.thin(true);
+        return lands(rows, goal, keys, yaws, " thin");
+    }
+
+    private static String boxes(RouteJointPlan first, RouteJointLand land) {
+        RouteJointPlan p = land.plan();
+        if (!land.said.startsWith("tick ")) {
+            return "";
+        }
+        int at = Integer.parseInt(land.said.split(" ")[1]);
+        StringBuilder out = new StringBuilder();
+        for (int t = Math.max(0, at - 1); t <= Math.min(p.n, at + 1); t++) {
+            out.append(String.format(Locale.ROOT, "%n   box %d y %.5f at %.6f %.6f x %.6f %.6f z %.6f %.6f %s", t, t < p.n ? p.steps[t].from : 0.0, p.x[t], p.z[t], p.chain.low[2 * t], p.chain.high[2 * t], p.chain.low[2 * t + 1], p.chain.high[2 * t + 1], t < p.n && p.steps[t].stopX ? "X" : t < p.n && p.steps[t].stopZ ? "Z" : ""));
+        }
+        for (String c : p.choices()) {
+            int t = Integer.parseInt(c.split(" ")[0]);
+            if (t >= at - 1 && t <= at + 1) {
+                out.append("\n   choice ").append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private static String lands(RouteJointRows rows, RouteGoal goal, int[] keys, float[] yaws, String kind) {
+        RouteJointPool pool = rows.pool;
+        RouteJointPool.Row row = pool.row(keys, yaws, true);
+        if (row == null) {
+            return "no row";
+        }
+        RouteJointPlan plan = pool.whole(row, false);
+        if (plan.cost >= RouteJointPool.CLEAN) {
+            return String.format(Locale.ROOT, "REFUSED%s %.1e%s", kind, plan.cost, plan.where(4));
+        }
+        long began = System.nanoTime();
+        RouteJointLand land = pool.land(row, plan, goal);
+        boolean landed = land != null && (land.landed || land.land(goal));
+        String at = land == null || land.broke < 0 || land.broke >= plan.steps.length ? "" : String.format(Locale.ROOT, " at %.4f %.4f %.4f ladder %b wet %b ground %b jump %b stop %b %b", plan.x[land.broke], plan.steps[land.broke].from, plan.z[land.broke], plan.steps[land.broke].ladder, plan.steps[land.broke].wet, plan.steps[land.broke].grounded, plan.steps[land.broke].jump, plan.steps[land.broke].stopX, plan.steps[land.broke].stopZ);
+        return (landed ? "LANDS" : "MISSES") + kind + String.format(Locale.ROOT, " in %.2f s broke %d%s %s row %s", (System.nanoTime() - began) / 1.0e9, land == null ? -2 : land.broke, at, land == null ? "" : land.said, row) + (landed || land == null ? "" : boxes(plan, land));
+    }
+
+    public static FastWorld[] worlds(RouteJointRows rows) {
+        return rows.pool.worlds;
+    }
+
+    public static boolean arrives(RouteGoal goal, de.legoshi.parkourcalc.core.fastsim.FastPlayer p) {
+        return WaveRoute.reach(goal).reached(p);
+    }
 }
