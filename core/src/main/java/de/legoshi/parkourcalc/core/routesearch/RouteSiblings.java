@@ -57,6 +57,7 @@ final class RouteSiblings {
     private static final int LONG = Integer.getInteger("pkc.route.stretchFrom", 45);
     private static final long STRETCH_NANOS = Long.getLong("pkc.route.stretchMs", 0L) * 1_000_000L;
     private static final double CALM_ENOUGH = 45.0;
+    private static final double ROUGH = 300.0;
     private static final double GAIN = 0.97;
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
@@ -142,7 +143,7 @@ final class RouteSiblings {
         }
         PlanCalm.Result from = known;
         round(known == null ? own : new Route(known.keys, known.yaws), ROUND_NANOS, null);
-        for (int next = 0; !over() && !quiet() && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1) || from != best); ) {
+        for (int next = 0; !over() && (!quiet() || stillRough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1) || from != best); ) {
             PlanCalm.Result now = best;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
                 from = now;
@@ -274,6 +275,15 @@ final class RouteSiblings {
         return kinds.size();
     }
 
+    private boolean stillRough() {
+        return rough() && kinds() > 1;
+    }
+
+    private boolean rough() {
+        PlanCalm.Result now = best;
+        return !longer && now != null && now.cost > ROUGH;
+    }
+
     private void hire(int threads, Route own) {
         for (int i = 0; i < threads; i++) {
             Thread t = new Thread(() -> work(own), "pkc-route-sibling-" + crew.size());
@@ -304,7 +314,7 @@ final class RouteSiblings {
                 ready.compareAndSet(0L, now);
             }
             long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(NOTHING_NANOS, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
-            return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS;
+            return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS && (catches == null || !stillRough());
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {

@@ -13,6 +13,7 @@ final class PlanPress {
     private static final int LATEST = 3;
     private static final int LONGEST = 3;
     private static final int MOST = 3;
+    private static final boolean AT_LANDING = !"false".equals(System.getProperty("pkc.plan.landingWalls"));
 
     static final class Start {
         final double[] headings;
@@ -52,7 +53,7 @@ final class PlanPress {
         try {
             int first = c.held == null ? 0 : c.held.release;
             for (int t = first; t < c.ticks; t++) {
-                if (!ground[t + 1] && (t == first || ground[t])) {
+                if (!ground[t + 1] && (t == first || ground[t]) || AT_LANDING && t == first && !ground[t]) {
                     int end = t + 1;
                     while (end < c.ticks && !ground[end]) {
                         end++;
@@ -72,6 +73,7 @@ final class PlanPress {
     private void press(PlanCandidate c, double[] free, int[] side, int leave, int end, double below, WindowSides.Side also, List<Start> out) {
         double into = Math.toDegrees(Math.atan2(-side[0], side[1]));
         int before = -1;
+        int last = AT_LANDING ? end : end - 1;
         for (int from = leave; from < Math.min(end, leave + LATEST); from++) {
             double[] headings = free.clone();
             Arrays.fill(headings, from, end, into);
@@ -80,10 +82,10 @@ final class PlanPress {
             descent.play(c.plan, headings);
             rollout.realWalls = false;
             int hit = from + 1;
-            while (hit < end && hit <= rollout.length && !stops(rollout.states[hit], side)) {
+            while (hit <= last && hit <= rollout.length && !stops(rollout.states[hit], side)) {
                 hit++;
             }
-            if (hit >= end || hit > rollout.length) {
+            if (hit > last || hit > rollout.length) {
                 return;
             }
             if (hit == before) {
@@ -96,7 +98,7 @@ final class PlanPress {
                 return;
             }
             descent.against(wall);
-            for (int until = hit; until < Math.min(end, hit + LONGEST); until++) {
+            for (int until = hit; until == hit || until < Math.min(end, hit + LONGEST); until++) {
                 System.arraycopy(free, until, headings, until, end - until);
                 if (descent.play(c.plan, headings) && rollout.length == c.ticks) {
                     double[] start = descent.relaxQuickly(c.plan, headings, null);

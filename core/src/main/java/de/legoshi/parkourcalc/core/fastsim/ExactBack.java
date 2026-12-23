@@ -89,6 +89,8 @@ final class ExactBack {
     long edges;
     int open;
 
+    boolean rough;
+
     ExactBack(ProofRules rules, ProofSearch.Goal goal) {
         this(rules, goal, 1);
     }
@@ -186,6 +188,10 @@ final class ExactBack {
     private ProofSet back(Worker worker, ProofSearch.Entry e, boolean ends, double[] own, List<Target> targets) {
         double[] sum = ExactBackPull.nothing();
         boolean any = false;
+        if (rules.modes != null && rules.modes.crowded(e.node)) {
+            worker.open++;
+            return e.node.set;
+        }
         for (FastWorld world : rules.worldsAt(e.node)) {
             Boolean found = gather(worker, sum, e, world, ends, own, targets);
             if (found == null) return e.node.set;
@@ -215,7 +221,7 @@ final class ExactBack {
         boolean flows = false;
         if (liquid) {
             media = rules.water.media(world, ExactBackPull.low(own, 0, ExactBackPull.ZERO), ExactBackPull.high(own, 0, ExactBackPull.ZERO),
-                    ExactBackPull.low(own, 1, ExactBackPull.ZERO), ExactBackPull.high(own, 1, ExactBackPull.ZERO), e.low, e.high);
+                    ExactBackPull.low(own, 1, ExactBackPull.ZERO), ExactBackPull.high(own, 1, ExactBackPull.ZERO), e.low, e.high, node.crouched() ? ExactBlocksGame.LOW : ExactWater.TALL);
             flows = rules.water.flowing(world, x0 - 2, deepest, z0 - 2, x1 + 2, tallest, z1 + 2);
         }
         boolean ladder = false;
@@ -328,10 +334,10 @@ final class ExactBack {
     private void link(Worker worker, double[] sum, double[] own, ProofSearch.Entry e, FastWorld world, Target t, double keep, double push, double sneak, boolean ladder, boolean wet) {
         worker.edges++;
         ExactBackPull pull = worker.pull;
-        boolean known = t.gait != ANY && !(e.node.set instanceof ProofBox);
+        boolean known = t.gait != ANY && !rough && !(e.node.set instanceof ProofBox);
         boolean slow = t.gait != ANY && (t.gait & ProofNode.SLOW) != 0;
         double creep = e.node.ground && (slow || t.ground || !known) ? sneak : 0.0;
-        if (slow && !wet && !t.ground && !e.node.contact()) push = sneak;
+        if (slow && !wet && !t.ground && !e.node.contact()) push = (t.gait / ProofNode.LEAP & 15) == 1 ? sneak / SNEAK : sneak;
         if (!known || (t.gait & ProofNode.CONTACT) == 0) {
             pull.free(sum, own, t.need, keep, push, ladder);
             if (creep > 0.0) pull.crept(sum, own, t.need, keep, creep, ladder);
