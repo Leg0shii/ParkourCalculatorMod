@@ -47,7 +47,7 @@ final class WindowRows {
     private static final boolean LIDS = !"false".equals(System.getProperty("pkc.whole.lids"));
     private static final double EDGE_STEP_INSET = 0.01;
     private static final boolean STEPS_FREE = !"false".equals(System.getProperty("pkc.plan.stepsFree"));
-    private static final double STEPS_NEAR = Double.parseDouble(System.getProperty("pkc.plan.stepsNear", "0.02"));
+    private static final double STEPS_NEAR = Double.parseDouble(System.getProperty("pkc.plan.stepsNear", "0.045"));
     private static final boolean STEPS_FARTHEST = !"false".equals(System.getProperty("pkc.plan.stepsFarthest"));
 
     static final class Gate {
