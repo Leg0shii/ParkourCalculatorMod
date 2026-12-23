@@ -542,7 +542,7 @@ final class RouteOrder {
         List<RouteOrderLabel> known = placed(end);
         for (RouteOrderLabel label : known) {
             if (label.before != null && label.node != null && label.before.node != null && (label.leg == null || label.leg.climb == null)) {
-                teaches(Arrays.<Object>asList(label.before.node, again(label.before), PlanMap.NONE, label.node), label.tick - label.before.tick);
+                learned.merge(Arrays.<Object>asList(label.before.node, again(label.before), PlanMap.NONE, label.node), label.tick - label.before.tick, Math::min);
             }
         }
         RouteOrderLabel start = known.get(0).before;
