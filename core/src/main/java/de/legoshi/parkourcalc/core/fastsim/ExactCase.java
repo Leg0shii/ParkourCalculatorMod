@@ -180,10 +180,28 @@ final class ExactCase {
     }
 
     private boolean sidesTouched(FastWorld w) {
-        return inTime(start.posX - w.minX() - 1.0, goal.minX - w.minX() - 1.0)
-                || inTime(start.posZ - w.minZ() - 1.0, goal.minZ - w.minZ() - 1.0)
-                || inTime(w.maxX() - start.posX, w.maxX() - goal.maxX)
-                || inTime(w.maxZ() - start.posZ, w.maxZ() - goal.maxZ);
+        double[] there = {start.posX - w.minX() - 1.0, start.posZ - w.minZ() - 1.0, w.maxX() - start.posX, w.maxZ() - start.posZ};
+        double[] home = {goal.minX - w.minX() - 1.0, goal.minZ - w.minZ() - 1.0, w.maxX() - goal.maxX, w.maxZ() - goal.maxZ};
+        double[] outside = null;
+        for (int a = 0; a < 4; a++) if (inTime(there[a], home[a])) return true;
+        for (int a = 0; a < 4; a++) {
+            if (out[horizon] < there[a]) continue;
+            for (int b = 0; b < 4; b++) {
+                if (a == b || back[horizon] < home[b]) continue;
+                if (outside == null) outside = ways(over("ice", 0.98F), Math.max(Math.hypot(start.motionX, start.motionZ), effects.iceSpeed));
+                if (roundInTime(there[a], there[b], home[b], outside)) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean roundInTime(double there, double corner, double home, double[] outside) {
+        for (int n = 0; n <= horizon; n++) {
+            if (out[n] < there) continue;
+            int left = horizon - n - ticks(outside, Math.max(0.0, corner - out[n]));
+            if (left >= 0 && back[left] >= home) return true;
+        }
+        return false;
     }
 
     private double[] ways(ProofReach table, double speed) {
