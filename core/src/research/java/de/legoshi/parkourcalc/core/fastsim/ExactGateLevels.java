@@ -161,6 +161,9 @@ public final class ExactGateLevels {
             for (int i = 0; i < pairs.length; i++) pairs[i] = Double.parseDouble(v[i + 1]);
             allowed.put(Integer.parseInt(v[0]) - from, pairs);
         }
+        if (!"-".equals(args[6])) for (String one : args[6].split(";")) {
+            if (Integer.parseInt(one.split(":")[0]) >= limit) throw new IllegalArgumentException("a pin at the last tick lets no way count, use pkc.gate.exact");
+        }
         ExactGateLevels all = new ExactGateLevels(c, to, from, horizon, args[6], each, stop, todo, told);
         all.allowed.putAll(allowed);
         all.kept = folder.resolve("levels-" + args[9] + "-kept.txt");
@@ -274,6 +277,7 @@ public final class ExactGateLevels {
         run.gate = new ExactGate(to);
         run.gate.heights.putAll(now.heights);
         run.gate.allowed.putAll(allowed);
+        if (Boolean.getBoolean("pkc.gate.exact")) run.gate.only = horizon;
         if (!"-".equals(pins)) for (String one : pins.split(";")) {
             String[] v = one.split(":");
             run.gate.pins.put(Integer.parseInt(v[0]) - from, ExactGatePins.goal(Double.parseDouble(v[1]), Double.parseDouble(v[2]), Double.parseDouble(v[3]), Double.parseDouble(v[4]), Double.parseDouble(v[5])));
