@@ -1737,7 +1737,7 @@ final class RouteOrder {
                     }
                     if (stands && !to.ends) {
                         boolean over = false;
-                        int under = to.steps() ? due : due - 1;
+                        int under = to.steps() || to.leg.floor >= 0 ? due : due - 1;
                         for (double[] r : map.surfaces[to.surface].rects) {
                             over |= real[under][0] > r[0] - SAME_REAL && real[under][0] < r[1] + SAME_REAL && real[under][2] > r[2] - SAME_REAL && real[under][2] < r[3] + SAME_REAL;
                         }
@@ -1785,7 +1785,7 @@ final class RouteOrder {
                     }
                 }
             }
-            if (next == null && !loose && MOST_BACK > 0 && near != null && near.miss < TOUCHING) {
+            if (next == null && !loose && MOST_BACK > 0 && near != null) {
                 next = flight.touching(near, real, near.ends ? goalRects() : null, config.miss);
             }
             if (next == null && !loose) {

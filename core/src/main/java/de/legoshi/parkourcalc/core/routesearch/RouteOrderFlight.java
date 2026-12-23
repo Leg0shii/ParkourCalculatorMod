@@ -2035,7 +2035,7 @@ final class RouteOrderFlight {
                         out.put(new int[]{t - to.leaves(), axis}, to);
                     }
                 }
-                for (int side = 0; side < RouteOrderDual.SIDES && t > to.before.tick; side++) {
+                for (int side = 0; side < RouteOrderDual.SIDES; side++) {
                     double[] b = walls[side][t - offset];
                     if (b != null && !halted(side < 2, t - offset) && Math.abs(known[t][side < 2 ? 0 : 2] - face(b, side)) < TOUCHES) {
                         out.put(new RouteOrderLabel.Bump(t - to.leaves(), side, face(b, side)), to);
