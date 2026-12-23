@@ -25,7 +25,7 @@ final class ExactWindow {
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.rail.close"));
     static final String CLOSE = "cut close by";
     private static final double TUBE = 0.8;
-    private static final double[] TUBES = tubes(System.getProperty("pkc.rail.tubes", "0.05,0.4,0.8").split(","));
+    private static final double[] TUBES = tubes(System.getProperty("pkc.rail.tubes", "0.05,0.2,0.8").split(","));
     private static final double BESIDE_IT = 2.0;
     private static final double FREELY = 6.0;
 

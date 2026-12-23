@@ -56,7 +56,7 @@ public final class ExactLane implements Runnable {
         public long nearNanos;
         public int longFrom = Integer.getInteger("pkc.route.exactLongFrom", 100);
         public long thinNanos;
-        public double[] thin = {0.04, 0.3, 1.0};
+        public double[] thin = {0.04, 0.15, 0.4};
         public int thinLeast = QUICK_TICKS;
         public int nearMost = 110;
         public int[] freeWide = {40, 70, 18, 30};
