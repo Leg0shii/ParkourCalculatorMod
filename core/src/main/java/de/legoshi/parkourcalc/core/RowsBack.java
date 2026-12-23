@@ -7,7 +7,6 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.RunReturn;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
@@ -28,6 +27,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 
 final class RowsBack {
 
@@ -108,10 +108,10 @@ final class RowsBack {
         this.after = after;
     }
 
-    RowsBack pressed(FastRoute origin, FastWorld[] worlds, PressedBlocks press, int left) {
+    RowsBack pressed(FastRoute origin, FastWorld[] worlds, UnaryOperator<FastWorld[]> later) {
         FastWorld[] route = Arrays.copyOf(worlds, MOST_FOUND + 1);
         for (int i = worlds.length; i < route.length; i++) route[i] = worlds[worlds.length - 1];
-        return new RowsBack(this, origin, route, press.openFor(after, left));
+        return new RowsBack(this, origin, route, later.apply(after));
     }
 
     static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first, RouteSearch.Patches patches) {

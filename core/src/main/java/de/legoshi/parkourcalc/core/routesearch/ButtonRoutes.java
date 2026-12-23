@@ -282,6 +282,11 @@ public final class ButtonRoutes {
         return calmer(out, calm(out, LAST_NANOS, threads), onCalmer);
     }
 
+    ButtonAim.Pressed quick(ButtonAim.Pressed route, long nanos, int threads) {
+        ButtonAim.Pressed next = calm(route, nanos, threads);
+        return next.cost < route.cost ? next : route;
+    }
+
     private ButtonAim.Pressed calmer(ButtonAim.Pressed route, ButtonAim.Pressed next, Consumer<ButtonAim.Pressed> onCalmer) {
         if (next.cost >= route.cost || config.cancelled.getAsBoolean()) {
             return route;
@@ -444,6 +449,10 @@ public final class ButtonRoutes {
 
     public boolean holds(ButtonAim.Pressed route) {
         return new ButtonAim(origin, reach, route.press).holds(plain, route);
+    }
+
+    public PressRoute alone(ButtonAim.Pressed route) {
+        return PressRoute.of(origin, route, plain, goal);
     }
 
     public FastWorld[] timeline(ButtonAim.Pressed route) {

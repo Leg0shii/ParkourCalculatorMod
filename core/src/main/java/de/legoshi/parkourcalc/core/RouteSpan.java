@@ -29,6 +29,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private static final int NONE = -1;
     private static final double NO_CLOCK = Double.NaN;
+    private static final String NOTHING_TO_PRESS = " No button, lever or wooden trapdoor nearby can move anything.";
 
     private final InputData inputData;
     private final AngleSolverState solverState;
@@ -412,7 +413,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         length(panel, ticks);
         panel.row("Turns", turns(from, ticks));
         if (search.turnedBefore() > 0) panel.row("Before", count(search.turnedBefore()) + " turn differently");
-        if (search.pressedAt() >= 0) panel.row("Button", String.format(Locale.ROOT, "Click at tick %d", search.pressedAt() + 1));
+        if (search.pressedAt() >= 0) panel.row("Button", clicks(search.pressedTicks()));
         if (settings.routeCalmer && search.pressedAt() < 0 && search.pathChoice() == null && !search.lookingForCalmer()) panel.row("Path", "No calmer one found");
         if (extended) {
             return mode == RouteWindow.Mode.EXTEND ? panel.next(markHint("Next: ", "look at a block and press %s.")) : panel;
@@ -437,6 +438,14 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         return null;
     }
 
+    static String clicks(int[] ticks) {
+        StringBuilder out = new StringBuilder(ticks.length == 1 ? "Click at tick " : "Clicks at ");
+        for (int i = 0; i < ticks.length; i++) {
+            out.append(i == 0 ? "" : i == ticks.length - 1 ? " and " : ", ").append(ticks[i] + 1);
+        }
+        return out.toString();
+    }
+
     private RouteWindow.Panel failed() {
         String failure = search.failure();
         double seconds = search.elapsedSeconds();
@@ -456,7 +465,8 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         }
         return new RouteWindow.Panel(RouteWindow.Tone.FAILED, "No route found", seconds).text(search.startsInAir()
                 ? String.format(Locale.ROOT, "The search starts in the air at tick %d. Check the row before it.", search.startTick())
-                : String.format(Locale.ROOT, "Nothing lands on the goal from tick %d. Try another block, or Recalculate from an earlier tick.", search.startTick()));
+                : String.format(Locale.ROOT, "Nothing lands on the goal from tick %d. Try another block, or Recalculate from an earlier tick.", search.startTick())
+                + (search.nothingToPress() ? NOTHING_TO_PRESS : ""));
     }
 
     private static String sentence(String text) {

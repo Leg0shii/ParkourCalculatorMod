@@ -440,6 +440,8 @@ public final class RouteSearchController {
     private List<BlockOverride> searchOverrides = Collections.emptyList();
     private List<BlockOverride> pressBlocks = Collections.emptyList();
     private int pressedAt = -1;
+    private int[] pressClicks = new int[0];
+    private boolean nothingToPress;
     private String pressNote = "";
     private volatile RowsBack rowsBack;
     private BackJob backJob;
@@ -548,6 +550,17 @@ public final class RouteSearchController {
         return pressedAt < 0 || insertedAt < 0 ? -1 : insertedAt + pressedAt;
     }
 
+    boolean nothingToPress() {
+        return nothingToPress;
+    }
+
+    int[] pressedTicks() {
+        if (pressedAt() < 0) return new int[0];
+        int[] out = pressClicks.clone();
+        for (int i = 0; i < out.length; i++) out[i] += insertedAt;
+        return out;
+    }
+
     private void startPress() {
         if (!pressesButtons.getAsBoolean() || fast == null || spanFirst < 0) return;
         final FastRoute f = fast;
@@ -592,6 +605,7 @@ public final class RouteSearchController {
         }
         if (running || pressJob != null || p.waiting()) return true;
         pressNote = p.note();
+        nothingToPress = p.nothingToPress();
         stage("press [" + pressNote + "]", System.nanoTime(), 0, pressedAt < 0 ? 0 : liveTicks);
         buttonPress = null;
         if (pressedAt >= 0 && feed.ticks() == 0) {
@@ -634,7 +648,8 @@ public final class RouteSearchController {
         backFit = fit;
         steerBack(found.rows, searchEnd);
         pressBlocks = found.blocks;
-        pressedAt = found.click;
+        pressedAt = found.clicks[0];
+        pressClicks = found.clicks;
         exactPressed = found.rows;
         List<BlockOverride> live = new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
         live.addAll(pressBlocks);
@@ -1792,6 +1807,7 @@ public final class RouteSearchController {
         pressedAt = -1;
         exactPressed = null;
         pressNote = "";
+        nothingToPress = false;
         endAt = e;
         searchEnd = e;
         searchStart = cp;

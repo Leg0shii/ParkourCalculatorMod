@@ -422,6 +422,23 @@ public final class PressedBlocks {
         return !loose.isEmpty();
     }
 
+    public FastWorld[] flicked(FastWorld[] after) {
+        FastWorld[] out = after.clone();
+        for (int t = 0; t < out.length; t++) {
+            BlockKind k = kind(after[t], button);
+            if (!isLever(k)) {
+                continue;
+            }
+            if (t > 0 && after[t] == after[t - 1]) {
+                out[t] = out[t - 1];
+                continue;
+            }
+            out[t] = after[t].copy();
+            out[t].set(button[0], button[1], button[2], BlockKind.of(k.id, k.meta ^ PRESSED, k.slipperiness, k.boxes));
+        }
+        return out;
+    }
+
     public FastWorld[] openFrom(FastWorld[] before, int tick) {
         return timeline(before, tick + after, before.length);
     }
