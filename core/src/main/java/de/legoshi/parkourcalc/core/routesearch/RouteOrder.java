@@ -381,7 +381,7 @@ final class RouteOrder {
                     key.add(other.ladder);
                 });
                 Swap other = all.get(key);
-                if (!blocks.equals(now) && (other == null || other.gain < gain)) {
+                if ((step.ladder >= 0 && way.size() == 1 || !blocks.equals(now)) && (other == null || other.gain < gain)) {
                     all.put(key, new Swap(from, new ArrayList<Step>(way), gain));
                 }
             } else if (left > 1) {
@@ -415,6 +415,9 @@ final class RouteOrder {
     private RouteOrderLabel soonest(RouteOrderLabel at, Step step) {
         RouteOrderLabel best = null;
         for (int run : at.surface < 0 || at.bounce > 0.0 ? STANDS : RUN_UPS) {
+            if (best != null && (step.ladder < 0 || run + step.ticks > best.tick - at.tick)) {
+                break;
+            }
             Leaving leaving = new Leaving(at);
             leaving.all = true;
             leaving.aim = step.to.surface;
@@ -428,7 +431,6 @@ final class RouteOrder {
             if (best != null) {
                 best.node = step.to;
                 best.left = step.to.left;
-                break;
             }
         }
         return best;
