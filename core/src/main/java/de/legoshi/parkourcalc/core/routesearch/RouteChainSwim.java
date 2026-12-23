@@ -9,6 +9,7 @@ import java.util.function.BooleanSupplier;
 final class RouteChainSwim {
 
     static final int MOST_TICKS = 72;
+    static final int KICK_TICKS = 96;
     static final long SLICE = 100_000L;
     static final long JOINS = 100_000L;
     static final long SHORTENS = 1_500_000L;
@@ -17,6 +18,7 @@ final class RouteChainSwim {
     static final int FULL = 1;
     static final int WIDE = 2;
     static final long[] KICK_WORK = {2_500_000L, 4_000_000L, 5_000_000L};
+    static final long DIVE_WORK = 5_000_000L;
     static final long[] AFTER = {0L, 200_000L, 2_000_000L};
     static final long[] KICK_SLICE = {2_500_000L, 1_000_000L, 1_000_000L};
     static final double KICK_SHARE = 2.0;
@@ -47,14 +49,17 @@ final class RouteChainSwim {
         }
         FastWorld[] worlds = timeline == null ? new FastWorld[]{world} : timeline;
         RouteChainKick kick = tier == WIDE ? new RouteChainKick(worlds, from, aim, KEPT + KEPT / 2, 2 * TURNS) : new RouteChainKick(worlds, from, aim, KEPT, TURNS);
+        if (kick.dives() && tier < FULL) {
+            kick = new RouteChainKick(worlds, from, aim, KEPT / 2, TURNS);
+        }
         kick.quick = tier < FULL;
         return kick.possible() ? kick : null;
     }
 
     static boolean slice(RouteChainKick kick, int tier, BooleanSupplier stopped, RouteChainGrab.Caught landed) {
-        long most = KICK_WORK[tier];
-        long until = Math.min(most, kick.work() + KICK_SLICE[tier]);
-        kick.search(MOST_TICKS, () -> stopped.getAsBoolean() || kick.work() > until, landed);
+        long most = kick.dives() ? DIVE_WORK : KICK_WORK[tier];
+        long until = kick.dives() ? most : Math.min(most, kick.work() + KICK_SLICE[tier]);
+        kick.search(KICK_TICKS, () -> stopped.getAsBoolean() || kick.work() > until, landed);
         return !kick.over() && kick.work() <= most;
     }
 
