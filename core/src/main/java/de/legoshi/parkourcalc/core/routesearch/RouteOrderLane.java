@@ -35,6 +35,7 @@ final class RouteOrderLane {
     private static final int WORTH = 2;
     private static final boolean REPAIRS = Boolean.getBoolean("pkc.order.repairs");
     private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.order.spreads"));
+    private static final boolean DEEP = !"false".equals(System.getProperty("pkc.order.deep"));
     private static final int BEYOND_ROUNDS = Integer.getInteger("pkc.order.beyondRounds", 4);
     private static final int BEYOND_EACH = 4;
     private static final int BEYOND_APART = 12;
@@ -166,7 +167,20 @@ final class RouteOrderLane {
                         search.ends.clear();
                         search.ends.add(end);
                         if (RouteOrder.BEYOND > 0 && !(near.isEmpty() && search.apart.isEmpty()) && !stopped.getAsBoolean()) {
-                            beyond(start, rects, end);
+                            search.deep(DEEP);
+                            RouteOrderLabel sooner = DEEP ? closer(start, rects, end) : end;
+                            if (sooner != end) {
+                                search.deep(false);
+                                end = sooner;
+                                continue;
+                            }
+                            search.nearly.clear();
+                            search.ends.clear();
+                            search.ends.add(end);
+                            if (!stopped.getAsBoolean()) {
+                                beyond(start, rects, end);
+                            }
+                            search.deep(false);
                         }
                     }
                 }
