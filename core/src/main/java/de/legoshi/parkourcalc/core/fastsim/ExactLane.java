@@ -61,7 +61,7 @@ public final class ExactLane implements Runnable {
         public double[] thin = {0.04, 0.15, 0.4};
         public int thinLeast = QUICK_TICKS;
         public int nearMost = 110;
-        public int[] freeWide = {40, 18, 30, 70};
+        public int[] freeWide = Arrays.stream(System.getProperty("pkc.route.exactWides", "40,18,30,70").split(",")).mapToInt(Integer::parseInt).toArray();
         public Supplier<List<List<InputRow>>> others = Collections::emptyList;
         public Supplier<List<List<InputRow>>> beside = Collections::emptyList;
         public BooleanSupplier stopped = () -> false;
@@ -97,7 +97,8 @@ public final class ExactLane implements Runnable {
     private static final double REST_NEAR = 0.3;
     private static final double EQUAL = 1.0e-4;
     private static final int FREE_LEAST = 5;
-    private static final int FREE_BOLD = 4;
+    private static final int SLACK_FROM = Integer.getInteger("pkc.route.exactSlackFrom", 1000000);
+    private static final int FREE_BOLD = Integer.getInteger("pkc.route.exactBold", 4);
     private static final int THIN_MOST = 4;
     private static final int THIN_SHARE = 4;
     private static final int FREE_ROOM = 6;
@@ -442,7 +443,10 @@ public final class ExactLane implements Runnable {
         for (Thin thin : thins) busy += thin.walkers;
         for (Walker walker : walkers) if (walker.isAlive()) busy++;
         int hands = Math.max(1, crew - busy);
+        long ranked = System.nanoTime();
         if (slack(best)) freeSlack.follow(way.states, timeline, world, hands, new Halt(() -> over() || tooBig() || late()));
+        ranked = System.nanoTime() - ranked;
+        if (ranked > POLL_MILLIS * 5_000_000L) note("ranked %.2fs", ranked / 1.0e9);
         AtomicBoolean done = new AtomicBoolean();
         long until = System.nanoTime() + (hands > 1 ? FREE_LAPS : 1) * ExactWindow.nanos(config.freeNanos, 0);
         List<Walker> now = new ArrayList<Walker>();
@@ -713,7 +717,7 @@ public final class ExactLane implements Runnable {
     }
 
     private boolean slack(int best) {
-        return FREE_SLACK && best >= config.longFrom;
+        return FREE_SLACK && best >= Math.min(SLACK_FROM, config.longFrom);
     }
 
     private void plan(Way way, int span, int wide) {
@@ -809,7 +813,8 @@ public final class ExactLane implements Runnable {
     }
 
     private boolean improving() {
-        return ticks() != own && config.improving.getAsBoolean();
+        int best = ticks();
+        return best != own && best < config.longFrom && config.improving.getAsBoolean();
     }
 
     private boolean smooths() {

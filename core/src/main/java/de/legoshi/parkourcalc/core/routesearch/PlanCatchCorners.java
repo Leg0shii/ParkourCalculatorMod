@@ -290,7 +290,7 @@ final class PlanCatchCorners {
     }
 
     synchronized void ask(WindowPlan plan, PlanDraft draft, PlanMap map, int target, double miss) {
-        if (seen.add(PlanDeadEnds.whole(draft.path))) {
+        if (whole.forward.knows(draft.grab) && seen.add(PlanDeadEnds.whole(draft.path))) {
             PlanCandidate way = new PlanCandidate(plan, draft, map);
             double height = whole.forward.height(way.grab);
             asks.add(new Ask(way, height, target, FAR_SHARE > 1.0 && miss > PlanSolver.CATCHES && miss < PlanNearby.LOST, orders++));
