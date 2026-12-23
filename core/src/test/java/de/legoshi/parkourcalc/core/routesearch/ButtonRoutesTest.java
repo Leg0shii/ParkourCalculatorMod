@@ -162,4 +162,51 @@ public class ButtonRoutesTest {
     public void aLeverThatIsOnClosesTheTrapdoorForTheRoute() {
         assertFalse(routeOn(leverCourse(10, true)).press.opens());
     }
+
+    private ConstraintGoal hangingCourse(String trapdoor, int up) {
+        world.set(0, 0, 0, STONE);
+        world.set(5, up, 0, STONE);
+        world.set(5, up + 1, 0, STONE);
+        world.set(4, up, 0, BlockKind.of(trapdoor, 14, 0.6F, new double[]{0.8125, 0, 0, 1, 1, 1}));
+        world.set(4, up + 1, 0, BlockKind.of("minecraft:stone_button", 2, 0.6F, new double[0]));
+        List<Constraint> goal = new ArrayList<Constraint>();
+        goal.add(Constraint.range(Constraint.Field.X, 4.7, 6.3, true, true));
+        goal.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, true, true));
+        goal.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, up + 2.0));
+        return new ConstraintGoal(goal, up + 2.0);
+    }
+
+    private ConstraintGoal leftAlone(ConstraintGoal goal) {
+        world.set(4, 1, 0, world.at(4, 5, 0));
+        return goal;
+    }
+
+    @Test
+    public void aRouteFoldsAHangingWoodenTrapdoorUpInTheJump() {
+        ButtonAim.Pressed route = routeOn(leftAlone(hangingCourse("minecraft:trapdoor", 0)));
+        assertTrue(route.press.byHand());
+        assertFalse(route.press.opens());
+        assertArrayEquals(new int[]{4, 0, 0}, route.press.button);
+    }
+
+    @Test
+    public void aButtonFoldsAHangingTrapdoorUpOnlyWhenItComesBack() {
+        hangingCourse("minecraft:iron_trapdoor", 0);
+        List<PressedBlocks> found = PressedBlocks.findReleases(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8});
+        assertEquals(1, found.size());
+        assertTrue(PressedBlocks.findByHand(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8}).isEmpty());
+        FastWorld[] plain = new FastWorld[40];
+        Arrays.fill(plain, world);
+        FastWorld[] timeline = found.get(0).timeline(plain, 5);
+        assertSame(world, timeline[24]);
+        assertArrayEquals(new double[]{0, 0.8125, 0, 1, 1, 1}, timeline[25].at(4, 0, 0).boxes, 0.0);
+        assertArrayEquals(new double[]{0, 0.8125, 0, 1, 1, 1}, timeline[39].at(4, 0, 0).boxes, 0.0);
+    }
+
+    @Test
+    public void aRouteClicksTheButtonAndWaitsForTheTrapdoor() {
+        ButtonAim.Pressed route = routeOn(hangingCourse("minecraft:iron_trapdoor", 1));
+        assertEquals(PressedBlocks.STONE_TICKS, route.press.after);
+        assertTrue(route.keys.length > route.click + PressedBlocks.STONE_TICKS);
+    }
 }

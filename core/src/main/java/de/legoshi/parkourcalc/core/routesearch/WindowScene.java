@@ -258,7 +258,15 @@ final class WindowScene {
         WindowContact out = contact(x, height, z, at(0), bounces, grip);
         for (FastWorld version : timed == null ? Collections.<FastWorld>emptyList() : timed.versions()) {
             WindowContact other = contact(x, height, z, version, bounces, grip);
-            out = other.kind != null && (out.kind == null || other.rects.size() > out.rects.size()) ? other : out;
+            out = other.kind != null && (out.kind == null || room(other.rects) > room(out.rects)) ? other : out;
+        }
+        return out;
+    }
+
+    private static double room(List<double[]> rects) {
+        double out = 0.0;
+        for (double[] r : rects) {
+            out += (r[1] - r[0]) * (r[3] - r[2]);
         }
         return out;
     }

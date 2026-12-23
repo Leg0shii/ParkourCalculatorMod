@@ -33,10 +33,16 @@ public final class PressedBlocks {
     public final int ticks;
     public final List<int[]> hatches;
     public final int delay;
+    public final int after;
     private final boolean opens;
     private final List<int[]> loose;
 
     private PressedBlocks(int[] button, int ticks, int delay, boolean opens, List<int[]> hatches, List<int[]> loose) {
+        this(button, ticks, delay, 0, opens, hatches, loose);
+    }
+
+    private PressedBlocks(int[] button, int ticks, int delay, int after, boolean opens, List<int[]> hatches, List<int[]> loose) {
+        this.after = after;
         this.button = button;
         this.ticks = ticks;
         this.delay = delay;
@@ -52,6 +58,29 @@ public final class PressedBlocks {
     public static List<PressedBlocks> findSwitches(FastWorld world, int[] low, int[] high) {
         List<PressedBlocks> out = find(world, low, high, true);
         out.removeIf(press -> !isButton(kind(world, press.button)) && !isLever(kind(world, press.button)));
+        return out;
+    }
+
+    public static List<PressedBlocks> findReleases(FastWorld world, int[] low, int[] high) {
+        List<PressedBlocks> out = new ArrayList<PressedBlocks>();
+        for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
+            for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
+                for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
+                    int[] at = {x, y, z};
+                    BlockKind k = kind(world, at);
+                    PressedBlocks press = isButton(k) ? button(world, at, k) : null;
+                    if (press != null && press.hatches.isEmpty() && press.staysOpen()) {
+                        out.add(new PressedBlocks(at, FOREVER, press.ticks, press.ticks, false, press.loose, Collections.<int[]>emptyList()));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    public static List<PressedBlocks> findByHand(FastWorld world, int[] low, int[] high) {
+        List<PressedBlocks> out = findAll(world, low, high);
+        out.removeIf(press -> !press.byHand());
         return out;
     }
 
@@ -129,7 +158,7 @@ public final class PressedBlocks {
         return k != null && k.id.endsWith("_button");
     }
 
-    static boolean isLever(BlockKind k) {
+    public static boolean isLever(BlockKind k) {
         return k != null && name(k).equals("lever");
     }
 
@@ -381,16 +410,24 @@ public final class PressedBlocks {
         return ticks == FOREVER;
     }
 
+    public boolean byHand() {
+        return delay == 0 && stays();
+    }
+
+    public List<int[]> closedLater() {
+        return Collections.unmodifiableList(loose);
+    }
+
     public boolean staysOpen() {
         return !loose.isEmpty();
     }
 
     public FastWorld[] openFrom(FastWorld[] before, int tick) {
-        return timeline(before, tick, before.length);
+        return timeline(before, tick + after, before.length);
     }
 
     public FastWorld[] timeline(FastWorld[] before, int click) {
-        return timeline(before, click, click + ticks);
+        return timeline(before, click + after, click + ticks);
     }
 
     public FastWorld[] openFor(FastWorld[] before, int left) {

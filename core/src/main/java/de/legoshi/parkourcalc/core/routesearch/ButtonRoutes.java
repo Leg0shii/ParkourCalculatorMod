@@ -105,6 +105,7 @@ public final class ButtonRoutes {
     }
 
     private static final int AROUND = 16;
+    private static final int HANDS = 4;
     private static final double FASTEST = 0.45;
     private static final long SLICE = 300_000L;
     private static final double ANY_SHARE = 4.0;
@@ -172,7 +173,12 @@ public final class ButtonRoutes {
             low[i] = (int) Math.floor(Math.min(from[i], a[i])) - AROUND;
             high[i] = (int) Math.floor(Math.max(from[i], b[i])) + AROUND;
         }
-        return PressedBlocks.findSwitches(world, low, high);
+        List<PressedBlocks> out = PressedBlocks.findSwitches(world, low, high);
+        out.addAll(PressedBlocks.findReleases(world, low, high));
+        List<PressedBlocks> hands = PressedBlocks.findByHand(world, low, high);
+        hands.sort((x, y) -> Double.compare(detour(x, origin, r), detour(y, origin, r)));
+        out.addAll(hands.subList(0, Math.min(HANDS, hands.size())));
+        return out;
     }
 
     public ButtonAim.Pressed run(List<PressedBlocks> buttons) {
@@ -445,7 +451,10 @@ public final class ButtonRoutes {
     }
 
     private double detour(PressedBlocks press) {
-        AABB r = PlanArea.closed(goal.region(), origin);
+        return detour(press, origin, PlanArea.closed(goal.region(), origin));
+    }
+
+    private static double detour(PressedBlocks press, FastPlayer origin, AABB r) {
         double least = Double.POSITIVE_INFINITY;
         for (int[] at : press.hatches) {
             double x = at[0] + 0.5;
@@ -555,12 +564,12 @@ public final class ButtonRoutes {
             for (int click = t.at == base ? soonest(t.press) : 1; click < t.at.plain.length - 1; click++) {
                 Task one = Task.click(t.at, t.press, click, t.from);
                 one.length = length;
-                one.lag = known.ticks.lag(click, length);
+                one.lag = known.ticks.lag(click + t.press.after, length);
                 more.add(one);
             }
         }
         if (!any && t.length != length) {
-            double lag = known.ticks.lag(t.click, length);
+            double lag = known.ticks.lag(t.click + t.press.after, length);
             boolean later = lag > t.lag;
             t.length = length;
             t.lag = lag;
@@ -602,7 +611,7 @@ public final class ButtonRoutes {
         c.pauses = true;
         c.accepts = (keys, yaws) -> landed(aim, t, keys, yaws);
         c.mapped = ways;
-        c.view = ways.map.at(any ? ways.map.timed.changing(0, ButtonAim.OPEN_FROM, Integer.MAX_VALUE) : ways.map.timed.changing(0, t.click, t.click + t.press.ticks));
+        c.view = ways.map.at(any ? ways.map.timed.changing(0, ButtonAim.OPEN_FROM + t.press.after, Integer.MAX_VALUE) : ways.map.timed.changing(0, t.click + t.press.after, t.click + t.press.ticks));
         c.waterBeside = false;
         return new PlanSearch(t.at.plain[0], any ? t.press.openFrom(t.at.plain, ButtonAim.OPEN_FROM) : t.press.timeline(t.at.plain, t.click), t.at.origin, goal, c);
     }

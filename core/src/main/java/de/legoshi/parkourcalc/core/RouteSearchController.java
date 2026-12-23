@@ -1671,16 +1671,20 @@ public final class RouteSearchController {
             if (PressedBlocks.isLever(o.block)) levers.add(o.startTick);
         }
         for (BlockOverride o : inputData.getBlockOverrides().all()) {
-            boolean lever = levers.contains(o.startTick);
-            if (o.endTick == BlockOverride.NO_END && !lever || !PressedBlocks.isHatch(o.block) && !PressedBlocks.isLever(o.block)) continue;
-            for (int i = Math.max(first, o.startTick - 2); i <= Math.min(last, o.startTick - 1); i++) {
-                if (inputData.get(i).isKeyActive(InputRow.Key.RIGHT_CLICK)) {
-                    out.add(o);
-                    break;
-                }
-            }
+            if (!PressedBlocks.isHatch(o.block) && !PressedBlocks.isLever(o.block)) continue;
+            boolean atTheClick = o.endTick != BlockOverride.NO_END || o.player || levers.contains(o.startTick);
+            boolean pressed = atTheClick ? clickedAt(first, last, o.startTick)
+                    : clickedAt(first, last, o.startTick - PressedBlocks.STONE_TICKS) || clickedAt(first, last, o.startTick - PressedBlocks.WOODEN_TICKS);
+            if (pressed) out.add(o);
         }
         return out;
+    }
+
+    private boolean clickedAt(int first, int last, int startTick) {
+        for (int i = Math.max(first, startTick - 2); i <= Math.min(last, startTick - 1); i++) {
+            if (inputData.get(i).isKeyActive(InputRow.Key.RIGHT_CLICK)) return true;
+        }
+        return false;
     }
 
     private List<BlockOverride> beforeOld(List<BlockOverride> live) {

@@ -118,12 +118,7 @@ final class RoutePress {
 
     private void work() {
         try {
-            List<PressedBlocks> buttons = new ArrayList<PressedBlocks>();
-            for (PressedBlocks b : ButtonRoutes.buttons(world, start, goal)) {
-                if (!b.staysOpen()) {
-                    buttons.add(b);
-                }
-            }
+            List<PressedBlocks> buttons = ButtonRoutes.buttons(world, start, goal);
             ButtonAim.Pressed best = buttons.isEmpty() ? null : routes.run(buttons);
             searched = true;
             if (best != null && !cancelled) {
@@ -185,16 +180,21 @@ final class RoutePress {
 
     private List<BlockOverride> blocks(ButtonAim.Pressed route) {
         List<BlockOverride> out = new ArrayList<BlockOverride>();
-        int first = firstRow + route.click + 1;
         PressedBlocks press = route.press;
-        int last = press.stays() ? BlockOverride.NO_END : first + press.ticks - 1;
+        int click = firstRow + route.click + 1;
+        int first = click + press.after;
+        int last = press.stays() ? BlockOverride.NO_END : click + press.ticks - 1;
         for (int[] at : press.hatches) {
             BlockKind k = world.at(at[0], at[1], at[2]);
-            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.spec(k, press.opens()), PressedBlocks.spec(k, !press.opens())));
+            out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.spec(k, press.opens()), PressedBlocks.spec(k, !press.opens())).withPlayer(press.byHand()));
         }
-        if (press.stays()) {
-            int[] at = press.button;
+        for (int[] at : press.closedLater()) {
             BlockKind k = world.at(at[0], at[1], at[2]);
+            out.add(new BlockOverride(last + 1, BlockOverride.NO_END, at[0], at[1], at[2], PressedBlocks.spec(k, false), PressedBlocks.spec(k, true)));
+        }
+        int[] at = press.button;
+        BlockKind k = world.at(at[0], at[1], at[2]);
+        if (PressedBlocks.isLever(k)) {
             out.add(new BlockOverride(first, last, at[0], at[1], at[2], PressedBlocks.leverSpec(k, press.opens()), PressedBlocks.leverSpec(k, !press.opens())).withPlayer(true));
         }
         return out;
