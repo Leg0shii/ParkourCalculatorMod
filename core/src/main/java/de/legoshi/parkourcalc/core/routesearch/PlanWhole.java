@@ -15,8 +15,8 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
@@ -108,6 +108,7 @@ public final class PlanWhole {
     private PlanWholeTrunks trunks;
     private PlanWholeTails tails;
     private PlanWholeList list;
+    private final Map<List<Object>, List<PlanCandidate>> alone = new HashMap<List<Object>, List<PlanCandidate>>();
     private final Map<List<Integer>, PlanWholeTrunks> stems = new HashMap<List<Integer>, PlanWholeTrunks>();
     private PlanWholeMap whole;
     private String landedBy;
@@ -290,29 +291,45 @@ public final class PlanWhole {
         if (!seen.add(Arrays.<Object>asList(kinds, guide.depth, ticks))) {
             return;
         }
-        PlanWholeTrunks joint = before.isEmpty() ? trunks : stems.computeIfAbsent(kinds, k -> trunks.after(before, from.trunks));
-        PlanTree tree = whole.known(from.map, joint, ticks, guide, config.mostPlans, config.laterWork);
-        for (PlanDraft draft : tree.plans) {
-            List<PlanCandidate> way = joined(before, draft, from.map);
-            if (way != null && !config.cancelled.getAsBoolean()) {
-                weigh(way, open, tried);
+        PlanWholeTrunks joint = before.isEmpty() ? null : stems.computeIfAbsent(kinds, k -> trunks.after(before, from.trunks));
+        for (PlanCandidate next : alone(guide, from, ticks)) {
+            if (config.cancelled.getAsBoolean()) {
+                return;
             }
-        }
-        for (PlanDraft draft : tree.grabs) {
-            List<PlanCandidate> way = joined(before, draft, from.map);
-            if (way != null && !config.cancelled.getAsBoolean() && joint.fits(way.get(before.size()))) {
-                inOrder(guide.deeper(draft.path.size()), way, list.at(draft.grab.ladder, whole.forward.height(draft.grab)), ticks - draft.ticks, seen, open, tried);
+            if (joint != null && joint.refuses(next.path, () -> next)) {
+                continue;
+            }
+            List<PlanCandidate> way = new ArrayList<PlanCandidate>(before);
+            way.add(next);
+            if (next.grab == null) {
+                weigh(way, open, tried);
+            } else if (joint == null || joint.fits(next)) {
+                inOrder(guide.deeper(next.path.size()), way, list.at(next.grab.ladder, whole.forward.height(next.grab)), ticks - next.ticks, seen, open, tried);
             }
         }
     }
 
-    private List<PlanCandidate> joined(List<PlanCandidate> before, PlanDraft draft, PlanMap from) {
-        WindowPlan plan = PlanCandidate.plan(draft, from, scene);
-        if (plan == null) {
-            return null;
+    private List<PlanCandidate> alone(PlanOrders.Guide guide, PlanWholePlace from, int ticks) {
+        List<Object> key = Arrays.<Object>asList(System.identityHashCode(from), guide.order, guide.depth, ticks);
+        List<PlanCandidate> known = alone.get(key);
+        if (known != null) {
+            return known;
         }
-        List<PlanCandidate> out = new ArrayList<PlanCandidate>(before);
-        out.add(new PlanCandidate(plan, draft, from));
+        PlanWholeTrunks own = from == list.start ? trunks : from.trunks;
+        PlanTree tree = whole.known(from.map, own, ticks, guide, config.mostPlans, config.laterWork);
+        List<PlanDraft> drafts = new ArrayList<PlanDraft>(tree.plans);
+        drafts.addAll(tree.grabs);
+        List<PlanCandidate> out = new ArrayList<PlanCandidate>();
+        for (PlanDraft draft : drafts) {
+            WindowPlan plan = PlanCandidate.plan(draft, from.map, scene);
+            PlanCandidate next = plan == null ? null : new PlanCandidate(plan, draft, from.map);
+            if (next != null && (own == null || own.fits(next))) {
+                out.add(next);
+            }
+        }
+        if (!config.cancelled.getAsBoolean()) {
+            alone.put(key, out);
+        }
         return out;
     }
 

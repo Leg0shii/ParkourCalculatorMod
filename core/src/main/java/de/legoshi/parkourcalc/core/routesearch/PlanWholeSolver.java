@@ -1062,17 +1062,23 @@ final class PlanWholeSolver {
 
     private boolean stoppable(int untilX, int untilZ) {
         List<PlanWholeSides.Choice> near = new ArrayList<PlanWholeSides.Choice>();
+        boolean metX = false;
+        boolean metZ = false;
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
             for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
+                near.clear();
                 walls(piece, t, untilX, untilZ, near);
+                for (PlanWholeSides.Choice wall : near) {
+                    metX |= wall.side / 2 == 0;
+                    metZ |= wall.side / 2 == 1;
+                }
+                if ((metX || metZ) && (untilX == ticks || metX) && (untilZ == ticks || metZ)) {
+                    return true;
+                }
             }
         }
-        boolean[] met = new boolean[2];
-        for (PlanWholeSides.Choice wall : near) {
-            met[wall.side / 2] = true;
-        }
-        return (met[0] || met[1]) && (untilX == ticks || met[0]) && (untilZ == ticks || met[1]);
+        return false;
     }
 
     private boolean besideWalls(List<Node> tries) {

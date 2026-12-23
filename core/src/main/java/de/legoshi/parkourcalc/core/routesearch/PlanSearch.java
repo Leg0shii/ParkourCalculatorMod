@@ -241,6 +241,8 @@ public final class PlanSearch {
     private static final boolean WHOLE_SWIMS = !"false".equals(System.getProperty("pkc.route.wholeSwims"));
     private static final double AHEAD = Double.parseDouble(System.getProperty("pkc.route.ahead", "1.5"));
     private static final int WHOLE_TOUCHES = Integer.getInteger("pkc.route.wholeTouches", 2);
+    private static final boolean KNOWN_ORDER = !"false".equals(System.getProperty("pkc.route.knownOrder"));
+    private static final int LENGTHS_PER_RANK = 4;
     private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "4"));
     private static final double SECOND_LOOK = 0.01;
     private static final boolean SLOW_LOOKS = !"false".equals(System.getProperty("pkc.route.slowLooks"));
@@ -355,9 +357,7 @@ public final class PlanSearch {
     private PlanRoot first;
     private boolean doubts;
     private volatile PlanRoot wading;
-    private static final int LENGTHS_PER_RANK = 4;
-    private static final boolean KNOWN_ORDER = !"false".equals(System.getProperty("pkc.route.knownOrder"));
-    private final StringBuffer inOrder = new StringBuffer();
+    private volatile String inOrder = "";
     private final Set<List<Integer>> knownOrders = ConcurrentHashMap.newKeySet();
     private Given offered;
     private PlanMapped ways;
@@ -521,7 +521,7 @@ public final class PlanSearch {
         result.firstPossibleTick = firstPossibleTick;
         result.work = work();
         result.sims = sims.get();
-        result.note = result.covered ? describe() + (inOrder.length() == 0 ? "" : ", known order:" + inOrder) : "not covered: " + gap;
+        result.note = result.covered ? describe() + (inOrder.isEmpty() ? "" : ", known order: " + inOrder) : "not covered: " + gap;
         return result;
     }
 
@@ -1108,7 +1108,7 @@ public final class PlanSearch {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 boolean lands = search.inOrder(root.offer.order, ticks, () -> ticks >= limit || abandoned());
-                inOrder.append(' ').append(search.note()).append(';');
+                inOrder = search.note();
                 if (!lands && search.covers()) {
                     add(inOrder(root, ticks + 1, search));
                 }
