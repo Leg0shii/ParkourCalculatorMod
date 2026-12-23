@@ -60,6 +60,8 @@ public final class PlanSearch {
         boolean eager = !"false".equals(System.getProperty("pkc.route.eager"));
         boolean slices;
         boolean pauses;
+        double knownShare = KNOWN_SHARE;
+        boolean knownGiven;
         BiPredicate<int[], float[]> accepts;
         public int leastTicks = 1;
         int mapTicks;
@@ -1055,6 +1057,11 @@ public final class PlanSearch {
             config.tally.given(contacts, map);
         }
         follow(order);
+        if (KNOWN_ORDER && config.knownGiven && lane(order) == BY_LADDER && knownOrders.add(order)) {
+            int soonest = Math.max(1, firstPossibleTick);
+            PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
+            add(inOrder(root, order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(ways))));
+        }
         if (config.expected > 0 && FEWER_HOPS) {
             Set<List<Integer>> fewer = new LinkedHashSet<List<Integer>>();
             for (int i = 0; i < order.size(); i++) {
@@ -1104,7 +1111,7 @@ public final class PlanSearch {
                     root.offer = offer;
                     PlanLevel level = new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order));
                     if (KNOWN_ORDER && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
-                        add(inOrder(root, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(over))));
+                        add(inOrder(root, offer.order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(over))));
                     }
                     add(listing(level, 0));
                 }
@@ -1133,15 +1140,15 @@ public final class PlanSearch {
         return c;
     }
 
-    private Task inOrder(final PlanRoot root, final int turn, final int soonest, final int ticks, final PlanWhole search) {
+    private Task inOrder(final PlanRoot root, final List<Integer> blocks, final int turn, final int soonest, final int ticks, final PlanWhole search) {
         int newer = knownOrders.size() - turn;
         Task task = new Task(Stage.SOLVE, new PlanLevel(root, ticks, (ticks - soonest) / LENGTHS_PER_RANK + RANK_PER_NEWER * newer, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                boolean lands = search.inOrder(root.offer.order, ticks, () -> ticks >= limit || abandoned());
+                boolean lands = search.inOrder(blocks, ticks, () -> ticks >= limit || abandoned());
                 inOrder = search.note();
                 if (!lands && search.covers() && knownOrders.size() - turn < MOST_ORDERS) {
-                    add(inOrder(root, turn, soonest, abandoned() ? ticks : ticks + 1, search));
+                    add(inOrder(root, blocks, turn, soonest, abandoned() ? ticks : ticks + 1, search));
                 }
             }
         };
@@ -1328,7 +1335,7 @@ public final class PlanSearch {
             return lanes.get(WHOLE).poll();
         }
         PriorityQueue<Task> known = lanes.get(KNOWN);
-        if (!known.isEmpty() && (knownNanos * KNOWN_SHARE <= mainNanos + offeredNanos || toGoal.isEmpty() && byLadder.isEmpty() && lanes.get(OFFERED).isEmpty())) {
+        if (!known.isEmpty() && (knownNanos * config.knownShare <= mainNanos + offeredNanos || toGoal.isEmpty() && byLadder.isEmpty() && lanes.get(OFFERED).isEmpty())) {
             return known.poll();
         }
         if (!lanes.get(OFFERED).isEmpty() && (offeredNanos <= PlanOffer.SHARE * mainNanos || toGoal.isEmpty() && byLadder.isEmpty())) {

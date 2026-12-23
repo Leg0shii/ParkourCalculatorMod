@@ -279,7 +279,7 @@ public final class PlanWhole {
             Way way = open.get(i % open.size());
             lands = i < open.size() ? landsFirst(way) : lands(way);
         }
-        result.note = String.format(Locale.ROOT, "%d ticks: %d ways, %d open%s", ticks, tried[0], open.size(), lands ? ", lands" : "");
+        result.note = String.format(Locale.ROOT, "%d ticks: %d ways, %d open%s", ticks, tried[0], open.size(), lands ? ", lands by " + landedBy : "");
         return lands;
     }
 
@@ -382,6 +382,16 @@ public final class PlanWhole {
         }
     }
 
+    private boolean stroked(Way way) {
+        PlanWholeStrokes strokes = new PlanWholeStrokes(way.pieces);
+        if (strokes.none() || !solver.begin(way.pieces) || solver.relax(config.possible) >= config.possible) {
+            return false;
+        }
+        boolean lands = strokes.lands(solver::plays, () -> solver.plays() && solver.land(40), config.cancelled);
+        solver.forget();
+        return lands;
+    }
+
     private double slowed(Way way) {
         if (config.cancelled.getAsBoolean()) {
             return way.miss;
@@ -461,6 +471,10 @@ public final class PlanWhole {
         if (!lands && solver.landLater(way.pieces, config.slows ? NEARLY : config.possible, 40)) {
             lands = true;
             landedBy = "later";
+        }
+        if (!lands && PlanWholeStrokes.ON && solver.unplayed() && stroked(way)) {
+            lands = true;
+            landedBy = "strokes";
         }
         return lands;
     }
