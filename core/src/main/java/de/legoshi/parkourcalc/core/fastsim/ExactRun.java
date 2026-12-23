@@ -98,6 +98,8 @@ final class ExactRun {
     private static final double THIN_LATE = Double.parseDouble(System.getProperty("pkc.proof.thinLate", "0.4"));
     private static final double THIN_SHARE = Double.parseDouble(System.getProperty("pkc.proof.thinShare", "0.25"));
     private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", PARTED ? 600 : 20000);
+    private static final int PARTED_AFTER = Integer.getInteger("pkc.proof.partedAfter", 4);
+    private static final int PARTED_MOST = Integer.getInteger("pkc.proof.partedMost", 2000);
     private static final int LEAN = Integer.getInteger("pkc.proof.lean", 0);
     private static final int LEAN_LEVEL = Integer.getInteger("pkc.proof.leanLevel", 0);
     private static final int LEAN_SETS = Integer.getInteger("pkc.proof.leanSets", 16);
@@ -420,7 +422,8 @@ final class ExactRun {
                 continue;
             }
             if (raced()) break;
-            boolean end = i + 1 >= passes.size() || passes.get(i + 1).paired && trail.size() > PAIRED_MOST;
+            boolean few = PARTED && i + 1 >= PARTED_AFTER && trail.size() <= PARTED_MOST;
+            boolean end = i + 1 >= passes.size() || few || passes.get(i + 1).paired && trail.size() > PAIRED_MOST;
             if (LEAN > 0 && end && pass.parted && deadline - System.nanoTime() > LEAN_LEFT * 1.0e9 * r.seconds) {
                 rise++;
                 again = 0;
