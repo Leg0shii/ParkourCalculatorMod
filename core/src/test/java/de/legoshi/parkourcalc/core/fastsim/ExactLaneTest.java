@@ -221,7 +221,7 @@ public class ExactLaneTest {
 
     @Test
     public void aWalkThatEndsBeforeItsTimeIsNotBegunAnew() throws Exception {
-        ProofSearch.Goal there = new ProofSearch.Goal(goal.minX, goal.maxX, goal.minZ, goal.maxZ, goal.minY, ExactCase.GOAL_TOLERANCE);
+        ProofSearch.Goal there = new ProofSearch.Goal(goal.min.x, goal.max.x, goal.min.z, goal.max.z, goal.max.y, ExactCase.GOAL_TOLERANCE);
         ExactCase problem = new ExactCase(null, world, start, there, shortest().size(), true);
         AtomicInteger walks = new AtomicInteger();
         AtomicInteger asked = new AtomicInteger();
