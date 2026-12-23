@@ -12,6 +12,8 @@ final class RouteChainPool {
     private static final int ENOUGH_NEW = Integer.getInteger("pkc.route.poolNew", 16);
     private static final int FEW = Integer.getInteger("pkc.route.poolFew", 4);
     private static final int MOST_ROWS = 2000;
+    private static final double LEAST_SHARE = 0.15;
+    private static final double MOST_SHARE = 0.4;
     private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.poolSeconds", "8"));
 
     private static final double FRESH = Double.parseDouble(System.getProperty("pkc.route.poolFresh", "0"));
@@ -57,9 +59,17 @@ final class RouteChainPool {
     private final StringBuilder told = new StringBuilder();
 
     RouteChainPool(int threads, Supplier<RouteJointRows> maker) {
-        this.beside = BESIDE > 0 ? BESIDE : Math.max(1, Math.min(4, threads / 7));
+        this.beside = beside(threads);
         this.maker = maker;
         this.grown = maker.get();
+    }
+
+    private static int beside(int threads) {
+        return BESIDE > 0 ? BESIDE : Math.max(1, Math.min(4, threads / 7));
+    }
+
+    static double share(int threads) {
+        return Math.max(LEAST_SHARE, Math.min(MOST_SHARE, (1.0 + beside(threads)) / Math.max(1, threads)));
     }
 
     void add(int[] keys, float[] yaws, boolean arrives) {

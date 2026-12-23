@@ -121,7 +121,7 @@ public final class RouteChainSeams {
     private static final double RETURN_MOTION = 0.08;
     private static final boolean CROSS = "true".equals(System.getProperty("pkc.route.cross"));
     private static final double CROSS_SHARE = 0.15;
-    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "0.15"));
+    private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.poolShare", "0"));
     private static final double RETURN_FAR = 1.2;
     private static final double MOTION_WEIGHT = 5.0;
     private static final double SAME_STATE = 0.004;
@@ -174,6 +174,7 @@ public final class RouteChainSeams {
     private volatile int wholeFrom = Integer.MAX_VALUE;
     private int barren;
     private final RouteChainPool whole;
+    private final double wholeShare;
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -183,6 +184,7 @@ public final class RouteChainSeams {
         this.reach = WaveRoute.reach(goal);
         this.config = config;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
+        this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
 
@@ -472,7 +474,7 @@ public final class RouteChainSeams {
 
     private boolean solveWhole(boolean idle) {
         int now = ticks();
-        if (!idle && now >= wholeFrom && wholed.get() > WHOLE_SHARE * sliced.get()) {
+        if (!idle && now >= wholeFrom && wholed.get() > wholeShare * sliced.get()) {
             return false;
         }
         long began = System.nanoTime();

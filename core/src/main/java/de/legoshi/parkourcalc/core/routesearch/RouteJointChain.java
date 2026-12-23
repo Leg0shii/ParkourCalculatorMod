@@ -47,6 +47,10 @@ final class RouteJointChain {
     double hold;
     double pulled;
     long rounds;
+    double[] tiltFrom;
+    double[] tiltTo;
+    int tiltAt;
+    double left;
 
     private final double[] gains;
     private final double[] turnX;
@@ -155,8 +159,69 @@ final class RouteJointChain {
             }
             placeX[t + 1] = x;
             placeZ[t + 1] = z;
+            if (tiltFrom != null && t + 1 == tiltAt) {
+                sum -= lean(tiltFrom, x, mx, z, mz);
+            }
+            if (tiltTo != null && t + 1 == n) {
+                sum += lean(tiltTo, x, mx, z, mz);
+            }
         }
         return sum + pulled;
+    }
+
+    private static double lean(double[] tilt, double x, double mx, double z, double mz) {
+        return tilt[0] * (x - tilt[4]) + tilt[1] * (mx - tilt[5]) + tilt[2] * (z - tilt[6]) + tilt[3] * (mz - tilt[7]);
+    }
+
+    boolean tilted() {
+        return tiltFrom != null || tiltTo != null;
+    }
+
+    void slopes(double[] onX, double[] onZ) {
+        double q0 = 0.0;
+        double q1 = 0.0;
+        double q2 = 0.0;
+        double q3 = 0.0;
+        for (int j = n - 1; j >= from; j--) {
+            if (stopX[j]) {
+                q0 = q1 = 0.0;
+            }
+            if (stopZ[j]) {
+                q2 = q3 = 0.0;
+            }
+            int k = 2 * (j + 1);
+            q0 += 2.0 * miss(meantX[j + 1], low[k], high[k]);
+            q2 += 2.0 * miss(meantZ[j + 1], low[k + 1], high[k + 1]);
+            q1 += 2.0 * miss(goneX[j + 1], lowMove[k], highMove[k]);
+            q3 += 2.0 * miss(goneZ[j + 1], lowMove[k + 1], highMove[k + 1]);
+            onX[j] = clamps[j] && heldX[j] ? 0.0 : q0 + q1;
+            onZ[j] = clamps[j] && heldZ[j] ? 0.0 : q2 + q3;
+            q1 = carryX[j] * onX[j];
+            q3 = carryZ[j] * onZ[j];
+        }
+    }
+
+    double[] prices(int at) {
+        double q0 = 0.0;
+        double q1 = 0.0;
+        double q2 = 0.0;
+        double q3 = 0.0;
+        for (int j = n - 1; j >= at; j--) {
+            if (stopX[j]) {
+                q0 = q1 = 0.0;
+            }
+            if (stopZ[j]) {
+                q2 = q3 = 0.0;
+            }
+            int k = 2 * (j + 1);
+            q0 += 2.0 * miss(meantX[j + 1], low[k], high[k]);
+            q2 += 2.0 * miss(meantZ[j + 1], low[k + 1], high[k + 1]);
+            q1 += 2.0 * miss(goneX[j + 1], lowMove[k], highMove[k]);
+            q3 += 2.0 * miss(goneZ[j + 1], lowMove[k + 1], highMove[k + 1]);
+            q1 = clamps[j] && heldX[j] ? 0.0 : carryX[j] * (q0 + q1);
+            q3 = clamps[j] && heldZ[j] ? 0.0 : carryZ[j] * (q2 + q3);
+        }
+        return new double[]{q0, q1, q2, q3, placeX[at], goneX[at], placeZ[at], goneZ[at]};
     }
 
     double newton(double first, double last, int most) {
@@ -166,10 +231,11 @@ final class RouteJointChain {
             for (int round = 0; round < most; round++) {
                 rounds++;
                 double fall = turn();
+                left = fall;
                 double next = fall > 0.0 ? walk(now, fall) : now;
-                boolean stuck = next >= now * (1.0 - 1.0e-9);
+                boolean stuck = next >= now - 1.0e-9 * Math.abs(now);
                 now = next;
-                if (stuck || fall < 1.0e-12 + 1.0e-3 * now) {
+                if (stuck || fall < (tilted() ? 1.0e-9 * Math.abs(now) : 1.0e-12 + 1.0e-3 * now)) {
                     break;
                 }
             }
@@ -216,6 +282,18 @@ final class RouteJointChain {
         double q2 = 0.0;
         double q3 = 0.0;
         for (int j = n - 1; j >= from; j--) {
+            if (tiltTo != null && j == n - 1) {
+                q0 += tiltTo[0];
+                q1 += tiltTo[1];
+                q2 += tiltTo[2];
+                q3 += tiltTo[3];
+            }
+            if (tiltFrom != null && j == tiltAt - 1) {
+                q0 -= tiltFrom[0];
+                q1 -= tiltFrom[1];
+                q2 -= tiltFrom[2];
+                q3 -= tiltFrom[3];
+            }
             if (stopX[j]) {
                 p00 = p01 = p02 = p03 = p11 = p12 = p13 = 0.0;
                 q0 = q1 = 0.0;
