@@ -54,7 +54,11 @@ final class ProofTiles {
 
     static boolean apart(Tile a, Tile b) {
         if (!UNTOUCHED || a == null || b == null) return false;
-        return Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) < SAME_LINE || Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) < SAME_LINE;
+        return parted(a.x0, a.x1, b.x0, b.x1) || parted(a.z0, a.z1, b.z0, b.z1);
+    }
+
+    private static boolean parted(double a0, double a1, double b0, double b1) {
+        return a1 == b0 || b1 == a0 || a1 < b0 - SAME_LINE || b1 < a0 - SAME_LINE;
     }
 
     private static final class Item {
