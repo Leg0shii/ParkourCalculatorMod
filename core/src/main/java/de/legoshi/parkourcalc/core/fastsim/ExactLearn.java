@@ -1136,6 +1136,7 @@ final class ExactLearn {
     private static final int MOST_CLAIMS = Integer.getInteger("pkc.learn.claims", 400);
     private static final int TAIL = Integer.getInteger("pkc.learn.tail", 0);
     private static final int ENDING = Integer.getInteger("pkc.learn.loose", 0);
+    private static final double MARGIN = Double.parseDouble(System.getProperty("pkc.learn.margin", "0"));
     private static final int PATIENT = Integer.getInteger("pkc.learn.patient", 60);
     private static final double DEEP = Double.parseDouble(System.getProperty("pkc.learn.deep", "0.0"));
     private int groups;
@@ -1876,7 +1877,7 @@ final class ExactLearn {
         deadline = System.nanoTime() + nanos;
         if (older == null || SEEDS_EVERY) backwards();
         int early = settle();
-        solver.margin = margin;
+        solver.margin = seeks ? Math.max(margin, MARGIN) : margin;
         if (early == OVER) return early;
         if (dice == null) return waves();
         while (true) {
@@ -2436,7 +2437,10 @@ final class ExactLearn {
                     out.add(o);
                 }
             }
-            if (!here) continue;
+            if (!here) {
+                jump = k;
+                continue;
+            }
             from.edges = out.toArray(new Edge[0]);
             refined++;
             jump = k;
