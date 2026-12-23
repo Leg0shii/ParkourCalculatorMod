@@ -1573,8 +1573,9 @@ final class ExactLearn {
             if (step.clamp < FAR) {
                 int slide = slides[split];
                 solver.between(ExactChainSolver.MOVE, t, axis, slide == RIGHT ? step.clamp : -step.clamp, slide == LEFT ? -step.clamp : step.clamp);
-                if (slide == OPEN || slide == RIGHT) down = Math.min(down, Math.min(0.0, step.clamp - most));
-                if (slide == OPEN || slide == LEFT) up = Math.max(up, Math.max(0.0, -step.clamp - least));
+                double over = this.least[tick] > 0.0 ? solver.push[t] : 0.0;
+                if (slide == OPEN || slide == RIGHT) down = Math.min(down, Math.min(0.0, step.clamp - most - over));
+                if (slide == OPEN || slide == LEFT) up = Math.max(up, Math.max(0.0, -step.clamp - least + over));
             }
             solver.drift(t, axis, down, up);
         }
