@@ -1138,7 +1138,7 @@ public final class PlanSearch {
                 boolean lands = search.inOrder(root.offer.order, ticks, () -> ticks >= limit || abandoned());
                 inOrder = search.note();
                 if (!lands && search.covers() && knownOrders.size() - turn < MOST_ORDERS) {
-                    add(inOrder(root, turn, soonest, ticks + 1, search));
+                    add(inOrder(root, turn, soonest, abandoned() ? ticks : ticks + 1, search));
                 }
             }
         };
