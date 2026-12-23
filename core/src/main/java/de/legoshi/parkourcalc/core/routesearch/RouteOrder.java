@@ -561,7 +561,7 @@ final class RouteOrder {
         for (int k = 0; k < hops.size() && hops.size() == swap.way.size(); k++) {
             RouteOrderLabel hop = hops.get(k);
             RouteChainMap.Node on = hop.before.node;
-            if (hop.run < DUCKED - 1 || on == null || on.surface < 0 || hop.before.bounce > 0.0) {
+            if (hop.run < DUCKED - 1 || on == null || on.surface < 0 || hop.before.bounce > 0.0 || hop.before.x == null) {
                 continue;
             }
             RouteOrderLabel at = hop.before;
