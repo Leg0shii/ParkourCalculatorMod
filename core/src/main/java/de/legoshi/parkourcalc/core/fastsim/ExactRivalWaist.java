@@ -19,7 +19,7 @@ final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
     private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "2"));
-    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 100);
+    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 500);
     private static final int THINS = Integer.getInteger("pkc.proof.waistThins", 2);
     private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 80);
     private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
@@ -127,7 +127,7 @@ final class ExactRivalWaist {
     }
 
     private static File file(ExactCase problem) {
-        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null ? null : new File(PARTS);
+        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null && !problem.modes.repeats() ? null : new File(PARTS);
     }
 
     static boolean stored(ExactCase problem) {
@@ -161,10 +161,6 @@ final class ExactRivalWaist {
     private void store(File file) {
         List<ExactRivalParts.Part> left = new ArrayList<ExactRivalParts.Part>(open);
         left.addAll(hard);
-        if (!ExactRivalParts.fits(left)) {
-            if (say != null) say.accept("WAIST parts with joined heights are not stored");
-            return;
-        }
         history.add(ExactRivalParts.program());
         try {
             ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history).save(file, question(), shape());
@@ -209,7 +205,7 @@ final class ExactRivalWaist {
             }
             boolean settled = false;
             try {
-                settled = look(TRIP && ExactRivalParts.fits(Collections.singletonList(part)) ? ExactRivalParts.again(part, question(), shape()) : part);
+                settled = look(TRIP ? ExactRivalParts.again(part, question(), shape()) : part);
             } catch (Throwable e) {
                 synchronized (this) {
                     fault = e;
