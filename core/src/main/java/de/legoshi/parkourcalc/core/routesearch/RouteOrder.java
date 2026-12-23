@@ -92,7 +92,7 @@ final class RouteOrder {
     private static final int LARGER = 2;
     private static final boolean SELF = !"false".equals(System.getProperty("pkc.order.self"));
     private static final double LOW_ROOF = 0.5;
-    private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0.1"));
+    private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0.003"));
     private static final int DUCKED = 3;
     private static final int JUMPED = 12;
     private static final int BEHIND = 2;
@@ -359,7 +359,7 @@ final class RouteOrder {
         }
 
         private double hoped() {
-            double out = (even > 0 ? to.tick : Math.min(to.tick, soonest.getOrDefault(to.tick, to.tick) + BEHIND)) - at.tick - slack * way.size() + extra();
+            double out = (even > 0 ? to.tick - slack * way.size() : Math.min(to.tick - slack * way.size(), soonest.getOrDefault(to.tick, to.tick) + BEHIND)) - at.tick + extra();
             RouteChainMap.Node before = at.node;
             for (Step step : way.subList(flown, way.size())) {
                 out -= cost(before, step);
@@ -448,7 +448,7 @@ final class RouteOrder {
                         synchronized (queue) {
                             queue.add(swap);
                         }
-                    } else if (swap.at.tick < swap.to.tick + even && (swap.at = mended(swap)) != null) {
+                    } else if (swap.at.tick < swap.to.tick + even && (swap.at = mended(swap, flown)) != null) {
                         soonest.merge(swap.to.tick, swap.at.tick, Math::min);
                         landings.add(swap.at);
                         if (TELLS) {
@@ -601,7 +601,7 @@ final class RouteOrder {
         }
     }
 
-    private RouteOrderLabel mended(Swap swap) {
+    private RouteOrderLabel mended(Swap swap, Map<List<Object>, RouteOrderLabel> flown) {
         if (PROVED_MISS <= 0.0 || proved(swap.at)) {
             return swap.at;
         }
@@ -618,12 +618,19 @@ final class RouteOrder {
             Step step = swap.way.get(k);
             boolean ends = swap.to.ends && k == hops.size() - 1;
             RouteOrderLabel to = changed ? soonest(at, step, ends) : hops.get(k);
-            boolean proved = to != null && to.tick < swap.to.tick + even && proved(to);
+            List<Object> key = new ArrayList<Object>(swap.key.subList(0, 1 + 3 * (k + 1)));
+            boolean proved = to != null && to.tick < swap.to.tick + even && (to.sure || proved(to));
+            boolean late = to != null && to.tick >= swap.to.tick + even;
             for (int run : at.surface < 0 || at.bounce > 0.0 || proved || to == null || !MENDS ? new int[0] : RUN_UPS) {
-                if (run <= to.run || proved || at.tick + run + step.ticks >= swap.to.tick + even || config.stopped.getAsBoolean()) {
+                if (run <= to.run || proved) {
+                    continue;
+                }
+                if (at.tick + run + step.ticks >= swap.to.tick + even || config.stopped.getAsBoolean()) {
+                    late = true;
                     continue;
                 }
                 RouteOrderLabel later = flies(at, step, run, ends);
+                late |= later != null && later.tick >= swap.to.tick + even;
                 if (later != null && later.tick < swap.to.tick + even && proved(later)) {
                     to = later;
                     proved = true;
@@ -631,6 +638,9 @@ final class RouteOrder {
                 }
             }
             if (!proved) {
+                if (!late) {
+                    flown.put(key, NOWHERE);
+                }
                 if (at.node != null) {
                     refuted.merge(Arrays.<Object>asList(at.node, step.ladder, step.to), 1, Integer::sum);
                 }
@@ -639,9 +649,11 @@ final class RouteOrder {
                 }
                 return null;
             }
+            to.sure = true;
+            flown.put(key, to);
             at = to;
         }
-        return changed ? at : null;
+        return at;
     }
 
     private boolean proved(RouteOrderLabel to) {
