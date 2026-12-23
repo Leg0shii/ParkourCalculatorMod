@@ -103,6 +103,7 @@ final class ExactRun {
     private static final int LEAN = Integer.getInteger("pkc.proof.lean", PARTED ? 2000 : 0);
     private static final int LEAN_LEVEL = Integer.getInteger("pkc.proof.leanLevel", PARTED ? 2000 : 0);
     private static final int LEAN_SETS = Integer.getInteger("pkc.proof.leanSets", PARTED ? 512 : 16);
+    private static final double GLANCE = Double.parseDouble(System.getProperty("pkc.proof.glance", "0.4"));
     private static final int LEAN_STALE = Integer.getInteger("pkc.proof.leanStale", 3);
     private static final double LEAN_RISE = Double.parseDouble(System.getProperty("pkc.proof.leanRise", "2"));
     private static final double LEAN_FINER = Double.parseDouble(System.getProperty("pkc.proof.leanFiner", "0.6"));
@@ -430,6 +431,9 @@ final class ExactRun {
             if (raced()) break;
             boolean few = cuttable() && i + 1 >= PARTED_AFTER;
             boolean end = i + 1 >= passes.size() || few || passes.get(i + 1).paired && trail.size() > PAIRED_MOST;
+            if (PARTED && EARLY && decide != null && i + 1 >= PARTED_AFTER && !few && !pass.rough()) {
+                if (decided(report, r, Math.min((deadline - System.nanoTime()) / 10, (long) (1.0e9 * Math.max(1.0, GLANCE * r.seconds))), false) != Decide.UNKNOWN) break;
+            }
             if (LEAN > 0 && end && pass.parted && (shrunk || rise == 0 || !few && stale < LEAN_STALE) && deadline - System.nanoTime() > LEAN_LEFT * 1.0e9 * r.seconds) {
                 stale = shrunk ? 0 : stale + 1;
                 rise++;
