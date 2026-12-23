@@ -24,7 +24,8 @@ final class ExactLandDecide implements ExactRun.Decide {
 
     private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
-    private ExactLearn last;
+    ExactLearn last;
+    ExactLearn below;
     private final BooleanSupplier stop;
     private final long most;
 
@@ -41,6 +42,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         final BooleanSupplier over = () -> stop.getAsBoolean() || System.nanoTime() > end || verdict.get() != ExactLearn.OVER;
         final ExactLearn learn = new ExactLearn(problem, trail, open);
         if (HANDED) learn.older = last;
+        learn.below = below;
         if (before != null) before.accept(learn);
         List<ExactLearn> walks = new ArrayList<ExactLearn>();
         walks.add(learn);

@@ -26,6 +26,7 @@ final class ExactCase {
     final double[] region;
     final double[] heights;
     final double margin;
+    private static final double MOST_DISTANT = 250000.0;
     final boolean leavesWorld;
     private final double deepest;
     private final double highest;
@@ -317,7 +318,13 @@ final class ExactCase {
     }
 
     ProofRules rules() {
-        return new ProofRules(timeline, world, region, start, modes);
+        ProofRules rules = new ProofRules(timeline, world, region, start, modes);
+        rules.unsupported |= distant();
+        return rules;
+    }
+
+    private boolean distant() {
+        return Math.min(region[0], region[2]) < -MOST_DISTANT || Math.max(region[3], region[5]) > MOST_DISTANT;
     }
 
     ProofNode first(ProofRules rules, boolean box, boolean paired, ExactSetShape shape) {
