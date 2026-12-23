@@ -579,6 +579,9 @@ public final class RouteChainSeams {
             if (WHOLE) {
                 whole.add(keys, yaws, false);
             }
+            if (ORDERS) {
+                orders.window(walked(keys, yaws));
+            }
         }
 
         @Override
@@ -2034,6 +2037,21 @@ public final class RouteChainSeams {
             this.keys = keys;
             this.yaws = yaws;
         }
+    }
+
+    private FastPlayer[] walked(int[] keys, float[] yaws) {
+        Movement189 movement = Movement189.on(world);
+        FastPlayer p = origin.copy();
+        FastPlayer[] states = new FastPlayer[keys.length + 1];
+        states[0] = p.copy();
+        for (int i = 0; i < keys.length; i++) {
+            p.yaw = yaws[i];
+            movement.world(worldAt(i));
+            movement.tick(p, keys[i]);
+            work.incrementAndGet();
+            states[i + 1] = p.copy();
+        }
+        return states;
     }
 
     private Route play(int[] keys, float[] yaws) {

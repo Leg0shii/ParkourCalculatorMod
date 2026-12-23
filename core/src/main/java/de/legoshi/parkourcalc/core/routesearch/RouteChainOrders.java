@@ -30,6 +30,7 @@ final class RouteChainOrders {
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ordersPatience", "12"));
     private static final int FRUITLESS = Integer.getInteger("pkc.route.ordersFruitless", 3);
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.ordersTrace");
+    private static final boolean WINDOWS = !"false".equals(System.getProperty("pkc.route.ordersWindows"));
     private static final int THREADS_EACH = 7;
     private static final int FEW_THREADS = 3;
     private static final int MOST_ORDERS = 200;
@@ -64,6 +65,7 @@ final class RouteChainOrders {
     private final StringBuilder note = new StringBuilder();
     private final Map<List<Integer>, Order> orders = new HashMap<List<Integer>, Order>();
     private final List<FastPlayer[]> waiting = new ArrayList<FastPlayer[]>();
+    private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
     private int running;
     private boolean broken;
@@ -103,6 +105,20 @@ final class RouteChainOrders {
         }
     }
 
+    synchronized void window(FastPlayer[] states) {
+        if (map != null && searches > 0 && windows != null) {
+            windows.add(places(states), way(states));
+        }
+    }
+
+    private static double[][] places(FastPlayer[] states) {
+        double[][] out = new double[states.length][];
+        for (int t = 0; t < states.length; t++) {
+            out[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
+        }
+        return out;
+    }
+
     private void add(FastPlayer[] states) {
         List<Integer> way = way(states);
         Order order = orders.get(way);
@@ -116,10 +132,7 @@ final class RouteChainOrders {
             return;
         }
         order.states = states;
-        order.places = new double[states.length][];
-        for (int t = 0; t < states.length; t++) {
-            order.places[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
-        }
+        order.places = places(states);
     }
 
     private List<Integer> way(FastPlayer[] states) {
@@ -215,6 +228,7 @@ final class RouteChainOrders {
                 || !wide && now[0] == places.length - 1 && System.nanoTime() - since > PATIENCE * 1.0e9);
         lane.wide = wide;
         lane.states = states;
+        lane.windows = windows;
         if (TRACE) {
             lane.note = this::trace;
         }

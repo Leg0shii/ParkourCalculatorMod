@@ -17,6 +17,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
 
 final class RouteOrderLane {
 
@@ -24,6 +25,9 @@ final class RouteOrderLane {
     private static final int SPARE = 4;
     private static final double EVERY = Double.parseDouble(System.getProperty("pkc.order.steerEvery", "3"));
     private static final int FEW = 1;
+    private static final int WINDOWS = Integer.getInteger("pkc.order.windows", 12);
+    private static final int LANDED_EACH = 6;
+    private static final boolean CUTS = !"false".equals(System.getProperty("pkc.order.loops"));
 
     private final IntFunction<FastWorld> worlds;
     private final RouteGoal goal;
@@ -41,6 +45,7 @@ final class RouteOrderLane {
     private volatile int keeps;
     private List<RouteOrderLabel> traced = Collections.<RouteOrderLabel>emptyList();
     boolean wide;
+    RouteOrderWindows windows;
     private PlanSearch.Given best;
     private long steered;
     private int plannedTicks;
@@ -75,6 +80,7 @@ final class RouteOrderLane {
             if (wide) {
                 land(crew, start, rects, real.length - 1);
             }
+            end = CUTS ? without(start, rects, end) : end;
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
                 search.steers = (label, must) -> due(label) || must ? land(start, rects, label, was - 1) : RouteOrderTune.OPEN;
@@ -86,6 +92,21 @@ final class RouteOrderLane {
                 }
                 if (note != null) {
                     note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
+                }
+                if (windows != null && search.shortest() >= was && !stopped.getAsBoolean()) {
+                    List<List<RouteOrderLabel>> chains = windows.chains(search, real, traced, end.chain(), WINDOWS, stopped);
+                    search.meets(end, chains);
+                    if (note != null) {
+                        note.accept("WINDOWS of " + was + ": " + chains.size() + " of " + windows.size() + " read, " + search.ends.size() + " shorter, near " + search.nearly.values().stream().map(near -> near.tick + " " + Math.sqrt(near.miss)).collect(Collectors.toList()));
+                    }
+                    if (search.ends.isEmpty() && !search.nearly.isEmpty()) {
+                        config.target = was - 1;
+                        search.tune();
+                        config.target = real.length - 1 + SPARE;
+                    }
+                    if (search.ends.isEmpty()) {
+                        search.ends.add(end);
+                    }
                 }
                 if (wide && search.shortest() >= was) {
                     search.detours(end);
@@ -109,6 +130,23 @@ final class RouteOrderLane {
             crew.shutdown();
         }
         return best;
+    }
+
+    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end) {
+        RouteOrderLabel out = end;
+        for (RouteOrderLabel was = null; out != was && !stopped.getAsBoolean(); ) {
+            was = out;
+            search.loops(was);
+            List<RouteOrderLabel> shorter = new ArrayList<RouteOrderLabel>(search.ends);
+            shorter.sort(Comparator.comparingInt((RouteOrderLabel l) -> l.tick).thenComparingDouble(l -> l.miss));
+            for (int i = 0; i < Math.min(LANDED_EACH, shorter.size()) && out == was && !stopped.getAsBoolean(); i++) {
+                out = land(start, rects, shorter.get(i), was.tick - 1) == RouteOrderTune.LANDS ? shorter.get(i) : was;
+            }
+            if (note != null) {
+                note.accept("LOOPS of " + was.tick + ": " + shorter.size() + " shorter, now " + out.tick + ", near " + search.nearly.values().stream().map(near -> near.tick + " " + Math.sqrt(near.miss)).collect(Collectors.toList()));
+            }
+        }
+        return out;
     }
 
     private boolean due(RouteOrderLabel end) {

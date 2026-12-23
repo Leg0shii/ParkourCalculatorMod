@@ -19,10 +19,12 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.ToIntBiFunction;
 import java.util.stream.IntStream;
+import java.util.stream.Collectors;
 
 final class RouteOrder {
 
@@ -72,6 +74,8 @@ final class RouteOrder {
     private static final int LATER = 2;
     private static final int AWAY = 6;
     private static final int SPARE = 3;
+    private static final int LOOPS = 9;
+    private static final int ABOVE = 3;
     private static final int RECENT = 6;
     private static final double JOINS = 0.25;
     private static final double FAR = 1.0;
@@ -166,9 +170,7 @@ final class RouteOrder {
     }
 
     void detours(RouteOrderLabel end) {
-        List<RouteOrderLabel> real = end.chain();
-        List<RouteOrderLabel> route = end.settled().chain();
-        this.route = route;
+        route = placed(end);
         config.target = end.tick - 1;
         lefts = new double[chain.nodes.size()];
         Arrays.fill(lefts, Double.POSITIVE_INFINITY);
@@ -176,13 +178,6 @@ final class RouteOrder {
         from.add(route.get(0).before);
         for (int i = 0; i < route.size(); i++) {
             RouteOrderLabel to = route.get(i);
-            RouteOrderLabel was = real.get(i);
-            to.x = was.x;
-            to.z = was.z;
-            to.moveX = was.moveX;
-            to.moveZ = was.moveZ;
-            to.drag = was.drag;
-            to.sprints = was.sprints;
             lefts[to.node.id] = Math.min(lefts[to.node.id], end.tick - to.tick);
             if (!to.ends) {
                 from.add(to);
@@ -224,6 +219,47 @@ final class RouteOrder {
         }
     }
 
+    private static List<RouteOrderLabel> placed(RouteOrderLabel end) {
+        List<RouteOrderLabel> real = end.chain();
+        List<RouteOrderLabel> out = end.settled().chain();
+        for (int i = 0; i < out.size(); i++) {
+            RouteOrderLabel to = out.get(i);
+            RouteOrderLabel was = real.get(i);
+            boolean stands = was.x != null;
+            to.x = stands ? was.x : end.x;
+            to.z = stands ? was.z : end.z;
+            to.drag = stands ? was.drag : PlanReach.DRAG;
+            to.moveX = stands ? was.moveX : to.moves(end, 0);
+            to.moveZ = stands ? was.moveZ : to.moves(end, 1);
+            to.sprints = was.sprints;
+        }
+        return out;
+    }
+
+    void meets(RouteOrderLabel end, List<List<RouteOrderLabel>> chains) {
+        joined(end, RouteOrderWindows.landings(chains, end.chain()), SPARE);
+    }
+
+    void loops(RouteOrderLabel end) {
+        joined(end, null, LOOPS);
+    }
+
+    private void joined(RouteOrderLabel end, Set<RouteOrderLabel> landings, int spare) {
+        int target = config.target;
+        route = placed(end);
+        config.target = end.tick - 1;
+        ends.clear();
+        nearly.clear();
+        ForkJoinPool crew = new ForkJoinPool(config.threads);
+        try {
+            join(crew, landings != null ? landings : route.subList(0, route.size() - 1).stream().filter(label -> label.surface >= 0).collect(Collectors.toCollection(LinkedHashSet::new)), spare, true);
+        } finally {
+            crew.shutdown();
+            route = null;
+            config.target = target;
+        }
+    }
+
     private boolean fits(RouteOrderFlight flight, RouteOrderLabel first) {
         if (first == null || first.ends) {
             return true;
@@ -232,7 +268,7 @@ final class RouteOrder {
         return flight.solve(first, BEFORE + AFTER, 0.0, 0.0, null, FAR) || first.miss <= FAR;
     }
 
-    private void join(ForkJoinPool crew, Set<RouteOrderLabel> now) {
+    private void join(ForkJoinPool crew, Set<RouteOrderLabel> now, int most, boolean quick) {
         List<RouteOrderLabel> all = new ArrayList<RouteOrderLabel>();
         List<RouteOrderLabel> firsts = new ArrayList<RouteOrderLabel>();
         for (RouteOrderLabel label : now) {
@@ -241,7 +277,7 @@ final class RouteOrder {
                 if (to.surface != label.surface || label.tick >= to.tick || to.bounce > 0.0 != label.bounce > 0.0) {
                     continue;
                 }
-                int spare = to.bounce > 0.0 ? 0 : Math.min(SPARE, to.tick - label.tick - 1);
+                int spare = to.bounce > 0.0 ? 0 : Math.min(most, to.tick - label.tick - 1);
                 for (int more = 0; more <= spare; more++) {
                     RouteOrderLabel at = label;
                     RouteOrderLabel first = null;
@@ -259,10 +295,22 @@ final class RouteOrder {
                 }
             }
         }
-        run(crew, all.size(), i -> {
+        List<Integer> turns = IntStream.range(0, all.size()).boxed().sorted(Comparator.comparingInt(i -> all.get(i).tick)).collect(Collectors.toList());
+        AtomicInteger next = new AtomicInteger();
+        AtomicInteger least = new AtomicInteger(Integer.MAX_VALUE - ABOVE);
+        run(crew, all.size(), piece -> {
+            int i = turns.get(next.getAndIncrement());
+            if (config.stopped.getAsBoolean() || quick && all.get(i).tick > least.get() + ABOVE) {
+                all.set(i, null);
+                return;
+            }
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
-            all.set(i, fits(flight, firsts.get(i)) ? flight.whole(all.get(i), goalRects()) : null);
+            RouteOrderLabel made = fits(flight, firsts.get(i)) ? flight.whole(all.get(i), goalRects()) : null;
+            all.set(i, made);
+            if (made != null && made.miss <= SOLVED) {
+                least.accumulateAndGet(made.tick, Math::min);
+            }
             flights.add(flight);
         });
         joins += all.size();
@@ -390,13 +438,24 @@ final class RouteOrder {
     }
 
     RouteOrderLabel trace(double[][] found) {
+        return trace(found, start(), false);
+    }
+
+    RouteOrderLabel traced(double[][] found, RouteOrderLabel from) {
+        return trace(found, from == null ? start() : from, true);
+    }
+
+    private RouteOrderLabel trace(double[][] found, RouteOrderLabel from, boolean part) {
         double[][] real = found;
         boolean loose = false;
         RouteOrderFlight flight = new RouteOrderFlight(scene, longest);
         flight.real = real;
         flight.exactly(REAL_ROOM);
-        RouteOrderLabel at = start();
+        RouteOrderLabel at = from;
         while (true) {
+            if (part && at.tick + LATER >= real.length) {
+                return at.before == null ? null : at;
+            }
             long t0 = System.nanoTime();
             Leaving leaving = new Leaving(at);
             leaving.all = true;
@@ -479,6 +538,9 @@ final class RouteOrder {
                     lacking = flight.lacking;
                     why = config.note == null ? "" : flight.broken() + " real " + flight.against(real);
                 }
+            }
+            if (next == null && part) {
+                return at.before == null ? null : at;
             }
             if (next == null && !loose) {
                 if (config.note != null) {
@@ -757,7 +819,7 @@ final class RouteOrder {
         }
         kept += next.size();
         if (route != null) {
-            join(crew, next);
+            join(crew, next, SPARE, false);
         }
         long t1 = System.nanoTime();
         grow(crew, new ArrayList<RouteOrderLabel>(next));
