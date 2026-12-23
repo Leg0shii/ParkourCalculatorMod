@@ -266,6 +266,9 @@ public final class PlanSearch {
     private static final double BARREN_SHARE = Double.parseDouble(System.getProperty("pkc.route.barren", "1.0"));
     private static final boolean WET_SOONER = !"false".equals(System.getProperty("pkc.route.wetSooner"));
     private static final double OPENING_SHARE = Double.parseDouble(System.getProperty("pkc.route.opening", "5.0"));
+    private static final int MOST_LOST = Integer.getInteger("pkc.plan.mostLost", 100);
+    static volatile boolean strict = Boolean.getBoolean("pkc.plan.strict");
+    private static final boolean AT_ENTRY = !"false".equals(System.getProperty("pkc.plan.catchAtEntry"));
     private static final double KICK_MISS = Double.parseDouble(System.getProperty("pkc.route.kickMiss", "0.03"));
     private static final double DRY_NEAR = Double.parseDouble(System.getProperty("pkc.route.dryNear", "0.05"));
     private static final int PLANS_PER_TRY = Integer.getInteger("pkc.plan.plansPerTry", 4);
@@ -407,6 +410,8 @@ public final class PlanSearch {
     private int running;
     private boolean searching;
     private Throwable failure;
+    private Throwable firstLost;
+    private int lost;
     private int catchLadder = PlanMap.NONE;
     private int catchTick;
 
@@ -1072,8 +1077,12 @@ public final class PlanSearch {
             Thread.currentThread().interrupt();
         }
         if (failure != null) {
-            throw new IllegalStateException("plan search failed: " + failure + (failure.getStackTrace().length == 0 ? "" : " in " + failure.getStackTrace()[0]), failure);
+            throw new IllegalStateException("plan search failed: " + told(failure), failure);
         }
+    }
+
+    private static String told(Throwable problem) {
+        return problem + (problem.getStackTrace().length == 0 ? "" : " in " + problem.getStackTrace()[0]);
     }
 
     private List<int[]> contacts(Given given) {
@@ -1090,7 +1099,7 @@ public final class PlanSearch {
             config.tally.given(contacts, map);
         }
         follow(order);
-        if (KNOWN_ORDER && config.knownGiven && lane(order) == BY_LADDER && knownOrders.add(order)) {
+        if (KNOWN_ORDER && timed == null && config.knownGiven && lane(order) == BY_LADDER && knownOrders.add(order)) {
             int soonest = Math.max(1, firstPossibleTick);
             PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
             add(inOrder(root, order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(ways))));
@@ -1143,7 +1152,7 @@ public final class PlanSearch {
                     PlanRoot root = new PlanRoot(origin, new int[0], new float[0], over, over.map, new PlanOrders.Guide(offer.order, 0), new ArrayList<Integer>());
                     root.offer = offer;
                     PlanLevel level = new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order));
-                    if (KNOWN_ORDER && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
+                    if (KNOWN_ORDER && timed == null && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
                         add(inOrder(root, offer.order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(over))));
                     }
                     add(listing(level, 0));
@@ -1614,7 +1623,11 @@ public final class PlanSearch {
                 spent[task.level.lane] += took;
             }
         }
-        if (problem != null && failure == null) {
+        if (problem instanceof RuntimeException && task.stage != Stage.MAP && !strict && lost < MOST_LOST) {
+            lost++;
+            firstLost = firstLost == null ? problem : firstLost;
+            result.bound.cut(1);
+        } else if (problem != null && failure == null) {
             failure = problem;
         }
         if (running == 0 || failure != null) {
@@ -1628,9 +1641,7 @@ public final class PlanSearch {
         }
         final int[] current = {Integer.MAX_VALUE};
         Replay replay = new Replay();
-        PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay, odds,
-                () -> current[0] >= limit || abandoned());
-        solver.keepsTurns &= !config.slices;
+        PlanSolver solver = solver(replay, current);
         for (Task task = take(lead); task != null; task = take(lead)) {
             current[0] = task.level.target;
             replay.start(task.level);
@@ -1652,8 +1663,16 @@ public final class PlanSearch {
             if (task.corner != null) {
                 task.corner.took(cost, took);
             }
+            solver = problem == null ? solver : solver(replay, current);
             finished(task, config.threads > 1 ? took : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
         }
+    }
+
+    private PlanSolver solver(Replay replay, int[] current) {
+        PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay, odds,
+                () -> current[0] >= limit || abandoned());
+        solver.keepsTurns &= !config.slices;
+        return solver;
     }
 
     private double[] target() {
@@ -2604,7 +2623,9 @@ public final class PlanSearch {
         if (held == null || !map.ladders[held.ladder].wet()) {
             return held == null || held.ladder != ladder && !map.ladders[held.ladder].sameColumn(map.ladders[ladder]);
         }
-        return tick > candidate.grab.enter && map.ladders[ladder].pool == map.ladders[candidate.grab.ladder].pool;
+        int into = map.ladders[candidate.grab.ladder].pool;
+        boolean atEntry = AT_ENTRY && tick == candidate.grab.touch && into != map.ladders[held.ladder].pool;
+        return (tick > candidate.grab.enter || atEntry) && map.ladders[ladder].pool == into;
     }
 
     private static PlanOrders.Guide next(PlanRoot root, PlanCandidate candidate) {
@@ -2941,6 +2962,7 @@ public final class PlanSearch {
         out.append(offLadder == null ? "" : ", off ladder " + offLadder);
         out.append(hops == null ? "" : String.format(Locale.ROOT, ", hops %.2f s deep, ", 1.0e-9 * deepNanos) + hops);
         out.append(catches == null ? "" : ", " + catches);
+        out.append(lost == 0 ? "" : ", " + lost + " steps lost, first " + told(firstLost));
         for (Stage stage : Stage.values()) {
             out.append(String.format(Locale.ROOT, ", %s %.2f s", stage.name().toLowerCase(Locale.ROOT), nanos.get(stage.ordinal()) / 1.0e9));
         }

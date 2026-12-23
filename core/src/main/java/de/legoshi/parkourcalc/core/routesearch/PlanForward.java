@@ -549,6 +549,10 @@ final class PlanForward implements PlanReach.Landings {
         open(climb, height);
     }
 
+    boolean knows(PlanReach.Climb climb) {
+        return begun.containsKey(PlanClimbs.key(climb));
+    }
+
     double height(PlanReach.Climb climb) {
         return drops.get(climbs.node(climb)).height;
     }
