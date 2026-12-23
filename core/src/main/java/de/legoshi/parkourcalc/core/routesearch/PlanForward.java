@@ -188,6 +188,7 @@ final class PlanForward implements PlanReach.Landings {
         PlanCells[][] out = wading.upTo(target, speed, nodes, climbs);
         climbs.partOf(whole, out);
         doneWork = counted();
+        idle();
         return out;
     }
 
@@ -204,6 +205,7 @@ final class PlanForward implements PlanReach.Landings {
             advance(target + PlanBackward.SPARE_TICKS);
             around = new Tables(backward.upTo(target, speed, nodes, climbs));
             doneWork = counted();
+            idle();
         }
         return around.upTo(target);
     }
@@ -213,6 +215,7 @@ final class PlanForward implements PlanReach.Landings {
             advance(target + PlanBackward.SPARE_TICKS);
             straight = new Tables(direct.upTo(target, speed, nodes, none));
             doneWork = counted();
+            idle();
         }
         return straight.upTo(target);
     }
@@ -259,6 +262,17 @@ final class PlanForward implements PlanReach.Landings {
         }
         climbs.settle(next - 1);
         doneWork = counted();
+        idle();
+    }
+
+    private void idle() {
+        reach.idle();
+        backward.idle();
+        direct.idle();
+        wading.idle();
+        for (Walk walk : resting) {
+            walk.reach.idle();
+        }
     }
 
     private static final class Told {
@@ -294,8 +308,8 @@ final class PlanForward implements PlanReach.Landings {
             this.height = height;
         }
 
-        boolean fits(PlanReach.Leg leg, PlanReach.Climb other) {
-            return leg.from == from && leg.leave == leave && other.ladder == climb.ladder && other.height == climb.height;
+        boolean fits(PlanReach.Leg leg, int ladder, int height) {
+            return leg.from == from && leg.leave == leave && ladder == climb.ladder && height == climb.height;
         }
     }
 
@@ -383,7 +397,7 @@ final class PlanForward implements PlanReach.Landings {
 
     private final class Walk implements PlanReach.Landings {
         final PlanReach reach = new PlanReach(map, this, false);
-        final Map<Long, Grip> known = new HashMap<Long, Grip>();
+        final PlanKeyed<Grip> known = new PlanKeyed<Grip>();
         Tale tale;
         Grip last;
 
@@ -430,19 +444,36 @@ final class PlanForward implements PlanReach.Landings {
 
         @Override
         public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
-            if (last == null || !last.fits(leg, climb)) {
+            if (last == null || !last.fits(leg, climb.ladder, climb.height)) {
                 last = known.get(PlanClimbs.key(climb));
-                if (last == null || !last.fits(leg, climb)) {
+                if (last == null || !last.fits(leg, climb.ladder, climb.height)) {
                     last = new Grip(leg, climb, cells.height, begun.get(PlanClimbs.key(climb)));
                     known.put(PlanClimbs.key(climb), last);
                     tale.grips.add(last);
                 }
             }
-            PlanTicks.set(last.ticks, climb.touch - leg.leave);
-            if (PlanMovesPlunges.plunges(leg)) {
-                PlanTicks.set(last.plunged, climb.touch - leg.leave);
-            }
+            grips(leg, climb.touch);
             return false;
+        }
+
+        private void grips(PlanReach.Leg leg, int touch) {
+            PlanTicks.set(last.ticks, touch - leg.leave);
+            if (PlanMovesPlunges.plunges(leg)) {
+                PlanTicks.set(last.plunged, touch - leg.leave);
+            }
+        }
+
+        @Override
+        public boolean tells(PlanReach.Leg leg, int ladder, int touch, int height) {
+            if (last == null || !last.fits(leg, ladder, height)) {
+                Grip other = known.get(PlanClimbs.key(ladder, height));
+                if (other == null || !other.fits(leg, ladder, height)) {
+                    return false;
+                }
+                last = other;
+            }
+            grips(leg, touch);
+            return true;
         }
 
         @Override
@@ -550,6 +581,11 @@ final class PlanForward implements PlanReach.Landings {
     public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
         touched(leg, climb, cells.height);
         return false;
+    }
+
+    @Override
+    public boolean sharesTouch() {
+        return true;
     }
 
     private void touched(PlanReach.Leg leg, PlanReach.Climb climb, double height) {
@@ -660,6 +696,7 @@ final class PlanForward implements PlanReach.Landings {
         });
         for (PlanFalls together : fallen) {
             extraWork += together.work();
+            together.idle();
         }
         crew.each(fresh.size(), () -> {
             PlanFalls.Shores shores = new PlanFalls.Shores(falling, left);
@@ -796,6 +833,7 @@ final class PlanForward implements PlanReach.Landings {
                 }
                 PlanReach fall = new PlanReach(falling, this, false);
                 fall.climb(climb, from, left);
+                fall.rest();
                 reaches.add(fall);
             }
         }
@@ -861,6 +899,20 @@ final class PlanForward implements PlanReach.Landings {
             Link link = links.computeIfAbsent(PlanClimbs.key(climb), k -> new Link(climb, cells.height));
             PlanTicks.set(link.ticks, climb.touch);
             return false;
+        }
+
+        @Override
+        public boolean sharesTouch() {
+            return true;
+        }
+
+        @Override
+        public boolean tells(PlanReach.Leg leg, int ladder, int touch, int height) {
+            Link link = leg.climb == null ? null : links.get(PlanClimbs.key(ladder, height));
+            if (link != null) {
+                PlanTicks.set(link.ticks, touch);
+            }
+            return link != null;
         }
 
         @Override

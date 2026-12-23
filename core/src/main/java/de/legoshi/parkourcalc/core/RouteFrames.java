@@ -5,6 +5,9 @@ import javax.management.NotificationEmitter;
 import javax.management.openmbean.CompositeData;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,6 +20,23 @@ final class RouteFrames {
     private static final int IDLE_FRAMES = 600;
     private static final int ENOUGH_FRAMES = 100;
     private static final List<GarbageCollectorMXBean> COLLECTORS = ManagementFactory.getGarbageCollectorMXBeans();
+
+    private static final long LONG_NANOS = 40_000_000L;
+    private static final int LONG_SHOWN = 6;
+
+    private static final class LongFrame {
+        final long at;
+        final long nanos;
+        final long polling;
+        final long cleaning;
+
+        LongFrame(long at, long nanos, long polling, long cleaning) {
+            this.at = at;
+            this.nanos = nanos;
+            this.polling = polling;
+            this.cleaning = cleaning;
+        }
+    }
 
     private static final String CLEANED = "com.sun.management.gc.notification";
     private static final FullCleanings FULL = new FullCleanings();
@@ -62,7 +82,7 @@ final class RouteFrames {
         long worst;
 
         void add(long nanos) {
-            counts[(int) Math.min(MOST, nanos * STEPS_PER_MILLI / 1_000_000L)]++;
+            counts[(int) Math.max(0L, Math.min(MOST, nanos * STEPS_PER_MILLI / 1_000_000L))]++;
             frames++;
             worst = Math.max(worst, nanos);
         }
@@ -94,6 +114,9 @@ final class RouteFrames {
     private long spent;
     private String fullBefore = "none";
     private long longestPoll;
+    private long lastPoll;
+    private long cleanedBefore;
+    private final List<LongFrame> longest = new ArrayList<LongFrame>();
 
     void frame(long now, boolean running) {
         if (running && !ran) {
@@ -105,22 +128,44 @@ final class RouteFrames {
             spent = processNanos();
             fullBefore = FULL.take();
             longestPoll = 0L;
+            longest.clear();
         } else if (!running && (ran || idle.frames >= IDLE_FRAMES)) {
             older = idle;
             idle = new Gaps();
         }
         if (last != 0L && running == ran) (running ? during : idle).add(now - last);
+        if (running || ran) longFrame(now);
+        lastPoll = 0L;
         ran = running;
         last = now;
     }
 
+    private void longFrame(long now) {
+        long cleaned = millis();
+        if (last != 0L && ran && now - last > LONG_NANOS) {
+            longest.add(new LongFrame(last - began, now - last, lastPoll, cleaned - cleanedBefore));
+            if (longest.size() > LONG_SHOWN) longest.remove(Collections.min(longest, Comparator.comparingLong(f -> f.nanos)));
+        }
+        cleanedBefore = cleaned;
+    }
+
+    String longFrames() {
+        StringBuilder sb = new StringBuilder();
+        for (LongFrame f : longest) {
+            sb.append(String.format(Locale.ROOT, "%s%.0f ms at %.1fs (route %.0f, cleaning %d)", sb.length() == 0 ? "" : ", ",
+                    f.nanos / 1e6, f.at / 1e9, f.polling / 1e6, f.cleaning));
+        }
+        return sb.length() == 0 ? "none" : sb.toString();
+    }
+
     void polled(long nanos) {
+        lastPoll = nanos;
         longestPoll = Math.max(longestPoll, nanos);
     }
 
     String note() {
         double cores = last > began && spent > 0L ? (processNanos() - spent) / (double) (System.nanoTime() - began) : 0.0;
-        return String.format(Locale.ROOT, "frames before: %s, during: %s, longest poll %.0f ms, memory cleaned %d times in %d ms, fully before: %s, during: %s, %.1f cores", before.text(), during.text(), longestPoll / 1e6,
+        return String.format(Locale.ROOT, "frames before: %s, during: %s, longest poll %.0f ms, long frames: %s, memory cleaned %d times in %d ms, fully before: %s, during: %s, %.1f cores", before.text(), during.text(), longestPoll / 1e6, longFrames(),
                 count() - collections, millis() - collecting, fullBefore, FULL.take(), cores);
     }
 

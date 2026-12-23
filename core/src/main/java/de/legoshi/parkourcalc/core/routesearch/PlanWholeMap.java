@@ -56,10 +56,7 @@ final class PlanWholeMap {
         p.jumpTicks = 0;
         p.collidedHorizontally = true;
         PlanMap out = map.holding(p, ladder);
-        out.anywhere = map.strip(ladder, height);
-        if (wall.wet()) {
-            System.arraycopy(map.faces[ladder], 0, out.anywhere.bits, 0, map.size());
-        }
+        out.anywhere = wall.wet() ? map.face(ladder, height) : map.strip(ladder, height);
         return out;
     }
 
@@ -112,7 +109,7 @@ final class PlanWholeMap {
         return from.held != null && to.wet() && !from.ladders[from.held.ladder].wet() || from.held != null && !to.wet() && (from.held.ladder == grab.ladder || from.ladders[from.held.ladder].sameColumn(to));
     }
 
-    PlanTree tree(PlanMap from, int ticks, PlanOrders.Guide guide, Set<List<Object>> known, int mostPlans, long mostWork) {
+    PlanTree tree(PlanMap from, int ticks, PlanOrders.Guide guide, Set<PlanKey> known, int mostPlans, long mostWork) {
         PlanTree out = new PlanTree(from, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(),
                 known, grab -> refuses(from, grab), mostPlans, mostWork, stopped);
         out.guide = guide;
@@ -127,7 +124,7 @@ final class PlanWholeMap {
 
     PlanTree known(PlanMap from, PlanWholeTrunks trunks, int ticks, PlanOrders.Guide guide, int mostPlans, long mostWork) {
         PlanTree out = new PlanTree(from, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(),
-                new HashSet<List<Object>>(), grab -> refuses(from, grab), mostPlans, mostWork, stopped);
+                new HashSet<PlanKey>(), grab -> refuses(from, grab), mostPlans, mostWork, stopped);
         out.guide = guide;
         follow(out, trunks, from, false);
         out.grow();
@@ -141,7 +138,7 @@ final class PlanWholeMap {
 
     PlanTree toGoal(PlanMap from, PlanWholeTrunks trunks, int ticks, int mostPlans, long mostWork) {
         PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_GOAL, from, forward.remainingWithoutLadders(ticks), ticks, forward.climbs, null, false, stopped);
-        PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> true, mostPlans, mostWork, stopped);
+        PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), new HashSet<PlanKey>(), grab -> true, mostPlans, mostWork, stopped);
         out.alive = alive;
         if (from.held != null) {
             follow(out, trunks, from, false);
@@ -150,7 +147,7 @@ final class PlanWholeMap {
         return out;
     }
 
-    PlanTree toLadder(PlanMap from, PlanWholeTrunks trunks, int ticks, Set<List<Object>> known, Predicate<PlanReach.Climb> refused, int mostPlans, long mostWork) {
+    PlanTree toLadder(PlanMap from, PlanWholeTrunks trunks, int ticks, Set<PlanKey> known, Predicate<PlanReach.Climb> refused, int mostPlans, long mostWork) {
         PlanAlive alive = new PlanAlive(PlanAlive.Aim.TO_LADDER, from, forward.remaining(ticks), ticks, forward.climbs, null, false, stopped);
         alive.refused = refused;
         PlanTree out = new PlanTree(from, alive.mask(), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(), known, refused, mostPlans, mostWork, stopped);

@@ -78,7 +78,7 @@ final class ExactWorlds {
     }
 
     static double known(FastWorld w) {
-        return w.minY() <= (w.rules() == MovementRules.V26_3 ? -64 : 0) ? Double.NEGATIVE_INFINITY : w.minY();
+        return w.minY() <= (w.rules().carriedPosition ? -64 : 0) ? Double.NEGATIVE_INFINITY : w.minY();
     }
 
     String unseen(double[] region) {

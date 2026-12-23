@@ -207,10 +207,15 @@ final class RouteChainClimb {
                 }
             }
         }
-        for (int i = 0; i < PACES.length; i++) {
+        int fastest = PACES.length - 1;
+        fields[fastest] = field(PACES[fastest]);
+        if (left(from, fastest, mode(from)) >= FAR) {
+            return false;
+        }
+        for (int i = 0; i < fastest; i++) {
             fields[i] = field(PACES[i]);
         }
-        return Math.min(left(from, 0, mode(from)), left(from, 1, mode(from))) < FAR;
+        return true;
     }
 
     private void mark(boolean[] out, double x0, double y0, double z0, double x1, double y1, double z1) {

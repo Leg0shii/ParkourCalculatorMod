@@ -38,7 +38,7 @@ final class PlanWholePlace {
     final Map<Integer, List<PlanWholePiece>> ends = new HashMap<Integer, List<PlanWholePiece>>();
     final Map<Touch, List<PlanWholePiece>> ways = new LinkedHashMap<Touch, List<PlanWholePiece>>();
     final Set<Long> listed = new HashSet<Long>();
-    final Set<List<Object>> known = new HashSet<List<Object>>();
+    final Set<PlanKey> known = new HashSet<PlanKey>();
     final Set<Integer> searched = new HashSet<Integer>();
     final Map<Integer, Boolean> goesOn = new HashMap<Integer, Boolean>();
 

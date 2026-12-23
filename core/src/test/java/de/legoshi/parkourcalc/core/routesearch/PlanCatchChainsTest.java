@@ -56,7 +56,7 @@ public class PlanCatchChainsTest {
         WindowRows.Target target = new WindowRows.Target(new double[]{5.7, 7.3, -0.3, 1.3});
         PlanCatchChains chains = new PlanCatchChains(scene, target, origin, whole, false, 1, () -> LIMIT + 1, () -> false);
         PlanTree tree = new PlanTree(whole.map, whole.forward.remaining(LIMIT), whole.forward.remainingWithoutLadders(LIMIT), LIMIT, whole.forward.climbs,
-                new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> false, 10, 1_000_000L, () -> false);
+                new PlanDeadEnds(), new HashSet<PlanKey>(), grab -> false, 10, 1_000_000L, () -> false);
         tree.grow();
         List<PlanCandidate> ways = new ArrayList<PlanCandidate>();
         for (PlanDraft draft : tree.grabs) {
@@ -86,7 +86,7 @@ public class PlanCatchChainsTest {
         WindowRows.Target target = new WindowRows.Target(new double[]{5.7, 7.3, -0.3, 1.3});
         PlanCatchChains chains = new PlanCatchChains(scene, target, origin, whole, false, 1, () -> LIMIT + 1, () -> false);
         PlanTree tree = new PlanTree(whole.map, whole.forward.remaining(LIMIT), whole.forward.remainingWithoutLadders(LIMIT), LIMIT, whole.forward.climbs,
-                new PlanDeadEnds(), new HashSet<List<Object>>(), grab -> false, 10, 1_000_000L, () -> false);
+                new PlanDeadEnds(), new HashSet<PlanKey>(), grab -> false, 10, 1_000_000L, () -> false);
         tree.grow();
         assertFalse(tree.grabs.isEmpty());
         for (PlanDraft draft : tree.grabs) {

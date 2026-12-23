@@ -138,8 +138,11 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private int pendingStart() {
         int last = lastRow();
-        boolean stored = solverState.getRouteEndTick() == last && solverState.getRouteStartTick() == last - 1;
-        return last > 0 && (stored || isLanding(last - 1)) && search.isIdle(last - 1) ? last - 1 : last;
+        return startsRightBefore(last) || last > 0 && isLanding(last - 1) ? last - 1 : last;
+    }
+
+    private boolean startsRightBefore(int end) {
+        return end > 0 && solverState.getRouteEndTick() == end && solverState.getRouteStartTick() == end - 1 && search.isIdle(end - 1);
     }
 
     @Override
@@ -168,10 +171,15 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     @Override
     public int rowForMark(Set<Integer> selectedRows) {
-        if (!shown() || search.isRunning() || inputData.size() == 0) return NONE;
+        if (!shown() || search.isRunning()) return NONE;
         if (keepsSelection(selectedRows)) return NONE;
         if (mode != RouteWindow.Mode.EXTEND) return end();
-        return hasPendingGoal() ? lastRow() : nextGoal();
+        return hasPendingGoal() || isLanding(lastRow()) && startsRightBefore(lastRow()) ? lastRow() : nextGoal();
+    }
+
+    @Override
+    public boolean marksBlocks() {
+        return shown() && mode == RouteWindow.Mode.EXTEND;
     }
 
     private boolean keepsSelection(Set<Integer> selectedRows) {
@@ -190,13 +198,18 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private int nextGoal() {
         keepStart();
-        int from = isLanding(lastRow()) ? lastRow() : search.addNextEnd();
+        int from = inputData.size() == 0 ? firstRow() : isLanding(lastRow()) ? lastRow() : search.addNextEnd();
         int end = search.addNextEnd();
         if (end < 0) return NONE;
         solverState.setRouteStartTick(from);
         solverState.setRouteEndTick(end);
         changed.run();
         return end;
+    }
+
+    private int firstRow() {
+        inputData.addRowAt(0);
+        return 0;
     }
 
     private void keepStart() {

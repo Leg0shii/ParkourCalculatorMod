@@ -90,17 +90,15 @@ final class PlanLeaps {
     private static final double FAR = 0.6;
     private static final double BETTER = 0.005;
 
-    private final Map<List<Object>, Screened> screened = new HashMap<List<Object>, Screened>();
+    private final Map<PlanKey, Screened> screened = new HashMap<PlanKey, Screened>();
     private final Map<List<Integer>, Way> ways = new HashMap<List<Integer>, Way>();
 
     static long after(int threads) {
         return threads > 1 ? AFTER_NANOS : AFTER_WORK;
     }
 
-    private static List<Object> name(int target, PlanDraft draft) {
-        List<Object> name = PlanDeadEnds.whole(draft.path);
-        name.add(target);
-        return name;
+    private static PlanKey name(int target, PlanDraft draft) {
+        return PlanDeadEnds.whole(draft.path).with(target);
     }
 
     synchronized Screened screened(int target, PlanDraft draft) {

@@ -66,7 +66,7 @@ public class Movement1122Test {
             assertEquals(rules.facedFlow, m.facedFlow());
             assertSame(rules, MovementRules.forVersion(rules.version));
         }
-        assertNull(MovementRules.forVersion("1.21.3"));
+        assertNull(MovementRules.forVersion("1.16.5"));
     }
 
     @Test

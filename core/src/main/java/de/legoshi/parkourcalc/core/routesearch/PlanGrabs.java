@@ -8,22 +8,22 @@ import java.util.concurrent.ConcurrentHashMap;
 final class PlanGrabs {
 
     interface Listed {
-        boolean has(List<Object> way);
+        boolean has(PlanKey way);
 
-        boolean add(List<Object> way);
+        boolean add(PlanKey way);
     }
 
-    private final Map<List<Object>, Integer> shortest = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Map<PlanKey, Integer> shortest = new ConcurrentHashMap<PlanKey, Integer>();
 
-    static Listed in(Set<List<Object>> ways) {
+    static Listed in(Set<PlanKey> ways) {
         return new Listed() {
             @Override
-            public boolean has(List<Object> way) {
+            public boolean has(PlanKey way) {
                 return ways.contains(way);
             }
 
             @Override
-            public boolean add(List<Object> way) {
+            public boolean add(PlanKey way) {
                 return ways.add(way);
             }
         };
@@ -38,12 +38,12 @@ final class PlanGrabs {
     Listed upTo(int target) {
         return new Listed() {
             @Override
-            public boolean has(List<Object> way) {
+            public boolean has(PlanKey way) {
                 return shortest.getOrDefault(way, Integer.MAX_VALUE) <= target;
             }
 
             @Override
-            public boolean add(List<Object> way) {
+            public boolean add(PlanKey way) {
                 Integer known = shortest.get(way);
                 while (known == null || known > target) {
                     if (known == null ? shortest.putIfAbsent(way, target) == null : shortest.replace(way, known, target)) {
