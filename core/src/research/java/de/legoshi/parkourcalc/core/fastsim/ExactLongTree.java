@@ -659,10 +659,11 @@ public final class ExactLongTree {
         ProofMap.FACTS.clear();
         ExactStart.top = null;
         int best = route.size() - 1;
-        ExactCase given = new ExactCase(null, world, start.copy(), goal, best, true);
+        int skip = Integer.getInteger("pkc.tree.skip", 0);
+        ExactCase given = new ExactCase(null, world, route.get(skip).copy(), goal, best - skip, true);
         ExactBackField field = new ExactBackField(given);
         int wrong = 0;
-        for (int i = 0; i < best; i++) {
+        for (int i = skip; i < best; i++) {
             FastPlayer at = route.get(i);
             ProofNode one = new ProofNode(0, at.posY, at.motionY, at.onGround, 0, 0, ExactStart.set(at));
             boolean far = !given.map.alive(ExactStart.set(at), at.posY, at.posY, at.motionY, at.onGround, best - i);
@@ -671,7 +672,7 @@ public final class ExactLongTree {
             wrong++;
             say("WRONG at %d of %d map %s table %s x %.3f y %.3f z %.3f vy %.4f ground %s", i, best, far, dead, at.posX, at.posY, at.posZ, at.motionY, at.onGround);
         }
-        say("ALIVE %d ticks, wrong %d, places %d, map says %d", best, wrong, given.map.useful().length, given.least());
+        say("ALIVE from %d of %d ticks, wrong %d, places %d, map says %d", skip, best, wrong, given.map.useful().length, given.least());
     }
 
     private static double[] block(FastPlayer at) {
@@ -703,15 +704,11 @@ public final class ExactLongTree {
             }
             p.to = stop == route.size() - 1 ? null : block(route.get(stop));
             p.bans = new ArrayList<double[]>();
-            p.limit = stop - before;
-            int own = 0;
-            int limit = stop - before - 1;
-            for (int round = 0; round < 4 && limit > own; round++) {
-                ask(p, limit, seconds);
-                own = p.exact;
-                if (own > limit) break;
-                limit = Math.max(own, (own + limit) / 2);
-            }
+            int ticks = stop - before;
+            p.limit = Math.max(4, ticks - 1);
+            table(p);
+            for (int round = 0; round < 6 && p.own() < ticks && !p.asked; round++) exact(p);
+            int own = Math.min(ticks, p.own());
             say("HOP %d to %d ticks %d at least %d room %d", before, stop, stop - before, own, stop - before - own);
             before = stop;
         }
