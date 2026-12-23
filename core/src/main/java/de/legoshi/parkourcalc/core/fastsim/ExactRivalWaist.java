@@ -73,6 +73,7 @@ final class ExactRivalWaist {
     private volatile boolean partly;
     private Throwable fault;
     ExactLearn learned;
+    ExactGate gate;
     Consumer<String> say;
     List<ExactLand.Move> found;
     Predicate<List<List<ProofSearch.Entry>>> truth;
@@ -413,6 +414,7 @@ final class ExactRivalWaist {
     private ProofSearch.Result pass(ProofTrail trail, double coarse, int sets, int fine) throws Exception {
         ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, fine == 0 ? sets : FINE_SETS, NEAR / Math.pow(4.0, fine), true, deadline - System.nanoTime(), null);
         search.map = problem.map;
+        search.gate = ExactGate.pinned(gate);
         search.liquids = problem.liquids;
         search.ahead = ahead.toArray(new ExactLookAhead[0]);
         search.trail = trail;

@@ -174,6 +174,7 @@ final class ProofTrail {
     private final Map<Integer, Chart> charts = new ConcurrentHashMap<Integer, Chart>();
 
     boolean level(int tick, double low, double high, double slow, double fast, boolean ground) {
+        if (tick > last) return true;
         if (tick >= ticks.size()) return false;
         int key = 2 * tick + (ground ? 1 : 0);
         Chart chart = charts.get(key);
@@ -194,6 +195,7 @@ final class ProofTrail {
     private final List<List<Mark>> wide = new ArrayList<List<Mark>>();
     boolean rounded = ExactRun.ROUNDED;
     boolean loose;
+    int last = Integer.MAX_VALUE;
     private int horizon;
     final List<Integer> kept = new ArrayList<Integer>();
     final List<Integer> level = new ArrayList<Integer>();
@@ -331,6 +333,7 @@ final class ProofTrail {
     }
 
     boolean level(int tick, double low, double high, double vy, boolean ground) {
+        if (tick > last) return true;
         if (tick >= ticks.size()) return false;
         List<Mark> list = ticks.get(tick).get(new Speed(vy, ground));
         if (list != null) for (Mark m : list) if (timely(m, tick) && m.low <= high + LOOSE && m.high >= low - LOOSE) return true;
@@ -339,10 +342,11 @@ final class ProofTrail {
     }
 
     boolean meets(int tick, double low, double high, double vy, boolean ground, ProofSet set) {
-        return !near(tick, low, high, vy, vy, ground, set, null, true).isEmpty();
+        return tick > last || !near(tick, low, high, vy, vy, ground, set, null, true).isEmpty();
     }
 
     ProofSet within(int tick, double low, double high, double slow, double fast, boolean ground, ProofSet set, ProofTiles.Tile tile) {
+        if (tick > last) return set;
         List<Mark> near = near(tick, low, high, slow, fast, ground, set, tile, MOST == 0);
         if (MOST == 0) return near.isEmpty() ? null : set;
         if (near.isEmpty()) return null;

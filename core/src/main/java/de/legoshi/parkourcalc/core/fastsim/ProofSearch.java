@@ -205,6 +205,7 @@ final class ProofSearch {
     double[][] cuts;
     ProofTiles tiles;
     boolean through;
+    ExactGate gate;
     boolean branches;
     boolean rough;
     int sectors;
@@ -668,10 +669,15 @@ final class ProofSearch {
             }
             if (part != node.set) node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
         }
-        if (goal.possible(node, from, to)) {
+        if (gate != null) {
+            node = gate.pin(node, from, to);
+            if (node == null || gate.bans(node, from, to)) return;
+        }
+        if (goal.possible(node, from, to) && (gate == null || gate.due(node.tick))) {
             if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
             parent.hit = true;
             parent.alive = true;
+            if (gate != null && gate.take(node, from, to, shape == null ? node.vy : shape.slowest(), shape == null ? node.vy : shape.fastest())) return;
         }
         Key key = key(node, from, shape);
         if (held(made, key, node.set, from, to, shape, parent)) return;
@@ -868,6 +874,7 @@ final class ProofSearch {
     Result run(ProofNode start) throws Exception {
         Result result = new Result();
         long begin = System.nanoTime();
+        if (gate != null) gate.begin();
         List<Entry> layer = new ArrayList<Entry>();
         Entry first = new Entry(start, null, 0, start.y, start.y);
         layer.add(first);
@@ -909,6 +916,7 @@ final class ProofSearch {
             unsupported |= r.unsupported;
             leftRegion |= r.leftRegion;
         }
+        if (gate != null) gate.end(through && !result.stopped && !unsupported && !leftRegion);
         result.seconds = (System.nanoTime() - begin) / 1e9;
         return result;
     }

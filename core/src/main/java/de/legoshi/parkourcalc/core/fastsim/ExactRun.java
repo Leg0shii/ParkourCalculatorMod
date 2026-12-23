@@ -81,6 +81,9 @@ final class ExactRun {
     Decide decide;
     ProofSearch.Watch watch;
     double[][] cuts;
+    ExactGate gate;
+    private static final String LEAD = System.getProperty("pkc.gate.lead", "");
+    private static final String LEAD_TO = System.getProperty("pkc.gate.leadTo", "");
     Consumer<String> say;
     BooleanSupplier stopped;
     ProofSearch.Result last;
@@ -318,6 +321,11 @@ final class ExactRun {
             if (!shared) report.seconds += field.seconds;
             tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
         }
+        ExactSetShape usual = ExactSetShape.USUAL;
+        if (!LEAD.isEmpty()) {
+            trail = ExactRivalParts.lead(new java.io.File(LEAD), problem, usual);
+            tell("LEAD to tick %d %s", trail.last, trail.kept);
+        }
         int turns = passes.size() + (refine == null ? 0 : rounds);
         int before = Integer.MAX_VALUE;
         int again = AGAIN;
@@ -332,6 +340,7 @@ final class ExactRun {
                     pass.sets, pass.near * Math.pow(LEAN_FINER, rise), prune, deadline - System.nanoTime(), watch);
             search.map = problem.map;
             search.cuts = cuts;
+            search.gate = gate;
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
@@ -343,9 +352,9 @@ final class ExactRun {
             search.tiles = pass.tile == ProofTiles.LIMIT ? tiles : new ProofTiles(tiles, pass.tile);
             search.wide = ProofReach.WIDEST * pass.coarse;
             search.frame = problem.region;
-            search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
+            search.once = problem.worlds.size() == 1 && gate == null && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
-            search.through = i + 1 < turns || cell != null || decide != null || LEAN > 0;
+            search.through = gate != null || i + 1 < turns || cell != null || decide != null || LEAN > 0;
             double joined = speeds(i);
             search.speeds = joined;
             search.rough = pass.rough();
@@ -401,6 +410,7 @@ final class ExactRun {
                 watch.layer(t, alive);
             }
             tell("KEPT %s", trail.kept);
+            if (!LEAD_TO.isEmpty()) ExactRivalParts.saveLead(new java.io.File(LEAD_TO), r.layers, trail.rounded, ExactRivalParts.question(problem), usual);
             if (race != null) race.offer(trail, r.layers);
             boolean late = pass.parted;
             boolean shrunk = late && same != pass || trail.size() < (late ? WORTH_LATE : WORTH_AGAIN) * before;
@@ -461,6 +471,7 @@ final class ExactRun {
         ExactRivalWaist waist = new ExactRivalWaist(problem, ahead, this::halted, deadline);
         waist.say = say;
         waist.rounded = trail.rounded;
+        waist.gate = gate;
         if (decide instanceof ExactDuel) waist.learned = ((ExactDuel) decide).lines();
         int verdict = waist.decide(r.layers, threads);
         report.seconds += (System.nanoTime() - begin) / 1e9;

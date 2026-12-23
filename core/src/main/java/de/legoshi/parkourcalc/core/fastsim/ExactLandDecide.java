@@ -51,7 +51,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         List<Thread> others = new ArrayList<Thread>();
         for (final ExactLearn walk : walks) {
             walk.stop = over;
-            walk.lander = way -> lands(walk, way, over);
+            walk.lander = way -> ExactStart.top == null && lands(walk, way, over);
             Runnable job = () -> {
                 int answer = walk.run(end - System.nanoTime());
                 if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
