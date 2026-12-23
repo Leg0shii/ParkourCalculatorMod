@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -163,6 +164,11 @@ public class RouteChainSwimTest {
         List<double[]> beyond = map.beyond(pad, pad);
         assertEquals(1, beyond.size());
         assertEquals(4.0, beyond.get(0)[2], 1.0e-9);
+        map.slow(map.under(start), pad);
+        there.motionY = 0.5;
+        assertTrue(RouteChain.poor(new RouteChain.Stop(null, there.copy(), new int[0], new float[0], pad)));
+        there.motionY = pad.bounce;
+        assertFalse(RouteChain.poor(new RouteChain.Stop(null, there.copy(), new int[0], new float[0], pad)));
         new Movement189(world).setPosition(there, 5.5, 4.0, 0.5);
         assertEquals(0.0, map.fall(map.under(there), pad), 0.0);
     }

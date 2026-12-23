@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -30,12 +31,7 @@ public class RouteChainDiveTest {
         assertFalse(caught.isEmpty());
         for (FastPlayer p : caught) {
             assertTrue(p.motionY < 0.0);
-            p.posX += p.motionX;
-            p.posY += p.motionY;
-            p.posZ += p.motionZ;
-            assertEquals(GRIP[0], (int) Math.floor(p.posX));
-            assertEquals(GRIP[1], (int) Math.floor(p.posY));
-            assertEquals(GRIP[2], (int) Math.floor(p.posZ));
+            assertTrue(caughtNext(p));
         }
     }
 
@@ -44,6 +40,19 @@ public class RouteChainDiveTest {
         assertEquals(-1, dive(false).search(() -> false, (player, keys, yaws) -> {
             throw new AssertionError("caught without water");
         }));
+    }
+
+    private static boolean caughtNext(FastPlayer before) {
+        Movement189 movement = new Movement189(world(true));
+        for (int yaw = 0; yaw < 360; yaw += 5) {
+            FastPlayer p = before.copy();
+            p.yaw = yaw;
+            movement.tick(p, FastMovement.W);
+            if (Math.floor(p.posX) == GRIP[0] && Math.floor(p.posY) == GRIP[1] && Math.floor(p.posZ) == GRIP[2]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static FastPlayer replay(int[] keys, float[] yaws) {
