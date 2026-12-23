@@ -661,6 +661,7 @@ final class ProofSearch {
             }
             if (part != node.set) node = new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, node.tile);
         }
+        if (gate != null && gate.bans(node, from, to)) return;
         if (goal.possible(node, from, to)) {
             if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
             parent.hit = true;

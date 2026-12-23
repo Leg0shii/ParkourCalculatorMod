@@ -330,6 +330,6 @@ final class ExactCase {
         ProofSet at = ExactStart.top != null ? ExactStart.set(shape, box) : box ? ProofBox.at(start.posX, start.posZ, start.motionX, start.motionZ)
                 : ProofSet.point(shape, start.posX, start.posZ, start.motionX, start.motionZ, paired);
         return new ProofNode(0, start.posY, start.motionY, start.onGround, rules.cellX(start), rules.cellZ(start), ProofNode.gait(start), at,
-                ExactStart.top == null ? null : ExactStart.top.tile());
+                ExactStart.top == null ? null : ExactStart.top.tile(world));
     }
 }

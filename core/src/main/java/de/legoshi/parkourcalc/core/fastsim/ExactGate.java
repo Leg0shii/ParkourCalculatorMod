@@ -9,8 +9,9 @@ final class ExactGate {
     private static final double LEVEL = 1.0e-9;
 
     final ProofSearch.Goal top;
-    private Map<Integer, ProofSet> now = new TreeMap<Integer, ProofSet>();
-    private Map<Integer, ProofSet> whole;
+    ProofSearch.Goal banned;
+    private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
+    private Map<Integer, TreeMap<Double, ProofSet>> whole;
     private boolean strange;
 
     ExactGate(ProofSearch.Goal top) {
@@ -18,7 +19,7 @@ final class ExactGate {
     }
 
     synchronized void begin() {
-        now = new TreeMap<Integer, ProofSet>();
+        now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
         strange = false;
     }
 
@@ -26,24 +27,38 @@ final class ExactGate {
         if (complete && !strange) whole = now;
     }
 
-    synchronized Map<Integer, ProofSet> arrivals() {
+    synchronized Map<Integer, TreeMap<Double, ProofSet>> arrivals() {
         return whole;
     }
 
+    private static boolean on(ProofSearch.Goal top, ProofNode node, double low, double high) {
+        return node.ground && top.y >= low - LEVEL && top.y <= high + LEVEL;
+    }
+
+    private static boolean inside(ProofSearch.Goal top, ProofNode node, double low, double high) {
+        return high - low < LEVEL && node.set.support(1, 0, 0) <= top.maxX && -node.set.support(-1, 0, 0) >= top.minX
+                && node.set.support(0, 1, 0) <= top.maxZ && -node.set.support(0, -1, 0) >= top.minZ;
+    }
+
+    boolean bans(ProofNode node, double low, double high) {
+        return banned != null && on(banned, node, low, high) && inside(banned, node, low, high);
+    }
+
     boolean take(ProofNode node, double low, double high, double slowest, double fastest) {
-        if (!node.ground || top.y < low - LEVEL || top.y > high + LEVEL) return false;
+        if (!on(top, node, low, high)) return false;
         ProofSet part = node.set.cutPlace(ProofSet.X, top.minX, top.maxX);
         if (part != null) part = part.cutPlace(ProofSet.Z, top.minZ, top.maxZ);
         if (part == null || part.empty()) return false;
-        boolean still = Math.abs(slowest - REST) < LEVEL && Math.abs(fastest - REST) < LEVEL;
+        boolean single = fastest - slowest < LEVEL;
         ProofSet usual = part.in(ExactSetShape.USUAL);
         synchronized (this) {
-            strange |= !still;
-            ProofSet known = now.get(node.tick);
-            if (known == null) now.put(node.tick, usual.copy());
+            strange |= !single;
+            TreeMap<Double, ProofSet> tick = now.get(node.tick);
+            if (tick == null) now.put(node.tick, tick = new TreeMap<Double, ProofSet>());
+            ProofSet known = tick.get(node.vy);
+            if (known == null) tick.put(node.vy, usual.copy());
             else known.join(usual);
         }
-        return still && high - low < LEVEL && node.set.support(1, 0, 0) <= top.maxX && -node.set.support(-1, 0, 0) >= top.minX
-                && node.set.support(0, 1, 0) <= top.maxZ && -node.set.support(0, -1, 0) >= top.minZ;
+        return single && inside(top, node, low, high);
     }
 }

@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 final class ExactStart {
 
+    private static final double EDGE = 2.0e-7;
+    private static final double BODY = 0.30000001192092896;
     static ExactStart top;
 
     private static final int CORNERS = 16;
@@ -14,6 +16,7 @@ final class ExactStart {
     final double y;
     private final double quickest;
     private final ProofSet held;
+    private final double rise;
 
     ExactStart(double y, double minX, double maxX, double minZ, double maxZ, double... speeds) {
         this.y = y;
@@ -32,10 +35,16 @@ final class ExactStart {
         }
         quickest = most;
         held = null;
+        rise = ExactGate.REST;
     }
 
     ExactStart(double y, ProofSet set) {
+        this(y, ExactGate.REST, set);
+    }
+
+    ExactStart(double y, double rise, ProofSet set) {
         this.y = y;
+        this.rise = rise;
         double minX = -set.support(-1, 0, 0);
         double maxX = set.support(1, 0, 0);
         double minZ = -set.support(0, -1, 0);
@@ -59,7 +68,7 @@ final class ExactStart {
         player.posY = y;
         player.motionX = 0.0;
         player.motionZ = 0.0;
-        player.motionY = (0.0D - 0.08D) * 0.9800000190734863D;
+        player.motionY = rise;
         player.onGround = true;
         player.collidedHorizontally = false;
         player.inWater = false;
@@ -68,8 +77,40 @@ final class ExactStart {
         player.jumpMovementFactor = 0.026F;
     }
 
-    ProofTiles.Tile tile() {
-        return new ProofTiles.Tile(-1, places[0], places[2], places[1], places[5]);
+    ProofTiles.Tile tile(FastWorld world) {
+        return new ProofTiles.Tile(-1, places[0] + (walled(world, 0, places[0], -1) ? EDGE : 0.0), places[2] - (walled(world, 0, places[2], 1) ? EDGE : 0.0),
+                places[1] + (walled(world, 1, places[1], -1) ? EDGE : 0.0), places[5] - (walled(world, 1, places[5], 1) ? EDGE : 0.0));
+    }
+
+    private boolean walled(FastWorld world, int axis, double at, int side) {
+        double from = axis == 0 ? places[1] : places[0];
+        double to = axis == 0 ? places[5] : places[2];
+        double face = at + side * BODY;
+        for (double done = from; ; ) {
+            double next = done;
+            for (int along = (int) Math.floor(done - 1.0); along <= (int) Math.floor(done + 1.0); along++) {
+                for (int across = (int) Math.floor(face) - 1; across <= (int) Math.floor(face) + 1; across++) {
+                    for (int k = (int) Math.floor(y); k <= (int) Math.floor(y + 1.7); k++) {
+                        int x = axis == 0 ? across : along;
+                        int z = axis == 0 ? along : across;
+                        BlockKind kind = world.at(x, k, z);
+                        for (int i = 0; i < kind.boxCount; i++) {
+                            double[] b = kind.boxes;
+                            double near = across + b[i * 6 + (axis == 0 ? 0 : 2) + (side < 0 ? 3 : 0)];
+                            double far = across + b[i * 6 + (axis == 0 ? 0 : 2) + (side < 0 ? 0 : 3)];
+                            if (Math.abs(near - face) > EDGE || Math.abs(far - face) < 1.0e-3) continue;
+                            if (k + b[i * 6 + 1] > y + 1.7 || k + b[i * 6 + 4] < y + 1.0e-3) continue;
+                            double low = along + b[i * 6 + (axis == 0 ? 2 : 0)] - BODY + 1.0e-6;
+                            double high = along + b[i * 6 + (axis == 0 ? 5 : 3)] + BODY - 1.0e-6;
+                            if (low <= done && high > next) next = high;
+                        }
+                    }
+                }
+            }
+            if (next >= to) return true;
+            if (next <= done) return false;
+            done = next;
+        }
     }
 
     boolean plain(FastWorld world) {
@@ -82,8 +123,8 @@ final class ExactStart {
                 }
                 if (x + 1 < places[0] || x > places[2] || z + 1 < places[1] || z > places[5]) continue;
                 BlockKind floor = world.at(x, low - 1, z);
-                if (floor.has(BlockKind.SLIME)) return false;
-                if (!Float.isNaN(slip) && floor.slipperiness != slip) return false;
+                if (!Float.isNaN(slip) && floor.slipperiness != slip && held == null) return false;
+                if (floor.has(BlockKind.SLIME) && held == null) return false;
                 slip = floor.slipperiness;
             }
         }
