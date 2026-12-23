@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.BandQp;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ForwardPath;
 import de.legoshi.parkourcalc.core.anglesolver.solver.HeadingBand;
@@ -1024,7 +1025,7 @@ public final class RouteTrend {
                 }
                 return;
             }
-            double heads = Math.toDegrees(Math.atan2(-path.thrust[0][t], path.thrust[1][t]));
+            double heads = Angles.deg(Math.atan2(-path.thrust[0][t], path.thrust[1][t]));
             int count = PlanCalmModel.STILL * SLACK.length;
             at[t] = new double[count];
             price[t] = new double[count];
@@ -1032,7 +1033,7 @@ public final class RouteTrend {
             for (int s = 0; s < PlanCalmModel.STILL; s++) {
                 model.thrust(t, 0.0, s, fast, v);
                 double own = Math.hypot(v[0], v[1]);
-                double side = Math.toDegrees(Math.atan2(-v[0], v[1]));
+                double side = Angles.deg(Math.atan2(-v[0], v[1]));
                 double cost = taste * random.nextDouble() + weak * Math.abs(own - size) / size;
                 for (int i = 0; i < SLACK.length; i++) {
                     int slot = s * SLACK.length + i;

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
@@ -83,7 +84,7 @@ final class PlanMovesFloorWalls {
             double[] headings = null;
             int hit = -1;
             for (int s = 0; s < SLANTS.length && hit < 0; s++) {
-                double into = Math.toDegrees(Math.atan2(-side[0], side[1])) + SLANTS[s];
+                double into = Angles.deg(Math.atan2(-side[0], side[1])) + SLANTS[s];
                 headings = free.clone();
                 int last = Math.min(leave, from + LONGEST);
                 for (int t = from; t < last; t++) {

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -172,7 +173,7 @@ final class PlanEdge {
         }
         double along = stopX[j] ? f.thrustZ[j] : f.thrustX[j];
         double against = into[j] * Math.sqrt(Math.max(0.0, full[j] * full[j] - along * along));
-        return Math.toDegrees(stopX[j] ? Math.atan2(-against, along) : Math.atan2(-along, against));
+        return Angles.deg(stopX[j] ? Math.atan2(-against, along) : Math.atan2(-along, against));
     }
 
     boolean onLadder() {

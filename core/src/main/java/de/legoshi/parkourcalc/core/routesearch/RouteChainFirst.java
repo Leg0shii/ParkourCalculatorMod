@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -225,7 +226,7 @@ final class RouteChainFirst {
         p.motionX = way[0] * speed;
         p.motionY = RESTING;
         p.motionZ = way[1] * speed;
-        p.yaw = (float) Math.toDegrees(Math.atan2(-way[0], way[1]));
+        p.yaw = (float) Angles.deg(Math.atan2(-way[0], way[1]));
         p.onGround = true;
         p.collidedHorizontally = false;
         p.collidedVertically = true;

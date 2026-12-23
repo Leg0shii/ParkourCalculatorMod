@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
@@ -52,7 +53,7 @@ final class PlanWholeTails {
             double[] from = way.trail[t];
             double[] to = way.trail[Math.min(way.ticks, t + AHEAD)];
             boolean holds = t < way.held.release;
-            piece.headings[t] = Math.toDegrees(Math.atan2(-(holds ? way.ladder.normalX : to[0] - from[0]), holds ? way.ladder.normalZ : to[1] - from[1]));
+            piece.headings[t] = Angles.deg(Math.atan2(-(holds ? way.ladder.normalX : to[0] - from[0]), holds ? way.ladder.normalZ : to[1] - from[1]));
         }
         return piece.rollout.play(way.plan, piece.headings) && piece.rollout.length == way.ticks;
     }

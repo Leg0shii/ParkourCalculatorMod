@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+
 import java.util.Arrays;
 import java.util.Random;
 
@@ -25,7 +27,7 @@ final class PlanEdgeStart {
         double last = 0.0;
         for (int j = 0; j < edge.n; j++) {
             double share = Math.min(1.0, edge.share(found, j));
-            double way = Math.toDegrees(Math.atan2(-found.thrustX[j], found.thrustZ[j]));
+            double way = Angles.deg(Math.atan2(-found.thrustX[j], found.thrustZ[j]));
             if (share < 1.0e-3) {
                 way = last;
             }
@@ -36,7 +38,7 @@ final class PlanEdgeStart {
                 if (share < IDLE + (turn == 0 ? 0.0 : 0.5 * random.nextDouble() - 0.25)) {
                     eased[j] = WindowRollout.RELEASED;
                 } else {
-                    way += side * Math.toDegrees(Math.acos(share));
+                    way += side * Angles.deg(Math.acos(share));
                     side = turn == 0 || random.nextBoolean() ? -side : side;
                 }
             }

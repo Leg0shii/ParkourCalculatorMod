@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.Arrays;
@@ -353,9 +354,9 @@ final class PlanRelax {
                 continue;
             }
             double length = Math.sqrt(bestX[j] * bestX[j] + bestZ[j] * bestZ[j]);
-            double heading = Math.toDegrees(Math.atan2(-bestX[j], bestZ[j]));
+            double heading = Angles.deg(Math.atan2(-bestX[j], bestZ[j]));
             if (length < WEAK * radius[j] && turnsAside(j, side)) {
-                heading += side * Math.toDegrees(Math.acos(length / radius[j]));
+                heading += side * Angles.deg(Math.acos(length / radius[j]));
                 side = -side;
             }
             out[j] = heading;
@@ -391,7 +392,7 @@ final class PlanRelax {
         boolean stopsX = pushX[j] == 0.0;
         double free = Math.max(-PRESSED * radius[j], Math.min(PRESSED * radius[j], stopsX ? bestZ[j] : bestX[j]));
         double press = Math.copySign(Math.sqrt(radius[j] * radius[j] - free * free), stopsX ? nearX[j] : nearZ[j]);
-        return Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
+        return Angles.deg(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
     }
 
     double overDisk(int until) {

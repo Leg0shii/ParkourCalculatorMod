@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
@@ -302,7 +303,7 @@ final class PlanWholeSolver {
                 x = beside == null ? on.normalX : turned ? beside.normalX + ASIDE * on.normalX : ASIDE * on.normalX + beside.normalX;
                 z = beside == null ? on.normalZ : turned ? beside.normalZ + ASIDE * on.normalZ : ASIDE * on.normalZ + beside.normalZ;
             }
-            piece.headings[t] = Math.toDegrees(Math.atan2(-x, z));
+            piece.headings[t] = Angles.deg(Math.atan2(-x, z));
         }
     }
 
@@ -2226,10 +2227,10 @@ final class PlanWholeSolver {
             boolean stopsX = heldX[t] != 0.0;
             double free = Math.max(-PRESSED * radius, Math.min(PRESSED * radius, stopsX ? z : x));
             double press = Math.copySign(Math.sqrt(radius * radius - free * free), stopsX ? heldX[t] : heldZ[t]);
-            piece.headings[j] = Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
+            piece.headings[j] = Angles.deg(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
             return;
         }
-        piece.headings[j] = Math.toDegrees(Math.atan2(-x, z)) - slant(piece, j);
+        piece.headings[j] = Angles.deg(Math.atan2(-x, z)) - slant(piece, j);
     }
 
     private static double slant(Piece piece, int j) {
@@ -2288,13 +2289,13 @@ final class PlanWholeSolver {
             if (stopsX || stopsZ) {
                 double free = Math.max(-PRESSED * radius, Math.min(PRESSED * radius, stopsX ? z : x));
                 double press = Math.copySign(Math.sqrt(radius * radius - free * free), stopsX ? heldX[t] : heldZ[t]);
-                piece.headings[j] = Math.toDegrees(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
+                piece.headings[j] = Angles.deg(stopsX ? Math.atan2(-press, free) : Math.atan2(-free, press));
                 continue;
             }
             double length = Math.sqrt(x * x + z * z);
-            double heading = Math.toDegrees(Math.atan2(-x, z));
+            double heading = Angles.deg(Math.atan2(-x, z));
             if (length < FULL * radius && radius <= BOOSTED) {
-                heading += side * Math.toDegrees(Math.acos(length / radius));
+                heading += side * Angles.deg(Math.acos(length / radius));
                 same++;
                 if (same > lean / 2) {
                     side = -side;
@@ -2308,12 +2309,12 @@ final class PlanWholeSolver {
     private double both(Piece piece, int j, int t) {
         boolean climbs = piece.plan.held != null && !piece.plan.ladder.wet() && j < piece.plan.held.release && !slack(piece, j);
         if (!climbs) {
-            return Math.toDegrees(Math.atan2(-heldX[t], heldZ[t]));
+            return Angles.deg(Math.atan2(-heldX[t], heldZ[t]));
         }
         double rest = Math.sqrt(1.0 - PRESSED * PRESSED);
         double x = Math.copySign(thrownX[t] == 0.0 ? rest : PRESSED, heldX[t]);
         double z = Math.copySign(thrownZ[t] == 0.0 ? rest : PRESSED, heldZ[t]);
-        return Math.toDegrees(Math.atan2(-x, z));
+        return Angles.deg(Math.atan2(-x, z));
     }
 
     private double most() {
@@ -2590,7 +2591,7 @@ final class PlanWholeSolver {
         double scale = most > MOST_TURN ? MOST_TURN / most : 1.0;
         double[] out = from.clone();
         for (int j = 0; j < out.length; j++) {
-            out[j] += Math.toDegrees(scale * step[j]);
+            out[j] += Angles.deg(scale * step[j]);
         }
         return out;
     }

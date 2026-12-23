@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -89,7 +90,7 @@ final class RouteJointScript {
 
         double aside() {
             double push = SIDEWAYS * ground();
-            return Math.toDegrees(Math.atan2(push, MovementRules.SPRINT_JUMP_PUSH + push));
+            return Angles.deg(Math.atan2(push, MovementRules.SPRINT_JUMP_PUSH + push));
         }
 
         Step copy() {

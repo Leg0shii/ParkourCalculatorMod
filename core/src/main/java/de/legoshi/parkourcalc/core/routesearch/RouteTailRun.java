@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -287,7 +288,7 @@ final class RouteTailRun {
         List<Flight> best = new ArrayList<Flight>();
         for (Mark mark : marks) {
             for (int i = 0; i < THROWS && !stopped.getAsBoolean(); i++) {
-                double heading = Math.toDegrees(Math.atan2(mark.x - target[0], target[1] - mark.z)) + WIDE * random.nextGaussian();
+                double heading = Angles.deg(Math.atan2(mark.x - target[0], target[1] - mark.z)) + WIDE * random.nextGaussian();
                 best.add(flown(new Flight(mark.way.until(mark.landings), random.nextInt(3), heading, WIDE * random.nextGaussian(), random.nextInt(LATEST), 1 + random.nextInt(LONGEST_BEND), random.nextBoolean(), PRESS * Math.exp(random.nextGaussian()))));
             }
         }
@@ -487,7 +488,7 @@ final class RouteTailRun {
         double along = (x * p.motionX + z * p.motionZ) / away;
         double sideX = p.motionX - along * x / away;
         double sideZ = p.motionZ - along * z / away;
-        return (float) Math.toDegrees(Math.atan2(sideX - press * x / away, press * z / away - sideZ));
+        return (float) Angles.deg(Math.atan2(sideX - press * x / away, press * z / away - sideZ));
     }
 
     private int side(float heading, int ticks) {
@@ -505,7 +506,7 @@ final class RouteTailRun {
     }
 
     private static float toward(FastPlayer p, double[] at) {
-        return (float) Math.toDegrees(Math.atan2(p.posX - at[0], at[1] - p.posZ));
+        return (float) Angles.deg(Math.atan2(p.posX - at[0], at[1] - p.posZ));
     }
 
     private int walk(FastPlayer p, Way way) {

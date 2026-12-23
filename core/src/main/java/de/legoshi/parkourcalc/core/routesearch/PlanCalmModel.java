@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
@@ -28,8 +29,8 @@ final class PlanCalmModel {
 
     static {
         for (int i = 0; i < SIDE.length; i++) {
-            SIDE_SIN[i] = Math.sin(Math.toRadians(SIDE[i]));
-            SIDE_COS[i] = Math.cos(Math.toRadians(SIDE[i]));
+            SIDE_SIN[i] = Math.sin(Angles.rad(SIDE[i]));
+            SIDE_COS[i] = Math.cos(Angles.rad(SIDE[i]));
         }
     }
 
@@ -382,7 +383,7 @@ final class PlanCalmModel {
     }
 
     void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
-        double rad = Math.toRadians(yaw);
+        double rad = Angles.rad(yaw);
         double sin = Math.sin(rad - (yaw < 0.0 ? -HALF_CELL : HALF_CELL));
         double cos = Math.cos(rad - (yaw < -90.0 ? -HALF_CELL : HALF_CELL));
         thrust(t, sin, cos, set, sprintBefore, out);

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -1807,8 +1808,8 @@ final class RouteChainKick {
             boolean narrow = quick && tick > 0 && !node.bathed && !node.kicked && !node.held;
             double turn = (tick * 137.508 + phase) % (360.0 / turns);
             for (int i = -3; i < turns + SIDES + FAN.length; i++) {
-                double heading = i >= turns + SIDES ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) + FAN[i - turns - SIDES] : i >= turns ? (i - turns) * 360.0 / SIDES : i >= 0 ? turn + i * 360.0 / turns
-                        : i == -1 ? Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ)) : i == -2 ? Math.toDegrees(StrictMath.atan2(p.motionX, -p.motionZ)) : 0.0;
+                double heading = i >= turns + SIDES ? Angles.deg(StrictMath.atan2(-node.aimX, node.aimZ)) + FAN[i - turns - SIDES] : i >= turns ? (i - turns) * 360.0 / SIDES : i >= 0 ? turn + i * 360.0 / turns
+                        : i == -1 ? Angles.deg(StrictMath.atan2(-node.aimX, node.aimZ)) : i == -2 ? Angles.deg(StrictMath.atan2(p.motionX, -p.motionZ)) : 0.0;
                 float yaw = (float) (heading + 45.0);
                 if (i == -3) {
                     step(node, child, 0, p.yaw, next, ends);

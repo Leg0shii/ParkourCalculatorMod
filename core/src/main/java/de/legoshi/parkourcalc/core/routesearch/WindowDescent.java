@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -1119,9 +1120,9 @@ final class WindowDescent {
             for (int j = 0; j < n; j++) {
                 double share = Math.min(1.0, Math.hypot(thrustX[j], thrustZ[j]) / radius[j]);
                 shares[j] = share;
-                double heading = Math.toDegrees(Math.atan2(-thrustX[j], thrustZ[j]));
+                double heading = Angles.deg(Math.atan2(-thrustX[j], thrustZ[j]));
                 if (share < 0.995) {
-                    heading += side * Math.toDegrees(Math.acos(share));
+                    heading += side * Angles.deg(Math.acos(share));
                     side = -side;
                 }
                 out[j] = heading;

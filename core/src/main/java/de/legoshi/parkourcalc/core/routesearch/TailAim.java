@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -152,7 +153,7 @@ public final class TailAim {
 
     public void twoHops(FastPlayer from, int tick, int limit, int headings, Tail best) {
         if (from.inWater || from.inWeb) return;
-        double toward = Math.toDegrees(Math.atan2(-((goal.x0 + goal.x1) * 0.5 - from.posX), (goal.z0 + goal.z1) * 0.5 - from.posZ));
+        double toward = Angles.deg(Math.atan2(-((goal.x0 + goal.x1) * 0.5 - from.posX), (goal.z0 + goal.z1) * 0.5 - from.posZ));
         for (int h = 0; h < headings; h++) {
             float yaw = (float) (toward + 360.0 * h / headings);
             for (int run : from.onGround ? LEAD_RUNS : AIR_LEAD) {
@@ -195,7 +196,7 @@ public final class TailAim {
     }
 
     private static double heading(double dx, double dz) {
-        return Math.toDegrees(Math.atan2(-dx, dz));
+        return Angles.deg(Math.atan2(-dx, dz));
     }
 
     private static int ticksToCross(double y, double motionY, double level) {
@@ -344,7 +345,7 @@ public final class TailAim {
     }
 
     private static double corner(double beside, double base, double opposite) {
-        return Math.toDegrees(Math.acos(clamp((beside * beside + base * base - opposite * opposite) / (2.0 * beside * base), -1.0, 1.0)));
+        return Angles.deg(Math.acos(clamp((beside * beside + base * base - opposite * opposite) / (2.0 * beside * base), -1.0, 1.0)));
     }
 
     private void hold(FastPlayer from, int tick, int run, int total, Tail best) {
@@ -382,9 +383,9 @@ public final class TailAim {
                 if (miss > CORRECTABLE) break;
                 double errorX = target.insideX(crossedX) - crossedX;
                 double errorZ = target.insideZ(crossedZ) - crossedZ;
-                double alongX = -Math.sin(Math.toRadians(heading));
-                double alongZ = Math.cos(Math.toRadians(heading));
-                heading += Math.toDegrees((errorZ * alongX - errorX * alongZ) / Math.max(0.5, reach));
+                double alongX = -Math.sin(Angles.rad(heading));
+                double alongZ = Math.cos(Angles.rad(heading));
+                heading += Angles.deg((errorZ * alongX - errorX * alongZ) / Math.max(0.5, reach));
             }
         }
     }

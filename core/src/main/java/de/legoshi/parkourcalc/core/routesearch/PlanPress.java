@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -159,7 +160,7 @@ final class PlanPress {
     private void press(PlanCandidate c, double[] free, Flight flight, int to, double below, WindowSides.Side also, List<Start> out) {
         int[] side = flight.side;
         int end = flight.end;
-        double into = Math.toDegrees(Math.atan2(-side[0], side[1]));
+        double into = Angles.deg(Math.atan2(-side[0], side[1]));
         int last = AT_LANDING ? end : end - 1;
         while (flight.from < to && flight.tried < LATEST) {
             int from = flight.from++;
@@ -230,7 +231,7 @@ final class PlanPress {
         }
         int[] side = flight.side;
         FastPlayer from = rollout.states[flight.leave];
-        double into = Math.toDegrees(Math.atan2(from.posX - nearest[1], nearest[2] - from.posZ));
+        double into = Angles.deg(Math.atan2(from.posX - nearest[1], nearest[2] - from.posZ));
         WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, nearest[1], also, flight.leave + 1, flight.end)
                 : WindowSides.joined(side[1] > 0 ? 2 : 3, nearest[2], also, flight.leave + 1, flight.end);
         if (wall == also) {

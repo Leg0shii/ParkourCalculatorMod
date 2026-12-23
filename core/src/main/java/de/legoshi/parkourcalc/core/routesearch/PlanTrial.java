@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -64,7 +65,7 @@ final class PlanTrial {
     }
 
     private FastPlayer[] path(Random random, int under) {
-        double heading = Math.toDegrees(Math.atan2(origin.posX - middle(goal.min.x, goal.max.x, origin.posX), middle(goal.min.z, goal.max.z, origin.posZ) - origin.posZ)) + random.nextGaussian() * TURN;
+        double heading = Angles.deg(Math.atan2(origin.posX - middle(goal.min.x, goal.max.x, origin.posX), middle(goal.min.z, goal.max.z, origin.posZ) - origin.posZ)) + random.nextGaussian() * TURN;
         double turn = random.nextGaussian() * 3.0;
         boolean strafes = random.nextBoolean();
         int jumps = random.nextInt(16);

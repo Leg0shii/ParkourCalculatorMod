@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -137,7 +138,7 @@ final class RouteChainDive {
             Map<List<Long>, Node> next = new HashMap<List<Long>, Node>();
             for (Node node : layer) {
                 boolean jumps = node.player.onGround && node.player.jumpTicks <= 1;
-                double ahead = node.aimX == 0.0 && node.aimZ == 0.0 ? Math.toDegrees(StrictMath.atan2(node.player.posX - x - HALF, z + HALF - node.player.posZ)) : Math.toDegrees(StrictMath.atan2(-node.aimX, node.aimZ));
+                double ahead = node.aimX == 0.0 && node.aimZ == 0.0 ? Angles.deg(StrictMath.atan2(node.player.posX - x - HALF, z + HALF - node.player.posZ)) : Angles.deg(StrictMath.atan2(-node.aimX, node.aimZ));
                 for (double turn : FAN) {
                     step(movement, node, BOTH, ahead + turn + 45.0, tick, next);
                     if (node.player.inWater) {
@@ -450,7 +451,7 @@ final class RouteChainDive {
         for (int i = free; i < ticks; i++) {
             double length = Math.hypot(toX[i], toZ[i]);
             if (keys[i] != 0 && length > 1.0e-9) {
-                out[i] = (float) (Math.toDegrees(StrictMath.atan2(-toX[i], toZ[i])) + ((keys[i] & FastMovement.A) != 0 ? 45.0 : 0.0));
+                out[i] = (float) (Angles.deg(StrictMath.atan2(-toX[i], toZ[i])) + ((keys[i] & FastMovement.A) != 0 ? 45.0 : 0.0));
             }
         }
         return out;

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -541,10 +542,10 @@ final class WindowRollout {
             if (Math.abs(heading) < FAR_TURNED && Math.abs(wrapped) < 180.0 - TURN_HAIR && (float) (turned - TURN_HAIR) == (float) (turned + TURN_HAIR)) {
                 return wrapped;
             }
-            return Math.toDegrees(Math.atan2(Math.sin(Math.toRadians(heading)), Math.cos(Math.toRadians(heading))));
+            return Angles.deg(Math.atan2(Math.sin(Angles.rad(heading)), Math.cos(Angles.rad(heading))));
         }
-        double x = -Math.sin(Math.toRadians(heading));
-        double z = Math.cos(Math.toRadians(heading));
+        double x = -Math.sin(Angles.rad(heading));
+        double z = Math.cos(Angles.rad(heading));
         double[] way = {x, z};
         if (t < contact.release && t != contact.slack && (t < contact.slipAt || t >= contact.slipTo)) {
             boolean slipped = PlanMovesSlips.slipped(contact, t);
@@ -560,7 +561,7 @@ final class WindowRollout {
         z = way[1];
         pushX[t] = push * x;
         pushZ[t] = push * z;
-        return Math.toDegrees(Math.atan2(-x, z));
+        return Angles.deg(Math.atan2(-x, z));
     }
 
     private double pushX(int tick) {
@@ -588,7 +589,7 @@ final class WindowRollout {
     private void closePush(int tick) {
         if (pushOpen[tick]) {
             double push = pushX[tick];
-            double turned = Math.toRadians(pushZ[tick]);
+            double turned = Angles.rad(pushZ[tick]);
             pushX[tick] = push * -Math.sin(turned);
             pushZ[tick] = push * Math.cos(turned);
             pushOpen[tick] = false;
@@ -833,7 +834,7 @@ final class WindowRollout {
         if (a.onGround && !GROUND_STOPS || (keys[tick] & (FastMovement.W | FastMovement.A)) == 0) {
             return 0.0;
         }
-        double heading = Math.toRadians(yaws[tick] - turn(keys[tick]));
+        double heading = Angles.rad(yaws[tick] - turn(keys[tick]));
         if (a.onGround) {
             return groundPush(tick, alongX, heading) * (alongX ? -Math.sin(heading) : Math.cos(heading));
         }

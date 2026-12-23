@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -389,7 +390,7 @@ public final class ModelLander {
             for (int cut = 0; cut < CUTS && !kept; cut++, scale *= 0.5) {
                 trial = yaws.clone();
                 for (int i = first; i < to; i++) {
-                    trial[i] = (float) (yaws[i] + Math.toDegrees(turn[i]) * scale);
+                    trial[i] = (float) (yaws[i] + Angles.deg(turn[i]) * scale);
                 }
                 for (int i = to; i < count; i++) {
                     trial[i] = trial[to - 1];
@@ -471,7 +472,7 @@ public final class ModelLander {
     }
 
     private boolean cutAt(int tick, int keys, float yaw, float trialYaw) {
-        double turned = Math.toRadians(trialYaw - yaw);
+        double turned = Angles.rad(trialYaw - yaw);
         double c = Math.cos(turned) - 1.0;
         double s = Math.sin(turned);
         double pushX = c * thrustX[tick] - s * thrustZ[tick];

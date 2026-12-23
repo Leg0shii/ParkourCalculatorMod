@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -41,7 +42,7 @@ final class RouteOrderExact {
     private static final double SLIM_FROM = Double.parseDouble(System.getProperty("pkc.order.slim", "0.94"));
     private static final double SLIM_TO = 0.995;
     private static final int SLANTED = 6;
-    private static final double SLANT = Math.toDegrees(Math.atan2(0.13 * Math.sqrt(0.5), 0.2 + 0.13 * Math.sqrt(0.5)));
+    private static final double SLANT = Angles.deg(Math.atan2(0.13 * Math.sqrt(0.5), 0.2 + 0.13 * Math.sqrt(0.5)));
     private static final double HALF = 0.5;
     private static final double WHOLE = 0.999;
     private static final int SLOWS = 6;
@@ -208,10 +209,10 @@ final class RouteOrderExact {
                 double toZ = x * Math.sin(turn) + z * Math.cos(turn);
                 int press = must ? FastMovement.JUMP | (goes ? FastMovement.W | FastMovement.SPRINT : 0) : goes ? FastMovement.W | FastMovement.SPRINT | (slim ? 0 : FastMovement.A) : 0;
                 press |= flight.sneaks(k) ? FastMovement.SNEAK : 0;
-                float yaw = goes ? (float) (Math.toDegrees(Math.atan2(-toX, toZ)) + WindowRollout.turn(press)) : at.yaw;
+                float yaw = goes ? (float) (Angles.deg(Math.atan2(-toX, toZ)) + WindowRollout.turn(press)) : at.yaw;
                 if (way >= SLANTED && !slim) {
                     press |= way == SLANTED ? FastMovement.A : FastMovement.D;
-                    yaw = (float) (Math.toDegrees(Math.atan2(-x, z)) + (way == SLANTED ? SLANT : -SLANT));
+                    yaw = (float) (Angles.deg(Math.atan2(-x, z)) + (way == SLANTED ? SLANT : -SLANT));
                 }
                 FastPlayer p = at.copy();
                 p.yaw = yaw;

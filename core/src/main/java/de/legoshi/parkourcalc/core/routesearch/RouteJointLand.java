@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -147,7 +148,7 @@ final class RouteJointLand {
 
     private void write(int t) {
         RouteJointScript.Step s = plan.steps[t];
-        double degrees = Math.toDegrees(heading[t]);
+        double degrees = Angles.deg(heading[t]);
         if (s.jump) {
             boolean aside = s.skewed || s.radius < MovementRules.SPRINT_JUMP_PUSH;
             keys[t] = s.soft ? FastMovement.A | FastMovement.S | FastMovement.JUMP : FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP | (aside ? FastMovement.A : 0);
@@ -161,11 +162,11 @@ final class RouteJointLand {
         }
         if (slims[t]) {
             keys[t] = FastMovement.W | FastMovement.SPRINT;
-            degrees = Math.toDegrees(heading[t]);
+            degrees = Angles.deg(heading[t]);
         }
         if (strolls[t]) {
             keys[t] = FastMovement.W;
-            degrees = Math.toDegrees(heading[t]);
+            degrees = Angles.deg(heading[t]);
         }
         if (idle[t]) {
             keys[t] = s.jump ? FastMovement.JUMP : 0;

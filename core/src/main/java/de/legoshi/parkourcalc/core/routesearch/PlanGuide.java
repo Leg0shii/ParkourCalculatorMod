@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -60,6 +61,6 @@ final class PlanGuide {
     private static double turn(int keys) {
         int ahead = ((keys & FastMovement.W) != 0 ? 1 : 0) - ((keys & FastMovement.S) != 0 ? 1 : 0);
         int aside = ((keys & FastMovement.A) != 0 ? 1 : 0) - ((keys & FastMovement.D) != 0 ? 1 : 0);
-        return ahead == 0 && aside == 0 ? 0.0 : Math.toDegrees(Math.atan2(aside, ahead));
+        return ahead == 0 && aside == 0 ? 0.0 : Angles.deg(Math.atan2(aside, ahead));
     }
 }

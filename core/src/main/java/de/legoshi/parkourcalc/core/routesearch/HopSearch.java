@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -833,7 +834,7 @@ public final class HopSearch {
     }
 
     private static float yawToward(double dx, double dz) {
-        return (float) Math.toDegrees(Math.atan2(-dx, dz));
+        return (float) Angles.deg(Math.atan2(-dx, dz));
     }
 
     private static double wrap(double deg) {
@@ -1701,7 +1702,7 @@ public final class HopSearch {
             part += pushes[m - 1];
             m++;
         }
-        double base = Math.toDegrees(Math.atan2(-(t.x - fx), t.z - fz));
+        double base = Angles.deg(Math.atan2(-(t.x - fx), t.z - fz));
         for (int d = 0; d < config.leadHeadings; d++) {
             float yaw0 = (float) (base + d * 360.0 / config.leadHeadings);
             for (int sign = -1; sign <= 1; sign += 2) {
@@ -1778,7 +1779,7 @@ public final class HopSearch {
         double l0 = pushed(0, lead);
         double l1 = pushed(lead, m);
         double l2 = pushed(m, k);
-        double rad = Math.toRadians(yaw0);
+        double rad = Angles.rad(yaw0);
         double ox = fx - Math.sin(rad) * l0;
         double oz = fz + Math.cos(rad) * l0;
         double gx = ax;

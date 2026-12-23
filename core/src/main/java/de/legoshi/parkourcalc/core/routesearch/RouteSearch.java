@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
@@ -549,7 +550,7 @@ public final class RouteSearch {
                 known.put(a.keys(), c);
                 double forward = (a.keys().contains(Key.W) ? 1 : 0) - (a.keys().contains(Key.S) ? 1 : 0);
                 double strafe = (a.keys().contains(Key.D) ? 1 : 0) - (a.keys().contains(Key.A) ? 1 : 0);
-                comboHeading[c] = forward == 0.0 && strafe == 0.0 ? Double.NaN : StrictMath.toDegrees(StrictMath.atan2(strafe, forward));
+                comboHeading[c] = forward == 0.0 && strafe == 0.0 ? Double.NaN : Angles.deg(StrictMath.atan2(strafe, forward));
             }
             actionCombo[i] = c;
             comboOf.put(a, c);
@@ -2614,7 +2615,7 @@ public final class RouteSearch {
             double dz = tz - cz;
             double len = Math.sqrt(dx * dx + dz * dz);
             double want = len / thrust;
-            double base = len < 1.0e-9 ? p.yaw : StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
+            double base = len < 1.0e-9 ? p.yaw : Angles.deg(StrictMath.atan2(-dx, dz));
             float[] yaws = new float[m + 2];
             int turnAt = -1;
             double first = base;
@@ -2630,8 +2631,8 @@ public final class RouteSearch {
                 double l = Math.max(want, Math.abs(w1 - w2));
                 double c1 = l < 1.0e-9 ? 1.0 : clamp((w1 * w1 + l * l - w2 * w2) / (2.0 * w1 * l), -1.0, 1.0);
                 double c2 = l < 1.0e-9 ? -1.0 : clamp((w2 * w2 + l * l - w1 * w1) / (2.0 * w2 * l), -1.0, 1.0);
-                double phi1 = StrictMath.toDegrees(StrictMath.acos(c1));
-                double phi2 = StrictMath.toDegrees(StrictMath.acos(c2));
+                double phi1 = Angles.deg(StrictMath.acos(c1));
+                double phi2 = Angles.deg(StrictMath.acos(c2));
                 first = base + side * phi1;
                 turnAt = k;
                 yaws[k] = (float) wrapDegrees(-side * (phi1 + phi2));
@@ -2985,7 +2986,7 @@ public final class RouteSearch {
                 } else {
                     double dx = aimInside(px, area[0], area[1]) - px;
                     double dz = aimInside(pz, area[2], area[3]) - pz;
-                    double want = StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
+                    double want = Angles.deg(StrictMath.atan2(-dx, dz));
                     yaws[t] = (float) wrapDegrees(want - yaw);
                 }
                 turnCost += Math.abs(yaws[t]) * config.turnCostPerDegree;
@@ -3270,7 +3271,7 @@ public final class RouteSearch {
 
     private List<Double> approachHeadings(int[] wall, Vec3dCore velocity) {
         List<Double> out = new ArrayList<Double>();
-        out.add(StrictMath.toDegrees(StrictMath.atan2(-wall[0], wall[1])));
+        out.add(Angles.deg(StrictMath.atan2(-wall[0], wall[1])));
         double toward = velocity.x * wall[0] + velocity.z * wall[1];
         double ax = velocity.x - toward * wall[0];
         double az = velocity.z - toward * wall[1];
@@ -3279,7 +3280,7 @@ public final class RouteSearch {
         ax /= along;
         az /= along;
         for (double k : config.ladderCounterDrift) {
-            out.add(StrictMath.toDegrees(StrictMath.atan2(-(wall[0] - k * ax), wall[1] - k * az)));
+            out.add(Angles.deg(StrictMath.atan2(-(wall[0] - k * ax), wall[1] - k * az)));
         }
         return out;
     }
@@ -3338,7 +3339,7 @@ public final class RouteSearch {
             dz = waypoint[1] - p.position.z;
         }
         if (dx * dx + dz * dz < 1.0e-8) return 0f;
-        double want = StrictMath.toDegrees(StrictMath.atan2(-dx, dz));
+        double want = Angles.deg(StrictMath.atan2(-dx, dz));
         return (float) wrapDegrees(want - p.yaw);
     }
 

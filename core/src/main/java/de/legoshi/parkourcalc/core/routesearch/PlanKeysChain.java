@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+
 import java.util.Arrays;
 
 final class PlanKeysChain {
@@ -45,7 +47,7 @@ final class PlanKeysChain {
     void rekey(double[] yaw, int[] sets, int first, int until, double lean, double worth, double[] taste, double soft) {
         double begin = first == 0 ? start : yaw[first - 1];
         int before = first == 0 ? 0 : sets[first - 1];
-        double tilt = Math.toRadians(lean);
+        double tilt = Angles.rad(lean);
         for (int j = 0; j < LEANS; j++) {
             leanSin[j] = Math.sin(tilt * (j - 1));
             leanCos[j] = Math.cos(tilt * (j - 1));
@@ -162,7 +164,7 @@ final class PlanKeysChain {
     }
 
     private void taste(int t, double push, int now, boolean sprints, double worth, double[] taste) {
-        double rad = Math.toRadians(push);
+        double rad = Angles.rad(push);
         double sin = Math.sin(rad);
         double cos = Math.cos(rad);
         double full = size(t, now, sprints);

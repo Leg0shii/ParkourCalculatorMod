@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -97,7 +98,7 @@ final class WindowSearch {
         for (int i = 0; i < keys.length; i++) {
             int forward = side(keys[i], FastMovement.W, FastMovement.S);
             int right = side(keys[i], FastMovement.D, FastMovement.A);
-            out[i] = forward != 0 || right != 0 ? yaws[i] + Math.toDegrees(Math.atan2(right, forward))
+            out[i] = forward != 0 || right != 0 ? yaws[i] + Angles.deg(Math.atan2(right, forward))
                     : drift(trace[i], trace[i + 1]);
         }
         return out;
@@ -112,7 +113,7 @@ final class WindowSearch {
         double dz = b.posZ - a.posZ;
         double x = dx - (Math.abs(a.motionX) < 0.005 ? 0.0 : a.motionX);
         double z = dz - (Math.abs(a.motionZ) < 0.005 ? 0.0 : a.motionZ);
-        return Math.hypot(x, z) < 1.0e-3 ? Math.toDegrees(Math.atan2(-dx, dz)) : Math.toDegrees(Math.atan2(-x, z));
+        return Math.hypot(x, z) < 1.0e-3 ? Angles.deg(Math.atan2(-dx, dz)) : Angles.deg(Math.atan2(-x, z));
     }
 
     private static double[] circle() {
@@ -307,7 +308,7 @@ final class WindowSearch {
             double tx = last ? targetCenter[0] : c.x;
             double tz = last ? targetCenter[1] : c.z;
             if (Math.hypot(tx - x, tz - z) > 0.05) {
-                heading = Math.toDegrees(Math.atan2(x - tx, tz - z));
+                heading = Angles.deg(Math.atan2(x - tx, tz - z));
             }
             Arrays.fill(out, phase.from, phase.to, heading);
             if (!phase.ground) {

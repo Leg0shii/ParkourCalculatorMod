@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.EvenTurns;
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
@@ -2197,7 +2198,7 @@ public final class WaveRoute {
             }
             double dx = ref[l].posX - ref[d].posX;
             double dz = ref[l].posZ - ref[d].posZ;
-            float base = dx * dx + dz * dz > 0.25 ? (float) Math.toDegrees(Math.atan2(-dx, dz)) : yaws[d];
+            float base = dx * dx + dz * dz > 0.25 ? (float) Angles.deg(Math.atan2(-dx, dz)) : yaws[d];
             double bar = outlook(movement, ref[l], l, used) - aimMargin;
             java.util.HashSet<Long> cells = new java.util.HashSet<Long>();
             final List<double[]> scored = new ArrayList<double[]>();

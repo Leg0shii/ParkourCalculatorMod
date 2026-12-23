@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -385,7 +386,7 @@ final class PlanSolver {
             double[] at = c.trail[t + ahead];
             double dx = at[0] - p.posX - coast * p.motionX;
             double dz = at[1] - p.posZ - coast * p.motionZ;
-            out[t] = Math.toDegrees(Math.atan2(-dx, dz));
+            out[t] = Angles.deg(Math.atan2(-dx, dz));
             if (!rollout.step(c.plan, out[t])) {
                 return null;
             }
@@ -633,7 +634,7 @@ final class PlanSolver {
                 dx = alongZ ? face.normalX * press : part;
                 dz = alongZ ? part : face.normalZ * press;
             }
-            out[t] = Math.toDegrees(Math.atan2(-dx, dz));
+            out[t] = Angles.deg(Math.atan2(-dx, dz));
             if (!rollout.step(c.plan, out[t])) {
                 return null;
             }
@@ -663,7 +664,7 @@ final class PlanSolver {
                 dx = alongZ ? face.normalX * press : part;
                 dz = alongZ ? part : face.normalZ * press;
             }
-            out[t] = Math.toDegrees(Math.atan2(-dx, dz));
+            out[t] = Angles.deg(Math.atan2(-dx, dz));
             if (!rollout.step(c.plan, out[t])) {
                 return null;
             }
@@ -691,13 +692,13 @@ final class PlanSolver {
 
     private double[] pressing(PlanCandidate c) {
         double[] headings = along(c);
-        Arrays.fill(headings, 0, Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-c.ladder.normalX, c.ladder.normalZ)));
+        Arrays.fill(headings, 0, Math.min(c.ticks, c.held.release), Angles.deg(Math.atan2(-c.ladder.normalX, c.ladder.normalZ)));
         if (c.held.beside >= 0) {
             PlanLadder beside = c.beside;
-            Arrays.fill(headings, Math.min(c.ticks, c.held.turn), Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-beside.normalX, beside.normalZ)));
+            Arrays.fill(headings, Math.min(c.ticks, c.held.turn), Math.min(c.ticks, c.held.release), Angles.deg(Math.atan2(-beside.normalX, beside.normalZ)));
         }
         if (c.then != null) {
-            Arrays.fill(headings, Math.min(c.ticks, c.held.thenTurn), Math.min(c.ticks, c.held.release), Math.toDegrees(Math.atan2(-c.then.normalX, c.then.normalZ)));
+            Arrays.fill(headings, Math.min(c.ticks, c.held.thenTurn), Math.min(c.ticks, c.held.release), Angles.deg(Math.atan2(-c.then.normalX, c.then.normalZ)));
         }
         return headings;
     }
@@ -1148,7 +1149,7 @@ final class PlanSolver {
             double[] a = c.trail[Math.max(0, t - 1)];
             double[] b = c.trail[Math.min(n, t + LOOK_AHEAD)];
             boolean still = Math.hypot(b[0] - a[0], b[1] - a[1]) < STANDSTILL;
-            headings[t] = still && t > 0 ? headings[t - 1] : Math.toDegrees(Math.atan2(a[0] - b[0], b[1] - a[1]));
+            headings[t] = still && t > 0 ? headings[t - 1] : Angles.deg(Math.atan2(a[0] - b[0], b[1] - a[1]));
         }
         Arrays.fill(headings, n, headings.length, headings[n - 1]);
         return headings;
@@ -1173,7 +1174,7 @@ final class PlanSolver {
                 double[] step = trail.step(n, damping);
                 double[] next = headings.clone();
                 for (int j = 0; j < n; j++) {
-                    next[j] += Math.toDegrees(Math.max(-CHASE_TURN, Math.min(CHASE_TURN, step[j])));
+                    next[j] += Angles.deg(Math.max(-CHASE_TURN, Math.min(CHASE_TURN, step[j])));
                 }
                 double now = distance(c, next);
                 if (now < off * CHASE_GAIN) {
