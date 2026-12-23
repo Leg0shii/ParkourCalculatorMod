@@ -1187,6 +1187,7 @@ final class ExactLearn {
     private int firmTo;
     private double[] ready;
     private int readyFrom;
+    private boolean apart;
     private long endings;
     private long ended;
     private long quicks;
@@ -1581,7 +1582,9 @@ final class ExactLearn {
         origin = path[from - 1].to;
         base = from;
         off = from - 1;
+        apart = true;
         boolean dead = old == null ? solve(length) : lent(length, old, row);
+        apart = false;
         double[] why = dead ? reason(length) : null;
         origin = had;
         base = 0;
@@ -1617,7 +1620,7 @@ final class ExactLearn {
             for (int t = point != null ? base + 1 : Math.max(1, base); t < length; t++) {
                 double[] state = state(t);
                 List<double[]> have = used.get(t);
-                if (t == base) {
+                if (t == base && !(seeks && apart)) {
                     double[] row = origin.beyond(state);
                     if (row != null) {
                         have.add(row);
@@ -1692,7 +1695,7 @@ final class ExactLearn {
         solver.begin(length, 0.5 * (box[0] + box[1]), 0.5 * (box[2] + box[3]), 0.0, 0.0);
         solver.push[0] = 0.01;
         for (int axis = 0; axis < 2; axis++) {
-            double half = 0.5 * (box[2 * axis + 1] - box[2 * axis]) + 1.0e-6;
+            double half = 0.5 * (box[2 * axis + 1] - box[2 * axis]) + (seeks && apart ? 2.0 * ASIDE : 1.0e-6);
             solver.crept[axis] = true;
             solver.carry[axis] = 0.0;
             solver.creep(0, axis, -half, half);
@@ -1724,7 +1727,7 @@ final class ExactLearn {
             int high = low + 1;
             solver.stop[i] = step.stop[axis];
             solver.keep[i] = step.keep[axis];
-            double aside = seeks && (THIN & 8) != 0 && (tick == 0 || tick > base && !part[tick - 1].step.free(axis)) ? ASIDE : 0.0;
+            double aside = seeks && (THIN & 8) != 0 && (tick == 0 || (tick > base || apart) && !part[tick - 1].step.free(axis)) ? ASIDE : 0.0;
             solver.between(ExactChainSolver.PLACE, t, axis, b.place[low] - aside, b.place[high] + aside);
             if (loose) {
                 solver.crept[i] = true;
