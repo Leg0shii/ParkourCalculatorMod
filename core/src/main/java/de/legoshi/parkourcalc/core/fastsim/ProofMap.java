@@ -210,6 +210,7 @@ final class ProofMap {
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
+    private static final double SPRING = 0.2;
     private static final double SOAKED = 0.001;
     private static final int SLICES = Integer.getInteger("pkc.back.slices", 8);
     private static final double LOW = 1.65F;
@@ -1095,6 +1096,14 @@ final class ProofMap {
         return under(x0, x1, z0, z1, node.low, node.high, walked[1] + EDGE);
     }
 
+    private boolean perched(ExactPads around, Pad p) {
+        for (Pad q : around.around(p, past, p.low - SPRING - EDGE, p.low + SPRING + STEP + EDGE)) {
+            if (q == p || q.touch() || q.low > p.low + SPRING + STEP + EDGE || q.low < p.low - SPRING - EDGE || gap(p, q.x0, q.x1, q.z0, q.z1) > past) continue;
+            if (q.low > p.low + EDGE || q.hang > q.low) return true;
+        }
+        return false;
+    }
+
     private double dropped(Pad p, double floor) {
         if (p.fed < Double.POSITIVE_INFINITY) return blip(Math.min(highest, p.fed), floor);
         int n = 1;
@@ -1192,6 +1201,8 @@ final class ProofMap {
             p.high = Math.min(highest, most);
         }
         ExactPads around = grid != null ? grid : new ExactPads(pads, stop);
+        around.bound();
+        for (Pad p : pads) if (p.slime && !p.touch() && p.high < p.low + SPRING && perched(around, p)) p.high = Math.min(highest, p.low + SPRING);
         boolean more = true;
         while (more) {
             more = false;
