@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 final class PlanRoot {
 
+    private static final boolean FROM_EDGE = !"false".equals(System.getProperty("pkc.plan.opensFromEdge"));
     private static final int MOST_KICKS = 3;
     private static final int KICK_SPAN = 3;
     static final double PLACES = 50.0;
@@ -118,6 +119,12 @@ final class PlanRoot {
     }
 
     synchronized boolean possible(int last, int ticks, PlanCells[][] remaining, AtomicLong work) {
+        if (FROM_EDGE && offset == 0 && map.origin.onGround && map.start >= 0) {
+            PlanCells open = remaining[ticks][map.start];
+            if (open != null && ways.forward.meets(map.origin(), open)) {
+                return true;
+            }
+        }
         if (opening == null || last > openedTo) {
             openedTo = last;
             opening = new PlanOpening(map, last - offset);

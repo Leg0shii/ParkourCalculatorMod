@@ -38,7 +38,7 @@ public class WindowSidesTest {
     public void oneWallStopsOnlyItsAxis() {
         corner();
         FastPlayer p = moved(1.9, 1.9);
-        new WindowSides.Side(0, EAST).stops(world, p, 1.6, 1.6);
+        new WindowSides.Side(0, EAST).stops(world, p, 1.6, 1.6, 1);
         assertEquals(EAST, p.posX, 0.0);
         assertEquals(0.0, p.motionX, 0.0);
         assertEquals(1.9, p.posZ, 0.0);
@@ -53,7 +53,7 @@ public class WindowSidesTest {
         WindowSides.Side south = WindowSides.joined(2, SOUTH, null);
         for (WindowSides.Side both : new WindowSides.Side[]{WindowSides.joined(2, SOUTH, east), WindowSides.joined(0, EAST, south)}) {
             FastPlayer p = moved(1.9, 1.9);
-            both.stops(world, p, 1.6, 1.6);
+            both.stops(world, p, 1.6, 1.6, 1);
             assertEquals(EAST, p.posX, 0.0);
             assertEquals(SOUTH, p.posZ, 0.0);
             assertEquals(0.0, p.motionX, 0.0);
