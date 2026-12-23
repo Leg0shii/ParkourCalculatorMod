@@ -94,7 +94,7 @@ public final class FabricMinecraftAccess implements MinecraftAccess {
     @Override
     public FastWorld snapshotFastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ, List<BlockPatch> patches) {
         //? if >=26.1 {
-        if (Boolean.getBoolean("pkc.route.fabric263")) {
+        if (!"false".equals(System.getProperty("pkc.route.fabric263"))) {
             return FastWorldSnapshot.take(minX, minY, minZ, maxX, maxY, maxZ, patches);
         }
         //?}

@@ -112,7 +112,7 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
     public FastWorld snapshotFastWorld(int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
             List<BlockPatch> patches) {
         //? if >=1.12 {
-        if (!Boolean.getBoolean("pkc.route.forge1122")) return null;
+        if ("false".equals(System.getProperty("pkc.route.forge1122"))) return null;
         return FastWorldSnapshot.take(minX, minY, minZ, maxX, maxY, maxZ, patches);
         //?} else {
         /*return FastWorldSnapshot.take(minX, minY, minZ, maxX, maxY, maxZ, patches);
