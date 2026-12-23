@@ -36,6 +36,8 @@ final class RouteOrderFlight {
     private static final double SLOWER = 1.0e-3;
     private static final double INSIDE = 1.0e-3;
     private static final double FITS = 2.5e-11;
+    private static final double ROOMY = 0.04;
+    double fits = FITS;
     private static final int LONGER = 200;
     private static final double STIFFER = 1.0e6;
     private static final int ROUNDS = 30;
@@ -905,7 +907,12 @@ final class RouteOrderFlight {
         return !Double.isNaN(relax.halt(alongX, t));
     }
 
+    double room() {
+        return inside;
+    }
+
     void exactly(double room) {
+        fits = Math.max(FITS, ROOMY * room * room);
         inside = room;
         clear = room;
         relax.most = LONGER;
@@ -1236,7 +1243,7 @@ final class RouteOrderFlight {
             }
             now = again(wishX, wishZ, most);
         }
-        if (now <= Math.max(FITS, miss)) {
+        if (now <= Math.max(fits, miss)) {
             return now;
         }
         System.arraycopy(wasX, 0, relax.leanX, 0, n);
@@ -1285,7 +1292,7 @@ final class RouteOrderFlight {
     double again(double wishX, double wishZ, double most) {
         Object[] before = relax.saved();
         double miss = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
-        if (miss <= FITS) {
+        if (miss <= fits) {
             return miss;
         }
         Object[] known = relax.saved();

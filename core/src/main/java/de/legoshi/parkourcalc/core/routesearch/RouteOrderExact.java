@@ -32,7 +32,7 @@ final class RouteOrderExact {
     private static final double WHOLE = 0.999;
     private static final int SLOWS = 6;
     private static final int AHEAD = 14;
-    private static final double ENOUGH = 2.5e-11;
+    private static final double STRAYS = 3.0e-4;
     private static final double LOST_WAY = 4.0e-4;
 
     private final RouteOrderFlight flight;
@@ -119,7 +119,7 @@ final class RouteOrderExact {
             double least = Double.MAX_VALUE;
             double cheapest = Double.MAX_VALUE;
             String refused = "";
-            for (int way = 0; way < WAYS.length && cheapest > ENOUGH; way++) {
+            for (int way = 0; way < WAYS.length && cheapest > flight.fits; way++) {
                 boolean goes = way == 0 ? must || much > HALF : way != 1 || !must && much <= HALF;
                 if (way >= SLANTED && !(must && much > HALF) || must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
                     continue;
@@ -165,7 +165,7 @@ final class RouteOrderExact {
                     yaws[k] = yaw;
                 }
             }
-            if (best == null || least > LOST_WAY) {
+            if (best == null || least > Math.pow(flight.room() + STRAYS, 2)) {
                 if (tells) {
                     refused += String.format(Locale.ROOT, " at %.6f %.4f %.6f hits %s%s%s was%s", at.posX, at.posY, at.posZ, at.collidedHorizontally, flight.limits(k), flight.limits(k + 1), last);
                     refused += " NOW" + was;
@@ -202,7 +202,7 @@ final class RouteOrderExact {
             int best = 0;
             double fewest = Double.MAX_VALUE;
             for (int way : new int[]{0, ahead, -ahead}) {
-                if (fewest > ENOUGH) {
+                if (fewest > flight.fits) {
                     flight.slow(alongX, key >> 1, way);
                     flight.passed(from, p);
                     double off = flight.again(wishX, wishZ, SLACK);
