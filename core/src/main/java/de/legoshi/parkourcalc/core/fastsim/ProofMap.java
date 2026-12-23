@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,7 @@ final class ProofMap {
     private static final double[] NOTHING = new double[0];
     private static final int PARTS = 6;
     private static final double[] SPEEDS = speeds();
+    private static final boolean JOINS = !"false".equals(System.getProperty("pkc.map.joins"));
     private static final boolean SEALS = !"false".equals(System.getProperty("pkc.map.seals"));
     private static final boolean LEDGES = !"false".equals(System.getProperty("pkc.map.ledges"));
     int ledges;
@@ -397,6 +399,51 @@ final class ProofMap {
         loosen();
         grid = new ExactPads(pads, stop);
         for (Head h : heads) spread(h);
+        if (JOINS) join();
+    }
+
+    private void join() {
+        List<Pad> out = new ArrayList<Pad>();
+        Map<List<Object>, List<Pad>> floors = new LinkedHashMap<List<Object>, List<Pad>>();
+        for (Pad p : pads) {
+            if (plain(p)) floors.computeIfAbsent(Arrays.<Object>asList(p.low, p.high, p.sealed), any -> new ArrayList<Pad>()).add(p);
+            else out.add(p);
+        }
+        int before = pads.size();
+        for (List<Pad> floor : floors.values()) out.addAll(joined(joined(floor, true), false));
+        if (out.size() == before) return;
+        pads = out;
+        grid = new ExactPads(pads, stop);
+    }
+
+    private boolean plain(Pad p) {
+        return !p.touch() && !p.goal && !p.slime && p.straight && !p.snags && !p.trips && p.near.length == 0 && p.hang <= p.low && p.foot >= p.low && !slick(p) && bumps(p).length == 0;
+    }
+
+    private static List<Pad> joined(List<Pad> all, boolean wide) {
+        Map<List<Double>, List<Pad>> rows = new LinkedHashMap<List<Double>, List<Pad>>();
+        for (Pad p : all) rows.computeIfAbsent(wide ? Arrays.asList(p.z0, p.z1) : Arrays.asList(p.x0, p.x1), any -> new ArrayList<Pad>()).add(p);
+        List<Pad> out = new ArrayList<Pad>();
+        for (List<Pad> row : rows.values()) {
+            row.sort((a, b) -> Double.compare(wide ? a.x0 : a.z0, wide ? b.x0 : b.z0));
+            Pad last = null;
+            for (Pad p : row) {
+                if (last == null || (wide ? p.x0 > last.x1 : p.z0 > last.z1)) {
+                    if (last != null) out.add(last);
+                    last = p;
+                    continue;
+                }
+                Pad made = new Pad(Math.min(last.x0, p.x0), Math.max(last.x1, p.x1), Math.min(last.z0, p.z0), Math.max(last.z1, p.z1), p.low, p.high, false, false);
+                made.sealed = p.sealed;
+                made.straight = true;
+                made.foot = p.foot;
+                made.pace = p.pace;
+                made.soar = p.soar;
+                last = made;
+            }
+            if (last != null) out.add(last);
+        }
+        return out;
     }
 
     private void reach(boolean ground, double keep, double[] leads, double[] pushes) {
