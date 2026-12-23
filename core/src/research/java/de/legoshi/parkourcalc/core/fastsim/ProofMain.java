@@ -334,13 +334,8 @@ public final class ProofMain {
             run.gate.pinTick = (int) pin[0];
             run.gate.pinned = new ProofSearch.Goal(pin[2], pin[3], pin[4], pin[5], pin[1], ExactCase.GOAL_TOLERANCE);
         }
-        String pins = System.getProperty("pkc.gate.pins");
         String heights = System.getProperty("pkc.gate.heights");
-        if (run.gate == null && (pins != null || heights != null)) run.gate = new ExactGate(goal);
-        if (pins != null) for (String one : pins.split(";")) {
-            String[] v = one.split(":");
-            run.gate.pins.put(Integer.parseInt(v[0]), new ProofSearch.Goal(Double.parseDouble(v[2]), Double.parseDouble(v[3]), Double.parseDouble(v[4]), Double.parseDouble(v[5]), Double.parseDouble(v[1]), ExactCase.GOAL_TOLERANCE));
-        }
+        if (run.gate == null && heights != null) run.gate = new ExactGate(goal);
         if (heights != null) for (String one : heights.split(";")) {
             String[] v = one.split(":");
             run.gate.heights.put(Integer.parseInt(v[0]), new double[]{Double.parseDouble(v[1]), Double.parseDouble(v[2])});
