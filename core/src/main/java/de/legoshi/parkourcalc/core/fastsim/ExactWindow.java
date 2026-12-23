@@ -12,6 +12,9 @@ import java.util.function.IntFunction;
 final class ExactWindow {
 
     static final int PASSES = 3;
+    private static final double LED = Double.parseDouble(System.getProperty("pkc.rail.led", "0.4"));
+    private static final boolean CLIP = !"false".equals(System.getProperty("pkc.rail.clip"));
+    private static final boolean DIRECT = !"false".equals(System.getProperty("pkc.rail.direct"));
     private static final boolean LAZY_TUBE = !"false".equals(System.getProperty("pkc.rail.lazyTube"));
     private static final boolean LAZY = !"false".equals(System.getProperty("pkc.rail.lazy"));
     static final int ROUNDS = 3;
@@ -22,7 +25,7 @@ final class ExactWindow {
     private static final int AFTER = 12;
     private static final int WORTH = 25;
     private static final double BESIDE = 1.5;
-    private static final double JOINT = Double.parseDouble(System.getProperty("pkc.rail.joint", "1.5"));
+    private static final double JOINT = Double.parseDouble(System.getProperty("pkc.rail.joint", "0.3"));
     private static final int WIDE = Integer.getInteger("pkc.rail.wide", 36);
     private static final int EARLY = 2;
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.rail.close"));
@@ -121,6 +124,11 @@ final class ExactWindow {
                 if (now == null) return;
                 path = now;
             }
+            if (say != null && part != null) {
+                FastPlayer won = along(part, less).get(joint - less);
+                FastPlayer old = path.get(joint);
+                say.accept(String.format(Locale.ROOT, "PART at %d by %.3f %.3f speed %.3f %.3f was %.3f %.3f", joint, won.posX - old.posX, won.posZ - old.posZ, won.motionX, won.motionZ, old.motionX, old.motionZ));
+            }
             if (part != null && ask(path, goal, from, to, less, along(part, less), nanos / 2, over) == ExactRun.Decide.FOUND) {
                 said = "found";
                 return;
@@ -204,11 +212,14 @@ final class ExactWindow {
         run.watch = watch;
         run.say = say;
         run.decide = end;
-        double beside = thin > 0.0 ? thin : tube ? TUBES[Math.min(round, TUBES.length - 1)] : TUBE;
-        if (tube || thin > 0.0 || close()) run.ahead.add(new ExactLandNear(Collections.singletonList(way), problem.horizon, EARLY, beside, beside));
+        boolean led = guide != null && LED > 0.0;
+        double beside = led ? LED : thin > 0.0 ? thin : tube ? TUBES[Math.min(round, TUBES.length - 1)] : TUBE;
+        boolean close = led || tube || thin > 0.0 || close();
+        if (close) run.ahead.add(new ExactLandNear(Collections.singletonList(led ? guide : way), problem.horizon, led ? 0 : EARLY, beside, beside));
         run.ahead.add(rail);
+        if (CLIP) run.cuts = rail.clip(close ? beside : BESIDE, close ? EARLY : -1);
         List<ExactRun.Pass> passes = new ArrayList<ExactRun.Pass>();
-        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < PASSES)) passes.add(pass);
+        for (ExactRun.Pass pass : run.passes) if (!pass.paired && (!DIRECT || pass.box || !pass.rough()) && (round + 1 == ROUNDS || pass.sets == 1 && passes.size() < (DIRECT ? PASSES - 1 : PASSES))) passes.add(pass);
         run.passes = guide == null ? passes : Arrays.asList(passes.get(0), passes.get(passes.size() - 1));
         ExactReport report = run.run(Math.max(1L, until - System.nanoTime()));
         moves = end.found();

@@ -125,7 +125,7 @@ public final class ExactLandPieces {
         ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
         decide.walk.anew = ANEW;
-        decide.walk.orders = lap -> turned(rail.along((KIND + lap) % ExactRail.KINDS), lap / ExactRail.KINDS);
+        decide.walk.orders = lap -> turned(rail.along((KIND + lap) % ExactRail.KINDS, 0), lap / ExactRail.KINDS);
         if (LOUD) decide.walk.say = System.out::println;
         ExactRun run = new ExactRun(c);
         run.threads = 1;
