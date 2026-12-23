@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntFunction;
+import java.util.function.IntPredicate;
 
 final class RouteOrderExact {
 
@@ -51,6 +52,7 @@ final class RouteOrderExact {
     int reached;
     private int ended;
     BooleanSupplier stopped = () -> false;
+    IntPredicate quits = tick -> false;
 
     RouteOrderExact(RouteOrderFlight flight, IntFunction<FastWorld> worlds, RouteGoal goal, List<double[]> goalRects) {
         this.flight = flight;
@@ -98,6 +100,9 @@ final class RouteOrderExact {
             if (steered != null) {
                 note = text.toString();
                 return steered;
+            }
+            if (quits.test(ended)) {
+                break;
             }
             same = ended == before ? same + 1 : 0;
             before = ended;

@@ -214,7 +214,7 @@ final class RouteOrderTune {
             best = adopted(checked(best, false));
             Plan next = null;
             Plan from = best;
-            List<Plan> starts = solved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()));
+            List<Plan> starts = improved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()), Double.POSITIVE_INFINITY);
             Plan quick = together(best, starts);
             if (quick != null) {
                 best = further(best, quick);
@@ -226,7 +226,13 @@ final class RouteOrderTune {
                 continue;
             }
             widened();
-            starts = solved(promising(best, moved(best, true)));
+            long t0 = System.nanoTime();
+            List<Plan> ranked = promising(best, moved(best, true));
+            long t1 = System.nanoTime();
+            starts = improved(ranked, Double.POSITIVE_INFINITY);
+            if (note != null) {
+                note.accept(String.format(Locale.ROOT, "RANKED %d in %.2f s, solved in %.2f s", ranked.size(), (t1 - t0) / 1.0e9, (System.nanoTime() - t1) / 1.0e9));
+            }
             if (note != null) {
                 note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
             }
