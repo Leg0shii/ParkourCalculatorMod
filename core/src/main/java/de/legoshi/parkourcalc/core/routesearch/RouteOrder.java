@@ -81,6 +81,7 @@ final class RouteOrder {
     private static final double SAME_GRIP = 8.0;
     private static final double SAME_FALL = 32.0;
     private static final double SAME_BOUNCE = 20.0;
+    private static final boolean SPRUNG = !"false".equals(System.getProperty("pkc.order.sprung"));
     private static final double SAME_WAY = 0.85;
     private static final double SAME_STATE = 0.05;
     private static final double SAME_REAL = 2.0e-3;
@@ -2113,7 +2114,7 @@ final class RouteOrder {
             int behind = hops.size() - hop;
             RouteOrderLabel old = behind <= rest ? known.get(known.size() - behind) : hops.get(hop);
             List<RouteOrderLabel.Turn> turns = old.turns.isEmpty() ? hops.get(hop).turns : old.turns;
-            return turns.stream().filter(turn -> turn.tick <= 0 && turn.side < 2 * RouteOrderDual.SIDES).collect(Collectors.toList());
+            return turns.stream().filter(turn -> turn.tick <= 0 && (turn.side < 2 * RouteOrderDual.SIDES || turn.side == RouteOrderFlight.PATH)).collect(Collectors.toList());
         }
 
         private double least(RouteOrderFlight flight, int[] now, RouteOrderLabel label, double cut) {
@@ -2921,7 +2922,9 @@ final class RouteOrder {
     int lost = PlanMap.NONE;
 
     private RouteOrderLabel start() {
-        RouteOrderLabel start = new RouteOrderLabel(null, from == map.origin ? map.start : map.surfaceUnder(from), 0, 0, null, from == map.origin ? map.origin() : map.at(from), 0.0, false);
+        int under = from == map.origin ? map.start : map.surfaceUnder(from);
+        double bounce = SPRUNG && under >= 0 && map.surfaces[under].bouncy && from.motionY > 0.0 ? from.motionY : 0.0;
+        RouteOrderLabel start = new RouteOrderLabel(null, under, 0, 0, null, from == map.origin ? map.origin() : map.at(from), bounce, false);
         start.x = new double[]{from.posX};
         start.z = new double[]{from.posZ};
         start.moveX = from.motionX;
