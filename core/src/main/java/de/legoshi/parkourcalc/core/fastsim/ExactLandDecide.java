@@ -19,9 +19,11 @@ final class ExactLandDecide implements ExactRun.Decide {
     Consumer<ExactLearn> before;
     long failed;
     private static final boolean ALIKE = Boolean.getBoolean("pkc.learn.alike");
+    long anew;
     int threads = Integer.getInteger("pkc.learn.threads", 1);
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 
+    private static final int LAPS = 3;
     private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
     private ExactLearn last;
@@ -47,14 +49,27 @@ final class ExactLandDecide implements ExactRun.Decide {
         for (int i = 1; i < threads; i++) walks.add(new ExactLearn(learn));
         for (int i = learn.order == null ? 0 : 1; i < walks.size(); i++) walks.get(i).order = orders.apply(i);
         List<Thread> others = new ArrayList<Thread>();
-        for (final ExactLearn walk : walks) {
-            walk.stop = over;
-            walk.lander = way -> lands(walk, way, over);
+        for (int i = 0; i < threads; i++) {
+            final int worker = i;
+            final ExactLearn first = walks.get(i);
             Runnable job = () -> {
-                int answer = walk.run(end - System.nanoTime());
-                if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
+                ExactLearn walk = first;
+                for (int lap = 0; ; lap++) {
+                    final ExactLearn now = walk;
+                    now.stop = over;
+                    now.lander = way -> lands(now, way, over);
+                    long left = end - System.nanoTime();
+                    int answer = now.run(anew > 0L ? Math.min(left, anew << Math.min(20, lap / LAPS)) : left);
+                    if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
+                    if (anew <= 0L || over.getAsBoolean()) return;
+                    walk = new ExactLearn(learn);
+                    walk.order = orders.apply(worker + (lap + 1) * threads);
+                    synchronized (walks) {
+                        walks.add(walk);
+                    }
+                }
             };
-            if (walks.size() == 1) job.run();
+            if (threads == 1) job.run();
             else others.add(new Thread(job, "route learn " + others.size()));
         }
         final Throwable[] broken = {null};
