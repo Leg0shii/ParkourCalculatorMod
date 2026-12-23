@@ -162,7 +162,8 @@ public final class RouteSearchController {
     private static final long PLAN_WATER_WORK = Long.getLong("pkc.route.planWaterWork", 90_000_000L);
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
     private static final boolean RETRY_PLAN_WAITS = Boolean.getBoolean("pkc.route.retryPlanWaits");
-    private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
+    private static final long CARRIED_NANOS = Long.getLong("pkc.route.carriedMs", 2000L) * 1_000_000L;
+    private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 1);
     private static final boolean KEEP_LATER = !"false".equals(System.getProperty("pkc.route.keepLater"));
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
     private static final boolean OFFERS = !"false".equals(System.getProperty("pkc.route.offers"));
@@ -319,6 +320,7 @@ public final class RouteSearchController {
     private volatile Object tailRun;
     private volatile Object planRun;
     private volatile Object carriedRun;
+    private volatile long retryPlanAt;
     private volatile List<InputRow> carriedLead;
     private final java.util.concurrent.atomic.AtomicReference<List<InputRow>> carriedRows =
             new java.util.concurrent.atomic.AtomicReference<List<InputRow>>();
@@ -2664,6 +2666,7 @@ public final class RouteSearchController {
             long t0 = System.nanoTime();
             try {
                 while (RETRY_PLAN_WAITS && !endInAir && carriedPlanRuns() && tailsWanted(run)) Thread.sleep(TAIL_POLL_MILLIS);
+                retryPlanAt = System.nanoTime();
                 frontPlan(run, f, template, g, note);
             } catch (Throwable e) {
                 note.append(" failed: ").append(e);
@@ -2708,8 +2711,13 @@ public final class RouteSearchController {
         while (!tailWarm && feed.ticks() == 0 && frontRows == null && tailsWanted(run)) Thread.sleep(TAIL_POLL_MILLIS);
     }
 
+    private boolean carriedIsOver() {
+        long began = retryPlanAt;
+        return began != 0L && System.nanoTime() - began > CARRIED_NANOS;
+    }
+
     private boolean planWanted(Object run) {
-        return tailsWanted(run) || !portfolioStopped && carriedRun == run;
+        return tailsWanted(run) || !portfolioStopped && carriedRun == run && !carriedIsOver();
     }
 
     private int leadTicks(Object run) {
@@ -2726,6 +2734,7 @@ public final class RouteSearchController {
 
     private void dropCarried() {
         carriedRun = null;
+        retryPlanAt = 0L;
         carriedLead = null;
         carriedRows.set(null);
     }
