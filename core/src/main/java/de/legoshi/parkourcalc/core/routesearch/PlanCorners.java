@@ -119,6 +119,13 @@ final class PlanCorners {
             boolean begun = whole.begin(Collections.singletonList(ask.plan));
             boolean open = begun && whole.relax(POSSIBLE) < POSSIBLE;
             boolean landed = open && whole.land(LANDINGS);
+            if (!landed && PlanSlack.mayRun(ask.plan)) {
+                whole.runs = true;
+                boolean fits = whole.begin(Collections.singletonList(ask.plan)) && whole.relax(POSSIBLE) < POSSIBLE;
+                landed = fits && whole.land(LANDINGS);
+                open |= fits;
+                whole.runs = false;
+            }
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
             ask.by.tell(open, landed);
@@ -182,6 +189,11 @@ final class PlanCorners {
             long workBefore = work();
             PlanWholeSolver whole = !ask.by.hops && ask.plan.held == null ? solver : from(ask.root);
             boolean lands = whole.landLater(Collections.singletonList(ask.plan), POSSIBLE, LANDINGS);
+            if (!lands && PlanSlack.mayRun(ask.plan)) {
+                whole.runs = true;
+                lands = whole.landLater(Collections.singletonList(ask.plan), POSSIBLE, LANDINGS);
+                whole.runs = false;
+            }
             ask.by.nanos.addAndGet(System.nanoTime() - began);
             ask.by.works.addAndGet(work() - workBefore);
             ask.by.tellAgain(lands, cost(work() - workBefore, System.nanoTime() - began));

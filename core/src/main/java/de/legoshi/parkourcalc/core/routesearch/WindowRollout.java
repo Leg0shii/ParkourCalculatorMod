@@ -86,6 +86,7 @@ final class WindowRollout {
     PlanWholeWorlds whole;
     double[] heights;
     WindowSides.Side stop;
+    private boolean runs;
     boolean ignoreInertia;
     boolean capped;
     long ticks;
@@ -158,6 +159,17 @@ final class WindowRollout {
         rests[alongX ? 0 : 1][tick] = true;
         resting = true;
         knownPlan = null;
+    }
+
+    void runs(boolean on) {
+        if (runs != on) {
+            runs = on;
+            knownPlan = null;
+        }
+    }
+
+    boolean runs() {
+        return runs;
     }
 
     void moveOn() {
@@ -393,7 +405,7 @@ final class WindowRollout {
         if (eased[t] != 0 && climbsTo[t] < 0 && !steps) {
             keys[t] = eased(keys[t], eased[t]);
         }
-        if (contact.climbedTo && t == contact.slack) {
+        if (!runs && contact.climbedTo && t == contact.slack) {
             keys[t] &= ~(FastMovement.W | FastMovement.A);
         }
         pushed[t] = GRIPS && climbsTo[t] >= 0 && !p.onGround && !p.inWater && (keys[t] & FastMovement.A) != 0 && (keys[t] & FastMovement.W) != 0;
@@ -533,7 +545,7 @@ final class WindowRollout {
         double x = -Math.sin(Math.toRadians(heading));
         double z = Math.cos(Math.toRadians(heading));
         double[] way = {x, z};
-        if (t < contact.release && (t < contact.slipAt || t >= contact.slipTo)) {
+        if (t < contact.release && t != contact.slack && (t < contact.slipAt || t >= contact.slipTo)) {
             boolean slipped = PlanMovesSlips.slipped(contact, t);
             boolean turned = slipped || t >= contact.turn - SOONER && contact.beside.within(p, push);
             hold(turned ? contact.beside : contact.grip, turned && !slipped ? contact.grip : null, KEEPS_OFF && !contact.endsAtGrab ? contact.sides : NO_SIDES, p, push, way);
@@ -597,7 +609,13 @@ final class WindowRollout {
             high = side > 0 ? Math.min(high, most) : high;
         }
         double along = Math.max(low, Math.min(high, alongX ? way[0] : way[1]));
-        along = Math.max(-1.0 + LEAST_PRESS, Math.min(1.0 - LEAST_PRESS, along));
+        double most = 1.0 - LEAST_PRESS;
+        if (runs) {
+            double off = alongX ? face.normalZ * (face.wall - p.posZ - p.motionZ) : face.normalX * (face.wall - p.posX - p.motionX);
+            double need = off / push + LEAST_PRESS;
+            most = need > LEAST_PRESS && need < 1.0 ? Math.min(most, Math.sqrt(1.0 - need * need)) : most;
+        }
+        along = Math.max(-most, Math.min(most, along));
         double into = Math.sqrt(1.0 - along * along);
         way[0] = alongX ? along : face.normalX * into;
         way[1] = alongX ? face.normalZ * into : along;
