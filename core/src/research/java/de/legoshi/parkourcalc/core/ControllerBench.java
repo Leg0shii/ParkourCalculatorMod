@@ -11,6 +11,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.Movement263;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.fastsim.RouteBenchSuite;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
@@ -74,6 +75,7 @@ public final class ControllerBench {
         FastWorld base = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
         MovementRules rules = MovementRules.forVersion(System.getProperty("pkc.ctl.rules", "1.8.9"));
         base.play(rules);
+        if (rules.carriedPosition) rekind(base);
         List<FastParityRun.OverrideRow> overrides = FastParityRun.loadOverrides(System.getProperty("pkc.probe.overrides"));
         double seconds = Double.parseDouble(System.getProperty("pkc.suite.seconds", "60"));
         int threads = Integer.getInteger("pkc.probe.threads", 2);
@@ -759,6 +761,17 @@ public final class ControllerBench {
             if (list == null || list.isEmpty() || list == applied) return;
             applied = list;
             patch(world, list);
+        }
+    }
+
+    private static void rekind(FastWorld world) {
+        for (int x = world.minX(); x <= world.maxX(); x++) {
+            for (int z = world.minZ(); z <= world.maxZ(); z++) {
+                for (int y = world.minY(); y <= world.maxY(); y++) {
+                    BlockKind k = world.at(x, y, z);
+                    if (k != BlockKind.EMPTY) world.set(x, y, z, Movement263.kind(k.id, k.meta, k.slipperiness, k.boxes, false));
+                }
+            }
         }
     }
 
