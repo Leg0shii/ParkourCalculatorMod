@@ -115,6 +115,17 @@ final class ExactRail implements ExactLookAhead {
         return (from, edge) -> away(edge, kind);
     }
 
+    ExactLearn.Order beside(double byX, double byZ) {
+        return (start, edge) -> {
+            int t = Math.min(edge.to.tick, path.size() - 1);
+            double part = t <= from || t >= to ? 0.0 : Math.min(1.0, 4.0 * Math.min(t - from, to - t) / (to - from));
+            FastPlayer p = path.get(Math.max(0, t - 1));
+            FastPlayer q = path.get(t);
+            return Math.abs(q.posY - edge.to.y) + Math.abs(q.motionY - edge.to.vy) + (q.onGround == edge.to.ground ? 0.0 : 0.2)
+                    + 2.0 * Math.max(0.0, edge.all.off(p.posX + part * byX, p.posZ + part * byZ, q.posX + part * byX, q.posZ + part * byZ));
+        };
+    }
+
     private double away(ExactLearn.Edge edge, int kind) {
         int t = edge.to.tick;
         double least = Double.MAX_VALUE;

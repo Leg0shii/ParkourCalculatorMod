@@ -6,6 +6,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 
 public final class ExactLandRoam {
 
@@ -14,6 +15,8 @@ public final class ExactLandRoam {
     private static final double LONGER = 2.0;
     private static final double SHORTEST = Double.parseDouble(System.getProperty("pkc.roam.first", "6"));
     private static final int EDGE = 24;
+    private static final double DRIFT = Double.parseDouble(System.getProperty("pkc.roam.drift", "0"));
+    private static final double MOVED = 0.05;
 
     private static final class Arm {
         final int wide;
@@ -43,6 +46,8 @@ public final class ExactLandRoam {
     private List<String> rows;
     private List<FastPlayer> path;
     private int version;
+    private int quiet;
+    private final Random dice = new Random(Long.getLong("pkc.roam.seed", 1L));
 
     private ExactLandRoam(RouteBenchSuite.Problem problem, String route, String out, double each, double total) throws Exception {
         this.problem = problem;
@@ -79,6 +84,7 @@ public final class ExactLandRoam {
     private void work(int worker) {
         try {
             for (Arm arm = next(); arm != null; arm = next()) {
+                if (DRIFT > 0.0 && drifts()) drift(arm, worker);
                 List<FastPlayer> from;
                 List<String> keys;
                 int asked;
@@ -106,16 +112,76 @@ public final class ExactLandRoam {
         }
     }
 
+    private synchronized boolean drifts() {
+        if (++quiet < Math.max(4, arms.size() / 4)) return false;
+        quiet = 0;
+        return true;
+    }
+
+    private void drift(Arm arm, int worker) throws Exception {
+        List<FastPlayer> from;
+        List<String> keys;
+        int asked;
+        int at;
+        double[] aside;
+        synchronized (this) {
+            from = path;
+            keys = rows;
+            asked = version;
+            Arm place = arms.get(dice.nextInt(arms.size()));
+            at = Math.min(place.at, from.size() - 7);
+            double turn = 2.0 * Math.PI * dice.nextDouble();
+            aside = new double[] {DRIFT * StrictMath.cos(turn), DRIFT * StrictMath.sin(turn)};
+        }
+        String[] answer = {"failed"};
+        List<String> all = null;
+        long since = System.nanoTime();
+        try {
+            all = ExactLandPieces.ask(problem, from, keys, at, arm.wide, 1.5 * DRIFT, Math.min(SHORTEST, left()), answer, ExactRail.NEAREST, 0, aside);
+        } catch (Exception e) {
+            answer[0] = "failed " + e;
+        }
+        List<FastPlayer> way = all == null ? null : replay(all, worker);
+        synchronized (this) {
+            double moved = 0.0;
+            int low = Integer.MAX_VALUE;
+            int high = 0;
+            for (int t = 0; way != null && t < Math.min(way.size(), from.size()); t++) {
+                double by = Math.max(Math.abs(way.get(t).posX - from.get(t).posX), Math.abs(way.get(t).posZ - from.get(t).posZ));
+                moved = Math.max(moved, by);
+                if (by <= MOVED) continue;
+                low = Math.min(low, t);
+                high = Math.max(high, t);
+            }
+            System.out.println(String.format(Locale.ROOT, "ROAM drift from %d wide %d: %s %.1fs moved %.2f from %d to %d", at, arm.wide, answer[0], (System.nanoTime() - since) / 1.0e9, moved, low == Integer.MAX_VALUE ? -1 : low, high));
+            if (way == null || moved <= MOVED || asked != version || way.size() > path.size()) return;
+            rows = all;
+            path = way;
+            version++;
+            if (way.size() < from.size()) keep(all);
+            for (Arm a : arms) if (a.at <= high + EDGE / 2 && a.at + a.wide >= low - EDGE / 2) a.again();
+        }
+    }
+
+    private void keep(List<String> all) throws Exception {
+        Files.write(Paths.get(out), all, StandardCharsets.UTF_8);
+        System.out.println(String.format(Locale.ROOT, "ROAM lands in %d after %.1f s", path.size() - 1, total - left()));
+    }
+
+    private List<FastPlayer> replay(List<String> all, int worker) throws Exception {
+        String trial = out + "." + worker + ".try";
+        Files.write(Paths.get(trial), all, StandardCharsets.UTF_8);
+        List<FastPlayer> way = ProofMain.route(problem, trial);
+        FastPlayer end = way.get(way.size() - 1);
+        boolean lands = ProofMain.problem(problem, 1).goal.possible(new ProofNode(0, end.posY, 0.0, end.onGround, 0, 0, ProofSet.point(end.posX, end.posZ, 0.0, 0.0)), end.posY, end.posY);
+        return lands ? way : null;
+    }
+
     private void told(Arm arm, int at, int asked, int ticks, double tube, String answer, double took, List<String> all, int worker) throws Exception {
         List<FastPlayer> way = null;
         if (all != null) {
-            String trial = out + "." + worker + ".try";
-            Files.write(Paths.get(trial), all, StandardCharsets.UTF_8);
-            way = ProofMain.route(problem, trial);
-            FastPlayer end = way.get(way.size() - 1);
-            boolean lands = ProofMain.problem(problem, 1).goal.possible(new ProofNode(0, end.posY, 0.0, end.onGround, 0, 0, ProofSet.point(end.posX, end.posZ, 0.0, 0.0)), end.posY, end.posY);
-            if (!lands) {
-                way = null;
+            way = replay(all, worker);
+            if (way == null) {
                 answer = "FAILED REPLAY";
             }
         }
@@ -127,8 +193,8 @@ public final class ExactLandRoam {
                     rows = all;
                     path = way;
                     version++;
-                    Files.write(Paths.get(out), all, StandardCharsets.UTF_8);
-                    System.out.println(String.format(Locale.ROOT, "ROAM lands in %d after %.1f s", path.size() - 1, total - left()));
+                    quiet = 0;
+                    keep(all);
                     for (Arm a : arms) {
                         if (a.at > at + arm.wide) a.at--;
                         if (a.at <= at + arm.wide + EDGE && a.at + a.wide >= at - EDGE) a.again();
