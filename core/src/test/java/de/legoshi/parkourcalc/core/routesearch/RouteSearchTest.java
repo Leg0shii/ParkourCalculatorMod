@@ -37,6 +37,24 @@ public class RouteSearchTest {
     }
 
     @Test
+    public void restsWhileAnotherSearchHasTheThreads() {
+        World world = new World()
+                .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)
+                .add(Cell.SOLID, 5, 0, -1, 7, 1, 1);
+        Setup s = new Setup(world, new Vec3dCore(0.5, 0.0, 0.5));
+        RouteSearchConfig config = new RouteSearchConfig();
+        boolean[] rests = {true};
+        config.rests = () -> rests[0];
+        RouteSearch search = s.search(stand(5, 0, 0, 1.0), config);
+        for (int i = 0; i < 5; i++) {
+            assertEquals(RouteSearch.Status.RUNNING, search.step(BUDGET));
+        }
+        assertEquals(0, search.expanded());
+        rests[0] = false;
+        assertEquals(RouteSearch.Status.FOUND, search.run(BUDGET));
+    }
+
+    @Test
     public void walksAroundAWall() {
         World world = new World()
                 .add(Cell.SOLID, -10, -1, -10, 20, 0, 10)

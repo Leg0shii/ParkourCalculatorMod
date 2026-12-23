@@ -363,7 +363,8 @@ final class RouteOrderFlight {
                 bars[k] = false;
                 double move = PlanReach.settled(vy);
                 double grown = move;
-                move = leg.brushes(k - left + leg.leave) ? -PlanReach.SLIDE : move;
+                sneaks[k] = sneaked(leg, k - left + leg.leave);
+                move = brushed(leg, k - left + leg.leave, move);
                 double next = y[k] + move;
                 boolean hangs = k >= enter && k < touch;
                 if (hangs) {
@@ -399,7 +400,7 @@ final class RouteOrderFlight {
                     next = map.surfaces[to.surface].height;
                 }
                 boolean first = k == left && at.surface >= 0;
-                tick(k, next, first ? leg.exit == WindowContact.Exit.JUMP ? STRAIGHT * push + PlanReach.SPRINT_JUMP : push : hangs && sneaks[k] ? SNEAKING * PlanReach.AIR_PUSH : PlanReach.AIR_PUSH, first ? PlanReach.DRAG * slip : PlanReach.DRAG, number);
+                tick(k, next, first ? leg.exit == WindowContact.Exit.JUMP ? STRAIGHT * push + PlanReach.SPRINT_JUMP : push : sneaks[k] ? SNEAKING * PlanReach.AIR_PUSH : PlanReach.AIR_PUSH, first ? PlanReach.DRAG * slip : PlanReach.DRAG, number);
                 jumps[k] = first && leg.exit == WindowContact.Exit.JUMP;
                 slips[k] = grown < -PlanReach.SLIDE && !hangs && !(k >= touch && k <= release) && !leg.brushes(k - left + leg.leave);
                 holds[k] = k >= enter && !slips[k];
@@ -453,13 +454,21 @@ final class RouteOrderFlight {
         return roofs(to.leg, from, at.surface < 0 ? map.origin.motionY : to.leg.exit == WindowContact.Exit.JUMP ? map.effects.jump : at.bounce > 0.0 ? at.bounce : PlanReach.RESTING, map);
     }
 
+    private static boolean sneaked(PlanReach.Leg leg, int tick) {
+        return tick < Long.SIZE && (leg.sneaked >> tick & 1L) != 0L;
+    }
+
+    private static double brushed(PlanReach.Leg leg, int tick, double move) {
+        return sneaked(leg, tick) ? Math.max(0.0, move) : leg.brushes(tick) ? -PlanReach.SLIDE : move;
+    }
+
     private static double fallen(PlanReach.Leg leg, double from, double motion, double roof) {
         PlanReach.Climb climb = leg.climb;
         double y = from;
         double vy = motion;
         boolean bumped = false;
         for (int t = leg.leave; t < climb.touch; t++) {
-            double move = leg.brushes(t) ? -PlanReach.SLIDE : PlanReach.settled(vy);
+            double move = brushed(leg, t, PlanReach.settled(vy));
             if (t >= climb.enter) {
                 move = PlanHangs.move(vy, (climb.presses >> Math.min(t - climb.enter, 31) & 1) != 0);
             } else if (!bumped && y + move > roof) {
@@ -2044,7 +2053,7 @@ final class RouteOrderFlight {
                         out.put(new int[]{t - to.leaves(), axis}, to);
                     }
                 }
-                for (int side = 0; side < RouteOrderDual.SIDES && t > to.before.tick; side++) {
+                for (int side = 0; side < RouteOrderDual.SIDES; side++) {
                     double[] b = walls[side][t - offset];
                     if (b != null && !halted(side < 2, t - offset) && Math.abs(known[t][side < 2 ? 0 : 2] - face(b, side)) < TOUCHES) {
                         out.put(new RouteOrderLabel.Bump(t - to.leaves(), side, face(b, side)), to);

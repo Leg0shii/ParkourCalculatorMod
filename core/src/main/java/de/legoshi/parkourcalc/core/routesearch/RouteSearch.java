@@ -31,6 +31,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 public final class RouteSearch {
 
@@ -132,6 +133,7 @@ public final class RouteSearch {
     private long simTicks;
     private long elapsedNanos;
     private volatile boolean cancelRequested;
+    private static final long REST_NANOS = 10_000_000L;
 
     public RouteSearch(Simulator sim, Checkpoint start, int startRow, InputRow template,
                        RouteGoal goal, RouteSearchConfig config, Patches patches) {
@@ -313,6 +315,10 @@ public final class RouteSearch {
 
     public synchronized Status step(long budgetNanos) {
         if (status != Status.RUNNING) return status;
+        if (!cancelRequested && config.rests.getAsBoolean()) {
+            LockSupport.parkNanos(REST_NANOS);
+            return status;
+        }
         long begin = System.nanoTime();
         long end = begin + budgetNanos;
         for (Expander e : expanders) e.patched = null;

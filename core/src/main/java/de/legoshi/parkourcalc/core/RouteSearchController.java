@@ -281,6 +281,7 @@ public final class RouteSearchController {
     private volatile List<InputRow> tailLater;
     private volatile String tailSource = "front tails";
     private final java.util.concurrent.atomic.AtomicInteger tailLanes = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile RouteChainLane chainLane;
     private final java.util.concurrent.atomic.AtomicInteger chainLanes = new java.util.concurrent.atomic.AtomicInteger();
     private volatile HopSearch retryHop;
     private volatile int frontCheapLeft;
@@ -690,6 +691,7 @@ public final class RouteSearchController {
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
+        c.rests = this::restsForChain;
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
             if (rows == null || feed != own || portfolioStopped || exactClosed) return false;
@@ -2070,6 +2072,9 @@ public final class RouteSearchController {
         public void run() {
             SimTrace.enter("probe");
             try {
+                while (!stopped && config.rests.getAsBoolean()) {
+                    Thread.sleep(LANE_POLL_MILLIS);
+                }
                 long budget = probeFirstPass && retryNanos > PROBE_FIRST_PASS_NANOS ? PROBE_FIRST_PASS_NANOS : retryNanos;
                 while (!stopped && foundRows == null) {
                     for (int i = 0; i < rows.size() && !stopped && foundRows == null; i++) {
@@ -2659,9 +2664,22 @@ public final class RouteSearchController {
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
         WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        note.append(new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(), this::laneBest,
-                () -> tailsWanted(run) && !chainTooBig, rows -> tailRoute(run, rows, "chain")).run());
+        RouteChainLane lane = new RouteChainLane(base, timeline, planStart(f, template), g, build, workerCount(), () -> feed.ticks(), this::laneBest,
+                () -> tailsWanted(run) && !chainTooBig, rows -> tailRoute(run, rows, "chain"));
+        chainLane = lane;
+        try {
+            note.append(lane.run());
+        } finally {
+            if (chainLane == lane) {
+                chainLane = null;
+            }
+        }
         return null;
+    }
+
+    private boolean restsForChain() {
+        RouteChainLane lane = chainLane;
+        return lane != null && lane.leads() && feed.ticks() == 0 && !portfolioStopped;
     }
 
     private List<InputRow> laneBest() {
@@ -4302,6 +4320,7 @@ public final class RouteSearchController {
         config.beamWidth = beamWidth();
         config.reference = reference;
         config.field = field;
+        config.rests = this::restsForChain;
         if (fast != null) {
             config.randomContinuations = FAST_RANDOM;
             config.holdTicks = FAST_HOLDS.clone();
@@ -5340,6 +5359,7 @@ public final class RouteSearchController {
         c.groupMargin = base.groupMargin;
         c.nearMisses = base.nearMisses;
         c.nearMissRadius = base.nearMissRadius;
+        c.rests = base.rests;
         c.momentumWeight = PORTFOLIO[member][0];
         c.phaseShare = PORTFOLIO[member][1];
         return c;
