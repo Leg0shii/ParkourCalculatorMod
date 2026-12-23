@@ -155,6 +155,11 @@ final class RouteOrderTune {
             Plan next = null;
             List<Plan> starts = solved(moved(best, true));
             note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
+            Plan all = together(best, starts);
+            if (all != null) {
+                best = all;
+                continue;
+            }
             starts = cornered(starts);
             note.accept(String.format(Locale.ROOT, "CORNERED %.1f s, %d solves %d wholes %d settles %d rounds ", (System.nanoTime() - begun) / 1.0e9, asked.get(), flights.stream().mapToLong(f -> f.wholes).sum(), flights.stream().mapToLong(f -> f.solved).sum(), flights.stream().mapToLong(RouteOrderFlight::rounds).sum()) + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")));
             for (int i = 0; i < Math.min(STARTS, starts.size()) && (next == null || next.miss() > most) && goes(); i++) {
@@ -167,6 +172,28 @@ final class RouteOrderTune {
         }
         found.accept(best.end);
         return best.end;
+    }
+
+    private Plan together(Plan from, List<Plan> starts) {
+        List<Plan> lands = starts.stream().filter(plan -> plan.miss() <= most).collect(Collectors.toList());
+        List<Plan> all = new ArrayList<Plan>();
+        for (int count = 1; count <= lands.size(); count++) {
+            int[] runs = from.runs.clone();
+            int[] legs = from.legs.clone();
+            boolean fits = true;
+            for (Plan plan : lands.subList(0, count)) {
+                for (int i = 0; i < hops; i++) {
+                    fits &= plan.legs[i] == from.legs[i] || legs[i] == from.legs[i];
+                    runs[i] += plan.runs[i] - from.runs[i];
+                    legs[i] = plan.legs[i] == from.legs[i] ? legs[i] : plan.legs[i];
+                    fits &= runs[i] >= 0;
+                }
+            }
+            if (fits) {
+                all.add(new Plan(runs, legs));
+            }
+        }
+        return solved(all).stream().filter(plan -> plan.miss() <= most).min(Comparator.comparingInt(plan -> plan.end.tick)).orElse(null);
     }
 
     private List<Plan> cornered(List<Plan> all) {
