@@ -35,6 +35,14 @@ public final class ExactLandPieces {
     }
 
     static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds, String[] answer) throws Exception {
+        return ask(p, path, rows, at, wide, tube, seconds, answer, KIND);
+    }
+
+    static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds, String[] answer, int kind) throws Exception {
+        return ask(p, path, rows, at, wide, tube, seconds, answer, kind, LESS, null);
+    }
+
+    static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds, String[] answer, int kind, int less, double[] aside) throws Exception {
         long since = System.nanoTime();
         BooleanSupplier stop = new ExactLane.Halt(() -> System.nanoTime() - since > seconds * 1e9);
         int to = Math.min(path.size() - 1, at + wide);
@@ -43,12 +51,12 @@ public final class ExactLandPieces {
         FastWorld[] times = p.timeline == null ? null : Arrays.copyOfRange(p.timeline, Math.min(from, p.timeline.length - 1), p.timeline.length);
         FastWorld world = times == null ? p.world : times[0];
         List<FastPlayer> rest = path.subList(from, path.size());
-        ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, LESS, stop);
+        ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, less, stop);
         ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
         decide.walk.anew = LAZY ? ANEW : 0L;
-        if (LAZY) decide.walk.orders = lap -> turned(rail.along((KIND + lap) % ExactRail.KINDS), lap / ExactRail.KINDS);
-        else decide.walk.before = walk -> rail.lead(walk, KIND, stop);
+        if (LAZY) decide.walk.orders = lap -> turned(aside == null || lap > 0 ? rail.along((kind + lap) % ExactRail.KINDS) : rail.beside(aside[0], aside[1]), lap / ExactRail.KINDS);
+        else decide.walk.before = walk -> rail.lead(walk, kind, stop);
         if (DICE != 0) decide.walk.before = walk -> {
             walk.dice = new Random(DICE);
             walk.guide = rest;

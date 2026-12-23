@@ -20,7 +20,7 @@ final class ExactRail implements ExactLookAhead {
     private static final double BESIDE = 1.5;
     private static final double AROUND = 4.0;
     private static final double HEIGHT = 1.0e-5;
-    private static final double FALL = 1.0e-3 + bundled(System.getProperty("pkc.heights.speeds", ""));
+    private static final double FALL = 1.0e-3;
     private static final boolean WINDOW = !"false".equals(System.getProperty("pkc.rail.window"));
 
     final ExactCase window;
@@ -74,14 +74,20 @@ final class ExactRail implements ExactLookAhead {
     }
 
     @Override
+    public boolean swims() {
+        return true;
+    }
+
+    @Override
     public boolean dead(ProofNode node, int ticksLeft) {
         int tick = horizon - ticksLeft;
         if (tick <= from) return off(node, path.get(tick));
         if (tick >= to - less) return off(node, path.get(tick + less));
         if (window == null) return false;
         int left = to - less - tick;
-        if (window.liquids != null && window.liquids.possible(node, node.low, node.high, left)) return false;
-        if (!window.map.alive(node.set, node.low, node.high, node.vy, node.ground, left)) return true;
+        if (window.liquids != null && window.liquids.possible(node, node.low, node.high, node.slow, node.fast, left)) return false;
+        if (!window.map.alive(node.set, node.low, node.high, node.slow, node.fast, node.ground, left)) return true;
+        if (node.fast > node.slow) return false;
         double[] lines = window.reach.ways(left, node.low, node.high, node.vy, node.ground);
         for (int i = 0; i < least.length; i++) {
             if (!ProofReach.possible(node.set, lines, dirX[i], dirZ[i], least[i])) return true;
@@ -109,6 +115,17 @@ final class ExactRail implements ExactLookAhead {
         return (from, edge) -> away(edge, kind);
     }
 
+    ExactLearn.Order beside(double byX, double byZ) {
+        return (start, edge) -> {
+            int t = Math.min(edge.to.tick, path.size() - 1);
+            double part = t <= from || t >= to ? 0.0 : Math.min(1.0, 4.0 * Math.min(t - from, to - t) / (to - from));
+            FastPlayer p = path.get(Math.max(0, t - 1));
+            FastPlayer q = path.get(t);
+            return Math.abs(q.posY - edge.to.y) + Math.abs(q.motionY - edge.to.vy) + (q.onGround == edge.to.ground ? 0.0 : 0.2)
+                    + 2.0 * Math.max(0.0, edge.all.off(p.posX + part * byX, p.posZ + part * byZ, q.posX + part * byX, q.posZ + part * byZ));
+        };
+    }
+
     private double away(ExactLearn.Edge edge, int kind) {
         int t = edge.to.tick;
         double least = Double.MAX_VALUE;
@@ -125,14 +142,8 @@ final class ExactRail implements ExactLookAhead {
         return least;
     }
 
-    private static double bundled(String speeds) {
-        double most = 0.0;
-        for (String speed : speeds.split(",")) if (!speed.trim().isEmpty()) most = Math.max(most, Double.parseDouble(speed));
-        return most;
-    }
-
     private static boolean off(ProofNode node, FastPlayer q) {
-        return node.ground != q.onGround || q.posY < node.low - HEIGHT || q.posY > node.high + HEIGHT || Math.abs(node.vy - q.motionY) > FALL
+        return node.ground != q.onGround || q.posY < node.low - HEIGHT || q.posY > node.high + HEIGHT || q.motionY < node.slow - FALL || q.motionY > node.fast + FALL
                 || node.set.support(1, 0, 0) < q.posX - BESIDE || -node.set.support(-1, 0, 0) > q.posX + BESIDE
                 || node.set.support(0, 1, 0) < q.posZ - BESIDE || -node.set.support(0, -1, 0) > q.posZ + BESIDE;
     }
