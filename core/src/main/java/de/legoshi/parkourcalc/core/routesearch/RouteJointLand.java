@@ -26,6 +26,8 @@ final class RouteJointLand {
     private static final int SPREAD_EACH = 8;
     private static final boolean RESUMES = !"false".equals(System.getProperty("pkc.route.jointResumes"));
     private static final boolean KEEPS = !"false".equals(System.getProperty("pkc.route.jointKeeps"));
+    static final boolean SLIMS = !"false".equals(System.getProperty("pkc.route.jointSlims"));
+    static final double SLIM_FROM = 0.9;
     private static final int LEAST_RESUME = 16;
     private static final boolean TRACE = Boolean.getBoolean("pkc.joint.trace");
 
@@ -38,6 +40,7 @@ final class RouteJointLand {
     private final double[] bestZ;
     private final boolean[] idle;
     private final boolean[] strolls;
+    private final boolean[] slims;
     private final double[] heading;
     private final double[] was;
     private final double[] oldX;
@@ -86,6 +89,7 @@ final class RouteJointLand {
         keys = new int[n];
         idle = new boolean[n];
         strolls = new boolean[n];
+        slims = new boolean[n];
         bestX = new double[n];
         bestZ = new double[n];
         heading = new double[n];
@@ -142,6 +146,10 @@ final class RouteJointLand {
         }
         if (s.sneaks) {
             keys[t] = FastMovement.W | FastMovement.A | FastMovement.SNEAK;
+        }
+        if (slims[t]) {
+            keys[t] = FastMovement.W | FastMovement.SPRINT;
+            degrees = Math.toDegrees(heading[t]);
         }
         if (strolls[t]) {
             keys[t] = FastMovement.W;
@@ -203,12 +211,12 @@ final class RouteJointLand {
                 vz += (double) (cos(f) * MovementRules.SPRINT_JUMP_PUSH);
             }
             float forward = idle[t] ? 0.0F : s.soft ? -MovementRules.INPUT_SCALE : MovementRules.INPUT_SCALE;
-            float strafe = s.jump && !s.skewed && s.radius > MovementRules.SPRINT_JUMP_PUSH || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
+            float strafe = s.jump && !s.skewed && s.radius > MovementRules.SPRINT_JUMP_PUSH || idle[t] || strolls[t] || slims[t] ? 0.0F : MovementRules.INPUT_SCALE;
             if (s.sneaks) {
                 forward *= MovementRules.SNEAK_SCALE;
                 strafe *= MovementRules.SNEAK_SCALE;
             }
-            float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.ground() : s.radius) : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : c.radius[t]);
+            float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.ground() : s.radius) : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : plan.slim(t) ? c.radius[t] / RouteJointPlan.SLIM_PART : c.radius[t]);
             float f = (float) Math.sqrt((double) (strafe * strafe + forward * forward));
             f = push / Math.max(1.0F, f);
             strafe *= f;
@@ -224,7 +232,7 @@ final class RouteJointLand {
                 vx = Math.max(-RouteJointChain.CLAMP, Math.min(RouteJointChain.CLAMP, vx));
                 vz = Math.max(-RouteJointChain.CLAMP, Math.min(RouteJointChain.CLAMP, vz));
             }
-            double arm = idle[t] ? 0.0 : strolls[t] ? s.stroll : c.radius[t];
+            double arm = idle[t] ? 0.0 : strolls[t] ? s.stroll : slims[t] && !plan.slim(t) ? RouteJointPlan.SLIM_PART * c.radius[t] : c.radius[t];
             dirX[t] = -arm * Math.cos(heading[t]);
             dirZ[t] = -arm * Math.sin(heading[t]);
             x += vx;
@@ -414,6 +422,7 @@ final class RouteJointLand {
         System.arraycopy(last.keys, 0, keys, 0, from);
         System.arraycopy(last.idle, 0, idle, 0, from);
         System.arraycopy(last.strolls, 0, strolls, 0, from);
+        System.arraycopy(last.slims, 0, slims, 0, from);
         System.arraycopy(last.states, 0, states, 0, from);
         return from;
     }
@@ -449,7 +458,9 @@ final class RouteJointLand {
             double ux = c.thrustX[t];
             double uz = c.thrustZ[t];
             double length = Math.sqrt(ux * ux + uz * uz);
-            double full = plan.steps[t].radius;
+            boolean slim = plan.slim(t);
+            slims[t] = slim;
+            double full = slim ? RouteJointPlan.SLIM_PART * plan.steps[t].radius : plan.steps[t].radius;
             double at = length > 1.0e-9 ? Math.atan2(-ux, uz) : t > 0 ? heading[t - 1] : 0.0;
             boolean rim = length > FULL * full;
             if (t == n - 1) {
@@ -469,12 +480,16 @@ final class RouteJointLand {
             double slow = mayStroll ? Math.acos(Math.max(0.0, Math.min(1.0, length / plan.steps[t].stroll))) : 0.0;
             boolean mayRest = (!plan.steps[t].jump || plan.steps[t].soft) && !plan.steps[t].stopX && !plan.steps[t].stopZ && !plan.steps[t].sneaks && length < REST * full;
             double after = c.radius[t + 1];
-            double afterRest = !plan.steps[t + 1].grounded && !plan.steps[t + 1].sneaks ? Math.min(after, MovementRules.AIR_PUSH) : after;
+            double afterRest = !plan.steps[t + 1].grounded && !plan.steps[t + 1].sneaks ? Math.min(after, plan.slim(t + 1) ? RouteJointPlan.SLIM_PART * MovementRules.AIR_PUSH : MovementRules.AIR_PUSH) : after;
+            boolean maySlim = SLIMS && !slim && !rim && !plan.steps[t].jump && !plan.steps[t].sneaks && length > SLIM_FROM * full;
+            double slimWide = Math.acos(Math.min(1.0, length / (RouteJointPlan.SLIM_PART * full)));
+            boolean thins = slim;
             double[] tries = rim ? RIM_TRIES : INNER_TRIES;
-            for (int i = 0; i < tries.length + 1 + INNER_TRIES.length; i++) {
+            for (int i = 0; i < tries.length + 1 + INNER_TRIES.length + 2; i++) {
                 boolean rest = i == tries.length;
-                boolean stroll = i > tries.length;
-                if (c.radius[t] == 0.0 && !rest || rest && !mayRest || stroll && !mayStroll || best < fine || rim && i > 0 && best < Math.max(fine, 4.0 * before)) {
+                boolean narrow = i > tries.length + INNER_TRIES.length;
+                boolean stroll = i > tries.length && !narrow;
+                if (narrow && !maySlim || c.radius[t] == 0.0 && !rest || rest && !mayRest || stroll && !mayStroll || best < fine || rim && i > 0 && best < Math.max(fine, 4.0 * before)) {
                     continue;
                 }
                 System.arraycopy(keptX, 0, c.thrustX, 0, n);
@@ -482,8 +497,9 @@ final class RouteJointLand {
                 double[] next = state.clone();
                 idle[t] = rest;
                 strolls[t] = stroll;
+                slims[t] = narrow || slim;
                 c.radius[t + 1] = rest || stroll ? afterRest : after;
-                heading[t] = rest ? at : stroll ? at + INNER_TRIES[i - tries.length - 1] * slow : at + tries[i] * (rim ? 1.0 : wide);
+                heading[t] = rest ? at : narrow ? at + (i == tries.length + INNER_TRIES.length + 1 ? slimWide : -slimWide) : stroll ? at + INNER_TRIES[i - tries.length - 1] * slow : at + tries[i] * (rim ? 1.0 : wide);
                 double cost = go(t, next);
                 cost += ahead(t + 1, next, till);
                 if (cost < best) {
@@ -492,6 +508,7 @@ final class RouteJointLand {
                     first = next;
                     rests = rest;
                     walks = stroll;
+                    thins = narrow || slim;
                     System.arraycopy(c.thrustX, 0, bestX, 0, n);
                     System.arraycopy(c.thrustZ, 0, bestZ, 0, n);
                 }
@@ -520,6 +537,7 @@ final class RouteJointLand {
                     double[] next = state.clone();
                     idle[t] = false;
                     strolls[t] = walks;
+                    slims[t] = thins;
                     c.radius[t + 1] = walks ? afterRest : after;
                     heading[t] = middle + side * step;
                     double cost = go(t, next);
@@ -540,6 +558,7 @@ final class RouteJointLand {
             System.arraycopy(bestZ, 0, c.thrustZ, 0, n);
             idle[t] = rests;
             strolls[t] = walks;
+            slims[t] = thins;
             c.radius[t + 1] = rests || walks ? afterRest : after;
             heading[t] = chosen;
             state = first;
@@ -594,12 +613,12 @@ final class RouteJointLand {
             vz += (double) (cos(f) * MovementRules.SPRINT_JUMP_PUSH);
         }
         float forward = idle[t] ? 0.0F : s.soft ? -MovementRules.INPUT_SCALE : MovementRules.INPUT_SCALE;
-        float strafe = s.jump && !s.skewed && s.radius > MovementRules.SPRINT_JUMP_PUSH || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
+        float strafe = s.jump && !s.skewed && s.radius > MovementRules.SPRINT_JUMP_PUSH || idle[t] || strolls[t] || slims[t] ? 0.0F : MovementRules.INPUT_SCALE;
         if (s.sneaks) {
             forward *= MovementRules.SNEAK_SCALE;
             strafe *= MovementRules.SNEAK_SCALE;
         }
-        float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.ground() : s.radius) : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : c.radius[t]);
+        float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.ground() : s.radius) : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : plan.slim(t) ? c.radius[t] / RouteJointPlan.SLIM_PART : c.radius[t]);
         float f = (float) Math.sqrt((double) (strafe * strafe + forward * forward));
         f = push / Math.max(1.0F, f);
         strafe *= f;

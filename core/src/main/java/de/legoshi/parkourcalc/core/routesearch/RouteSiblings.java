@@ -69,7 +69,7 @@ final class RouteSiblings {
     private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 6L);
     private static final double GAIN = 0.97;
     private static final long KIND_NANOS = 4_000_000_000L;
-    private static final boolean GROWS = !"false".equals(System.getProperty("pkc.route.siblingGrows"));
+    private static final boolean GROWS = "true".equals(System.getProperty("pkc.route.siblingGrows"));
     private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;

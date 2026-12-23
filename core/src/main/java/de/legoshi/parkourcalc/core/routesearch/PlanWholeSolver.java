@@ -308,6 +308,23 @@ final class PlanWholeSolver {
         return ticks;
     }
 
+    boolean unplayed() {
+        return worst == FAILED;
+    }
+
+    void forget() {
+        for (int i = 0; i < count; i++) {
+            pool.get(i).rollout.forget();
+        }
+    }
+
+    boolean plays() {
+        forget();
+        follow(LOOKS[0]);
+        forget();
+        return play();
+    }
+
     private boolean play() {
         plays++;
         for (int i = 0; i < count; i++) {
