@@ -6,8 +6,10 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +41,8 @@ final class RouteOrderFlight {
     private static final boolean KEEPS = !"false".equals(System.getProperty("pkc.order.keepsCrossing"));
     private static final double CLEARLY = 0.25;
     private static final int HOME = 8;
+    private static final int PAIRS = Integer.getInteger("pkc.order.pairs", 4);
+    private static final int HOMES = Integer.getInteger("pkc.order.homes", 2);
     static final int LATE = 9;
     static final int SLOWS = 10;
     private static final int MOST_CLAMPS = 3;
@@ -314,6 +318,7 @@ final class RouteOrderFlight {
     private double worst;
     private boolean shortly;
     boolean presses = true;
+    boolean pairs;
     boolean firms = !"false".equals(System.getProperty("pkc.order.firms"));
     long firmed;
     long soft;
@@ -646,15 +651,38 @@ final class RouteOrderFlight {
             List<RouteOrderLabel.Turn> before = label.turns;
             List<RouteOrderLabel.Turn> best = null;
             double least = LESS * label.miss;
+            Map<List<RouteOrderLabel.Turn>, Double> tried = new IdentityHashMap<List<RouteOrderLabel.Turn>, Double>();
             for (RouteOrderLabel.Turn turn : corners(label)) {
                 label.turns = new ArrayList<RouteOrderLabel.Turn>(before);
                 label.turns.add(turn);
                 if (once(label, hops, wishX, wishZ, goal, most)) {
                     return true;
                 }
+                tried.put(label.turns, label.miss);
                 if (label.miss < least) {
                     least = label.miss;
                     best = label.turns;
+                }
+            }
+            if (best == null && pairs) {
+                List<List<RouteOrderLabel.Turn>> firsts = new ArrayList<List<RouteOrderLabel.Turn>>(tried.keySet());
+                firsts.sort(Comparator.comparingDouble(tried::get));
+                for (List<RouteOrderLabel.Turn> first : firsts.subList(0, Math.min(PAIRS, firsts.size()))) {
+                    label.turns = first;
+                    if (once(label, hops, wishX, wishZ, goal, most)) {
+                        return true;
+                    }
+                    for (RouteOrderLabel.Turn turn : corners(label)) {
+                        label.turns = new ArrayList<RouteOrderLabel.Turn>(first);
+                        label.turns.add(turn);
+                        if (once(label, hops, wishX, wishZ, goal, most)) {
+                            return true;
+                        }
+                        if (label.miss < least) {
+                            least = label.miss;
+                            best = label.turns;
+                        }
+                    }
                 }
             }
             label.turns = best == null ? before : best;
@@ -680,12 +708,26 @@ final class RouteOrderFlight {
                 }
             }
         }
+        for (int t = 1; t < n && pairs && HOMES > 0; t++) {
+            for (int side = 0; side < RouteOrderDual.SIDES; side++) {
+                if (walls[side][t] == null && stands.get(t) != null && stands.get(t).size() > 1 && relax.price(t, side) > PRESSED) {
+                    loads.add(new double[]{relax.price(t, side), t, side});
+                }
+            }
+        }
         loads.sort((a, b) -> Double.compare(b[0], a[0]));
         List<RouteOrderLabel.Turn> out = new ArrayList<RouteOrderLabel.Turn>();
         for (double[] load : loads.subList(0, Math.min(CORNERS, loads.size()))) {
             int t = (int) load[1];
             int side = (int) load[2];
             double[] b = walls[side][t];
+            if (b == null) {
+                double limit = relax.bound(t, side);
+                stands.get(t).stream().filter(rect -> Math.abs((side & 1) == 0 ? -(rect[side] + inside) - limit : rect[side] - inside - limit) > SAME)
+                        .sorted(Comparator.comparingDouble(rect -> off(rect, relax.placeX[t], relax.placeZ[t]))).limit(HOMES)
+                        .forEach(rect -> out.add(new RouteOrderLabel.Turn(t - left, rect, HOME)));
+                continue;
+            }
             int across = side < 2 ? 2 : 0;
             double at = side < 2 ? relax.placeZ[t] : relax.placeX[t];
             int near = at > 0.5 * (b[across] + b[across + 1]) ? across : across + 1;

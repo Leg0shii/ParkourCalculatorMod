@@ -1355,6 +1355,8 @@ final class RouteOrder {
 
     private static final int CLIMB_SOLVES = Integer.getInteger("pkc.order.climbSolves", 24);
     private static final int CLIMBS_WORSE = 2;
+    private static final int CLIMB_TURNS = Integer.getInteger("pkc.order.climbTurns", 0);
+    private static final double TURNED_FROM = 1.0;
 
     private static final int LANDS_SOLVES = Integer.getInteger("pkc.order.landsSolves", 6);
 
@@ -1393,6 +1395,7 @@ final class RouteOrder {
     private RouteOrderLabel climbed(Swap swap, RouteOrderLabel at, Step step, RouteOrderLabel soonest, boolean ends) {
         RouteOrderLabel best = null;
         int solves = 0;
+        List<RouteOrderLabel> missed = new ArrayList<RouteOrderLabel>();
         for (int run : at.surface < 0 || at.bounce > 0.0 ? STANDS : RUN_UPS) {
             Map<Integer, RouteOrderLabel> touches = new TreeMap<Integer, RouteOrderLabel>();
             for (RouteOrderLabel to : flown(swap, at, step, run, step.ticks + CLIMBS_ON, ends)) {
@@ -1427,8 +1430,27 @@ final class RouteOrder {
                     }
                     break;
                 }
+                if (TELLS) {
+                    config.note.accept(String.format(Locale.ROOT, "GRAB %d %s l%d run %d touch %d lands %d miss %.4f %s", at.tick, at.node == null ? "?" : chain.name(at.node), step.ladder, run, to.leg.climb.touch, to.tick, Math.sqrt(to.miss), follows == null ? "cold" : "follows"));
+                }
+                missed.add(to);
                 worse = to.miss < least ? 0 : worse + 1;
                 least = Math.min(least, to.miss);
+            }
+        }
+        missed.sort(Comparator.comparingDouble(to -> to.miss));
+        for (RouteOrderLabel to : best != null ? Collections.<RouteOrderLabel>emptyList() : missed.subList(0, Math.min(CLIMB_TURNS, missed.size()))) {
+            if (config.stopped.getAsBoolean() || to.miss >= TURNED_FROM * TURNED_FROM) {
+                break;
+            }
+            double miss = to.miss;
+            double[][] follows = onto(swap, null, 0, to, null);
+            boolean proved = turned(to, follows, swap.from.tick);
+            if (TELLS) {
+                config.note.accept(String.format(Locale.ROOT, "TURNED %d %s l%d run %d touch %d lands %d miss %.4f was %.4f%s", at.tick, at.node == null ? "?" : chain.name(at.node), step.ladder, to.run, to.leg.climb.touch, to.tick, Math.sqrt(to.miss), Math.sqrt(miss), proved ? " PROVED" : walls));
+            }
+            if (proved) {
+                return to;
             }
         }
         return best;
@@ -1532,6 +1554,27 @@ final class RouteOrder {
             out[t] = new double[]{x[k] + (at - k) * (x[k + 1] - x[k]), z[k] + (at - k) * (z[k + 1] - z[k])};
         }
         return out;
+    }
+
+    private String walls = "";
+
+    private boolean turned(RouteOrderLabel to, double[][] follows, int after) {
+        RouteOrderFlight used = flights.poll();
+        RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
+        flight.hard = true;
+        flight.presses = true;
+        flight.pairs = true;
+        flight.follows = follows;
+        boolean solves = flight.proves(to, recent(to), to.ends ? goalRects() : null, PROVED_MISS);
+        flight.follows = null;
+        flight.hard = false;
+        flight.pairs = false;
+        walls = TELLS && !solves ? flight.prices() : "";
+        if (solves && follows != null) {
+            flight.sided(after);
+        }
+        flights.add(flight);
+        return solves;
     }
 
     private boolean proved(RouteOrderLabel to, double[][] follows, int after, boolean row) {
