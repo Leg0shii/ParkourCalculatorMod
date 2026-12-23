@@ -214,6 +214,10 @@ final class RouteOrder {
     private static final double GROWN = Double.parseDouble(System.getProperty("pkc.order.grown", "0.012"));
     private static final int FREES = Integer.getInteger("pkc.order.frees", 7);
     private static final int FREES_BESIDE = 2;
+    private static final int FREES_SOONER = Integer.getInteger("pkc.order.freesSooner", 1);
+    private static final double FREES_SECONDS = Double.parseDouble(System.getProperty("pkc.order.freesSeconds", "4"));
+    private static final int FREES_ROUNDS = 3;
+    private static final double FREES_LESS = 0.5;
     private static final boolean AGAIN_SIDES = !"false".equals(System.getProperty("pkc.order.againSides"));
     private static final double AGAIN_FROM = 0.6 * 0.6;
     private static final double AGAIN_LESS = 0.8;
@@ -1059,13 +1063,19 @@ final class RouteOrder {
     private RouteOrderLabel freed(RouteOrderFlight flight, RouteOrderLabel end, RouteOrderLabel made, int joint) {
         RouteOrderLabel best = made;
         int hops = end.chain().size();
-        for (int from = Math.max(0, joint - FREES); from < Math.min(hops, joint + AFTER) && !config.stopped.getAsBoolean(); from++) {
-            for (int many = 1; many <= FREES_BESIDE; many++) {
-                RouteOrderLabel other = flight.whole(end.freed(from, from + many), goalRects());
-                if (TELLS) {
-                    config.note.accept(String.format(Locale.ROOT, "FREED %d hop %d for %d of %d: %.4f to %.4f", other.tick, from, many, joint, Math.sqrt(made.miss), Math.sqrt(other.miss)));
+        boolean goes = true;
+        for (int round = 0; round < FREES_ROUNDS && goes; round++) {
+            RouteOrderLabel base = round == 0 ? end : best.settled();
+            double was = best.miss;
+            for (int from = Math.max(0, joint - FREES); from < Math.min(hops, joint + AFTER) && best.miss > SOLVED && !config.stopped.getAsBoolean(); from++) {
+                for (int many = 1; many <= FREES_BESIDE; many++) {
+                    RouteOrderLabel other = flight.whole(base.freed(from, from + many), goalRects());
+                    best = other.miss < best.miss ? other : best;
                 }
-                best = other.miss < best.miss ? other : best;
+            }
+            goes = best.miss > BENDS && best.miss < FREES_LESS * was;
+            if (TELLS) {
+                config.note.accept(String.format(Locale.ROOT, "FREED %d at hop %d of %d: %.4f to %.4f", best.tick, joint, hops, Math.sqrt(was), Math.sqrt(best.miss)));
             }
         }
         return best;
@@ -1442,6 +1452,7 @@ final class RouteOrder {
         List<Integer> turns = IntStream.range(0, all.size()).boxed().sorted(Comparator.comparingInt(i -> all.get(i).tick)).collect(Collectors.toList());
         AtomicInteger next = new AtomicInteger();
         AtomicInteger least = new AtomicInteger(Integer.MAX_VALUE - ABOVE);
+        long frees = System.nanoTime() + (long) (FREES_SECONDS * 1.0e9);
         run(crew, all.size(), piece -> {
             int i = turns.get(next.getAndIncrement());
             if (config.stopped.getAsBoolean() || quick && all.get(i).tick > least.get() + ABOVE) {
@@ -1453,7 +1464,7 @@ final class RouteOrder {
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
             boolean fits = fits(flight, firsts.get(i));
             RouteOrderLabel made = fits ? flight.whole(all.get(i), goalRects()) : null;
-            if (quick && deep && FREES > 0 && made != null && made.miss >= AGAIN_FROM && firsts.get(i) != null) {
+            if (quick && deep && FREES > 0 && made != null && made.miss >= AGAIN_FROM && firsts.get(i) != null && all.get(i).tick >= config.target - FREES_SOONER && System.nanoTime() < frees) {
                 made = freed(flight, all.get(i), made, firsts.get(i).chain().size());
             }
             for (int more = 0; quick && deep && AGAIN_SIDES && more < AGAIN && made != null && made.miss > BENDS && made.miss < AGAIN_FROM; more++) {
