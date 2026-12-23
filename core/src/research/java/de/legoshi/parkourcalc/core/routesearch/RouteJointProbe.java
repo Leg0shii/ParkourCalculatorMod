@@ -156,9 +156,13 @@ public final class RouteJointProbe {
         for (RouteJointPool.Leg leg : pool.flights()) {
             had.put(leg.id, new java.util.ArrayList<double[][][]>(leg.shapes));
         }
+        java.util.Map<List<Integer>, double[][][]> walked = new java.util.HashMap<List<Integer>, double[][][]>(pool.ground);
         pool.looking = true;
         RouteJointPool.Row row = pool.row(keys, yaws, true);
         pool.looking = false;
+        java.util.Map<List<Integer>, double[][][]> more = new java.util.HashMap<List<Integer>, double[][][]>(pool.ground);
+        pool.ground.clear();
+        pool.ground.putAll(walked);
         if (row == null) {
             return "STUCK " + name + " no row";
         }
@@ -258,6 +262,7 @@ public final class RouteJointProbe {
             leg.shapes.clear();
             leg.shapes.addAll(now.get(leg.id));
         }
+        pool.ground.putAll(more);
         return out.toString();
     }
 

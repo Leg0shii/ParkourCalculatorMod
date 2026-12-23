@@ -418,6 +418,12 @@ final class RouteJointScript {
         s.bumps = p.collidedVertically && !p.onGround;
         s.ladder = !s.wet && (p.medium & Movement189.MEDIUM_LADDER) != 0;
         s.slips = s.bumps && s.jump && !roofed(w, b, p.posY + MovementRules.HEIGHT);
+        if (s.slips && Math.abs(s.to - s.from) < SAME && !lowered(w, p, s.to + MovementRules.HEIGHT)) {
+            s.slips = false;
+            s.bumps = false;
+            s.rises = true;
+            s.floor = s.from + JUMP_RISE;
+        }
         s.bumps &= !s.slips;
         s.bounces = p.onGround && p.motionY > 0.1;
         double wideX = p.posX - b.posX;
@@ -480,6 +486,15 @@ final class RouteJointScript {
     private static boolean roofed(FastWorld w, FastPlayer b, double at) {
         for (double[] box : boxes(w, floor(b.posX), floor(b.posZ), at - 0.1, at + 0.1)) {
             if (Math.abs(box[1] - at) < SAME && b.posX > box[0] - HALF && b.posX < box[3] + HALF && b.posZ > box[2] - HALF && b.posZ < box[5] + HALF) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean lowered(FastWorld w, FastPlayer p, double head) {
+        for (double[] box : boxes(w, floor(p.posX), floor(p.posZ), head - 0.1, head + JUMP_RISE)) {
+            if (box[1] > head - SAME && box[1] < head + JUMP_RISE && p.posX > box[0] - HALF && p.posX < box[3] + HALF && p.posZ > box[2] - HALF && p.posZ < box[5] + HALF) {
                 return true;
             }
         }
@@ -606,7 +621,7 @@ final class RouteJointScript {
 
     private static double[][] gather(Step s, int what, int cx, int cz, FastWorld w) {
         List<double[]> out = new ArrayList<double[]>();
-        double low = what == 1 ? s.to : Math.min(Math.min(s.from, s.to), s.floor);
+        double low = what == 1 ? s.jump && s.rises ? s.to + MovementRules.STEP_HEIGHT : s.to : Math.min(Math.min(s.from, s.to), s.floor);
         double high = (what == 1 ? s.to : Math.max(s.from, s.to)) + MovementRules.HEIGHT;
         if (what < 2) {
             for (double[] b : boxes(w, cx, cz, low, high)) {
@@ -635,8 +650,8 @@ final class RouteJointScript {
                 }
             }
         } else if (what == 7) {
-            for (double[] b : boxes(w, cx, cz, s.floor, s.from)) {
-                if (b[4] > s.floor + SAME && b[1] < s.from && b[4] <= s.from + MovementRules.STEP_HEIGHT) {
+            for (double[] b : boxes(w, cx, cz, Math.min(s.floor, s.from), Math.max(s.floor, s.from))) {
+                if (b[4] > s.floor + SAME && b[1] < Math.max(s.floor, s.from) && b[4] <= s.from + MovementRules.STEP_HEIGHT) {
                     out.add(wide(b));
                 }
             }

@@ -22,6 +22,8 @@ final class RouteJointPlan {
     private static final double CUT = 0.00499;
     private static final double CUT_OUT = 0.00501;
     private static final RouteJointScript.Step NOTHING = new RouteJointScript.Step();
+    private static final int FINER = Integer.getInteger("pkc.route.jointFiner", 8);
+    private static final double FINE = 1.0e-7;
     private static final int PASSES = 24;
     private static final int TILTS = 6;
     private static final double TURNS_UNDER = 1.0e-2;
@@ -535,6 +537,18 @@ final class RouteJointPlan {
                 break;
             }
             best = Math.min(best, cost);
+        }
+        for (int k = 0; k < FINER && cost >= RouteJointPool.CLEAN && cost < FINE; k++) {
+            toRim();
+            chain.newton(1.0e-5, 1.0e-9, 20);
+            for (int t = first + 1; t <= n; t++) {
+                x[t] = chain.placeX[t];
+                z[t] = chain.placeZ[t];
+            }
+            cutsAsMoved();
+            collect();
+            chain.hold = 0.0;
+            cost = chain.follow() + clash() + lost;
         }
         return cost;
     }

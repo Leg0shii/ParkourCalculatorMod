@@ -186,7 +186,7 @@ final class RouteJointPool {
     private List<RouteJointCut> cuts = firstCuts;
     private boolean thin;
     private final Map<List<Integer>, List<int[]>> open = new HashMap<List<Integer>, List<int[]>>();
-    private final Map<List<Integer>, double[][][]> ground = new ConcurrentHashMap<List<Integer>, double[][][]>();
+    final Map<List<Integer>, double[][][]> ground = new ConcurrentHashMap<List<Integer>, double[][][]>();
     private final List<Leg> byId = new ArrayList<Leg>();
     private int asked;
     int askedAgain;
