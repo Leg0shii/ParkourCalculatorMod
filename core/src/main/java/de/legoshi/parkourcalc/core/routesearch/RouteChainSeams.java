@@ -181,6 +181,7 @@ public final class RouteChainSeams {
     private final boolean ordered;
     private final RouteChainLedger ledger = new RouteChainLedger();
     private final RouteChainCut cut;
+    private final RouteChainLean lean;
     private final AtomicLong cutting = new AtomicLong();
     private static final double CUT_SHARE = Double.parseDouble(System.getProperty("pkc.cut.share", "0.6"));
     private static final double CUT_BESIDE = Double.parseDouble(System.getProperty("pkc.cut.beside", "0"));
@@ -195,7 +196,8 @@ public final class RouteChainSeams {
         cut = RouteChainCut.ON ? cutter() : null;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
         this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
-        this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS : !"false".equals(ORDERS);
+        this.lean = RouteChainLean.ON ? new RouteChainLean(config.threads, ledger) : null;
+        this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS || lean != null : !"false".equals(ORDERS);
         this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), (keys, yaws) -> ledger.as(RouteChainLedger.Part.ORDERS, () -> tell(keys, yaws)));
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
@@ -507,6 +509,44 @@ public final class RouteChainSeams {
     }
 
     public boolean slice() {
+        if (lean == null) {
+            return anyPart();
+        }
+        if (!lean.enters()) {
+            return lean.gains();
+        }
+        boolean ran = false;
+        try {
+            ran = leanPart();
+            return ran;
+        } finally {
+            lean.leaves(ran);
+        }
+    }
+
+    private boolean leanPart() {
+        if (ledger.run(RouteChainLedger.Part.ORDERS, orders::step)) {
+            return true;
+        }
+        if (orders.busy() && !orders.stuck()) {
+            return lean.waits();
+        }
+        if (cuts() || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
+            return true;
+        }
+        if (BEAM && lean.may(RouteChainLedger.Part.BEAM)) {
+            RouteChainBeam wide = beam();
+            if (wide != null && ledger.run(RouteChainLedger.Part.BEAM, wide::slice)) {
+                return true;
+            }
+        }
+        return lean.may(RouteChainLedger.Part.NARROW) && ledger.run(RouteChainLedger.Part.NARROW, this::narrow)
+                || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
+                || orders.busy() && lean.waits()
+                || lean.may(RouteChainLedger.Part.ORDERS) && ledger.run(RouteChainLedger.Part.ORDERS, () -> orders.step(true));
+    }
+
+    private boolean anyPart() {
         if (ordered && ledger.run(RouteChainLedger.Part.ORDERS, orders::step)) {
             return true;
         }

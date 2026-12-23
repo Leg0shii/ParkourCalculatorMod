@@ -14,6 +14,7 @@ final class RouteChainLedger {
 
     private final AtomicLongArray nanos = new AtomicLongArray(Part.values().length);
     private final AtomicIntegerArray saved = new AtomicIntegerArray(Part.values().length);
+    private final AtomicLongArray gained = new AtomicLongArray(Part.values().length);
     private final ThreadLocal<Part> now = new ThreadLocal<Part>();
     private final StringBuilder wins = new StringBuilder();
 
@@ -45,6 +46,9 @@ final class RouteChainLedger {
             return;
         }
         saved.addAndGet(part.ordinal(), before - after);
+        for (Part each : Part.values()) {
+            gained.set(each.ordinal(), nanos.get(each.ordinal()));
+        }
         synchronized (this) {
             wins.append(' ').append(after).append(' ').append(part.name().toLowerCase(Locale.ROOT));
         }
@@ -52,6 +56,18 @@ final class RouteChainLedger {
 
     double seconds(Part part) {
         return nanos.get(part.ordinal()) / SECOND;
+    }
+
+    double dry(Part part) {
+        return (nanos.get(part.ordinal()) - gained.get(part.ordinal())) / SECOND;
+    }
+
+    double seconds() {
+        double all = 0.0;
+        for (Part part : Part.values()) {
+            all += seconds(part);
+        }
+        return all;
     }
 
     synchronized String note() {

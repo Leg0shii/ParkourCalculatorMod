@@ -64,6 +64,48 @@ public final class RouteOrderProbe {
         }
     }
 
+    private static double cpu() {
+        return ((com.sun.management.OperatingSystemMXBean) java.lang.management.ManagementFactory.getOperatingSystemMXBean()).getProcessCpuTime() / 1.0e9;
+    }
+
+    private static void improve(String how, FastWorld world, FastWorld[] later, FastPlayer start, RouteGoal goal, int[] keys, float[] yaws) {
+        long t0 = System.nanoTime();
+        double cpu = cpu();
+        double seconds = Integer.getInteger("pkc.order.seconds", 40);
+        int threads = Integer.getInteger("pkc.probe.threads", 2);
+        StringBuffer gains = new StringBuffer();
+        int[] best = {keys.length};
+        java.util.function.BiConsumer<int[], float[]> found = (k, y) -> {
+            if (k.length < best[0]) {
+                best[0] = k.length;
+                gains.append(String.format(Locale.ROOT, " %d at %.1f s, %.1f core s", k.length, (System.nanoTime() - t0) / 1.0e9, cpu() - cpu));
+            }
+        };
+        if (how.equals("chain")) {
+            RouteChain.Config c = new RouteChain.Config();
+            c.threads = threads;
+            c.onlyGiven = true;
+            c.cancelled = () -> System.nanoTime() - t0 > seconds * 1.0e9;
+            c.onRoute = found;
+            RouteChain chain = new RouteChain(world, later, start, goal, c);
+            chain.shorten(keys, yaws);
+            chain.run();
+        } else {
+            PlanSearch.Config c = new PlanSearch.Config();
+            c.threads = threads;
+            c.maxWork = 60_000_000L;
+            c.maxTicks = Math.min(keys.length - 1, 110);
+            c.extraTicks = Math.max(c.extraTicks, c.maxTicks);
+            c.proves = true;
+            c.siftsGuided = false;
+            c.given.add(new PlanSearch.Given(keys, yaws));
+            c.cancelled = () -> System.nanoTime() - t0 > seconds * 1.0e9;
+            c.onRoute = found;
+            new PlanSearch(world, later, start, goal, c).run();
+        }
+        System.out.println(String.format(Locale.ROOT, "IMPROVE %s %d to %d, ends at %.1f s, %.1f core s:%s", how, keys.length, best[0], (System.nanoTime() - t0) / 1.0e9, cpu() - cpu, gains));
+    }
+
     private static void part(FastWorld world, FastWorld[] timeline, FastPlayer start) throws IOException {
         PlanSearch.Given real = read(System.getProperty("pkc.order.follow"));
         FastPlayer[] all = play(world, timeline, start, real.keys, real.yaws);
@@ -75,6 +117,13 @@ public final class RouteOrderProbe {
         FastWorld[] later = timeline == null ? null : Arrays.copyOfRange(timeline, Math.min(from, timeline.length - 1), timeline.length);
         FastPlayer[] states = Arrays.copyOfRange(all, from, to + 1);
         FastWorld now = later == null ? world : later[0];
+        String how = System.getProperty("pkc.order.improve");
+        if (how != null) {
+            for (String each : how.split(",")) {
+                improve(each, now, later, states[0], goal, Arrays.copyOfRange(real.keys, from, to), Arrays.copyOfRange(real.yaws, from, to));
+            }
+            return;
+        }
         long t0 = System.nanoTime();
         RouteChainMap map = RouteChainMap.withPerches(now, later, states[0], Collections.singletonList(goal.region()), 1, () -> false);
         map.aim(goal.region());
