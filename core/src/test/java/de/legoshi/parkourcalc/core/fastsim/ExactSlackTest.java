@@ -109,4 +109,17 @@ public class ExactSlackTest {
         slack.follow(way, null, world, 2, () -> false);
         assertEquals(whole, slack.toString());
     }
+
+    @Test
+    public void aStretchTooSlowToRankIsNotTriedForEver() throws Exception {
+        List<FastPlayer> way = way(LOOP);
+        ExactSlack slack = new ExactSlack();
+        slack.patience = 2_000_000L;
+        int calls = 0;
+        while (calls == 0 || !slack.settled() && calls < 200) {
+            slack.follow(way, null, world, 1, () -> false);
+            calls++;
+        }
+        assertTrue(slack.settled());
+    }
 }
