@@ -231,8 +231,8 @@ public final class RouteJointProbe {
                             }
                         }
                     }
-                    for (int t = good.first; cost > 1.0 && t < good.n && t + shift >= 0; t++) {
-                        if (own.steps[t + shift].slips) {
+                    for (int t = good.first; right > 1.0e-9 && t < good.n && t + shift >= 0; t++) {
+                        if (own.steps[t + shift].slips || own.steps[t + shift].bumps || own.steps[t + shift].rises) {
                             double[] q = own.path[t + shift + 1];
                             for (double[] r : RouteJointScript.boxes(pool.world, RouteJointScript.floor(q[0]), RouteJointScript.floor(q[1]), own.steps[t + shift].from - 1.0, own.steps[t + shift].from + 3.0)) {
                                 if (q[0] > r[0] - 0.9 && q[0] < r[3] + 0.9 && q[1] > r[2] - 0.9 && q[1] < r[5] + 0.9) {
@@ -247,7 +247,7 @@ public final class RouteJointProbe {
                     both.retainAll(y);
                     x.removeAll(both);
                     y.removeAll(both);
-                    out.append(cost < 1.0 ? "" : "\n " + bad.where(6)).append(String.format(Locale.ROOT, "%n %s%s window %d..%d of %d ticks refused %.2e, told the way %.2e, bans %d, only stuck %s, only real %s", kind > 1 ? "thin " : "", kind % 2 == 1 ? "exact" : "wide", a, b, good.n - good.first, cost, right, bad.banned.size(), x, y));
+                    out.append(right < 1.0e-9 ? "" : "\n " + good.where(6)).append(String.format(Locale.ROOT, "%n %s%s window %d..%d of %d ticks refused %.2e, told the way %.2e, bans %d, only stuck %s, only real %s", kind > 1 ? "thin " : "", kind % 2 == 1 ? "exact" : "wide", a, b, good.n - good.first, cost, right, bad.banned.size(), x, y));
                     for (int t = good.first; t < good.n && t + shift >= 0 && good.n - good.first < 60; t++) {
                         RouteJointScript.Step g = own.steps[t + shift];
                         out.append(String.format(Locale.ROOT, "%n   tick %d y %.4f>%.4f %s push %.4f of %.4f plan %.4f at %.4f %.4f plan %.4f %.4f lost %d", t, g.from, g.to,

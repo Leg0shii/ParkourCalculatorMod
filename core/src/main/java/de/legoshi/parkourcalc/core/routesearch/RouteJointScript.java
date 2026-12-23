@@ -230,6 +230,8 @@ final class RouteJointScript {
         }
     }
 
+    Step[][] plain;
+
     RouteJointScript(RouteJointPool pool, RouteJointPool.Row row, int lean) {
         world = pool.world;
         worlds = pool.worlds;
@@ -242,6 +244,7 @@ final class RouteJointScript {
         path = new double[n + 1][];
         thrust = new double[n][];
         stayOf = new int[n];
+        plain = new Step[row.legs.length][];
         int t = 0;
         double[][] ended = null;
         for (int k = 0; k < row.legs.length; k++) {
@@ -285,6 +288,7 @@ final class RouteJointScript {
                 steps[t - count + 1] = slowed(stays.get(k - 1).run);
             }
             Step[] own = walks && count == 1 ? leg.walked(start) : leg.steps;
+            plain[k] = leg.steps;
             for (int j = 0; j < leg.steps.length; j++) {
                 stayOf[t] = k > 0 && j == 0 ? k - 1 : -1;
                 path[t] = shape[0][j].clone();
