@@ -305,6 +305,7 @@ final class RouteOrderFlight {
             double caught = climb == null ? 0.0 : PlanReach.height(climb.height, map);
             double vy = at.surface < 0 ? map.origin.motionY : leg.exit == WindowContact.Exit.JUMP ? map.effects.jump : at.bounce > 0.0 ? at.bounce : PlanReach.RESTING;
             boolean bumped = false;
+            boolean roofs = roofs(leg, y[k], vy, map);
             int ducks = -1;
             for (; k < end; k++) {
                 sneaks[k] = false;
@@ -324,7 +325,7 @@ final class RouteOrderFlight {
                 } else if (k >= touch && k <= release) {
                     move = k == loose ? PlanReach.falling(PlanReach.CLIMB) : PlanReach.CLIMB;
                     next = (k == touch ? caught(y[k], caught) : y[k]) + move;
-                } else if (leg.bumped() && !bumped && next > leg.roof) {
+                } else if (leg.bumped() && !bumped && next > leg.roof && (k > release || climb == null || roofs)) {
                     ducks = leg.floor == PlanHop.ROOF ? k + 1 : -1;
                     stands.set(k, ducks > 0 ? null : scene.under(leg.roof));
                     next = ducks > 0 ? y[k] : leg.roof;
@@ -381,6 +382,41 @@ final class RouteOrderFlight {
                 stands.set(ducks, stands.get(ducks) == null ? scene.under(leg.roof) : both(stands.get(ducks), scene.under(leg.roof)));
             }
         }
+    }
+
+    static boolean roofs(PlanReach.Leg leg, double from, double motion, PlanMap map) {
+        if (leg.climb == null || !leg.bumped()) {
+            return false;
+        }
+        double caught = PlanReach.height(leg.climb.height, map);
+        return Math.abs(fallen(leg, from, motion, leg.roof) - caught) < Math.abs(fallen(leg, from, motion, Double.POSITIVE_INFINITY) - caught);
+    }
+
+    boolean roofs(RouteOrderLabel to) {
+        RouteOrderLabel at = to.before;
+        double from = at.surface < 0 ? map.origin.posY : map.surfaces[at.surface].height;
+        return roofs(to.leg, from, at.surface < 0 ? map.origin.motionY : to.leg.exit == WindowContact.Exit.JUMP ? map.effects.jump : at.bounce > 0.0 ? at.bounce : PlanReach.RESTING, map);
+    }
+
+    private static double fallen(PlanReach.Leg leg, double from, double motion, double roof) {
+        PlanReach.Climb climb = leg.climb;
+        double y = from;
+        double vy = motion;
+        boolean bumped = false;
+        for (int t = leg.leave; t < climb.touch; t++) {
+            double move = leg.brushes(t) ? -PlanReach.SLIDE : PlanReach.settled(vy);
+            if (t >= climb.enter) {
+                move = PlanHangs.move(vy, (climb.presses >> Math.min(t - climb.enter, 31) & 1) != 0);
+            } else if (!bumped && y + move > roof) {
+                bumped = true;
+                y = roof;
+                vy = PlanReach.falling(0.0);
+                continue;
+            }
+            y += move;
+            vy = PlanReach.falling(move);
+        }
+        return y;
     }
 
     private static double caught(double fallen, double told) {
@@ -955,6 +991,28 @@ final class RouteOrderFlight {
         relax.patient = false;
         relax.stiff = RouteOrderDual.STIFF;
         presses = true;
+    }
+
+    void screen(RouteOrderLabel label, int hops, List<double[]> goal, double cut) {
+        enough = cut;
+        presses = false;
+        hard = false;
+        try {
+            solve(label, hops, 0.0, 0.0, goal, cut);
+        } finally {
+            enough = Double.POSITIVE_INFINITY;
+            presses = true;
+        }
+    }
+
+    boolean holds(RouteOrderLabel end, List<double[]> goal, double room) {
+        hard = false;
+        exactly(room);
+        RouteOrderLabel next = end.settled();
+        solve(next, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
+        boolean out = next.miss <= fits;
+        coarse();
+        return out;
     }
 
     RouteOrderLabel whole(RouteOrderLabel end, List<double[]> goal, double cut) {
