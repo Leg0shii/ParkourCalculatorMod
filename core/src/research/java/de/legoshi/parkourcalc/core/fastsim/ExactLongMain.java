@@ -93,7 +93,10 @@ public final class ExactLongMain {
             for (; least <= limit; least++) {
                 if (field.dead(begun, least)) continue;
                 String way = field.way(begun, least);
-                if (way.endsWith(" none")) continue;
+                if (way.endsWith(" none")) {
+                    say("DEEP %d is refused after %.1f s", least, (System.nanoTime() - since) / 1e9);
+                    continue;
+                }
                 say("DEEP way in %d%s", least, way);
                 break;
             }

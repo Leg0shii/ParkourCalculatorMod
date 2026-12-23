@@ -68,6 +68,7 @@ final class ExactBackField implements ExactLookAhead {
     final double[][] ends;
     private static final boolean RUNNING = !"false".equals(System.getProperty("pkc.back.runs"));
     private static final int SPARE_TRIES = 20;
+    private static final int WAY = Integer.getInteger("pkc.back.way", 10000000);
     private static final int CHAIN = Integer.getInteger("pkc.back.chain", 5000);
     private final double fastest;
     private final boolean swims;
@@ -1133,9 +1134,9 @@ final class ExactBackField implements ExactLookAhead {
         Look look = new Look(node.set);
         int soil = node.ground ? soil(-look.place[4], look.place[0], -look.place[6], look.place[2], node.low, node.high) : 0;
         boolean trips = map.trips(node, -look.place[4], look.place[0], -look.place[6], look.place[2]);
-        Chain chain = new Chain(10000000, new StringBuilder());
+        Chain chain = new Chain(WAY, new StringBuilder());
         boolean found = linked(new Asked(node, look, soil, trips, ticksLeft, pads.length), chain);
-        return " tries " + (10000000 - chain.left) + (found ? chain.told : " none");
+        return " tries " + (WAY - chain.left) + (found ? chain.told : " none");
     }
 
     private String name(int i, int n, boolean jump) {
