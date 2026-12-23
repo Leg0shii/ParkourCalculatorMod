@@ -167,6 +167,7 @@ final class RouteOrderTune {
     int limit = MOST_TRIED;
     boolean cheap;
     boolean brief;
+    int patience = Integer.MAX_VALUE;
     private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
 
@@ -298,6 +299,9 @@ final class RouteOrderTune {
                 continue;
             }
             if (cheap) {
+                return best.end;
+            }
+            if (brief && asked.get() > patience) {
                 return best.end;
             }
             widened();
@@ -617,7 +621,7 @@ final class RouteOrderTune {
                 return now;
             }
             Plan next = new Plan(runs, now.legs);
-            if (!fine(next) || next.solved().miss() > most) {
+            if (total(next) >= total(now) || !fine(next) || next.solved().miss() > most) {
                 return now;
             }
             before = now;

@@ -48,6 +48,7 @@ final class RouteOrder {
         boolean cheap;
         int sooner = Integer.MAX_VALUE;
         boolean brief;
+        int patience = Integer.MAX_VALUE;
         int hard = 8;
         double miss = 1.0e-5;
         int threads = 1;
@@ -124,6 +125,9 @@ final class RouteOrder {
     private static final double SPREAD_GAINS = 0.95;
     private static final double SPREAD_FAR = 4.0;
     private static final double SPREAD_NEAR = 1.0e-4;
+    private static final double BENDS = Math.pow(Double.parseDouble(System.getProperty("pkc.order.bends", "0.06")), 2);
+    private static final double GRAINS = 1.0e5;
+    private final Set<Long> stiff = ConcurrentHashMap.newKeySet();
     private static final double FAR = 1.0;
     private static final int BEFORE = 5;
     private static final int AFTER = 3;
@@ -603,6 +607,7 @@ final class RouteOrder {
     }
 
     void anew() {
+        stiff.clear();
         refused.clear();
     }
 
@@ -964,7 +969,7 @@ final class RouteOrder {
             for (int i = 0; lands == null && i < Math.min(SPREAD_BENDS, beam.size()) && before <= SPREAD_CORNERED && !config.stopped.getAsBoolean(); i++) {
                 RouteOrderLabel whole = flight.whole(made(beam.get(i), hops.size() - 1, bent.get(beam.get(i))), goalRects());
                 if (whole.tick < least.get()) {
-                    whole = flight.cornered(whole, goalRects(), () -> config.stopped.getAsBoolean() || least.get() <= end().tick);
+                    whole = flight.cornered(whole, goalRects(), false, () -> config.stopped.getAsBoolean() || least.get() <= end().tick);
                     before = Math.min(before, whole.miss);
                     lands = whole.miss <= SOLVED ? whole : null;
                     if (lands != null) {
@@ -1039,6 +1044,16 @@ final class RouteOrder {
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
             RouteOrderLabel made = fits(flight, firsts.get(i)) ? flight.whole(all.get(i), goalRects()) : null;
+            if (made != null && made.miss > SOLVED && made.miss < BENDS && !stiff.contains(Math.round(Math.sqrt(made.miss) * GRAINS))) {
+                RouteOrderLabel bent = flight.cornered(made, goalRects(), true, () -> config.stopped.getAsBoolean() || least.get() <= all.get(i).tick);
+                if (config.note != null) {
+                    config.note.accept(String.format(Locale.ROOT, "BENT %d %.4f to %.4f", made.tick, Math.sqrt(made.miss), Math.sqrt(bent.miss)));
+                }
+                if (bent.miss >= made.miss) {
+                    stiff.add(Math.round(Math.sqrt(made.miss) * GRAINS));
+                }
+                made = bent;
+            }
             all.set(i, made);
             if (TELLS) {
                 config.note.accept(String.format(Locale.ROOT, "JOIN %d ticks +%d: %s", turns.isEmpty() ? 0 : i, spares.get(i), made == null ? "refused" : String.format(Locale.ROOT, "%d miss %.4f", made.tick, Math.sqrt(made.miss))));
@@ -1132,6 +1147,7 @@ final class RouteOrder {
             tune.note = config.note;
             tune.cheap = config.cheap;
             tune.brief = config.brief;
+            tune.patience = config.patience;
             tune.limit = config.once ? QUICKLY : tune.limit;
             tune.others = this::others;
             tune.steers = (label, must) -> {
