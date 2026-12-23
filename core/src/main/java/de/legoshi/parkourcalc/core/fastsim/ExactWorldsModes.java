@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -66,11 +67,14 @@ final class ExactWorldsModes {
     private final boolean[] rough;
     private final int never;
     volatile int width;
+    private volatile int rounds;
     private ProofReach reach;
     private int horizon;
     private int[] last;
     private double[][] zones;
+    private final List<List<double[]>> cells = new ArrayList<List<double[]>>();
     private int[] early;
+    private volatile boolean[][] busy;
     private final Map<Integer, FastWorld[]> seen = new ConcurrentHashMap<Integer, FastWorld[]>();
     private final Map<Integer, double[]> ways = new ConcurrentHashMap<Integer, double[]>();
     private final Map<Integer, FastWorld[]> lines = new ConcurrentHashMap<Integer, FastWorld[]>();
@@ -296,16 +300,20 @@ final class ExactWorldsModes {
         this.horizon = horizon;
         this.reach = reach;
         ways.clear();
+        cells.clear();
         double[][] found = new double[presses.length][];
         int[] back = new int[presses.length];
         for (int i = 0; i < presses.length; i++) {
-            found[i] = zone(presses[i], region);
+            List<double[]> moving = new ArrayList<double[]>();
+            found[i] = zone(presses[i], region, moving);
+            cells.add(moving);
             double x = Math.max(0.0, Math.max(found[i][0] - goal.maxX, goal.minX - found[i][2]));
             double z = Math.max(0.0, Math.max(found[i][1] - goal.maxZ, goal.minZ - found[i][3]));
             back[i] = horizon - ticks(Math.hypot(x, z), fastest);
         }
         last = back;
         early = new int[presses.length];
+        busy = null;
         zones = found;
     }
 
@@ -326,9 +334,46 @@ final class ExactWorldsModes {
         }
     }
 
+    void meet(List<List<ProofSearch.Entry>> kept) {
+        if (!TIMED || zones == null) return;
+        boolean[][] met = new boolean[presses.length][never + 1];
+        for (List<ProofSearch.Entry> layer : kept) {
+            for (ProofSearch.Entry e : layer) {
+                double[] own = around(e.node);
+                double low = Math.min(own[1], e.low - FAST_FALL - BELOW);
+                double high = Math.max(own[4], e.high + FAST_FALL + ABOVE);
+                for (int i = 0; i < presses.length; i++) {
+                    int tick = e.node.tick;
+                    if (tick > never || met[i][tick] || zones[i][0] > zones[i][2]) continue;
+                    boolean near = false;
+                    for (double[] cell : cells.get(i)) near = near || low <= cell[5] + TALL && high >= cell[4] && first(e.node, cell) <= tick;
+                    met[i][tick] = near;
+                }
+            }
+        }
+        for (int i = 0; i < presses.length; i++) {
+            int first = 0;
+            int end = never;
+            while (first < never && !met[i][first]) first++;
+            while (end >= 0 && !met[i][end]) end--;
+            early[i] = Math.max(early[i], first);
+            last[i] = Math.min(last[i], end);
+        }
+        busy = met;
+        rounds++;
+    }
+
+    int stamp() {
+        return rounds * 1000 + width;
+    }
+
     String times() {
         StringBuilder out = new StringBuilder();
-        for (int i = 0; i < presses.length; i++) out.append(' ').append(early[i]).append("..").append(last[i]);
+        for (int i = 0; i < presses.length; i++) {
+            out.append(' ').append(early[i]).append("..").append(last[i]);
+            for (int t = early[i]; busy != null && t < last[i]; t++) if (busy[i][t] != busy[i][t + 1]) out.append(busy[i][t] ? "-" : "+").append(t + 1);
+            for (double[] cell : cells.get(i)) if (last[i] >= early[i]) out.append(' ').append(Math.round(cell[0] + RIM)).append(',').append((int) cell[4]).append(',').append(Math.round(cell[1] + RIM));
+        }
         return out.toString();
     }
 
@@ -338,7 +383,7 @@ final class ExactWorldsModes {
         return Math.hypot(x, z);
     }
 
-    private double[] zone(Press press, double[] region) {
+    private double[] zone(Press press, double[] region, List<double[]> moving) {
         double[] out = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
         Map<FastWorld, FastWorld> seen = new IdentityHashMap<FastWorld, FastWorld>();
         for (FastWorld shut : plain) {
@@ -350,12 +395,9 @@ final class ExactWorldsModes {
                     for (int y = (int) Math.floor(region[1]) - 2; y <= region[4] + 2; y++) {
                         BlockKind kind = shut.at(x, y, z);
                         if (same(kind, open.at(x, y, z)) && same(kind, used.at(x, y, z))) continue;
-                        out[0] = Math.min(out[0], x - RIM);
-                        out[1] = Math.min(out[1], z - RIM);
-                        out[2] = Math.max(out[2], x + 1 + RIM);
-                        out[3] = Math.max(out[3], z + 1 + RIM);
-                        out[4] = Math.min(out[4], y);
-                        out[5] = Math.max(out[5], y);
+                        double[] cell = {x - RIM, z - RIM, x + 1 + RIM, z + 1 + RIM, y, y};
+                        moving.add(cell);
+                        for (int side = 0; side < 6; side++) out[side] = side < 2 || side == 4 ? Math.min(out[side], cell[side]) : Math.max(out[side], cell[side]);
                     }
                 }
             }
@@ -402,6 +444,11 @@ final class ExactWorldsModes {
             if (last[i] < first[i]) next = UNTOUCHED;
             else if (digit >= OPEN && soonest(i, digit) > last[i]) next = open(i, never);
             else if (digit >= OPEN && latest(i, digit) <= first[i]) next = stays[i] ? USED : UNTOUCHED;
+            else if (digit >= OPEN && busy != null && width == 1 && !rough[i]) {
+                int tick = Math.min(never, soonest(i, digit)) - 1;
+                while (tick >= first[i] && !busy[i][tick]) tick--;
+                next = tick < first[i] ? stays[i] ? USED : UNTOUCHED : open(i, Math.max(offsets[i], tick + 1));
+            }
             if (next != digit) out = with(out, i, next);
         }
         return out;
@@ -498,11 +545,15 @@ final class ExactWorldsModes {
         return out;
     }
 
+    private static boolean covers(double[] outer, double[] inner) {
+        return outer.length == 4 && outer[0] <= inner[0] && outer[1] >= inner[1] && outer[2] <= inner[2] && outer[3] >= inner[3];
+    }
+
     private static double[][] both(double[][] some, double[][] others) {
         List<double[]> out = new ArrayList<double[]>();
         for (double[] a : some) {
             for (double[] b : others) {
-                double[] c = {Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
+                double[] c = a.length > 4 && covers(b, a) ? a : b.length > 4 && covers(a, b) ? b : new double[] {Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
                 if (c[0] <= c[1] && c[2] <= c[3]) out.add(c);
             }
         }

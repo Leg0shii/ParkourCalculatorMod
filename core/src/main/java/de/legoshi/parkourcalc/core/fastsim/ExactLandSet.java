@@ -185,6 +185,11 @@ final class ExactLandSet extends ProofSet {
     }
 
     @Override
+    ProofSet cutAlong(int up, double top, double bottom) {
+        return with(own.cutAlong(up, top, bottom), step);
+    }
+
+    @Override
     ProofSet cutNext(int axis, double low, double high) {
         ExactLandStep next = step.copy();
         if (!moved) ExactLandStep.cut(next.next, axis, low, high);

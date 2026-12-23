@@ -13,8 +13,19 @@ public final class ExactWorldsLook {
     }
 
     private static boolean inside(double[][] places, FastPlayer eye) {
-        for (double[] box : places) if (eye.posX >= box[0] && eye.posX <= box[1] && eye.posZ >= box[2] && eye.posZ <= box[3]) return true;
+        for (double[] box : places) if (eye.posX >= box[0] && eye.posX <= box[1] && eye.posZ >= box[2] && eye.posZ <= box[3] && within(box, eye)) return true;
         return false;
+    }
+
+    private static boolean within(double[] place, FastPlayer eye) {
+        for (int d = 0; d < 32 && place.length > 4; d++) {
+            double x = Math.cos(d * Math.PI / 16.0);
+            double z = Math.sin(d * Math.PI / 16.0);
+            double most = Double.NEGATIVE_INFINITY;
+            for (int i = 4; i < place.length; i += 2) most = Math.max(most, x * place[i] + z * place[i + 1]);
+            if (x * eye.posX + z * eye.posZ > most + 1.0e-9) return false;
+        }
+        return true;
     }
 
     public static void main(String[] args) {

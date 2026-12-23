@@ -19,8 +19,9 @@ final class ExactWorldsSight {
     private static final double SURE = 1.0e-6;
     private static final int AROUND = 7;
     private static final int DEEPEST = 12;
-    private static final int DEEPER = 18;
-    private static final int FINE = 8;
+    private static final int DEEPER = 60;
+    private static final int MOST_LOOKS = 3000;
+    private static final double FINEST = CELL / 128.0;
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.press.sharp"));
     private static final double[] NONE = {};
     private static final int MOST_CELLS = 60000;
@@ -44,53 +45,106 @@ final class ExactWorldsSight {
         int[] high = {cell(maxX), cell(maxZ)};
         double cells = (high[0] - low[0] + 1.0) * (high[1] - low[1] + 1.0) * eyes.length * ((maxFeet - minFeet) / CELL + 2.0);
         if (!(cells <= MOST_CELLS)) return new double[][] {{minX, maxX, minZ, maxZ}};
-        List<double[]> alongX = new ArrayList<double[]>();
-        List<double[]> alongZ = new ArrayList<double[]>();
+        double[][][] cell = new double[high[0] - low[0] + 1][high[1] - low[1] + 1][];
         for (int x = low[0]; x <= high[0]; x++) {
-            double[] row = null;
             for (int z = low[1]; z <= high[1]; z++) {
-                double[] cell = place(x, z, minFeet, maxFeet);
-                if (cell == null || cell[0] > maxX || cell[1] < minX || cell[2] > maxZ || cell[3] < minZ) continue;
-                row = row == null ? cell : joined(row, cell);
-                double[] other = alongZ.isEmpty() ? null : find(alongZ, cell);
-                if (other == null) alongZ.add(cell);
-                else alongZ.set(alongZ.indexOf(other), joined(other, cell));
+                double[] own = place(x, z, minFeet, maxFeet);
+                if (own != null && own[0] <= maxX && own[1] >= minX && own[2] <= maxZ && own[3] >= minZ) cell[x - low[0]][z - low[1]] = own;
             }
-            if (row != null) alongX.add(row);
         }
-        alongZ.sort((p, q) -> Double.compare(p[2], q[2]));
+        List<double[]> alongX = new ArrayList<double[]>();
+        for (double[][] row : cell) add(alongX, row);
+        List<double[]> alongZ = new ArrayList<double[]>();
+        for (int z = 0; z < cell[0].length; z++) {
+            double[][] row = new double[cell.length][];
+            for (int x = 0; x < row.length; x++) row[x] = cell[x][z];
+            add(alongZ, row);
+        }
         merge(alongX);
         merge(alongZ);
         return (area(alongX) <= area(alongZ) ? alongX : alongZ).toArray(new double[0][]);
     }
 
-    private static double[] find(List<double[]> rows, double[] cell) {
-        int at = cell(0.5 * (cell[2] + cell[3]));
-        for (double[] row : rows) if (cell(0.5 * (row[2] + row[3])) == at) return row;
-        return null;
+    private static void add(List<double[]> rows, double[][] cells) {
+        double[] out = null;
+        double[] last = null;
+        for (double[] own : cells) {
+            if (own == null) continue;
+            boolean whole = area(own) >= CELL * CELL;
+            if (!whole || last == null) out = out == null ? own : joined(out, own);
+            if (whole) last = own;
+        }
+        if (out != null) rows.add(last == null || last == out ? out : joined(out, last));
     }
 
-    private static void merge(List<double[]> boxes) {
-        while (boxes.size() > 1) {
+    private static void merge(List<double[]> places) {
+        List<Double> more = new ArrayList<Double>();
+        for (int i = 0; i + 1 < places.size(); i++) more.add(more(places, i));
+        while (places.size() > 1) {
             int best = 0;
-            double least = Double.POSITIVE_INFINITY;
-            for (int i = 0; i + 1 < boxes.size(); i++) {
-                double more = area(joined(boxes.get(i), boxes.get(i + 1))) - area(boxes.get(i)) - area(boxes.get(i + 1));
-                if (more >= least) continue;
-                least = more;
-                best = i;
-            }
-            if (least > SURE && boxes.size() <= MOST_BOXES) return;
-            boxes.set(best, joined(boxes.get(best), boxes.remove(best + 1)));
+            for (int i = 1; i < more.size(); i++) if (more.get(i) < more.get(best)) best = i;
+            if (more.get(best) > SURE && places.size() <= MOST_BOXES) return;
+            places.set(best, joined(places.get(best), places.remove(best + 1)));
+            more.remove(best);
+            if (best > 0) more.set(best - 1, more(places, best - 1));
+            if (best < more.size()) more.set(best, more(places, best));
         }
     }
 
-    private static double[] joined(double[] a, double[] b) {
-        return new double[] {Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3])};
+    private static double more(List<double[]> places, int i) {
+        return area(joined(places.get(i), places.get(i + 1))) - area(places.get(i)) - area(places.get(i + 1));
     }
 
-    private static double area(double[] box) {
-        return (box[1] - box[0]) * (box[3] - box[2]);
+    private static double[] joined(double[] a, double[] b) {
+        double[] points = Arrays.copyOf(a, a.length + b.length - 4);
+        System.arraycopy(b, 4, points, a.length, b.length - 4);
+        return hull(points);
+    }
+
+    private static double[] hull(double[] all) {
+        double[][] points = new double[all.length / 2 - 2][];
+        for (int i = 0; i < points.length; i++) points[i] = new double[] {all[4 + 2 * i], all[5 + 2 * i]};
+        Arrays.sort(points, (p, q) -> p[0] == q[0] ? Double.compare(p[1], q[1]) : Double.compare(p[0], q[0]));
+        double[][] round = new double[2 * points.length + 1][];
+        int n = 0;
+        for (int side = 0; side < 2; side++) {
+            int first = n;
+            for (int i = 0; i < points.length; i++) {
+                double[] next = points[side == 0 ? i : points.length - 1 - i];
+                while (n >= first + 2 && turn(round[n - 2], round[n - 1], next) <= 0.0) n--;
+                round[n++] = next;
+            }
+            n--;
+        }
+        n = Math.max(1, n);
+        double[] out = new double[4 + 2 * n];
+        out[0] = Double.POSITIVE_INFINITY;
+        out[1] = Double.NEGATIVE_INFINITY;
+        out[2] = Double.POSITIVE_INFINITY;
+        out[3] = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < n; i++) {
+            out[4 + 2 * i] = round[i][0];
+            out[5 + 2 * i] = round[i][1];
+            out[0] = Math.min(out[0], round[i][0]);
+            out[1] = Math.max(out[1], round[i][0]);
+            out[2] = Math.min(out[2], round[i][1]);
+            out[3] = Math.max(out[3], round[i][1]);
+        }
+        return out;
+    }
+
+    private static double turn(double[] a, double[] b, double[] c) {
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    }
+
+    private static double area(double[] place) {
+        double out = 0.0;
+        int n = place.length / 2 - 2;
+        for (int i = 0; i < n; i++) {
+            int next = (i + 1) % n;
+            out += (place[4 + 2 * i] - place[0]) * (place[5 + 2 * next] - place[2]) - (place[4 + 2 * next] - place[0]) * (place[5 + 2 * i] - place[2]);
+        }
+        return 0.5 * out;
     }
 
     private static double area(List<double[]> boxes) {
@@ -101,35 +155,39 @@ final class ExactWorldsSight {
 
     private double[] place(int x, int z, double minFeet, double maxFeet) {
         if (!seen(x, z, minFeet, maxFeet)) return null;
-        double[] whole = {x * CELL - SURE, (x + 1) * CELL + SURE, z * CELL - SURE, (z + 1) * CELL + SURE};
+        double[] whole = square(x * CELL - SURE, (x + 1) * CELL + SURE, z * CELL - SURE, (z + 1) * CELL + SURE);
         if (!SHARP || minFeet != maxFeet) return whole;
-        double[] out = sharp.computeIfAbsent(minFeet, any -> new ConcurrentHashMap<Long, double[]>()).computeIfAbsent((long) x << 32 | z & 0xFFFFFFFFL, any -> sharp(x, z, minFeet, whole));
+        double[] out = sharp.computeIfAbsent(minFeet, any -> new ConcurrentHashMap<Long, double[]>()).computeIfAbsent((long) x << 32 | z & 0xFFFFFFFFL, any -> sharp(x, z, minFeet));
         return out.length == 0 ? null : out;
     }
 
-    private double[] sharp(int x, int z, double feet, double[] whole) {
-        int last = FINE - 1;
-        if (part(x, z, 0, 0, feet) && part(x, z, last, 0, feet) && part(x, z, 0, last, feet) && part(x, z, last, last, feet)) return whole;
-        int[] in = {FINE, -1, FINE, -1};
-        for (int i = 0; i < FINE; i++) {
-            for (int k = 0; k < FINE; k++) {
-                if (i >= in[0] && i <= in[1] && k >= in[2] && k <= in[3] || !part(x, z, i, k, feet)) continue;
-                in = new int[] {Math.min(in[0], i), Math.max(in[1], i), Math.min(in[2], k), Math.max(in[3], k)};
-            }
-        }
-        if (in[1] < 0) return NONE;
-        double step = CELL / FINE;
-        return new double[] {whole[0] + in[0] * step, whole[1] - (last - in[1]) * step, whole[2] + in[2] * step, whole[3] - (last - in[3]) * step};
+    private double[] sharp(int x, int z, double feet) {
+        double[] out = parted(null, x * CELL, z * CELL, CELL, feet);
+        return out == null ? NONE : out;
     }
 
-    private boolean part(int x, int z, int i, int k, double feet) {
-        double step = CELL / FINE;
+    private double[] parted(double[] found, double x, double z, double side, double feet) {
+        if (!part(x, z, side, feet)) return found;
+        double[] own = square(x - SURE, x + side + SURE, z - SURE, z + side + SURE);
+        double far = side - FINEST;
+        if (side <= FINEST || part(x, z, FINEST, feet) && part(x + far, z, FINEST, feet) && part(x, z + far, FINEST, feet) && part(x + far, z + far, FINEST, feet)) return found == null ? own : joined(found, own);
+        double half = 0.5 * side;
+        double[] out = found;
+        for (int i = 0; i < 4; i++) out = parted(out, x + (i & 1) * half, z + (i >> 1) * half, half, feet);
+        return out;
+    }
+
+    private boolean part(double x, double z, double side, double feet) {
         for (double height : eyes) {
             double y = feet + height;
-            double[] eye = {x * CELL + i * step - SURE, y - SURE, z * CELL + k * step - SURE, x * CELL + (i + 1) * step + SURE, y + SURE, z * CELL + (k + 1) * step + SURE};
-            if (open(eye, target, DEEPER)) return true;
+            double[] eye = {x - SURE, y - SURE, z - SURE, x + side + SURE, y + SURE, z + side + SURE};
+            if (open(eye, target, DEEPER, new int[] {MOST_LOOKS})) return true;
         }
         return false;
+    }
+
+    private static double[] square(double lowX, double highX, double lowZ, double highZ) {
+        return new double[] {lowX, highX, lowZ, highZ, lowX, lowZ, highX, lowZ, highX, highZ, lowX, highZ};
     }
 
     private boolean seen(int x, int z, double minFeet, double maxFeet) {
@@ -153,17 +211,17 @@ final class ExactWorldsSight {
         }
         if (far > ARM * ARM) return false;
         long key = (long) level << 60 | (i - Math.floorDiv(cell(target[0]), many) + 1024L) << 40 | (j - Math.floorDiv(cell(target[1]), many) + 1024L) << 20 | k - Math.floorDiv(cell(target[2]), many) + 1024L;
-        if (!known.computeIfAbsent(key, any -> open(eye, target, DEEPEST))) return false;
+        if (!known.computeIfAbsent(key, any -> open(eye, target, DEEPEST, new int[] {Integer.MAX_VALUE}))) return false;
         return level + 1 == COARSE.length || seen(x, y, z, level + 1);
     }
 
-    private boolean open(double[] eye, double[] aim, int left) {
+    private boolean open(double[] eye, double[] aim, int left, int[] looks) {
         boolean clear = true;
         for (double[] wall : walls) {
             if (crosses(eye, aim, wall, 1.0)) return false;
             if (clear && crosses(eye, aim, wall, 0.0)) clear = false;
         }
-        if (clear || left == 0) return true;
+        if (clear || left == 0 || looks[0]-- <= 0) return true;
         int longest = 0;
         double most = -1.0;
         for (int i = 0; i < 6; i++) {
@@ -181,8 +239,8 @@ final class ExactWorldsSight {
         double[] upper = split.clone();
         lower[axis + 3] = middle;
         upper[axis] = middle;
-        if (longest < 3) return open(lower, aim, left - 1) || open(upper, aim, left - 1);
-        return open(eye, lower, left - 1) || open(eye, upper, left - 1);
+        if (longest < 3) return open(lower, aim, left - 1, looks) || open(upper, aim, left - 1, looks);
+        return open(eye, lower, left - 1, looks) || open(eye, upper, left - 1, looks);
     }
 
     private static boolean crosses(double[] eye, double[] aim, double[] wall, double all) {

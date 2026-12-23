@@ -294,6 +294,7 @@ final class ProofRuleStep {
 
     private void tick(ProofSet set, boolean web) {
         this.web = web;
+        if (rules.buried.any() && rules.buried.pushed(world, placeLow, placeHigh, feet)) rules.unsupported = true;
         if (!touchesMedium(from[0], from[1], feet, head)) {
             if (rules.heightMode != ExactHeights.LIFTED) dry(set);
             return;

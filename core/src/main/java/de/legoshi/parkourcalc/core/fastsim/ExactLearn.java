@@ -1173,7 +1173,7 @@ final class ExactLearn {
         rules = problem.rules();
         rules.horizon = problem.horizon;
         rules.liquids = problem.liquids;
-        width = problem.modes == null ? 0 : problem.modes.width;
+        width = problem.modes == null ? 0 : problem.modes.stamp();
         ProofSearch.Goal g = problem.goal;
         goal = new double[] {g.minX, g.maxX, g.minZ, g.maxZ};
         solver = new ExactChainSolver(problem.horizon + 2);
@@ -1297,6 +1297,10 @@ final class ExactLearn {
         return out;
     }
 
+    private ProofNode pressedFrom;
+    private ProofNode pressedNode;
+    private double[] pressedPlace;
+
     private static boolean behind(ProofTiles.Tile tile, int axis, double stop, boolean up) {
         double low = axis == 0 ? tile.x0 : tile.z0;
         double high = axis == 0 ? tile.x1 : tile.z1;
@@ -1310,6 +1314,18 @@ final class ExactLearn {
     private static double[] box(ProofSet s) {
         return new double[] {-s.support(-1, 0, 0), s.support(1, 0, 0), -s.support(0, -1, 0), s.support(0, 1, 0),
                 -s.supportSpeed(-1, 0), s.supportSpeed(1, 0), -s.supportSpeed(0, -1), s.supportSpeed(0, 1)};
+    }
+
+    private ProofNode pressed(ProofNode n) {
+        double[] place = rules.pressing();
+        if (place == null) return n;
+        if (pressedFrom != n || pressedPlace != place) {
+            ProofSet part = n.set.cutPlaces(place);
+            pressedNode = part == null || part.empty() ? n : n.with(part);
+            pressedFrom = n;
+            pressedPlace = place;
+        }
+        return pressedNode;
     }
 
     void expand(Spot s) {
@@ -1327,6 +1343,8 @@ final class ExactLearn {
                     ProofSet plain = ExactLandSet.inner(next.set);
                     ProofNode bare = ExactLandWay.unwrapped(next);
                     ExactLandStep step = ExactLandSet.step(next.set);
+                    ProofNode at = pressed(n);
+                    double[] room = at == n ? box : box(at.set);
                     double[] speed = null;
                     ExactLandStep webbed = step != null && step.web ? step : null;
                     if (step == null || step.unknown) {
@@ -1340,7 +1358,7 @@ final class ExactLearn {
                     if (seeks && UPRIGHT && n.ground && Math.abs(step.push - SNEAKS) < 1.0e-4) return;
                     if (seeks && (THIN & 1) != 0 && touches(step, box(plain))) return;
                     if (problem.goal.possible(bare, next.y, next.y)) {
-                        Move m = new Move(n, box, tile, bare, step, goal, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
+                        Move m = new Move(at, room, tile, bare, step, goal, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                         m.mode = mode;
                         m.webbed = webbed;
                         kinds.computeIfAbsent("goal " + m.group(), k -> new ArrayList<Move>()).add(m);
@@ -1348,7 +1366,7 @@ final class ExactLearn {
                     if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain, next.tile) == null) return;
                     Spot to = held(spot(bare), bare, step);
                     if (to == null) return;
-                    Move m = new Move(n, box, tile, bare, step, null, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
+                    Move m = new Move(at, room, tile, bare, step, null, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                     m.mode = mode;
                     m.webbed = webbed;
                     String key = to.key() + " " + next.y + " " + next.vy + " " + next.ground + " " + (m.joins() ? "" : walked(next.gait)) + " " + m.group();

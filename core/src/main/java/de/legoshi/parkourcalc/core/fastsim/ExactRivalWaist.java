@@ -104,6 +104,7 @@ final class ExactRivalWaist {
             whole.learned = HANDS ? learned : null;
             divide(whole);
         }
+        if (problem.modes != null) meet();
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 0; i < threads; i++) {
             Thread worker = new Thread(this::work, "route-exact-waist-" + i);
@@ -119,6 +120,14 @@ final class ExactRivalWaist {
         if (truth != null && !over && stuck == 0) wrong = "WAIST REFUSED A REAL PATH, by sets " + bySets + " by the walk " + byWalk;
         if (found != null) return ExactRun.Decide.FOUND;
         return over || partly || stuck > 0 ? ExactRun.Decide.UNKNOWN : ExactRun.Decide.REFUSED;
+    }
+
+    private void meet() {
+        List<List<ProofSearch.Entry>> all = new ArrayList<List<ProofSearch.Entry>>();
+        for (ExactRivalParts.Part part : open) all.addAll(part.kept);
+        problem.modes.width = 1;
+        problem.modes.meet(all);
+        if (say != null) say.accept("WAIST BUTTONS MATTER AT" + problem.modes.times());
     }
 
     private String question() {
