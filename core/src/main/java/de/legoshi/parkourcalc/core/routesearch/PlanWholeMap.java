@@ -125,11 +125,11 @@ final class PlanWholeMap {
         return out;
     }
 
-    PlanTree known(PlanMap from, int ticks, PlanOrders.Guide guide, PlanLeaves leaves, int mostPlans, long mostWork) {
+    PlanTree known(PlanMap from, PlanWholeTrunks trunks, int ticks, PlanOrders.Guide guide, int mostPlans, long mostWork) {
         PlanTree out = new PlanTree(from, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new PlanDeadEnds(),
                 new HashSet<List<Object>>(), grab -> refuses(from, grab), mostPlans, mostWork, stopped);
         out.guide = guide;
-        out.leaves = leaves;
+        follow(out, trunks, from, false);
         out.grow();
         return out;
     }

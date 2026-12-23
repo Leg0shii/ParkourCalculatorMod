@@ -15,19 +15,18 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-public class PlanSoonerTest {
+public class PlanInOrderTest {
 
-    private static final int WAITS = 3;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
 
     private final FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
     private final FastPlayer from = new FastPlayer();
     private PlanSearch.Result shortest;
-    private List<PlanOffer> offers;
+    private List<Integer> order;
 
     @Before
-    public void findsARouteAndWaitsBeforeIt() {
+    public void findsARoute() {
         for (int x = 0; x <= 2; x++) {
             world.set(x, 0, 0, STONE);
         }
@@ -40,13 +39,8 @@ public class PlanSoonerTest {
         from.onGround = true;
         shortest = new PlanSearch(world, null, from, goal(), new PlanSearch.Config()).run();
         assertTrue(shortest.note, shortest.found);
-        int[] keys = new int[shortest.ticks + WAITS];
-        float[] yaws = new float[shortest.ticks + WAITS];
-        System.arraycopy(shortest.keys, 0, keys, WAITS, shortest.ticks);
-        System.arraycopy(shortest.yaws, 0, yaws, WAITS, shortest.ticks);
         PlanMap map = PlanSearch.mapped(world, null, from, goal(), new PlanSearch.Config()).map;
-        offers = PlanOffer.shorter(map, world, t -> world, from, new PlanSearch.Given(keys, yaws), 1);
-        assertEquals(WAITS, offers.size());
+        order = PlanOrders.order(PlanOrders.contacts(map, world, t -> world, from, shortest.keys, shortest.yaws));
     }
 
     private static ConstraintGoal goal() {
@@ -64,20 +58,30 @@ public class PlanSoonerTest {
     }
 
     @Test
-    public void theKnownOrderIsSolvedOverTheLadderAsAWhole() {
-        for (int saves = 1; saves <= WAITS; saves++) {
-            List<int[]> found = new ArrayList<int[]>();
-            PlanWhole search = new PlanWhole(world, null, from, goal(), into(found));
-            assertTrue(search.note(), search.sooner(offers.get(saves - 1).alsoLater(), () -> false));
-            assertEquals(1, found.size());
-            assertEquals(shortest.ticks + WAITS - saves, found.get(0).length);
+    public void theKnownOrderLandsFirstAtTheShortestLength() {
+        List<int[]> found = new ArrayList<int[]>();
+        PlanWhole search = new PlanWhole(world, null, from, goal(), into(found));
+        int ticks = 1;
+        while (ticks < shortest.ticks && !search.inOrder(order, ticks, () -> false)) {
+            ticks++;
         }
+        assertEquals(shortest.ticks, ticks);
+        assertTrue(search.note(), search.inOrder(order, ticks, () -> false));
+        assertEquals(ticks, found.get(0).length);
+    }
+
+    @Test
+    public void anOrderThatSkipsTheLadderLandsNowhere() {
+        List<int[]> found = new ArrayList<int[]>();
+        PlanWhole search = new PlanWhole(world, null, from, goal(), into(found));
+        assertFalse(search.inOrder(order.subList(order.size() - 1, order.size()), shortest.ticks, () -> false));
+        assertTrue(found.isEmpty());
     }
 
     @Test
     public void aCancelledSolveFindsNothing() {
         List<int[]> found = new ArrayList<int[]>();
-        assertFalse(new PlanWhole(world, null, from, goal(), into(found)).sooner(offers.get(0).alsoLater(), () -> true));
+        assertFalse(new PlanWhole(world, null, from, goal(), into(found)).inOrder(order, shortest.ticks, () -> true));
         assertTrue(found.isEmpty());
     }
 }

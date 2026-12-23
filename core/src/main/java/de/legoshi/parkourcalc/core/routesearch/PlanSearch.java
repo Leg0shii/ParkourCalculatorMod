@@ -19,11 +19,9 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
-import java.util.Queue;
 import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
@@ -357,9 +355,10 @@ public final class PlanSearch {
     private PlanRoot first;
     private boolean doubts;
     private volatile PlanRoot wading;
-    private static final boolean SOONER_WHOLE = !"false".equals(System.getProperty("pkc.route.soonerWhole"));
-    private final StringBuffer sooner = new StringBuffer();
-    private final Queue<PlanWhole> inOrder = new ConcurrentLinkedQueue<PlanWhole>();
+    private static final int LENGTHS_PER_RANK = 4;
+    private static final boolean KNOWN_ORDER = !"false".equals(System.getProperty("pkc.route.knownOrder"));
+    private final StringBuffer inOrder = new StringBuffer();
+    private final Set<List<Integer>> knownOrders = ConcurrentHashMap.newKeySet();
     private Given offered;
     private PlanMapped ways;
     private final PlanKicks firstKicks = new PlanKicks();
@@ -522,7 +521,7 @@ public final class PlanSearch {
         result.firstPossibleTick = firstPossibleTick;
         result.work = work();
         result.sims = sims.get();
-        result.note = result.covered ? describe() + (sooner.length() == 0 ? "" : ", sooner: " + sooner) : "not covered: " + gap;
+        result.note = result.covered ? describe() + (inOrder.length() == 0 ? "" : ", known order:" + inOrder) : "not covered: " + gap;
         return result;
     }
 
@@ -1088,8 +1087,8 @@ public final class PlanSearch {
                     PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(offer.order, 0), new ArrayList<Integer>());
                     root.offer = offer;
                     PlanLevel level = new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order));
-                    if (SOONER_WHOLE && level.lane == BY_LADDER) {
-                        add(sooner(level));
+                    if (KNOWN_ORDER && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
+                        add(inOrder(root, firstPossibleTick, new PlanWhole(world, timeline, origin, goal, wholeInOrder())));
                     }
                     add(listing(level, 0));
                 }
@@ -1097,30 +1096,24 @@ public final class PlanSearch {
         };
     }
 
-    private PlanWhole inOrder() {
+    private PlanWhole.Config wholeInOrder() {
         PlanWhole.Config c = new PlanWhole.Config();
         c.onRoute = (keys, yaws) -> found(first, keys, yaws);
         c.mapped = timed == null ? forward : null;
-        return new PlanWhole(world, timeline, origin, goal, c);
+        return c;
     }
 
-    private Task sooner(final PlanLevel level) {
-        Task task = new Task(Stage.SOLVE, level, 0) {
+    private Task inOrder(final PlanRoot root, final int ticks, final PlanWhole search) {
+        return new Task(Stage.SOLVE, new PlanLevel(root, ticks, (ticks - firstPossibleTick) / LENGTHS_PER_RANK, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                PlanWhole rested = inOrder.poll();
-                PlanWhole search = rested == null ? inOrder() : rested;
-                for (PlanOffer offer : Arrays.asList(level.root.offer, level.root.offer.alsoLater())) {
-                    if (level.target < limit) {
-                        search.sooner(offer, () -> level.target >= limit || abandoned());
-                        sooner.append(search.note()).append("; ");
-                    }
+                boolean lands = search.inOrder(root.offer.order, ticks, () -> ticks >= limit || abandoned());
+                inOrder.append(' ').append(search.note()).append(';');
+                if (!lands && search.covers()) {
+                    add(inOrder(root, ticks + 1, search));
                 }
-                inOrder.add(search);
             }
         };
-        task.dive = 1.0;
-        return task;
     }
 
     private void caught(Given given) {

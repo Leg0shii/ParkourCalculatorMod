@@ -10,10 +10,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.PriorityQueue;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -106,6 +108,7 @@ public final class PlanWhole {
     private PlanWholeTrunks trunks;
     private PlanWholeTails tails;
     private PlanWholeList list;
+    private final Map<List<Integer>, PlanWholeTrunks> stems = new HashMap<List<Integer>, PlanWholeTrunks>();
     private PlanWholeMap whole;
     private String landedBy;
     private String shape;
@@ -247,11 +250,15 @@ public final class PlanWhole {
         return result.ticks > 0 && result.ticks <= ticks;
     }
 
+    boolean covers() {
+        return uncovered == null;
+    }
+
     String note() {
         return uncovered == null ? result.note : uncovered;
     }
 
-    boolean sooner(PlanOffer offer, BooleanSupplier until) {
+    boolean inOrder(List<Integer> order, int ticks, BooleanSupplier until) {
         config.cancelled = until;
         if (!prepared) {
             uncovered = prepare();
@@ -260,10 +267,10 @@ public final class PlanWhole {
         if (uncovered != null) {
             return false;
         }
-        list.upTo(offer.ticks);
+        list.upTo(ticks);
         List<Way> open = new ArrayList<Way>();
         int[] tried = new int[2];
-        sooner(offer, new ArrayList<PlanCandidate>(), list.start, 0, 0, new HashMap<List<Object>, List<PlanCandidate>>(), open, tried);
+        inOrder(new PlanOrders.Guide(order, 0), new ArrayList<PlanCandidate>(), list.start, ticks, new HashSet<List<Object>>(), open, tried);
         open.sort(Comparator.comparingDouble(way -> way.miss));
         repeatsLast(open);
         boolean lands = false;
@@ -271,39 +278,41 @@ public final class PlanWhole {
             Way way = open.get(i % open.size());
             lands = i < open.size() ? landsFirst(way) : lands(way);
         }
-        result.note = String.format(Locale.ROOT, "%d ticks in the known order: %d ways, %d open%s", offer.ticks, tried[0], open.size(), lands ? ", lands" : "");
-        result.notes.add(result.note);
+        result.note = String.format(Locale.ROOT, "%d ticks: %d ways, %d open%s", ticks, tried[0], open.size(), lands ? ", lands" : "");
         return lands;
     }
 
-    private void sooner(PlanOffer offer, List<PlanCandidate> before, PlanWholePlace from, int depth, int offset, Map<List<Object>, List<PlanCandidate>> known, List<Way> open, int[] tried) {
-        for (PlanCandidate next : known.computeIfAbsent(Arrays.<Object>asList(System.identityHashCode(from), depth, offset), k -> inOrder(offer, from, depth, offset))) {
-            if (config.cancelled.getAsBoolean()) {
-                return;
-            }
-            List<PlanCandidate> way = new ArrayList<PlanCandidate>(before);
-            way.add(next);
-            if (next.grab == null) {
+    private void inOrder(PlanOrders.Guide guide, List<PlanCandidate> before, PlanWholePlace from, int ticks, Set<List<Object>> seen, List<Way> open, int[] tried) {
+        List<Integer> kinds = new ArrayList<Integer>();
+        for (PlanCandidate piece : before) {
+            kinds.add(trunks.kind(piece));
+        }
+        if (!seen.add(Arrays.<Object>asList(kinds, guide.depth, ticks))) {
+            return;
+        }
+        PlanWholeTrunks joint = before.isEmpty() ? trunks : stems.computeIfAbsent(kinds, k -> trunks.after(before, from.trunks));
+        PlanTree tree = whole.known(from.map, joint, ticks, guide, config.mostPlans, config.laterWork);
+        for (PlanDraft draft : tree.plans) {
+            List<PlanCandidate> way = joined(before, draft, from.map);
+            if (way != null && !config.cancelled.getAsBoolean()) {
                 weigh(way, open, tried);
-            } else if (before.isEmpty() || chains(way)) {
-                sooner(offer, way, list.at(next.grab.ladder, whole.forward.height(next.grab)), depth + next.path.size(), offset + next.ticks, known, open, tried);
+            }
+        }
+        for (PlanDraft draft : tree.grabs) {
+            List<PlanCandidate> way = joined(before, draft, from.map);
+            if (way != null && !config.cancelled.getAsBoolean() && joint.fits(way.get(before.size()))) {
+                inOrder(guide.deeper(draft.path.size()), way, list.at(draft.grab.ladder, whole.forward.height(draft.grab)), ticks - draft.ticks, seen, open, tried);
             }
         }
     }
 
-    private List<PlanCandidate> inOrder(PlanOffer offer, PlanWholePlace from, int depth, int offset) {
-        PlanTree tree = whole.known(from.map, offer.ticks - offset, new PlanOrders.Guide(offer.order, depth), offer.leaves(depth, offset), config.mostPlans, config.laterWork);
-        List<PlanDraft> drafts = new ArrayList<PlanDraft>(tree.plans);
-        tree.grabs.stream().filter(grab -> offer.touches(depth, offset, grab)).forEach(drafts::add);
-        PlanWholeTrunks fitting = from == list.start ? trunks : from.trunks;
-        List<PlanCandidate> out = new ArrayList<PlanCandidate>();
-        for (PlanDraft draft : drafts) {
-            WindowPlan plan = config.cancelled.getAsBoolean() ? null : PlanCandidate.plan(draft, from.map, scene);
-            PlanCandidate next = plan == null ? null : new PlanCandidate(plan, draft, from.map);
-            if (next != null && (fitting == null || fitting.fits(next))) {
-                out.add(next);
-            }
+    private List<PlanCandidate> joined(List<PlanCandidate> before, PlanDraft draft, PlanMap from) {
+        WindowPlan plan = PlanCandidate.plan(draft, from, scene);
+        if (plan == null) {
+            return null;
         }
+        List<PlanCandidate> out = new ArrayList<PlanCandidate>(before);
+        out.add(new PlanCandidate(plan, draft, from));
         return out;
     }
 
