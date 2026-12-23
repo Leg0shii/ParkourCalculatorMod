@@ -237,6 +237,7 @@ public final class PlanSearch {
     private static final int OFFERED = 9;
     private static final int ODD = 10;
     private static final boolean ODD_CORNERS = !"false".equals(System.getProperty("pkc.route.rareCorners"));
+    private static final boolean RARE_WET = !"false".equals(System.getProperty("pkc.plan.rareWet"));
     private static final double ODD_SHARE = Double.parseDouble(System.getProperty("pkc.plan.rareShare", "10"));
     private static final double ODD_LATER = Double.parseDouble(System.getProperty("pkc.plan.rareLater", "10"));
     private static final long ODD_FROM = 1_000_000L * Long.getLong("pkc.plan.rareFromMs", 100_000L);
@@ -720,7 +721,7 @@ public final class PlanSearch {
             besideNanos = Math.max(besideNanos, config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
             add(springing());
         }
-        if (PlanMovesRare.asked(config.proves) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && map.pools.length == 0 && (map.ladders.length > 0 || PlanMovesDucks.may(map))) {
+        if (PlanMovesRare.asked(config.proves) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && (RARE_WET || map.pools.length == 0) && (map.ladders.length > 0 || PlanMovesDucks.may(map))) {
             oddNanos = config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             twins = new ArrayList<PlanRoot>();
             add(strange());
@@ -917,7 +918,7 @@ public final class PlanSearch {
         return new Task(Stage.MAP, new PlanLevel(shore, least, 0, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                PlanMap odd = drawn(false, false, true);
+                PlanMap odd = drawn(shore.map.pools.length > 0, false, true);
                 if (odd == null) {
                     return;
                 }
@@ -2152,6 +2153,18 @@ public final class PlanSearch {
         return !drafts.isEmpty();
     }
 
+    private void latest(PlanLevel level, int round, PlanDraft last) {
+        if (last != null) {
+            synchronized (level) {
+                level.left++;
+            }
+            tally(level, last, PlanTally.LISTED, 0.0);
+            Task task = screening(level, round, last);
+            task.lag = dull.later(level.root.map, last);
+            add(task);
+        }
+    }
+
     private void beside(PlanLevel level, int round, PlanDraft draft) {
         List<PlanDraft> drafts = level.ways.beside(draft, BESIDE_NEAR);
         synchronized (level) {
@@ -2242,9 +2255,10 @@ public final class PlanSearch {
                     return;
                 }
                 PlanTimings.Order timings = level.root.timings.of(draft, level.target);
-                boolean far = timings.far();
+                boolean far = timings.far() && !draft.latest;
                 if (PlanTimings.RANK > 0 && !level.again && !level.leaps() && (far || lingers(level.root, draft))) {
                     hopsUnseen(level, draft);
+                    latest(level, round, level.ways.passedOver(draft));
                     synchronized (level) {
                         (far ? level.far : level.slow).add(draft);
                         if (--level.left == 0) {
@@ -2255,6 +2269,7 @@ public final class PlanSearch {
                 }
                 if (!config.siblings && !level.again && !level.leaps() && level.root.nearby.far(draft)) {
                     hopsUnseen(level, draft);
+                    latest(level, round, level.ways.passedOver(draft));
                     synchronized (level) {
                         level.beyond.add(draft);
                         if (--level.left == 0) {
@@ -2323,7 +2338,7 @@ public final class PlanSearch {
                     catches.ask(plan, draft, level.root.map, level.target, candidate == null ? PlanNearby.LOST : candidate.miss);
                 }
                 if (config.ways && draft.grab != null) {
-                    level.ways.screened(draft, miss);
+                    latest(level, round, level.ways.screened(draft, miss));
                     if (!level.root.rare) {
                         dull.screened(level.root.map, draft, passes);
                     }
