@@ -32,7 +32,7 @@ import java.util.zip.GZIPOutputStream;
 
 final class ExactRivalParts {
 
-    private static final int VERSION = 6;
+    private static final int VERSION = 7;
     private static final int BESIDE = 3;
 
     static final class Part {
@@ -63,6 +63,7 @@ final class ExactRivalParts {
     int refused;
     int runs;
     boolean rounded;
+    ExactWorldsModes modes;
 
     final List<String> history = new ArrayList<String>();
 
@@ -168,7 +169,7 @@ final class ExactRivalParts {
     static Part again(Part part, String question, ExactSetShape shape) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         of(Collections.singletonList(part), 0.0, 0, 0, false, Collections.<String>emptyList()).write(bytes, question, shape);
-        Part out = read(new ByteArrayInputStream(bytes.toByteArray()), "memory", question, shape).open.get(0);
+        Part out = read(new ByteArrayInputStream(bytes.toByteArray()), "memory", question, shape, null).open.get(0);
         out.learned = part.learned;
         return out;
     }
@@ -197,7 +198,7 @@ final class ExactRivalParts {
         for (int i = 0; i < region.length; i++) region[i] = Double.parseDouble(sides[i]);
         int ticks = Integer.parseInt(stored.substring(stored.lastIndexOf(" in ", stored.indexOf(" region [")) + 4, stored.indexOf(" region [")));
         if (ticks > problem.horizon || !stored.startsWith(start) || !stored.endsWith(" " + blocks(problem, region, ticks))) throw new IOException("the lead " + from + " belongs to another start or other blocks: " + stored + " here " + question);
-        ExactRivalParts all = load(from, stored, shape);
+        ExactRivalParts all = load(from, stored, shape, null);
         ProofTrail out = new ProofTrail(all.open.get(0).kept, true);
         out.rounded = all.rounded;
         out.last = all.open.get(0).kept.size() - 1;
@@ -217,6 +218,13 @@ final class ExactRivalParts {
             out.writeBoolean(rounded);
             out.writeInt(history.size());
             for (String line : history) out.writeUTF(line);
+            List<List<Integer>> turned = modes == null ? Collections.<List<Integer>>emptyList() : modes.turned();
+            out.writeInt(modes == null ? 0 : modes.width);
+            out.writeInt(turned.size());
+            for (List<Integer> set : turned) {
+                out.writeInt(set.size());
+                for (int hand : set) out.writeInt(hand);
+            }
             IdentityHashMap<ProofSearch.Entry, Integer> ids = new IdentityHashMap<ProofSearch.Entry, Integer>();
             List<ProofSearch.Entry> places = new ArrayList<ProofSearch.Entry>();
             for (Part p : open) for (List<ProofSearch.Entry> layer : p.kept) for (ProofSearch.Entry e : layer) {
@@ -273,11 +281,11 @@ final class ExactRivalParts {
         }
     }
 
-    static ExactRivalParts load(File from, String question, ExactSetShape shape) throws IOException {
-        return read(Files.newInputStream(from.toPath()), from.getPath(), question, shape);
+    static ExactRivalParts load(File from, String question, ExactSetShape shape, ExactWorldsModes modes) throws IOException {
+        return read(Files.newInputStream(from.toPath()), from.getPath(), question, shape, modes);
     }
 
-    private static ExactRivalParts read(InputStream bytes, String from, String question, ExactSetShape shape) throws IOException {
+    private static ExactRivalParts read(InputStream bytes, String from, String question, ExactSetShape shape, ExactWorldsModes modes) throws IOException {
         ExactRivalParts out = new ExactRivalParts();
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(bytes)))) {
             if (in.readInt() != VERSION) throw new IOException("other version of the parts file " + from);
@@ -292,8 +300,18 @@ final class ExactRivalParts {
             out.rounded = in.readBoolean();
             int lines = in.readInt();
             for (int i = 0; i < lines; i++) out.history.add(in.readUTF());
+            List<List<Integer>> turned = new ArrayList<List<Integer>>();
+            int width = in.readInt();
+            if (modes != null) modes.width = width;
+            int sets = in.readInt();
+            for (int i = 0; i < sets; i++) {
+                List<Integer> set = new ArrayList<Integer>();
+                int hands = in.readInt();
+                for (int k = 0; k < hands; k++) set.add(in.readInt());
+                turned.add(set);
+            }
             ProofSearch.Entry[] places = new ProofSearch.Entry[in.readInt()];
-            for (int i = 0; i < places.length; i++) places[i] = read(in, shape);
+            for (int i = 0; i < places.length; i++) places[i] = read(in, shape, turned, modes);
             int parts = in.readInt();
             for (int i = 0; i < parts; i++) {
                 long used = in.readLong();
@@ -327,7 +345,7 @@ final class ExactRivalParts {
         return out;
     }
 
-    private static ProofSearch.Entry read(DataInputStream in, ExactSetShape shape) throws IOException {
+    private static ProofSearch.Entry read(DataInputStream in, ExactSetShape shape, List<List<Integer>> turned, ExactWorldsModes modes) throws IOException {
         int tick = in.readInt();
         double y = in.readDouble();
         double vy = in.readDouble();
@@ -336,7 +354,7 @@ final class ExactRivalParts {
         boolean ground = in.readBoolean();
         int cellX = in.readInt();
         int cellZ = in.readInt();
-        int gait = in.readInt();
+        int gait = modes == null ? in.readInt() : modes.renamed(in.readInt(), turned);
         boolean hit = in.readBoolean();
         ProofTiles.Tile tile = null;
         if (in.readBoolean()) {

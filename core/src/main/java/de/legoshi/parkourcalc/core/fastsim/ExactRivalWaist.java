@@ -26,7 +26,7 @@ final class ExactRivalWaist {
     private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
     private static final double EACH = Double.parseDouble(System.getProperty("pkc.proof.waistEach", "0.006"));
     private static final int FINE_SETS = Integer.getInteger("pkc.proof.waistFineSets", 4);
-    private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "2"));
+    private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "3"));
     private static final double LONG = Double.parseDouble(System.getProperty("pkc.proof.waistLong", "12"));
     private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "20"));
     private static final String PARTS = System.getProperty("pkc.proof.waistParts", "");
@@ -131,7 +131,7 @@ final class ExactRivalWaist {
     }
 
     private static File file(ExactCase problem) {
-        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null && !problem.modes.repeats() ? null : new File(PARTS);
+        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null ? null : new File(problem.modes == null ? PARTS : PARTS + ".presses");
     }
 
     static boolean stored(ExactCase problem) {
@@ -141,7 +141,7 @@ final class ExactRivalWaist {
 
     private void resume(File file) {
         try {
-            ExactRivalParts had = ExactRivalParts.load(file, question(), shape());
+            ExactRivalParts had = ExactRivalParts.load(file, question(), shape(), problem.modes);
             closed = had.closed;
             before = had.refused;
             runs = had.runs;
@@ -167,7 +167,9 @@ final class ExactRivalWaist {
         left.addAll(hard);
         history.add(ExactRivalParts.program());
         try {
-            ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history).save(file, question(), shape());
+            ExactRivalParts out = ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history);
+            out.modes = problem.modes;
+            out.save(file, question(), shape());
             if (say != null) say.accept(String.format(Locale.ROOT, "WAIST STORED %d open parts in %s after run %d", left.size(), file, runs + 1));
         } catch (IOException e) {
             throw new IllegalStateException(e);

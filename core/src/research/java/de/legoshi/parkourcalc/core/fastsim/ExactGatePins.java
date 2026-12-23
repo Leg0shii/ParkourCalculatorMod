@@ -20,18 +20,18 @@ public final class ExactGatePins {
     private ExactGatePins() {
     }
 
-    private static double[] numbers(String text) {
+    static double[] numbers(String text) {
         String[] parts = text.split(",");
         double[] out = new double[parts.length];
         for (int i = 0; i < out.length; i++) out[i] = Double.parseDouble(parts[i]);
         return out;
     }
 
-    private static ProofSearch.Goal goal(double... g) {
+    static ProofSearch.Goal goal(double... g) {
         return new ProofSearch.Goal(g[1], g[2], g[3], g[4], g[0], ExactCase.GOAL_TOLERANCE);
     }
 
-    private static List<String> names(Path folder) throws IOException {
+    static List<String> names(Path folder) throws IOException {
         List<String> out = new ArrayList<String>();
         try (DirectoryStream<Path> files = Files.newDirectoryStream(folder)) {
             for (Path file : files) out.add(file.getFileName().toString());
@@ -63,7 +63,7 @@ public final class ExactGatePins {
         System.out.println("MADE " + count + " questions, starts at " + starts.keySet());
     }
 
-    private static String take(Path folder) throws IOException, InterruptedException {
+    static String take(Path folder) throws IOException, InterruptedException {
         while (true) {
             for (String name : names(folder.resolve("todo"))) {
                 try {
