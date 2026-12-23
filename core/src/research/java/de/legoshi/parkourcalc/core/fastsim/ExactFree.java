@@ -24,6 +24,7 @@ public final class ExactFree {
     private static final int ROUND = Integer.getInteger("pkc.free.round", 0);
     private static final int LESS = Integer.getInteger("pkc.free.less", 1);
     private static final double THIN = Double.parseDouble(System.getProperty("pkc.free.thin", "0"));
+    private static final boolean ALL = Boolean.getBoolean("pkc.free.all");
     private static final boolean LOUD = Boolean.getBoolean("pkc.free.say");
 
     private ExactFree() {
@@ -156,13 +157,13 @@ public final class ExactFree {
                 FastPlayer end = way.get(way.size() - 1);
                 lands = goal.possible(new ProofNode(0, end.posY, 0.0, end.onGround, 0, 0, ProofSet.point(end.posX, end.posZ, 0.0, 0.0)), end.posY, end.posY);
                 System.out.println(String.format(Locale.ROOT, "FREE replay %s at %.1f s", lands ? "lands in " + (way.size() - 1) : "FAILED", (System.nanoTime() - begin) / 1e9));
-                if (lands) {
+                if (lands && !ALL) {
                     Files.write(Paths.get(out), all, StandardCharsets.UTF_8);
                     rows = all;
                     path = way;
                 }
             }
-            if (lands && LESS > 0) {
+            if (lands && LESS > 0 && !ALL) {
                 hit = found.at;
                 hitWide = found.wide;
                 bold = Math.min(4, 2 * found.less);
@@ -170,7 +171,7 @@ public final class ExactFree {
                 lap(first, widths, path.size(), Math.max(0, found.at - found.wide), true);
                 continue;
             }
-            for (Ask ask : asks) if (ask.round + 1 < ExactWindow.ROUNDS && ask.less <= 1 && !ask.said.startsWith("no")) first.add(new int[] {ask.at, ask.round + 1, ask.level, ask.turn});
+            for (Ask ask : asks) if (ask.round + 1 < ExactWindow.ROUNDS && ask.less <= 1 && !ALL && !ask.said.startsWith("no")) first.add(new int[] {ask.at, ask.round + 1, ask.level, ask.turn});
         }
         System.out.println(String.format(Locale.ROOT, "FREE from %d to %d in %.1f s, %d no, %d never answered", ticks, path.size() - 1, (System.nanoTime() - begin) / 1e9, no, cut));
     }

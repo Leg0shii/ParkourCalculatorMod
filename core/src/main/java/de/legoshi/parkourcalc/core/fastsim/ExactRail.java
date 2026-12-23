@@ -89,6 +89,27 @@ final class ExactRail implements ExactLookAhead {
         return new ExactCase(timeline, world, path.get(0), goal, horizon, frame);
     }
 
+    double[][] clip(double wide, int early) {
+        double[][] out = new double[horizon + 1][];
+        for (int t = 0; t <= horizon; t++) {
+            FastPlayer q = guide != null ? guide.get(t) : t <= from ? path.get(t) : t >= to - less ? path.get(t + less) : null;
+            if (q != null) {
+                out[t] = new double[] {q.posX - wide, q.posX + wide, q.posZ - wide, q.posZ + wide};
+            } else if (early >= 0) {
+                double[] box = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+                for (int i = Math.max(0, t - early); i <= Math.min(path.size() - 1, t + less + early); i++) {
+                    FastPlayer p = path.get(i);
+                    box[0] = Math.min(box[0], p.posX - wide);
+                    box[1] = Math.max(box[1], p.posX + wide);
+                    box[2] = Math.min(box[2], p.posZ - wide);
+                    box[3] = Math.max(box[3], p.posZ + wide);
+                }
+                out[t] = box;
+            }
+        }
+        return out;
+    }
+
     @Override
     public boolean always() {
         return true;
