@@ -783,7 +783,7 @@ public final class RouteSearchController {
     }
 
     ExactVerdict exactVerdict() {
-        if (pressesButtons.getAsBoolean() && !EXACT_PRESSES) return null;
+        if (missesPresses()) return null;
         ExactLane lane = exact;
         return lane != null ? lane.verdict() : exactVerdict;
     }
@@ -794,7 +794,11 @@ public final class RouteSearchController {
     }
 
     boolean checksLength() {
-        return exact != null && (EXACT_PRESSES || !pressesButtons.getAsBoolean());
+        return exact != null && !missesPresses();
+    }
+
+    private boolean missesPresses() {
+        return !EXACT_PRESSES && (pressesButtons.getAsBoolean() || pressedAt >= 0);
     }
 
     boolean shortestPossible(int ticks) {
