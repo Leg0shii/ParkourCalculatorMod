@@ -766,7 +766,7 @@ public final class WaveRoute {
 
     private PlanCalm.Result again(int[] keys, float[] yaws, PlanCalm.Result known, StringBuilder note) {
         PlanCalm.Result best = known;
-        long end = System.nanoTime() + AGAIN_NANOS;
+        long end = System.nanoTime() + (slim ? shared(LEAN_AGAIN) : AGAIN_NANOS);
         long look = Math.min(PLAN_CALM_NANOS, AGAIN_TICK_NANOS * keys.length);
         int still = 0;
         for (int run = AGAIN_FROM; shelf != null && still < (shelf.least() > AGAIN_ROUGH ? 2 : 1) && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
@@ -1259,6 +1259,8 @@ public final class WaveRoute {
 
     private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
     private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
+    private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
+    private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "5"));
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
     private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
     private static final int LEAN_CREW = Integer.getInteger("pkc.route.leanCrew", 4);
@@ -1418,7 +1420,7 @@ public final class WaveRoute {
         if (LONGER_BESIDE && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
-        if (!slim && !quick && !windows && plan != null) {
+        if (!quick && !windows && plan != null && (!slim || LEAN_AGAIN > 0L && shelf != null && shelf.least() > LEAN_AGAIN_ROUGH)) {
             plan = again(idleKeys, yaws, plan, note);
             step("again");
         }
