@@ -46,6 +46,7 @@ final class ExactRivalWaist {
     private static final int LOOKS = Integer.getInteger("pkc.proof.waistLooks", 0);
     private static final int LEVELS = Integer.getInteger("pkc.proof.waistLevels", 3);
     private static final int LEAN = Integer.getInteger("pkc.proof.waistLean", 0);
+    private static final String ONLY = System.getProperty("pkc.proof.waistOnly") == null ? null : " " + System.getProperty("pkc.proof.waistOnly");
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
 
     private static final String SHOW = System.getProperty("pkc.proof.waistShow", "none");
@@ -64,6 +65,7 @@ final class ExactRivalWaist {
     private double[] won;
     private double[] asked;
     private volatile boolean over;
+    private volatile boolean partly;
     private Throwable fault;
     Consumer<String> say;
     List<ExactLand.Move> found;
@@ -107,7 +109,7 @@ final class ExactRivalWaist {
         if (file != null && found == null && (!open.isEmpty() || !hard.isEmpty())) store(file);
         if (truth != null && !over && stuck == 0) wrong = "WAIST REFUSED A REAL PATH, by sets " + bySets + " by the walk " + byWalk;
         if (found != null) return ExactRun.Decide.FOUND;
-        return over || stuck > 0 ? ExactRun.Decide.UNKNOWN : ExactRun.Decide.REFUSED;
+        return over || partly || stuck > 0 ? ExactRun.Decide.UNKNOWN : ExactRun.Decide.REFUSED;
     }
 
     private String question() {
@@ -237,9 +239,9 @@ final class ExactRivalWaist {
         List<ExactLand.Move> way = null;
         ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
         walk.threads = 1;
-        if (say != null && part.depth >= LOUD) walk.say = say;
         long used = finest < part.coarse ? 0L : part.used;
         boolean last = narrow(kept, used).isEmpty();
+        if (say != null && (part.depth >= LOUD || ONLY != null && last)) walk.say = say;
         if (!last && size > SHRUNK * part.asked && part.silent < SILENT) {
             synchronized (this) {
                 parts++;
@@ -531,6 +533,10 @@ final class ExactRivalWaist {
             }
         }
         Collections.reverse(made);
+        if (ONLY != null) {
+            over |= made.removeIf(p -> !(ONLY + " ").startsWith(p.name + " ") && !(p.name + " ").startsWith(ONLY + " ")) && made.isEmpty();
+            partly = true;
+        }
         if (truth != null) {
             made.removeIf(p -> !truth.test(p.kept));
         }
