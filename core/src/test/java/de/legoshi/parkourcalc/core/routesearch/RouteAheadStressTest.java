@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -29,6 +30,11 @@ public class RouteAheadStressTest {
 
     private final RouteMemory memory = new RouteMemory();
     private final RouteAhead ahead = new RouteAhead(memory);
+
+    @Before
+    public void failsAloud() {
+        PlanSearch.strict = true;
+    }
 
     @After
     public void close() {
