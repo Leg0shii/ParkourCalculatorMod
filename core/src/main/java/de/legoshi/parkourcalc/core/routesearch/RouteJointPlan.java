@@ -96,6 +96,7 @@ final class RouteJointPlan {
     private final double[] box = new double[4];
     boolean[] cutX;
     boolean[] cutZ;
+    static final double RESTS = 1.0e3;
     final Map<Integer, Double> forced = new TreeMap<Integer, Double>();
     private double nearX;
     private double nearZ;
@@ -460,10 +461,16 @@ final class RouteJointPlan {
         for (Map.Entry<Integer, Double> e : forced.entrySet()) {
             int t = e.getKey();
             if (t >= chain.from && t < n && !free(t)) {
+                any = true;
+                if (e.getValue() == RESTS) {
+                    chain.radius[t] = 0.0;
+                    chain.thrustX[t] = 0.0;
+                    chain.thrustZ[t] = 0.0;
+                    continue;
+                }
                 chain.full[t] = true;
                 chain.thrustX[t] = -steps[t].radius * Math.sin(e.getValue());
                 chain.thrustZ[t] = steps[t].radius * Math.cos(e.getValue());
-                any = true;
             }
         }
         if (!any) {

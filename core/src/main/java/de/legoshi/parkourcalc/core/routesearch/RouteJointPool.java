@@ -1175,6 +1175,15 @@ final class RouteJointPool {
                 land = land(row, other, to, lean);
             }
         }
+        if (GENTLE_LANDS && land != null && !land.landed && !land.land(to) && !over.getAsBoolean()) {
+            RouteJointPlan other = plan(row, 0);
+            other.gentle = true;
+            if (other.settle(ENOUGH) < CLEAN && other.jumpsFull(ENOUGH) < CLEAN) {
+                RouteJointLand soft = land(row, other, to, 0);
+                gentleLands += soft != null && (soft.landed || soft.land(to)) ? 1 : 0;
+                land = soft != null && soft.landed ? soft : land;
+            }
+        }
         return land;
     }
 
@@ -1196,15 +1205,18 @@ final class RouteJointPool {
             broken.put(land.broke, times == null ? 1 : times + 1);
             Map<Integer, Double> forced = new TreeMap<Integer, Double>(now.forced);
             RouteJointPlan next = null;
-            for (int side = -1; side <= 1; side += 2) {
-                if (side > 0 && land.brokeWide < 1.0e-6) {
+            double[] tries = {land.brokeAt - land.brokeWide, land.brokeAt + land.brokeWide, RouteJointPlan.RESTS};
+            boolean mayRest = REST_FIXES && land.brokeRests;
+            for (int i = 0; i < tries.length && (next == null || next.cost >= CLEAN); i++) {
+                double at = tries[mayRest && lean % 2 == 0 && land.brokePart < REST_UNDER ? (i + 2) % 3 : i];
+                if (at == RouteJointPlan.RESTS ? !mayRest : at != tries[0] && land.brokeWide < 1.0e-6) {
                     continue;
                 }
                 RouteJointPlan p = plan(row, lean);
                 p.from(now, null);
                 p.gentle = SOFT_FIXES || now.gentle;
                 p.forced.putAll(forced);
-                p.forced.put(land.broke, land.brokeAt + side * land.brokeWide);
+                p.forced.put(land.broke, at);
                 p.settle(ENOUGH);
                 p.jumpsFull(ENOUGH);
                 fixes++;
@@ -1470,6 +1482,10 @@ final class RouteJointPool {
 
     private static final boolean GENTLE = !"false".equals(System.getProperty("pkc.route.jointGentle"));
     long gentle;
+    private static final boolean GENTLE_LANDS = !"false".equals(System.getProperty("pkc.route.jointGentleLands"));
+    long gentleLands;
+    private static final boolean REST_FIXES = !"false".equals(System.getProperty("pkc.route.jointRestFixes"));
+    private static final double REST_UNDER = 0.5;
     private static final boolean SOFT_FIXES = !"false".equals(System.getProperty("pkc.route.jointSoftFixes"));
     private static final int DEEPEST = Integer.getInteger("pkc.route.jointDeepest", 3);
     private static final int SHAKES = Integer.getInteger("pkc.route.jointShakes", 6);
