@@ -92,7 +92,7 @@ final class ExactRivalWaist {
         List<List<ProofSearch.Entry>> kept = alive(layers);
         won = new double[kept.size() + 1];
         asked = new double[kept.size() + 1];
-        File file = PARTS.isEmpty() || truth != null ? null : new File(PARTS);
+        File file = PARTS.isEmpty() || truth != null || ONLY != null ? null : new File(PARTS);
         if (file != null && file.exists()) resume(file);
         else divide(new ExactRivalParts.Part(kept, 0L, 0, "", 1.0));
         List<Thread> crew = new ArrayList<Thread>();
