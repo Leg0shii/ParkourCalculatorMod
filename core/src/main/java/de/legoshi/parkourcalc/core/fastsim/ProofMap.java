@@ -2086,6 +2086,13 @@ final class ProofMap {
             for (int n = 1; n <= LONGEST; n++) if (Math.max(Math.max(walked[n], hung[n]), waded[n]) >= way) return n;
             return NEVER;
         }
+
+        @Override
+        public double[] reach() {
+            double[] out = new double[LONGEST];
+            for (int n = 1; n < LONGEST; n++) out[n] = Math.max(Math.max(walked[n], hung[n]), waded[n]) + 2 * EDGE + overrun + (woven.isEmpty() ? 0.0 : past);
+            return out;
+        }
     }
 
     private void backward(int horizon) {
