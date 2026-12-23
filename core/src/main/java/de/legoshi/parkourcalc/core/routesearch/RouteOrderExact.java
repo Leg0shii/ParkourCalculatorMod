@@ -27,7 +27,12 @@ final class RouteOrderExact {
     private static final double[] ROOMS = {5.0e-4, 1.0e-4, 2.0e-5};
     private static final double HOPELESS = 1.0e-4;
     private static final double MISS = 1.0e-7;
-    private static final double[] WAYS = {0.0, 0.0, 1.0, -1.0, 0.5, -0.5, 0.0, 0.0};
+    private static final double[] WAYS = {0.0, 0.0, 1.0, -1.0, 0.5, -0.5, 0.0, 0.0, 0.0};
+    private static final int[] PLAIN = {0, 1, 2, 3, 4, 5, 6, 7};
+    private static final int[] SLIM = {8, 0, 1, 2, 3, 4, 5, 6, 7};
+    private static final int SLIMMED = 8;
+    private static final double SLIM_FROM = Double.parseDouble(System.getProperty("pkc.order.slim", "0.94"));
+    private static final double SLIM_TO = 0.995;
     private static final int SLANTED = 6;
     private static final double SLANT = Math.toDegrees(Math.atan2(0.13 * Math.sqrt(0.5), 0.2 + 0.13 * Math.sqrt(0.5)));
     private static final double HALF = 0.5;
@@ -149,9 +154,11 @@ final class RouteOrderExact {
             double least = Double.MAX_VALUE;
             double cheapest = Double.MAX_VALUE;
             String refused = "";
-            for (int next = 0; next < 2 * WAYS.length && cheapest > flight.fits; next++) {
-                int way = next % WAYS.length;
-                if (next == WAYS.length) {
+            int[] ways = !must && much >= SLIM_FROM && much <= SLIM_TO ? SLIM : PLAIN;
+            for (int next = 0; next < 2 * ways.length && cheapest > flight.fits; next++) {
+                int way = ways[next % ways.length];
+                boolean slim = way == SLIMMED;
+                if (next == ways.length) {
                     if (careful || cheapest <= bears) {
                         break;
                     }
@@ -161,16 +168,16 @@ final class RouteOrderExact {
                     flight.bears(bears);
                 }
                 boolean goes = way == 0 ? must || much > HALF : way != 1 || !must && much <= HALF;
-                if (way >= SLANTED && !(must && much > HALF) || must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
+                if (way >= SLANTED && !slim && !(must && much > HALF) || must && way == 1 && much > HALF || goes && much == 0.0 && way > 1) {
                     continue;
                 }
                 double turn = WAYS[way] * Math.acos(Math.min(1.0, much));
                 double toX = x * Math.cos(turn) - z * Math.sin(turn);
                 double toZ = x * Math.sin(turn) + z * Math.cos(turn);
-                int press = must ? FastMovement.JUMP | (goes ? FastMovement.W | FastMovement.SPRINT : 0) : goes ? FastMovement.W | FastMovement.SPRINT | FastMovement.A : 0;
+                int press = must ? FastMovement.JUMP | (goes ? FastMovement.W | FastMovement.SPRINT : 0) : goes ? FastMovement.W | FastMovement.SPRINT | (slim ? 0 : FastMovement.A) : 0;
                 press |= flight.sneaks(k) ? FastMovement.SNEAK : 0;
                 float yaw = goes ? (float) (Math.toDegrees(Math.atan2(-toX, toZ)) + WindowRollout.turn(press)) : at.yaw;
-                if (way >= SLANTED) {
+                if (way >= SLANTED && !slim) {
                     press |= way == SLANTED ? FastMovement.A : FastMovement.D;
                     yaw = (float) (Math.toDegrees(Math.atan2(-x, z)) + (way == SLANTED ? SLANT : -SLANT));
                 }
@@ -191,7 +198,7 @@ final class RouteOrderExact {
                 }
                 asked++;
                 double drift = Math.hypot(p.posX - flight.placeX(k + 1), p.posZ - flight.placeZ(k + 1));
-                if (tells && way == 0 && drift > DRIFTS) {
+                if (tells && next == 0 && drift > DRIFTS) {
                     text.append(String.format(Locale.ROOT, " | tick %d much %.3f drifts %.4f hits %s halts %s at %.4f %.4f %.4f planned %.4f %.4f from %.4f %.4f keys %d factor %.3f medium %d", k + 1, much, drift, p.collidedHorizontally, halts, p.posX, p.posY, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), at.posX, at.posZ, press, at.jumpMovementFactor, p.medium));
                 }
                 double over = flight.over(k + 1, p);

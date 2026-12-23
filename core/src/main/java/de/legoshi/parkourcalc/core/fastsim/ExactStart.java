@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.fastsim;
 final class ExactStart {
 
     private static final double EDGE = 2.0e-7;
+    private static final double SHY = 5.0e-8;
     private static final double BODY = 0.30000001192092896;
     static ExactStart top;
 
@@ -78,8 +79,8 @@ final class ExactStart {
     }
 
     ProofTiles.Tile tile(FastWorld world) {
-        return new ProofTiles.Tile(-1, places[0] + (walled(world, 0, places[0], -1) ? EDGE : 0.0), places[2] - (walled(world, 0, places[2], 1) ? EDGE : 0.0),
-                places[1] + (walled(world, 1, places[1], -1) ? EDGE : 0.0), places[5] - (walled(world, 1, places[5], 1) ? EDGE : 0.0));
+        return new ProofTiles.Tile(-1, places[0] + (walled(world, 0, places[0], -1) ? SHY : 0.0), places[2] - (walled(world, 0, places[2], 1) ? SHY : 0.0),
+                places[1] + (walled(world, 1, places[1], -1) ? SHY : 0.0), places[5] - (walled(world, 1, places[5], 1) ? SHY : 0.0));
     }
 
     private boolean walled(FastWorld world, int axis, double at, int side) {
