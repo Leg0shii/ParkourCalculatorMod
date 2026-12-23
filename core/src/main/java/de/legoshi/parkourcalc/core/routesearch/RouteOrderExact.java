@@ -32,6 +32,8 @@ final class RouteOrderExact {
     private static final double HALF = 0.5;
     private static final double WHOLE = 0.999;
     private static final int SLOWS = 6;
+    private static final int ENDS = 2;
+    private static final int PARTS = Integer.getInteger("pkc.order.parts", 6);
     private static final int AHEAD = 14;
     private static final double STRAYS = 3.0e-4;
     private static final double LOST_WAY = 4.0e-4;
@@ -43,6 +45,8 @@ final class RouteOrderExact {
     private final List<double[]> goalRects;
     private double off;
     private String note = "";
+    int reached;
+    private int ended;
     BooleanSupplier stopped = () -> false;
 
     RouteOrderExact(RouteOrderFlight flight, IntFunction<FastWorld> worlds, RouteGoal goal, List<double[]> goalRects) {
@@ -70,7 +74,9 @@ final class RouteOrderExact {
         double far = Math.max(1.0e-9, Math.hypot(wishX, wishZ));
         int due = last.tick;
         StringBuilder text = new StringBuilder();
-        for (int i = 0; i < 2 * ROOMS.length && !stopped.getAsBoolean(); i++) {
+        int same = 0;
+        int before = -1;
+        for (int i = 0; i < 2 * ROOMS.length && same < ENDS && !stopped.getAsBoolean(); i++) {
             double room = ROOMS[i / 2];
             double wish = (1.0 - i % 2) / far;
             flight.exactly(room);
@@ -79,6 +85,7 @@ final class RouteOrderExact {
             boolean clean = solves && last.miss <= 0.25 * room * room;
             if (!clean && (i < 2 * ROOMS.length - 1 || last.miss > HOPELESS)) {
                 text.append(" [" + flight.broken() + "]");
+                reached = Math.max(reached, flight.brokenAt());
                 continue;
             }
             long t0 = System.nanoTime();
@@ -88,6 +95,8 @@ final class RouteOrderExact {
                 note = text.toString();
                 return steered;
             }
+            same = ended == before ? same + 1 : 0;
+            before = ended;
         }
         note = text.toString();
         return null;
@@ -113,7 +122,7 @@ final class RouteOrderExact {
             }
             movement.world(worlds.apply(begins + k));
             was = !tells ? "" : flight.limits(k + 1) + String.format(Locale.ROOT, " plan %.6f %.6f to %.6f %.6f thrust %.4f %.4f", flight.placeX(k), flight.placeZ(k), flight.placeX(k + 1), flight.placeZ(k + 1), flight.thrustX(k), flight.thrustZ(k));
-            if (Math.hypot(flight.thrustX(k), flight.thrustZ(k)) < WHOLE) {
+            if (part(k, Math.min(n, k + PARTS))) {
                 known = flight.whole(known, wishX, wishZ, SLACK);
             }
             double x = flight.thrustX(k);
@@ -171,6 +180,8 @@ final class RouteOrderExact {
                 }
             }
             if (best == null || least > Math.pow(flight.room() + STRAYS, 2)) {
+                ended = k + 1;
+                reached = Math.max(reached, ended);
                 if (tells) {
                     refused += String.format(Locale.ROOT, " at %.6f %.4f %.6f hits %s%s%s was%s", at.posX, at.posY, at.posZ, at.collidedHorizontally, flight.limits(k), flight.limits(k + 1), last);
                     refused += " NOW" + was;
@@ -193,6 +204,15 @@ final class RouteOrderExact {
         }
         text.append(String.format(Locale.ROOT, " | steered past the goal at %.4f %.4f %.4f", at.posX, at.posY, at.posZ));
         return null;
+    }
+
+    private boolean part(int from, int until) {
+        for (int k = from; k < until; k++) {
+            if (Math.hypot(flight.thrustX(k), flight.thrustZ(k)) < WHOLE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private double slowed(int from, FastPlayer p, double miss, double wishX, double wishZ) {

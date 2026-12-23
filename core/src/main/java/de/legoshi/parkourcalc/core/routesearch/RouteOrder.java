@@ -21,6 +21,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ForkJoinPool;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.ToIntBiFunction;
 import java.util.stream.IntStream;
 
 final class RouteOrder {
@@ -110,7 +111,7 @@ final class RouteOrder {
     final Map<String, Integer> skipped = new LinkedHashMap<String, Integer>();
     BooleanSupplier reached = () -> false;
     Consumer<RouteOrderLabel> solved = label -> { };
-    Runnable slower = () -> { };
+    ToIntBiFunction<RouteOrderLabel, Boolean> steers = (label, must) -> RouteOrderTune.LANDS;
     double[][] known;
     int made;
     int cut;
@@ -335,12 +336,14 @@ final class RouteOrder {
             }
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
             tune.stopped = config.stopped;
-            tune.slower = slower;
             tune.note = config.note;
             tune.others = this::others;
-            tune.found = label -> {
-                more.add(label);
-                solved.accept(label);
+            tune.steers = (label, must) -> {
+                int tick = steers.applyAsInt(label, must);
+                if (tick == RouteOrderTune.LANDS) {
+                    more.add(label);
+                }
+                return tick;
             };
             best[i] = tune.shortest(all.get(i), Math.max(0, config.target - config.spare - all.get(i).tick));
             tried[i] = tune.tried;
@@ -1236,6 +1239,11 @@ final class RouteOrder {
         }
 
         private void add(RouteOrderLabel label, RouteChainMap.Node node) {
+            PlanReach.Climb climb = label.leg.climb;
+            if (climb != null && !map.ladders[climb.ladder].wet() && climb.release != PlanReach.NEVER && !scene.backs(map.ladders[RouteOrderFlight.on(climb, climb.release)], PlanReach.height(climb.height, map) + PlanReach.CLIMB * (climb.release - climb.touch))) {
+                odd("wall ends", true);
+                return;
+            }
             label.node = node;
             label.left = left(node);
             label.drop = drop;

@@ -47,6 +47,7 @@ final class RouteOrderFlight {
     private static final double WALKING = 0.02 / 0.026;
     private static final double ALIKE = 0.03;
     private static final int AROUND = 3;
+    private static final double BESIDES = 1.0;
     private static final int WHOLE = 14;
     private static final int WHOLE_ROUNDS = 8;
     private static final double NEARLY = 0.999;
@@ -147,6 +148,21 @@ final class RouteOrderFlight {
             return columns.computeIfAbsent(ladder, l -> new double[]{l.x, l.x + 1.0, l.z, l.z + 1.0, l.low, l.high + 1.0});
         }
 
+        boolean backs(PlanLadder ladder, double feet) {
+            int side = ladder.normalX != 0 ? 0 : 2;
+            int along = 2 - side;
+            double from = ladder.normalX != 0 ? ladder.z : ladder.x;
+            for (int step = -1; step <= 1; step++) {
+                for (double[] b : at(ladder.x + 0.5 + step * Math.abs(ladder.normalX), ladder.z + 0.5 + step * Math.abs(ladder.normalZ))) {
+                    if (b[4] < feet + WindowScene.BODY - SAME && b[5] > feet + SAME && b[along] < from + 1.0 && b[along + 1] > from
+                            && (Math.abs(b[side] - ladder.wall) < SAME || Math.abs(b[side + 1] - ladder.wall) < SAME)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         List<double[]> at(double x, double z) {
             return near.getOrDefault(key(x, z), new ArrayList<double[]>());
         }
@@ -162,7 +178,11 @@ final class RouteOrderFlight {
     }
 
     private static boolean inside(double[] r, double x, double z) {
-        return x > r[0] + SAME && x < r[1] - SAME && z > r[2] + SAME && z < r[3] - SAME;
+        return inside(r, x, z, SAME);
+    }
+
+    private static boolean inside(double[] r, double x, double z, double off) {
+        return x > r[0] + off && x < r[1] - off && z > r[2] + off && z < r[3] - off;
     }
 
     private final Scene scene;
@@ -349,7 +369,7 @@ final class RouteOrderFlight {
             stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : leg.exit == WindowContact.Exit.STEP ? null : map.surfaces[to.surface].rects);
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
                 stands.set(end, map.surfaces[to.surface].rects);
-                low[end - 1] = Math.max(y[end - 1], y[end]);
+                low[end - 1] = leg.floor >= 0 ? Math.min(y[end - 1], map.surfaces[leg.floor].height) : Math.max(y[end - 1], y[end]);
             }
             if (to.bounce > 0.0) {
                 stands.set(end, scene.middles(to.surface));
@@ -899,6 +919,10 @@ final class RouteOrderFlight {
         return settle(wishX, wishZ, most);
     }
 
+    int brokenAt() {
+        return relax.brokenAt();
+    }
+
     String broken() {
         return relax.broken();
     }
@@ -1134,7 +1158,9 @@ final class RouteOrderFlight {
     }
 
     boolean climbs(int t, double motion) {
-        return t < n && !jumps[t] && motion - y[t + 1] + y[t] > SLOWER;
+        RouteOrderLabel last = chain.get(chain.size() - 1);
+        boolean lifted = t + 1 == n && y[n] > y[t] && (last.leg.floor >= 0 || last.leg.exit == WindowContact.Exit.STEP);
+        return t < n && !jumps[t] && motion - (lifted ? 0.0 : y[t + 1] - y[t]) > SLOWER;
     }
 
     boolean jumps(int k) {
@@ -1254,6 +1280,9 @@ final class RouteOrderFlight {
 
     double over(int t, FastPlayer p) {
         double[] rect = stands.get(t) == null ? null : nearest(stands.get(t), p.posX, p.posZ);
+        if (rect != null && lands[t] && (p.posX <= rect[0] || p.posX >= rect[1] || p.posZ <= rect[2] || p.posZ >= rect[3])) {
+            return BESIDES;
+        }
         double sum = rect == null ? 0.0 : off(rect, p.posX, p.posZ) * off(rect, p.posX, p.posZ);
         for (int side = 0; side < RouteOrderDual.STEP; side++) {
             double at = side < 2 ? p.posX : p.posZ;
@@ -1503,8 +1532,9 @@ final class RouteOrderFlight {
                 continue;
             }
             more |= t < n && holds[t] && hangs(t) && slowed(t);
+            double off = t < n && holds[t] && !bars[t] && hangs(t) ? -0.5 * inside : SAME;
             for (double[] b : halted(true, t) || halted(false, t) ? Collections.<double[]>emptyList() : scene.at(x, z)) {
-                if (inside(b, x, z) && b[4] < to - SAME && b[5] > from + SAME) {
+                if (inside(b, x, z, off) && b[4] < to - SAME && b[5] > from + SAME) {
                     more |= out(t, b, x, z);
                     break;
                 }

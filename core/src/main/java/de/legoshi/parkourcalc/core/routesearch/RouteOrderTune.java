@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -15,6 +16,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.ToIntBiFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -39,7 +41,11 @@ final class RouteOrderTune {
     private final Supplier<RouteOrderFlight> fresh;
     Consumer<String> note;
     BooleanSupplier stopped = () -> false;
-    Runnable slower = () -> { };
+    static final int OPEN = -2;
+    static final int LANDS = -1;
+    ToIntBiFunction<RouteOrderLabel, Boolean> steers = (label, must) -> LANDS;
+    private final Set<List<Integer>> refused = ConcurrentHashMap.newKeySet();
+    private Plan good;
     private final List<double[]> goal;
     private final double most;
     private final Map<List<Integer>, RouteOrderLabel> known = new ConcurrentHashMap<List<Integer>, RouteOrderLabel>();
@@ -51,7 +57,6 @@ final class RouteOrderTune {
     private int hops;
     private final AtomicInteger asked = new AtomicInteger();
     int tried;
-    Consumer<RouteOrderLabel> found = label -> { };
 
     private final class Plan {
         final int[] runs;
@@ -97,7 +102,7 @@ final class RouteOrderTune {
     }
 
     private List<Plan> solved(List<Plan> all) {
-        return all.parallelStream().map(plan -> goes() ? plan.solved() : null).filter(plan -> plan != null).sorted(Comparator.comparingDouble(Plan::miss)).collect(Collectors.toList());
+        return all.parallelStream().filter(this::fine).map(plan -> goes() ? plan.solved() : null).filter(plan -> plan != null).sorted(Comparator.comparingDouble(Plan::miss)).collect(Collectors.toList());
     }
 
     RouteOrderTune(Supplier<RouteOrderFlight> fresh, List<double[]> goal, double most) {
@@ -164,9 +169,9 @@ final class RouteOrderTune {
         if (best.miss() > most) {
             return best.end;
         }
+        good = best;
         while (goes()) {
-            found.accept(best.end);
-            best = adopted(best);
+            best = adopted(checked(best, false));
             Plan next = null;
             Plan from = best;
             List<Plan> starts = solved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()));
@@ -175,7 +180,11 @@ final class RouteOrderTune {
                 best = further(best, quick);
                 continue;
             }
-            slower.run();
+            Plan sure = checked(best, true);
+            if (sure != best) {
+                best = sure;
+                continue;
+            }
             widened();
             starts = solved(promising(best, moved(best, true)));
             if (note != null) {
@@ -198,8 +207,74 @@ final class RouteOrderTune {
             }
             best = next;
         }
-        found.accept(best.end);
         return best.end;
+    }
+
+    private Plan checked(Plan plan, boolean must) {
+        Plan now = plan;
+        while (!same(now, good)) {
+            int tick = goes() ? steers.applyAsInt(now.end, must) : OPEN;
+            if (tick == OPEN) {
+                return now;
+            }
+            if (tick == LANDS) {
+                good = now;
+                return now;
+            }
+            List<RouteOrderLabel> chain = now.end.settled().chain();
+            int at = 0;
+            while (at < hops - 1 && chain.get(at).tick < tick) {
+                at++;
+            }
+            boolean first = true;
+            do {
+                int changed = -1;
+                for (int i = 0; i < hops; i++) {
+                    if ((now.runs[i] != good.runs[i] || now.legs[i] != good.legs[i]) && (changed < 0 || Math.abs(i - at) < Math.abs(changed - at))) {
+                        changed = i;
+                    }
+                }
+                if (changed < 0) {
+                    return good;
+                }
+                if (first) {
+                    refused.add(around(now, changed));
+                }
+                if (note != null) {
+                    note.accept("REFUSED " + now.end.tick + " at " + tick + " hop " + at + " for hop " + changed);
+                }
+                first = false;
+                int[] runs = now.runs.clone();
+                int[] legs = now.legs.clone();
+                runs[changed] = good.runs[changed];
+                legs[changed] = good.legs[changed];
+                now = same(new Plan(runs, legs), good) ? good : new Plan(runs, legs).solved();
+            } while (now != good && (now.miss() > most || !fine(now)) && goes());
+        }
+        return good;
+    }
+
+    private static boolean same(Plan a, Plan b) {
+        return Arrays.equals(a.runs, b.runs) && Arrays.equals(a.legs, b.legs);
+    }
+
+    private List<Integer> around(Plan plan, int hop) {
+        List<Integer> out = new ArrayList<Integer>();
+        out.add(hop);
+        for (int i = Math.max(0, hop - 1); i <= Math.min(hops - 1, hop + 1); i++) {
+            out.add(plan.runs[i]);
+            out.add(plan.legs[i]);
+        }
+        return out;
+    }
+
+    private boolean fine(Plan plan) {
+        for (int i = 0; i < hops && !refused.isEmpty(); i++) {
+            if (refused.contains(around(plan, i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Plan adopted(Plan plan) {
@@ -266,8 +341,8 @@ final class RouteOrderTune {
             if (Arrays.equals(runs, now.runs)) {
                 return now;
             }
-            Plan next = new Plan(runs, now.legs).solved();
-            if (next.miss() > most) {
+            Plan next = new Plan(runs, now.legs);
+            if (!fine(next) || next.solved().miss() > most) {
                 return now;
             }
             before = now;

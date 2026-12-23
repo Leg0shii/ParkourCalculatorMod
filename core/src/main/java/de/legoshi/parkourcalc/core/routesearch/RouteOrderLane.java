@@ -9,9 +9,10 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -37,10 +38,10 @@ final class RouteOrderLane {
     double[][] known;
     boolean wide;
     private PlanSearch.Given best;
-    private final AtomicReference<RouteOrderLabel> waits = new AtomicReference<RouteOrderLabel>();
     private long steered;
     private int plannedTicks;
     private final Set<String> seen = new HashSet<String>();
+    private final Map<String, Integer> fails = new ConcurrentHashMap<String, Integer>();
 
     RouteOrderLane(IntFunction<FastWorld> worlds, RouteGoal goal, RouteChainMap map, int threads, BooleanSupplier stopped) {
         this.worlds = worlds;
@@ -70,19 +71,7 @@ final class RouteOrderLane {
             }
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
-                search.solved = label -> {
-                    if (due(label)) {
-                        land(start, rects, label, was - 1);
-                    } else {
-                        waits.set(label);
-                    }
-                };
-                search.slower = () -> {
-                    RouteOrderLabel label = waits.getAndSet(null);
-                    if (label != null) {
-                        land(start, rects, label, was - 1);
-                    }
-                };
+                search.steers = (label, must) -> due(label) || must ? land(start, rects, label, was - 1) : RouteOrderTune.OPEN;
                 search.nearly.clear();
                 search.ends.clear();
                 search.ends.add(end);
@@ -172,10 +161,11 @@ final class RouteOrderLane {
         return exact;
     }
 
-    private void land(FastPlayer start, List<double[]> rects, RouteOrderLabel end, int most) {
+    private int land(FastPlayer start, List<double[]> rects, RouteOrderLabel end, int most) {
+        String name = search.ticks(end) + search.order(end);
         synchronized (seen) {
-            if (end.tick > most || best != null && best.keys.length <= end.tick || !seen.add(search.ticks(end) + search.order(end))) {
-                return;
+            if (end.tick > most || best != null && best.keys.length <= end.tick || !seen.add(name)) {
+                return fails.getOrDefault(name, RouteOrderTune.LANDS);
             }
         }
         List<RouteOrderLabel> chain = end.settled().chain();
@@ -190,6 +180,11 @@ final class RouteOrderLane {
                 found.accept(way);
             }
         }
+        if (way == null) {
+            fails.put(name, Math.max(0, exact.reached));
+            return stopped.getAsBoolean() ? RouteOrderTune.OPEN : fails.get(name);
+        }
+        return RouteOrderTune.LANDS;
     }
 
     private void land(ForkJoinPool crew, FastPlayer start, List<double[]> rects, int most) {
