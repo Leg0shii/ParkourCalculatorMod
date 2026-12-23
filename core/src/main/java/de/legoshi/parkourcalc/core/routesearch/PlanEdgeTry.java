@@ -68,7 +68,7 @@ final class PlanEdgeTry {
         if (open) {
             return Verdict.OPEN;
         }
-        return search.far || search.best != null || search.nodes >= NODES || edge.glides() ? Verdict.UNKNOWN : Verdict.CLOSED;
+        return search.far || search.best != null || search.nodes >= NODES || edge.onLadder() ? Verdict.UNKNOWN : Verdict.CLOSED;
     }
 
     PlanEdgeWalks walks(PlanCandidate c) {

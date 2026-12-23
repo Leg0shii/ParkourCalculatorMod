@@ -141,7 +141,7 @@ final class PlanEdgeWalks {
         search.run(before == null ? SIDES : FEWER, before == null ? ENOUGH : before.found.room, FAR);
         work += edge.work();
         if (search.best == null || search.best.room <= 0.0) {
-            closed |= nodes == 1 && !search.far && search.best == null && search.nodes < SIDES;
+            closed |= nodes == 1 && !search.far && search.best == null && search.nodes < SIDES && !edge.onLadder();
             return;
         }
         boolean[] runs = new boolean[ticks];

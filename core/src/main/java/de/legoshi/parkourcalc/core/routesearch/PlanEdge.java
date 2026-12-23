@@ -175,9 +175,9 @@ final class PlanEdge {
         return Math.toDegrees(stopX[j] ? Math.atan2(-against, along) : Math.atan2(-along, against));
     }
 
-    boolean glides() {
+    boolean onLadder() {
         for (int g = 0; g < n; g++) {
-            if (cone.glide[0][g] != 0.0 || cone.glide[1][g] != 0.0) {
+            if (slides[g]) {
                 return true;
             }
         }
