@@ -88,6 +88,9 @@ final class RouteOrder {
     private static final int LARGER = 2;
     private static final boolean SELF = !"false".equals(System.getProperty("pkc.order.self"));
     private static final double LOW_ROOF = 0.5;
+    private static final int PROVED = 24;
+    private static final int PROVED_EACH = 2;
+    private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0"));
     private static final int DUCKED = 3;
     private static final int JUMPED = 12;
     private static final int BEHIND = 2;
@@ -512,8 +515,24 @@ final class RouteOrder {
             if (best != null && (step.ladder < 0 && !self || run + step.ticks > best.tick - at.tick)) {
                 break;
             }
-            for (RouteOrderLabel to : flown(at, step, run, self ? JUMPED + EXTRA : step.ticks + (step.ladder >= 0 ? CLIMBS_ON : EXTRA), ends)) {
-                best = best == null || to.tick < best.tick ? to : best;
+            List<RouteOrderLabel> all = flown(at, step, run, self ? JUMPED + EXTRA : step.ticks + (step.ladder >= 0 ? CLIMBS_ON : EXTRA), ends);
+            all.sort(Comparator.comparingInt(to -> to.tick));
+            int tick = -1;
+            int same = 0;
+            int tried = 0;
+            for (RouteOrderLabel to : all) {
+                same = to.tick == tick ? same + 1 : 0;
+                tick = to.tick;
+                if (best != null && to.tick >= best.tick || tried >= PROVED) {
+                    break;
+                }
+                if (same >= PROVED_EACH) {
+                    continue;
+                }
+                tried++;
+                if (PROVED_MISS <= 0.0 || proved(to)) {
+                    best = to;
+                }
             }
             if (best != null) {
                 best.node = step.to;
@@ -561,6 +580,19 @@ final class RouteOrder {
             route = null;
             config.target = target;
         }
+    }
+
+    private boolean proved(RouteOrderLabel to) {
+        RouteOrderFlight used = flights.poll();
+        RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
+        flight.hard = false;
+        int hops = 1;
+        for (RouteOrderLabel from = to.before; from.before != null && (hops < RECENT || from.x == null); from = from.before) {
+            hops++;
+        }
+        boolean solves = flight.solve(to, hops, 0.0, 0.0, to.ends ? goalRects() : null, PROVED_MISS) || to.miss <= PROVED_MISS;
+        flights.add(flight);
+        return solves;
     }
 
     private boolean fits(RouteOrderFlight flight, RouteOrderLabel first) {
