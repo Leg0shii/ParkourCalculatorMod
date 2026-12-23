@@ -136,6 +136,7 @@ final class RouteOrder {
     private static final int RECENT = 6;
     private static final int FLOWN_TICKS = Integer.getInteger("pkc.order.flown", 36);
     private static final int RECENT_TICKS = Integer.getInteger("pkc.order.recent", 60);
+    private static final int FITS_TICKS = Integer.getInteger("pkc.order.fits", 90);
     private static final double TOUCHING = 0.01;
     private static final int MOST_BACK = Integer.getInteger("pkc.order.goesBack", 60);
     private static final double JOINS = 0.25;
@@ -1047,7 +1048,7 @@ final class RouteOrder {
             return true;
         }
         flight.hard = false;
-        int hops = BEFORE + AFTER;
+        int hops = recent(first, BEFORE + AFTER, FITS_TICKS);
         RouteOrderLabel from = first;
         for (int i = 0; from.before != null && (i < hops || from.x == null); i++) {
             from = from.before;
