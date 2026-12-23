@@ -266,6 +266,7 @@ public final class PlanSearch {
     private static final double BARREN_SHARE = Double.parseDouble(System.getProperty("pkc.route.barren", "1.0"));
     private static final boolean WET_SOONER = !"false".equals(System.getProperty("pkc.route.wetSooner"));
     private static final double OPENING_SHARE = Double.parseDouble(System.getProperty("pkc.route.opening", "5.0"));
+    private static final boolean AT_ENTRY = !"false".equals(System.getProperty("pkc.plan.catchAtEntry"));
     private static final double KICK_MISS = Double.parseDouble(System.getProperty("pkc.route.kickMiss", "0.03"));
     private static final double DRY_NEAR = Double.parseDouble(System.getProperty("pkc.route.dryNear", "0.05"));
     private static final int PLANS_PER_TRY = Integer.getInteger("pkc.plan.plansPerTry", 4);
@@ -2604,7 +2605,9 @@ public final class PlanSearch {
         if (held == null || !map.ladders[held.ladder].wet()) {
             return held == null || held.ladder != ladder && !map.ladders[held.ladder].sameColumn(map.ladders[ladder]);
         }
-        return tick > candidate.grab.enter && map.ladders[ladder].pool == map.ladders[candidate.grab.ladder].pool;
+        int into = map.ladders[candidate.grab.ladder].pool;
+        boolean atEntry = AT_ENTRY && tick == candidate.grab.touch && into != map.ladders[held.ladder].pool;
+        return (tick > candidate.grab.enter || atEntry) && map.ladders[ladder].pool == into;
     }
 
     private static PlanOrders.Guide next(PlanRoot root, PlanCandidate candidate) {

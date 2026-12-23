@@ -1,0 +1,191 @@
+WITNESS kick-out-of-the-water-onto-a-ladder
+WORLD 4798 41 8437 4809 55 8447
+TIME 0
+BLOCK 4801 49 8440 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 51 8441 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 51 8443 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8440 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8441 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8442 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8443 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8444 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 52 8445 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 53 8440 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 53 8441 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 53 8442 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 53 8443 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 53 8444 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 53 8445 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 54 8440 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 54 8441 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 54 8442 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 54 8443 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 54 8444 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 54 8445 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 55 8440 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 55 8441 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 55 8442 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 55 8443 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 55 8444 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4801 55 8445 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 50 8440 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 51 8440 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 51 8442 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 51 8444 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8440 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8441 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8442 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8443 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8444 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 52 8445 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 53 8440 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 53 8441 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 53 8442 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 53 8443 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 53 8444 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 53 8445 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 54 8440 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 54 8441 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 54 8442 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 54 8443 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 54 8444 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 54 8445 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 55 8440 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 55 8441 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 55 8442 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 55 8443 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 55 8444 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4802 55 8445 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 47 8443 minecraft:water 0 0.6
+BLOCK 4803 51 8441 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8440 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8441 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8442 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8443 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8444 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 52 8445 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 53 8440 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 53 8441 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 53 8442 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 53 8443 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 53 8444 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 53 8445 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 54 8440 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 54 8441 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 54 8442 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 54 8443 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 54 8444 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 54 8445 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 55 8440 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 55 8441 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 55 8442 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 55 8443 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 55 8444 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4803 55 8445 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 47 8443 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 48 8442 minecraft:ladder 2 0.6 0.0 0.0 0.875 1.0 1.0 1.0
+BLOCK 4804 48 8443 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 51 8440 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 51 8443 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 51 8444 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8440 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8441 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8442 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8443 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8444 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 52 8445 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 53 8440 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 53 8441 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 53 8442 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 53 8443 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 53 8444 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 53 8445 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 54 8440 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 54 8441 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 54 8442 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 54 8443 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 54 8444 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 54 8445 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 55 8440 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 55 8441 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 55 8442 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 55 8443 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 55 8444 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4804 55 8445 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 49 8443 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 50 8442 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 51 8440 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 51 8442 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 51 8444 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8440 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8441 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8442 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8443 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8444 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 52 8445 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 53 8440 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 53 8441 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 53 8442 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 53 8443 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 53 8444 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 53 8445 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 54 8440 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 54 8441 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 54 8442 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 54 8443 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 54 8444 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 54 8445 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 55 8440 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 55 8441 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 55 8442 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 55 8443 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 55 8444 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4805 55 8445 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 51 8441 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 51 8443 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 52 8440 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 52 8441 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 52 8442 minecraft:stained_hardened_clay 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 52 8443 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 52 8444 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 52 8445 minecraft:netherrack 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 53 8440 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 53 8441 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 53 8442 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 53 8443 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 53 8444 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 53 8445 minecraft:stained_hardened_clay 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 54 8440 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 54 8441 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 54 8442 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 54 8443 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 54 8444 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 54 8445 minecraft:stained_hardened_clay 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 55 8440 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 55 8441 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 55 8442 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 55 8443 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 55 8444 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4806 55 8445 minecraft:wool 13 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+START posX=4803.699999988079 posY=47.58689612859684 posZ=8442.707853700278 minX=4803.399999976158 minY=47.58689612859684 minZ=8442.407853688357 maxX=4804.0 maxY=49.386896080913125 maxZ=8443.007853712199 motionX=0.0 motionY=0.30000001192092896 motionZ=-0.007329889516083099 yaw=227.03542 onGround=false collidedHorizontally=true collidedVertically=false inWater=true inWeb=false sprinting=false sneaking=false lowBox=false jumpTicks=0 jumpMovementFactor=0.02 fallDistance=0.0 prevSneak=false prevMoveForward=1.0 sprintToggleTimer=0 sprintingTicksLeft=0 speed=0 slowness=0 jumpBoost=0 moveForward=1.0 moveStrafe=1.0 medium=2 turnCost=0.0 turnRate=0.0 follows=false facing=0.0
+KEYS 85 230.82524
+KEYS 85 235.03033
+KEYS 68 239.58638
+KEYS 73 244.32837
+KEYS 73 250.17215
+KEYS 73 259.5077
+KEYS 73 269.5828
+KEYS 73 280.14078
+KEYS 73 290.7202
+KEYS 104 301.2809
+KEYS 72 311.5841
+KEYS 72 314.30466
+KEYS 72 315.9865
+KEYS 72 315.8932
+KEYS 72 315.09106
+KEYS 74 313.35184
+KEYS 0 310.94327
+KEYS 73 303.92007
+KEYS 72 296.19205
+GOAL 4803.699999988079 4804.699999988079 8442.574999988079 8443.300000011921 49.0
+END
