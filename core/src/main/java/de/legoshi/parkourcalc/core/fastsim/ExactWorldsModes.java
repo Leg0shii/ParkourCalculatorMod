@@ -22,6 +22,10 @@ final class ExactWorldsModes {
         FastWorld opened(FastWorld world);
 
         FastWorld used(FastWorld world);
+
+        default double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
+            return new double[][] {{minX, maxX, minZ, maxZ}};
+        }
     }
 
     static final int SHIFT = 11;
@@ -37,10 +41,15 @@ final class ExactWorldsModes {
     private static final double BELOW = 2.0;
     private static final double ABOVE = 2.5;
     private static final double ARM = 5.1;
-    private static final double EYE_LOW = 1.5;
+    private static final double EYE_LOW = 1.2;
     private static final double EYE_HIGH = 1.63;
     private static final double RIM = 1.31;
+    private static final double STEP = 0.61;
+    private static final double BODY = 1.9;
+    private static final double TALL = 1.6;
+    private static final boolean TIMED = !"false".equals(System.getProperty("pkc.press.timed"));
     private static final double FINE = 100.0;
+    private static final double[][] NOWHERE = {};
     private static final int UNTOUCHED = 0;
     private static final int USED = 1;
     private static final int OPEN = 2;
@@ -61,6 +70,7 @@ final class ExactWorldsModes {
     private int horizon;
     private int[] last;
     private double[][] zones;
+    private int[] early;
     private final Map<Integer, FastWorld[]> seen = new ConcurrentHashMap<Integer, FastWorld[]>();
     private final Map<Integer, double[]> ways = new ConcurrentHashMap<Integer, double[]>();
     private final Map<Integer, FastWorld[]> lines = new ConcurrentHashMap<Integer, FastWorld[]>();
@@ -86,6 +96,25 @@ final class ExactWorldsModes {
         for (int i = 0; i < units.length; i++) units[i] = (int) size(i);
         stays = new boolean[this.presses.length];
         for (int i = 0; i < stays.length; i++) for (FastWorld w : ExactWorlds.distinct(plain, world, null, horizon + 1)) stays[i] |= this.presses[i].used(w) != w;
+    }
+
+    String describe() {
+        StringBuilder out = new StringBuilder().append(presses.length);
+        for (int i = 0; i < presses.length; i++) {
+            int[] at = presses[i].button();
+            out.append(" button ").append(at[0]).append(',').append(at[1]).append(',').append(at[2]).append(" ticks ").append(presses[i].ticks()).append(stays[i] ? " stays" : "").append(rough[i] ? " rough" : "");
+        }
+        return out.append(" hands ").append(hands()).toString();
+    }
+
+    List<List<Integer>> turned() {
+        return new ArrayList<List<Integer>>(sets);
+    }
+
+    int renamed(int gait, List<List<Integer>> turned) {
+        int presses = units[units.length - 1];
+        int mode = gait >> SHIFT;
+        return mode < presses ? gait : gait(gait, mode % presses + presses * (1 + number(turned.get(mode / presses - 1))));
     }
 
     String hands() {
@@ -276,11 +305,41 @@ final class ExactWorldsModes {
             back[i] = horizon - ticks(Math.hypot(x, z), fastest);
         }
         last = back;
+        early = new int[presses.length];
         zones = found;
     }
 
+    void between(ProofMap map, FastPlayer start, double fastest) {
+        if (!TIMED || map == null || zones == null) return;
+        for (int i = 0; i < presses.length; i++) {
+            double[] zone = zones[i];
+            if (zone[0] > zone[2]) continue;
+            int there = zone[4] - BODY > map.apex ? ProofMap.NEVER : ticks(gap(zone, start.posX, start.posX, start.posZ, start.posZ), fastest);
+            int home = ProofMap.NEVER;
+            for (ProofMap.Pad p : map.useful()) {
+                int way = ticks(gap(zone, p.x0, p.x1, p.z0, p.z1) - map.past(), fastest);
+                if (p.slime || zone[4] - BODY <= p.high + map.effects.apex + STEP) there = Math.min(there, p.fromStart + way);
+                if (p.low - map.effects.apex - STEP <= zone[5] + TALL) home = Math.min(home, way + p.toGoal);
+            }
+            early[i] = Math.max(0, there - 2);
+            last[i] = Math.min(last[i], horizon - home + 1);
+        }
+    }
+
+    String times() {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < presses.length; i++) out.append(' ').append(early[i]).append("..").append(last[i]);
+        return out.toString();
+    }
+
+    private static double gap(double[] zone, double minX, double maxX, double minZ, double maxZ) {
+        double x = Math.max(0.0, Math.max(zone[0] - maxX, minX - zone[2]));
+        double z = Math.max(0.0, Math.max(zone[1] - maxZ, minZ - zone[3]));
+        return Math.hypot(x, z);
+    }
+
     private double[] zone(Press press, double[] region) {
-        double[] out = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        double[] out = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
         Map<FastWorld, FastWorld> seen = new IdentityHashMap<FastWorld, FastWorld>();
         for (FastWorld shut : plain) {
             if (seen.put(shut, shut) != null) continue;
@@ -295,6 +354,8 @@ final class ExactWorldsModes {
                         out[1] = Math.min(out[1], z - RIM);
                         out[2] = Math.max(out[2], x + 1 + RIM);
                         out[3] = Math.max(out[3], z + 1 + RIM);
+                        out[4] = Math.min(out[4], y);
+                        out[5] = Math.max(out[5], y);
                     }
                 }
             }
@@ -355,13 +416,13 @@ final class ExactWorldsModes {
             for (int k = out.size() - 1; k >= 0; k--) out.add(with(out.get(k), i, stays[i] ? USED : UNTOUCHED));
         }
         for (int i = 0; i < presses.length; i++) {
-            if (!reaches(node, presses[i].button())) continue;
+            if (places(node, presses[i]).length == 0) continue;
             int digit = open(i, node.tick + presses[i].ticks());
             for (int k = out.size() - 1; k >= 0; k--) if (digit(out.get(k), i) < OPEN) out.add(with(out.get(k), i, digit));
         }
         if (zones == null) return all(node, out);
         int[] first = new int[presses.length];
-        for (int i = 0; i < first.length; i++) first[i] = first(node, zones[i]);
+        for (int i = 0; i < first.length; i++) first[i] = Math.max(early[i], first(node, zones[i]));
         Set<Integer> kept = new LinkedHashSet<Integer>();
         for (int mode : out) kept.add(settled(mode, first));
         return all(node, kept);
@@ -427,11 +488,39 @@ final class ExactWorldsModes {
         return RIM - 1.0 + (reach == null ? speed + PUSH : reach.farthest(1, speed));
     }
 
-    private static boolean reaches(ProofNode node, int[] button) {
-        double dx = gap(-node.set.support(-1, 0, 0), node.set.support(1, 0, 0), button[0]);
-        double dy = gap(node.low + EYE_LOW, node.high + EYE_HIGH, button[1]);
-        double dz = gap(-node.set.support(0, -1, 0), node.set.support(0, 1, 0), button[2]);
-        return dx * dx + dy * dy + dz * dz <= ARM * ARM;
+    double[][] clicked(ProofNode node, int mode) {
+        double[][] out = null;
+        for (int i = 0; i < presses.length; i++) {
+            if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN) continue;
+            double[][] own = places(node, presses[i]);
+            out = out == null ? own : both(out, own);
+        }
+        return out;
+    }
+
+    private static double[][] both(double[][] some, double[][] others) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] a : some) {
+            for (double[] b : others) {
+                double[] c = {Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.min(a[3], b[3])};
+                if (c[0] <= c[1] && c[2] <= c[3]) out.add(c);
+            }
+        }
+        return out.toArray(new double[0][]);
+    }
+
+    private static double[][] places(ProofNode node, Press press) {
+        int[] button = press.button();
+        double minX = -node.set.support(-1, 0, 0);
+        double maxX = node.set.support(1, 0, 0);
+        double minY = node.low + EYE_LOW;
+        double maxY = node.high + EYE_HIGH;
+        double minZ = -node.set.support(0, -1, 0);
+        double maxZ = node.set.support(0, 1, 0);
+        double dx = gap(minX, maxX, button[0]);
+        double dy = gap(minY, maxY, button[1]);
+        double dz = gap(minZ, maxZ, button[2]);
+        return dx * dx + dy * dy + dz * dz > ARM * ARM ? NOWHERE : press.places(minX, node.low, minZ, maxX, node.high, maxZ);
     }
 
     private static double gap(double low, double high, int block) {

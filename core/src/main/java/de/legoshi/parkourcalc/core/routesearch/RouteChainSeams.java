@@ -70,6 +70,8 @@ public final class RouteChainSeams {
         public String note = "";
     }
 
+    private static final String ORDERS = System.getProperty("pkc.route.orders");
+    private static final int ORDERS_THREADS = 14;
     private static final int FIRST_JOINT = 2;
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.chainWalks"));
     private static final boolean JOINS_MORE = !"false".equals(System.getProperty("pkc.route.chainJoins"));
@@ -175,6 +177,8 @@ public final class RouteChainSeams {
     private int barren;
     private final RouteChainPool whole;
     private final double wholeShare;
+    private final RouteChainOrders orders;
+    private final boolean ordered;
 
     public RouteChainSeams(FastWorld world, FastWorld[] worlds, FastPlayer origin, RouteGoal goal, Config config) {
         this.world = world;
@@ -185,6 +189,8 @@ public final class RouteChainSeams {
         this.config = config;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
         this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
+        this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS : !"false".equals(ORDERS);
+        this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), this::tell);
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
 
@@ -250,6 +256,7 @@ public final class RouteChainSeams {
         }
         note("cross " + cross.note());
         note(whole.note());
+        note(orders.note());
         note(String.format(Locale.ROOT, "strides %.1f s, windows %.1f s", strode.get() / 1.0e9, hunted.get() / 1.0e9));
         return note.toString();
     }
@@ -270,6 +277,9 @@ public final class RouteChainSeams {
         }
         if (WHOLE && route.ticks() >= config.leastWalk) {
             whole.add(route.keys, route.yaws, true);
+        }
+        if (ordered && route.ticks() >= config.leastWalk) {
+            orders.meet(route.keys, route.yaws, route.states);
         }
         Route other = best;
         boolean shorter = best == null || route.ticks() < best.ticks();
@@ -443,6 +453,9 @@ public final class RouteChainSeams {
     }
 
     public boolean slice() {
+        if (ordered && orders.step()) {
+            return true;
+        }
         if (WHOLE && solveWhole(false)) {
             return true;
         }
@@ -577,6 +590,9 @@ public final class RouteChainSeams {
             if (WHOLE && route != null) {
                 whole.add(keys, yaws, true);
             }
+            if (ordered && route != null && route.ticks() >= config.leastWalk) {
+                orders.meet(route.keys, route.yaws, route.states);
+            }
             return route != null;
         }
 
@@ -592,7 +608,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return WHOLE && whole.busy() || beam != null && !beam.idle();
+        return orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {
@@ -601,6 +617,11 @@ public final class RouteChainSeams {
         if (back.keys != null) {
             returned.incrementAndGet();
             return new PlanSearch.Given(joined(keys, keys.length, back.keys, new int[0]), joined(yaws, keys.length, back.yaws, new float[0]));
+        }
+        PlanSearch.Given air = RouteChainAir.ON ? RouteChainAir.join(this::worldAt, route.states, route.keys, route.yaws, keys, yaws, onto, under) : null;
+        if (air != null) {
+            returned.incrementAndGet();
+            return air;
         }
         if (CROSS) {
             cross.arrive(at, keys, yaws);
@@ -1199,6 +1220,7 @@ public final class RouteChainSeams {
 
     synchronized void map(PlanMap known, PlanForward.Fallen fallen, RouteChainMap way) {
         chart = way;
+        orders.on(way);
         map = known;
         falls = fallen;
     }

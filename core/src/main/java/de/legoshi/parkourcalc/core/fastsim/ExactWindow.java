@@ -16,16 +16,17 @@ final class ExactWindow {
     static final int ROUNDS = 3;
     private static final boolean UPRIGHT = !"false".equals(System.getProperty("pkc.rail.upright"));
     private static final boolean SEEKS = !"false".equals(System.getProperty("pkc.rail.seeks"));
+    private static final int TAIL = Integer.getInteger("pkc.rail.tail", 20);
     private static final int LANDING = 12;
     private static final int AFTER = 12;
     private static final int WORTH = 25;
     private static final double BESIDE = 1.5;
-    private static final int WIDE = 36;
+    private static final int WIDE = Integer.getInteger("pkc.rail.wide", 36);
     private static final int EARLY = 2;
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.rail.close"));
     static final String CLOSE = "cut close by";
     private static final double TUBE = 0.8;
-    private static final double[] TUBES = tubes(System.getProperty("pkc.rail.tubes", "0.05,0.4,0.8").split(","));
+    private static final double[] TUBES = tubes(System.getProperty("pkc.rail.tubes", "0.05,0.2,0.8").split(","));
     private static final double BESIDE_IT = 2.0;
     private static final double FREELY = 6.0;
 
@@ -164,6 +165,8 @@ final class ExactWindow {
         if (end.walk != null) end.walk.before = walk -> {
             walk.seeks = SEEKS;
             walk.upright = UPRIGHT;
+            walk.tail = thin > 0.0 ? TAIL : 0;
+            walk.loose = walk.tail;
             if (!lazy()) rail.lead(walk, round % ExactRail.KINDS, over);
         };
         if (end.walk != null && lazy()) {
@@ -172,6 +175,7 @@ final class ExactWindow {
             end.walk.anew = anew;
         }
         if (end.walk != null) end.walk.say = say;
+        if (end.walk != null) end.walk.hard = stop;
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
         run.stopped = over;
