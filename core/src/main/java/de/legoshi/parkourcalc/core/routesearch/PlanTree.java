@@ -186,6 +186,15 @@ final class PlanTree implements PlanReach.Landings {
         return reach.within(cells, left);
     }
 
+    private PlanCells stays(int surface, int tick, PlanCells now) {
+        PlanCells there = reach.stay(surface, now);
+        PlanCells out = useful(surface, tick, there);
+        if (out != there) {
+            reach.back(there);
+        }
+        return out;
+    }
+
     private void follow(List<Landing> landings) {
         long whole = budget;
         int left = landings.size();
@@ -298,7 +307,11 @@ final class PlanTree implements PlanReach.Landings {
                     reach.leave(surface, t, now, target);
                 }
             }
-            now = map.landsAt(surface, t + 1) ? useful(surface, t + 1, reach.stay(surface, now)) : null;
+            PlanCells next = map.landsAt(surface, t + 1) ? stays(surface, t + 1, now) : null;
+            if (now != cells) {
+                reach.back(now);
+            }
+            now = next;
         }
         follow(landings);
         if ((shares ? broken == brokenBefore : !cut) && plans.size() == before && refused == refusedBefore) {
@@ -483,6 +496,11 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     @Override
+    public boolean keepsLanded() {
+        return false;
+    }
+
+    @Override
     public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
         PlanCells kept = guide != null && !guide.allows(path.size(), surface) ? null : useful(surface, tick, cells);
         if (kept == null) {
@@ -491,6 +509,7 @@ final class PlanTree implements PlanReach.Landings {
         for (Landing o : found) {
             if (o.surface == surface && o.tick == tick && o.bounce == bounce && o.leg.same(leg) && leavesTheWaterAlike(o.leg, leg)) {
                 o.cells.add(kept);
+                reach.back(kept);
                 return;
             }
         }
