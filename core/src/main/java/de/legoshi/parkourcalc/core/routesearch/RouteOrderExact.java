@@ -38,6 +38,7 @@ final class RouteOrderExact {
     private static final double STRAYS = 3.0e-4;
     private static final double LOST_WAY = 4.0e-4;
     private static final double BEARS = Double.parseDouble(System.getProperty("pkc.order.bears", "4"));
+    private static final double GIVES = Double.parseDouble(System.getProperty("pkc.order.gives", "2.0e-6"));
     private static final double BEARS_FROM = 1.0e-7;
     private static final double BEARS_MOST = 1.0e-4;
 
@@ -93,7 +94,9 @@ final class RouteOrderExact {
                 continue;
             }
             long t0 = System.nanoTime();
+            flight.gives(GIVES);
             PlanSearch.Given steered = steer(from, begins, last.tick, wish * wishX, wish * wishZ, text);
+            flight.gives(Double.POSITIVE_INFINITY);
             text.append(String.format(Locale.ROOT, " in %.2f s", (System.nanoTime() - t0) / 1.0e9));
             if (steered != null) {
                 note = text.toString();
