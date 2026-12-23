@@ -115,6 +115,7 @@ public final class RouteChain {
     private static final double GRIP = 0.3;
     private static final double SIDE = 0.3001;
     private static final double SPRING = 1.0;
+    private static final long GRAB_RUN_NANOS = Long.getLong("pkc.route.grabRunMillis", 1500L) * 1_000_000L;
     private static final int MOST_GRABS = 4;
     private static final int MOST_TRIES = 24;
     private static final int MOST_ARRIVALS = 40;
@@ -509,6 +510,9 @@ public final class RouteChain {
                 open();
             }
             search(t0);
+            while (grabs && !done && landed == Integer.MAX_VALUE && nanos + System.nanoTime() - t0 <= GRAB_RUN_NANOS && stuck() && !over()) {
+                search(t0);
+            }
             boolean corners = CORNERS && !cornered && !swims && !grabs && !further && !from.node.stands() && to.stands();
             while (corners && eager && !done && landed == Integer.MAX_VALUE && nanos + System.nanoTime() - t0 <= CORNER_WAIT && !over()) {
                 search(t0);
