@@ -15,6 +15,7 @@ final class WindowRollout {
     static final int MAX_TICKS = 140;
     static final int NONE = -1;
     static final boolean KEEPS_TURNS = !"false".equals(System.getProperty("pkc.route.keepsTurns"));
+    private static final boolean SLIDES_HOLD = !"false".equals(System.getProperty("pkc.plan.slidesHold"));
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
@@ -735,10 +736,15 @@ final class WindowRollout {
             boolean hitZ = walls && b.collidedHorizontally && b.motionZ == 0.0;
             thrustX[i] = pushed[i] ? pushX(i) : hitX ? pushed(i, true) : dx - keepX * a.motionX;
             thrustZ[i] = pushed[i] ? pushZ(i) : hitZ ? pushed(i, false) : dz - keepZ * a.motionZ;
-            chain.freeX[i] = hitX ? 0.0 : 1.0;
-            chain.freeZ[i] = hitZ ? 0.0 : 1.0;
-            chain.carryX[i] = hitX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
-            chain.carryZ[i] = hitZ ? 0.0 : passes(gates, i, false, a.motionZ, keepZ) * dragZ;
+            boolean slides = SLIDES_HOLD && (b.medium & Movement189.MEDIUM_LADDER) != 0;
+            boolean setX = hitX || slides && Math.abs(dx) >= SLIDE;
+            boolean setZ = hitZ || slides && Math.abs(dz) >= SLIDE;
+            chain.pinnedX[i] = hitX;
+            chain.pinnedZ[i] = hitZ;
+            chain.freeX[i] = setX ? 0.0 : 1.0;
+            chain.freeZ[i] = setZ ? 0.0 : 1.0;
+            chain.carryX[i] = setX ? 0.0 : passes(gates, i, true, a.motionX, keepX) * dragX;
+            chain.carryZ[i] = setZ ? 0.0 : passes(gates, i, false, a.motionZ, keepZ) * dragZ;
             double drag = drag(a, b);
             dragX = !hitX && Math.abs(dx) > 1.0e-4 ? b.motionX / dx : drag;
             dragZ = !hitZ && Math.abs(dz) > 1.0e-4 ? b.motionZ / dz : drag;
