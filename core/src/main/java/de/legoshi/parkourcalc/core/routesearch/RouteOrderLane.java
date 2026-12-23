@@ -2,9 +2,11 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -37,6 +39,8 @@ final class RouteOrderLane {
     private static final int BEYOND_EACH = 4;
     private static final int BEYOND_APART = 12;
     private static final int BEYOND_PATIENCE = 40;
+    private static final boolean ONWARDS = !"false".equals(System.getProperty("pkc.order.onwards"));
+    private static final int ONWARDS_BACK = Integer.getInteger("pkc.order.onwardsBack", 2);
     private static final int LEVELS = Integer.getInteger("pkc.order.levels", 4);
     private static final int LONGER = Integer.getInteger("pkc.order.longer", 1);
     private final Set<String> levels = new HashSet<String>();
@@ -62,6 +66,7 @@ final class RouteOrderLane {
     FastPlayer[] states;
     private RouteOrderPast past;
     private volatile int keeps;
+    private volatile Landed landed;
     private List<RouteOrderLabel> traced = Collections.<RouteOrderLabel>emptyList();
     boolean wide;
     RouteOrderWindows windows;
@@ -92,6 +97,7 @@ final class RouteOrderLane {
             return null;
         }
         search.ends.add(end);
+        landed = null;
         past = states == null || states.length != real.length ? null : new RouteOrderPast(states, worlds);
         traced = end.settled().chain();
         ForkJoinPool crew = new ForkJoinPool(threads);
@@ -466,9 +472,9 @@ final class RouteOrderLane {
         int from = after(chain, keeps);
         int failed = keeps;
         int kept = keeps;
-        PlanSearch.Given way = null;
         RouteOrderExact exact = null;
-        while (exact == null || way == null && from >= 0 && !stopped.getAsBoolean()) {
+        PlanSearch.Given way = onwards(rects, chain, end);
+        while (way == null && exact == null || way == null && from >= 0 && !stopped.getAsBoolean()) {
             RouteOrderLabel at = from < 0 ? chain.get(0).before : chain.get(from);
             if (note != null && exact != null) {
                 note.accept("KEEPS the first " + at.tick + " of " + end.tick + " after a miss at " + failed + ": " + exact.note().replaceAll("(?s).*steering ends", "steering ends"));
@@ -481,22 +487,83 @@ final class RouteOrderLane {
             from = after(chain, failed);
             kept = way == null && from >= 0 ? failed : kept;
         }
-        exact.reached = failed;
-        keeps = way == null ? keeps : Math.max(keeps, kept);
-        if (note != null) {
+        boolean onwards = exact == null;
+        keeps = onwards ? keeps : way == null ? keeps : Math.max(keeps, kept);
+        if (note != null && !onwards) {
             note.accept("at once: " + exact.note() + " of" + search.ticks(end) + search.order(end));
         }
         synchronized (seen) {
             if (way != null && way.keys.length <= most && (best == null || way.keys.length < best.keys.length)) {
                 best = way;
+                landed = new Landed(chain, states(start, way), way);
                 found.accept(way);
             }
         }
         if (way == null) {
-            fails.put(name, Math.max(0, exact.reached));
+            fails.put(name, Math.max(0, failed));
             return stopped.getAsBoolean() ? RouteOrderTune.OPEN : fails.get(name);
         }
         return RouteOrderTune.LANDS;
+    }
+
+    private PlanSearch.Given onwards(List<double[]> rects, List<RouteOrderLabel> chain, RouteOrderLabel end) {
+        Landed known = landed;
+        int same = 0;
+        while (known != null && same < Math.min(chain.size(), known.chain.size()) - 1 && same(chain.get(same), known.chain.get(same))) {
+            same++;
+        }
+        for (int i = same - 1 - ONWARDS_BACK; ONWARDS && i >= 0; i--) {
+            RouteOrderLabel at = chain.get(i);
+            FastPlayer from = known.states[at.tick];
+            if (at.surface < 0 || at.bounce > 0.0 || !from.onGround || Math.abs(from.posY - map.map.surfaces[at.surface].height) >= PlanReach.SAME) {
+                continue;
+            }
+            RouteOrderExact exact = exact(rects);
+            exact.most = 2;
+            PlanSearch.Given way = exact.land(from, at.tick, at, chain.subList(i + 1, chain.size()));
+            if (note != null) {
+                note.accept((way == null ? "ONWARDS misses" : "ONWARDS lands") + " from " + at.tick + " of " + end.tick + ": " + exact.note().replaceAll("(?s).*steering ends", "steering ends"));
+            }
+            return way == null ? null : known.before(at.tick, way);
+        }
+        return null;
+    }
+
+    private static boolean same(RouteOrderLabel a, RouteOrderLabel b) {
+        return a.surface == b.surface && a.tick == b.tick && a.run == b.run;
+    }
+
+    private FastPlayer[] states(FastPlayer start, PlanSearch.Given way) {
+        FastPlayer[] out = new FastPlayer[way.keys.length + 1];
+        Movement189 movement = Movement189.on(worlds.apply(0));
+        out[0] = start.copy();
+        for (int t = 0; t < way.keys.length; t++) {
+            movement.world(worlds.apply(t));
+            out[t + 1] = out[t].copy();
+            out[t + 1].yaw = way.yaws[t];
+            movement.tick(out[t + 1], way.keys[t]);
+        }
+        return out;
+    }
+
+    private static final class Landed {
+        private final List<RouteOrderLabel> chain;
+        private final FastPlayer[] states;
+        private final PlanSearch.Given way;
+
+        private Landed(List<RouteOrderLabel> chain, FastPlayer[] states, PlanSearch.Given way) {
+            this.chain = chain;
+            this.states = states;
+            this.way = way;
+        }
+
+        private PlanSearch.Given before(int tick, PlanSearch.Given then) {
+            int[] keys = Arrays.copyOf(way.keys, tick + then.keys.length);
+            float[] yaws = Arrays.copyOf(way.yaws, tick + then.keys.length);
+            System.arraycopy(then.keys, 0, keys, tick, then.keys.length);
+            System.arraycopy(then.yaws, 0, yaws, tick, then.yaws.length);
+            return new PlanSearch.Given(keys, yaws);
+        }
     }
 
     private int after(List<RouteOrderLabel> chain, int failed) {

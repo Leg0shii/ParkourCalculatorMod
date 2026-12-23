@@ -56,6 +56,7 @@ final class RouteOrderExact {
     private double off;
     private String note = "";
     int reached;
+    int most = 2 * ROOMS.length;
     private int ended;
     private boolean strayed;
     BooleanSupplier stopped = () -> false;
@@ -88,7 +89,7 @@ final class RouteOrderExact {
         StringBuilder text = new StringBuilder();
         int same = 0;
         int before = -1;
-        for (int i = 0; i < 2 * ROOMS.length && same < ENDS && !stopped.getAsBoolean(); i++) {
+        for (int i = 0; i < most && same < ENDS && !stopped.getAsBoolean(); i++) {
             double room = ROOMS[i / 2];
             double wish = (1.0 - i % 2) / far;
             flight.exactly(room);
@@ -96,7 +97,7 @@ final class RouteOrderExact {
             boolean solves = flight.solve(last, Integer.MAX_VALUE, wish * wishX, wish * wishZ, goalRects, SLACK);
             text.append(String.format(Locale.ROOT, " | %d for %d, room %.5f wish %b miss %.6f", last.tick, due, room, wish > 0.0, Math.sqrt(last.miss)));
             boolean clean = solves && last.miss <= 0.25 * room * room;
-            if (!clean && (i < 2 * ROOMS.length - 1 || last.miss > HOPELESS)) {
+            if (!clean && (i < most - 1 || most < 2 * ROOMS.length || last.miss > HOPELESS)) {
                 text.append(" [" + flight.broken() + "]");
                 reached = Math.max(reached, flight.brokenAt());
                 continue;
