@@ -31,7 +31,13 @@ public final class ExactWorldsPress {
         }
         say("HANDS %s", hands(ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon, true)));
         if (near.isEmpty() && !Boolean.getBoolean("pkc.press.hands")) return;
-        if (!near.isEmpty()) tell("PRESSED", new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon)), seconds, null);
+        if (!near.isEmpty()) {
+            ExactCase pressed = new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon));
+            double low = Double.POSITIVE_INFINITY;
+            for (ProofMap.Pad pad : pressed.map.useful()) low = Math.min(low, pad.low);
+            say("TIMES%s lowest pad %.3f", pressed.modes.times(), low);
+            tell("PRESSED", pressed, seconds, null);
+        }
         if (Boolean.getBoolean("pkc.press.hands")) tell("BY HAND TOO", new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon, true)), seconds, null);
         if (!Boolean.getBoolean("pkc.press.each")) return;
         for (PressedBlocks press : near) {

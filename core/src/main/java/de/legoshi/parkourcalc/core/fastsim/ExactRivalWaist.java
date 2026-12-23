@@ -27,6 +27,7 @@ final class ExactRivalWaist {
     private static final int SETS = Integer.getInteger("pkc.proof.waistSets", 1);
     private static final int ROUNDS = Integer.getInteger("pkc.proof.waistRounds", 4);
     private static final double WORTH = 0.9;
+    private static final boolean TAILS = !"false".equals(System.getProperty("pkc.proof.waistTails"));
     private static final int LEAN = Integer.getInteger("pkc.proof.waistLean", 0);
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
 
@@ -36,6 +37,7 @@ final class ExactRivalWaist {
         final int depth;
         final String name;
         final double share;
+        int at = -1;
 
         Part(List<List<ProofSearch.Entry>> kept, long used, int depth, String name, double share) {
             this.share = share;
@@ -149,6 +151,19 @@ final class ExactRivalWaist {
         int size = part.size();
         ProofTrail trail = trail(part.kept);
         List<List<ProofSearch.Entry>> kept = part.kept;
+        if (TAILS && part.at > 0) {
+            kept = tail(part.kept, part.at, trail);
+            if (kept == null) {
+                over = true;
+                return;
+            }
+            if (kept.get(part.at).isEmpty()) {
+                done(part, true, size, begin);
+                return;
+            }
+            trail = trail(kept);
+            size = new Part(kept, 0L, 0, "", 1.0).size();
+        }
         int fine = 0;
         for (int round = 0; round < ROUNDS + FINE; round++) {
             if (round >= ROUNDS && fine == 0) fine = 1;
@@ -236,7 +251,37 @@ final class ExactRivalWaist {
         return out;
     }
 
+    private List<List<ProofSearch.Entry>> tail(List<List<ProofSearch.Entry>> kept, int at, ProofTrail trail) throws Exception {
+        ProofSearch.Entry gate = kept.get(at).get(0);
+        ProofNode node = gate.node.with(gate.node.set.in(ExactRun.passes().get(1).shape));
+        ProofSearch.Entry first = gate.shape == null ? new ProofSearch.Entry(node, null, 0, gate.low, gate.high) : new ProofSearch.Entry(node, null, 0, gate.shape);
+        ProofSearch search = search(trail, 0);
+        ProofSearch.Result r = search.run(first);
+        if (r.stopped || search.unsupported || search.leftRegion || late()) return null;
+        List<List<ProofSearch.Entry>> out = new ArrayList<List<ProofSearch.Entry>>(kept);
+        if (r.goal != null) new ExactBack(problem.rules(), problem.goal).tighten(r.layers, false);
+        for (int t = at; t < out.size(); t++) {
+            List<ProofSearch.Entry> own = new ArrayList<ProofSearch.Entry>();
+            if (r.goal != null && t < r.layers.size()) for (ProofSearch.Entry e : r.layers.get(t)) {
+                e.hit &= e.alive;
+                if (e.alive) own.add(e);
+            }
+            out.set(t, own);
+        }
+        return out;
+    }
+
     private ProofSearch.Result pass(ProofTrail trail, int fine) throws Exception {
+        ProofSearch search = search(trail, fine);
+        ProofSearch.Result r = search.run(problem.first(problem.rules(), false, false, shape(fine)));
+        return r.stopped || search.unsupported || search.leftRegion ? null : r;
+    }
+
+    private static ExactSetShape shape(int fine) {
+        return fine == 0 ? ExactRun.passes().get(1).shape : ExactSetShape.of(32, 12, 12);
+    }
+
+    private ProofSearch search(ProofTrail trail, int fine) throws Exception {
         ProofSearch search = new ProofSearch(problem::rules, problem.reach, problem.goal, problem.horizon, 1, fine == 0 ? SETS : FINE_SETS, NEAR / Math.pow(4.0, fine), true, deadline - System.nanoTime(), null);
         search.map = problem.map;
         search.liquids = problem.liquids;
@@ -248,10 +293,8 @@ final class ExactRivalWaist {
         search.wide = ProofReach.WIDEST * COARSE / Math.pow(4.0, fine);
         search.frame = problem.region;
         search.through = true;
-        ExactSetShape shape = fine == 0 ? ExactRun.passes().get(1).shape : ExactSetShape.of(32, 12, 12);
         search.branches = fine > 0;
-        ProofSearch.Result r = search.run(problem.first(problem.rules(), false, false, shape));
-        return r.stopped || search.unsupported || search.leftRegion ? null : r;
+        return search;
     }
 
     private static List<List<ProofSearch.Entry>> alive(List<List<ProofSearch.Entry>> layers) {
@@ -286,7 +329,9 @@ final class ExactRivalWaist {
             for (int i = 0; i < part.kept.get(at).size(); i++) {
                 List<List<ProofSearch.Entry>> own = new ArrayList<List<ProofSearch.Entry>>(part.kept);
                 own.set(at, Collections.singletonList(part.kept.get(at).get(i)));
-                made.add(new Part(own, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " t" + at + "/" + i, part.share / (part.kept.get(at).size() + 1)));
+                Part one = new Part(own, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " t" + at + "/" + i, part.share / (part.kept.get(at).size() + 1));
+                one.at = at;
+                made.add(one);
             }
             List<List<ProofSearch.Entry>> early = new ArrayList<List<ProofSearch.Entry>>(part.kept);
             boolean ends = false;
