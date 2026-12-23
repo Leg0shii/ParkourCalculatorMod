@@ -2449,7 +2449,9 @@ final class RouteOrder {
         }
         flights.add(flight);
         if (best != null) {
+            int target = config.target;
             ended(best);
+            config.target = target;
         }
         if (config.note != null) {
             config.note.accept(String.format(Locale.ROOT, "COMBINED %d of %d changes of %d now %d with %d solves in %.2f s", taken.size(), all.size(), end.tick, best == null ? 0 : best.tick, asked, (System.nanoTime() - t0) / 1.0e9));
