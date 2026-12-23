@@ -832,6 +832,42 @@ final class RouteOrderFlight {
         return out;
     }
 
+    List<RouteOrderLabel.Bump> brakes(RouteOrderLabel to, RouteOrderLabel next, double[] x, double[] z) {
+        int last = to.tick - to.leaves();
+        Set<List<Double>> seen = new HashSet<List<Double>>();
+        List<RouteOrderLabel.Bump> out = new ArrayList<RouteOrderLabel.Bump>();
+        if (to.hangs || last < 2 || to.bumps.stream().anyMatch(bump -> bump.tick >= last - 1)) {
+            return out;
+        }
+        List<RouteOrderLabel.Turn> turns = new ArrayList<RouteOrderLabel.Turn>(scene.spread(to.turns));
+        turns.removeIf(turn -> turn.tick != last);
+        scene.spread(next.turns).stream().filter(turn -> next.leaves() + turn.tick == to.tick).forEach(turns::add);
+        double vx = x[to.tick] - x[to.tick - 1];
+        double vz = z[to.tick] - z[to.tick - 1];
+        for (RouteOrderLabel.Turn turn : turns) {
+            if (turn.side >= 2 * RouteOrderDual.SIDES) {
+                continue;
+            }
+            double[] b = turn.block;
+            if (!seen.add(Arrays.asList(b[0], b[1], b[2], b[3]))) {
+                continue;
+            }
+            int alongX = vx < 0.0 ? 0 : 1;
+            int alongZ = vz < 0.0 ? 2 : 3;
+            if (Math.abs(vx) > BRAKED && Math.abs(face(b, alongX) - x[to.tick]) < BRAKES_OFF && z[to.tick] > b[2] - BRAKES_ASIDE && z[to.tick] < b[3] + BRAKES_ASIDE) {
+                out.add(new RouteOrderLabel.Bump(last, alongX, face(b, alongX)));
+            }
+            if (Math.abs(vz) > BRAKED && Math.abs(face(b, alongZ) - z[to.tick]) < BRAKES_OFF && x[to.tick] > b[0] - BRAKES_ASIDE && x[to.tick] < b[1] + BRAKES_ASIDE) {
+                out.add(new RouteOrderLabel.Bump(last, alongZ, face(b, alongZ)));
+            }
+        }
+        return out;
+    }
+
+    private static final double BRAKED = 0.05;
+    private static final double BRAKES_OFF = 1.0;
+    private static final double BRAKES_ASIDE = 0.7;
+
     private List<RouteOrderLabel.Bump> pressed(RouteOrderLabel label) {
         int left = label.leaves() - offset;
         double[] most = new double[RouteOrderDual.SIDES];
@@ -2413,7 +2449,7 @@ final class RouteOrderFlight {
         return at;
     }
 
-    private static double face(double[] b, int side) {
+    static double face(double[] b, int side) {
         return side == 0 ? b[1] : side == 1 ? b[0] : side == 2 ? b[3] : b[2];
     }
 

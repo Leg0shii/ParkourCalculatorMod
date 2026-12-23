@@ -562,12 +562,50 @@ final class RouteChainOrders {
             next++;
         }
         if (way.until - next >= LEAST) {
-            add(new Way(way.keys, way.yaws, way.states, next, way.until));
+            add(new Way(way.keys, way.yaws, way.states, aloft(way, next, lost), way.until));
         }
         if (lost - way.begins >= LEAST) {
             add(new Way(way.keys, way.yaws, way.states, way.begins, lost));
         }
     }
+
+    private static final int ALOFT = Integer.getInteger("pkc.route.ordersAloft", 30);
+
+    private static int aloft(Way way, int lands, int lost) {
+        int leaves = lands;
+        while (leaves - 1 > lost && free(way.states[leaves - 1])) {
+            leaves--;
+        }
+        int climbs = leaves;
+        while (climbs - 1 > lost && climbs(way.states[climbs - 1], way.states[climbs])) {
+            climbs--;
+        }
+        int flies = climbs;
+        while (climbs < leaves && flies - 1 > lost && falls(way.states[flies - 1])) {
+            flies--;
+        }
+        int[] starts = {flies, climbs, leaves};
+        for (int start : starts) {
+            if (start < lands && lands - start <= ALOFT) {
+                return start;
+            }
+        }
+        return lands;
+    }
+
+    private static boolean falls(FastPlayer p) {
+        return !p.onGround && !p.inWater && !WindowScene.holds(p);
+    }
+
+    private static boolean free(FastPlayer p) {
+        return !p.onGround && !p.inWater && !WindowScene.holds(p) && (p.medium == 0 || p.motionY > 0.0);
+    }
+
+    private static boolean climbs(FastPlayer p, FastPlayer next) {
+        return !p.onGround && !p.inWater && WindowScene.holds(p) && Math.abs(next.posY - p.posY - PlanReach.CLIMB) < CLIMBS;
+    }
+
+    private static final double CLIMBS = 1.0e-3;
 
     private RouteGoal top(Way way) {
         FastPlayer p = way.states[way.until];

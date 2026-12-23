@@ -326,8 +326,20 @@ final class RouteOrder {
     int kept;
 
     RouteOrder(RouteChainMap chain, AABB goal, Config config) {
+        this(chain, chain.map, goal, config);
+    }
+
+    static PlanMap begun(PlanMap map, FastPlayer start) {
+        if (start.onGround) {
+            return map;
+        }
+        int ladder = WindowScene.holds(start) ? map.ladderUnder(start) : PlanMap.NONE;
+        return ladder < 0 ? map.standing(start, PlanMap.NONE) : map.holding(start, ladder);
+    }
+
+    RouteOrder(RouteChainMap chain, PlanMap map, AABB goal, Config config) {
         this.chain = chain;
-        this.map = chain.map;
+        this.map = map;
         this.goal = goal;
         this.config = config;
         this.goalCells = map.area(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
@@ -667,7 +679,7 @@ final class RouteOrder {
         if (start.surface >= 0) {
             start.node = start.node == null ? chain.on(start.surface, start.x[0], start.z[0]) : start.node;
             known.add(0, start);
-        } else if (STARTS && from == map.origin) {
+        } else if (STARTS && from == chain.map.origin) {
             start.node = chain.start;
             known.add(0, start);
         }
@@ -1232,12 +1244,23 @@ final class RouteOrder {
         boolean goes = !enough(ends.stream().mapToInt(label -> label.tick).min().orElse(end.tick), end.tick);
         hastens = Long.MAX_VALUE;
         if (FILLS > 0 && goes && !config.stopped.getAsBoolean()) {
-            filled(end);
+            filled(end, true);
+            if (ends.isEmpty()) {
+                List<RouteOrderLabel> close = nearly.values().stream().filter(label -> label.x != null && label.miss < FILLS_MISS && longest(label) > longest(end) && !config.stopped.getAsBoolean()).sorted(Comparator.comparingDouble(label -> label.miss)).limit(FILLS_NEAR).collect(Collectors.toList());
+                close.forEach(label -> filled(label, false));
+            }
         }
         combined(end);
     }
 
-    private void filled(RouteOrderLabel end) {
+    private static final int FILLS_NEAR = Integer.getInteger("pkc.order.fillsNear", 3);
+    private static final double FILLS_MISS = 0.1 * 0.1;
+
+    private static int longest(RouteOrderLabel end) {
+        return end.chain().stream().mapToInt(to -> to.run).max().orElse(0);
+    }
+
+    private void filled(RouteOrderLabel end, boolean own) {
         long t0 = System.nanoTime();
         List<RouteOrderLabel> known = placed(end);
         List<RouteOrderLabel> all = Collections.synchronizedList(new ArrayList<RouteOrderLabel>());
@@ -1254,7 +1277,7 @@ final class RouteOrder {
                 flight.follows = follows.get(made);
                 asked.set(i, config.stopped.getAsBoolean() ? null : flight.whole(made, goalRects()));
                 flight.follows = null;
-                if (asked.get(i) != null && asked.get(i).miss <= SOLVED) {
+                if (own && asked.get(i) != null && asked.get(i).miss <= SOLVED) {
                     changes.add(fills.get(made));
                 }
                 if (TELLS && asked.get(i) != null) {
