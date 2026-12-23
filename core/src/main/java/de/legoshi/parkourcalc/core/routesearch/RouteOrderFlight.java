@@ -17,7 +17,6 @@ import java.util.function.BooleanSupplier;
 final class RouteOrderFlight {
 
     static final double AHEAD = 4.9;
-    private static final double COARSE = 0.0101;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
     private static final double LOOSE = 100.0;
@@ -74,6 +73,7 @@ final class RouteOrderFlight {
     private static final double TURNS_FROM = 1.0;
     private static final int EARLIER = 1;
     private static final double FAR = 0.5;
+    private static final double SAME_CATCH = 0.0101;
     private static final double GIVE_UP = 0.0225;
     private static final double LESS = 0.8;
     private static final double PRESSED = 1.0e-6;
@@ -284,9 +284,6 @@ final class RouteOrderFlight {
             for (; k < end; k++) {
                 sneaks[k] = false;
                 bars[k] = false;
-                if (k == touch && k > left && Math.abs(y[k] - caught) < COARSE) {
-                    caught = y[k];
-                }
                 double move = PlanReach.settled(vy);
                 double grown = move;
                 move = leg.brushes(k - left + leg.leave) ? -PlanReach.SLIDE : move;
@@ -301,7 +298,7 @@ final class RouteOrderFlight {
                     next = y[k] + move;
                 } else if (k >= touch && k <= release) {
                     move = k == loose ? PlanReach.falling(PlanReach.CLIMB) : PlanReach.CLIMB;
-                    next = (k == touch ? caught : y[k]) + move;
+                    next = (k == touch ? caught(y[k], caught) : y[k]) + move;
                 } else if (leg.bumped() && !bumped && next > leg.roof) {
                     ducks = leg.floor == PlanHop.ROOF ? k + 1 : -1;
                     stands.set(k, ducks > 0 ? null : scene.under(leg.roof));
@@ -314,7 +311,7 @@ final class RouteOrderFlight {
                 }
                 if (k >= touch && k <= release) {
                     PlanLadder ladder = map.ladders[on(climb, k - left + leg.leave)];
-                    y[k] = k == touch ? caught : y[k];
+                    y[k] = k == touch ? caught(y[k], caught) : y[k];
                     stands.set(k, Collections.singletonList(k == loose ? before(ladder) : beyond(ladder)));
                     bars[k] = k != loose;
                     if (k != loose) {
@@ -341,7 +338,7 @@ final class RouteOrderFlight {
             }
             if (to.hangs) {
                 PlanLadder ladder = map.ladders[climb.ladder];
-                y[end] = end > left && Math.abs(y[end] - caught) < COARSE ? y[end] : caught;
+                y[end] = caught(y[end], caught);
                 stands.set(end, Collections.singletonList(beyond(ladder)));
                 relax.halt(ladder.normalX != 0, end, ladder.wall, ladder.normalX + ladder.normalZ);
                 continue;
@@ -359,6 +356,10 @@ final class RouteOrderFlight {
                 stands.set(ducks, stands.get(ducks) == null ? scene.under(leg.roof) : both(stands.get(ducks), scene.under(leg.roof)));
             }
         }
+    }
+
+    private static double caught(double fallen, double told) {
+        return Math.abs(fallen - told) <= SAME_CATCH ? fallen : told;
     }
 
     private static List<double[]> both(List<double[]> a, List<double[]> b) {
@@ -609,7 +610,10 @@ final class RouteOrderFlight {
         RouteOrderLabel known = label.before.x == null ? anchor : label.before;
         int from = anchor.tick;
         if (goal != null) {
-            stands.set(n, goal);
+            RouteOrderLabel last = chain.get(chain.size() - 1);
+            boolean lifted = last.leg.floor >= 0 || last.leg.exit == WindowContact.Exit.STEP;
+            List<double[]> raised = lifted ? both(goal, map.surfaces[last.surface].rects) : goal;
+            stands.set(n, raised.isEmpty() ? goal : raised);
         }
         low[n] = y[n];
         high[n] = y[n];

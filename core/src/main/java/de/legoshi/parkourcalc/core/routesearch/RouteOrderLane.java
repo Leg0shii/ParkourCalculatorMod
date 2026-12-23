@@ -49,6 +49,7 @@ final class RouteOrderLane {
         config.stopped = stopped;
         config.threads = threads;
         search = new RouteOrder(map, region, config);
+        search.from = same(start, map.map.origin) ? map.map.origin : start;
         RouteOrderLabel end = search.trace(real);
         if (end == null || !end.ends) {
             return null;
@@ -99,6 +100,10 @@ final class RouteOrderLane {
         return Collections.singletonList(new double[]{region.min.x, region.max.x, region.min.z, region.max.z});
     }
 
+    private static boolean same(FastPlayer a, FastPlayer b) {
+        return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionZ == b.motionZ;
+    }
+
     PlanSearch.Given within(FastPlayer start, int most) {
         AABB region = PlanArea.closed(goal.region(), start);
         List<double[]> rects = rects(region);
@@ -107,6 +112,7 @@ final class RouteOrderLane {
         config.threads = threads;
         config.stopped = stopped;
         search = new RouteOrder(map, region, config);
+        search.from = same(start, map.map.origin) ? map.map.origin : start;
         search.known = known;
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {

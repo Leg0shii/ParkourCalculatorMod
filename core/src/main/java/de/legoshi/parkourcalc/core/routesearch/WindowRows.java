@@ -43,6 +43,7 @@ final class WindowRows {
     private static final boolean LIDS = !"false".equals(System.getProperty("pkc.whole.lids"));
     private static final double EDGE_STEP_INSET = 0.01;
     private static final boolean STEPS_FREE = !"false".equals(System.getProperty("pkc.plan.stepsFree"));
+    private static final boolean STEPS_FARTHEST = !"false".equals(System.getProperty("pkc.plan.stepsFarthest"));
 
     static final class Gate {
         final int tick;
@@ -356,7 +357,7 @@ final class WindowRows {
             region = Collections.singletonList(flown.kicked.column());
         }
         if (region == null && rollout.hops[t - 1] != null) {
-            region = rollout.hops[t - 1].roof;
+            region = ducksPast(t) == null ? rollout.hops[t - 1].roof : null;
         }
         boolean backOn = t == 1 && !stepped && region == null && rollout.standsOn[0] >= 0 && rollout.states[0].onGround
                 && !inside(plan.contact(rollout.standsOn[0]).rects, rollout.states[0].posX, rollout.states[0].posZ, 0.0);
@@ -479,7 +480,16 @@ final class WindowRows {
             return false;
         }
         FastPlayer p = rollout.states[t - 1];
-        return !inside(plan.contact(rollout.standsOn[t - 1]).rects, p.posX, p.posZ, EDGE);
+        double before = PlanMovesOver.past(plan.contact(rollout.standsOn[t - 1]).rects, p.posX, p.posZ);
+        return before > -EDGE && (!STEPS_FARTHEST || before >= beyond(plan, t));
+    }
+
+    private double beyond(WindowPlan plan, int t) {
+        return PlanMovesOver.past(plan.contact(rollout.standsOn[t]).rects, rollout.states[t].posX, rollout.states[t].posZ);
+    }
+
+    private boolean fartherNext(WindowPlan plan, int t) {
+        return STEPS_FARTHEST && rollout.stepsTo[t] < 0 && t + 1 < rollout.length && rollout.standsOn[t + 1] >= 0 && beyond(plan, t + 1) > Math.max(-EDGE, beyond(plan, t));
     }
 
     private boolean stepsBack(WindowPlan plan, List<double[]> support, int t) {
@@ -487,7 +497,7 @@ final class WindowRows {
         FastPlayer q = rollout.states[t + 1];
         WindowContact from = plan.contact(rollout.standsOn[t]);
         WindowContact to = rollout.stepsTo[t] >= 0 ? plan.contact(rollout.stepsTo[t]) : from;
-        return !rollout.realWalls && p.onGround && !offBefore(plan, t) && to.height - from.height <= PlanMovesHeights.STEP_FROM_EDGE
+        return !rollout.realWalls && p.onGround && !offBefore(plan, t) && !fartherNext(plan, t) && to.height - from.height <= PlanMovesHeights.STEP_FROM_EDGE
                 && !inside(support, p.posX, p.posZ, margin + EDGE) && (STEPS_FREE && heldNext(t) || inside(to.rects, q.posX, q.posZ, EDGE_STEP_INSET));
     }
 
@@ -669,10 +679,24 @@ final class WindowRows {
             add(t, 0, 1, p.posZ - next.high + HAIR);
         }
         PlanHop hop = rollout.hops[t - 1];
+        double[] past = hop == null ? null : ducksPast(t);
+        if (past != null) {
+            double z = rollout.states[t - 1].posZ;
+            add(t, -1, 0, past[0] - p.posX + HAIR);
+            add(t, 1, 0, p.posX - past[1] + HAIR);
+            if (t > 1) {
+                add(t - 1, 0, -1, past[2] - z + HAIR);
+                add(t - 1, 0, 1, z - past[3] + HAIR);
+            }
+        }
         if (hop != null && hop.roof == null) {
             add(t, -hop.sideX, 0, hop.sideX * (hop.face - p.posX) + HAIR);
             add(t, 0, -hop.sideZ, hop.sideZ * (hop.edge - p.posZ) + HAIR);
         }
+    }
+
+    private double[] ducksPast(int t) {
+        return PlanMovesDucks.past(rollout.hops[t - 1].roof, rollout.states[t - 1], rollout.states[t]);
     }
 
     private boolean losesJump(int t) {

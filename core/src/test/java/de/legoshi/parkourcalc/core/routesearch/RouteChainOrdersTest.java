@@ -86,18 +86,19 @@ public class RouteChainOrdersTest {
         RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal.region()), 1, config.cancelled);
         map.aim(goal.region());
         AtomicInteger shortest = new AtomicInteger(keys.length);
-        RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 1, config.cancelled, (k, y) -> {
+        RouteChainOrders orders = new RouteChainOrders(t -> world, start, goal, 7, config.cancelled, (k, y) -> {
             assertTrue(WaveRoute.reach(goal).reached(states(world, start, k, y)[k.length]));
             shortest.accumulateAndGet(k.length, Math::min);
         });
         FastPlayer[] states = states(world, start, keys, yaws);
-        assertTrue(orders.due(keys.length));
-        assertTrue(orders.step(map, states));
+        orders.meet(states);
+        assertFalse(orders.step());
+        orders.on(map);
+        assertTrue(orders.step());
         assertTrue(orders.note(), shortest.get() < keys.length);
         assertFalse(orders.busy());
-        assertFalse(orders.step(map, states));
-        assertFalse(orders.due(shortest.get()));
-        assertTrue(orders.due(shortest.get() - 1));
+        orders.meet(states);
+        assertFalse(orders.step());
     }
 
     private static FastPlayer[] states(FastWorld world, FastPlayer start, int[] keys, float[] yaws) {

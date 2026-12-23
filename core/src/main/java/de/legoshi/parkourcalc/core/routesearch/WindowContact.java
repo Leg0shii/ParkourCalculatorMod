@@ -125,6 +125,7 @@ final class WindowContact implements Cloneable {
     double bumpMotion;
     PlanHop hop;
     long brushed;
+    long sneaked;
     boolean quiet;
     boolean passes;
     double[] rung;
@@ -154,6 +155,10 @@ final class WindowContact implements Cloneable {
 
     boolean brushes(int tick) {
         return tick < Long.SIZE && (brushed >> tick & 1L) != 0L;
+    }
+
+    boolean sneaks(int tick) {
+        return tick < Long.SIZE && (sneaked >> tick & 1L) != 0L;
     }
 
     PlanLadder fallsPast(FastPlayer p) {

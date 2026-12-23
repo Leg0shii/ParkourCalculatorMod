@@ -29,6 +29,14 @@ final class PlanSprings {
         return low[1] - FLOORS;
     }
 
+    static double fallen(double motion) {
+        double drop = 0.0;
+        for (double down = 0.0; down < -motion && drop < MOST; drop += down) {
+            down = (down + GRAVITY) * DRAG;
+        }
+        return drop;
+    }
+
     static List<PlanSurface> below(List<PlanSurface> stands, int height) {
         List<PlanSurface> out = new ArrayList<PlanSurface>();
         for (PlanSurface s : stands) {

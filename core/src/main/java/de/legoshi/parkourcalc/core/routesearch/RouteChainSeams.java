@@ -275,6 +275,9 @@ public final class RouteChainSeams {
         if (WHOLE && route.ticks() >= config.leastWalk) {
             whole.add(route.keys, route.yaws, true);
         }
+        if (ORDERS && route.ticks() >= config.leastWalk) {
+            orders.meet(route.states);
+        }
         Route other = best;
         boolean shorter = best == null || route.ticks() < best.ticks();
         if (shorter) {
@@ -446,18 +449,8 @@ public final class RouteChainSeams {
                 Arrays.copyOfRange(rest.states, to, to + most + 1), 1, most);
     }
 
-    private boolean ordered() {
-        Route route;
-        RouteChainMap way;
-        synchronized (this) {
-            route = best;
-            way = chart;
-        }
-        return way != null && route != null && route.ticks() >= config.leastWalk && orders.due(route.ticks()) && orders.step(way, route.states);
-    }
-
     public boolean slice() {
-        if (ORDERS && ordered()) {
+        if (ORDERS && orders.step()) {
             return true;
         }
         if (WHOLE && solveWhole(false)) {
@@ -593,6 +586,9 @@ public final class RouteChainSeams {
             Route route = play(keys, yaws);
             if (WHOLE && route != null) {
                 whole.add(keys, yaws, true);
+            }
+            if (ORDERS && route != null && route.ticks() >= config.leastWalk) {
+                orders.meet(route.states);
             }
             return route != null;
         }
@@ -1216,6 +1212,7 @@ public final class RouteChainSeams {
 
     synchronized void map(PlanMap known, PlanForward.Fallen fallen, RouteChainMap way) {
         chart = way;
+        orders.on(way);
         map = known;
         falls = fallen;
     }

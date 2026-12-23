@@ -101,6 +101,7 @@ final class RouteFeed {
     private List<InputRow> kept;
     private String keptSource = "";
     private CalmerLength.Result longer;
+    private List<InputRow> slower;
 
     RouteFeed(IntFunction<WaveRoute> calmers, Rate rate, Stage stage, int threads, int ceiling, long began) {
         this.calmers = calmers;
@@ -159,6 +160,7 @@ final class RouteFeed {
     private synchronized boolean taken(List<InputRow> rows, String from) {
         if (rows == null || rows.isEmpty() || rows.size() >= ceiling || stops > 1) return false;
         if (ticks > 0 && rows.size() >= ticks) return false;
+        if (calmest != null && calmest.size() == rows.size() + 1) slower = calmest;
         best = rows;
         calmest = rows;
         source = from;
@@ -516,6 +518,10 @@ final class RouteFeed {
         return offer(sized(w, rows), rows, from);
     }
 
+    private synchronized List<InputRow> slower(List<InputRow> rows) {
+        return slower != null && slower.size() == rows.size() + 1 ? slower : null;
+    }
+
     synchronized CalmerLength.Result longer() {
         return longer;
     }
@@ -532,6 +538,7 @@ final class RouteFeed {
             if (next == FIRST) w.quickCap = FIRST_LOOK_CAP;
             w.onCalmed = () -> early[0] |= offered(w, rows, from);
             if (next == FULL && calmedRows == rows) w.continues(calmed);
+            w.slower = slower(rows);
             w.calm(rows, next < FULL);
             calmed = next == FULL ? null : w;
             calmedRows = rows;
