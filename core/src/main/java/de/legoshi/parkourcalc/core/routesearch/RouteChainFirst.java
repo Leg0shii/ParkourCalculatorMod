@@ -215,6 +215,7 @@ final class RouteChainFirst {
     private final int most;
     private final long began = System.nanoTime();
     private final StringBuilder note = new StringBuilder();
+    final RouteChainLessons lessons = new RouteChainLessons();
     private int joining;
     private int tries;
     private int joined;
