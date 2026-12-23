@@ -231,6 +231,7 @@ public final class PlanSearch {
     private static final boolean SLOW_LOOKS = !"false".equals(System.getProperty("pkc.route.slowLooks"));
     private static final double BESIDE_SHARE = 10.0;
     private static final double BARREN_SHARE = Double.parseDouble(System.getProperty("pkc.route.barren", "1.0"));
+    private static final boolean WET_SOONER = !"false".equals(System.getProperty("pkc.route.wetSooner"));
     private static final double OPENING_SHARE = Double.parseDouble(System.getProperty("pkc.route.opening", "5.0"));
     private static final double KICK_MISS = Double.parseDouble(System.getProperty("pkc.route.kickMiss", "0.03"));
     private static final double DRY_NEAR = Double.parseDouble(System.getProperty("pkc.route.dryNear", "0.05"));
@@ -1228,7 +1229,7 @@ public final class PlanSearch {
         if (!beside.isEmpty()) {
             boolean opens = beside.peek().stage == Stage.MAP;
             boolean idle = toGoal.isEmpty() && byLadder.isEmpty() && leading.isEmpty() && late.isEmpty() && kin.isEmpty() && (running == 0 || !opens);
-            if (idle || besideNanos * (dryPasses ? BESIDE_SHARE : opens ? OPENING_SHARE : BARREN_SHARE) < mainNanos) {
+            if (idle || besideNanos * besideShare(beside.peek().level.target, opens) < mainNanos) {
                 return beside.poll();
             }
         }
@@ -1250,6 +1251,14 @@ public final class PlanSearch {
         }
         boolean behind = place(byLadder.peek()) >= place(toGoal.peek()) + LANE_LEAD;
         return behind || spent[TO_GOAL] <= spent[BY_LADDER] ? toGoal.poll() : byLadder.poll();
+    }
+
+    private double besideShare(int target, boolean opens) {
+        if (WET_SOONER && !opens && wading != null && target < firstPossibleTick) {
+            double sooner = target / (double) firstPossibleTick;
+            return sooner * sooner;
+        }
+        return dryPasses ? BESIDE_SHARE : opens ? OPENING_SHARE : BARREN_SHARE;
     }
 
     private PriorityQueue<Task> leaping() {
