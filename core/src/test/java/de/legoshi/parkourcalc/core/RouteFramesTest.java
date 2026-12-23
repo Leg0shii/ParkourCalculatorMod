@@ -40,4 +40,16 @@ public class RouteFramesTest {
     public void aSearchWithoutFramesHasANoteToo() {
         assertTrue(frames.note().startsWith("frames before: none, during: none"));
     }
+
+    @Test
+    public void namesTheCauseOfAFullCleaning() throws InterruptedException {
+        frames(1, 7L, true);
+        System.gc();
+        String note = frames.note();
+        for (int i = 0; i < 100 && !note.contains("System.gc()"); i++) {
+            Thread.sleep(50L);
+            note = frames.note();
+        }
+        assertTrue(note, note.contains("during: 1 x System.gc() "));
+    }
 }

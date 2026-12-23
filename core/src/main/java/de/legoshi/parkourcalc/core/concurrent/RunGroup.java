@@ -141,6 +141,12 @@ public final class RunGroup {
         return living().size();
     }
 
+    public int working() {
+        int n = 0;
+        for (Thread t : living()) if (t.getState() == Thread.State.RUNNABLE) n++;
+        return n;
+    }
+
     private List<Thread> living() {
         Thread[] seen = new Thread[members.activeCount() + 16];
         int n = members.enumerate(seen, true);
