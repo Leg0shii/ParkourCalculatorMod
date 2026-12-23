@@ -22,7 +22,7 @@ public final class RouteJointRows {
     private static final long RUNS_AFTER = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.jointRunsAfter", "6")));
     private static final double FRESH_SHARE = Double.parseDouble(System.getProperty("pkc.route.jointFreshShare", "0"));
     private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.jointChains"));
-    private static final int CHAINS_AFTER = Integer.getInteger("pkc.route.jointChainsAfter", 2);
+    private static final long CHAINS_AFTER = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.jointChainsAfter", "1")));
     private RouteJointPool.Row chained;
     private static final long FRESH_NANOS = 30_000_000L;
     private static final int VARY_EACH = Integer.getInteger("pkc.route.jointVaryEach", 6);
@@ -394,7 +394,7 @@ public final class RouteJointRows {
     }
 
     private synchronized RouteJointPool.Row chains() {
-        if (!CHAINS || dry < CHAINS_AFTER || shortest == null || shortest == chained) {
+        if (!CHAINS || nanos - foundNanos < CHAINS_AFTER || dry < 2 || shortest == null || shortest == chained) {
             return null;
         }
         chained = shortest;
