@@ -252,6 +252,17 @@ final class PlanEdgeSides {
                 }
                 continue;
             }
+            double glide = cone.glide[axis][g];
+            if (glide != 0.0) {
+                low = Math.max(span[0][0][g + 1], low + glide);
+                high = Math.min(span[0][1][g + 1], high + glide);
+                slow = glide;
+                fast = glide;
+                if (low > high) {
+                    return false;
+                }
+                continue;
+            }
             slow = Math.max(span[1][0][g + 1], (g == 0 ? cone.speed[axis] : cone.keep[axis][g] * slow) - edge.radius[g]);
             fast = Math.min(span[1][1][g + 1], (g == 0 ? cone.speed[axis] : cone.keep[axis][g] * fast) + edge.radius[g]);
             double nextLow = Math.max(span[0][0][g + 1], low + slow);
@@ -353,6 +364,10 @@ final class PlanEdgeSides {
                 if (cone.stop[a][g]) {
                     left -= cone.wall[a][g] * p;
                     p = 0.0;
+                    v = 0.0;
+                    to.pull[a][g] = 0.0;
+                } else if (cone.glide[a][g] != 0.0) {
+                    left -= cone.glide[a][g] * (p + v);
                     v = 0.0;
                     to.pull[a][g] = 0.0;
                 } else {

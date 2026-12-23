@@ -43,6 +43,21 @@ public class PlanEdgeConeTest {
     }
 
     @Test
+    public void aCappedTickMovesByTheCapAndCarriesIt() {
+        int capped = 7;
+        double place = 0.0;
+        double move = 0.0;
+        for (int t = 0; t < TICKS; t++) {
+            move = t == capped ? 0.15 : (t == 0 ? 0.2 : DRAG * move) + PUSH;
+            place += move;
+        }
+        PlanEdgeCone cone = flight();
+        cone.glide[0][capped] = 0.15;
+        cone.row(TICKS, 0, false, -1.0, 0.02 - place);
+        assertEquals(0.02, cone.solve(-Double.MAX_VALUE), 1.0e-6);
+    }
+
+    @Test
     public void twoWallsShareWhatIsMissing() {
         PlanEdgeCone cone = flight();
         cone.row(TICKS, 1, false, 1.0, -0.1);

@@ -19,6 +19,7 @@ final class PlanEdge {
     private static final double INERTIA = 0.005;
     private static final double SLOW = INERTIA - 1.0e-7;
     private static final double SLIDE = 0.15F - 1.0e-9;
+    private static final boolean GLIDES = PlanMovesRare.on("edgeGlides");
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     private static final double GROUND_DRAG = 0.546;
     private static final double AIR_DRAG = 0.91;
@@ -133,6 +134,8 @@ final class PlanEdge {
                 dragZ[g] = drag(a, a.posZ, b.posZ, b.motionZ, stopZ[g]);
                 push(r, i, g, Math.hypot(link[4], link[5]));
                 full[g] = radius[g];
+                cone.glide[0][g] = glide(g, a.motionX, b.posX - a.posX, stopX[g]);
+                cone.glide[1][g] = glide(g, a.motionZ, b.posZ - a.posZ, stopZ[g]);
                 if (stopX[g] != stopZ[g] && !slides[g] && straight[g] == 0.0) {
                     before[g] = stopX[g] ? a.posX : a.posZ;
                     chosen[g] = r.stop != null;
@@ -170,6 +173,27 @@ final class PlanEdge {
         double along = stopX[j] ? f.thrustZ[j] : f.thrustX[j];
         double against = into[j] * Math.sqrt(Math.max(0.0, full[j] * full[j] - along * along));
         return Math.toDegrees(stopX[j] ? Math.atan2(-against, along) : Math.atan2(-along, against));
+    }
+
+    boolean glides() {
+        for (int g = 0; g < n; g++) {
+            if (cone.glide[0][g] != 0.0 || cone.glide[1][g] != 0.0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private double glide(int g, double motion, double move, boolean stops) {
+        boolean glides = GLIDES && slides[g] && !stops && Math.abs(move) >= SLIDE && Math.abs(motion) >= SLIDE + radius[g];
+        return glides ? Math.copySign(0.15F, motion) : 0.0;
+    }
+
+    private void staysFast(int g, int axis) {
+        double glide = cone.glide[axis][g];
+        if (glide != 0.0 && g > 0) {
+            speed(g - 1, axis, -Math.signum(glide), -(SLIDE + radius[g]) / (axis == 0 ? dragX : dragZ)[g - 1]);
+        }
     }
 
     private static double drag(FastPlayer a, double from, double to, double motion, boolean stops) {
@@ -234,6 +258,8 @@ final class PlanEdge {
                 speed(g, 0, -1.0, SLIDE);
                 speed(g, 1, 1.0, SLIDE);
                 speed(g, 1, -1.0, SLIDE);
+                staysFast(g, 0);
+                staysFast(g, 1);
             }
         }
         for (int g = 1; g < n; g++) {
@@ -335,7 +361,7 @@ final class PlanEdge {
     private boolean measures;
 
     private void speed(int g, int axis, double sign, double most) {
-        if ((axis == 0 ? stopX : stopZ)[g]) {
+        if ((axis == 0 ? stopX : stopZ)[g] || cone.glide[axis][g] != 0.0) {
             return;
         }
         cone.row(g + 1, axis, true, sign, most);

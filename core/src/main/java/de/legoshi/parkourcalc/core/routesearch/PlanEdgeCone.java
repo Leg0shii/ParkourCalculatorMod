@@ -26,6 +26,7 @@ final class PlanEdgeCone {
     final double[][] keep;
     final boolean[][] stop;
     final double[][] wall;
+    final double[][] glide;
     final double[][] thrust;
     final double[][] aim;
     double mostRoom = MOST_ROOM;
@@ -106,6 +107,7 @@ final class PlanEdgeCone {
         keep = new double[2][n];
         stop = new boolean[2][n];
         wall = new double[2][n];
+        glide = new double[2][n];
         thrust = new double[2][n];
         aim = new double[2][n];
         place = new double[2][n + 1];
@@ -184,6 +186,9 @@ final class PlanEdgeCone {
                 if (stop[a][g]) {
                     p = wall[a][g];
                     v = 0.0;
+                } else if (glide[a][g] != 0.0) {
+                    v = glide[a][g];
+                    p += v;
                 } else {
                     v = (g == 0 ? speed[a] : keep[a][g] * v) + by[a][g];
                     p += v;
@@ -245,12 +250,16 @@ final class PlanEdgeCone {
             if (stopX[g]) {
                 px = 0.0;
                 vx = 0.0;
+            } else if (glide[0][g] != 0.0) {
+                vx = 0.0;
             } else {
                 vx = keepX[g] * vx + byX[g];
                 px += vx;
             }
             if (stopZ[g]) {
                 pz = 0.0;
+                vz = 0.0;
+            } else if (glide[1][g] != 0.0) {
                 vz = 0.0;
             } else {
                 vz = keepZ[g] * vz + byZ[g];
@@ -281,6 +290,9 @@ final class PlanEdgeCone {
                 px = 0.0;
                 vx = 0.0;
                 pullX[g] = -aim[0][g];
+            } else if (glide[0][g] != 0.0) {
+                vx = 0.0;
+                pullX[g] = -aim[0][g];
             } else {
                 double both = px + vx;
                 pullX[g] = both - aim[0][g];
@@ -288,6 +300,9 @@ final class PlanEdgeCone {
             }
             if (stop[1][g]) {
                 pz = 0.0;
+                vz = 0.0;
+                pullZ[g] = -aim[1][g];
+            } else if (glide[1][g] != 0.0) {
                 vz = 0.0;
                 pullZ[g] = -aim[1][g];
             } else {
@@ -678,6 +693,14 @@ final class PlanEdgeCone {
             if (stop[1][g]) {
                 cc = cd = dd = ac = ad = bc = bd = 0.0;
             }
+            boolean glidesX = glide[0][g] != 0.0;
+            boolean glidesZ = glide[1][g] != 0.0;
+            if (glidesX) {
+                ab = bb = bc = bd = 0.0;
+            }
+            if (glidesZ) {
+                cd = dd = ad = bd = 0.0;
+            }
             double kx = keepX[g];
             double kz = keepZ[g];
             double xa = aa + ab;
@@ -687,6 +710,12 @@ final class PlanEdgeCone {
             double za = ac + ad;
             double zc = cc + cd;
             double zd = zc + cd + dd;
+            if (glidesX) {
+                xa = xb = xc = xd = 0.0;
+            }
+            if (glidesZ) {
+                za = zc = zd = xd = 0.0;
+            }
             double xx = diskXX[g] + xb;
             double xz = diskXZ[g] + xd;
             double zz = diskZZ[g] + zd;
@@ -752,8 +781,8 @@ final class PlanEdgeCone {
             if (stop[1][g]) {
                 c = d = 0.0;
             }
-            double x = a + b;
-            double z = c + d;
+            double x = glide[0][g] != 0.0 ? 0.0 : a + b;
+            double z = glide[1][g] != 0.0 ? 0.0 : c + d;
             b = keepX[g] * x;
             d = keepZ[g] * z;
             if (onX != null) {
@@ -778,12 +807,16 @@ final class PlanEdgeCone {
             outZ[g] = z;
             if (stop[0][g]) {
                 a = b = 0.0;
+            } else if (glide[0][g] != 0.0) {
+                b = 0.0;
             } else {
                 b = keepX[g] * b + x;
                 a += b;
             }
             if (stop[1][g]) {
                 c = d = 0.0;
+            } else if (glide[1][g] != 0.0) {
+                d = 0.0;
             } else {
                 d = keepZ[g] * d + z;
                 c += d;
@@ -806,6 +839,8 @@ final class PlanEdgeCone {
                 v += onSpeed[a][g + 1];
                 if (stop[a][g]) {
                     p = 0.0;
+                    v = 0.0;
+                } else if (glide[a][g] != 0.0) {
                     v = 0.0;
                 } else {
                     out[a][g] = p + v;
