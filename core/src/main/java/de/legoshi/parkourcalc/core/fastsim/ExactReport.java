@@ -15,6 +15,6 @@ final class ExactReport {
     double seconds;
 
     boolean certain() {
-        return !unsupported && !leftRegion && problem.unseen().isEmpty();
+        return ProofSet.INWARD == 0.0 && !unsupported && !leftRegion && problem.unseen().isEmpty();
     }
 }
