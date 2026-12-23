@@ -217,7 +217,8 @@ final class RouteJointPlan {
         int end = b + 1 < counts.length ? stayStart(b + 1) : n;
         whole = end == n;
         if (!whole && !NEXT_TOLD) {
-            steps[end] = script.stays.get(b + 1).run;
+            steps[end] = script.stays.get(b + 1).run.copy();
+            steps[end].stands = false;
         }
         n = end;
         chain.n = end;

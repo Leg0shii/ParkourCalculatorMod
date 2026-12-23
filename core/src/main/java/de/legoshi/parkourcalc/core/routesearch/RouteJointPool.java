@@ -32,6 +32,13 @@ final class RouteJointPool {
     private final Object picking = new Object();
     private int seenCuts;
     final int[] widths = new int[9];
+    private static final boolean FAMILIES = !"false".equals(System.getProperty("pkc.route.jointFamilies"));
+    private static final boolean SPLITS = !"false".equals(System.getProperty("pkc.route.jointSplits"));
+    private static final boolean STRETCHED = !"false".equals(System.getProperty("pkc.route.jointStretched"));
+    private static final int FAMILY_LOOKS = 3;
+    private static final double FAR_OFF = Double.parseDouble(System.getProperty("pkc.route.jointFarOff", "0.01"));
+    int families;
+    private final List<Row> landed = new ArrayList<Row>();
     private static final double KIN = Double.parseDouble(System.getProperty("pkc.route.jointKin", "0"));
     private static final double MOST_KIN = 4.0;
     private final Map<Long, int[]> kin = new ConcurrentHashMap<Long, int[]>();
@@ -319,6 +326,7 @@ final class RouteJointPool {
         holds(row);
         exact(false);
         if (!looking) {
+            landed.add(row);
             wrong(firstCuts, row);
             wrong(thinCuts, row);
         }
@@ -978,6 +986,9 @@ final class RouteJointPool {
 
     private synchronized void cut(RouteJointCut cut) {
         cut.shapes = shapes(cut.legs);
+        if (cut.own != null) {
+            cut.own.shapes = shapes(cut.own.legs);
+        }
         widths[Math.min(widths.length - 1, cut.legs.length)]++;
         if (cut.legs.length == 2) {
             kin(byId.get(cut.legs[0][0]), byId.get(cut.legs[1][0]), 0);
@@ -1185,8 +1196,12 @@ final class RouteJointPool {
         return false;
     }
 
+    private boolean told(Row row, int a, int b) {
+        return known(row, a, b + 1, -1) || !exact() && known(row, a, b + 1, -2) || thin && known(row, a, b + 1, -3) || thin && !exact() && known(row, a, b + 1, -4);
+    }
+
     private boolean open(Row row, int a, int b, boolean patient) {
-        if (known(row, a, b + 1, -1) || !exact() && known(row, a, b + 1, -2) || thin && known(row, a, b + 1, -3) || thin && !exact() && known(row, a, b + 1, -4)) {
+        if (told(row, a, b)) {
             return true;
         }
         windows++;
@@ -1372,6 +1387,7 @@ final class RouteJointPool {
                     continue;
                 }
                 if (!open(row, a, b, true)) {
+                    double off = refused.get().cost;
                     RouteJointCut wide = LIFTS && width > 0 && level < 2 ? lift.of(row, a, b, refused.get()) : null;
                     if (wide == RouteJointLift.OPENED) {
                         knows(row, a, b + 1);
@@ -1423,12 +1439,139 @@ final class RouteJointPool {
                     for (int i = 0; i <= width; i++) {
                         legs[i] = row.legs[a + i].id;
                     }
-                    cut(new RouteJointCut(legs, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1)));
+                    RouteJointCut own = new RouteJointCut(legs, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1));
+                    if (STRETCHED && width > SURE && off >= FAR_OFF) {
+                        int[] far = stretched(row, high, a, b);
+                        if (far != null) {
+                            RouteJointCut box = own;
+                            high = far;
+                            own = new RouteJointCut(legs, Arrays.copyOfRange(low, a, b + 1), Arrays.copyOfRange(high, a, b + 1));
+                            own.guess = true;
+                            own.own = box;
+                        }
+                    }
+                    if (SPLITS) {
+                        own = split(new Row(row.legs, high), low, a, b, own);
+                    }
+                    cut(FAMILIES && off >= FAR_OFF ? family(new Row(row.legs.clone(), high), a, b, own) : own);
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private int[] stretched(Row row, int[] high, int a, int b) {
+        for (int more = NEVER; more > 1; more = more == NEVER ? 8 : more / 2) {
+            int[] far = high.clone();
+            for (int k = a; k <= b; k++) {
+                far[k] = Math.max(high[k], Math.min(row.legs[k].to.highest, high[k] + more));
+            }
+            if (!Arrays.equals(far, high) && !open(new Row(row.legs, far), a, b, false) && refused.get().cost >= FAR_OFF) {
+                return far;
+            }
+        }
+        return null;
+    }
+
+    private RouteJointCut split(Row row, int[] low, int a, int b, RouteJointCut own) {
+        for (int j = a; j < b; j++) {
+            RouteJointScript.Step[] steps = row.legs[j + 1].steps;
+            int sum = row.counts[j] + row.counts[j + 1];
+            if (steps.length != 1 || steps[0].jump || !closed(row, j, sum, a, b)) {
+                continue;
+            }
+            int most = row.legs[j].to.highest + row.legs[j + 1].to.highest;
+            for (int step = 4; step > 0; step /= 2) {
+                if (sum + step <= most && closed(row, j, sum + step, a, b)) {
+                    sum += step;
+                }
+            }
+            double[][][] value = new double[own.legs.length][1][];
+            value[0][0] = new double[]{sum + 0.5};
+            for (int i = 1; i < value.length; i++) {
+                int k = a + i - 1;
+                boolean shared = k == j || k == j + 1;
+                double[] v = new double[shared ? Math.min(sum - 1, row.legs[k].to.highest) : row.counts[k]];
+                for (int c = 1; c <= v.length; c++) {
+                    v[c - 1] = shared ? -c : c >= low[k] ? 0.0 : RouteJointCut.OUT;
+                }
+                value[i][0] = v;
+            }
+            RouteJointCut out = new RouteJointCut(own.legs, value);
+            out.guess = true;
+            out.own = own;
+            return out;
+        }
+        return own;
+    }
+
+    private boolean closed(Row row, int j, int sum, int a, int b) {
+        int first = row.legs[j].to.highest;
+        int second = row.legs[j + 1].to.highest;
+        int least = Math.max(1, sum - second);
+        int most = Math.min(first, sum - 1);
+        int[] asked = {(least + most) / 2, least, most};
+        for (int c : asked) {
+            if (open(with(with(row, j, c), j + 1, sum - c), a, b, false)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private RouteJointCut family(Row row, int a, int b, RouteJointCut own) {
+        int[][] ids = new int[own.legs.length][];
+        double[][][] value = new double[ids.length][][];
+        boolean more = false;
+        for (int i = 0; i < ids.length; i++) {
+            Leg base = row.legs[a + i];
+            List<Leg> kin = new ArrayList<Leg>();
+            for (Leg leg : base.from.out) {
+                if (leg.to == base.to && leg != base) {
+                    kin.add(leg);
+                }
+            }
+            kin.sort((p, q) -> p.steps.length - q.steps.length);
+            int sure = 0;
+            while (sure < kin.size() && kin.get(sure).steps.length <= base.steps.length) {
+                sure++;
+            }
+            int at = kin.size();
+            for (int k = 0; k < FAMILY_LOOKS && at > sure; k++) {
+                Leg last = kin.get(at - 1);
+                row.legs[a + i] = last;
+                if (!open(row, a, b, false) && refused.get().cost >= FAR_OFF) {
+                    sure = at;
+                    base = last;
+                } else {
+                    at = (sure + at) / 2;
+                }
+            }
+            List<Leg> all = new ArrayList<Leg>();
+            for (int k = 0; k < sure; k++) {
+                row.legs[a + i] = kin.get(k);
+                if (kin.get(k) == base || !told(row, a, b)) {
+                    all.add(kin.get(k));
+                }
+            }
+            row.legs[a + i] = base;
+            ids[i] = new int[all.size() + 1];
+            value[i] = new double[ids[i].length][];
+            for (int k = 0; k < ids[i].length; k++) {
+                ids[i][k] = k == 0 ? own.legs[i][0] : all.get(k - 1).id;
+                value[i][k] = own.value[i][0];
+            }
+            more |= !all.isEmpty();
+        }
+        if (!more) {
+            return own;
+        }
+        RouteJointCut out = new RouteJointCut(ids, value);
+        out.guess = true;
+        out.own = own;
+        families++;
+        return out;
     }
 
     double[] wish(Row row, int k) {
@@ -1471,6 +1614,21 @@ final class RouteJointPool {
         cut(new RouteJointCut(legs, row.counts.clone(), row.counts.clone()));
     }
 
+    private synchronized boolean landed(Row row, int a, int b) {
+        for (Row real : landed) {
+            for (int at = 0; at + b - a < real.legs.length; at++) {
+                boolean same = true;
+                for (int i = 0; i <= b - a && same; i++) {
+                    same = real.legs[at + i] == row.legs[a + i] && (i == 0 || real.counts[at + i - 1] == row.counts[a + i - 1]);
+                }
+                if (same) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     void suspect(Row row, int broke) {
         int t = 0;
         int a = 0;
@@ -1479,7 +1637,19 @@ final class RouteJointPool {
             a++;
         }
         int b = Math.min(row.legs.length - 1, a + SUSPECTS);
-        if (SUSPECTS <= 0 || broke < 0 || b == a || b - a == row.legs.length - 1) {
+        if (SUSPECTS <= 0 || broke < 0) {
+            return;
+        }
+        while (landed(row, a, b)) {
+            if (b < row.legs.length - 1) {
+                b++;
+            } else if (a > 0) {
+                a--;
+            } else {
+                return;
+            }
+        }
+        if (b == a || b - a == row.legs.length - 1) {
             return;
         }
         int[] legs = new int[b - a + 1];
@@ -1493,7 +1663,19 @@ final class RouteJointPool {
     }
 
     synchronized boolean forgive() {
-        boolean first = firstCuts.removeIf(cut -> cut.guess);
-        return thinCuts.removeIf(cut -> cut.guess) || first;
+        boolean first = forgive(firstCuts);
+        return forgive(thinCuts) || first;
+    }
+
+    private static boolean forgive(List<RouteJointCut> all) {
+        List<RouteJointCut> own = new ArrayList<RouteJointCut>();
+        for (RouteJointCut cut : all) {
+            if (cut.guess && cut.own != null) {
+                own.add(cut.own);
+            }
+        }
+        boolean out = all.removeIf(cut -> cut.guess);
+        all.addAll(own);
+        return out;
     }
 }
