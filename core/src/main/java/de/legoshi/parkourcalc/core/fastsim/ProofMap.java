@@ -1553,7 +1553,7 @@ final class ProofMap {
         lowStart = start.y;
         apex = apex(start);
         int rounds = 6;
-        if (FEED && fedFor != horizon) {
+        if (feeds() && fedFor != horizon) {
             Heights known = shared;
             if (known != null && known.horizon >= horizon) {
                 known.give(pads);
@@ -1574,7 +1574,11 @@ final class ProofMap {
             if (top >= highest) break;
             highest = top;
         }
-        if (RISES && !FEED && slimes() > 0) rises(horizon, start);
+        if (RISES && !feeds() && slimes() > 0) rises(horizon, start);
+    }
+
+    private boolean feeds() {
+        return FEED && media.isEmpty();
     }
 
     private void rises(int horizon, ProofNode start) {
@@ -1768,7 +1772,7 @@ final class ProofMap {
         }
         int[] least = grid.spread(first, apart, horizon, onward());
         for (int i = 0; i < least.length; i++) pads.get(i).fromStart = least[i];
-        for (double[] f : FACTS) for (Pad p : pads) if (!p.touch() && !p.goal && told(p, f)) p.fromStart = Math.max(p.fromStart, (int) f[5]);
+        for (double[] f : FACTS) for (Pad p : pads) if (!p.touch() && !p.web && !p.goal && told(p, f)) p.fromStart = Math.max(p.fromStart, (int) f[5]);
         if (WOVEN) weave(horizon);
         else soaked();
         List<Pad> kept = new ArrayList<Pad>();

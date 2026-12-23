@@ -127,7 +127,7 @@ final class ExactRivalWaist {
     }
 
     private static File file(ExactCase problem) {
-        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null ? null : new File(PARTS);
+        return FIRST <= 0.0 || PARTS.isEmpty() || ONLY != null || problem.modes != null && !problem.modes.repeats() ? null : new File(PARTS);
     }
 
     static boolean stored(ExactCase problem) {

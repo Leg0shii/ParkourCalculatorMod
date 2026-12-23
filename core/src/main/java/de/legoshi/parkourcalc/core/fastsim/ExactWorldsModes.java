@@ -104,7 +104,11 @@ final class ExactWorldsModes {
             int[] at = presses[i].button();
             out.append(" button ").append(at[0]).append(',').append(at[1]).append(',').append(at[2]).append(" ticks ").append(presses[i].ticks()).append(stays[i] ? " stays" : "").append(rough[i] ? " rough" : "");
         }
-        return hands.length == 0 ? out.toString() : out.append(" hands of this run ").append(System.nanoTime()).toString();
+        return out.toString();
+    }
+
+    boolean repeats() {
+        return hands.length == 0;
     }
 
     String hands() {
