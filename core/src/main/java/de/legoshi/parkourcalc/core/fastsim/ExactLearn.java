@@ -123,6 +123,7 @@ final class ExactLearn {
     private static final int LATE_MORE = Integer.getInteger("pkc.learn.lateMore", 1);
     private static final boolean LATE_PREFIX = !"false".equals(System.getProperty("pkc.learn.latePrefix"));
     private static final boolean OWNERS = Boolean.getBoolean("pkc.learn.owners");
+    private static final boolean LOST = !"false".equals(System.getProperty("pkc.learn.lost"));
     private static final boolean SLOPES = !"false".equals(System.getProperty("pkc.learn.slopes"));
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.learn.sharp"));
     private static final boolean NARROW = !"false".equals(System.getProperty("pkc.learn.narrow"));
@@ -685,9 +686,11 @@ final class ExactLearn {
     static final class Look extends Arc {
         private final double most;
         private final double from;
+        private final boolean loses;
 
-        Look(double from, double most, double towards, double wide) {
+        Look(double from, double most, double towards, double wide, boolean loses) {
             super(most, most, from, towards, wide, 0);
+            this.loses = loses;
             this.from = from;
             this.most = most;
         }
@@ -700,8 +703,8 @@ final class ExactLearn {
             angle[t] = towards;
         }
 
-        private static void add(List<Look> out, double size, double towards, double wide) {
-            out.add(new Look(size * (1.0 - ABOUT), size * (1.0 + ABOUT), towards, wide));
+        private static void add(List<Look> out, double size, double towards, double wide, boolean loses) {
+            out.add(new Look(size * (1.0 - ABOUT), size * (1.0 + ABOUT), towards, wide, LOST && loses));
         }
 
         static List<Look> all(double[] look, ExactLandStep step, double speed) {
@@ -709,27 +712,27 @@ final class ExactLearn {
             double most = step.push / 1.00006;
             if (step.unknown || step.web || wide > WIDEST_LOOK || speed != 0.0 && most > BOOST) return null;
             List<Look> out = new ArrayList<Look>();
-            out.add(new Look(0.0, 1.0e-6, 0.0, 0.0));
+            out.add(new Look(0.0, 1.0e-6, 0.0, 0.0, LOST));
             double run = most;
             if (most > BOOST) {
                 run = (most - BOOST) / STRAIGHT;
                 double aside = run * Math.sqrt(0.5);
                 double size = Math.hypot(BOOST + aside, aside);
                 double turn = StrictMath.atan2(aside, BOOST + aside);
-                add(out, most, look[0], wide);
-                for (int side = -1; side <= 1; side += 2) add(out, size, look[0] + side * turn, wide);
+                add(out, most, look[0], wide, false);
+                for (int side = -1; side <= 1; side += 2) add(out, size, look[0] + side * turn, wide, false);
             }
             for (int k = 0; k < 8; k++) {
                 double turn = look[0] + 0.25 * k * Math.PI;
                 boolean both = k % 2 != 0;
                 if (step.crept) {
-                    add(out, both ? most : most * Math.sqrt(0.5), turn, wide);
+                    add(out, both ? most : most * Math.sqrt(0.5), turn, wide, true);
                     continue;
                 }
                 for (double base : new double[] {run, run / SPRINT}) {
                     if (base == run && most > BOOST) continue;
-                    add(out, both ? base : STRAIGHT * base, turn, wide);
-                    add(out, both ? SNEAKING * Math.sqrt(2.0) * base : SNEAKING * base, turn, wide);
+                    add(out, both ? base : STRAIGHT * base, turn, wide, k > 1 && k < 7);
+                    add(out, both ? SNEAKING * Math.sqrt(2.0) * base : SNEAKING * base, turn, wide, true);
                 }
             }
             return out;
@@ -1177,6 +1180,7 @@ final class ExactLearn {
     private final int[] pulls;
     private final int[] moving;
     private final double[] strongest;
+    private final boolean[] tired;
     private final double[] least;
     private final double[] angle;
     private final double[] half;
@@ -1376,6 +1380,7 @@ final class ExactLearn {
         pulls = new int[2 * problem.horizon + 2];
         moving = new int[2 * problem.horizon + 2];
         strongest = new double[problem.horizon + 1];
+        tired = new boolean[problem.horizon + 1];
         least = new double[problem.horizon + 1];
         angle = new double[problem.horizon + 1];
         misses = new double[problem.horizon + 1];
@@ -1591,7 +1596,7 @@ final class ExactLearn {
     private List<Edge> looking(Edge e) {
         double[] look = null;
         if (LOOKS && rules.modes != null) for (Move m : e.all.moves) {
-            double[] own = rules.modes.look(m.from, m.from.set, m.mode);
+            double[] own = rules.modes.look(m.from, m.from.set, m.mode, m.seen);
             if (own == null) return Collections.singletonList(e);
             look = look == null ? own : wider(look, own);
         }
@@ -1600,10 +1605,10 @@ final class ExactLearn {
         for (Move m : e.all.moves) {
             List<Look> own = Look.all(look, m.step, rules.constants.speed + rules.constants.slowness);
             if (own == null) return Collections.singletonList(e);
-            for (Look one : own) all.put(one.most + " " + one.towards, one);
+            for (Look one : own) all.put(one.most + " " + one.towards + " " + one.loses, one);
         }
         List<Edge> out = new ArrayList<Edge>();
-        for (Look own : all.values()) out.add(e.arc(own, e.to));
+        for (Look own : all.values()) out.add(e.arc(own, e.to != null && e.all.speed == null && (own.loses || walks(e.all, own.most)) ? slowed(e.to) : e.to));
         return out;
     }
 
@@ -2494,6 +2499,7 @@ final class ExactLearn {
         Arrays.fill(pulls, ANY);
         Arrays.fill(moving, OPEN);
         Arrays.fill(strongest, FAR);
+        Arrays.fill(tired, false);
         Arrays.fill(least, 0.0);
         for (int t = 0; t < path.length; t++) if (path[t] != null) {
             bend(t);
@@ -2508,7 +2514,11 @@ final class ExactLearn {
     private void bend(int t) {
         strongest[t] = FAR;
         least[t] = 0.0;
-        for (Arc a : path[t].arcs) a.put(t, strongest, least, half, angle);
+        tired[t] = false;
+        for (Arc a : path[t].arcs) {
+            a.put(t, strongest, least, half, angle);
+            tired[t] |= a instanceof Look && ((Look) a).loses;
+        }
     }
 
     private static Reason all() {
@@ -3368,7 +3378,7 @@ final class ExactLearn {
 
     private double push(int t) {
         double out = Math.min(part[t].step.push, strongest[t]);
-        return t > base && least[t] < WALK_AIR && airs(t) && walks(t - 1, strongest[t - 1]) ? Math.min(out, WALK_AIR) : out;
+        return t > base && least[t] < WALK_AIR && airs(t) && (tired[t - 1] || walks(t - 1, strongest[t - 1])) ? Math.min(out, WALK_AIR) : out;
     }
 
     private boolean airs(int t) {

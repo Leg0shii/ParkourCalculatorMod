@@ -31,6 +31,10 @@ final class ExactWorldsModes implements Cloneable {
         default double[] target() {
             return null;
         }
+
+        default double[] views(double[] place, double[] room, double feet, double middle) {
+            return null;
+        }
     }
 
     static final int SHIFT = 11;
@@ -52,6 +56,7 @@ final class ExactWorldsModes implements Cloneable {
     private static final double WIDE_LOOK = 0.25;
     private static final double FINE_LOOK = 0.03;
     private static final double MOST_LOOK = 20.0;
+    private static final double STRIP = 0.05;
     private static final double RIM_LOOK = 1.0e-3;
     private static final int RIM_LOOKS = 200;
     private static final double EYE_HIGH = 1.63;
@@ -581,18 +586,18 @@ final class ExactWorldsModes implements Cloneable {
         return out;
     }
 
-    double[] look(ProofNode node, ProofSet place, int mode) {
-        double[] target = null;
-        for (int i = 0; i < presses.length; i++) {
-            if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN) continue;
-            if (target != null || presses[i].target() == null) return null;
-            target = presses[i].target();
-        }
-        if (target == null) return null;
+    double[] look(ProofNode node, ProofSet place, int mode, double[] seen) {
+        int found = single(node, mode);
+        if (found < 0) return null;
+        double[] target = presses[found].target();
         double[] x = {target[0] - place.support(1, 0, 0), target[3] + place.support(-1, 0, 0)};
         double[] z = {target[2] - place.support(0, 1, 0), target[5] + place.support(0, -1, 0)};
         if (x[0] <= 0.0 && x[1] >= 0.0 && z[0] <= 0.0 && z[1] >= 0.0) return null;
         double middle = StrictMath.atan2(0.5 * (z[0] + z[1]), 0.5 * (x[0] + x[1]));
+        if (seen != null && node.low == node.high && !(place instanceof ProofBox)) {
+            double[] own = presses[found].views(seen, new double[] {-place.support(-1, 0, 0), place.support(1, 0, 0), -place.support(0, -1, 0), place.support(0, 1, 0)}, node.y, middle);
+            if (own != null) return own;
+        }
         double wide = 0.0;
         for (double a : x) for (double b : z) wide = Math.max(wide, Math.abs(Math.IEEEremainder(StrictMath.atan2(b, a) - middle, 2.0 * Math.PI)));
         return new double[] {middle, wide};
@@ -616,12 +621,7 @@ final class ExactWorldsModes implements Cloneable {
     }
 
     double[] facing(ProofNode node, int mode, FastPlayer at, double[] rim) {
-        int found = -1;
-        for (int i = 0; i < presses.length; i++) {
-            if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN) continue;
-            if (found >= 0 || presses[i].target() == null) return null;
-            found = i;
-        }
+        int found = single(node, mode);
         if (found < 0) return null;
         FastWorld world = at(mode(node), node.tick);
         int[] button = presses[found].button();
@@ -648,6 +648,43 @@ final class ExactWorldsModes implements Cloneable {
             }
         }
         return null;
+    }
+
+    private int single(ProofNode node, int mode) {
+        int found = -1;
+        for (int i = 0; i < presses.length; i++) {
+            if (digit(mode(node), i) >= OPEN || digit(mode, i) < OPEN) continue;
+            if (found >= 0 || presses[i].target() == null) return -1;
+            found = i;
+        }
+        return found;
+    }
+
+    void strip(ProofNode node, int mode, FastPlayer at, double yaw, double[] spot, double[] room) {
+        int found = single(node, mode);
+        if (found < 0) return;
+        FastWorld world = at(mode(node), node.tick);
+        double x = Math.cos(Math.toRadians(yaw));
+        double z = Math.sin(Math.toRadians(yaw));
+        for (int side = -1; side <= 1; side += 2) {
+            double in = 0.0;
+            double out = STRIP;
+            for (int i = 0; i < 14; i++) {
+                double half = i == 0 ? out : 0.5 * (in + out);
+                at.posX = spot[0] + side * half * x;
+                at.posZ = spot[1] + side * half * z;
+                if (sees(world, at, presses[found].button(), yaw)) in = half;
+                else out = half;
+            }
+            trim(room, 0, spot[0], side * x, in);
+            trim(room, 1, spot[1], side * z, in);
+        }
+    }
+
+    private static void trim(double[] room, int axis, double at, double towards, double left) {
+        double way = left / Math.max(1.0e-9, 2.0 * Math.abs(towards));
+        if (towards > 0.0) room[2 * axis + 1] = Math.min(room[2 * axis + 1], at + way);
+        else room[2 * axis] = Math.max(room[2 * axis], at - way);
     }
 
     private static double edge(FastWorld world, FastPlayer at, int[] button, double seen, double step) {

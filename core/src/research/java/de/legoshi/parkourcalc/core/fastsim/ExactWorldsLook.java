@@ -13,11 +13,59 @@ public final class ExactWorldsLook {
     private static final double[] OFFS = {1.0e-4, -1.0e-5, -1.0e-4, -5.0e-4, -2.0e-3};
     private static final double CELL = 1.0 / 32.0;
     private static long slanted;
+    private static long viewed;
+    private static long missed;
+    private static long regions;
+    private static double shares;
+    private static double wides;
     private static long beyond;
     private static long wrong;
     private static long touched;
 
     private ExactWorldsLook() {
+    }
+
+    private static void turned(FastWorld world, ExactWorldsSight sight, int[] button, double[] shape, Random random, double[] place, double feet) {
+        double middle = Math.atan2(button[2] + 0.5 - place[2], button[0] + 0.5 - place[0]);
+        double[] room = {place[0], place[1], place[2], place[3]};
+        double[] view = sight.views(place, room, feet, middle);
+        if (view == null) return;
+        double most = 0.0;
+        for (int tries = 0; tries < 400; tries++) {
+            FastPlayer eye = new FastPlayer();
+            double sum = 0.0;
+            for (int i = 4; i < place.length; i += 2) {
+                double part = -Math.log(random.nextDouble() + 1.0e-300);
+                if (random.nextBoolean()) part *= 20.0;
+                sum += part;
+                eye.posX += part * place[i];
+                eye.posZ += part * place[i + 1];
+            }
+            eye.posX /= sum;
+            eye.posZ /= sum;
+            eye.posY = feet;
+            eye.sneaking = random.nextBoolean();
+            double tall = eye.sneaking ? 1.54 : 1.62;
+            double[] way = new double[3];
+            for (int axis = 0; axis < 3; axis++) {
+                double part = random.nextInt(3) == 0 ? random.nextBoolean() ? 1.0e-7 : 1.0 - 1.0e-7 : random.nextDouble();
+                way[axis] = button[axis] + shape[axis] + part * (shape[axis + 3] - shape[axis]) - (axis == 0 ? eye.posX : axis == 1 ? eye.posY + tall : eye.posZ);
+            }
+            double yaw = Math.toDegrees(Math.atan2(-way[0], way[2]));
+            double pitch = -Math.toDegrees(Math.atan2(way[1], Math.hypot(way[0], way[2])));
+            if (!ButtonRay.hits(world, eye, (float) yaw, pitch, button)) continue;
+            double off = Math.abs(Math.IEEEremainder(Math.toRadians(yaw) + 0.5 * Math.PI - view[0], 2.0 * Math.PI));
+            viewed++;
+            most = Math.max(most, off / view[1]);
+            if (off <= view[1] + 1.0e-6) continue;
+            missed++;
+            if (missed < 6) System.out.println(String.format(Locale.ROOT, "MISSED eye %.6f %.6f %.6f yaw %.4f off %.6f of %.6f", eye.posX, eye.posY, eye.posZ, yaw, off, view[1]));
+        }
+        if (most > 0.0) {
+            regions++;
+            shares += most;
+            wides += Math.toDegrees(view[1]);
+        }
     }
 
     private static void edges(FastWorld world, ExactWorldsSight sight, int[] button, double[] shape, Random random, int number) {
@@ -29,6 +77,7 @@ public final class ExactWorldsLook {
             if (places.length != 1 || places[0].length < 12) continue;
             double[] place = places[0];
             int many = place.length / 2 - 2;
+            turned(world, sight, button, shape, random, place, feet);
             for (int i = 0; i < many; i++) {
                 int next = (i + 1) % many;
                 double alongX = place[4 + 2 * next] - place[4 + 2 * i];
@@ -150,6 +199,7 @@ public final class ExactWorldsLook {
                 if (open && !hit) blind++;
             }
         }
+        if (EDGES) System.out.println(String.format(Locale.ROOT, "VIEWS regions %d hits %d outside %d, mean half width %.3f deg, of it used %.2f", regions, viewed, missed, wides / regions, shares / regions));
         if (EDGES) System.out.println(String.format(Locale.ROOT, "EDGES worlds %d slanted %d rays beyond %d hits beyond %d, edges with a hit %.0e b inside %d", worlds, slanted, beyond, wrong, OFFS[0], touched));
         else System.out.println(String.format(Locale.ROOT, "LOOK worlds %d boxes hidden %d seen %d of them no ray found %d rays %d hits %d faults %d", worlds, hidden, seen, blind, rays, hits, faults));
     }

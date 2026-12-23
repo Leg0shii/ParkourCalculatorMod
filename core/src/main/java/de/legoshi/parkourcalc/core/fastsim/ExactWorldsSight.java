@@ -28,6 +28,9 @@ final class ExactWorldsSight {
     private static final double MARGIN = 2.0e-5;
     private static final int SHUT = 5;
     private static final int HALVES = 10;
+    private static final int PIECES = 4;
+    private static final int NARROWS = 6;
+    private static final boolean TRUE_VIEW = !"false".equals(System.getProperty("pkc.press.trueView"));
     private static final boolean TRUE_EDGE = !"false".equals(System.getProperty("pkc.press.trueEdge"));
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.press.sharp"));
     private static final double[] NONE = {};
@@ -39,6 +42,7 @@ final class ExactWorldsSight {
     private final double[] target;
     private final double[][] walls;
     private final double[][] rims;
+    private final Map<String, double[]> views = new ConcurrentHashMap<String, double[]>();
     private final Map<Double, Map<Long, double[]>> sharp = new ConcurrentHashMap<Double, Map<Long, double[]>>();
     private final Map<Long, Boolean> known = new ConcurrentHashMap<Long, Boolean>();
 
@@ -231,6 +235,72 @@ final class ExactWorldsSight {
             }
         }
         return size < 10 ? NONE : hull(Arrays.copyOf(points, size));
+    }
+
+    double[] views(double[] place, double[] room, double feet, double middle) {
+        if (!TRUE_VIEW || place.length <= 4) return null;
+        String key = Arrays.toString(place) + Arrays.toString(room) + feet;
+        double[] out = views.computeIfAbsent(key, any -> range(place, room, feet, middle));
+        return out.length == 0 ? null : out;
+    }
+
+    private double[] range(double[] place, double[] room, double feet, double middle) {
+        double[] own = place;
+        for (int i = 0; i < 4 && own.length > 0; i++) {
+            double way = (i & 1) == 0 ? -1.0 : 1.0;
+            own = side(own, i < 2 ? way : 0.0, i < 2 ? 0.0 : way, way * room[i] + SURE);
+        }
+        if (own.length == 0) return NONE;
+        double low = Double.POSITIVE_INFINITY;
+        double high = Double.NEGATIVE_INFINITY;
+        double[] all = own;
+        for (int i = 0; i < PIECES * PIECES; i++) {
+            double[] piece = all;
+            for (int axis = 0; axis < 2 && piece.length > 0; axis++) {
+                int at = axis == 0 ? i % PIECES : i / PIECES;
+                double step = (all[2 * axis + 1] - all[2 * axis]) / PIECES;
+                piece = side(piece, axis == 0 ? -1.0 : 0.0, axis == 0 ? 0.0 : -1.0, -all[2 * axis] - at * step + SURE);
+                if (piece.length > 0) piece = side(piece, axis == 0 ? 1.0 : 0.0, axis == 0 ? 0.0 : 1.0, all[2 * axis] + (at + 1) * step + SURE);
+            }
+            if (piece.length == 0) continue;
+            double[] aim = target.clone();
+            for (int side = 0; side < 4 && aim != null; side++) aim = narrowed(piece, feet, aim, side < 2 ? 0 : 2, (side & 1) != 0);
+            if (aim == null) continue;
+            for (int k = 4; k < piece.length; k += 2) {
+                for (int corner = 0; corner < 4; corner++) {
+                    double x = aim[(corner & 1) == 0 ? 0 : 3] - piece[k];
+                    double z = aim[(corner & 2) == 0 ? 2 : 5] - piece[k + 1];
+                    if (x * StrictMath.cos(middle) + z * StrictMath.sin(middle) <= 0.0) return NONE;
+                    double turn = Math.IEEEremainder(StrictMath.atan2(z, x) - middle, 2.0 * Math.PI);
+                    low = Math.min(low, turn);
+                    high = Math.max(high, turn);
+                }
+            }
+        }
+        if (low > high) return NONE;
+        return new double[] {middle + 0.5 * (low + high), 0.5 * (high - low)};
+    }
+
+    private double[] narrowed(double[] place, double feet, double[] aim, int axis, boolean top) {
+        double shut = 0.0;
+        double open = 1.0;
+        for (int i = 0; i <= NARROWS; i++) {
+            double share = i == 0 ? 1.0 : 0.5 * (shut + open);
+            double[] slab = aim.clone();
+            double size = share * (aim[axis + 3] - aim[axis]);
+            if (top) slab[axis] = aim[axis + 3] - size;
+            else slab[axis + 3] = aim[axis] + size;
+            boolean hidden = true;
+            for (double height : eyes) hidden = hidden && shut(place, feet + height, slab, 2);
+            if (hidden && i == 0) return null;
+            if (hidden) shut = share;
+            else open = share;
+        }
+        double[] out = aim.clone();
+        double size = shut * (aim[axis + 3] - aim[axis]);
+        if (top) out[axis + 3] -= size;
+        else out[axis] += size;
+        return out;
     }
 
     private boolean shut(double[] place, double feet) {

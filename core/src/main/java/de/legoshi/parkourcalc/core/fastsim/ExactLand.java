@@ -21,8 +21,9 @@ final class ExactLand {
     private static final double ENOUGH = 1.0e-3;
     private static final double FIRST_SHIFT = 4.0e-3;
     private static final double LAST_SHIFT = 1.0e-6;
-    private static final int SHIFTS = 40;
+    private static final int SHIFTS = 150;
     private static final double INNER = 4.0e-3;
+    private static final double LEAST_IN = 1.0e-5;
     private static final double BESIDE = 50.0;
     private static final int LOOKS = 6;
     private static final double RING_HALF = 0.0108;
@@ -458,36 +459,61 @@ final class ExactLand {
     private void look(Choice c, FastPlayer p, int from) {
         for (int t = from + 1; t < radius.length; t++) {
             if (views[t] == null || c.room < -MOST_SHORT || c.room > ENOUGH) continue;
-            double[] spot = way.spots[t].clone();
-            double step = FIRST_SHIFT;
-            for (int tries = 0; tries < SHIFTS && step > LAST_SHIFT && !stop.getAsBoolean(); tries++) {
+            double[] spot = {way.spots[t][0], way.spots[t][1], 0.5};
+            if (gaze[t] == null || !look(c, t, spot)) continue;
+            solve(c, p, from);
+            double[] step = {FIRST_SHIFT, FIRST_SHIFT, 0.25};
+            for (int tries = 0; tries < SHIFTS && Math.max(step[0], step[1]) > LAST_SHIFT && !stop.getAsBoolean(); tries++) {
+                int way = tries % 3;
                 double[] along = ExactWorldsSight.along(sights[t], spot);
-                if (along == null) break;
+                if (along == null) along = new double[] {1.0, 0.0};
                 double before = c.room;
-                double[] had = places[t];
                 double[] best = null;
                 for (int side = -1; side <= 1 && best == null; side += 2) {
-                    double[] next = {spot[0] + side * step * along[0], spot[1] + side * step * along[1]};
-                    places[t] = views[t].clone();
-                    ExactWorldsSight.aim(sights[t], next, places[t]);
-                    gaze(c, t, next);
-                    if (places[t][0] < places[t][1] && places[t][2] < places[t][3]) {
-                        solve(c, p, from);
-                        if (c.room > before + LAST_SHIFT * 1.0e-2) best = next;
+                    double by = side * step[way];
+                    double[] next = spot.clone();
+                    if (way == 2) {
+                        next[2] = Math.max(0.0, Math.min(1.0, spot[2] + by));
+                        if (next[2] == spot[2]) continue;
+                    } else {
+                        next[0] += by * (way == 0 ? along[0] : -along[1]);
+                        next[1] += by * (way == 0 ? along[1] : along[0]);
                     }
+                    if (!look(c, t, next)) continue;
+                    solve(c, p, from);
+                    if (c.room > before + LAST_SHIFT * 1.0e-2) best = next;
                 }
-                if (best == null) {
-                    places[t] = had;
-                    gaze(c, t, spot);
-                    c.room = before;
-                    step *= 0.25;
-                } else {
-                    spot = best;
-                    step *= 1.5;
-                }
+                step[way] *= best == null ? 0.4 : 1.6;
+                if (way == 2) step[2] = Math.max(1.0e-3, step[2]);
+                if (best == null) c.room = before;
+                else spot = best;
             }
+            look(c, t, spot);
             solve(c, p, from);
         }
+    }
+
+    private boolean look(Choice c, int t, double[] spot) {
+        double[] rim = ExactWorldsSight.along(sights[t], spot);
+        double[] inner = ExactWorldsSight.inner(sights[t], spot, LEAST_IN);
+        FastPlayer at = start.copy();
+        at.sneaking = false;
+        at.posY = way.nodes.get(t).y;
+        at.posX = inner[0];
+        at.posZ = inner[1];
+        double[] seen = rules.modes.facing(way.nodes.get(t), way.modes[t], at, rim);
+        if (seen == null) return false;
+        double yaw = seen[0] + spot[2] * (seen[1] - seen[0]);
+        double[] room = views[t].clone();
+        ExactWorldsSight.aim(sights[t], inner, room);
+        rules.modes.strip(way.nodes.get(t), way.modes[t], at, yaw, inner, room);
+        if (room[0] >= room[1] || room[2] >= room[3]) return false;
+        places[t] = room;
+        gaze[t] = new double[] {yaw, yaw};
+        double[] to = held(t, c.aimX[t], c.aimZ[t]);
+        c.aimX[t] = to[0];
+        c.aimZ[t] = to[1];
+        return true;
     }
 
     double settled(FastPlayer p, int from) {

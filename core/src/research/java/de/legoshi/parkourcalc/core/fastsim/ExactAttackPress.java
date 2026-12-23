@@ -120,6 +120,11 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
         return faced ? sight.target() : null;
     }
 
+    @Override
+    public double[] views(double[] place, double[] room, double feet, double middle) {
+        return faced ? sight.views(place, room, feet, middle) : null;
+    }
+
     int[] clicks() {
         return clicks;
     }
