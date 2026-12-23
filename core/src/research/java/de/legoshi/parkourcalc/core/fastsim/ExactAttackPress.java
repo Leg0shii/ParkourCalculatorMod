@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
@@ -17,6 +18,7 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
     private final int[] clicks;
     private final int[] narrow;
     private int[] button;
+    private ExactWorldsSight sight;
 
     ExactAttackPress(Random random, FastWorld shut) {
         this.random = random;
@@ -58,12 +60,49 @@ final class ExactAttackPress implements ExactWorldsModes.Press {
             boolean all = true;
             for (int click : clicks) all &= click >= w.ticks() || gap(path.get(click), at) <= ARM;
             if (!all) continue;
+            sight = null;
+            if (attempt < 150 && !sighted(w, path, at)) continue;
             button = at;
             w.shut = shut;
             w.presses = Collections.<ExactWorldsModes.Press>singletonList(this);
             return true;
         }
         return false;
+    }
+
+    private boolean sighted(ExactAttackWitness w, List<FastPlayer> path, int[] at) {
+        BlockKind kind = BlockKind.of("minecraft:stone_button", 1 + random.nextInt(4), 0.6F, new double[0]);
+        List<FastWorld> worlds = Arrays.asList(shut, open, later);
+        BlockKind[] had = new BlockKind[3];
+        for (int i = 0; i < 3; i++) {
+            if (!worlds.get(i).contains(at[0], at[1], at[2])) return false;
+            had[i] = worlds.get(i).at(at[0], at[1], at[2]);
+            if (had[i] != BlockKind.EMPTY && !had[i].id.endsWith(":air") && !had[i].id.endsWith("_button")) return false;
+        }
+        for (FastWorld world : worlds) world.set(at[0], at[1], at[2], kind);
+        boolean all = true;
+        for (int i = 0; i < clicks.length; i++) all &= clicks[i] >= w.ticks() || hit(i == 0 ? shut : later, path.get(clicks[i]), at, kind.sight);
+        if (all) sight = new ExactWorldsSight(worlds, at);
+        else for (int i = 0; i < 3; i++) worlds.get(i).set(at[0], at[1], at[2], had[i]);
+        return all;
+    }
+
+    private boolean hit(FastWorld world, FastPlayer from, int[] at, double[] shape) {
+        for (int ray = 0; ray < 60; ray++) {
+            double[] way = new double[3];
+            for (int axis = 0; axis < 3; axis++) way[axis] = at[axis] + shape[axis] + random.nextDouble() * (shape[axis + 3] - shape[axis]) - (axis == 0 ? from.posX : axis == 1 ? from.posY + EYE : from.posZ);
+            if (ButtonRay.hits(world, from, (float) Math.toDegrees(Math.atan2(-way[0], way[2])), -Math.toDegrees(Math.atan2(way[1], Math.hypot(way[0], way[2]))), at)) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
+        return sight == null ? new double[][] {{minX, maxX, minZ, maxZ}} : sight.places(minX, minFeet, minZ, maxX, maxFeet, maxZ);
+    }
+
+    boolean looks() {
+        return sight != null;
     }
 
     private static double gap(FastPlayer p, int[] at) {

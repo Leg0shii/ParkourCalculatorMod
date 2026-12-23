@@ -628,6 +628,20 @@ public class RouteBenchSuite {
         if (name.equals("swap")) return (p, budget) -> SwapBench.run(p, budget);
         if (name.equals("seams")) return (p, budget) -> SeamsBench.run(p, budget);
         if (name.equals("chain")) return (p, budget) -> ChainBench.run(p, budget);
+        if (name.equals("swim")) {
+            return (p, budget) -> {
+                FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+                de.legoshi.parkourcalc.core.routesearch.SwimProbe.run(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal);
+                return new Result();
+            };
+        }
+        if (name.equals("orders")) {
+            return (p, budget) -> {
+                FastPlayer start = ((FastSimulator.State) p.start).player.copy();
+                de.legoshi.parkourcalc.core.routesearch.RouteOrderProbe.run(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal);
+                return new Result();
+            };
+        }
         if (name.equals("probe")) return (p, budget) -> WindowBench.run(p);
         if (name.equals("oracle")) return (p, budget) -> oracle(p);
         if (name.equals("windowrows")) return (p, budget) -> windowRows(p);

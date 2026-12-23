@@ -10,7 +10,6 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 final class RouteChainGrab {
@@ -19,43 +18,110 @@ final class RouteChainGrab {
         void at(FastPlayer player, int[] keys, float[] yaws);
     }
 
-    private static final double HIGH = 0.5;
-    private static final double SIDE = 0.24;
-    private static final BlockKind STEP = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{SIDE, 0, SIDE, 1 - SIDE, HIGH, 1 - SIDE});
-    private static final double INSIDE = 0.05;
+    private static final double HALF = 0.5;
+    private static final double REST = 0.3;
+    private static final double LEAST_HIGH = 0.05;
+    private static final double JUMP = 0.42;
+    private static final double LOWER = 0.1;
+    private static final double REACH = 1.2;
+    private static final double GRAVITY = 0.08;
+    private static final double DRAG = 0.98;
+    private static final double NARROWER = 0.75;
+    private static final double NARROWEST = 0.01;
+    private static final int WEST = 0;
+    private static final int EAST = 1;
+    private static final int NORTH = 2;
+    private static final int SOUTH = 3;
+    private static final int MOST_TIMES = 6;
+    private static final double INSIDE = 0.002;
     private static final double SLIDE = 0.3;
     private static final int SPARE = 14;
     private static final int CLIMBS = 24;
-    private static final long WORK = 1_000_000_000L;
 
     private final FastWorld[] worlds;
     private final int x;
     private final int y;
     private final int z;
+    private final double floor;
+    private final double high;
+    private final double[] open;
+    private final int times;
+    private double[] seen;
 
-    RouteChainGrab(FastWorld[] worlds, int x, int y, int z) {
+    RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor) {
+        this(worlds, x, y, z, floor, high(floor - y), new double[]{REST, REST, REST, REST}, 0);
+    }
+
+    private RouteChainGrab(FastWorld[] worlds, int x, int y, int z, double floor, double high, double[] open, int times) {
         this.worlds = worlds;
         this.x = x;
         this.y = y;
         this.z = z;
+        this.floor = floor;
+        this.high = high;
+        this.open = open;
+        this.times = times;
     }
 
-    void search(FastPlayer from, int least, BooleanSupplier stopped, Caught caught) {
+    RouteChainGrab narrower() {
+        return seen == null || times >= MOST_TIMES ? null : new RouteChainGrab(worlds, x, y, z, floor, high, seen, times + 1);
+    }
+
+    RouteChainGrab lower() {
+        double low = falling(floor - y);
+        boolean lowest = !worlds[0].at(x, y - 1, z).has(BlockKind.LADDER);
+        return lowest && low < high - LOWER ? new RouteChainGrab(worlds, x, y, z, floor, low, open, 0) : null;
+    }
+
+    static boolean above(double floor) {
+        return floor + REACH < HALF;
+    }
+
+    static double high(double floor) {
+        return above(floor) || past(floor) ? falling(floor) : HALF;
+    }
+
+    private static boolean past(double floor) {
+        double height = floor;
+        double speed = JUMP;
+        while (speed > 0.0 || height >= HALF) {
+            height += speed;
+            speed = (speed - GRAVITY) * DRAG;
+        }
+        return height < 0.0;
+    }
+
+    private static double falling(double floor) {
+        double height = floor;
+        double speed = JUMP;
+        while (speed > 0.0 || height + speed >= 0.0) {
+            double next = (speed - GRAVITY) * DRAG;
+            if (speed < 0.0 && height + speed < 1.0 && height + speed + next < 0.0) {
+                return Math.max(LEAST_HIGH, Math.min(1.0 - LEAST_HIGH, height + HALF * speed));
+            }
+            height += speed;
+            speed = next;
+        }
+        return HALF;
+    }
+
+    PlanSearch search(FastPlayer from, int least, BooleanSupplier stopped, Caught caught) {
         Map<FastWorld, FastWorld> stepped = new IdentityHashMap<FastWorld, FastWorld>();
         FastWorld[] later = new FastWorld[worlds.length];
         for (int i = 0; i < worlds.length; i++) {
             later[i] = stepped.computeIfAbsent(worlds[i], this::stepped);
         }
-        run(later, from, new Rung(from), least, stopped, (keys, yaws) -> replay(from, keys, yaws, caught));
-    }
-
-    private static void run(FastWorld[] worlds, FastPlayer from, RouteGoal goal, int least, BooleanSupplier stopped, BiConsumer<int[], float[]> found) {
         PlanSearch.Config c = new PlanSearch.Config();
         c.maxTicks = least + (from.onGround ? SPARE : CLIMBS);
-        c.maxWork = WORK;
         c.cancelled = stopped;
-        c.onRoute = found::accept;
-        new PlanSearch(worlds[0], worlds, from.copy(), goal, c).run();
+        c.slices = true;
+        c.threads = 1;
+        c.onRoute = (keys, yaws) -> {
+            if (!replay(from, keys, yaws, caught)) {
+                miss(later, from, keys, yaws);
+            }
+        };
+        return new PlanSearch(later[0], later, from.copy(), new Rung(from), c);
     }
 
     private static void tick(Movement189 movement, FastWorld[] worlds, FastPlayer p, int i, int keys, float yaw) {
@@ -66,11 +132,11 @@ final class RouteChainGrab {
 
     private FastWorld stepped(FastWorld world) {
         FastWorld out = world.copy();
-        out.set(x, y, z, STEP);
+        out.set(x, y, z, BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{REST - open[WEST], 0, REST - open[NORTH], 1 - REST + open[EAST], high, 1 - REST + open[SOUTH]}));
         return out;
     }
 
-    private void replay(FastPlayer from, int[] keys, float[] yaws, Caught caught) {
+    private boolean replay(FastPlayer from, int[] keys, float[] yaws, Caught caught) {
         FastPlayer p = from.copy();
         Movement189 movement = Movement189.on(worlds[0]);
         for (int i = 0; i < keys.length; i++) {
@@ -78,6 +144,28 @@ final class RouteChainGrab {
             tick(movement, worlds, p, i, keys[i], yaws[i]);
             if (i > 0 && i + 2 >= keys.length && holds(worlds[Math.min(i, worlds.length - 1)], p)) {
                 caught.at(before, Arrays.copyOf(keys, i), Arrays.copyOf(yaws, i));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void miss(FastWorld[] plates, FastPlayer from, int[] keys, float[] yaws) {
+        FastPlayer p = from.copy();
+        Movement189 movement = Movement189.on(plates[0]);
+        for (int i = 0; i < keys.length; i++) {
+            double[] off = {x - p.posX, p.posX - x - 1.0, z - p.posZ, p.posZ - z - 1.0};
+            tick(movement, plates, p, i, keys[i], yaws[i]);
+            if (p.onGround && Math.abs(p.posY - y - high) < 1.0e-3) {
+                double[] less = open.clone();
+                boolean outside = false;
+                for (int side = 0; side < less.length; side++) {
+                    if (off[side] > NARROWEST) {
+                        less[side] = Math.min(less[side], NARROWER * off[side]);
+                        outside = true;
+                    }
+                }
+                seen = outside ? less : null;
                 return;
             }
         }
@@ -92,8 +180,8 @@ final class RouteChainGrab {
         private final AABB region;
 
         Rung(FastPlayer from) {
-            region = new AABB(new Vec3dCore(x + low(from.posX - x), y + HIGH, z + low(from.posZ - z)),
-                    new Vec3dCore(x + 1.0 - low(x + 1.0 - from.posX), y + HIGH, z + 1.0 - low(z + 1.0 - from.posZ)));
+            region = new AABB(new Vec3dCore(x + low(from.posX - x), y + high, z + low(from.posZ - z)),
+                    new Vec3dCore(x + 1.0 - low(x + 1.0 - from.posX), y + high, z + 1.0 - low(z + 1.0 - from.posZ)));
         }
 
         private double low(double from) {
@@ -102,7 +190,7 @@ final class RouteChainGrab {
 
         @Override
         public boolean reached(RouteProbe probe) {
-            return probe.onGround && Math.abs(probe.position.y - y - HIGH) < 1.0e-3 && probe.position.x >= region.min.x && probe.position.x <= region.max.x
+            return probe.onGround && Math.abs(probe.position.y - y - high) < 1.0e-3 && probe.position.x >= region.min.x && probe.position.x <= region.max.x
                     && probe.position.z >= region.min.z && probe.position.z <= region.max.z;
         }
 

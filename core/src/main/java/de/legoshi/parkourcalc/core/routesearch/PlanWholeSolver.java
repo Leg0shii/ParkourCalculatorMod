@@ -30,6 +30,7 @@ final class PlanWholeSolver {
             rollout = new WindowRollout(origin, scene);
             rows = new WindowRows(scene, rollout, target);
             rows.margin = MARGIN;
+            rows.rest = STOPPED;
             rows.stepsFromEdge = true;
             rows.chosen = sides;
             rollout.whole = worlds;
@@ -104,7 +105,9 @@ final class PlanWholeSolver {
     private static final double TIES = 1.0e-4;
     private static final double FASTEST = 0.8;
     private static final double FAILED = Double.MAX_VALUE;
-    private static final double CUT = 0.99;
+    private static final double CUT = 0.999;
+    private static final double STOPPED = 0.00499;
+    private static final boolean RESTS_PLAYED = !"false".equals(System.getProperty("pkc.whole.restsPlayed"));
     private static final int MOST_CUTS = 3;
     private static final int MOST_AGREED = 12;
     private static final double MOVES = 1.0e-6;
@@ -112,6 +115,9 @@ final class PlanWholeSolver {
     private static final boolean AGREES = !"false".equals(System.getProperty("pkc.whole.agrees"));
     private static final int CUT_NODES = 40;
     private static final double SLOW = 0.04;
+    private static final double WIDE = 2.0e-2;
+    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.whole.beside", "0.03"));
+    private static final int STOP_TRIES = Integer.getInteger("pkc.whole.stopTries", 6);
     private static final boolean STEADY = !"false".equals(System.getProperty("pkc.whole.steady"));
     private static final boolean SAME_ROWS = !"false".equals(System.getProperty("pkc.whole.sameRows"));
     private static final boolean CLOSES = !"false".equals(System.getProperty("pkc.whole.close"));
@@ -185,6 +191,8 @@ final class PlanWholeSolver {
     private final int[] cutAxis = new int[MOST_CUTS + MOST_AGREED];
     private final int[] cutTick = new int[MOST_CUTS + MOST_AGREED];
     private int cuts;
+    private double lowest;
+    private final double[][] stopGains = new double[2][WindowRollout.MAX_TICKS];
     long stopped;
     private final PlanWholeStops beside = new PlanWholeStops();
     private final double[] pushedX = new double[WindowRollout.MAX_TICKS];
@@ -542,6 +550,9 @@ final class PlanWholeSolver {
             Piece piece = pool.get(i);
             piece.sides.forget();
             piece.rows.collect(piece.plan.plan);
+            if (walled) {
+                piece.sides.stops(piece.rows, piece.rollout.states);
+            }
             keepOnRungs(piece);
             if (i + 1 < count) {
                 goesOn(piece, pool.get(i + 1));
@@ -735,6 +746,10 @@ final class PlanWholeSolver {
         }
     }
 
+    boolean beside() {
+        return lowest < BESIDE * BESIDE;
+    }
+
     private void apart(boolean on) {
         if (worlds.flights != (on && PlanWholeWorlds.APART)) {
             worlds.flights = on && PlanWholeWorlds.APART;
@@ -747,6 +762,7 @@ final class PlanWholeSolver {
         proven = false;
         nodes = 0;
         least = FAILED;
+        lowest = FAILED;
         kept.clear();
         aimed.clear();
         if (hint != null) {
@@ -907,12 +923,10 @@ final class PlanWholeSolver {
             double before = least;
             double[] thrustX = Arrays.copyOf(bestX, ticks);
             double[] thrustZ = Arrays.copyOf(bestZ, ticks);
+            double bar = stopBar(x, z);
             for (int t = 1; t < ticks; t++) {
                 for (int axis = 0; axis < 2; axis++) {
-                    double step = Math.abs(axis == 0 ? x[t] : z[t]);
-                    double carry = axis == 0 ? baseX[t] : baseZ[t];
-                    double keep = axis == 0 ? keptX[t] : keptZ[t];
-                    if (carry == 0.0 || keep == 0.0 || step > SLOW || known(axis, t)) {
+                    if (!mayStop(axis, t, axis == 0 ? x[t] : z[t]) || stopGains[axis][t] < bar) {
                         continue;
                     }
                     stopAt(axis, t, thrustX, thrustZ);
@@ -935,6 +949,27 @@ final class PlanWholeSolver {
             System.arraycopy(bestZ, 0, chain.thrustZ, 0, ticks);
             chain.follow();
         }
+    }
+
+    private boolean mayStop(int axis, int t, double step) {
+        double carry = axis == 0 ? baseX[t] : baseZ[t];
+        double keep = axis == 0 ? keptX[t] : keptZ[t];
+        return carry != 0.0 && keep != 0.0 && Math.abs(step) <= SLOW && !known(axis, t);
+    }
+
+    private double stopBar(double[] x, double[] z) {
+        chain.stopGains(stopGains[0], stopGains[1]);
+        double[] top = new double[2 * ticks];
+        int found = 0;
+        for (int t = 1; t < ticks; t++) {
+            for (int axis = 0; axis < 2; axis++) {
+                if (mayStop(axis, t, axis == 0 ? x[t] : z[t])) {
+                    top[found++] = stopGains[axis][t];
+                }
+            }
+        }
+        Arrays.sort(top, 0, found);
+        return found > STOP_TRIES ? top[found - STOP_TRIES] : -Double.MAX_VALUE;
     }
 
     private void stopAt(int axis, int t, double[] thrustX, double[] thrustZ) {
@@ -1888,6 +1923,7 @@ final class PlanWholeSolver {
     private void look(Node node, double cost, PriorityQueue<Node> open) {
         nodes++;
         allNodes++;
+        lowest = Math.min(lowest, cost);
         if (PINCHED && pinched()) {
             return;
         }
@@ -2353,10 +2389,15 @@ final class PlanWholeSolver {
     private void rests(boolean on) {
         for (int i = 0; i < count; i++) {
             pool.get(i).rows.gates.clear();
+            pool.get(i).rollout.moveOn();
         }
         for (int c = 0; on && c < cuts; c++) {
             Piece piece = pieceOf(cutTick[c]);
-            piece.rows.gates.add(new WindowRows.Gate(cutTick[c] - piece.from, cutAxis[c] == 0, 0));
+            int tick = cutTick[c] - piece.from;
+            piece.rows.gates.add(new WindowRows.Gate(tick, cutAxis[c] == 0, 0));
+            if (RESTS_PLAYED && tick >= 1) {
+                piece.rollout.rest(tick, cutAxis[c] == 0);
+            }
         }
     }
 

@@ -108,6 +108,8 @@ public class CalmerLengthTest {
         assertFalse(CalmerLength.worthATick(new double[]{4.0, 135.0, 36.0, 5.6}, shortest));
         assertFalse(CalmerLength.worthATick(new double[]{4.0, 90.0, 20.0, 6.0}, shortest));
         assertFalse(CalmerLength.worthATick(new double[]{1.0, 90.0, 61.0, 2.0}, shortest));
+        assertTrue(CalmerLength.worthATick(new double[]{4.0, 420.0, 52.0, 17.0}, new double[]{4.0, 380.0, 85.0, 18.0}));
+        assertFalse(CalmerLength.worthATick(new double[]{4.0, 420.0, 52.0, 19.0}, new double[]{4.0, 380.0, 85.0, 18.0}));
     }
 
     @Test

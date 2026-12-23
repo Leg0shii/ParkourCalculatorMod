@@ -236,35 +236,60 @@ final class PlanFalls {
     private final PlanReach reach;
     private final PlanAcross across;
     private final int limit;
-    private final int[][][] tops;
+    private final Ground ground;
     private final int[][] ladders;
     private final int[][] shores;
-    private final double[] edges;
     private List<Fall> falls;
+
+    static final class Ground {
+        private final double[] heights;
+        private final int[][][] tops;
+        private final double[] edges;
+
+        Ground(PlanMap map) {
+            PlanSurface[] flats = Arrays.stream(map.surfaces).filter(s -> !s.perch).sorted(Comparator.comparingDouble(s -> s.height)).toArray(PlanSurface[]::new);
+            this.heights = Arrays.stream(flats).mapToDouble(s -> s.height).toArray();
+            this.tops = new int[flats.length][][];
+            for (int s = 0; s < tops.length; s++) {
+                List<double[]> rects = flats[s].rects;
+                tops[s] = new int[rects.size() + 1][];
+                for (int i = 1; i < tops[s].length; i++) {
+                    tops[s][i] = around(map, rects.get(i - 1));
+                    tops[s][0] = joined(tops[s][0], tops[s][i]);
+                }
+            }
+            this.edges = edges(map);
+        }
+
+        private boolean meets(Spot spot, double low, double high, int radius) {
+            int at = Arrays.binarySearch(heights, low);
+            at = at < 0 ? -at - 1 : at;
+            while (at > 0 && heights[at - 1] >= low) {
+                at--;
+            }
+            for (; at < heights.length && heights[at] <= high; at++) {
+                if (near(spot, tops[at], radius)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
 
     PlanFalls(PlanMap map, int limit) {
         this.map = map;
         this.limit = limit;
         this.reach = new PlanReach(map, null, false);
-        this.tops = new int[map.surfaces.length][][];
-        for (int s = 0; s < tops.length; s++) {
-            List<double[]> rects = map.surfaces[s].rects;
-            tops[s] = new int[map.surfaces[s].perch ? 0 : rects.size() + 1][];
-            for (int i = 1; i < tops[s].length; i++) {
-                tops[s][i] = around(rects.get(i - 1));
-                tops[s][0] = joined(tops[s][0], tops[s][i]);
-            }
-        }
+        this.ground = map.ground();
         this.shores = new int[map.pools.length][];
         for (int i = 0; i < shores.length; i++) {
-            shores[i] = around(map.pools[i].rect());
+            shores[i] = around(map, map.pools[i].rect());
         }
         this.ladders = new int[map.ladders.length][];
         for (int i = 0; i < ladders.length; i++) {
             ladders[i] = around(map.columns[i]);
         }
         this.across = new PlanAcross(map);
-        this.edges = edges();
     }
 
     private int[] around(long[] places) {
@@ -278,7 +303,7 @@ final class PlanFalls {
         return box;
     }
 
-    private int[] around(double[] rect) {
+    private static int[] around(PlanMap map, double[] rect) {
         return new int[]{map.column(rect[0], -1.0), map.column(rect[1], 1.0), map.row(rect[2], -1.0), map.row(rect[3], 1.0)};
     }
 
@@ -314,11 +339,8 @@ final class PlanFalls {
         for (int n = 0; over >= map.lowest - PlanReach.DEPTH; n++) {
             vy = PlanReach.settled(vy);
             int radius = n == 0 ? 0 : (int) grown + 1;
-            for (int s = 0; s < tops.length; s++) {
-                double top = map.surfaces[s].height;
-                if (top <= over + PlanReach.SAME && top >= under + vy - PlanReach.SAME && near(spot, tops[s], radius)) {
-                    return n;
-                }
+            if (ground.meets(spot, under + vy - PlanReach.SAME, over + PlanReach.SAME, radius)) {
+                return n;
             }
             for (int i = 0; i < shores.length; i++) {
                 if (i != fall.pool && map.pools[i].side(under) <= 0 && map.pools[i].side(over) >= 0 && near(spot, shores[i], radius)) {
@@ -444,7 +466,7 @@ final class PlanFalls {
         return vy > 0.0 || y >= reach.deepest(fall.leg);
     }
 
-    private double[] edges() {
+    private static double[] edges(PlanMap map) {
         TreeSet<Double> out = new TreeSet<Double>();
         for (double[] b : map.blocks) {
             out.addAll(Arrays.asList(b[4], b[5], b[4] - WindowScene.BODY, b[5] - WindowScene.BODY));
@@ -466,9 +488,9 @@ final class PlanFalls {
     }
 
     private boolean clear(double low, double high) {
-        int at = Arrays.binarySearch(edges, low - CLOSE);
+        int at = Arrays.binarySearch(ground.edges, low - CLOSE);
         at = at < 0 ? -at - 1 : at;
-        return at == edges.length || edges[at] > high + CLOSE;
+        return at == ground.edges.length || ground.edges[at] > high + CLOSE;
     }
 
     private boolean same(double y, double other, double vy, boolean quiet) {

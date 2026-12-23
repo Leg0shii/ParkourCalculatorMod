@@ -76,6 +76,10 @@ final class ProofSearch {
             this.shape = shape;
         }
 
+        boolean level() {
+            return shape == null && high - low < LEVEL;
+        }
+
         double slow() {
             return shape == null ? node.vy : shape.slowest();
         }
@@ -155,6 +159,7 @@ final class ProofSearch {
     private static final double LEAD = 50.0;
     private static final double DROP = 3.92;
     private static final double GRAZE = 1.0e-9;
+    private static final double LEVEL = 1.0e-6;
     private static final double SPARE = Double.parseDouble(System.getProperty("pkc.proof.spare", "0.25"));
     private static final int SHARDS = 64;
     private static final int CHUNK = 16;
@@ -174,6 +179,8 @@ final class ProofSearch {
     private final int horizon;
     private final int threads;
     private final int setsPerKey;
+    int[] setsAt;
+    int[] levelSetsAt;
     private final double near;
     private final long deadline;
     private final boolean prune;
@@ -320,19 +327,20 @@ final class ProofSearch {
         }
         ProofNode node = entry.node;
         int best = -1;
+        int most = setsAt == null ? setsPerKey : levelSetsAt != null && entry.level() ? levelSetsAt[node.tick] : setsAt[node.tick];
         double bestGrowth = Double.POSITIVE_INFINITY;
         int alike = 0;
         for (int i = 0; i < list.size(); i++) {
             Entry other = list.get(i);
             if (entry.shape == null ? Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > most(node) : !entry.shape.near(other.shape, wide, speeds)) continue;
             alike++;
-            double growth = setsPerKey == 1 ? 0.0 : growth(probe(entry), probe(other));
+            double growth = most == 1 ? 0.0 : growth(probe(entry), probe(other));
             if (growth < bestGrowth) {
                 bestGrowth = growth;
                 best = i;
             }
         }
-        if (best < 0 || bestGrowth > near && alike < setsPerKey) {
+        if (best < 0 || bestGrowth > near && alike < most) {
             list.add(entry);
             return;
         }
@@ -580,7 +588,7 @@ final class ProofSearch {
         ProofNode node = held.node;
         ExactHeights shape = held.shape;
         double[] all = shape.speeds();
-        boolean plain = all != null && all.length == 1 && (node.ground || held.keepV == 0.0) && shape.high() - shape.low() <= wide;
+        boolean plain = all != null && all.length == 1 && held.keepV == 0.0 && shape.high() - shape.low() <= wide;
         if (plain && Math.abs(node.vy - all[0]) > 1.0e-12) node = new ProofNode(node.tick, node.y, all[0], node.ground, node.cellX, node.cellZ, node.gait, node.set, node.tile);
         take(parent, node, shape.low(), shape.high(), plain ? null : shape, made);
     }
@@ -665,7 +673,7 @@ final class ProofSearch {
             node = gate.pin(node, from, to);
             if (node == null || gate.bans(node, from, to)) return;
         }
-        if (goal.possible(node, from, to)) {
+        if (goal.possible(node, from, to) && (gate == null || gate.due(node.tick))) {
             if (made.hit == null) made.hit = new Entry(node, parent, 0, from, to);
             parent.hit = true;
             parent.alive = true;
@@ -676,7 +684,7 @@ final class ProofSearch {
         double slow = shape == null ? node.vy : shape.slowest();
         double fast = shape == null ? node.vy : shape.fastest();
         if (trail != null) {
-            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set);
+            ProofSet kept = trail.within(node.tick, from, to, slow, fast, node.ground, node.set, node.tile);
             if (kept == null) {
                 made.pruned++;
                 return;
@@ -726,7 +734,7 @@ final class ProofSearch {
                 expand(now.get(index), own, made);
             } else {
                 for (int mode : own.modesOf(now.get(index).node)) {
-                    own.mode = mode;
+                    own.enter(now.get(index).node, mode);
                     expand(now.get(index), own, made);
                 }
             }

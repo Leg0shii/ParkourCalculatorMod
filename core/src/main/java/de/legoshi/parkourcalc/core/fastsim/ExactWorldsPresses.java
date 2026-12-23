@@ -12,9 +12,27 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
     private static final int AROUND = 16;
 
     private final PressedBlocks blocks;
+    private ExactWorldsSight sight;
 
     private ExactWorldsPresses(PressedBlocks blocks) {
         this.blocks = blocks;
+    }
+
+    @Override
+    public double[][] places(double minX, double minFeet, double minZ, double maxX, double maxFeet, double maxZ) {
+        return sight == null ? new double[][] {{minX, maxX, minZ, maxZ}} : sight.places(minX, minFeet, minZ, maxX, maxFeet, maxZ);
+    }
+
+    private static List<FastWorld> worlds(FastWorld[] timeline, FastWorld world, List<ExactWorldsModes.Press> presses, int horizon) {
+        List<FastWorld> out = new ArrayList<FastWorld>();
+        for (FastWorld plain : ExactWorlds.distinct(timeline, world, null, horizon + 1)) {
+            out.add(plain);
+            for (ExactWorldsModes.Press press : presses) {
+                out.add(press.opened(plain));
+                out.add(press.used(plain));
+            }
+        }
+        return out;
     }
 
     @Override
@@ -44,6 +62,10 @@ final class ExactWorldsPresses implements ExactWorldsModes.Press {
     static ExactWorldsModes modes(FastWorld[] timeline, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean byHand) {
         List<ExactWorldsModes.Press> out = new ArrayList<ExactWorldsModes.Press>();
         for (PressedBlocks press : near(timeline, world, start, goal, horizon)) out.add(new ExactWorldsPresses(press));
+        if (!Boolean.getBoolean("pkc.press.blind") && !out.isEmpty()) {
+            List<FastWorld> worlds = worlds(timeline, world, out, horizon);
+            for (ExactWorldsModes.Press press : out) ((ExactWorldsPresses) press).sight = new ExactWorldsSight(worlds, press.button());
+        }
         List<PressedBlocks> free = new ArrayList<PressedBlocks>(held(timeline, world, start, goal, horizon));
         if (byHand) free.addAll(near(timeline, world, start, goal, horizon, true));
         List<int[]> hands = ExactWorldsHands.of(free);

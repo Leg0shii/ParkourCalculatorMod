@@ -26,6 +26,7 @@ final class ExactCase {
     final double[] region;
     final double[] heights;
     final double margin;
+    private static final double MOST_DISTANT = 250000.0;
     final boolean leavesWorld;
     private final double deepest;
     private final double highest;
@@ -56,6 +57,10 @@ final class ExactCase {
     }
 
     ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop, IntSupplier above) {
+        this(allTimes, world, start, goal, horizon, mapped, modes, stop, above, null);
+    }
+
+    ExactCase(FastWorld[] allTimes, FastWorld world, FastPlayer start, ProofSearch.Goal goal, int horizon, boolean mapped, ExactWorldsModes modes, BooleanSupplier stop, IntSupplier above, double[] frame) {
         this.modes = modes;
         long begin = System.nanoTime();
         this.world = world;
@@ -86,7 +91,7 @@ final class ExactCase {
         beyond = !elsewhere.isEmpty() ? elsewhere : over && !under ? "above" : "";
         leavesWorld = !beyond.isEmpty();
         margin = margin(length, Math.max(0.0, gapX - half), Math.max(0.0, gapZ - half)) + half;
-        double[] wide = around(margin, low, high);
+        double[] wide = clip(around(margin, low, high), frame);
         long before = System.nanoTime();
         map = mapped ? new ProofMap(worlds, wide, goal, start, stop) : null;
         if (map != null) {
@@ -103,8 +108,9 @@ final class ExactCase {
         ProofLiquids wet = new ProofLiquids(worlds, wide, goal, reach, start, horizon, map == null || map.slimes() > 0, map);
         liquids = wet.size() > 0 ? wet : null;
         if (map != null) map.ready();
+        if (modes != null) modes.between(map, start, map != null ? map.fastest : Math.max(speed, effects.iceSpeed));
         double bottom = liquids != null && map == null ? Math.min(heights[0], low) : heights[0];
-        region = around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0);
+        region = clip(around(margin, Math.floor(bottom) - 2.0, Math.ceil(liquids != null && map == null ? high : heights[1]) + 3.0), frame);
         if (under) region[4] = Math.min(region[4], any.maxY() - 1.0);
         seconds = (System.nanoTime() - begin) / 1e9;
     }
@@ -193,10 +199,28 @@ final class ExactCase {
     }
 
     private boolean sidesTouched(FastWorld w) {
-        return inTime(start.posX - w.minX() - 1.0, goal.minX - w.minX() - 1.0)
-                || inTime(start.posZ - w.minZ() - 1.0, goal.minZ - w.minZ() - 1.0)
-                || inTime(w.maxX() - start.posX, w.maxX() - goal.maxX)
-                || inTime(w.maxZ() - start.posZ, w.maxZ() - goal.maxZ);
+        double[] there = {start.posX - w.minX() - 1.0, start.posZ - w.minZ() - 1.0, w.maxX() - start.posX, w.maxZ() - start.posZ};
+        double[] home = {goal.minX - w.minX() - 1.0, goal.minZ - w.minZ() - 1.0, w.maxX() - goal.maxX, w.maxZ() - goal.maxZ};
+        double[] outside = null;
+        for (int a = 0; a < 4; a++) if (inTime(there[a], home[a])) return true;
+        for (int a = 0; a < 4; a++) {
+            if (out[horizon] < there[a]) continue;
+            for (int b = 0; b < 4; b++) {
+                if (a == b || back[horizon] < home[b]) continue;
+                if (outside == null) outside = ways(over("ice", 0.98F), Math.max(Math.hypot(start.motionX, start.motionZ), effects.iceSpeed));
+                if (roundInTime(there[a], there[b], home[b], outside)) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean roundInTime(double there, double corner, double home, double[] outside) {
+        for (int n = 0; n <= horizon; n++) {
+            if (out[n] < there) continue;
+            int left = horizon - n - ticks(outside, Math.max(0.0, corner - out[n]));
+            if (left >= 0 && back[left] >= home) return true;
+        }
+        return false;
     }
 
     private double[] ways(ProofReach table, double speed) {
@@ -299,6 +323,15 @@ final class ExactCase {
         return new double[] {
                 Math.min(start.posX, goal.minX) - margin, low, Math.min(start.posZ, goal.minZ) - margin,
                 Math.max(start.posX, goal.maxX) + margin, high, Math.max(start.posZ, goal.maxZ) + margin};
+    }
+
+    private static double[] clip(double[] box, double[] frame) {
+        if (frame == null) return box;
+        for (int k = 0; k < 3; k++) {
+            box[k] = Math.max(box[k], frame[k]);
+            box[k + 3] = Math.min(box[k + 3], frame[k + 3]);
+        }
+        return box;
     }
 
     static double margin(double length, double gapX, double gapZ) {
@@ -442,7 +475,13 @@ final class ExactCase {
     }
 
     ProofRules rules() {
-        return new ProofRules(timeline, world, region, start, modes);
+        ProofRules rules = new ProofRules(timeline, world, region, start, modes);
+        rules.unsupported |= distant();
+        return rules;
+    }
+
+    private boolean distant() {
+        return Math.min(region[0], region[2]) < -MOST_DISTANT || Math.max(region[3], region[5]) > MOST_DISTANT;
     }
 
     ProofNode first(ProofRules rules, boolean box, boolean paired, ExactSetShape shape) {
