@@ -12,6 +12,8 @@ final class PlanPress {
 
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     static final boolean ONE_FLIGHT = !"false".equals(System.getProperty("pkc.plan.pressOneFlight"));
+    private static final boolean BEYOND = !"false".equals(System.getProperty("pkc.plan.pressBeyond"));
+    private static final double SAME = 1.0e-7;
     private static final int LATEST = 3;
     private static final int LONGEST = 3;
     private static final int MOST = 3;
@@ -67,9 +69,11 @@ final class PlanPress {
         }
         boolean[] ground = new boolean[c.ticks + 1];
         double[] heights = new double[c.ticks + 1];
+        int[] stands = new int[c.ticks + 1];
         for (int t = 0; t <= c.ticks; t++) {
             ground[t] = rollout.states[t].onGround;
             heights[t] = rollout.states[t].posY;
+            stands[t] = t == c.ticks ? -1 : rollout.standsOn[t] >= 0 ? rollout.standsOn[t] : rollout.landsLowOn[t];
         }
         try {
             List<Flight> flights = new ArrayList<Flight>();
@@ -81,7 +85,7 @@ final class PlanPress {
                         end++;
                     }
                     for (int[] side : SIDES) {
-                        Flight flight = new Flight(side, t, end, heights[AT_LANDING ? end : end - 1]);
+                        Flight flight = new Flight(side, t, end, heights[AT_LANDING ? end : end - 1], stands[end - 1]);
                         press(c, free, flight, Math.min(end, t + LATEST), below, also, out);
                         flights.add(flight);
                     }
@@ -113,13 +117,15 @@ final class PlanPress {
         final int end;
         final int leave;
         final double height;
+        final int floor;
         int from;
         int before = -1;
         int tried;
         boolean goesOn = true;
         boolean late;
 
-        Flight(int[] side, int leave, int end, double height) {
+        Flight(int[] side, int leave, int end, double height, int floor) {
+            this.floor = floor;
             this.height = height;
             this.side = side;
             this.from = leave;
@@ -160,7 +166,7 @@ final class PlanPress {
             flight.tried++;
             FastPlayer p = rollout.states[hit];
             int first = ONE_FLIGHT ? flight.leave + 1 : 0;
-            int until = ONE_FLIGHT ? end : Integer.MAX_VALUE;
+            int until = !ONE_FLIGHT ? Integer.MAX_VALUE : BEYOND && flight.floor >= 0 && beyond(c.plan.contact(flight.floor).rects, side, p) ? end - 2 : end;
             WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also, first, until)
                     : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also, first, until);
             if (wall == also) {
@@ -181,6 +187,15 @@ final class PlanPress {
                 Arrays.fill(headings, from, end, into);
             }
         }
+    }
+
+    private static boolean beyond(List<double[]> floor, int[] side, FastPlayer p) {
+        for (double[] r : floor) {
+            if (side[0] > 0 && r[0] < p.posX - SAME || side[0] < 0 && r[1] > p.posX + SAME || side[1] > 0 && r[2] < p.posZ - SAME || side[1] < 0 && r[3] > p.posZ + SAME) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean passesOver(int from, int last, double height) {
