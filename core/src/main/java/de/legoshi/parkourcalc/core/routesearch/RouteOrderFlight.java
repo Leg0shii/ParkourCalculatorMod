@@ -861,6 +861,10 @@ final class RouteOrderFlight {
             List<double[]> raised = lifted ? both(goal, map.surfaces[last.surface].rects) : goal;
             stands.set(n, raised.isEmpty() ? goal : raised);
         }
+        if (STOOD && anchor.before == null && runs[0] && home(stands.get(0), known.x[from], known.z[from]) == null) {
+            label.miss = UNSTOOD;
+            return false;
+        }
         if (REACHES) {
             reachable();
         }
@@ -940,6 +944,8 @@ final class RouteOrderFlight {
         return sides().get(chain.size() - 1);
     }
 
+    private static final boolean STOOD = !"false".equals(System.getProperty("pkc.order.stood"));
+    private static final double UNSTOOD = 1.0e4;
     private static final int GROWS = 1;
     private static final double GROWS_OFF = 0.09;
 

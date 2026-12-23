@@ -2,10 +2,15 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Ledge;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.RowsJoin;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -34,6 +39,7 @@ final class RouteChainOrders {
     private static final int SEARCHES = Integer.getInteger("pkc.route.ordersThreads", 0);
     private static final int WIDE = Integer.getInteger("pkc.route.ordersWide", 2);
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ordersPatience", "12"));
+    private static final boolean PLANS_COUNT = !"false".equals(System.getProperty("pkc.route.ordersPlans"));
     private static final int FRUITLESS = Integer.getInteger("pkc.route.ordersFruitless", 3);
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.ordersTrace");
     private static final boolean WINDOWS = !"false".equals(System.getProperty("pkc.route.ordersWindows"));
@@ -44,30 +50,40 @@ final class RouteChainOrders {
     private static final int FEW_THREADS = 3;
     private static final int MOST_ORDERS = 200;
     private static final int LEAST = 20;
+    private static final double AROUND = 0.3;
+    private static final int BEFORE_WATER = -1000;
+    private static final int BEHIND = -1001;
+    private static final boolean BETWEEN = !"false".equals(System.getProperty("pkc.route.ordersBetween"));
 
     private static final class Way {
         final int[] keys;
         final float[] yaws;
         final FastPlayer[] states;
         final int begins;
+        final int until;
 
-        private Way(int[] keys, float[] yaws, FastPlayer[] states) {
-            this(keys, yaws, states, ashore(states));
-        }
-
-        private Way(int[] keys, float[] yaws, FastPlayer[] states, int begins) {
+        private Way(int[] keys, float[] yaws, FastPlayer[] states, int begins, int until) {
             this.keys = keys;
             this.yaws = yaws;
             this.states = states;
             this.begins = begins;
+            this.until = until;
         }
 
         int ticks() {
             return states.length - 1;
         }
 
+        int length() {
+            return until - begins;
+        }
+
+        boolean ends() {
+            return until == ticks();
+        }
+
         double[][] places() {
-            double[][] out = new double[states.length - begins][];
+            double[][] out = new double[until + 1 - begins][];
             for (int t = 0; t < out.length; t++) {
                 FastPlayer p = states[begins + t];
                 out[t] = new double[]{p.posX, p.posY, p.posZ, p.onGround ? 1.0 : 0.0};
@@ -87,6 +103,10 @@ final class RouteChainOrders {
 
         int ticks() {
             return way.ticks();
+        }
+
+        int length() {
+            return way.length();
         }
 
         boolean fresh() {
@@ -170,28 +190,38 @@ final class RouteChainOrders {
         if (searches == 0 || ticks >= shortest + reach(true)) {
             return;
         }
-        Way way = new Way(keys, yaws, states);
-        if (ticks - way.begins < LEAST) {
-            return;
-        }
-        if (map == null) {
-            waiting.add(way);
-        } else {
-            add(way);
+        for (int[] dry : BETWEEN ? dry(states) : Collections.singletonList(new int[]{ashore(states), ticks})) {
+            Way way = new Way(keys, yaws, states, dry[0], dry[1]);
+            if (way.length() < LEAST) {
+                continue;
+            }
+            if (map == null) {
+                waiting.add(way);
+            } else {
+                add(way);
+            }
         }
     }
 
     synchronized void window(FastPlayer[] states) {
         if (map != null && searches > 0 && windows != null) {
-            windows.add(new Way(null, null, states, 0).places(), landings(states));
+            windows.add(new Way(null, null, states, 0, states.length - 1).places(), landings(states));
         }
     }
 
     private void add(Way way) {
-        List<Integer> landings = landings(way.states);
+        List<Integer> landings = landings(way.begins == 0 && way.ends() ? way.states : Arrays.copyOfRange(way.states, way.begins, way.until + 1));
+        if (way.begins > 0) {
+            RouteChainMap.Node node = map.under(way.states[way.begins]);
+            landings.add(0, node == null ? PlanMap.NONE : node.surface);
+            landings.add(BEHIND);
+        }
+        if (!way.ends()) {
+            landings.add(BEFORE_WATER);
+        }
         Order order = orders.get(landings);
         for (Order finder : new ArrayList<Order>(orders.values())) {
-            if (finder.runs && finder != order && Arrays.equals(finder.latest, way.keys)) {
+            if (finder.runs && finder != order && finder.way.begins == way.begins && Arrays.equals(finder.latest, way.keys)) {
                 if (order == null || !order.runs) {
                     finder.way = way;
                     orders.put(landings, finder);
@@ -223,11 +253,37 @@ final class RouteChainOrders {
         return out;
     }
 
+    private static boolean wet(FastPlayer p) {
+        return p.inWater || p.inWeb || (p.medium & ~Movement189.MEDIUM_LADDER) != 0;
+    }
+
+    static List<int[]> dry(FastPlayer[] states) {
+        List<int[]> out = new ArrayList<int[]>();
+        int begins = 0;
+        int lands = 0;
+        for (int t = 0; t < states.length; t++) {
+            boolean landing = t > 0 && states[t].onGround && !states[t - 1].onGround;
+            if (wet(states[t])) {
+                if (begins >= 0 && lands > begins) {
+                    out.add(new int[]{begins, lands});
+                }
+                begins = -1;
+                lands = -1;
+            } else if (landing) {
+                begins = begins < 0 ? t : begins;
+                lands = t;
+            }
+        }
+        if (begins >= 0) {
+            out.add(new int[]{begins, states.length - 1});
+        }
+        return out;
+    }
+
     static int ashore(FastPlayer[] states) {
         int wet = -1;
         for (int t = 0; t < states.length; t++) {
-            FastPlayer p = states[t];
-            wet = p.inWater || p.inWeb || (p.medium & ~Movement189.MEDIUM_LADDER) != 0 ? t : wet;
+            wet = wet(states[t]) ? t : wet;
         }
         for (int t = wet + 1; wet >= 0 && t < states.length; t++) {
             if (states[t].onGround && !states[t - 1].onGround) {
@@ -248,11 +304,11 @@ final class RouteChainOrders {
     private List<Order> due(boolean wide) {
         List<Order> out = new ArrayList<Order>();
         for (Order order : new LinkedHashSet<Order>(orders.values())) {
-            if (!order.runs && order.ticks() < shortest + (wide ? 1 : reach(order.fresh())) && order.ticks() < (wide ? order.widely : order.asked)) {
+            if (!order.runs && order.ticks() < shortest + (wide ? 1 : reach(order.fresh())) && order.length() < (wide ? order.widely : order.asked)) {
                 out.add(order);
             }
         }
-        out.sort(Comparator.comparingDouble(Order::hope));
+        out.sort(Comparator.comparingDouble(Order::hope).thenComparingInt(order -> -order.length()));
         return out;
     }
 
@@ -318,8 +374,9 @@ final class RouteChainOrders {
                 fruitless = gained || yielded[0] ? 0 : fruitless + 1;
                 fruitlessAt = shortest;
                 order.runs = false;
-                order.asked = Math.min(order.asked, now[0] + (yielded[0] ? 1 : 0));
-                order.widely = wide ? Math.min(order.widely, now[0]) : order.widely;
+                int length = way.length() - way.ticks() + now[0];
+                order.asked = Math.min(order.asked, length + (yielded[0] ? 1 : 0));
+                order.widely = wide ? Math.min(order.widely, length) : order.widely;
                 spent += System.nanoTime() - t0;
             }
         }
@@ -334,9 +391,9 @@ final class RouteChainOrders {
         return first + Arrays.stream(first.getStackTrace()).filter(at -> at.getClassName().contains(".Route") || at.getClassName().contains(".Plan")).limit(4).map(at -> " in " + at).collect(Collectors.joining());
     }
 
-    private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, boolean[] yielded, long since, boolean wide) {
+    private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, AtomicLong gains, boolean[] yielded, long since, boolean wide) {
         String why = over.getAsBoolean() ? "the end" : doubled(order) ? "a double" : overtaken(order, planned.get()) ? "a shorter one" : yields(order, now[0] < from.ticks(), last, yielded) ? "a fresh one"
-                : !wide && now[0] == from.ticks() && System.nanoTime() - since > PATIENCE * 1.0e9 ? "no gain" : null;
+                : !wide && now[0] == from.ticks() && System.nanoTime() - (PLANS_COUNT ? Math.max(since, gains.get()) : since) > PATIENCE * 1.0e9 ? "no gain" : null;
         if (TRACE && why != null && !order.told) {
             order.told = true;
             trace("STOPS for " + why + ", holds " + order.ticks() + " planned " + planned.get() + " shortest " + shortest);
@@ -347,16 +404,22 @@ final class RouteChainOrders {
     private void search(Order order, Way from, int threads, boolean wide, int[] now, boolean[] yielded) {
         long since = System.nanoTime();
         AtomicLong last = new AtomicLong(since);
+        AtomicLong gains = new AtomicLong(since);
         AtomicInteger planned = new AtomicInteger(now[0]);
-        RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), goal, map, threads, () -> ends(order, planned, from, now, last, yielded, since, wide));
+        int rest = from.ticks() - from.until;
+        RouteGoal aim = from.ends() ? goal : top(from);
+        RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), aim, map, threads, () -> ends(order, planned, from, now, last, gains, yielded, since, wide));
         lane.wide = wide;
         lane.config.taught = TEACHES ? taught : null;
-        lane.windows = from.begins == 0 ? windows : null;
+        lane.windows = from.begins == 0 && from.ends() ? windows : null;
         if (TRACE) {
             lane.note = this::trace;
         }
         lane.planned = ticks -> {
-            planned.set(Math.min(planned.get(), from.begins + ticks));
+            if (from.begins + ticks + rest < planned.get()) {
+                gains.set(System.nanoTime());
+            }
+            planned.set(Math.min(planned.get(), from.begins + ticks + rest));
             last.set(System.nanoTime());
         };
         lane.found = way -> {
@@ -365,6 +428,17 @@ final class RouteChainOrders {
             float[] yaws = Arrays.copyOf(from.yaws, keys.length);
             System.arraycopy(way.keys, 0, keys, from.begins, way.keys.length);
             System.arraycopy(way.yaws, 0, yaws, from.begins, way.yaws.length);
+            if (!from.ends()) {
+                PlanSearch.Given whole = joined(from, keys, yaws);
+                if (TRACE) {
+                    trace("BEFORE THE WATER " + from.length() + " to " + way.keys.length + (whole == null ? " not joined" : " joined in " + whole.keys.length));
+                }
+                if (whole == null) {
+                    return;
+                }
+                keys = whole.keys;
+                yaws = whole.yaws;
+            }
             synchronized (this) {
                 now[0] = Math.min(now[0], keys.length);
                 order.latest = keys;
@@ -373,8 +447,51 @@ final class RouteChainOrders {
             }
             found.accept(keys, yaws);
         };
-        lane.states = Arrays.copyOfRange(from.states, from.begins, from.states.length);
+        lane.states = Arrays.copyOfRange(from.states, from.begins, from.until + 1);
         lane.better(from.begins == 0 ? origin.copy() : from.states[from.begins].copy(), from.places());
+        if (BETWEEN && lane.search != null && lane.search.lost >= 0) {
+            parted(from, from.begins + lane.search.lost);
+        }
+    }
+
+    private synchronized void parted(Way way, int lost) {
+        int next = lost + 1;
+        while (next < way.until && !(way.states[next].onGround && !way.states[next - 1].onGround)) {
+            next++;
+        }
+        if (way.until - next >= LEAST) {
+            add(new Way(way.keys, way.yaws, way.states, next, way.until));
+        }
+        if (lost - way.begins >= LEAST) {
+            add(new Way(way.keys, way.yaws, way.states, way.begins, lost));
+        }
+    }
+
+    private RouteGoal top(Way way) {
+        FastPlayer p = way.states[way.until];
+        double[] top = Ledge.under(worlds.apply(way.until - 1), p, way.states[way.until - 1]);
+        double reach = top == null ? AROUND : 0.0;
+        double[] area = top == null ? new double[]{p.posX, p.posX, p.posZ, p.posZ} : top;
+        return new RouteChainSeams.Landing(new AABB(new Vec3dCore(Math.min(area[0], p.posX) - reach, p.posY, Math.min(area[2], p.posZ) - reach), new Vec3dCore(Math.max(area[1], p.posX) + reach, p.posY, Math.max(area[3], p.posZ) + reach)));
+    }
+
+    private PlanSearch.Given joined(Way from, int[] keys, float[] yaws) {
+        FastPlayer at = from.states[from.begins].copy();
+        Movement189 movement = Movement189.on(worlds.apply(from.begins));
+        for (int t = from.begins; t < keys.length; t++) {
+            movement.world(worlds.apply(t));
+            at.yaw = yaws[t];
+            movement.tick(at, keys[t]);
+        }
+        RowsJoin.Result back = RowsJoin.join(worlds, from.states, from.keys, from.yaws, at, keys.length, from.until, from.ticks());
+        if (back.keys == null) {
+            return null;
+        }
+        int[] all = Arrays.copyOf(keys, keys.length + back.keys.length);
+        float[] turns = Arrays.copyOf(yaws, all.length);
+        System.arraycopy(back.keys, 0, all, keys.length, back.keys.length);
+        System.arraycopy(back.yaws, 0, turns, keys.length, back.yaws.length);
+        return new PlanSearch.Given(all, turns);
     }
 
     private synchronized void trace(String text) {
