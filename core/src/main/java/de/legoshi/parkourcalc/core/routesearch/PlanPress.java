@@ -13,6 +13,8 @@ final class PlanPress {
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     static final boolean ONE_FLIGHT = !"false".equals(System.getProperty("pkc.plan.pressOneFlight"));
     private static final boolean BEYOND = !"false".equals(System.getProperty("pkc.plan.pressBeyond"));
+    private static final boolean PARTS = !"false".equals(System.getProperty("pkc.plan.pressParts"));
+    private static final boolean FROM_HIT = !"false".equals(System.getProperty("pkc.plan.pressFromHit"));
     private static final double SAME = 1.0e-7;
     private static final int LATEST = 3;
     private static final int LONGEST = 3;
@@ -185,7 +187,7 @@ final class PlanPress {
             flight.before = hit;
             flight.tried++;
             FastPlayer p = rollout.states[hit];
-            int first = ONE_FLIGHT ? flight.leave + 1 : 0;
+            int first = !ONE_FLIGHT ? 0 : FROM_HIT ? hit : flight.leave + 1;
             int until = !ONE_FLIGHT ? Integer.MAX_VALUE : BEYOND && flight.floor >= 0 && beyond(c.plan.contact(flight.floor).rects, side, p) ? end - 2 : end;
             WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also, first, until)
                     : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also, first, until);
@@ -283,12 +285,19 @@ final class PlanPress {
     }
 
     private static boolean beyond(List<double[]> floor, int[] side, FastPlayer p) {
+        int across = side[0] != 0 ? 0 : 2;
+        int sign = side[0] + side[1];
+        double wall = side[0] != 0 ? p.posX : p.posZ;
+        boolean past = false;
         for (double[] r : floor) {
-            if (side[0] > 0 && r[0] < p.posX - SAME || side[0] < 0 && r[1] > p.posX + SAME || side[1] > 0 && r[2] < p.posZ - SAME || side[1] < 0 && r[3] > p.posZ + SAME) {
+            double near = sign * ((sign > 0 ? r[across] : r[across + 1]) - wall);
+            double far = sign * ((sign > 0 ? r[across + 1] : r[across]) - wall);
+            if (near < -SAME && (!PARTS || far > -SAME)) {
                 return false;
             }
+            past |= near >= -SAME;
         }
-        return true;
+        return past || !PARTS;
     }
 
     private boolean passesOver(int from, int last, double height) {

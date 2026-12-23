@@ -7,6 +7,7 @@ final class WindowChain {
     private static final int ACTIVE_ROUNDS = 12;
     private static final double ACTIVE_EDGE = 1.0e-13;
     private static final int MOST = WindowRollout.MAX_TICKS;
+    static final boolean STOPS_HOLD = !"false".equals(System.getProperty("pkc.plan.stopsHold"));
 
     final double[] carryX = new double[MOST];
     final double[] carryZ = new double[MOST];
@@ -110,16 +111,24 @@ final class WindowChain {
         Arrays.fill(out, 0, size, 0.0);
         if (nx != 0.0) {
             double gain = 0.0;
+            double past = later;
             for (int j = t - 1; j >= 0; j--) {
-                gain = j == t - 1 ? 1.0 : later + carryX[j + 1] * gain;
+                gain = j == t - 1 ? 1.0 : past + carryX[j + 1] * gain;
                 out[j] -= nx * freeX[j] * gain * rollout.thrustZ[j];
+                if (STOPS_HOLD && freeX[j] == 0.0) {
+                    past = j == t - 1 ? later - 1.0 : 0.0;
+                }
             }
         }
         if (nz != 0.0) {
             double gain = 0.0;
+            double past = later;
             for (int j = t - 1; j >= 0; j--) {
-                gain = j == t - 1 ? 1.0 : later + carryZ[j + 1] * gain;
+                gain = j == t - 1 ? 1.0 : past + carryZ[j + 1] * gain;
                 out[j] += nz * freeZ[j] * gain * rollout.thrustX[j];
+                if (STOPS_HOLD && freeZ[j] == 0.0) {
+                    past = j == t - 1 ? later - 1.0 : 0.0;
+                }
             }
         }
     }
@@ -170,8 +179,8 @@ final class WindowChain {
         for (int j = 0; j < size; j++) {
             moveX = carryX[j] * moveX - freeX[j] * rollout.thrustZ[j] * step[j];
             moveZ = carryZ[j] * moveZ + freeZ[j] * rollout.thrustX[j] * step[j];
-            x += moveX;
-            z += moveZ;
+            x = STOPS_HOLD && freeX[j] == 0.0 ? 0.0 : x + moveX;
+            z = STOPS_HOLD && freeZ[j] == 0.0 ? 0.0 : z + moveZ;
             movedX[j + 1] = x;
             movedZ[j + 1] = z;
         }
@@ -287,6 +296,14 @@ final class WindowChain {
             double tx = rollout.thrustX[j];
             double tz = rollout.thrustZ[j];
             total -= x * tx + z * tz + Math.hypot(x, z) * Math.hypot(tx, tz);
+            if (STOPS_HOLD && freeX[j] == 0.0) {
+                laterX = 0.0;
+                gainX = 0.0;
+            }
+            if (STOPS_HOLD && freeZ[j] == 0.0) {
+                laterZ = 0.0;
+                gainZ = 0.0;
+            }
         }
         math.count(8.0 * size);
         return total > 0.0;
