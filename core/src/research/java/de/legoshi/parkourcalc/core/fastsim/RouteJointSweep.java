@@ -207,10 +207,10 @@ public final class RouteJointSweep {
         while (pool.slice(found)) {
             continue;
         }
+        String note = pool.note();
         for (int i = 0; i < known.size() && STUCK; i++) {
             System.out.println(RouteJointProbe.stuck(pool, name, known.get(i), turns.get(i)));
         }
-        System.out.println(RouteJointProbe.wrongs(pool, known, turns) + " " + name);
         if (ONE && best[0] > shortest) {
             for (int[] keys : known) {
                 if (keys.length == shortest) {
@@ -219,6 +219,7 @@ public final class RouteJointSweep {
                 }
             }
         }
+        System.out.println(RouteJointProbe.wrongs(pool, known, turns) + " " + name);
         if (ASK != null) {
             List<String> rows = Files.readAllLines(Paths.get(ASK), StandardCharsets.UTF_8);
             int[] keys = new int[rows.size()];
@@ -233,6 +234,6 @@ public final class RouteJointSweep {
             }
             System.out.println(RouteJointProbe.lacks(pool, name + " asked", keys, yaws));
         }
-        System.out.println(String.format(Locale.ROOT, "%s %s %d %d of %d %s", best[0] < first ? "SHORTER" : "same", name, first, best[0], shortest, pool.note()));
+        System.out.println(String.format(Locale.ROOT, "%s %s %d %d of %d %s", best[0] < first ? "SHORTER" : "same", name, first, best[0], shortest, note));
     }
 }
