@@ -109,6 +109,8 @@ final class ExactLearn {
     private static final boolean SLOPES = !"false".equals(System.getProperty("pkc.learn.slopes"));
     private static final boolean SHARP = !"false".equals(System.getProperty("pkc.learn.sharp"));
     private static final boolean NARROW = !"false".equals(System.getProperty("pkc.learn.narrow"));
+    private static final boolean PEAKS = !"false".equals(System.getProperty("pkc.learn.peaks"));
+    private static final int SEEN = Integer.getInteger("pkc.learn.seen", 16);
     private static final double[] SHARES = {0.25, 1.0, 4.0};
     private static final double CLOSER = 0.02 * SAME;
     private static final int MOST_SHARP = Integer.getInteger("pkc.learn.mostSharp", 12);
@@ -642,6 +644,8 @@ final class ExactLearn {
         volatile boolean closed;
         volatile double[] open;
         final AtomicInteger busy = new AtomicInteger();
+        private final double[][] seen = new double[SEEN][];
+        private long passes;
         int stuck;
 
         Edge(Spot to, Bunch all) {
@@ -802,31 +806,59 @@ final class ExactLearn {
             List<double[]> rows = new ArrayList<double[]>();
             double[][] limits = NARROW ? limits() : new double[0][];
             for (double[] row : all) if (!misses(row, limits)) rows.add(row);
-            for (int i = rows.size() - 1; i >= 0 && NARROW; i--) {
+            for (int i = rows.size() - 1; i >= 0 && NARROW && rows.size() > 1; i--) {
                 boolean held = false;
-                for (int k = 0; k < rows.size() && !held; k++) held = k != i && reaches(rows.get(i), rows.get(k), -1.0);
+                double alone = least(rows.get(i));
+                for (int k = 0; k < rows.size() && !held; k++) held = k != i && reaches(rows.get(i), alone, rows.get(k), -1.0);
                 if (held) rows.remove(i);
             }
             return rows;
         }
 
         boolean misses(double[] row, double[][] limits) {
-            if (least(row) > 0.0) return true;
+            double alone = least(row);
+            if (alone > 0.0) return true;
             if (!NARROW) return false;
-            for (double[] limit : limits) if (reaches(row, limit, 1.0)) return true;
+            for (double[] limit : limits) if (reaches(row, alone, limit, 1.0)) return true;
             return false;
         }
 
-        private boolean reaches(double[] row, double[] other, double sign) {
+        void passed(double[] state) {
+            if (SEEN > 0) seen[(int) (passes++ % SEEN)] = state;
+        }
+
+        private boolean stays(double[] row, double[] other, double sign) {
+            for (double[] state : seen) if (state != null && at(row, state) <= 0.0 && sign * at(other, state) <= 0.0) return true;
+            return false;
+        }
+
+        private static boolean peaks(double x0, double v0, double x1, double v1, double x2, double v2, double x3, double v3) {
+            double left = (v1 - v0) / (x1 - x0);
+            if (x3 == FAR) return v1 + left * (x2 - x1) > 0.0;
+            double right = (v3 - v2) / (x3 - x2);
+            if (left <= right) return Math.max(v1, v2) > 0.0;
+            double x = Math.max(x1, Math.min(x2, (v2 - v1 + left * x1 - right * x2) / (left - right)));
+            return v1 + left * (x - x1) > 0.0;
+        }
+
+        private boolean reaches(double[] row, double alone, double[] other, double sign) {
+            if (SEEN > 0 && stays(row, other, sign)) return false;
             double at = 0.0;
             double most = -FAR;
-            for (double share : SHARES) {
-                double value = least(plus(row, other, sign * share));
+            double[] values = new double[SHARES.length];
+            for (int i = 0; i < values.length; i++) {
+                double value = least(plus(row, other, sign * SHARES[i]));
                 if (value > 0.0) return true;
+                values[i] = value;
                 if (value <= most) continue;
                 most = value;
-                at = share;
+                at = SHARES[i];
             }
+            if (PEAKS && alone > -FAR && values[0] > -FAR && values[1] > -FAR && values[2] > -FAR
+                    && !peaks(0.0, alone, SHARES[0], values[0], SHARES[1], values[1], SHARES[2], values[2])
+                    && (values[0] < values[1] || (values[1] - values[0]) / (SHARES[0] - SHARES[1]) * SHARES[0] + values[0] <= 0.0)
+                    && !peaks(SHARES[0], values[0], SHARES[1], values[1], SHARES[2], values[2], FAR, 0.0)
+                    && (values[2] < values[1] || values[2] + (values[2] - values[1]) / (SHARES[2] - SHARES[1]) * SHARES[2] <= 0.0)) return false;
             for (double wide = 2.0; wide > 1.1; wide = Math.sqrt(wide)) {
                 double here = at;
                 for (int side = 0; side < 2; side++) {
@@ -2229,6 +2261,7 @@ final class ExactLearn {
             return DEAD;
         }
         states[t] = state(t);
+        e.passed(states[t]);
         Reason own = all();
         own.option = new Edge[] {e};
         long before = failed;

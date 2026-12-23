@@ -210,12 +210,47 @@ class ProofSet {
 
     double support(double placeX, double placeZ, double speedX, double speedZ) {
         double best = supportAxis(X, placeX, speedX) + supportAxis(Z, placeZ, speedZ);
+        double quickest = quickest();
+        double scale = scale();
+        double speeds = Math.abs(speedX) + Math.abs(speedZ);
+        double places = Math.abs(placeX) + Math.abs(placeZ);
+        boolean none = placeX == 0 && placeZ == 0;
+        boolean straight = !none && (placeX == 0 || placeZ == 0);
+        int one = 0;
+        int two = 0;
+        double first = 0;
+        double second = 0;
+        double pads = 0;
+        if (straight) {
+            first = Math.abs(placeX + placeZ);
+            one = (placeZ == 0 ? placeX > 0 ? 0 : shape.half : placeZ > 0 ? shape.angles / 4 : 3 * shape.angles / 4) * shape.width;
+            pads = ROUNDING * first * scale;
+        } else if (!none) {
+            int p = shape.sector(placeX, placeZ);
+            int q = (p + 1) % shape.angles;
+            double whole = shape.px[p] * shape.pz[q] - shape.pz[p] * shape.px[q];
+            first = Math.max(0, (placeX * shape.pz[q] - placeZ * shape.px[q]) / whole);
+            second = Math.max(0, (shape.px[p] * placeZ - shape.pz[p] * placeX) / whole);
+            pads = ROUNDING * scale * (first + second);
+            if (!(first * TINY < second)) pads *= 4;
+            if (!(second * TINY < first)) pads *= 4;
+            one = p * shape.width;
+            two = q * shape.width;
+        }
         for (int k = 0; k < shape.count; k++) {
             double lead = shape.leads[k];
             double restX = speedX - lead * placeX;
             double restZ = speedZ - lead * placeZ;
-            double pad = 4 * ROUNDING * (Math.abs(speedX) + Math.abs(speedZ) + Math.abs(lead) * (Math.abs(placeX) + Math.abs(placeZ))) * quickest();
-            best = Math.min(best, support(placeX, placeZ, lead) + supportSpeed(restX, restZ) + pad);
+            double pad = 4 * ROUNDING * (speeds + Math.abs(lead) * places) * quickest;
+            double at = 0;
+            if (straight) {
+                at = first * bound[one + k] + pads;
+            } else if (!none) {
+                if (first * TINY < second) at += second * bound[two + k];
+                if (second * TINY < first) at += first * bound[one + k];
+                at += pads;
+            }
+            best = Math.min(best, at + supportSpeed(restX, restZ) + pad);
         }
         return pair == null ? best : Math.min(best, shape.pairs().support(pair, placeX, placeZ, speedX, speedZ));
     }

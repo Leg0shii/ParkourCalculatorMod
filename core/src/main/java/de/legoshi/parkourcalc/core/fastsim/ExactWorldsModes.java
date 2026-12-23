@@ -40,6 +40,7 @@ final class ExactWorldsModes {
     private static final double PUSH = 1.0;
     private static final double RISE = 1.6;
     private static final double BELOW = 2.0;
+    private static final double UNDER = 1.01;
     private static final double ABOVE = 2.5;
     private static final double ARM = 5.1;
     private static final double EYE_LOW = 1.2;
@@ -339,14 +340,13 @@ final class ExactWorldsModes {
         boolean[][] met = new boolean[presses.length][never + 1];
         for (List<ProofSearch.Entry> layer : kept) {
             for (ProofSearch.Entry e : layer) {
-                double[] own = around(e.node);
-                double low = Math.min(own[1], e.low - FAST_FALL - BELOW);
-                double high = Math.max(own[4], e.high + FAST_FALL + ABOVE);
+                double low = e.low - Math.max(0.0, -e.slow()) - UNDER;
+                double high = e.high + Math.max(e.node.ground ? RISE : STEP, e.fast()) + BODY;
                 for (int i = 0; i < presses.length; i++) {
                     int tick = e.node.tick;
                     if (tick > never || met[i][tick] || zones[i][0] > zones[i][2]) continue;
                     boolean near = false;
-                    for (double[] cell : cells.get(i)) near = near || low <= cell[5] + TALL && high >= cell[4] && first(e.node, cell) <= tick;
+                    for (double[] cell : cells.get(i)) near = near || low <= cell[5] + TALL && high >= cell[4] && touches(e.node, cell);
                     met[i][tick] = near;
                 }
             }
@@ -361,6 +361,13 @@ final class ExactWorldsModes {
         }
         busy = met;
         rounds++;
+    }
+
+    private boolean touches(ProofNode node, double[] cell) {
+        ProofSet set = node.set;
+        double slim = RIM - 1.0;
+        return cell[0] + 1.0 - set.support(1, 0, 0) <= way(set, 1, 0) - slim && -set.support(-1, 0, 0) - cell[2] + 1.0 <= way(set, -1, 0) - slim
+                && cell[1] + 1.0 - set.support(0, 1, 0) <= way(set, 0, 1) - slim && -set.support(0, -1, 0) - cell[3] + 1.0 <= way(set, 0, -1) - slim;
     }
 
     int stamp() {
