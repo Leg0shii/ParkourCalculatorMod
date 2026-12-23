@@ -1524,7 +1524,7 @@ final class ExactLearn {
                 if (s.edges == null) chief.expand(s);
             }
         }
-        if (chief.rules.unsupported || chief.rules.leftRegion || rules.game != ExactBlocksGame.V1_8_9) {
+        if (chief.rules.unsupported && !seeks || chief.rules.leftRegion || rules.game != ExactBlocksGame.V1_8_9) {
             unsure = true;
             return OVER;
         }
