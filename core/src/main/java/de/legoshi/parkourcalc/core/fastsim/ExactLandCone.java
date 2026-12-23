@@ -42,6 +42,7 @@ final class ExactLandCone {
     int[] tick = new int[64];
     int[] axis = new int[64];
     boolean[] onMove = new boolean[64];
+    double[] lead = new double[64];
     double[] sign = new double[64];
     double[] limit = new double[64];
     double[] weight = new double[64];
@@ -87,6 +88,7 @@ final class ExactLandCone {
     private final double[] swing;
     private final double[] stiff;
     private final double[] tilt;
+    private final double[] cross;
     private final double[] load;
     private final int[] holder;
 
@@ -96,6 +98,7 @@ final class ExactLandCone {
     private int[] own = new int[64];
     private int[] slot = new int[64];
     private double[] side = new double[64];
+    private double[] fore = new double[64];
     private double[] base = new double[64];
     private double[] slack = new double[64];
     private double[] price = new double[64];
@@ -160,6 +163,7 @@ final class ExactLandCone {
         swing = new double[STATE * (n + 1)];
         stiff = new double[STATE * (n + 1)];
         tilt = new double[STATE * (n + 1)];
+        cross = new double[STATE * (n + 1)];
         load = new double[STATE * (n + 1)];
         holder = new int[2 * STATE * (n + 1)];
     }
@@ -169,11 +173,20 @@ final class ExactLandCone {
     }
 
     void row(int atTick, int alongAxis, boolean moves, double side, double most) {
+        row(atTick, alongAxis, moves, 0.0, side, most);
+    }
+
+    void ahead(int atTick, int alongAxis, double keeps, double side, double most) {
+        row(atTick, alongAxis, false, keeps, side, most);
+    }
+
+    private void row(int atTick, int alongAxis, boolean moves, double keeps, double side, double most) {
         if (rows == limit.length) {
             int size = 2 * rows;
             tick = Arrays.copyOf(tick, size);
             axis = Arrays.copyOf(axis, size);
             onMove = Arrays.copyOf(onMove, size);
+            lead = Arrays.copyOf(lead, size);
             sign = Arrays.copyOf(sign, size);
             limit = Arrays.copyOf(limit, size);
             weight = Arrays.copyOf(weight, size);
@@ -181,6 +194,7 @@ final class ExactLandCone {
         tick[rows] = atTick;
         axis[rows] = alongAxis;
         onMove[rows] = moves;
+        lead[rows] = keeps;
         sign[rows] = side;
         limit[rows++] = most;
     }
@@ -213,6 +227,7 @@ final class ExactLandCone {
             own = new int[size];
             slot = new int[size];
             side = new double[size];
+            fore = new double[size];
             base = new double[size];
             slack = new double[size];
             price = new double[size];
@@ -227,6 +242,15 @@ final class ExactLandCone {
         for (int k = 0; k < rows; k++) {
             int at = STATE * tick[k] + 2 * axis[k] + (onMove[k] ? 1 : 0);
             double left = limit[k] - sign[k] * (onMove[k] ? move : place)[axis[k]][tick[k]];
+            if (lead[k] != 0.0) {
+                left -= sign[k] * lead[k] * move[axis[k]][tick[k]];
+                slot[held] = at;
+                side[held] = sign[k];
+                fore[held] = lead[k];
+                base[held] = left;
+                own[held++] = k;
+                continue;
+            }
             int hold = 2 * at + (sign[k] > 0.0 ? 1 : 0);
             int h = holder[hold];
             if (h < 0 || side[h] != sign[k]) {
@@ -234,6 +258,7 @@ final class ExactLandCone {
                 holder[hold] = h;
                 slot[h] = at;
                 side[h] = sign[k];
+                fore[h] = 0.0;
                 base[h] = left;
                 own[h] = k;
             } else if (left < base[h]) {
@@ -284,6 +309,7 @@ final class ExactLandCone {
         Arrays.fill(load, 0.0);
         for (int k = 0; k < held; k++) {
             load[slot[k]] += side[k] * prices[k];
+            if (fore[k] != 0.0) load[slot[k] + 1] += fore[k] * side[k] * prices[k];
         }
         double px = 0.0;
         double vx = 0.0;
@@ -341,7 +367,7 @@ final class ExactLandCone {
             for (int k = 0; k < held; k++) {
                 high += price[k] * base[k];
                 sum += price[k];
-                most = Math.min(most, base[k] - side[k] * state[slot[k]]);
+                most = Math.min(most, base[k] - side[k] * along(state, k));
             }
             high /= sum;
             double low = most;
@@ -373,11 +399,17 @@ final class ExactLandCone {
             double sway = topRatio;
             Arrays.fill(stiff, 0.0);
             Arrays.fill(tilt, 0.0);
+            Arrays.fill(cross, 0.0);
             for (int k = 0; k < held; k++) {
                 double d = price[k] / slack[k];
                 ratio[k] = d;
                 stiff[slot[k]] += side[k] * side[k] * d;
                 tilt[slot[k]] += side[k] * d;
+                if (fore[k] != 0.0) {
+                    stiff[slot[k] + 1] += fore[k] * fore[k] * d;
+                    cross[slot[k]] += fore[k] * d;
+                    tilt[slot[k] + 1] += fore[k] * side[k] * d;
+                }
                 sway += d;
             }
             factor();
@@ -408,7 +440,7 @@ final class ExactLandCone {
                 change[at] = (aims ? change[at] : 0.0) + byRoom * swing[at];
             }
             for (int k = 0; k < held; k++) {
-                double by = -side[k] * change[slot[k]] - byRoom;
+                double by = -side[k] * along(change, k) - byRoom;
                 slackStep[k] = by;
                 priceStep[k] = -price[k] - ratio[k] * by;
             }
@@ -441,6 +473,7 @@ final class ExactLandCone {
                 wish[k] = e;
                 lift -= e;
                 load[slot[k]] += side[k] * e;
+                if (fore[k] != 0.0) load[slot[k] + 1] += fore[k] * side[k] * e;
             }
             correct(goal);
             for (int g = 0; g < n; g++) {
@@ -464,7 +497,7 @@ final class ExactLandCone {
                 change[at] += byRoom * swing[at];
             }
             for (int k = 0; k < held; k++) {
-                double by = -side[k] * change[slot[k]] - byRoom;
+                double by = -side[k] * along(change, k) - byRoom;
                 slackStep[k] = by;
                 priceStep[k] = -price[k] + wish[k] - ratio[k] * by;
             }
@@ -485,7 +518,7 @@ final class ExactLandCone {
             }
             respond(pushX, pushZ, state);
             for (int k = 0; k < held; k++) {
-                slack[k] = Math.max(1.0e-16, base[k] - now - side[k] * state[slot[k]]);
+                slack[k] = Math.max(1.0e-16, base[k] - now - side[k] * along(state, k));
                 price[k] += partOut * priceStep[k];
             }
             pull(price);
@@ -507,6 +540,10 @@ final class ExactLandCone {
         bound = bestHigh;
         weigh();
         return room;
+    }
+
+    private double along(double[] by, int k) {
+        return fore[k] == 0.0 ? by[slot[k]] : by[slot[k]] + fore[k] * by[slot[k] + 1];
     }
 
     private void weigh() {
@@ -552,7 +589,7 @@ final class ExactLandCone {
     private double opens() {
         double least = mostRoom;
         for (int k = 0; k < held; k++) {
-            slack[k] = base[k] - side[k] * state[slot[k]];
+            slack[k] = base[k] - side[k] * along(state, k);
             least = Math.min(least, slack[k]);
         }
         first = least - FIRST_GAP;
@@ -685,14 +722,14 @@ final class ExactLandCone {
     private void factor() {
         int at = STATE * n;
         double aa = stiff[at];
-        double ab = 0.0;
+        double ab = cross[at];
         double ac = 0.0;
         double ad = 0.0;
         double bb = stiff[at + 1];
         double bc = 0.0;
         double bd = 0.0;
         double cc = stiff[at + 2];
-        double cd = 0.0;
+        double cd = cross[at + 2];
         double dd = stiff[at + 3];
         for (int g = n - 1; g >= 0; g--) {
             double kx = keepX[g];
@@ -775,6 +812,8 @@ final class ExactLandCone {
             bb += stiff[at + 1];
             cc += stiff[at + 2];
             dd += stiff[at + 3];
+            ab += cross[at];
+            cd += cross[at + 2];
         }
     }
 
@@ -848,6 +887,7 @@ final class ExactLandCone {
         double[][] onSpeed = new double[2][n + 1];
         for (int k = 0; k < rows; k++) {
             (onMove[k] ? onSpeed : onPlace)[axis[k]][tick[k]] -= sign[k] * weight[k];
+            if (lead[k] != 0.0) onSpeed[axis[k]][tick[k]] -= lead[k] * sign[k] * weight[k];
         }
         for (int a = 0; a < 2; a++) {
             double p = 0.0;

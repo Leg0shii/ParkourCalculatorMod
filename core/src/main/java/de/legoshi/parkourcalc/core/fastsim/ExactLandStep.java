@@ -13,6 +13,7 @@ final class ExactLandStep {
     final double[] place = {-FAR, FAR, -FAR, FAR};
     final double[] next = {-FAR, FAR, -FAR, FAR};
     final double[] after = {-FAR, FAR, -FAR, FAR};
+    final double[] ahead = {-FAR, FAR, -FAR, FAR};
     final double[] stop = {Double.NaN, Double.NaN};
     final double[] keep = {1.0, 1.0};
     double slow;
@@ -42,6 +43,7 @@ final class ExactLandStep {
         System.arraycopy(place, 0, out.place, 0, 4);
         System.arraycopy(next, 0, out.next, 0, 4);
         System.arraycopy(after, 0, out.after, 0, 4);
+        System.arraycopy(ahead, 0, out.ahead, 0, 4);
         System.arraycopy(stop, 0, out.stop, 0, 2);
         System.arraycopy(keep, 0, out.keep, 0, 2);
         out.slow = slow;
