@@ -169,6 +169,7 @@ final class RouteOrderTune {
     boolean brief;
     private static final int EARNS = Integer.getInteger("pkc.order.earns", 10);
     private static final int EARNS_BEFORE = 3;
+    private static final int EARNS_MORE = 5;
     private static final double EARNS_BLOCK = 20.0;
     private List<Grab> grabbed = Collections.emptyList();
     private Plan grabbedOf;
@@ -859,7 +860,15 @@ final class RouteOrderTune {
         List<Earned> all = new ArrayList<Earned>();
         if (grabbedOf != null && same(best, grabbedOf)) {
             Map<Integer, Integer> each = new HashMap<Integer, Integer>();
-            grabbed.stream().filter(grab -> grab.miss >= NEARLY && grab.miss < FAR).sorted(Comparator.comparingDouble(grab -> time(grab.hop, grab.leg) + grab.before - time(grab.hop, best.legs[grab.hop]) + EARNS_BLOCK * Math.sqrt(grab.miss))).filter(grab -> each.merge(grab.hop, 1, Integer::sum) <= EARNS).forEach(grab -> paid(best, grab.hop, grab.leg, grab.before, grab.legs, all));
+            grabbed.stream().filter(grab -> grab.miss >= NEARLY && grab.miss < FAR).sorted(Comparator.comparingDouble(grab -> time(grab.hop, grab.leg) + grab.before - time(grab.hop, best.legs[grab.hop]) + EARNS_BLOCK * Math.sqrt(grab.miss))).filter(grab -> each.merge(grab.hop, 1, Integer::sum) <= EARNS).forEach(grab -> {
+                paid(best, grab.hop, grab.leg, grab.before, grab.legs, all);
+                for (int more = 1; grab.before == 0 && more <= EARNS_MORE; more++) {
+                    Plan plan = more != MOST_BEFORE && time(grab.hop, grab.leg) + more < time(grab.hop, best.legs[grab.hop]) ? best.later(grab.hop, grab.leg, more) : null;
+                    if (plan != null) {
+                        all.add(new Earned(grab.hop, grab.legs, plan));
+                    }
+                }
+            });
         }
         for (int hop = 0; hop < hops; hop++) {
             int run = best.runs[hop];
