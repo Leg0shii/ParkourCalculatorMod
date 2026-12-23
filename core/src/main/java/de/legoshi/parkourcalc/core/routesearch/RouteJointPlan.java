@@ -19,6 +19,7 @@ final class RouteJointPlan {
     private static final double TOUCH = 1.0e-9;
     private static final double TOUCH_HEIGHT = 1.0e-7;
     private static final double PRESS = 1.0e-4;
+    private static final boolean BOTH_SIDES = !"false".equals(System.getProperty("pkc.route.jointBothSides"));
     private static final boolean UP = !"false".equals(System.getProperty("pkc.route.jointUp"));
     private static final double CUT = 0.00499;
     private static final double CUT_OUT = 0.00501;
@@ -1066,12 +1067,16 @@ final class RouteJointPlan {
             double b = over(chain.meantZ[t], chain.low[2 * t + 1], chain.high[2 * t + 1]);
             for (int i = 0; i < 2; i++) {
                 double v = i == 0 ? a : b;
-                Choice c = v == 0.0 ? null : why[4 * t + 2 * i + (v < 0.0 ? 0 : 1)];
-                if (c != null) {
-                    if (c.price == 0.0) {
-                        out.add(c);
+                double crossed = BOTH_SIDES ? chain.low[2 * t + i] - chain.high[2 * t + i] : 0.0;
+                for (int side = 0; side < 2; side++) {
+                    double worth = crossed > 0.0 ? Math.max(crossed, Math.abs(v)) : (side == 0 ? v < 0.0 : v > 0.0) ? Math.abs(v) : 0.0;
+                    Choice c = worth == 0.0 ? null : why[4 * t + 2 * i + side];
+                    if (c != null) {
+                        if (c.price == 0.0) {
+                            out.add(c);
+                        }
+                        c.price = Math.max(c.price, worth);
                     }
-                    c.price = Math.max(c.price, Math.abs(v));
                 }
             }
         }
