@@ -445,11 +445,7 @@ final class PlanReach {
         if (out == null || out.drift == null) {
             return out;
         }
-        PlanDrift drift = null;
-        for (double[] rect : map.surfaces[surface].rects) {
-            PlanDrift part = out.drift.inside(rect[0], rect[1], rect[2], rect[3]);
-            drift = drift == null ? part : part == null ? drift : PlanDrift.joined(drift, part);
-        }
+        PlanDrift drift = out.drift.inside(map.surfaces[surface].rects);
         if (drift == null) {
             return null;
         }

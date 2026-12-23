@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.List;
+
 final class PlanDrift {
 
     static final int EAST = 1;
@@ -64,12 +66,28 @@ final class PlanDrift {
                 | (low(slowZ) - p > 0.0 ? SOUTH : 0) | (high(fastZ) + p < 0.0 ? NORTH : 0);
     }
 
-    PlanDrift inside(double fromX, double toX, double fromZ, double toZ) {
-        double x0 = Math.max(west, fromX);
-        double x1 = Math.min(east, toX);
-        double z0 = Math.max(north, fromZ);
-        double z1 = Math.min(south, toZ);
-        return x0 > x1 || z0 > z1 ? null : new PlanDrift(x0, x1, z0, z1, slowX, fastX, slowZ, fastZ);
+    PlanDrift inside(List<double[]> rects) {
+        double x0 = Double.POSITIVE_INFINITY;
+        double x1 = Double.NEGATIVE_INFINITY;
+        double z0 = Double.POSITIVE_INFINITY;
+        double z1 = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < rects.size(); i++) {
+            double[] rect = rects.get(i);
+            double fromX = Math.max(west, rect[0]);
+            double toX = Math.min(east, rect[1]);
+            double fromZ = Math.max(north, rect[2]);
+            double toZ = Math.min(south, rect[3]);
+            if (fromX <= toX && fromZ <= toZ) {
+                x0 = Math.min(x0, fromX);
+                x1 = Math.max(x1, toX);
+                z0 = Math.min(z0, fromZ);
+                z1 = Math.max(z1, toZ);
+            }
+        }
+        if (x0 > x1) {
+            return null;
+        }
+        return x0 == west && x1 == east && z0 == north && z1 == south ? this : new PlanDrift(x0, x1, z0, z1, slowX, fastX, slowZ, fastZ);
     }
 
     PlanDrift slowedTo(double most) {
