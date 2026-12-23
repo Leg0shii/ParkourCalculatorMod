@@ -8,6 +8,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,11 @@ final class RouteJointScript {
     static final double SNEAK_PART = Math.sqrt(2.0) * MovementRules.INPUT_SCALE * MovementRules.SNEAK_SCALE;
     private static final boolean SOFT = !"false".equals(System.getProperty("pkc.route.jointSoft"));
     private static final double W_PART = MovementRules.INPUT_SCALE;
+    private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.jointPasses"));
+    private static final boolean KICKS = !"false".equals(System.getProperty("pkc.route.jointKicks"));
+    private static final double WATER_KICK = 0.30000001192092896;
+    private static final int CLOSED_WITHIN = 40;
+    private static final double SIDEWAYS = Math.sqrt(0.5);
 
     static final class Step {
         double from;
@@ -57,10 +63,34 @@ final class RouteJointScript {
         boolean walks;
         boolean soft;
         boolean sneaks;
+        boolean skewed;
+        boolean kicks;
         double[] cell;
         double[] cellAfter;
         double[] slime;
         int tick;
+
+        double ground() {
+            return skewed ? skewedGround(radius) : (radius - MovementRules.SPRINT_JUMP_PUSH) / MovementRules.INPUT_SCALE;
+        }
+
+        Step skewed() {
+            Step s = copy();
+            double push = SIDEWAYS * ground();
+            s.radius = Math.hypot(MovementRules.SPRINT_JUMP_PUSH + push, push);
+            s.skewed = true;
+            return s;
+        }
+
+        private static double skewedGround(double radius) {
+            double b = SIDEWAYS * MovementRules.SPRINT_JUMP_PUSH;
+            return Math.sqrt(b * b + radius * radius - (double) MovementRules.SPRINT_JUMP_PUSH * MovementRules.SPRINT_JUMP_PUSH) - b;
+        }
+
+        double aside() {
+            double push = SIDEWAYS * ground();
+            return Math.toDegrees(Math.atan2(push, MovementRules.SPRINT_JUMP_PUSH + push));
+        }
 
         Step copy() {
             Step s = new Step();
@@ -96,6 +126,8 @@ final class RouteJointScript {
             s.walks = walks;
             s.soft = soft;
             s.sneaks = sneaks;
+            s.skewed = skewed;
+            s.kicks = kicks;
             s.cell = cell;
             s.cellAfter = cellAfter;
             s.slime = slime;
@@ -131,6 +163,7 @@ final class RouteJointScript {
         }
 
         final Map<Long, double[][]> sweep = new HashMap<Long, double[][]>();
+        final Map<double[][], double[][][]> roomy = new HashMap<double[][], double[][][]>();
         final Map<Long, double[][]> edges = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> still = new HashMap<Long, double[][]>();
         final Map<Long, double[][]> tops = new HashMap<Long, double[][]>();
@@ -157,9 +190,11 @@ final class RouteJointScript {
     final int[] stayOf;
     final List<Stay> stays = new ArrayList<Stay>();
     final boolean whole;
+    final FastPlayer end;
     Step last;
     private final int[] eras;
     private int offset;
+    private List<double[]>[] passing;
 
     RouteJointScript(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws) {
         this.world = world;
@@ -184,7 +219,7 @@ final class RouteJointScript {
             double[] flow = movement.waterPush(b);
             movement.tick(p, keys[i]);
             path[i + 1] = new double[]{p.posX, p.posZ};
-            steps[i] = read(i, keys[i], b, p, at(i), i == 0 ? !b.sprinting && b.jumpMovementFactor < 0.021F : collidedEarlier);
+            steps[i] = read(i, keys[i], b, p, at(i), i == 0 ? b.jumpMovementFactor < 0.021F : collidedEarlier);
             if (steps[i].wet && Math.abs(flow[0]) + Math.abs(flow[1]) > 1.0e-9) {
                 Step before = i == 0 ? null : steps[i - 1];
                 double x = before == null ? b.motionX : before.stopX ? 0.0 : before.carry * (path[i][0] - path[i - 1][0]);
@@ -199,6 +234,7 @@ final class RouteJointScript {
             collidedEarlier = b.collidedHorizontally || steps[i].sneaks || steps[i].soft;
         }
         whole = dry;
+        end = p;
         if (p.onGround) {
             Step under = new Step();
             under.from = p.posY;
@@ -231,6 +267,10 @@ final class RouteJointScript {
     }
 
     Step[][] plain;
+    private static final int MOST_INSIDE = 4;
+    private static final boolean BLIPS = !"false".equals(System.getProperty("pkc.route.jointBlips"));
+    private static final List<double[]> NONE = new ArrayList<double[]>();
+    private List<double[]> inside;
 
     RouteJointScript(RouteJointPool pool, RouteJointPool.Row row, int lean) {
         world = pool.world;
@@ -239,6 +279,7 @@ final class RouteJointScript {
         eras = eras(worlds);
         offset = row.offset;
         whole = true;
+        end = null;
         int n = row.ticks();
         steps = new Step[n];
         path = new double[n + 1][];
@@ -317,7 +358,7 @@ final class RouteJointScript {
     }
 
     FastWorld at(int tick) {
-        return worlds == null ? world : worlds[Math.min(tick + offset, worlds.length - 1)];
+        return worlds == null ? world : worlds[Math.max(0, Math.min(tick + offset, worlds.length - 1))];
     }
 
     private int era(int tick) {
@@ -368,7 +409,7 @@ final class RouteJointScript {
         Step[] out = steps.clone();
         Step s = steps[0].copy();
         s.walks = walks;
-        s.radius = s.jump ? W_PART * groundPush(start, s.drag, walks) + (walks ? 0.0 : MovementRules.SPRINT_JUMP_PUSH) : groundPush(start, s.drag, walks);
+        s.radius = s.jump && !walks ? W_PART * groundPush(start, s.drag, false) + MovementRules.SPRINT_JUMP_PUSH : groundPush(start, s.drag, walks);
         out[0] = s;
         if (steps.length > 1 && !steps[1].grounded && !steps[1].wet && !steps[1].sneaks) {
             out[1] = steps[1].copy();
@@ -418,6 +459,11 @@ final class RouteJointScript {
             s.rises = true;
             s.floor = b.posY + b.motionY;
         }
+        if (BLIPS && !b.onGround && p.onGround && b.motionY < 0.0 && !s.wet && Math.abs(p.posY - b.posY) < SAME && !held(w, b) && !held(w, p)) {
+            s.stands = false;
+            s.rises = true;
+            s.floor = Math.max(b.posY + b.motionY, under(w, b));
+        }
         s.jump = s.grounded && (keys & FastMovement.JUMP) != 0 && b.jumpTicks <= 1 && !p.onGround;
         s.bumps = p.collidedVertically && !p.onGround;
         s.ladder = !s.wet && (p.medium & Movement189.MEDIUM_LADDER) != 0;
@@ -451,8 +497,9 @@ final class RouteJointScript {
             s.drag = MovementRules.WATER_DRAG;
             s.carry = MovementRules.WATER_DRAG;
             s.radius = MovementRules.AIR_PUSH;
+            s.kicks = KICKS && p.collidedHorizontally && Math.abs(p.motionY - WATER_KICK) < 1.0e-6;
         } else if (s.jump) {
-            s.radius = b.collidedHorizontally || s.soft ? W_PART * groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
+            s.radius = b.collidedHorizontally || s.soft ? groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
         } else if (b.onGround) {
             s.radius = groundPush(slip, b.collidedHorizontally);
             s.stroll = W_PART * groundPush(slip, true);
@@ -611,25 +658,108 @@ final class RouteJointScript {
         return around(s, s.pools, 6, x, z, tick);
     }
 
+    double[][] kicked(Step s, double x, double z, int tick) {
+        int cx = floor(x);
+        int cz = floor(z);
+        FastWorld w = at(tick);
+        double low = s.from + MovementRules.STEP_HEIGHT + (s.to - s.from) * MovementRules.WATER_DRAG - 0.02;
+        double high = low + MovementRules.HEIGHT;
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] b : boxes(w, cx, cz, low, high)) {
+            if (b[4] > low + SAME && b[1] < high - SAME) {
+                out.add(wide(b));
+            }
+        }
+        for (int bx = cx - 2; bx <= cx + 2; bx++) {
+            for (int bz = cz - 2; bz <= cz + 2; bz++) {
+                for (int y = floor(low); y <= floor(high); y++) {
+                    if (w.at(bx, y, bz).has(BlockKind.WATER)) {
+                        out.add(new double[]{bx - HALF, bx + 1 + HALF, bz - HALF, bz + 1 + HALF});
+                    }
+                }
+            }
+        }
+        return widest(out).toArray(new double[0][]);
+    }
+
     private double[][] around(Step s, Map<Long, double[][]> known, int what, double x, double z, int tick) {
         int cx = floor(x);
         int cz = floor(z);
-        long key = ((long) era(tick) << 48) ^ ((long) (cx & 0xffffff) << 24) ^ (cz & 0xffffff);
+        List<double[]> through = what < 2 && passing != null && tick >= 0 && tick < passing.length && passing[tick] != null ? passing[tick] : NONE;
+        if (!through.isEmpty()) {
+            return gather(s, what, cx, cz, at(tick), through);
+        }
+        List<double[]> free = what < 2 && tick + offset <= MOST_INSIDE ? inside() : NONE;
+        long key = ((long) era(tick) << 48) ^ ((long) (cx & 0xffffff) << 24) ^ (cz & 0xffffff) ^ (free.isEmpty() ? 0L : 1L << 62);
         double[][] out = known.get(key);
         if (out == null) {
-            out = gather(s, what, cx, cz, at(tick));
+            out = gather(s, what, cx, cz, at(tick), free);
             known.put(key, out);
         }
         return out;
     }
 
-    private static double[][] gather(Step s, int what, int cx, int cz, FastWorld w) {
+    void passes(double[] x, double[] z, Step[] now, int first, int n) {
+        passing = null;
+        if (!PASSES || eraCount() < 2) {
+            return;
+        }
+        List<double[]> before = NONE;
+        for (int t = first; t < n; t++) {
+            boolean unknown = t < first + 2;
+            if (!unknown && before.isEmpty() && era(t) == era(t - 1)) {
+                continue;
+            }
+            List<double[]> in = overlapped(at(t), x[t], now[t].from, z[t]);
+            if (!in.isEmpty()) {
+                List<double[]> had = boxes(at(t - (unknown ? CLOSED_WITHIN : 1)), floor(x[t]), floor(z[t]), now[t].from, now[t].from + MovementRules.HEIGHT);
+                List<double[]> kept = before;
+                in.removeIf(b -> among(had, b) && !among(kept, b));
+            }
+            before = in;
+            if (!in.isEmpty()) {
+                if (passing == null) {
+                    passing = new List[n];
+                }
+                passing[t] = in;
+            }
+        }
+    }
+
+    private static List<double[]> overlapped(FastWorld w, double x, double y, double z) {
+        List<double[]> out = new ArrayList<double[]>();
+        for (double[] b : boxes(w, floor(x), floor(z), y, y + MovementRules.HEIGHT)) {
+            double[] r = wide(b);
+            if (b[4] > y + SAME && b[1] < y + MovementRules.HEIGHT - SAME && r[0] + SAME < x && r[1] - SAME > x && r[2] + SAME < z && r[3] - SAME > z) {
+                out.add(b);
+            }
+        }
+        return out;
+    }
+
+    private List<double[]> inside() {
+        if (inside == null) {
+            inside = overlapped(at(-offset), start.posX, start.posY, start.posZ);
+        }
+        return inside;
+    }
+
+    private static boolean among(List<double[]> all, double[] box) {
+        for (double[] other : all) {
+            if (Arrays.equals(other, box)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double[][] gather(Step s, int what, int cx, int cz, FastWorld w, List<double[]> free) {
         List<double[]> out = new ArrayList<double[]>();
         double low = what == 1 ? s.jump && s.rises ? s.to + MovementRules.STEP_HEIGHT : s.to : Math.min(Math.min(s.from, s.to), s.floor);
         double high = (what == 1 ? s.to : Math.max(s.from, s.to)) + MovementRules.HEIGHT;
         if (what < 2) {
             for (double[] b : boxes(w, cx, cz, low, high)) {
-                if (b[4] > low + 1.0e-9 && b[1] < high - 1.0e-9) {
+                if (b[4] > low + 1.0e-9 && b[1] < high - 1.0e-9 && !among(free, b)) {
                     out.add(wide(b));
                 }
             }

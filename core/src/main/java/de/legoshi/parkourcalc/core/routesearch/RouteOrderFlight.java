@@ -995,6 +995,33 @@ final class RouteOrderFlight {
         presses = true;
     }
 
+    boolean proves(RouteOrderLabel label, int hops, List<double[]> goal, double most) {
+        enough = most;
+        try {
+            return solve(label, hops, 0.0, 0.0, goal, most);
+        } finally {
+            enough = Double.POSITIVE_INFINITY;
+        }
+    }
+
+    double misses(RouteOrderLabel label, int hops, List<double[]> goal, double cut) {
+        presses = false;
+        hard = false;
+        proves(label, hops, goal, cut);
+        return label.miss;
+    }
+
+    double bends(RouteOrderLabel label, int hops, List<double[]> goal, double cut) {
+        double least = misses(label, hops, goal, cut);
+        List<RouteOrderLabel.Turn> before = label.turns;
+        turned(label, hops, 0.0, 0.0, goal, LOOSE);
+        if (label.miss >= least) {
+            label.turns = before;
+            return least;
+        }
+        return label.miss;
+    }
+
     void screen(RouteOrderLabel label, int hops, List<double[]> goal, double cut) {
         enough = cut;
         presses = false;

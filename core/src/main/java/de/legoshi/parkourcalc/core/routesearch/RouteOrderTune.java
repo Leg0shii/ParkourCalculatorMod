@@ -164,6 +164,7 @@ final class RouteOrderTune {
     }
 
     int limit = MOST_TRIED;
+    boolean cheap;
     boolean brief;
     private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
@@ -294,6 +295,9 @@ final class RouteOrderTune {
             if (sure != best) {
                 best = sure;
                 continue;
+            }
+            if (cheap) {
+                return best.end;
             }
             widened();
             Plan before = base;
