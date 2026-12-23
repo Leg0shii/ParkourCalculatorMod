@@ -94,6 +94,7 @@ final class RouteFeed {
     private double shownRate;
     private int level = FULL;
     private long gainedAt;
+    private boolean planLanded;
     private int stops;
     private boolean closing;
     private boolean cut;
@@ -147,6 +148,10 @@ final class RouteFeed {
         return System.nanoTime() - gainedAt;
     }
 
+    synchronized boolean planLanded() {
+        return planLanded;
+    }
+
     synchronized double gainSeconds() {
         return (gainedAt - began) / 1.0e9;
     }
@@ -176,6 +181,7 @@ final class RouteFeed {
         kept = null;
         shownRate = Double.NaN;
         gainedAt = System.nanoTime();
+        planLanded |= from.startsWith("plan");
         gains.add(new Gain(rows.size(), from, gainedAt));
         pending = new Candidate(Collections.<List<InputRow>>emptyList(), rows, false);
         pending.source = from;
