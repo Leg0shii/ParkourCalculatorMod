@@ -68,6 +68,8 @@ final class RouteOrderTune {
     private static final double NEARLY = 0.03 * 0.03;
     private static final double CLOSE = 0.02 * 0.02;
     private static final int CLOSE_EACH = 4;
+    private static final int FITS = 24;
+    private static final boolean CLIMBS_FIRST = !"false".equals(System.getProperty("pkc.order.climbsFirst"));
 
     private final ConcurrentLinkedQueue<RouteOrderFlight> flights = new ConcurrentLinkedQueue<RouteOrderFlight>();
     private final Supplier<RouteOrderFlight> fresh;
@@ -158,6 +160,7 @@ final class RouteOrderTune {
 
     int limit = MOST_TRIED;
     boolean brief;
+    private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
 
     private boolean goes() {
@@ -291,7 +294,23 @@ final class RouteOrderTune {
             boolean again = ranked != null && same(best, rankedOf);
             List<Plan> sooner = again ? ranked : moved(best, true);
             if (!again) {
-                sooner.addAll(climbed(best));
+                judged.clear();
+                List<Plan> climbs = climbed(best);
+                if (CLIMBS_FIRST && !climbs.isEmpty() && sooner.size() + climbs.size() > LOOKED && best.end.x != null) {
+                    ranked(best, climbs);
+                    climbs = new ArrayList<Plan>(near.keySet());
+                    List<Plan> fits = climbs.stream().filter(plan -> judged.get(plan) <= NEARLY).sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(judged.get(plan)))).limit(FITS).collect(Collectors.toList());
+                    List<Plan> tried = improved(fits, Double.POSITIVE_INFINITY);
+                    Plan climb = given(tried, best, together(best, tried));
+                    if (note != null) {
+                        note.accept(String.format(Locale.ROOT, "CLIMBS FIRST %d of %d fit in %.2f s, now %d", fits.size(), climbs.size(), (System.nanoTime() - t0) / 1.0e9, climb == null ? 0 : total(climb)));
+                    }
+                    if (climb != null) {
+                        best = further(best, climb);
+                        continue;
+                    }
+                }
+                sooner.addAll(climbs);
             }
             ranked = again ? ranked : promising(best, sooner);
             rankedOf = best;
@@ -843,6 +862,10 @@ final class RouteOrderTune {
         if (all.size() <= LOOKED || from.end.x == null) {
             return all;
         }
+        return ranked(from, all);
+    }
+
+    private List<Plan> ranked(Plan from, List<Plan> all) {
         double[] worths = from.end.worths;
         if (worths != null) {
             all.sort(Comparator.comparingDouble(plan -> gain(plan, from, worths)));
@@ -855,6 +878,11 @@ final class RouteOrderTune {
         near = Collections.emptyMap();
         Set<Plan> rounds = ConcurrentHashMap.newKeySet();
         all.parallelStream().forEach(plan -> {
+            Double told = judged.get(plan);
+            if (told != null) {
+                worth.put(plan, told);
+                return;
+            }
             int changed = changed(plan, from);
             int until = Math.min(hops, changed + 1 + AFTER);
             int anchor = Math.max(-1, changed - BEFORE);
@@ -892,6 +920,7 @@ final class RouteOrderTune {
             worth.put(to, worth.remove(plan));
             all.set(all.indexOf(plan), to);
         }
+        judged.putAll(worth);
         near = all.stream().filter(plan -> total(plan) < total(from) - 1).collect(Collectors.toMap(plan -> plan, worth::get));
         List<Plan> looked = all;
         return Stream.concat(looked.stream().sorted(Comparator.comparingDouble(worth::get)).limit(LOOKED / 2), looked.stream().sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(worth.get(plan)))).limit(LOOKED / 2)).distinct().collect(Collectors.toList());
