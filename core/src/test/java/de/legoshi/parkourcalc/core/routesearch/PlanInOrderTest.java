@@ -72,6 +72,26 @@ public class PlanInOrderTest {
     }
 
     @Test
+    public void refusingAtTheRootFirstLeavesTheSameWays() {
+        List<List<String>> plans = new ArrayList<List<String>>();
+        for (boolean rootFirst : new boolean[]{false, true}) {
+            List<int[]> found = new ArrayList<int[]>();
+            PlanWhole.Config config = into(found);
+            config.rootFirst = rootFirst;
+            PlanWhole search = new PlanWhole(world, null, from, goal(), config);
+            List<String> said = new ArrayList<String>();
+            for (int ticks = shortest.ticks - 4; ticks <= shortest.ticks; ticks++) {
+                PlanWhole.Misses misses = search.misses(ticks, () -> false);
+                said.add(ticks + " " + misses.ways + " " + misses.plans + " " + misses.open);
+            }
+            assertTrue(search.inOrder(order, shortest.ticks, () -> false));
+            said.add(Arrays.toString(found.get(0)));
+            plans.add(said);
+        }
+        assertEquals(plans.get(0), plans.get(1));
+    }
+
+    @Test
     public void aStartThatHangsOnTheLadderIsNoContactOfItsOwn() {
         Movement189 movement = new Movement189(world);
         FastPlayer hangs = from.copy();
