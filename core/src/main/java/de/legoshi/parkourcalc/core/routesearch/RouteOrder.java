@@ -77,6 +77,7 @@ final class RouteOrder {
     private static final int TOUCHES = 4;
     private static final int TURN = 6;
     private static final double SHIFT = 0.75;
+    private static final double STRIP_ROOM = Double.parseDouble(System.getProperty("pkc.order.stripRoom", "6.0"));
     private static final double SAME_GRIP = 8.0;
     private static final double SAME_FALL = 32.0;
     private static final double SAME_BOUNCE = 20.0;
@@ -99,7 +100,7 @@ final class RouteOrder {
     private static final boolean STRIPS = !"false".equals(System.getProperty("pkc.order.strips"));
     private static final int LETS = Integer.getInteger("pkc.order.lets", 4);
     private static final boolean SPRINGS = !"false".equals(System.getProperty("pkc.order.springs"));
-    private static final double LEANS_SECONDS = Double.parseDouble(System.getProperty("pkc.order.leansSeconds", "3.0"));
+    private static final double LEANS_SECONDS = Double.parseDouble(System.getProperty("pkc.order.leansSeconds", "0.0"));
     private static final double LEANS_QUICK = 0.3;
     private static final double LEANS_FROM = 0.01;
     private static final int SPRINGS_LATER = Integer.getInteger("pkc.order.springsLater", 1);
@@ -3409,7 +3410,7 @@ final class RouteOrder {
             double dz = outside(z[from.tick], ladder.z);
             double away = Math.hypot(dx, dz);
             double speed = away <= SHIFT ? 0.0 : (from.moveX * dx + from.moveZ * dz) / away;
-            double moved = SHIFT;
+            double moved = SHIFT + (from.before != null && from.before.surface == from.surface ? STRIP_ROOM : 0.0);
             double slip = map.surfaces[from.surface].slipperiness;
             int leaves = run + later;
             for (int t = 0; t < leaves + climb.touch && moved < away; t++) {
