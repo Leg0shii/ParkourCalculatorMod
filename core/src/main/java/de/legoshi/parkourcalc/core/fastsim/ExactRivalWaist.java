@@ -95,7 +95,7 @@ final class ExactRivalWaist {
         List<List<ProofSearch.Entry>> kept = alive(layers);
         won = new double[kept.size() + 1];
         asked = new double[kept.size() + 1];
-        File file = PARTS.isEmpty() || truth != null || ONLY != null ? null : new File(PARTS);
+        File file = PARTS.isEmpty() || truth != null || ONLY != null || problem.modes != null ? null : new File(PARTS);
         if (file != null && file.exists()) resume(file);
         else {
             ExactRivalParts.Part whole = new ExactRivalParts.Part(kept, 0L, 0, "", 1.0);
@@ -130,6 +130,7 @@ final class ExactRivalWaist {
             closed = had.closed;
             before = had.refused;
             runs = had.runs;
+            rounded |= had.rounded;
             history.addAll(had.history);
             String now = ExactRivalParts.program();
             for (String line : history) {
@@ -155,7 +156,7 @@ final class ExactRivalWaist {
         }
         history.add(ExactRivalParts.program());
         try {
-            ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, history).save(file, question(), shape());
+            ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history).save(file, question(), shape());
             if (say != null) say.accept(String.format(Locale.ROOT, "WAIST STORED %d open parts in %s after run %d", left.size(), file, runs + 1));
         } catch (IOException e) {
             throw new IllegalStateException(e);
