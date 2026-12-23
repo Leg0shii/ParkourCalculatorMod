@@ -23,6 +23,7 @@ final class RouteChainOrders {
     private static final int WIDE = Integer.getInteger("pkc.route.ordersWide", 2);
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ordersPatience", "12"));
     private static final int FRUITLESS = Integer.getInteger("pkc.route.ordersFruitless", 3);
+    private static final boolean TRACE = Boolean.getBoolean("pkc.route.ordersTrace");
     private static final int THREADS_EACH = 7;
     private static final int FEW_THREADS = 3;
     private static final int MOST_ORDERS = 200;
@@ -192,6 +193,9 @@ final class RouteChainOrders {
         RouteOrderLane lane = new RouteOrderLane(worlds, goal, map, threads, () -> over.getAsBoolean() || overtaken(order, now)
                 || !wide && now[0] == places.length - 1 && System.nanoTime() - since > PATIENCE * 1.0e9);
         lane.wide = wide;
+        if (TRACE) {
+            lane.note = this::trace;
+        }
         lane.found = way -> {
             synchronized (this) {
                 now[0] = Math.min(now[0], way.keys.length);
@@ -200,6 +204,10 @@ final class RouteChainOrders {
             found.accept(way.keys, way.yaws);
         };
         lane.better(origin.copy(), places);
+    }
+
+    private synchronized void trace(String text) {
+        note.append(String.format(Locale.ROOT, "%n%.2f ORDER %s", (System.nanoTime() - began) / 1.0e9, text));
     }
 
     private int reach() {

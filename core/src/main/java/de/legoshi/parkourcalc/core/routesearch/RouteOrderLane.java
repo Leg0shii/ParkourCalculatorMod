@@ -19,6 +19,8 @@ final class RouteOrderLane {
 
     private static final int BATCH = 16;
     private static final int SPARE = 4;
+    private static final double EVERY = Double.parseDouble(System.getProperty("pkc.order.steerEvery", "3"));
+    private static final int FEW = 1;
 
     private final IntFunction<FastWorld> worlds;
     private final RouteGoal goal;
@@ -32,6 +34,8 @@ final class RouteOrderLane {
     double[][] known;
     boolean wide;
     private PlanSearch.Given best;
+    private long steered;
+    private int plannedTicks;
     private final Set<String> seen = new HashSet<String>();
 
     RouteOrderLane(IntFunction<FastWorld> worlds, RouteGoal goal, RouteChainMap map, int threads, BooleanSupplier stopped) {
@@ -61,7 +65,11 @@ final class RouteOrderLane {
             }
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
-                search.solved = label -> land(start, rects, label, was - 1);
+                search.solved = label -> {
+                    if (due(label)) {
+                        land(start, rects, label, was - 1);
+                    }
+                };
                 search.nearly.clear();
                 search.ends.clear();
                 search.ends.add(end);
@@ -90,6 +98,16 @@ final class RouteOrderLane {
             crew.shutdown();
         }
         return best;
+    }
+
+    private boolean due(RouteOrderLabel end) {
+        synchronized (seen) {
+            long now = System.nanoTime();
+            boolean due = steered == 0L || now - steered > EVERY * 1.0e9 || plannedTicks - end.tick <= FEW;
+            plannedTicks = end.tick;
+            steered = due ? now : steered;
+            return due;
+        }
     }
 
     private static List<double[]> rects(AABB region) {
@@ -126,6 +144,12 @@ final class RouteOrderLane {
         return best;
     }
 
+    private RouteOrderExact exact(List<double[]> rects) {
+        RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), worlds, goal, rects);
+        exact.stopped = stopped;
+        return exact;
+    }
+
     private void land(FastPlayer start, List<double[]> rects, RouteOrderLabel end, int most) {
         synchronized (seen) {
             if (end.tick > most || best != null && best.keys.length <= end.tick || !seen.add(search.ticks(end) + search.order(end))) {
@@ -133,7 +157,7 @@ final class RouteOrderLane {
             }
         }
         List<RouteOrderLabel> chain = end.settled().chain();
-        RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), worlds, goal, rects);
+        RouteOrderExact exact = exact(rects);
         PlanSearch.Given way = exact.land(start, 0, chain.get(0).before, chain);
         if (note != null) {
             note.accept("at once: " + exact.note() + " of" + search.ticks(end) + search.order(end));
@@ -167,7 +191,7 @@ final class RouteOrderLane {
             PlanSearch.Given[] ways = new PlanSearch.Given[now.size()];
             RouteOrder.run(crew, now.size(), i -> {
                 List<RouteOrderLabel> chain = now.get(i).settled().chain();
-                RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), worlds, goal, rects);
+                RouteOrderExact exact = exact(rects);
                 ways[i] = exact.land(start, 0, chain.get(0).before, chain);
                 if (note != null) {
                     note.accept("exact: " + exact.note() + " of" + search.ticks(now.get(i)) + search.order(now.get(i)));

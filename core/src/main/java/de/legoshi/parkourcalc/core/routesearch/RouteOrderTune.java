@@ -166,7 +166,7 @@ final class RouteOrderTune {
             List<Plan> starts = solved(moved(best, true).stream().filter(plan -> Arrays.equals(plan.legs, from.legs)).collect(Collectors.toList()));
             Plan quick = together(best, starts);
             if (quick != null) {
-                best = quick;
+                best = further(best, quick);
                 continue;
             }
             widened();
@@ -176,7 +176,7 @@ final class RouteOrderTune {
             }
             Plan all = together(best, starts);
             if (all != null) {
-                best = all;
+                best = further(best, all);
                 continue;
             }
             starts = cornered(starts);
@@ -242,6 +242,27 @@ final class RouteOrderTune {
             }
         }
         return solved(all).stream().filter(plan -> plan.miss() <= most).min(Comparator.comparingInt(plan -> plan.end.tick)).orElse(null);
+    }
+
+    private Plan further(Plan from, Plan to) {
+        Plan before = from;
+        Plan now = to;
+        while (goes()) {
+            int[] runs = now.runs.clone();
+            for (int i = 0; i < hops; i++) {
+                runs[i] = now.legs[i] == before.legs[i] ? Math.max(0, 2 * now.runs[i] - before.runs[i]) : now.runs[i];
+            }
+            if (Arrays.equals(runs, now.runs)) {
+                return now;
+            }
+            Plan next = new Plan(runs, now.legs).solved();
+            if (next.miss() > most) {
+                return now;
+            }
+            before = now;
+            now = next;
+        }
+        return now;
     }
 
     private List<Plan> cornered(List<Plan> all) {
