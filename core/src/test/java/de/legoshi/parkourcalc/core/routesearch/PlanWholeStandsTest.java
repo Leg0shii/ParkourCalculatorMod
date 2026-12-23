@@ -4,8 +4,10 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -84,5 +86,57 @@ public class PlanWholeStandsTest {
         double[] south = {0.0, 1.6, 5.0, 9.0};
         List<double[]> left = sides.stands(4, player, Arrays.asList(north, south, new double[]{3.0, 4.6, 0.0, 9.0}), 0.0, false);
         assertEquals(Arrays.asList(north, south), left);
+    }
+
+    @Test
+    public void aSquareOfOverlappingTilesBecomesOneTile() {
+        List<double[]> joined = PlanWholeStands.joined(Arrays.asList(tile(1, 1), tile(0, 0), tile(1, 0), tile(0, 1)));
+        assertEquals(1, joined.size());
+        assertArrayEquals(new double[]{-0.3, 2.3, -0.3, 2.3}, joined.get(0), 0.0);
+    }
+
+    @Test
+    public void tilesThatOnlyMeetAtACornerStayApart() {
+        List<double[]> tiles = Arrays.asList(tile(0, 0), tile(1, 1));
+        assertSame(tiles, PlanWholeStands.joined(tiles));
+    }
+
+    @Test
+    public void joiningStartsOverWithoutAskingSettledPairsAgain() {
+        Random random = new Random(5);
+        for (int round = 0; round < 3000; round++) {
+            List<double[]> tiles = new ArrayList<double[]>();
+            for (int i = 0; i < 2 + round % 17; i++) {
+                double[] tile = tile(random.nextInt(4), random.nextInt(4));
+                tile[1] += random.nextInt(5) == 0 ? 0.5 : 0.0;
+                tiles.add(tile);
+            }
+            List<double[]> expected = startingOver(tiles);
+            List<double[]> joined = PlanWholeStands.joined(tiles);
+            assertEquals(expected.size(), joined.size());
+            for (int i = 0; i < expected.size(); i++) {
+                assertArrayEquals(expected.get(i), joined.get(i), 0.0);
+            }
+        }
+    }
+
+    private static List<double[]> startingOver(List<double[]> tiles) {
+        List<double[]> out = new ArrayList<double[]>(tiles);
+        for (int i = 0; i < out.size(); i++) {
+            for (int k = 0; k < out.size(); k++) {
+                double[] both = k == i ? null : PlanWholeStands.joined(out.get(i), out.get(k));
+                if (both != null) {
+                    out.set(i, both);
+                    out.remove(k);
+                    i = -1;
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    private static double[] tile(int x, int z) {
+        return new double[]{x - 0.3, x + 1.3, z - 0.3, z + 1.3};
     }
 }
