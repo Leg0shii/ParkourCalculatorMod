@@ -199,20 +199,24 @@ public final class ProofMain {
         for (int far = 15; refused >= far; far += 15) refused = problem(p, far).least() - 1;
         int best = 0;
         int step = 3;
+        int failed = ExactCase.NEVER;
+        double usual = 0.0;
         double first = 0.0;
         double one = Double.parseDouble(System.getProperty("pkc.proof.seconds", "18"));
         while ((System.nanoTime() - begin) / 1e9 < most && (best == 0 || refused < best - 1)) {
-            int horizon = best > 0 && refused + step >= best ? best - 1 : refused + step;
+            int half = failed == ExactCase.NEVER ? refused + step : (refused + failed) / 2;
+            int horizon = best > 0 && failed >= best ? best - 1 : Math.max(refused + 1, best > 0 ? half : Math.min(refused + step, half));
             boolean look = horizon > refused + 1;
             long since = System.nanoTime();
             double left = most - (since - begin) / 1e9;
             landed = 0;
             possible = 0;
-            boolean gone = ask(p, horizon + 1, horizon, (long) (Math.min(left, look ? 4.0 : one) * 1e9));
+            boolean gone = ask(p, horizon + 1, horizon, (long) (Math.min(left, look ? 2.0 + 3.0 * usual : one) * 1e9));
             double seconds = (System.nanoTime() - since) / 1e9;
             if (gone) {
                 refused = horizon;
-                step = seconds < 0.5 ? Math.min(12, 2 * step) : seconds < 2.0 ? 2 : 1;
+                usual = seconds;
+                step = seconds < 0.5 ? Math.min(12, 2 * step) : seconds < 2.0 ? 3 : seconds < 5.0 ? 2 : 1;
                 continue;
             }
             refused = Math.max(refused, possible - 1);
@@ -221,8 +225,9 @@ public final class ProofMain {
                 if (first == 0.0) first = (System.nanoTime() - begin) / 1e9;
             } else if (!look) {
                 break;
+            } else {
+                failed = Math.min(failed, horizon);
             }
-            step = 1;
         }
         say("COLD %s %s length %d refused %d first %.1f seconds %.1f", p.label, best > 0 && refused == best - 1 ? "SOLVED" : best > 0 ? "found" : "open", best, refused, first, (System.nanoTime() - begin) / 1e9);
     }
