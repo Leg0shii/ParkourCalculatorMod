@@ -61,7 +61,6 @@ final class ExactRivalWaist {
     private volatile boolean over;
     private Throwable fault;
     Consumer<String> say;
-    boolean rounded;
     List<ExactLand.Move> found;
     Predicate<List<List<ProofSearch.Entry>>> truth;
     String wrong;
@@ -253,12 +252,6 @@ final class ExactRivalWaist {
         search.branches = fine > 0;
         ProofSearch.Result r = search.run(problem.first(problem.rules(), false, false, shape));
         return r.stopped || search.unsupported || search.leftRegion ? null : r;
-    }
-
-    private ProofTrail trail(List<List<ProofSearch.Entry>> kept) {
-        ProofTrail out = new ProofTrail(kept, true);
-        out.rounded = rounded;
-        return out;
     }
 
     private static List<List<ProofSearch.Entry>> alive(List<List<ProofSearch.Entry>> layers) {
