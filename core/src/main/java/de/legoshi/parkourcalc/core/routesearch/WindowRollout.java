@@ -242,6 +242,10 @@ final class WindowRollout {
         return ends;
     }
 
+    int reached() {
+        return known;
+    }
+
     private boolean run(WindowPlan plan, double[] headings) {
         int same = same(plan, headings);
         repeated = Math.max(0, same);

@@ -14,6 +14,7 @@ final class PlanPress {
     private static final int LATEST = 3;
     private static final int LONGEST = 3;
     private static final int MOST = 3;
+    private static final double LATE_WORK = 300.0;
     private static final boolean PRESSES_LATE = !"false".equals(System.getProperty("pkc.plan.pressesLate"));
     private static final boolean AT_LANDING = !"false".equals(System.getProperty("pkc.plan.landingWalls"));
 
@@ -21,7 +22,7 @@ final class PlanPress {
         final double[] headings;
         final double miss;
         final WindowSides.Side side;
-        private boolean late;
+        boolean late;
 
         Start(double[] headings, double miss, WindowSides.Side side) {
             this.side = side;
@@ -32,9 +33,11 @@ final class PlanPress {
 
     private final WindowDescent descent;
     private final WindowRollout rollout;
+    private final PlanOdds later;
 
-    PlanPress(WindowDescent descent) {
+    PlanPress(WindowDescent descent, PlanOdds later) {
         this.descent = descent;
+        this.later = later;
         rollout = descent.rollout;
     }
 
@@ -42,18 +45,33 @@ final class PlanPress {
         return starts(c, free, below, null);
     }
 
+    List<Start> lateStarts(PlanCandidate c, double[] free, double below, WindowSides.Side also) {
+        return starts(c, free, below, also, true);
+    }
+
     List<Start> starts(PlanCandidate c, double[] free, double below, WindowSides.Side also) {
+        return starts(c, free, below, also, false);
+    }
+
+    private List<Start> starts(PlanCandidate c, double[] free, double below, WindowSides.Side also, boolean late) {
         List<Start> out = new ArrayList<Start>();
+        if (late && (!PRESSES_LATE || !later.worth(0.0))) {
+            return out;
+        }
+        long began = work();
         descent.against(also);
         if (!descent.play(c.plan, free) || rollout.length != c.ticks) {
             descent.against(null);
             return out;
         }
         boolean[] ground = new boolean[c.ticks + 1];
+        double[] heights = new double[c.ticks + 1];
         for (int t = 0; t <= c.ticks; t++) {
             ground[t] = rollout.states[t].onGround;
+            heights[t] = rollout.states[t].posY;
         }
         try {
+            List<Flight> flights = new ArrayList<Flight>();
             int first = c.held == null ? 0 : c.held.release;
             for (int t = first; t < c.ticks; t++) {
                 if (!ground[t + 1] && (t == first || ground[t]) || AT_LANDING && t == first && !ground[t]) {
@@ -62,61 +80,85 @@ final class PlanPress {
                         end++;
                     }
                     for (int[] side : SIDES) {
-                        press(c, free, side, t, end, below, also, out);
+                        Flight flight = new Flight(side, t, end, heights[AT_LANDING ? end : end - 1]);
+                        press(c, free, flight, Math.min(end, t + LATEST), below, also, out);
+                        flights.add(flight);
                     }
                 }
+            }
+            if (late) {
+                out.clear();
+                for (Flight flight : flights) {
+                    if (flight.goesOn) {
+                        flight.late = true;
+                        press(c, free, flight, flight.end, below, also, out);
+                    }
+                }
+                later.tell(0.0, false, Math.max(1.0, (work() - began) / LATE_WORK));
             }
         } finally {
             descent.against(null);
         }
         out.sort(Comparator.comparingDouble(s -> s.miss));
-        List<Start> kept = new ArrayList<Start>(most(out, false, MOST));
-        kept.addAll(most(out, true, 1));
-        return kept;
+        return out.size() > MOST ? out.subList(0, MOST) : out;
     }
 
-    private static List<Start> most(List<Start> starts, boolean late, int most) {
-        List<Start> out = new ArrayList<Start>();
-        for (Start start : starts) {
-            if (start.late == late && out.size() < most) {
-                out.add(start);
-            }
-        }
-        return out;
+    private long work() {
+        return rollout.ticks + descent.math.work();
     }
 
-    private void press(PlanCandidate c, double[] free, int[] side, int leave, int end, double below, WindowSides.Side also, List<Start> out) {
-        double into = Math.toDegrees(Math.atan2(-side[0], side[1]));
+    private static final class Flight {
+        final int[] side;
+        final int end;
+        final double height;
+        int from;
         int before = -1;
+        int tried;
+        boolean goesOn = true;
+        boolean late;
+
+        Flight(int[] side, int leave, int end, double height) {
+            this.height = height;
+            this.side = side;
+            this.from = leave;
+            this.end = end;
+        }
+    }
+
+    private void press(PlanCandidate c, double[] free, Flight flight, int to, double below, WindowSides.Side also, List<Start> out) {
+        int[] side = flight.side;
+        int end = flight.end;
+        double into = Math.toDegrees(Math.atan2(-side[0], side[1]));
         int last = AT_LANDING ? end : end - 1;
-        int tried = 0;
-        boolean late = false;
-        for (int from = leave; from < (PRESSES_LATE ? end : Math.min(end, leave + LATEST)) && tried < LATEST; from++) {
+        while (flight.from < to && flight.tried < LATEST) {
+            int from = flight.from++;
             double[] headings = free.clone();
             Arrays.fill(headings, from, end, into);
             descent.against(null);
             rollout.realWalls = true;
             descent.play(c.plan, headings);
             rollout.realWalls = false;
+            int reached = Math.min(last, rollout.reached());
             int hit = from + 1;
-            while (hit <= last && hit <= rollout.length && !stops(rollout.states[hit], side)) {
+            while (hit <= reached && !stops(rollout.states[hit], side)) {
                 hit++;
             }
-            if (hit > last || hit > rollout.length) {
-                if (PRESSES_LATE && (hit <= last || passesOver(from, last))) {
-                    late = true;
+            if (hit > reached) {
+                flight.goesOn = PRESSES_LATE && (reached < last || passesOver(from, last, flight.height));
+                if (flight.goesOn && flight.late) {
                     continue;
                 }
                 return;
             }
-            if (hit == before) {
+            if (hit == flight.before) {
                 continue;
             }
-            before = hit;
-            tried++;
+            flight.before = hit;
+            flight.tried++;
             FastPlayer p = rollout.states[hit];
             WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also) : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also);
             if (wall == also) {
+                flight.goesOn = false;
                 return;
             }
             descent.against(wall);
@@ -126,7 +168,7 @@ final class PlanPress {
                     double[] start = descent.relaxQuickly(c.plan, headings, null);
                     if (start != null && descent.relaxedMiss < below) {
                         Start press = new Start(start, descent.relaxedMiss, wall);
-                        press.late = late || from >= leave + LATEST;
+                        press.late = flight.late;
                         out.add(press);
                     }
                 }
@@ -135,8 +177,8 @@ final class PlanPress {
         }
     }
 
-    private boolean passesOver(int from, int last) {
-        double floor = rollout.states[last].posY + PlanReach.SAME;
+    private boolean passesOver(int from, int last, double height) {
+        double floor = height + PlanReach.SAME;
         for (int t = from + 1; t <= last; t++) {
             FastPlayer p = rollout.states[t];
             for (int x = WindowScene.floor(p.posX - WindowScene.HALF_WIDTH); x <= WindowScene.floor(p.posX + WindowScene.HALF_WIDTH); x++) {
@@ -163,6 +205,12 @@ final class PlanPress {
             }
         }
         return false;
+    }
+
+    void gained(Start start) {
+        if (start.late) {
+            later.gain(0.0);
+        }
     }
 
     boolean solve(PlanCandidate c, Start start, int rounds) {
