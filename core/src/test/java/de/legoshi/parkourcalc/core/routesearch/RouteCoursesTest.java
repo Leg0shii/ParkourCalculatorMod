@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.SlowSolverTests;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
@@ -20,6 +21,11 @@ import static org.junit.Assert.assertTrue;
 @RunWith(Parameterized.class)
 @Category(SlowSolverTests.class)
 public class RouteCoursesTest {
+
+    @BeforeClass
+    public static void everyStepCounts() {
+        PlanSearch.strict = true;
+    }
 
     @Parameters(name = "{0}")
     public static Collection<Object[]> courses() {
