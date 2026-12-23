@@ -278,7 +278,8 @@ final class WindowRows {
         if (!end && !stands && !climbing) {
             webs = PlanMovesPast.rungs(scene.at(offset + t), rollout.states[t], plan.contact(rollout.heads[t]), t, webs);
         }
-        if (rollout.realWalls && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
+        boolean brushes = PlanMovesPast.stays(end ? null : plan.contact(rollout.heads[t]), t);
+        if (rollout.realWalls && !brushes && !end && !stands && !bumps && !stepped && !climbing && !lost && rollout.hops[t - 1] == null && foreign == null && webs.isEmpty()) {
             return;
         }
         WindowContact flown = climbing ? plan.contact(climb >= 0 ? climb : climbBefore) : null;
@@ -358,6 +359,9 @@ final class WindowRows {
         }
         if (swims && !end && t < flown.release) {
             region = Collections.singletonList(flown.kicked.column());
+        }
+        if (brushes && region == null) {
+            region = Collections.singletonList(plan.contact(rollout.heads[t]).rung);
         }
         if (region == null && rollout.hops[t - 1] != null) {
             region = ducksPast(t) == null ? rollout.hops[t - 1].roof : null;

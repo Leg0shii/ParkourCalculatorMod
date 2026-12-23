@@ -15,6 +15,10 @@ final class PlanMovesPast {
     private PlanMovesPast() {
     }
 
+    static boolean stays(WindowContact contact, int tick) {
+        return ON && contact != null && contact.rung != null && contact.brushes(tick);
+    }
+
     static List<double[]> rungs(FastWorld world, FastPlayer p, WindowContact contact, int tick, List<double[]> known) {
         if (!ON || p.onGround || p.motionY >= -PlanReach.SLIDE || contact.ladder != null || contact.climbedTo || contact.endsAtGrab || contact.brushes(tick) || contact.sneaks(tick)
                 || p.posY - PlanReach.SLIDE <= contact.height) {
