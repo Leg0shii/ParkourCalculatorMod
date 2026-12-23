@@ -89,6 +89,10 @@ final class RouteOrderDual {
     private final double[] giveBoth;
     private final double[] driveX;
     private final double[] driveZ;
+    private final double[] goesX;
+    private final double[] goesZ;
+    private final double[] slowsX;
+    private final double[] slowsZ;
     private final double[] heldX;
     private final double[] heldZ;
 
@@ -124,6 +128,10 @@ final class RouteOrderDual {
         giveBoth = new double[most + 1];
         driveX = new double[most + 1];
         driveZ = new double[most + 1];
+        goesX = new double[most + 1];
+        goesZ = new double[most + 1];
+        slowsX = new double[most + 1];
+        slowsZ = new double[most + 1];
         heldX = new double[most + 2];
         heldZ = new double[most + 2];
         forceX = new double[most + 2];
@@ -323,6 +331,7 @@ final class RouteOrderDual {
 
     double solve(double wishX, double wishZ, double ahead) {
         leads();
+        chains();
         levers(n, end, speed, haltX, stillX);
         for (int j = lead; j < n; j++) {
             end[j] += ahead * drag[n - 1] * speed[j];
@@ -431,14 +440,30 @@ final class RouteOrderDual {
         }
     }
 
-    private void pulls(double[] force, double[] out, double[] halt, boolean[] still) {
-        double place = 0.0;
-        double speed = 0.0;
+    private void chains() {
+        for (int j = 0; j < n; j++) {
+            boolean last = j + 1 >= n;
+            boolean onX = last || Double.isNaN(haltX[j + 1]);
+            boolean onZ = last || Double.isNaN(haltZ[j + 1]);
+            goesX[j] = onX ? 1.0 : 0.0;
+            goesZ[j] = onZ ? 1.0 : 0.0;
+            slowsX[j] = last || !onX || stillX[j + 1] ? 0.0 : drag[j];
+            slowsZ[j] = last || !onZ || stillZ[j + 1] ? 0.0 : drag[j];
+        }
+    }
+
+    private void pulls(double[] alongX, double[] alongZ, double[] outX, double[] outZ) {
+        double x = 0.0;
+        double u = 0.0;
+        double z = 0.0;
+        double w = 0.0;
         for (int j = n - 1; j >= lead; j--) {
-            boolean halted = j + 1 < n && !Double.isNaN(halt[j + 1]);
-            place = force[j + 1] + (halted ? 0.0 : place);
-            speed = place + (j + 1 >= n || halted || still[j + 1] ? 0.0 : drag[j] * speed);
-            out[j] = speed;
+            x = alongX[j + 1] + goesX[j] * x;
+            z = alongZ[j + 1] + goesZ[j] * z;
+            u = x + slowsX[j] * u;
+            w = z + slowsZ[j] * w;
+            outX[j] = u;
+            outZ[j] = w;
         }
     }
 
@@ -479,8 +504,7 @@ final class RouteOrderDual {
             }
             sum += p * limit[i] - signed * from(i, alongX ? freeX : freeZ) + p * p / (4.0 * stiff);
         }
-        pulls(forceX, pullX, haltX, stillX);
-        pulls(forceZ, pullZ, haltZ, stillZ);
+        pulls(forceX, forceZ, pullX, pullZ);
         for (int j = lead; j < n; j++) {
             pullX[j] = push[j] * pullX[j] + wishX * end[j] + push[j] * leanX[j];
             pullZ[j] = push[j] * pullZ[j] + wishZ * endZ[j] + push[j] * leanZ[j];
@@ -514,15 +538,11 @@ final class RouteOrderDual {
         double sumX = 0.0;
         double sumZ = 0.0;
         for (int j = lead; j < n; j++) {
-            double slows = j == 0 ? 0.0 : drag[j - 1];
-            boolean fromX = !Double.isNaN(haltX[j]);
-            boolean fromZ = !Double.isNaN(haltZ[j]);
-            moveX = (fromX || stillX[j] ? 0.0 : slows * moveX) + push[j] * thrustX[j];
-            moveZ = (fromZ || stillZ[j] ? 0.0 : slows * moveZ) + push[j] * thrustZ[j];
-            sumX = fromX ? 0.0 : sumX;
-            sumZ = fromZ ? 0.0 : sumZ;
-            sumX += moveX;
-            sumZ += moveZ;
+            boolean later = j > lead;
+            moveX = (later ? slowsX[j - 1] * moveX : 0.0) + push[j] * thrustX[j];
+            moveZ = (later ? slowsZ[j - 1] * moveZ : 0.0) + push[j] * thrustZ[j];
+            sumX = (later ? goesX[j - 1] * sumX : 0.0) + moveX;
+            sumZ = (later ? goesZ[j - 1] * sumZ : 0.0) + moveZ;
             placeX[j + 1] = freeX[j + 1] + sumX;
             placeZ[j + 1] = freeZ[j + 1] + sumZ;
         }
@@ -588,12 +608,11 @@ final class RouteOrderDual {
         boolean same = true;
         int last = -1;
         for (int j = lead; j < n; j++) {
-            boolean fromX = !Double.isNaN(haltX[j]);
-            boolean fromZ = !Double.isNaN(haltZ[j]);
-            u = (j == 0 || fromX || stillX[j] ? 0.0 : drag[j - 1] * u) + driveX[j];
-            w = (j == 0 || fromZ || stillZ[j] ? 0.0 : drag[j - 1] * w) + driveZ[j];
-            x = (fromX ? 0.0 : x) + u;
-            z = (fromZ ? 0.0 : z) + w;
+            boolean later = j > lead;
+            u = (later ? slowsX[j - 1] * u : 0.0) + driveX[j];
+            w = (later ? slowsZ[j - 1] * w : 0.0) + driveZ[j];
+            x = (later ? goesX[j - 1] * x : 0.0) + u;
+            z = (later ? goesZ[j - 1] * z : 0.0) + w;
             for (int a = first[j + 1]; a >= 0; a = after[a]) {
                 int i = open[a];
                 boolean before = solid[a];
@@ -631,8 +650,7 @@ final class RouteOrderDual {
     }
 
     private void respond() {
-        pulls(heldX, driveX, haltX, stillX);
-        pulls(heldZ, driveZ, haltZ, stillZ);
+        pulls(heldX, heldZ, driveX, driveZ);
         for (int j = lead; j < n; j++) {
             double x = giveX[j] * driveX[j] + giveBoth[j] * driveZ[j];
             driveZ[j] = giveBoth[j] * driveX[j] + giveZ[j] * driveZ[j];
@@ -659,8 +677,8 @@ final class RouteOrderDual {
         for (int j = lead; j < n; j++) {
             boolean fromX = !Double.isNaN(haltX[j]);
             boolean fromZ = !Double.isNaN(haltZ[j]);
-            double onX = j == 0 || fromX || stillX[j] ? 0.0 : drag[j - 1];
-            double onZ = j == 0 || fromZ || stillZ[j] ? 0.0 : drag[j - 1];
+            double onX = j == lead ? 0.0 : slowsX[j - 1];
+            double onZ = j == lead ? 0.0 : slowsZ[j - 1];
             if (fromX) {
                 x = 0.0;
                 xx = 0.0;
@@ -762,12 +780,10 @@ final class RouteOrderDual {
                 z += !alongX && !moves[i] ? much : 0.0;
                 w += !alongX && moves[i] ? much : 0.0;
             }
-            boolean fromX = !Double.isNaN(haltX[j]);
-            boolean fromZ = !Double.isNaN(haltZ[j]);
-            u = j == 0 || fromX || stillX[j] ? 0.0 : drag[j - 1] * (x + u);
-            w = j == 0 || fromZ || stillZ[j] ? 0.0 : drag[j - 1] * (z + w);
-            x = fromX ? 0.0 : x;
-            z = fromZ ? 0.0 : z;
+            u = j == lead ? 0.0 : slowsX[j - 1] * (x + u);
+            w = j == lead ? 0.0 : slowsZ[j - 1] * (z + w);
+            x = j == lead ? 0.0 : goesX[j - 1] * x;
+            z = j == lead ? 0.0 : goesZ[j - 1] * z;
         }
     }
 

@@ -15,6 +15,9 @@ final class ExactWindow {
     private static final double LED = Double.parseDouble(System.getProperty("pkc.rail.led", "0.4"));
     private static final int TALL_FROM = Integer.getInteger("pkc.rail.tallFrom", 1);
     private static final double TALL = Double.parseDouble(System.getProperty("pkc.rail.tall", "1.3"));
+    private static final double BEHIND = Double.parseDouble(System.getProperty("pkc.rail.behind", "0.5"));
+    private static final int TURN = Integer.getInteger("pkc.rail.turn", 1);
+    private static final boolean HOPS = !"false".equals(System.getProperty("pkc.rail.hops"));
     private static final double CLIMB = 0.05;
     private static final double EVEN = 1.0e-6;
     private static final double REST = Double.parseDouble(System.getProperty("pkc.rail.rest", "0.15"));
@@ -57,6 +60,7 @@ final class ExactWindow {
     List<ExactLand.Move> moves = Collections.emptyList();
     String said = "cut";
     int reach;
+    private int turn;
     private ExactCase known;
     private Rest rest;
     int[] keys;
@@ -163,10 +167,12 @@ final class ExactWindow {
             int answer = ExactRun.Decide.UNKNOWN;
             if (behind) {
                 boolean joined = ready && fullFrom != path.get(0) ? joinsFront(full, whole, less) : won != null && wonFrom == path.get(0) && joins(won, part, less);
-                answer = joined ? ExactRun.Decide.FOUND : ask(path, goal, from, to, less, ready ? full : along(won, less), nanos / 2, over);
+                answer = joined ? ExactRun.Decide.FOUND : ask(path, goal, from, to, less, ready ? full : along(won, less), (long) (BEHIND * nanos), over);
             }
             if (answer != ExactRun.Decide.FOUND && !(behind && over.getAsBoolean())) {
-                answer = ask(path, goal, from, to, less, null, span.left(), behind ? over : stop);
+                turn = behind ? TURN : 0;
+                answer = ask(path, goal, from, to, less, null, behind ? Math.max(nanos / 2, span.left()) : span.left(), behind ? over : stop);
+                turn = 0;
             }
             if (answer == ExactRun.Decide.FOUND) {
                 said = "found";
@@ -286,7 +292,7 @@ final class ExactWindow {
             walk.upright = UPRIGHT;
             walk.tail = thin > 0.0 ? TAIL : 0;
             walk.loose = walk.tail;
-            if (!lazy()) rail.lead(walk, round % ExactRail.KINDS, over);
+            if (!lazy()) rail.lead(walk, (round + turn) % ExactRail.KINDS, over);
         };
         if (end.walk != null && lazy()) {
             end.walk.orders = lap -> rail.along((round + lap) % ExactRail.KINDS, lap / ExactRail.KINDS);
@@ -304,7 +310,7 @@ final class ExactWindow {
         boolean led = guide != null && LED > 0.0;
         double beside = led ? LED : thin > 0.0 ? thin : tube ? TUBES[Math.min(round, TUBES.length - 1)] : TUBE;
         boolean close = led || tube || thin > 0.0 || close();
-        double tall = !led && tube && thin == 0.0 && (round >= TALL_FROM || climbs(way, from, to)) ? Math.max(beside, TALL) : beside;
+        double tall = !led && thin == 0.0 && (tube ? round >= TALL_FROM || climbs(way, from, to) : HOPS) ? Math.max(beside, TALL) : beside;
         if (close) run.ahead.add(new ExactLandNear(Collections.singletonList(led ? guide : way), problem.horizon, led ? 0 : EARLY, beside, tall));
         run.ahead.add(rail);
         if (CLIP) run.cuts = rail.clip(close ? beside : BESIDE, Math.min(REST, close ? beside : BESIDE), close ? EARLY : -1);
