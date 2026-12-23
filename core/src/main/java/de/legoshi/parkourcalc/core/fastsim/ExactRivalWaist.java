@@ -19,7 +19,7 @@ final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
     private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "2"));
-    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 100);
+    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 150);
     private static final int THINS = Integer.getInteger("pkc.proof.waistThins", 2);
     private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 80);
     private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
