@@ -6,9 +6,11 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
@@ -63,9 +65,11 @@ final class RouteSiblings {
     private static final double CALM_ENOUGH = 45.0;
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.route.siblingRough", "300"));
     private static final double WILD = 900.0;
+    private static final int STUBBORN = Integer.getInteger("pkc.route.siblingStubborn", 3);
     private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 6L);
     private static final double GAIN = 0.97;
     private static final long KIND_NANOS = 4_000_000_000L;
+    private static final boolean GROWS = !"false".equals(System.getProperty("pkc.route.siblingGrows"));
     private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
@@ -79,6 +83,7 @@ final class RouteSiblings {
     private static final double TIRED = 1.08;
     private static final long SECOND = Long.getLong("pkc.route.siblingSecond", 5L);
     private static final double SECOND_WORTH = Double.parseDouble(System.getProperty("pkc.route.siblingSecondWorth", "0.8"));
+    private static final double NEW_KIND_WORTH = Double.parseDouble(System.getProperty("pkc.route.siblingKindWorth", "0.6"));
     private static final double HEIGHTS = 100.0;
     private static final int SEEDS_APART = 1000;
     private static final long LONGER_AGAIN = Long.getLong("pkc.route.longerAgain", 3L);
@@ -95,11 +100,14 @@ final class RouteSiblings {
     private final List<double[]> paths = new ArrayList<double[]>();
     private final List<Route> waiting = new ArrayList<Route>();
     private final List<Route> looked = new ArrayList<Route>();
+    private final List<Route> stubborn = new ArrayList<Route>();
     private final List<Thread> crew = new ArrayList<Thread>();
     private final Map<List<Integer>, Integer> kinds = new HashMap<List<Integer>, Integer>();
+    private final Set<List<Integer>> studied = new HashSet<List<Integer>>();
     private volatile long fresh;
     private volatile long first;
     private volatile boolean settled;
+    private volatile boolean listing;
     private volatile long newKind;
     private volatile long quietNanos = QUIET_NANOS;
     private volatile BooleanSupplier roundOver = () -> false;
@@ -134,7 +142,7 @@ final class RouteSiblings {
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again%s%s", landed, seen, kinds.size(), calmed, again, broken > 0 ? ", " + broken + " threw" : "", (config.ways == null ? "" : ", known map") + note + stretched + touches.note());
+        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again by %d threads%s%s", landed, seen, kinds.size(), calmed, again, crew.size(), broken > 0 ? ", " + broken + " threw" : "", (config.ways == null ? "" : ", known map") + note + stretched + touches.note());
     }
 
     PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result known) {
@@ -248,7 +256,11 @@ final class RouteSiblings {
             finish(aside.thread);
             note.append(aside.told);
         }
-        for (Thread t : crew) {
+        List<Thread> all;
+        synchronized (crew) {
+            all = new ArrayList<Thread>(crew);
+        }
+        for (Thread t : all) {
             finish(t);
         }
         return best;
@@ -337,11 +349,23 @@ final class RouteSiblings {
     }
 
     private void hire(int threads, Route own) {
-        for (int i = 0; i < threads; i++) {
-            Thread t = new Thread(() -> work(own), "pkc-route-sibling-" + crew.size());
-            t.setDaemon(true);
-            t.start();
-            crew.add(t);
+        synchronized (crew) {
+            for (int i = 0; i < threads && !settled; i++) {
+                Thread t = new Thread(() -> work(own), "pkc-route-sibling-" + crew.size());
+                t.setDaemon(true);
+                t.start();
+                crew.add(t);
+            }
+        }
+    }
+
+    private void grow() {
+        if (!GROWS || longer) {
+            return;
+        }
+        synchronized (crew) {
+            int wanted = config.crew.getAsInt();
+            hire((listing ? wanted / 2 : wanted) - crew.size(), null);
         }
     }
 
@@ -390,9 +414,11 @@ final class RouteSiblings {
             c.nearFrom = catches[1];
             c.nearTo = catches[2];
         }
+        listing = true;
         if (search(c, running)) {
             gained = Math.max(gained, ready.get());
         }
+        listing = false;
         note.append(String.format(Locale.ROOT, ", %s%.0f at %.1fs", catches == null ? "" : catches[0] == SHIFTED ? "shifted " : "own " + catches[0] + catches[1] + " ", best == null ? -1.0 : best.cost, (System.nanoTime() - began) / 1e9));
     }
 
@@ -501,6 +527,10 @@ final class RouteSiblings {
         }
     }
 
+    private double hope(Route route) {
+        return route.hope() * (longer || studied.contains(route.kind) ? 1.0 : NEW_KIND_WORTH);
+    }
+
     private synchronized Route next() {
         Route out = null;
         for (Route route : waiting) {
@@ -513,10 +543,14 @@ final class RouteSiblings {
             for (Route route : waiting) {
                 route.apart = Math.min(route.apart, WaveRoute.gap(route.path, out.path));
             }
+        } else if (best == null && !stubborn.isEmpty()) {
+            out = stubborn.remove(0);
         } else {
-            out = null;
             for (Route route : looked) {
-                out = route.hope() < (out == null ? Double.MAX_VALUE : out.hope()) ? route : out;
+                out = hope(route) < (out == null ? Double.MAX_VALUE : hope(out)) ? route : out;
+            }
+            if (out != null) {
+                studied.add(out.kind);
             }
         }
         if (out != null) {
@@ -531,6 +565,7 @@ final class RouteSiblings {
         }
         boolean turn = true;
         while (!over()) {
+            grow();
             boolean touching = !touches.idle() && (turn || idle());
             turn = !touching;
             Route route = touching ? touched() : next();
@@ -545,7 +580,10 @@ final class RouteSiblings {
             boolean second = SECOND > 0L && !longer && route.looks == 1;
             look.cancelled = route.calm == null || second ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
             boolean fresh = route.calm == null;
-            if (!fresh) {
+            if (fresh && route.looks > 0) {
+                look.nanos *= Math.max(1L, SECOND) * route.looks;
+                look.seed = (long) SEEDS_APART * (route.looks + 1);
+            } else if (!fresh) {
                 look.nanos *= second ? Math.min(SECOND, deeper) : deeper;
                 look.seed = (long) SEEDS_APART * (route.looks + 1);
                 look.warmth = route.looks % 2 == 0 ? PlanCalm.WARM : look.warmth;
@@ -567,14 +605,17 @@ final class RouteSiblings {
                 touches.add(calm);
             }
             synchronized (this) {
-                calmed += fresh ? 1 : 0;
-                again += fresh ? 0 : 1;
+                calmed += route.looks == 0 ? 1 : 0;
+                again += route.looks == 0 ? 0 : 1;
                 route.looks++;
                 route.busy = false;
                 if (!calm.found && longer) {
                     calm = unturned(route);
                 }
                 if (!calm.found) {
+                    if (fresh && route.looks < STUBBORN) {
+                        stubborn.add(route);
+                    }
                     continue;
                 }
                 if (fresh) {

@@ -31,7 +31,13 @@ public final class ExactWorldsPress {
         }
         say("HANDS %s", hands(ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon, true)));
         if (near.isEmpty() && !Boolean.getBoolean("pkc.press.hands")) return;
-        if (!near.isEmpty()) tell("PRESSED", new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon)), seconds, null);
+        if (!near.isEmpty()) {
+            ExactCase pressed = new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon));
+            double low = Double.POSITIVE_INFINITY;
+            for (ProofMap.Pad pad : pressed.map.useful()) low = Math.min(low, pad.low);
+            say("TIMES%s lowest pad %.3f", pressed.modes.times(), low);
+            tell("PRESSED", pressed, seconds, null);
+        }
         if (Boolean.getBoolean("pkc.press.hands")) tell("BY HAND TOO", new ExactCase(plain, plain[0], start, goal, horizon, true, ExactWorldsPresses.modes(plain, plain[0], start, goal, horizon, true)), seconds, null);
         if (!Boolean.getBoolean("pkc.press.each")) return;
         for (PressedBlocks press : near) {
@@ -69,6 +75,7 @@ public final class ExactWorldsPress {
         run.decide = decide;
         ExactReport report = run.run((long) (seconds * 1e9));
         if (decide != null && !decide.found().isEmpty()) replayed(problem, decide.found());
+        else if (run.landed != null && !run.landed.isEmpty()) replayed(problem, run.landed);
         String verdict = report.refused >= problem.horizon ? "REFUSED" : report.stopped ? "STOPPED" : report.open == null ? "UNSUPPORTED" : "OPEN at " + report.open.ticks();
         say("%s horizon %d %s passes %d nodes %d worlds %d seconds %.2f", name, problem.horizon, verdict, report.passes, report.nodes, problem.worlds.size(), (System.nanoTime() - before) / 1e9);
         return verdict.equals("REFUSED") ? null : run;

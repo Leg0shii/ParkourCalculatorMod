@@ -28,6 +28,7 @@ final class WindowRows {
     private static final double PRESSED = 1.0e-5;
     private static final double HAIR = 1.0e-9;
     private static final double STUCK = 1.0e-10;
+    private static final boolean STEP_CORNERS = !"false".equals(System.getProperty("pkc.plan.stepCorners"));
     private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.plan.aside"));
     private static final double CLEAR = 1.0e-3;
     private static final double GROUND_DRAG = 0.546;
@@ -438,12 +439,13 @@ final class WindowRows {
         footing = rollout.standsOn[t - 1] >= 0 ? plan.contact(rollout.standsOn[t - 1]).rects : null;
         if (sides.passed != null) {
             own();
-            obstacleCount = sides.without(obstacles, atFeet, obstacleCount, p, rollout.stop != null);
+            obstacleCount = sides.without(obstacles, atFeet, obstacleCount, p, rollout.stop != null, t);
             keepOut(foreign);
             keepOut(webs);
         }
         int before = count;
-        addBox(t, p, support, region, end ? 0.0 : EDGE, stepped || rollout.hops[t - 1] != null);
+        boolean hops = rollout.hops[t - 1] != null;
+        addBox(t, p, support, region, end ? 0.0 : EDGE, stepped || hops, !hops && (STEP_CORNERS || !stepped));
         if (swims && t <= flown.release && (chosen == null || !chosen.open)) {
             pressing(flown.kicked, p, before);
         }
@@ -884,7 +886,7 @@ final class WindowRows {
         double low = lowest;
         double high = highest;
         FastWorld world = scene.at(offset + Math.min(t, rollout.length - 1));
-        double lifted = walksOver(world, t) ? STEP : 0.0;
+        double lifted = walksOver(world, t) || STEP_CORNERS && t > 0 && rollout.stepsTo[t - 1] >= 0 ? STEP : 0.0;
         int west = WindowScene.floor(p.posX - REACH);
         int east = WindowScene.floor(p.posX + REACH);
         int north = WindowScene.floor(p.posZ - REACH);
@@ -1271,7 +1273,7 @@ final class WindowRows {
         return held;
     }
 
-    private void addBox(int t, FastPlayer p, List<double[]> support, List<double[]> region, double regionEdge, boolean stepped) {
+    private void addBox(int t, FastPlayer p, List<double[]> support, List<double[]> region, double regionEdge, boolean stepped, boolean corners) {
         box[0] = -FAR;
         box[1] = FAR;
         box[2] = -FAR;
@@ -1305,7 +1307,7 @@ final class WindowRows {
                 } else {
                     box[0] = Math.max(box[0], obstacles[i * 4 + 1]);
                 }
-            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && !stepped && (rollout.climbsTo[0] < 0 || asideLater && stoodBefore(t)) && tooEarly(t - 1, i, most == north) > Math.min(-west, -east) && (!ASIDE || leavesRoom(i, west > east))) {
+            } else if (atFeet[i] && west < 0.0 && east < 0.0 && t > 1 && corners && (rollout.climbsTo[0] < 0 || asideLater && stoodBefore(t)) && tooEarly(t - 1, i, most == north) > Math.min(-west, -east) && (!ASIDE || leavesRoom(i, west > east))) {
                 if (west > east) {
                     box[1] = Math.min(box[1], obstacles[i * 4]);
                 } else {
@@ -1318,7 +1320,7 @@ final class WindowRows {
                 } else {
                     box[2] = Math.max(box[2], obstacles[i * 4 + 3]);
                 }
-                if (atFeet[i] && t > 1 && !stepped && west < 0.0 && east < 0.0) {
+                if (atFeet[i] && t > 1 && corners && west < 0.0 && east < 0.0) {
                     double before = rollout.states[t - 1].posZ;
                     double over = stopsNorth ? before - obstacles[i * 4 + 2] : obstacles[i * 4 + 3] - before;
                     if (over > -HALF_BODY) {
