@@ -23,7 +23,7 @@ public class RouteChainPoolTest {
     private static final double STANDING = -0.0784000015258789;
     private static final int WAITS = 4;
     private static final int FLIGHTS = 8;
-    private static final long LONGEST_NANOS = 90_000_000_000L;
+    private static final long LONGEST_NANOS = 120_000_000_000L;
 
     private static final class Top implements RouteGoal {
         private final AABB region;

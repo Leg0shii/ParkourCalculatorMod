@@ -37,6 +37,7 @@ final class PlanRoot {
     final PlanOrders.Guide guide;
     final List<Integer> order;
     private PlanOpening opening;
+    private int openedTo;
     PlanOffer offer;
     Map<Integer, Double> misses = new ConcurrentHashMap<Integer, Double>();
     volatile int lag;
@@ -124,7 +125,8 @@ final class PlanRoot {
                 return true;
             }
         }
-        if (opening == null) {
+        if (opening == null || last > openedTo) {
+            openedTo = last;
             opening = new PlanOpening(map, last - offset);
             work.addAndGet(opening.work());
         }
