@@ -76,7 +76,7 @@ final class RouteChainFirst {
         }
 
         double load(long now) {
-            return now < idle ? Double.POSITIVE_INFINITY : workers + nanos / SHARE_NANOS + (waits() ? WAITS : 0.0);
+            return now < idle ? Double.POSITIVE_INFINITY : workers + Math.max(0L, nanos - (chain == null ? 0L : chain.aside())) / SHARE_NANOS + (waits() ? WAITS : 0.0);
         }
 
         private boolean waits() {
@@ -100,7 +100,6 @@ final class RouteChainFirst {
     private static final double SHARE_NANOS = 2.0e9;
     private static final double WAITS = 4.0;
     private static final long REST_MILLIS = 5L;
-    private static final long SERVE_MILLIS = 20L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final double SWAY = 0.7;
     private static final int WIDE = 150;
@@ -388,7 +387,7 @@ final class RouteChainFirst {
     void work() {
         while (!main.finished() && !spent()) {
             drop(idle());
-            if (join() || config.crew.serve(config.threads, SERVE_MILLIS)) {
+            if (join() || config.crew.serve(config.threads, RouteChain.SERVE_MILLIS)) {
                 continue;
             }
             Head head = enter();
