@@ -23,10 +23,10 @@ final class ExactRivalWaist {
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
     private static final double[] COARSE = {1.0, 0.25, 0.06};
-    private static final int[] FINER = {Integer.getInteger("pkc.proof.waistFiner", 4000), Integer.getInteger("pkc.proof.waistFinest", 400)};
-    private static final double SHRUNK = Double.parseDouble(System.getProperty("pkc.proof.waistShrunk", "0.7"));
+    private static final int[] FINER = {Integer.getInteger("pkc.proof.waistFiner", 0), Integer.getInteger("pkc.proof.waistFinest", 400)};
+    private static final double SHRUNK = Double.parseDouble(System.getProperty("pkc.proof.waistShrunk", "99"));
     private static final int SILENT = Integer.getInteger("pkc.proof.waistSilent", 3);
-    private static final int TICKS = Integer.getInteger("pkc.proof.waistTicks", 16);
+    private static final int TICKS = Integer.getInteger("pkc.proof.waistTicks", 1);
     private static final int WIDEST = Integer.getInteger("pkc.proof.waistWidest", 60);
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.proof.waistNear", "0.01"));
     private static final int SETS = Integer.getInteger("pkc.proof.waistSets", 1);
@@ -35,10 +35,12 @@ final class ExactRivalWaist {
     private static final int ROUNDS = Integer.getInteger("pkc.proof.waistRounds", 4);
     private static final double WORTH = 0.9;
     private static final double ACTIVE = Double.parseDouble(System.getProperty("pkc.proof.waistActive", "1"));
-    private static final int LOOKS = Integer.getInteger("pkc.proof.waistLooks", 40000);
+    private static final int LOOKS = Integer.getInteger("pkc.proof.waistLooks", 0);
     private static final int LEVELS = Integer.getInteger("pkc.proof.waistLevels", 3);
     private static final int LEAN = Integer.getInteger("pkc.proof.waistLean", 0);
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
+
+    private static final String SHOW = System.getProperty("pkc.proof.waistShow", "none");
 
     private static final class Part {
         final List<List<ProofSearch.Entry>> kept;
@@ -190,6 +192,7 @@ final class ExactRivalWaist {
             size = now;
             if (!worth) break;
         }
+        if (part.name.replace(' ', '_').equals(SHOW)) chain(kept);
         List<ExactLand.Move> way = null;
         ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
         walk.threads = 1;
