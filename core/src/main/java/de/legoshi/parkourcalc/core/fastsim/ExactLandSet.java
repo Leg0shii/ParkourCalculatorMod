@@ -59,6 +59,10 @@ final class ExactLandSet extends ProofSet {
         return step;
     }
 
+    static void pace(ProofSet set, int pace) {
+        if (set instanceof ExactLandSet) ((ExactLandSet) set).step.pace = pace;
+    }
+
     ExactLandStep sneaked(ProofSet after) {
         if (sneak.clamped || sneak.pushed == null || Double.isNaN(sneak.keep) || sneak.step.unknown) return null;
         ExactLandStep out = new ExactLandStep();
