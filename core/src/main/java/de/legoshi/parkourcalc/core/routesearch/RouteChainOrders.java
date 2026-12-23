@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
@@ -112,6 +113,8 @@ final class RouteChainOrders {
     private final List<Way> waiting = new ArrayList<Way>();
     private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
+    private Map<List<Object>, Integer> taught = new ConcurrentHashMap<List<Object>, Integer>();
+    private static final boolean TEACHES = !"false".equals(System.getProperty("pkc.route.ordersTaught"));
     private int running;
     private boolean broken;
     private volatile int shortest = Integer.MAX_VALUE;
@@ -151,6 +154,7 @@ final class RouteChainOrders {
 
     synchronized void on(RouteChainMap known) {
         map = known;
+        taught = new ConcurrentHashMap<List<Object>, Integer>();
         for (Way way : waiting) {
             add(way);
         }
@@ -329,6 +333,7 @@ final class RouteChainOrders {
         AtomicInteger planned = new AtomicInteger(now[0]);
         RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), goal, map, threads, () -> ends(order, planned, from, now, last, yielded, since, wide));
         lane.wide = wide;
+        lane.config.taught = TEACHES ? taught : null;
         lane.windows = from.begins == 0 ? windows : null;
         if (TRACE) {
             lane.note = this::trace;
