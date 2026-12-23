@@ -196,7 +196,25 @@ public final class ExactLongTree {
             double[] top = m.group(3).isEmpty() ? gate(given, low, Double.parseDouble(m.group(4)), Double.parseDouble(m.group(5)), Double.parseDouble(m.group(8)), Double.parseDouble(m.group(9))) : null;
             if (top != null && apart(p, top)) p.way.add(new Stop(tick, top));
         }
+        if (p.way.isEmpty() && !p.over) guess(p, given);
         say("TABLE %d from %s to %s bans %d limit %d at least %d%s stops %d in %.1f s", p.id, told(p.from), told(p.to), p.bans.size(), p.limit, p.table, p.over ? " or more" : "", p.way.size(), (System.nanoTime() - since) / 1e9);
+    }
+
+    private void guess(Part p, ExactCase given) {
+        List<ProofMap.Pad> pads = new ArrayList<ProofMap.Pad>();
+        for (ProofMap.Pad q : given.map.useful()) {
+            int whole = q.fromStart + q.toGoal;
+            if (!q.touch() && !q.slime && !q.goal && 4 * q.fromStart > whole && 4 * q.toGoal > whole) pads.add(q);
+        }
+        pads.sort((a, b) -> Integer.compare(a.fromStart + a.toGoal, b.fromStart + b.toGoal));
+        for (int i = 0; i < pads.size() && p.way.size() < 6; i++) {
+            ProofMap.Pad q = pads.get(i);
+            double[] top = gate(given, q.low, q.x0, q.x1, q.z0, q.z1);
+            if (top == null || !apart(p, top)) continue;
+            boolean same = false;
+            for (Stop o : p.way) same |= told(o.top).equals(told(top));
+            if (!same) p.way.add(new Stop(p.table * q.fromStart / Math.max(1, q.fromStart + q.toGoal), top));
+        }
     }
 
     private boolean apart(Part p, double[] top) {
