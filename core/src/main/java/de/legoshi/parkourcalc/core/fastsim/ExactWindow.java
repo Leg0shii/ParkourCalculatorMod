@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.function.IntFunction;
 
 final class ExactWindow {
 
@@ -35,8 +34,8 @@ final class ExactWindow {
     private static final double BESIDE_IT = 2.0;
     private static final double FREELY = 6.0;
 
-    final FastWorld[] timeline;
-    final FastWorld world;
+    private FastWorld[] timeline;
+    private FastWorld world;
     private List<FastPlayer> path;
     final ProofSearch.Goal goal;
     final BooleanSupplier stop;
@@ -53,8 +52,18 @@ final class ExactWindow {
     String said = "cut";
     int reach;
     private ExactCase known;
-    private IntFunction<List<FastPlayer>> rest;
-    private BooleanSupplier moved = () -> false;
+    private Rest rest;
+
+    interface Rest {
+
+        List<FastPlayer> follow(int joint);
+
+        FastWorld[] timeline();
+
+        boolean moved();
+
+        boolean passed(int less);
+    }
 
     ExactWindow(FastWorld[] timeline, FastWorld world, List<FastPlayer> path, ProofSearch.Goal goal, BooleanSupplier stop) {
         this.timeline = timeline;
@@ -64,9 +73,8 @@ final class ExactWindow {
         this.stop = stop;
     }
 
-    void renew(IntFunction<List<FastPlayer>> rest, BooleanSupplier moved) {
+    void renew(Rest rest) {
         this.rest = rest;
-        this.moved = moved;
     }
 
     private static double[] tubes(String[] texts) {
@@ -103,45 +111,54 @@ final class ExactWindow {
         int joint = near && thin == 0.0 ? joint(to, less) : 0;
         known = null;
         reach = joint > 0 ? joint : path.size() - 1;
-        if (rest != null) rest.apply(joint);
-        List<ExactLand.Move> part = null;
+        if (rest != null) rest.follow(joint);
+        List<FastPlayer> won = null;
         if (joint > 0) {
             FastPlayer q = path.get(joint);
             ProofSearch.Goal there = new ProofSearch.Goal(q.posX - JOINT, q.posX + JOINT, q.posZ - JOINT, q.posZ + JOINT, q.posY, ExactCase.GOAL_TOLERANCE);
             int answer = ask(path.subList(0, joint + 1), there, from, to, less, null, nanos, stop);
-            if (answer == ExactRun.Decide.FOUND && moves.size() == joint - less) part = moves;
+            if (answer == ExactRun.Decide.FOUND && moves.size() == joint - less) won = states(moves);
             moves = Collections.emptyList();
-            if (part == null) {
+            if (won == null) {
                 said = said(answer, System.nanoTime() < until && !stop.getAsBoolean(), "cut");
                 return;
             }
             until = System.nanoTime() + nanos;
         }
-        BooleanSupplier over = () -> stop.getAsBoolean() || moved.getAsBoolean();
+        BooleanSupplier over = () -> stop.getAsBoolean() || rest != null && rest.moved();
         while (true) {
-            if (rest != null) {
-                List<FastPlayer> now = rest.apply(joint);
-                if (now == null) return;
-                path = now;
+            if (rest != null && !follow(joint)) return;
+            boolean behind = won != null;
+            int answer = ExactRun.Decide.UNKNOWN;
+            if (behind) answer = ask(path, goal, from, to, less, along(won, less), nanos / 2, over);
+            if (answer != ExactRun.Decide.FOUND && !(behind && over.getAsBoolean())) {
+                answer = ask(path, goal, from, to, less, null, until - System.nanoTime(), behind ? over : stop);
             }
-            if (say != null && part != null) {
-                FastPlayer won = along(part, less).get(joint - less);
-                FastPlayer old = path.get(joint);
-                say.accept(String.format(Locale.ROOT, "PART at %d by %.3f %.3f speed %.3f %.3f was %.3f %.3f", joint, won.posX - old.posX, won.posZ - old.posZ, won.motionX, won.motionZ, old.motionX, old.motionZ));
-            }
-            if (part != null && ask(path, goal, from, to, less, along(part, less), nanos / 2, over) == ExactRun.Decide.FOUND) {
-                said = "found";
-                return;
-            }
-            int answer = part != null && moved.getAsBoolean() ? ExactRun.Decide.UNKNOWN : ask(path, goal, from, to, less, null, until - System.nanoTime(), over);
             if (answer == ExactRun.Decide.FOUND) {
                 said = "found";
-                return;
+                if (rest == null || !rest.passed(less)) return;
+                if (!behind) won = states(moves);
+                moves = Collections.emptyList();
+                until = System.nanoTime() + nanos;
+                continue;
             }
-            said = said(answer, System.nanoTime() < until && !over.getAsBoolean(), part != null ? "cut behind it" : "cut");
-            if (rest == null || joint == 0 || stop.getAsBoolean() || !moved.getAsBoolean()) return;
+            said = said(answer, System.nanoTime() < until && !over.getAsBoolean(), behind ? "cut behind it" : "cut");
+            if (rest == null || !behind || stop.getAsBoolean() || !rest.moved()) return;
             until = System.nanoTime() + nanos;
         }
+    }
+
+    private boolean follow(int joint) {
+        List<FastPlayer> now = rest.follow(joint);
+        if (now == null) {
+            said = "cut";
+            return false;
+        }
+        if (now.get(0) != path.get(0)) known = null;
+        path = now;
+        timeline = rest.timeline();
+        if (timeline != null) world = timeline[0];
+        return true;
     }
 
     private String said(int answer, boolean inTime, String cut) {
@@ -167,7 +184,7 @@ final class ExactWindow {
         return false;
     }
 
-    private List<FastPlayer> along(List<ExactLand.Move> found, int less) {
+    private List<FastPlayer> states(List<ExactLand.Move> found) {
         List<FastPlayer> out = new ArrayList<FastPlayer>();
         FastPlayer q = path.get(0).copy();
         Movement189 model = new Movement189(world);
@@ -178,6 +195,11 @@ final class ExactWindow {
             model.tick(q, m.keys);
             out.add(q.copy());
         }
+        return out;
+    }
+
+    private List<FastPlayer> along(List<FastPlayer> won, int less) {
+        List<FastPlayer> out = new ArrayList<FastPlayer>(won);
         out.addAll(path.subList(out.size() + less, path.size()));
         return out;
     }
