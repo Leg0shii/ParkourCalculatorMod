@@ -266,6 +266,15 @@ public final class ExactLongTree {
         double deep = p.from == null ? 0.01 : 0.5 * (p.from.top[4] - p.from.top[3]);
         int[] cut = graph.cut(new ExactLongCut.Spot(here[0] - half, here[0] + half, here[2] - deep, here[2] + deep, here[1], here[1], p.from == null && !start.onGround, false, -1, 0, 0), price);
         if (cut != null) for (int i : cut) p.band.add(p.tops.get(i));
+        Matcher m = STEP.matcher(p.told);
+        ExactLongCut.Spot last = null;
+        while (m.find()) {
+            double[] v = new double[6];
+            for (int i = 0; i < 6; i++) v[i] = Double.parseDouble(m.group(4 + i));
+            ExactLongCut.Spot spot = new ExactLongCut.Spot(v[0], v[1], v[4], v[5], v[2], v[3], m.group(3).equals("slime"), false, -1, 0, 0);
+            if (last != null && !graph.reaches(last, spot)) say("  LINK missing in %s: %s", m.group(2), m.group() + " after " + last);
+            last = spot;
+        }
         say("  GRAPH of %d places %d tops %d cut %s", p.id, graph.size(), price.length, cut == null ? "none" : String.valueOf(cut.length));
     }
 
@@ -329,7 +338,10 @@ public final class ExactLongTree {
         FastPlayer own = begin(p);
         ProofSearch.Goal to = goal(p);
         final int[] first = {0};
-        ExactRun run = new ExactRun(new ExactCase(null, world, own, to, limit, true));
+        ExactCase given = new ExactCase(null, world, own, to, limit, true);
+        String sides = given.unseen();
+        if (!sides.isEmpty()) unseen.add(sides);
+        ExactRun run = new ExactRun(given);
         run.gate = new ExactGate(to);
         run.gate.barred = new ProofSearch.Goal[p.bans.size()];
         for (int i = 0; i < p.bans.size(); i++) {
@@ -466,6 +478,7 @@ public final class ExactLongTree {
             List<double[]> bans = new ArrayList<double[]>(p.bans);
             for (Stop s : clear) bans.add(s.top);
             without = part(p.from, p.to, bans, Math.min(most, p.own() + Math.max(8, p.own() / 4)));
+            without.exact = Math.max(without.exact, p.own());
             if (without.over) break;
             List<Stop> next = new ArrayList<Stop>();
             middle(p, without.way, next);

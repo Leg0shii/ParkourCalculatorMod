@@ -39,6 +39,11 @@ final class ExactLongCut {
             this.from = from;
             this.to = to;
         }
+
+        @Override
+        public String toString() {
+            return x0 + ".." + x1 + " " + low + ".." + high + " " + z0 + ".." + z1 + (bounce ? " slime" : "");
+        }
     }
 
     private final List<Spot> spots = new ArrayList<Spot>();
@@ -85,7 +90,7 @@ final class ExactLongCut {
         return 0;
     }
 
-    private boolean reaches(Spot a, Spot b) {
+    boolean reaches(Spot a, Spot b) {
         double x = Math.max(0.0, Math.max(b.x0 - a.x1, a.x0 - b.x1));
         double z = Math.max(0.0, Math.max(b.z0 - a.z1, a.z0 - b.z1));
         double gap = Math.hypot(x, z);
