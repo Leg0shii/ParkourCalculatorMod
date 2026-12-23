@@ -2036,8 +2036,8 @@ final class RouteOrderFlight {
     private Map<Object, RouteOrderLabel> touches(List<RouteOrderLabel> hops, double[][] known) {
         Map<Object, RouteOrderLabel> out = new LinkedHashMap<Object, RouteOrderLabel>();
         for (RouteOrderLabel to : hops) {
-            for (int t = Math.max(2, to.before.tick); t < to.tick && t < known.length; t++) {
-                for (int axis = 0; axis < 2; axis++) {
+            for (int t = Math.max(2, to.before.tick); t <= to.tick && t < known.length; t++) {
+                for (int axis = 0; axis < 2 && t < to.tick; axis++) {
                     boolean free = !halted(axis == 1, t - offset) && !halted(axis == 1, t - offset - 1);
                     double came = free ? Math.abs(relax.drag[t - offset - 1] * (known[t][2 - 2 * axis] - known[t - 1][2 - 2 * axis])) : 0.0;
                     if (came > TOUCHES && came < STILL) {

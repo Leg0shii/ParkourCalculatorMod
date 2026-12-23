@@ -157,6 +157,7 @@ final class RouteOrder {
     private static final int RECENT_TICKS = Integer.getInteger("pkc.order.recent", 60);
     private static final int FITS_TICKS = Integer.getInteger("pkc.order.fits", 90);
     private static final double TOUCHING = 0.01;
+    private static final double CLOSE_REAL = 1.0e-7;
     private static final int MOST_BACK = Integer.getInteger("pkc.order.goesBack", 60);
     private static final double JOINS = 0.25;
     private static final int SPREAD_BEFORE = Integer.getInteger("pkc.order.spreadBefore", 3);
@@ -753,6 +754,7 @@ final class RouteOrder {
         return out;
     }
 
+    private static final boolean FAR_SWAPS = !"false".equals(System.getProperty("pkc.order.farSwaps"));
     private static final boolean SPRINGS = !"false".equals(System.getProperty("pkc.order.springs"));
 
     private void listed(List<RouteOrderLabel> known, int i, Map<List<Object>, Swap> all) {
@@ -761,8 +763,10 @@ final class RouteOrder {
             return;
         }
         List<Integer> now = new ArrayList<Integer>();
-        for (int j = i + 1; j < Math.min(known.size(), i + 1 + SWAPS); j++) {
+        int apart = 0;
+        for (int j = i + 1; j < Math.min(known.size(), i + 1 + (FAR_SWAPS ? LOW_OVER : SWAPS)) && apart < SWAPS; j++) {
             RouteOrderLabel to = known.get(j);
+            apart += to.surface == to.before.surface && to.tick - to.leaves() <= DUCKED ? 0 : 1;
             now.add(to.surface);
             if (to.surface >= 0 && (to.bounce <= 0.0 || to.ends) && known.subList(i + 1, j).stream().noneMatch(other -> other.surface == to.surface)) {
                 swaps(from, to, new ArrayList<Integer>(now), new ArrayList<Step>(), from.node, again(from), 0, Math.min(DEEP, j - i + 1), all);
@@ -1301,7 +1305,14 @@ final class RouteOrder {
                 to.node = step.to;
                 to.left = step.to.left;
                 solves++;
-                boolean proved = proved(to, onto(swap, null, 0, to, null), swap.from.tick, true);
+                double[][] follows = onto(swap, null, 0, to, null);
+                boolean proved = proved(to, follows, swap.from.tick, true);
+                for (int k = 0; k < SHIFTS.length && !proved && follows != null && to.miss < SHIFT_MISS * SHIFT_MISS && solves < CLIMB_SOLVES; k++) {
+                    double miss = to.miss;
+                    solves++;
+                    proved = proved(to, shifted(follows, to, SHIFTS[k]), swap.from.tick);
+                    to.miss = Math.min(miss, to.miss);
+                }
                 if (proved) {
                     best = to;
                     if (TELLS) {
@@ -1346,6 +1357,18 @@ final class RouteOrder {
     }
 
     private static final boolean CLIMB_FOLLOWS = !"false".equals(System.getProperty("pkc.order.climbFollows"));
+
+    private static final int[] SHIFTS = {1, -1, 2};
+    private static final double SHIFT_MISS = Double.parseDouble(System.getProperty("pkc.order.shiftMiss", "0.6"));
+
+    private static double[][] shifted(double[][] follows, RouteOrderLabel to, int later) {
+        double[][] out = follows.clone();
+        int touches = to.leaves() + to.leg.climb.touch;
+        for (int t = to.before.tick + 1; t < touches; t++) {
+            out[t] = follows[Math.max(to.before.tick, Math.min(touches, t - later))];
+        }
+        return out;
+    }
 
     private double[][] climbs(Swap swap, RouteOrderLabel to) {
         if (swap.from.x == null || swap.to.x == null) {
@@ -2344,7 +2367,7 @@ final class RouteOrder {
                     }
                     if (stands && !to.ends) {
                         boolean over = false;
-                        int under = to.steps() ? due : due - 1;
+                        int under = to.steps() || to.leg.floor >= 0 ? due : due - 1;
                         for (double[] r : map.surfaces[to.surface].rects) {
                             over |= real[under][0] > r[0] - SAME_REAL && real[under][0] < r[1] + SAME_REAL && real[under][2] > r[2] - SAME_REAL && real[under][2] < r[3] + SAME_REAL;
                         }
@@ -2391,6 +2414,12 @@ final class RouteOrder {
                         why = config.note == null ? "" : flight.broken() + " real " + flight.against(real);
                     }
                 }
+            }
+            if (next != null && !loose && MOST_BACK > 0 && next.miss > CLOSE_REAL) {
+                double miss = next.miss;
+                RouteOrderLabel touching = flight.touching(next, real, next.ends ? goalRects() : null, CLOSE_REAL);
+                next.miss = miss;
+                next = touching == null ? next : touching;
             }
             if (next == null && !loose && MOST_BACK > 0 && near != null && near.miss < TOUCHING) {
                 next = flight.touching(near, real, near.ends ? goalRects() : null, config.miss);
