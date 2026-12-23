@@ -15,6 +15,9 @@ import java.util.function.Predicate;
 final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
+    private static final double THIN = Double.parseDouble(System.getProperty("pkc.proof.waistThin", "0"));
+    private static final int THIN_MOST = Integer.getInteger("pkc.proof.waistThinMost", 100);
+    private static final int THINS = Integer.getInteger("pkc.proof.waistThins", 2);
     private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 60);
     private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
     private static final double EACH = Double.parseDouble(System.getProperty("pkc.proof.waistEach", "0.006"));
@@ -182,6 +185,7 @@ final class ExactRivalWaist {
         List<List<ProofSearch.Entry>> kept = part.kept;
         double before = 0.0;
         double finest = Double.POSITIVE_INFINITY;
+        int thins = 0;
         for (int round = 0; round < ROUNDS; round++) {
             double coarse = coarse(size);
             finest = Math.min(finest, coarse / Math.pow(4.0, part.level));
@@ -200,7 +204,22 @@ final class ExactRivalWaist {
             boolean worth = now < WORTH * size || coarse != before && round > 0 || coarse(now) < coarse(size);
             before = coarse;
             size = now;
-            if (!worth) break;
+            if (worth && round + 1 < ROUNDS) continue;
+            if (THIN <= 0.0 || size > THIN_MOST || thins++ >= THINS || late()) break;
+            ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (THIN * 1.0e9));
+            tree.shaves = true;
+            if (say != null && (part.depth >= LOUD || ONLY != null && narrow(kept, part.used).isEmpty())) tree.say = say;
+            if (tree.thin(trail, kept, (long) (THIN * 1.0e9)) == ExactRun.Decide.REFUSED) {
+                synchronized (this) {
+                    byTree++;
+                }
+                done(part, false, size, begin);
+                return;
+            }
+            if (!tree.thinned()) break;
+            kept = alive(kept);
+            trail = trail(kept);
+            round = -1;
         }
         if (size <= SHOW && part.depth >= 4 && !shown) {
             shown = true;
