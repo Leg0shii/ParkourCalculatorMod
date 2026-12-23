@@ -31,6 +31,7 @@ final class RouteOrderLane {
     private static final int LANDED_EACH = 6;
     private static final int NEAR = 4;
     private static final int WORTH = 2;
+    private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.order.spreads"));
     private static final int LEVELS = Integer.getInteger("pkc.order.levels", 4);
     private static final int LONGER = Integer.getInteger("pkc.order.longer", 1);
     private final Set<String> levels = new HashSet<String>();
@@ -189,6 +190,12 @@ final class RouteOrderLane {
                 double took = (System.nanoTime() - t0) / 1.0e9;
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
+            }
+            if (out == was && SPREADS && !near.isEmpty() && !stopped.getAsBoolean()) {
+                long t0 = System.nanoTime();
+                int count = search.spread(was, near.values());
+                double took = (System.nanoTime() - t0) / 1.0e9;
+                out = landed(start, rects, was, String.format(Locale.ROOT, "SPREADS %d, %.1f s,", count, took));
             }
             if (out == was) {
                 return out;
