@@ -174,6 +174,7 @@ public final class RouteSearchController {
     private static final long GIVE_WAY_AFTER_NANOS = Long.getLong("pkc.route.giveWayAfterMs", 4000L) * 1_000_000L;
     private static final int GIVE_WAY_SMALL = 8;
     private static final int TURNS = Integer.getInteger("pkc.route.turns", 4);
+    private static final long HALF_AFTER_NANOS = Long.getLong("pkc.route.halfAfterMs", 700L) * 1_000_000L;
     private static final long TURNS_AFTER_NANOS = Long.getLong("pkc.route.turnsAfterMs", 2000L) * 1_000_000L;
     private static final long GIVE_WAY_SMALL_NANOS = Long.getLong("pkc.route.giveWaySmallMs", 0L) * 1_000_000L;
     private static final long STAGED_GIVES_WAY_NANOS = Long.getLong("pkc.route.stagedGivesWayMs", 3000L) * 1_000_000L;
@@ -3694,12 +3695,16 @@ public final class RouteSearchController {
         boolean none = feed.ticks() == 0;
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean fresh = none && System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS;
-        int turns = rare && planQuiet() == 0L ? Math.min(2, TURNS) : TURNS;
-        own.limit(fresh ? FIRST_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : rare ? Math.max(Math.min(2, LIMIT), LIMIT / Math.max(1, turns)) : none ? SEARCH_LIMIT : LIMIT);
+        own.limit(fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : Math.max(Math.min(2, LIMIT), LIMIT / slower(rare)));
         Map<String, Double> shares = none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? SHARES_QUIET : SHARES_AFTER;
         if (shares == shared) return;
         shared = shares;
         for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
+    }
+
+    private int slower(boolean rare) {
+        if (rare && planQuiet() > 0L) return Math.max(1, TURNS);
+        return rare || feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() > HALF_AFTER_NANOS ? Math.min(2, Math.max(1, TURNS)) : 1;
     }
 
     private boolean gainsGrowRare() {

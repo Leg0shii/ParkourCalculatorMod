@@ -370,7 +370,7 @@ public final class PlanSearch {
     private volatile int goalFrom = Integer.MAX_VALUE;
     private int least;
     private volatile int reached;
-    private long[] reachedAt = new long[0];
+    private volatile long[] reachedAt = new long[0];
     private int longer;
     private volatile long crewUntil;
     private volatile long mostWork;
@@ -1299,14 +1299,15 @@ public final class PlanSearch {
         if (target <= reached) {
             return;
         }
-        long now = System.nanoTime();
-        reachedAt = Arrays.copyOf(reachedAt, Math.max(reachedAt.length, target + 1));
-        Arrays.fill(reachedAt, reached + 1, target + 1, now);
+        long[] at = Arrays.copyOf(reachedAt, Math.max(reachedAt.length, target + 1));
+        Arrays.fill(at, reached + 1, target + 1, System.nanoTime());
+        reachedAt = at;
         reached = target;
     }
 
-    public synchronized long nanosOn(int target) {
-        return target < 0 || target > reached ? 0L : System.nanoTime() - reachedAt[target];
+    public long nanosOn(int target) {
+        long[] at = reachedAt;
+        return target < 0 || target >= at.length ? 0L : System.nanoTime() - at[target];
     }
 
     private Task ahead(final int target) {
