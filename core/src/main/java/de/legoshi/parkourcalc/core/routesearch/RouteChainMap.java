@@ -683,11 +683,13 @@ final class RouteChainMap {
         final Map<Long, Integer> kicks = new HashMap<Long, Integer>();
         final Map<Integer, Integer> flown = new HashMap<Integer, Integer>();
         final Map<Node, Double> bounces = new HashMap<Node, Double>();
+        final int[] stood = new int[nodes.size()];
         final boolean dry;
         long work;
 
         private Swum(boolean dry) {
             this.dry = dry;
+            Arrays.fill(stood, Integer.MAX_VALUE);
         }
 
         @Override
@@ -716,7 +718,7 @@ final class RouteChainMap {
             }
             if (contact >= 0) {
                 for (Node node : stands.get(contact)) {
-                    if (ticks.getOrDefault((long) node.id, Integer.MAX_VALUE) > tick) {
+                    if (stood[node.id] > tick) {
                         return true;
                     }
                 }
@@ -750,7 +752,8 @@ final class RouteChainMap {
                 if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER && meets(cells, node.cells)) {
                     bounces.put(node, bounce);
                 }
-                if (ticks.getOrDefault((long) node.id, Integer.MAX_VALUE) > tick && meets(cells, node.cells)) {
+                if (stood[node.id] > tick && meets(cells, node.cells)) {
+                    stood[node.id] = tick;
                     ticks.put((long) node.id, tick);
                 }
             }
