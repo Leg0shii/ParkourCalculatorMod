@@ -266,6 +266,7 @@ final class ExactRun {
         return wet ? WET_SPEEDS : 0.0;
     }
 
+    List<ExactLand.Move> landed;
     private int rise;
     private int[] leaned;
 
@@ -418,7 +419,9 @@ final class ExactRun {
                 }
             }
             if (decide != null && end && !pass.rough()) {
-                decided(report, r, deadline - System.nanoTime(), false);
+                long left = deadline - System.nanoTime();
+                boolean waist = ExactRivalWaist.FIRST > 0.0 && problem.modes == null && !report.unsupported && !report.leftRegion;
+                if (decided(report, r, waist ? (long) (ExactRivalWaist.FIRST * left) : left, false) == Decide.UNKNOWN && waist) waist(report, r, deadline);
                 break;
             }
             if (EARLY && soon && decide != null && !pass.rough() && race == null) race = race(r, deadline - System.nanoTime());
@@ -430,6 +433,18 @@ final class ExactRun {
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
         }
         return report;
+    }
+
+    private void waist(ExactReport report, ProofSearch.Result r, long deadline) throws Exception {
+        long begin = System.nanoTime();
+        ExactRivalWaist waist = new ExactRivalWaist(problem, ahead, this::halted, deadline);
+        waist.say = say;
+        int verdict = waist.decide(r.layers, threads);
+        report.seconds += (System.nanoTime() - begin) / 1e9;
+        report.found = verdict == Decide.FOUND;
+        landed = waist.found;
+        settle(report, verdict);
+        tell("DECIDED %s at the waist seconds %.2f", verdict == Decide.FOUND ? "found" : verdict == Decide.REFUSED ? "refused" : "unknown", (System.nanoTime() - begin) / 1e9);
     }
 
     private int decided(ExactReport report, ProofSearch.Result r, long nanos, boolean thin) throws Exception {
