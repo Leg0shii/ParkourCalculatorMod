@@ -130,14 +130,14 @@ public final class RouteSearchController {
     private static final int MOST_THREADS = Integer.getInteger("pkc.route.threads", 14);
     private static final int CORES_PER_FREE = 6;
     private static final Map<String, Double> SHARES_BEFORE = shares("pkc.route.sharesBefore",
-            "plan:8,hop:8,staged:8,chain:4,search:2,tails:2,lander:2,front-lander:2,front-beam:1,front-retry:1,probe:1,exact:0.5");
+            "plan:8,hop:8,staged:8,front-narrow:6,chain:4,search:2,tails:2,lander:2,front-lander:2,front-beam:1,front-retry:1,probe:1,exact:0.5");
     private static final Map<String, Double> SHARES_AFTER = shares("pkc.route.sharesAfter",
-            "calm:8,plan:8,swap-lane:4,splice-lane:3,window-lane:2,chain:4,unloop:4,squeeze-lane:1,exact:2,front-beam:0.5,front-retry:0.5,staged:0.5,search:1");
+            "calm:8,plan:8,swap-lane:4,splice-lane:3,window-lane:2,chain:4,unloop:4,squeeze-lane:1,exact:2,front-beam:0.5,front-narrow:0.5,front-retry:0.5,staged:0.5,search:1");
     private static final Map<String, Double> SHARES_QUIET = shares("pkc.route.sharesQuiet",
-            "calm:6,plan:6,swap-lane:4,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
+            "calm:6,plan:6,swap-lane:4,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
     private static final Map<String, Double> SHARES_LONG = shares("pkc.route.sharesLong",
-            "chain:10,calm:1,plan:1,swap-lane:0.5,splice-lane:0.5,window-lane:0.5,unloop:1,squeeze-lane:0.3,exact:0.2,front-beam:0.2,front-retry:0.2,staged:0.3,search:1");
-    private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 2500L) * 1_000_000L;
+            "chain:10,calm:1,plan:1,swap-lane:0.5,splice-lane:0.5,window-lane:0.5,unloop:1,squeeze-lane:0.3,exact:0.2,front-beam:0.2,front-narrow:0.2,front-retry:0.2,staged:0.3,search:1");
+    private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String NARROW_FRONT = "100:";
     private static final int LIMIT = limit(Runtime.getRuntime().availableProcessors());
     private static final int FIRST_LIMIT = Integer.getInteger("pkc.route.firstLimit", Math.max(1, Math.min(4, LIMIT)));
@@ -2485,7 +2485,7 @@ public final class RouteSearchController {
 
     private int frontLaneCount() {
         if (frontLanes > 0) return frontLanes;
-        int total = workerCount();
+        int total = leadingWorkers();
         return total >= 16 ? 4 : total >= Math.min(8, FRONT_TWO_FROM) ? 2 : 1;
     }
 
@@ -2630,7 +2630,7 @@ public final class RouteSearchController {
 
     private static String frontLane(String task) {
         return PLAN_TASK.equals(task) ? "plan" : LOOSE_TASK.equals(task) ? "loose" : CHAIN_TASK.equals(task) ? "chain"
-                : task.startsWith("tails:") ? "tails" : "hop".equals(task) ? "hop" : "retry".equals(task) ? "front-retry" : "front-beam";
+                : task.startsWith("tails:") ? "tails" : "hop".equals(task) ? "hop" : "retry".equals(task) ? "front-retry" : task.startsWith(NARROW_FRONT) ? "front-narrow" : "front-beam";
     }
 
     private void startRetryPlan(final InputRow template, final ConstraintGoal g) {
@@ -3939,7 +3939,7 @@ public final class RouteSearchController {
     private long giveWay(long worked) {
         long since = System.nanoTime();
         long after = smallCrew() ? GIVE_WAY_SMALL_NANOS : GIVE_WAY_AFTER_NANOS;
-        if (!PLAN_FIRST || workerCount() >= GIVE_WAY_BELOW || since - searchStartedNanos < after) return 0L;
+        if (LIMIT > 0 || !PLAN_FIRST || workerCount() >= GIVE_WAY_BELOW || since - searchStartedNanos < after) return 0L;
         long until = since + worked * GIVE_WAY;
         while (System.nanoTime() < until && planRun != null && feed.ticks() == 0 && frontRows == null && stagedRows == null && !portfolioStopped && !laneStop) {
             try {
