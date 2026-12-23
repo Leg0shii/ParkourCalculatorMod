@@ -2,13 +2,18 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Ledge;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.RowsJoin;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
@@ -21,6 +26,27 @@ final class RouteOrderDives {
     private static final int SOONER = 12;
     private static final double RISES = 0.05;
     private static final double[] TURNS = {0.0, 8.0, -8.0, 20.0, -20.0, 40.0, -40.0};
+
+    private static final boolean FINISHES = !"false".equals(System.getProperty("pkc.route.orderDiveFinishes"));
+    private static final int MOST_FINISHES = 8;
+    private static final long FINISH_WORK = 2_000_000L;
+    private static final long FINISH_NANOS = 1_500_000_000L;
+    private static final double CLIMB = 0.1176;
+    private static final double NEAR = 0.3;
+
+    private static final class Catch {
+        final FastPlayer player;
+        final int[] keys;
+        final float[] yaws;
+
+        private Catch(FastPlayer player, int[] keys, float[] yaws) {
+            this.player = player;
+            this.keys = keys;
+            this.yaws = yaws;
+        }
+    }
+
+    private final List<Catch> held = new ArrayList<Catch>();
 
     static final class Fall {
         final int from;
@@ -37,6 +63,7 @@ final class RouteOrderDives {
     }
 
     private final IntFunction<FastWorld> worlds;
+    private final RouteGoal goal;
     private final WaveSearch.Goal reach;
     private final int[] keys;
     private final float[] yaws;
@@ -48,6 +75,7 @@ final class RouteOrderDives {
 
     RouteOrderDives(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, BooleanSupplier over) {
         this.worlds = worlds;
+        this.goal = goal;
         this.reach = WaveRoute.reach(goal);
         this.keys = keys;
         this.yaws = yaws;
@@ -98,11 +126,93 @@ final class RouteOrderDives {
         }
         dive.search(over, (player, pressed, turned) -> {
             catches++;
+            held.add(new Catch(player.copy(), pressed.clone(), turned.clone()));
             tried(fall, player, pressed, turned);
         });
         if (bestKeys != null) {
             found.accept(bestKeys, bestYaws);
         }
+        if (FINISHES) {
+            finishes(fall, found);
+        }
+    }
+
+    private void finishes(Fall fall, BiConsumer<int[], float[]> found) {
+        double top = states[fall.until].posY;
+        held.sort(Comparator.comparingDouble(at -> at.keys.length + Math.max(0.0, top - at.player.posY) / CLIMB));
+        for (Catch at : held.subList(0, Math.min(MOST_FINISHES, held.size()))) {
+            int most = best() - 1 - (keys.length - fall.until) - fall.from - at.keys.length;
+            if (most > 0 && !over.getAsBoolean()) {
+                finish(fall, at, most, found);
+            }
+        }
+    }
+
+    String held() {
+        StringBuilder out = new StringBuilder();
+        for (Catch at : held) {
+            out.append(String.format(Locale.ROOT, " %d:%.2f", at.keys.length, at.player.posY));
+        }
+        return out.toString();
+    }
+
+    private int best() {
+        return bestKeys == null ? keys.length : bestKeys.length;
+    }
+
+    private void finish(Fall fall, Catch at, int most, BiConsumer<int[], float[]> found) {
+        int tick = fall.from + at.keys.length;
+        long began = System.nanoTime();
+        FastWorld[] later = new FastWorld[AHEAD];
+        for (int i = 0; i < AHEAD; i++) {
+            later[i] = worlds.apply(tick + i);
+        }
+        PlanSearch.Config c = new PlanSearch.Config();
+        c.maxTicks = most;
+        c.maxWork = FINISH_WORK;
+        c.cancelled = () -> over.getAsBoolean() || System.nanoTime() - began > FINISH_NANOS;
+        c.onRoute = (pressed, turned) -> {
+            int before = best();
+            finished(fall, at, pressed, turned);
+            if (best() < before) {
+                found.accept(bestKeys, bestYaws);
+            }
+        };
+        new PlanSearch(later[0], later, at.player.copy(), fall.until == keys.length ? goal : landing(fall), c).run();
+    }
+
+    private void finished(Fall fall, Catch at, int[] pressed, float[] turned) {
+        int tick = fall.from + at.keys.length;
+        int end = tick + pressed.length;
+        if (end + keys.length - fall.until >= best()) {
+            return;
+        }
+        int[] nextKeys = Arrays.copyOf(keys, end);
+        float[] nextYaws = Arrays.copyOf(yaws, end);
+        System.arraycopy(at.keys, 0, nextKeys, fall.from, at.keys.length);
+        System.arraycopy(at.yaws, 0, nextYaws, fall.from, at.yaws.length);
+        System.arraycopy(pressed, 0, nextKeys, tick, pressed.length);
+        System.arraycopy(turned, 0, nextYaws, tick, turned.length);
+        if (fall.until == keys.length) {
+            bestKeys = nextKeys;
+            bestYaws = nextYaws;
+            return;
+        }
+        FastPlayer p = at.player.copy();
+        Movement189 movement = Movement189.on(worlds.apply(tick));
+        for (int t = tick; t < end; t++) {
+            movement.world(worlds.apply(t));
+            p.yaw = nextYaws[t];
+            movement.tick(p, nextKeys[t]);
+        }
+        joined(fall, p, nextKeys, nextYaws, end, best() - 1);
+    }
+
+    private RouteGoal landing(Fall fall) {
+        FastPlayer p = states[fall.until];
+        double[] top = Ledge.under(worlds.apply(fall.until - 1), p, states[fall.until - 1]);
+        double[] area = top == null ? new double[]{p.posX - NEAR, p.posX + NEAR, p.posZ - NEAR, p.posZ + NEAR} : top;
+        return new RouteChainSeams.Landing(new AABB(new Vec3dCore(Math.min(area[0], p.posX), p.posY, Math.min(area[2], p.posZ)), new Vec3dCore(Math.max(area[1], p.posX), p.posY, Math.max(area[3], p.posZ))));
     }
 
     private void tried(Fall fall, FastPlayer player, int[] pressed, float[] turned) {

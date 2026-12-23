@@ -392,7 +392,7 @@ final class RouteChainOrders {
             synchronized (this) {
                 note.append(String.format(Locale.ROOT, " fall %d to %d", dive.keys.length, now[0]));
                 if (TRACE) {
-                    trace(String.format(Locale.ROOT, "FALL from %d caught %d until %d, %d catches, %d to %d in %.2f s", dive.fall.from, dive.fall.caught, dive.fall.until, search.catches, dive.keys.length, now[0], (System.nanoTime() - t0) / 1.0e9));
+                    trace(String.format(Locale.ROOT, "FALL from %d caught %d until %d, %d catches%s, %d to %d in %.2f s", dive.fall.from, dive.fall.caught, dive.fall.until, search.catches, search.held(), dive.keys.length, now[0], (System.nanoTime() - t0) / 1.0e9));
                 }
             }
         } catch (RuntimeException e) {
