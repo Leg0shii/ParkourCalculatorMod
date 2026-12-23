@@ -85,6 +85,7 @@ public final class RouteOrderProbe {
             RouteChain.Config c = new RouteChain.Config();
             c.threads = threads;
             c.onlyGiven = true;
+            c.dry = Math.min(6.0, 0.05 * keys.length);
             c.cancelled = () -> System.nanoTime() - t0 > seconds * 1.0e9;
             c.onRoute = found;
             RouteChain chain = new RouteChain(world, later, start, goal, c);

@@ -52,7 +52,7 @@ final class RouteChainOrders {
     private static final int FEW_THREADS = 3;
     private static final double SECOND = 1.0e9;
     private static final double STUCK = Double.parseDouble(System.getProperty("pkc.lean.stuck", "15"));
-    private static final double DRY = Double.parseDouble(System.getProperty("pkc.lean.dry", "15"));
+    static final double PATIENT = Double.parseDouble(System.getProperty("pkc.lean.dry", "15"));
     private static final double DRY_SHARE = Double.parseDouble(System.getProperty("pkc.lean.dryShare", "0.5"));
     private static final int MOST_ORDERS = 200;
     private static final int LEAST = 20;
@@ -145,6 +145,7 @@ final class RouteChainOrders {
     private final int searches;
     private final int early;
     private volatile long gained = System.nanoTime();
+    double patience = PATIENT;
     private volatile long advanced = System.nanoTime();
     private int lent;
     private int resting;
@@ -349,12 +350,12 @@ final class RouteChainOrders {
     }
 
     synchronized boolean stuck() {
-        return System.nanoTime() - advanced > STUCK * SECOND;
+        return System.nanoTime() - advanced > Math.min(STUCK, patience) * SECOND;
     }
 
     private boolean dry() {
         long now = System.nanoTime();
-        return RouteChainLean.ON && now - advanced > Math.max(DRY * SECOND, DRY_SHARE * (now - began));
+        return RouteChainLean.ON && now - advanced > Math.max(patience * SECOND, DRY_SHARE * (now - began));
     }
 
     private boolean dived() {

@@ -44,6 +44,7 @@ public final class RouteChainSeams {
         public double walkShare = 0.75;
         public int walkGain = 2;
         public int leastWalk = 30;
+        public double patience = RouteChainOrders.PATIENT;
         public double strides = 0.75;
         public double tiredStrides = 0.3;
         public long tiredNanos = 6_000_000_000L;
@@ -196,9 +197,10 @@ public final class RouteChainSeams {
         cut = RouteChainCut.ON ? cutter() : null;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
         this.wholeShare = WHOLE_SHARE > 0.0 ? WHOLE_SHARE : RouteChainPool.share(config.threads);
-        this.lean = RouteChainLean.ON ? new RouteChainLean(config.threads, ledger) : null;
+        this.lean = RouteChainLean.ON ? new RouteChainLean(config.threads, config.patience, ledger) : null;
         this.ordered = ORDERS == null ? config.threads >= ORDERS_THREADS || lean != null : !"false".equals(ORDERS);
         this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), (keys, yaws) -> ledger.as(RouteChainLedger.Part.ORDERS, () -> tell(keys, yaws)));
+        this.orders.patience = config.patience;
         this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
 
@@ -531,7 +533,7 @@ public final class RouteChainSeams {
         if (orders.busy() && !orders.stuck()) {
             return lean.waits();
         }
-        if (cuts() || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
+        if (WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
             return true;
         }
         if (BEAM && lean.may(RouteChainLedger.Part.BEAM)) {
@@ -539,6 +541,9 @@ public final class RouteChainSeams {
             if (wide != null && ledger.run(RouteChainLedger.Part.BEAM, wide::slice)) {
                 return true;
             }
+        }
+        if (cut != null && lean.may(RouteChainLedger.Part.CUT) && ledger.run(RouteChainLedger.Part.CUT, cut::slice)) {
+            return true;
         }
         return lean.may(RouteChainLedger.Part.NARROW) && ledger.run(RouteChainLedger.Part.NARROW, this::narrow)
                 || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
