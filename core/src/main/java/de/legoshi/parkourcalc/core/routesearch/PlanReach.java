@@ -882,7 +882,7 @@ final class PlanReach {
                 return;
             }
         }
-        if (holds && leg.sneaked == 0L) {
+        if (holds) {
             PlanMovesSneaks.hold(this, leg, ladder, inside, tick, height, limit);
         }
         Flight slowed = new Flight(leg.brushing(ladder, tick), inside, tick, height, -SLIDE, 0.0, limit);

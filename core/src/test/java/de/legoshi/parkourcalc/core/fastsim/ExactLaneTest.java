@@ -229,7 +229,7 @@ public class ExactLaneTest {
         run.threads = 1;
         run.decide = (trail, open, nanos) -> {
             ExactLandDecide decide = new ExactLandDecide(problem, () -> false, nanos);
-            decide.anew = 1_000_000L;
+            decide.anew = 200_000_000L;
             decide.before = learn -> learn.rules.leftRegion = true;
             decide.orders = lap -> {
                 walks.incrementAndGet();

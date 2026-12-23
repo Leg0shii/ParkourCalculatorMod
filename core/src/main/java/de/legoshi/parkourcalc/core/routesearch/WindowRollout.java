@@ -104,7 +104,7 @@ final class WindowRollout {
     private final FastPlayer snapped = new FastPlayer();
 
     private FastPlayer origin;
-    private final WindowScene scene;
+    final WindowScene scene;
     private final Movement189 movement;
     private final FastPlayer player = new FastPlayer();
     int at;
@@ -252,6 +252,10 @@ final class WindowRollout {
             climbsTo[t] = NONE;
         }
         return ends;
+    }
+
+    int reached() {
+        return known;
     }
 
     private boolean run(WindowPlan plan, double[] headings) {
@@ -596,7 +600,7 @@ final class WindowRollout {
         double high = (SLIDE - kept) / push;
         for (int i = left == null ? 0 : -1; i < sides.length; i++) {
             PlanLadder wall = i < 0 ? left : sides[i];
-            if (i >= 0 && ((wall.normalX != 0) != alongX || !wall.touches(p.posY + p.motionY) || !PlanMovesCorners.stands(wall, p))) {
+            if (i >= 0 && ((wall.normalX != 0) != alongX || !wall.touches(p.posY + p.motionY) || !PlanMovesCorners.bars(wall, face, p))) {
                 continue;
             }
             int side = wall.normalX + wall.normalZ;

@@ -377,6 +377,20 @@ final class PlanMap implements Cloneable {
         return present != null && present[surface] != null && present[surface].cardinality() < timed.versions().size();
     }
 
+    List<Integer> goalLeaves(int from, int until) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int tick = from; tick < until && present != null; tick++) {
+            boolean leaves = false;
+            for (int s = 0; s < goals.length; s++) {
+                leaves |= goals[s] && landsAt(s, tick) && !landsAt(s, tick + 1);
+            }
+            if (leaves) {
+                out.add(tick);
+            }
+        }
+        return out;
+    }
+
     boolean presentIn(int surface, int version) {
         return present == null || present[surface] == null || present[surface].get(version);
     }
@@ -800,6 +814,10 @@ final class PlanMap implements Cloneable {
         if (anywhere != null) {
             return anywhere.copy();
         }
+        return at(origin);
+    }
+
+    PlanCells at(FastPlayer origin) {
         int west = column(origin.posX, -START_EDGE);
         int east = column(origin.posX, START_EDGE);
         int far = row(origin.posZ, START_EDGE);

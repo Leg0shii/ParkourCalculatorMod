@@ -14,6 +14,8 @@ final class PlanCatches {
     private static final long MOST_WORK = Long.getLong("pkc.route.catchesWork", 8_000L);
     private static final int AHEAD = Integer.getInteger("pkc.route.catchesAhead", 4);
 
+    private static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.catchesFirst"));
+
     private static final class Known extends ReentrantLock {
         volatile int never = -1;
         volatile int ever = Integer.MAX_VALUE;
@@ -77,6 +79,8 @@ final class PlanCatches {
         PlanTree tree = new PlanTree(map, forward.remaining(left), forward.remainingWithoutLadders(left), left, forward.climbs, new PlanDeadEnds(), new HashSet<List<Object>>(),
                 grab -> grab.ladder == climb.ladder || held.sameColumn(map.ladders[grab.ladder]), 1, MOST_WORK, stopped);
         tree.barren = never;
+        tree.first = FIRST;
+        tree.left = FIRST ? held : null;
         tree.grow();
         work.addAndGet(tree.work());
         return tree.cut || !tree.plans.isEmpty() || !tree.grabs.isEmpty();
