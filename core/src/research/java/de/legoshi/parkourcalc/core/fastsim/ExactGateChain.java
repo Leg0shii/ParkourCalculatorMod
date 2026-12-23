@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -23,8 +25,8 @@ public final class ExactGateChain {
         return out;
     }
 
-    static TreeMap<Integer, ProofSet> read(Path folder, String gate) throws Exception {
-        TreeMap<Integer, ProofSet> out = new TreeMap<Integer, ProofSet>();
+    static TreeMap<Integer, TreeMap<Double, ProofSet>> read(Path folder, String gate) {
+        TreeMap<Integer, TreeMap<Double, ProofSet>> out = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
         try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, gate + "-from-*.sets")) {
             for (Path file : files) {
                 for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
@@ -32,15 +34,38 @@ public final class ExactGateChain {
                     String[] f = line.trim().split(" ");
                     double[] h = new double[f.length - 1];
                     for (int i = 0; i < h.length; i++) h[i] = Double.parseDouble(f[i + 1]);
-                    int tick = Integer.parseInt(f[0]);
-                    ProofSet set = new ProofSet(h);
-                    ProofSet known = out.get(tick);
-                    if (known == null) out.put(tick, set);
-                    else known.join(set);
+                    String[] own = f[0].split("@");
+                    add(out, Integer.parseInt(own[0]), own.length > 1 ? Double.parseDouble(own[1]) : ExactGate.REST, new ProofSet(h));
                 }
             }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
         return out;
+    }
+
+    private static void add(TreeMap<Integer, TreeMap<Double, ProofSet>> all, int tick, double rise, ProofSet set) {
+        TreeMap<Double, ProofSet> own = all.get(tick);
+        if (own == null) all.put(tick, own = new TreeMap<Double, ProofSet>());
+        ProofSet known = own.get(rise);
+        if (known == null || set == null) own.put(rise, set);
+        else known.join(set);
+    }
+
+    static TreeMap<Double, ProofSet> rises(String gate, int first, int last) {
+        Path path = Paths.get(gate);
+        TreeMap<Integer, TreeMap<Double, ProofSet>> out = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
+        for (TreeMap<Double, ProofSet> tick : read(path.getParent(), path.getFileName().toString()).subMap(first, true, last, true).values()) {
+            for (Map.Entry<Double, ProofSet> e : tick.entrySet()) add(out, 0, e.getKey(), e.getValue().copy());
+        }
+        if (out.isEmpty()) throw new IllegalArgumentException("no set of " + gate + " from " + first + " to " + last);
+        return out.get(0);
+    }
+
+    static ProofSet joined(String gate, int first, int last) {
+        TreeMap<Double, ProofSet> all = rises(gate, first, last);
+        if (all.size() != 1 || all.firstKey() != ExactGate.REST) throw new IllegalArgumentException("more than one speed upward at " + gate);
+        return all.firstEntry().getValue();
     }
 
     static String describe(ProofSet s) {
@@ -64,42 +89,49 @@ public final class ExactGateChain {
             if (p.timeline[i] != world) throw new IllegalArgumentException("a block changes at tick " + i);
         }
         ProofSearch.Goal goal = new ProofSearch.Goal(g[1], g[2], g[3], g[4], g[0], ExactCase.GOAL_TOLERANCE);
-        TreeMap<Integer, ProofSet> starts = new TreeMap<Integer, ProofSet>();
-        if (own == null) starts.put(0, null);
+        double[] ban = System.getProperty("pkc.gate.ban") == null ? null : numbers(System.getProperty("pkc.gate.ban"));
+        TreeMap<Integer, TreeMap<Double, ProofSet>> starts = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
+        if (own == null) add(starts, 0, 0.0, null);
         else starts = read(folder, from);
-        List<Integer> ticks = new ArrayList<Integer>(starts.keySet());
-        for (int i = 0; i < ticks.size(); i++) {
+        List<double[]> all = new ArrayList<double[]>();
+        for (Map.Entry<Integer, TreeMap<Double, ProofSet>> e : starts.entrySet()) for (double rise : e.getValue().keySet()) all.add(new double[] {e.getKey(), rise});
+        for (int i = 0; i < all.size(); i++) {
             if (i % parts != part) continue;
-            int tick = ticks.get(i);
-            Path file = folder.resolve(to + "-from-" + from + "-" + tick + ".sets");
+            int tick = (int) all.get(i)[0];
+            double rise = all.get(i)[1];
+            Path file = folder.resolve(to + "-from-" + from + "-" + tick + (rise == ExactGate.REST || own == null ? "" : "@" + rise) + ".sets");
             if (tick >= limit || Files.exists(file)) continue;
             FastPlayer start = ((FastSimulator.State) p.start).player.copy();
             ExactStart.top = null;
             if (own != null) {
-                ExactStart.top = new ExactStart(own[0], starts.get(tick));
+                ExactStart.top = new ExactStart(own[0], rise, starts.get(tick).get(rise));
                 if (!ExactStart.top.plain(world)) throw new IllegalArgumentException("this block top can not be a start");
                 ExactStart.top.stand(start);
             }
             ExactRun run = new ExactRun(new ExactCase(null, world, start, goal, limit - tick, true));
             run.gate = new ExactGate(goal);
+            if (ban != null) run.gate.banned = new ProofSearch.Goal(ban[1], ban[2], ban[3], ban[4], ban[0], ExactCase.GOAL_TOLERANCE);
             if (Boolean.getBoolean("pkc.gate.told")) run.say = System.out::println;
             ExactReport report = run.run((long) (seconds * 1e9));
             boolean none = report.refused >= limit - tick && report.certain();
-            Map<Integer, ProofSet> found = run.gate.arrivals();
-            System.out.println(String.format(Locale.ROOT, "FROM %s at %d TO %s by %d: %s passes %d nodes %d seconds %.1f%s", from, tick, to, limit, none ? "NONE" : found == null ? "NOTHING KNOWN"
-                    : "first " + (tick + (found.isEmpty() ? 0 : ((TreeMap<Integer, ProofSet>) found).firstKey())), report.passes, report.nodes, report.seconds, report.certain() ? "" : " NOT CERTAIN"));
+            Map<Integer, TreeMap<Double, ProofSet>> found = run.gate.arrivals();
+            System.out.println(String.format(Locale.ROOT, "FROM %s at %d rise %+.4f TO %s by %d: %s passes %d nodes %d seconds %.1f%s", from, tick, rise, to, limit, none ? "NONE" : found == null ? "NOTHING KNOWN"
+                    : "first " + (tick + (found.isEmpty() ? 0 : ((TreeMap<Integer, TreeMap<Double, ProofSet>>) found).firstKey())), report.passes, report.nodes, report.seconds, report.certain() ? "" : " NOT CERTAIN"));
             if (!none && found == null) continue;
-            StringBuilder out = new StringBuilder("# " + from + " " + tick + " to " + to + " by " + limit + "\n");
+            StringBuilder out = new StringBuilder("# " + from + " " + tick + " rise " + rise + " to " + to + " by " + limit + "\n");
             if (!none) {
-                for (Map.Entry<Integer, ProofSet> e : found.entrySet()) {
-                    System.out.println("   " + (tick + e.getKey()) + " " + describe(e.getValue()));
-                    out.append(tick + e.getKey());
-                    ProofSet set = e.getValue();
-                    for (int a = 0; a < ProofSet.ANGLES; a++) {
-                        for (int k = 0; k < ProofSet.COUNT; k++) out.append(' ').append(set.at(a, ProofSet.LEADS[k]));
-                        out.append(' ').append(set.supportSpeed(ProofSet.PX[a], ProofSet.PZ[a]));
+                for (Map.Entry<Integer, TreeMap<Double, ProofSet>> at : found.entrySet()) {
+                    for (Map.Entry<Double, ProofSet> e : at.getValue().entrySet()) {
+                        System.out.println(String.format(Locale.ROOT, "   %d rise %+.4f %s", tick + at.getKey(), e.getKey(), describe(e.getValue())));
+                        out.append(tick + at.getKey());
+                        if (e.getKey() != ExactGate.REST) out.append('@').append(e.getKey());
+                        ProofSet set = e.getValue();
+                        for (int a = 0; a < ProofSet.ANGLES; a++) {
+                            for (int k = 0; k < ProofSet.COUNT; k++) out.append(' ').append(set.at(a, ProofSet.LEADS[k]));
+                            out.append(' ').append(set.supportSpeed(ProofSet.PX[a], ProofSet.PZ[a]));
+                        }
+                        out.append('\n');
                     }
-                    out.append('\n');
                 }
             }
             Files.write(file, out.toString().getBytes(StandardCharsets.UTF_8));
