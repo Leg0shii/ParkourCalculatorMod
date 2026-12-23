@@ -128,6 +128,8 @@ final class RouteChainMap {
     private static final double SAME_KICK = 0.2;
     private static final int LATER_KICK = 8;
     private static final double TOGETHER = 3.0;
+    private static final double SAME_HEIGHT = 1.0e-6;
+    private static final boolean PADS = !"false".equals(System.getProperty("pkc.route.chainPads"));
 
     private final ForkJoinPool crew;
     final PlanMap map;
@@ -1209,12 +1211,43 @@ final class RouteChainMap {
         AABB out = place(node);
         for (Node other : stands.get(node.surface)) {
             if (Math.hypot(other.x - node.x, other.z - node.z) < TOGETHER) {
-                AABB more = place(other);
-                out = new AABB(new Vec3dCore(Math.min(out.min.x, more.min.x), out.min.y, Math.min(out.min.z, more.min.z)),
-                        new Vec3dCore(Math.max(out.max.x, more.max.x), out.max.y, Math.max(out.max.z, more.max.z)));
+                out = around(out, place(other));
+            }
+        }
+        return PADS ? pad(node, out) : out;
+    }
+
+    private AABB pad(Node node, AABB known) {
+        List<double[]> left = new ArrayList<double[]>();
+        for (PlanSurface surface : map.surfaces) {
+            if (!surface.perch && Math.abs(surface.height - node.height) < SAME_HEIGHT) {
+                left.addAll(surface.rects);
+            }
+        }
+        List<double[]> open = new ArrayList<double[]>();
+        open.add(new double[]{known.min.x, known.max.x, known.min.z, known.max.z});
+        AABB out = known;
+        while (!open.isEmpty()) {
+            double[] at = open.remove(open.size() - 1);
+            for (int i = left.size() - 1; i >= 0; i--) {
+                double[] rect = left.get(i);
+                double west = Math.max(rect[0], node.x - TOGETHER);
+                double east = Math.min(rect[1], node.x + TOGETHER);
+                double north = Math.max(rect[2], node.z - TOGETHER);
+                double south = Math.min(rect[3], node.z + TOGETHER);
+                if (west < east && north < south && at[0] <= east && at[1] >= west && at[2] <= south && at[3] >= north) {
+                    left.remove(i);
+                    open.add(new double[]{west, east, north, south});
+                    out = around(out, new AABB(new Vec3dCore(west, node.height, north), new Vec3dCore(east, node.height, south)));
+                }
             }
         }
         return out;
+    }
+
+    private static AABB around(AABB a, AABB b) {
+        return new AABB(new Vec3dCore(Math.min(a.min.x, b.min.x), a.min.y, Math.min(a.min.z, b.min.z)),
+                new Vec3dCore(Math.max(a.max.x, b.max.x), a.max.y, Math.max(a.max.z, b.max.z)));
     }
 
     AABB place(Node node) {

@@ -107,6 +107,35 @@ public class RouteChainSwimTest {
         assertTrue(offered);
     }
 
+    @Test
+    public void theTargetOfAWaterHopIsTheWholePad() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -20; x < 30; x++) {
+            for (int z = -20; z < 20; z++) {
+                for (int y = -10; y < 30; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        world.set(0, 0, 0, STONE);
+        for (int x = 3; x < 6; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(8, 0, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        RouteChainMap map = map(world, start);
+        FastPlayer there = start.copy();
+        new Movement189(world).setPosition(there, 4.5, 1.0, 0.5);
+        AABB pad = map.whole(map.under(there));
+        assertEquals(2.7, pad.min.x, 1.0e-3);
+        assertEquals(6.3, pad.max.x, 1.0e-3);
+        assertEquals(-0.3, pad.min.z, 1.0e-3);
+        assertEquals(1.3, pad.max.z, 1.0e-3);
+        assertEquals(1.0, pad.min.y, 0.0);
+    }
+
     private static RouteChainMap map(FastWorld world, FastPlayer start) {
         AABB goal = new Top(new int[]{4, 0, 0}).region();
         RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
