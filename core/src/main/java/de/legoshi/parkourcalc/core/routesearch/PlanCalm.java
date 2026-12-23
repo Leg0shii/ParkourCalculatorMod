@@ -654,7 +654,7 @@ public final class PlanCalm {
         } else {
             relax.run(at.yaw, at.set, at.path, at.gates);
         }
-        at.total = JUDGED ? STYLE * RouteStyle.cost(origin.yaw, at.yaw, keysOf(at), at.path.place) + (model.joins && model.sprints(at.set) != endsFast ? PRICE : 0.0) : turns(at.yaw) + held(at) + WATCH * watch(at.yaw) + (look == null ? 0.0 : look.cost(at.yaw));
+        at.total = JUDGED ? STYLE * RouteStyle.cost(origin.yaw, origin.turnRate, at.yaw, keysOf(at), at.path.place) + (model.joins && model.sprints(at.set) != endsFast ? PRICE : 0.0) : turns(at.yaw) + held(at) + WATCH * watch(at.yaw) + (look == null ? 0.0 : look.cost(at.yaw));
     }
 
     private int[] keysOf(Draft at) {
@@ -1368,7 +1368,7 @@ public final class PlanCalm {
         FastPlayer[] played = play(out.keys, out.yaws);
         boolean whole = played[n] != null && model.breaks(played) == 0;
         out.found = whole && model.passesVia(played) && (goal.reached(played[n]) || config.mend != null && config.mend.test(out));
-        out.cost = out.found ? (RouteStyle.ON ? STYLE * RouteTrend.score(origin.yaw, out.yaws, out.keys, played) : rate(origin.yaw, out.yaws, played)) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
+        out.cost = out.found ? (RouteStyle.ON ? STYLE * RouteTrend.score(origin, out.yaws, out.keys, played) : rate(origin.yaw, out.yaws, played)) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
         return played;
     }
 
@@ -1378,7 +1378,7 @@ public final class PlanCalm {
         }
         isle.take(result);
         if (config.shelf != null) {
-            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin.yaw, result.yaws, result.keys, play(result.keys, result.yaws)));
+            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin, result.yaws, result.keys, play(result.keys, result.yaws)));
         }
         result.seconds = (System.nanoTime() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {

@@ -105,6 +105,7 @@ public final class WaveRoute {
     private int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
     private int started = threads;
     private volatile int wide;
+    private float came;
     private volatile boolean cancelled;
     private volatile int depth;
     private volatile WaveSearch.Result last;
@@ -160,6 +161,11 @@ public final class WaveRoute {
         if (h != null) {
             h.cancel();
         }
+    }
+
+    public WaveRoute came(float turn) {
+        came = turn;
+        return this;
     }
 
     public WaveRoute guides(double[][] steps) {
@@ -787,8 +793,12 @@ public final class WaveRoute {
         config.crew = this::crew;
         if (slim) {
             config.nanos = shared(LEAN_SIBLINGS);
-            config.extraNanos = 0L;
+            config.extraNanos = shared(LEAN_ROUGH);
             config.quietNanos = shared(LEAN_QUIET);
+            config.roundNanos = shared(LEAN_ROUND);
+            config.dryNanos = shared(LEAN_ROUND);
+            config.roughNanos = shared(LEAN_ROUGH_QUIET);
+            config.rough = RouteStyle.ON ? PlanCalm.STYLE * LEAN_ROUGH_TICK * length : config.rough;
         }
         config.cancelled = () -> cancelled;
         config.ways = planned == null || !SHARES_WAYS ? null : planned.waysFor(world, worlds, origin(), goal, keys.length);
@@ -1246,6 +1256,10 @@ public final class WaveRoute {
     private static final long LEAN_LONGER = Long.getLong("pkc.route.leanLongerMs", 4000L) * 1_000_000L;
     private static final long LEAN_QUIET = Long.getLong("pkc.route.leanQuietMs", 1600L) * 1_000_000L;
 
+    private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
+    private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 6000L) * 1_000_000L;
+    private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
+    private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.2"));
     private static final int LEAN_CREW = Integer.getInteger("pkc.route.leanCrew", 4);
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
@@ -1689,6 +1703,7 @@ public final class WaveRoute {
 
     private FastPlayer origin() {
         FastPlayer p = ((FastSimulator.State) start).player.copy();
+        p.turnRate = came;
         if (template != null) {
             p.speed = template.getSpeedAmplifier();
             p.jumpBoost = template.getJumpBoostAmplifier();

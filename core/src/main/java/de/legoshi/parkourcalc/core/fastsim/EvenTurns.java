@@ -219,7 +219,7 @@ public final class EvenTurns {
             fit.slicePlace[0][i - s] = now[i].posX;
             fit.slicePlace[1][i - s] = now[i].posZ;
         }
-        return EvenTurnsFit.STYLE * RouteStyle.cost(fit.from, fit.sliceYaw, fit.sliceKeys, fit.slicePlace);
+        return EvenTurnsFit.STYLE * RouteStyle.cost(fit.from, old[0].turnRate, fit.sliceYaw, fit.sliceKeys, fit.slicePlace);
     }
 
     private double cost(int a, int m) {
