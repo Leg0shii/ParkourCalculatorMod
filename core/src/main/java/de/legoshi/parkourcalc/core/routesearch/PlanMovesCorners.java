@@ -10,6 +10,7 @@ final class PlanMovesCorners {
 
     private static final boolean ON = PlanMovesRare.on("corners");
     private static final boolean BEFORE = PlanMovesRare.on("cornersBefore");
+    private static final boolean ROUNDS = PlanMovesRare.on("cornersRound");
     private static final int BODY_CELLS = 2;
     private static final double INSET = 1.0e-6;
     private static final double NARROWEST = 0.01;
@@ -81,7 +82,17 @@ final class PlanMovesCorners {
         return new double[]{Math.max(cell[0], along[0] - PlanReach.SLIDE), Math.min(cell[1], along[1] + PlanReach.SLIDE)};
     }
 
-    static boolean stands(PlanLadder side, FastPlayer p) {
+    static boolean bars(PlanLadder side, PlanLadder face, FastPlayer p) {
+        return stands(side, p) && !(ROUNDS && face.narrow() && turnsAt(side, face));
+    }
+
+    private static boolean turnsAt(PlanLadder side, PlanLadder face) {
+        double[] along = face.tangent();
+        double end = side.normalX + side.normalZ > 0 ? along[0] : along[1];
+        return (side.normalX != 0) != (face.normalX != 0) && Math.abs(side.wall - end) <= 2.0 * INSET;
+    }
+
+    private static boolean stands(PlanLadder side, FastPlayer p) {
         return !side.narrow() || inside(side, side.normalX != 0 ? p.posZ : p.posX);
     }
 
