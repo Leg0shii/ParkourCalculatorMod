@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
-import java.util.Arrays;
 import java.util.concurrent.ConcurrentLinkedDeque;
 
 final class PlanRoom {
@@ -17,15 +16,18 @@ final class PlanRoom {
 
         PlanRoom take() {
             PlanRoom known = free.pollFirst();
-            return known == null ? new PlanRoom(map) : known;
+            PlanRoom out = known == null ? new PlanRoom(map) : known;
+            out.open(map.size());
+            return out;
         }
 
         void back(PlanRoom room) {
+            room.close();
             free.addFirst(room);
         }
     }
 
-    final long[] scratch;
+    long[] scratch;
     final PlanQuickGrow grow;
     final long[][] frees = new long[1 << SLOT_BITS][];
     final double[] freeFrom = new double[1 << SLOT_BITS];
@@ -37,64 +39,36 @@ final class PlanRoom {
     final double[] liftTo = new double[1 << SLOT_BITS];
     final PlanLift[][] lifts = new PlanLift[1 << SLOT_BITS][];
 
-    private static final boolean CHECKS = Boolean.getBoolean("pkc.plan.checkSpares");
-    private static final int LONGEST = 2048;
-    private static final int MOST = 32;
-
-    private final PlanCells[][] spares = new PlanCells[LONGEST][];
-    private final int[] counts = new int[LONGEST];
+    private PlanSpares spares;
 
     private PlanRoom(PlanMap map) {
-        scratch = new long[map.size()];
         grow = new PlanQuickGrow(map.rows, map.words, this);
     }
 
+    private void open(int size) {
+        spares = PlanSpares.take();
+        scratch = spares.scratch(size);
+    }
+
+    private void close() {
+        spares.rest();
+        spares = null;
+        scratch = null;
+    }
+
     PlanCells cells(int low, int high, int west, int east) {
-        int size = (high - low + 1) * (east - west + 1);
-        if (size >= LONGEST || counts[size] == 0) {
-            return new PlanCells(low, high, west, east);
-        }
-        PlanCells out = spares[size][--counts[size]];
-        out.low = low;
-        out.high = high;
-        out.west = west;
-        out.east = east;
-        out.speed = 0.0;
-        out.spill = 0.0;
-        out.lag = 0.0;
-        out.height = 0.0;
-        out.before = null;
-        out.drift = null;
-        return out;
+        return spares.cells(low, high, west, east);
     }
 
     PlanCells empty(int low, int high, int west, int east) {
-        PlanCells out = cells(low, high, west, east);
-        Arrays.fill(out.bits, 0L);
-        return out;
+        return spares.empty(low, high, west, east);
     }
 
     PlanCells copy(PlanCells of) {
-        PlanCells out = cells(of.low, of.high, of.west, of.east);
-        System.arraycopy(of.bits, 0, out.bits, 0, of.bits.length);
-        out.describe(of);
-        return out;
+        return spares.copy(of);
     }
 
     void back(PlanCells cells) {
-        int size = cells.bits.length;
-        if (CHECKS) {
-            cells.bits = null;
-            return;
-        }
-        if (size >= LONGEST) {
-            return;
-        }
-        if (spares[size] == null) {
-            spares[size] = new PlanCells[MOST];
-        }
-        if (counts[size] < MOST) {
-            spares[size][counts[size]++] = cells;
-        }
+        spares.back(cells);
     }
 }

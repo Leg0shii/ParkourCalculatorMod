@@ -366,6 +366,11 @@ final class PlanFalls {
         return reach.work() + across.work();
     }
 
+    void idle() {
+        reach.idle();
+        across.idle();
+    }
+
     static Group group(Map<Outline, Group> known, PlanCells cells) {
         Outline outline = new Outline(cells);
         Group group = known.get(outline);

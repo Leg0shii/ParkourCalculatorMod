@@ -68,6 +68,10 @@ final class PlanBackward {
         return reach.work();
     }
 
+    void idle() {
+        reach.idle();
+    }
+
     PlanCells[][] upTo(int ticks, double speed, PlanCells[][] reached, PlanClimbs climbs) {
         if (whole == null ? ticks > horizon : basis != whole.ends) {
             this.climbs = climbs;

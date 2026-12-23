@@ -188,6 +188,7 @@ final class PlanForward implements PlanReach.Landings {
         PlanCells[][] out = wading.upTo(target, speed, nodes, climbs);
         climbs.partOf(whole, out);
         doneWork = counted();
+        idle();
         return out;
     }
 
@@ -204,6 +205,7 @@ final class PlanForward implements PlanReach.Landings {
             advance(target + PlanBackward.SPARE_TICKS);
             around = new Tables(backward.upTo(target, speed, nodes, climbs));
             doneWork = counted();
+            idle();
         }
         return around.upTo(target);
     }
@@ -213,6 +215,7 @@ final class PlanForward implements PlanReach.Landings {
             advance(target + PlanBackward.SPARE_TICKS);
             straight = new Tables(direct.upTo(target, speed, nodes, none));
             doneWork = counted();
+            idle();
         }
         return straight.upTo(target);
     }
@@ -259,6 +262,17 @@ final class PlanForward implements PlanReach.Landings {
         }
         climbs.settle(next - 1);
         doneWork = counted();
+        idle();
+    }
+
+    private void idle() {
+        reach.idle();
+        backward.idle();
+        direct.idle();
+        wading.idle();
+        for (Walk walk : resting) {
+            walk.reach.idle();
+        }
     }
 
     private static final class Told {
@@ -682,6 +696,7 @@ final class PlanForward implements PlanReach.Landings {
         });
         for (PlanFalls together : fallen) {
             extraWork += together.work();
+            together.idle();
         }
         crew.each(fresh.size(), () -> {
             PlanFalls.Shores shores = new PlanFalls.Shores(falling, left);

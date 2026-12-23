@@ -330,17 +330,21 @@ final class PlanReach {
         return all;
     }
 
-    void rest() {
-        if (room != null && !linked) {
-            climbed.each(room::back);
-            climbed.clear();
-        }
+    void idle() {
         if (room != null) {
             map.rooms().back(room);
             room = null;
             scratch = null;
             grow = null;
         }
+    }
+
+    void rest() {
+        if (room != null && !linked) {
+            climbed.each(room::back);
+            climbed.clear();
+        }
+        idle();
     }
 
     long work() {
