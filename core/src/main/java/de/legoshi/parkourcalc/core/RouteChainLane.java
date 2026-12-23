@@ -28,6 +28,7 @@ final class RouteChainLane {
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
     private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
+    private static final long LONG_EMPTY_NANOS = Long.getLong("pkc.route.chainLongEmptyMs", 240000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
     private static final long LEND_MILLIS = 100L;
     private static final boolean LENDS = !"false".equals(System.getProperty("pkc.route.chainLends"));
@@ -56,6 +57,7 @@ final class RouteChainLane {
     private final StringBuffer gains = new StringBuffer();
     private volatile int shortest = Integer.MAX_VALUE;
     private volatile int lent;
+    private volatile long patience = EMPTY_NANOS;
     private volatile long leadsSince;
     private volatile LongSupplier idled;
     private volatile boolean idles;
@@ -88,7 +90,7 @@ final class RouteChainLane {
             if (best > 0) {
                 chain[0].shorterThan(best);
             }
-            return enough() || best == 0 && System.nanoTime() - t0 > EMPTY_NANOS;
+            return enough() || best == 0 && System.nanoTime() - t0 > patience;
         };
         c.onRoute = (keys, found) -> {
             if (keys.length >= shortest) {
@@ -113,6 +115,7 @@ final class RouteChainLane {
             return " chain[not needed]";
         }
         c.threads = Math.max(1, Math.min(THREADS, sure ? workers : workers / 2));
+        patience = sure ? Math.max(EMPTY_NANOS, LONG_EMPTY_NANOS) : EMPTY_NANOS;
         AtomicBoolean over = new AtomicBoolean();
         Thread lender = new Thread(() -> lend(chain[0], over), "pkc-route-chain-lend");
         lender.setDaemon(true);
