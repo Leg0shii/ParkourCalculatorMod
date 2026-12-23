@@ -419,6 +419,21 @@ final class WindowScene {
         return rungs.computeIfAbsent(Arrays.<Object>asList(pool, true), k -> poured(pool, LADDER_SPREAD, real.at(pool.west, pool.low, pool.north)));
     }
 
+    synchronized FastWorld filled(PlanPool pool) {
+        return rungs.computeIfAbsent(Arrays.<Object>asList(pool, "filled"), k -> {
+            FastWorld out = empty.copy();
+            BlockKind own = real.at(pool.west, pool.low, pool.north);
+            for (int y = pool.low; y <= pool.high; y++) {
+                for (int x = pool.west - LADDER_SPREAD; x <= pool.east + LADDER_SPREAD; x++) {
+                    for (int z = pool.north - LADDER_SPREAD; z <= pool.south + LADDER_SPREAD; z++) {
+                        out.set(x, y, z, own);
+                    }
+                }
+            }
+            return out;
+        });
+    }
+
     private FastWorld poured(PlanPool pool, int spread, BlockKind kind) {
         FastWorld out = real.copy();
         for (int y = pool.low; y <= pool.high; y++) {

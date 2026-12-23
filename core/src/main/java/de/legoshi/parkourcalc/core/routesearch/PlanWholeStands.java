@@ -37,11 +37,7 @@ final class PlanWholeStands {
         }
 
         boolean same(List<double[]> other, boolean steps) {
-            boolean out = steps == this.steps && rects.size() == other.size();
-            for (int i = 0; out && i < rects.size(); i++) {
-                out = rects.get(i) == other.get(i) || Arrays.equals(rects.get(i), other.get(i));
-            }
-            return out;
+            return steps == this.steps && PlanWholeStands.same(rects, other);
         }
 
         boolean within(double[] span) {
@@ -107,34 +103,53 @@ final class PlanWholeStands {
         return new List[WindowRollout.MAX_TICKS + 1];
     }
 
+    private static boolean same(List<double[]> was, List<double[]> now) {
+        boolean out = was != null && was.size() == now.size();
+        for (int i = 0; out && i < now.size(); i++) {
+            out = was.get(i) == now.get(i) || Arrays.equals(was.get(i), now.get(i));
+        }
+        return out;
+    }
+
     List<double[]> joined(int t, List<double[]> rects) {
         if (rects.size() < 2) {
             return rects;
         }
-        if (apart[t] != rects) {
+        if (apart[t] != rects && !same(apart[t], rects)) {
             apart[t] = rects;
             together[t] = joined(rects);
         }
         return together[t];
     }
 
-    private static List<double[]> joined(List<double[]> rects) {
-        List<double[]> out = new ArrayList<double[]>(rects);
-        for (int i = 0; i < out.size(); i++) {
-            for (int k = 0; k < out.size(); k++) {
-                double[] both = k == i ? null : joined(out.get(i), out.get(k));
+    static List<double[]> joined(List<double[]> rects) {
+        double[][] all = rects.toArray(new double[0][]);
+        boolean[] apart = new boolean[all.length];
+        int count = all.length;
+        int fresh = -1;
+        for (int i = 0; i < count; i++) {
+            boolean settled = apart[i];
+            for (int k = settled ? Math.max(fresh, 0) : 0; k < (settled ? fresh + 1 : count); k++) {
+                double[] both = k == i ? null : joined(all[i], all[k]);
                 if (both != null) {
-                    out.set(i, both);
-                    out.remove(k);
+                    all[i] = both;
+                    apart[i] = false;
+                    count--;
+                    System.arraycopy(all, k + 1, all, k, count - k);
+                    System.arraycopy(apart, k + 1, apart, k, count - k);
+                    fresh = k < i ? i - 1 : i;
                     i = -1;
                     break;
                 }
             }
+            if (i >= 0) {
+                apart[i] = true;
+            }
         }
-        return out.size() == rects.size() ? rects : out;
+        return count == rects.size() ? rects : new ArrayList<double[]>(Arrays.asList(all).subList(0, count));
     }
 
-    private static double[] joined(double[] a, double[] b) {
+    static double[] joined(double[] a, double[] b) {
         boolean holds = covers(a, b);
         if (holds) {
             return a;

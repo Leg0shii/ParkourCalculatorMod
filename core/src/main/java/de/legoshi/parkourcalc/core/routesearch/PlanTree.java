@@ -89,6 +89,11 @@ final class PlanTree implements PlanReach.Landings {
     private int refused;
     private int touched;
     private PlanWants wants;
+    PlanCells[][] beyond;
+    private boolean plunging;
+    private PlanWants wantsBeyond;
+    private PlanClimbs.Ends endsBeyond;
+    private final Map<Long, long[]> arrivalsBeyond = new HashMap<Long, long[]>();
     private PlanClimbs.Ends ends;
     private PlanClimbs.Ends straight;
     private PlanReach.Leg shutLeg;
@@ -140,6 +145,7 @@ final class PlanTree implements PlanReach.Landings {
     void grow() {
         budget = mostWork;
         wants = alive == null ? new PlanWants(map, remaining, remaining, target, climbs, until) : alive.wants();
+        wantsBeyond = beyond == null ? null : new PlanWants(map, beyond, beyond, target, climbs, until);
         if (map.origin.onGround) {
             descend(map.start, 0, map.origin(), Math.max(0.0, map.origin.motionY));
             return;
@@ -156,6 +162,15 @@ final class PlanTree implements PlanReach.Landings {
             least = Math.min(least, landing.cells.count());
         }
         return least;
+    }
+
+    @Override
+    public void plunging(boolean on) {
+        plunging = on && beyond != null;
+    }
+
+    private PlanWants wanted() {
+        return plunging ? wantsBeyond : wants;
     }
 
     private PlanCells useful(int surface, int tick, PlanCells cells) {
@@ -325,9 +340,9 @@ final class PlanTree implements PlanReach.Landings {
 
     private double guidedLowest(int tick) {
         int next = guide.next(path.size());
-        double out = wants.lowest(next, tick);
+        double out = wanted().lowest(next, tick);
         for (int i = 0; next <= PlanOrders.ladder(0) && i < map.ladders.length; i++) {
-            out = map.ladders[i].kin(map.ladders[PlanOrders.ladderOf(next)]) ? Math.min(out, wants.lowest(PlanOrders.ladder(i), tick)) : out;
+            out = map.ladders[i].kin(map.ladders[PlanOrders.ladderOf(next)]) ? Math.min(out, wanted().lowest(PlanOrders.ladder(i), tick)) : out;
         }
         return out;
     }
@@ -338,7 +353,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean wants(int contact, int tick) {
-        return tick <= lastCatch && !returns(contact) && (guide == null || guided(contact)) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wants.contact(contact, tick);
+        return tick <= lastCatch && !returns(contact) && (guide == null || guided(contact)) && (kept == null || kept.wants(path, contact, tick)) && (lastSpring == PlanMap.NONE || PlanSprings.wants(map, path, contact, tick, lastSpring)) && (leaves == null || (contact < 0 && PlanLeaps.CATCHES ? leaves.landsFrom(path.size() + 1, tick) : leaves.lands(path.size() + 1, tick))) && (contact < 0 || map.landsAt(contact, tick)) && wanted().contact(contact, tick);
     }
 
     @Override
@@ -360,7 +375,11 @@ final class PlanTree implements PlanReach.Landings {
         if (tick > lastCatch) {
             return Double.MAX_VALUE;
         }
-        return guide == null ? wants.lowest(tick) : guide.next(path.size()) == PlanMap.NONE ? Double.MAX_VALUE : guidedLowest(tick);
+        if (guide != null && guide.next(path.size()) == PlanMap.NONE) {
+            return Double.MAX_VALUE;
+        }
+        double out = guide == null ? wanted().lowest(tick) : guidedLowest(tick);
+        return beyond == null || plunging ? out : Math.min(out, PlanMovesPlunges.lowest(map, wantsBeyond, tick));
     }
 
     @Override
@@ -370,15 +389,25 @@ final class PlanTree implements PlanReach.Landings {
                 && (late == null || !late.test(climb)) && arrives(climb);
     }
 
+    private PlanClimbs.Ends ends() {
+        ends = alive == null ? climbs.fresh(ends, remaining, until) : alive.ends();
+        return ends;
+    }
+
+    private PlanClimbs.Ends endsBeyond() {
+        endsBeyond = climbs.fresh(endsBeyond, beyond, until);
+        return endsBeyond;
+    }
+
     @Override
     public long[] later(int ladder, int height) {
         long key = PlanClimbs.key(ladder, height);
-        long[] ticks = arrivals.get(key);
+        Map<Long, long[]> asked = plunging ? arrivalsBeyond : arrivals;
+        long[] ticks = asked.get(key);
         if (ticks == null) {
-            ends = alive == null ? climbs.fresh(ends, remaining, until) : alive.ends();
-            long[] found = climbs.arrivals(ends, ladder, height);
+            long[] found = climbs.arrivals(plunging ? endsBeyond() : ends(), ladder, height);
             ticks = found == null ? PlanTicks.none() : found;
-            arrivals.put(key, ticks);
+            asked.put(key, ticks);
         }
         return ticks;
     }

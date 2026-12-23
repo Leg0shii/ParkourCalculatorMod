@@ -131,7 +131,9 @@ final class PlanCandidate {
             }
             c.exit = draft.exits[i];
             PlanReach.Leg leg = draft.legs[i];
-            if (leg != null && leg.brushed != 0L) {
+            if (PlanMovesPlunges.plunges(leg)) {
+                PlanMovesPlunges.apply(leg, c, map, scene);
+            } else if (leg != null && leg.brushed != 0L) {
                 c.brushed = leg.brushed;
                 c.sneaked = leg.sneaked;
                 c.rung = map.ladders[leg.rung].column();
