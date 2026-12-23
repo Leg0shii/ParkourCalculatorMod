@@ -87,7 +87,7 @@ final class ExactRun {
     ProofTrail trail;
     private static final double WORTH_AGAIN = 0.7;
     private static final double WORTH_LATE = 0.9;
-    private static final double WORTH_THIN = Double.parseDouble(System.getProperty("pkc.proof.worthThin", "0.9"));
+    private static final double WORTH_THIN = Double.parseDouble(System.getProperty("pkc.proof.worthThin", "0.7"));
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
     private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 20000);
@@ -263,6 +263,8 @@ final class ExactRun {
         return false;
     }
 
+    List<ExactLand.Move> landed;
+
     private double speeds(int pass) {
         String own = SPEEDS[Math.min(pass, SPEEDS.length - 1)];
         if (!own.equals("auto")) return Double.parseDouble(own);
@@ -399,7 +401,7 @@ final class ExactRun {
                 continue;
             }
             if (raced()) break;
-            boolean end = i + 1 >= passes.size();
+            boolean end = i + 1 >= passes.size() || passes.get(i + 1).paired && trail.size() > PAIRED_MOST;
             if (LEAN > 0 && end && pass.parted && deadline - System.nanoTime() > LEAN_LEFT * 1.0e9 * r.seconds) {
                 rise++;
                 again = 0;
@@ -425,7 +427,9 @@ final class ExactRun {
                 }
             }
             if (decide != null && end && !pass.rough()) {
-                decided(report, r, deadline - System.nanoTime(), false);
+                long left = deadline - System.nanoTime();
+                boolean waist = ExactRivalWaist.FIRST > 0.0 && !report.unsupported && !report.leftRegion;
+                if (decided(report, r, waist ? (long) (ExactRivalWaist.FIRST * left) : left, false) == Decide.UNKNOWN && waist) waist(report, r, deadline);
                 break;
             }
             if (EARLY && soon && decide != null && !pass.rough() && race == null) race = race(r, deadline - System.nanoTime());
@@ -437,6 +441,20 @@ final class ExactRun {
             if (i + 1 >= passes.size() && (report.open == null || refine == null || !refine.refine(report.open, problem.horizon))) break;
         }
         return report;
+    }
+
+    private void waist(ExactReport report, ProofSearch.Result r, long deadline) throws Exception {
+        long begin = System.nanoTime();
+        ExactRivalWaist waist = new ExactRivalWaist(problem, ahead, this::halted, deadline);
+        waist.say = say;
+        waist.rounded = trail.rounded;
+        if (decide instanceof ExactDuel) waist.learned = ((ExactDuel) decide).lines();
+        int verdict = waist.decide(r.layers, threads);
+        report.seconds += (System.nanoTime() - begin) / 1e9;
+        report.found = verdict == Decide.FOUND;
+        landed = waist.found;
+        settle(report, verdict);
+        tell("DECIDED %s at the waist seconds %.2f", verdict == Decide.FOUND ? "found" : verdict == Decide.REFUSED ? "refused" : "unknown", (System.nanoTime() - begin) / 1e9);
     }
 
     private int decided(ExactReport report, ProofSearch.Result r, long nanos, boolean thin) throws Exception {

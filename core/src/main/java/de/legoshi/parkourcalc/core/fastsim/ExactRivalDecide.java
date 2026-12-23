@@ -180,7 +180,7 @@ final class ExactRivalDecide implements ExactRun.Decide {
         List<Option> out = new ArrayList<Option>();
         ProofNode from = ExactLandWay.wrapped(now);
         for (int mode : rules.modesOf(now)) {
-            rules.mode = mode;
+            rules.enter(now, mode);
             rules.step(from, next -> {
                 if (next.set == null || next.set.empty()) return;
                 ProofNode bare = ExactLandWay.unwrapped(next);

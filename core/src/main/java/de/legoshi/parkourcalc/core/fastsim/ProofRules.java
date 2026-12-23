@@ -33,6 +33,7 @@ final class ProofRules {
     private static final int[] PLAIN = {0};
     final ExactWorldsModes modes;
     int mode;
+    private double[][] clicked;
     ProofTiles tiles;
 
     ProofRules(FastWorld[] timeline, FastWorld world, double[] region) {
@@ -120,7 +121,13 @@ final class ProofRules {
         return modes == null ? new FastWorld[] {worldAt(node.tick)} : modes.worlds(node);
     }
 
+    void enter(ProofNode node, int mode) {
+        this.mode = mode;
+        clicked = modes == null ? null : modes.clicked(node, mode);
+    }
+
     int[] modesOf(ProofNode node) {
+        clicked = null;
         unsupported |= modes != null && modes.crowded(node);
         return modes == null ? PLAIN : modes.from(node);
     }
@@ -138,7 +145,14 @@ final class ProofRules {
     }
 
     void step(ProofNode node, Consumer<ProofNode> out) {
-        new ProofRuleStep(this, node, out).run();
+        if (clicked == null) {
+            new ProofRuleStep(this, node, out).run();
+            return;
+        }
+        for (double[] box : clicked) {
+            ProofSet set = node.set.cutPlaces(box[0], box[1], box[2], box[3]);
+            if (set != null && !set.empty()) new ProofRuleStep(this, node.with(set), out).run();
+        }
     }
 
     static int floor(double v) {
