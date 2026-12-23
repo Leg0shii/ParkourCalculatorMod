@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,7 @@ final class RouteOrderLane {
     private static final int FEW = 1;
     private static final int WINDOWS = Integer.getInteger("pkc.order.windows", 12);
     private static final int LANDED_EACH = 6;
+    private static final int NEAR = 4;
     private static final boolean CUTS = !"false".equals(System.getProperty("pkc.order.loops"));
 
     private final IntFunction<FastWorld> worlds;
@@ -80,7 +82,7 @@ final class RouteOrderLane {
             if (wide) {
                 land(crew, start, rects, real.length - 1);
             }
-            end = CUTS ? without(start, rects, end) : end;
+            end = without(start, rects, end, real);
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
                 search.steers = (label, must) -> due(label) || must ? land(start, rects, label, was - 1) : RouteOrderTune.OPEN;
@@ -93,20 +95,8 @@ final class RouteOrderLane {
                 if (note != null) {
                     note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                 }
-                if (windows != null && search.shortest() >= was && !stopped.getAsBoolean()) {
-                    List<List<RouteOrderLabel>> chains = windows.chains(search, real, traced, end.chain(), WINDOWS, stopped);
-                    search.meets(end, chains);
-                    if (note != null) {
-                        note.accept("WINDOWS of " + was + ": " + chains.size() + " of " + windows.size() + " read, " + search.ends.size() + " shorter, near " + search.nearly.values().stream().map(near -> near.tick + " " + Math.sqrt(near.miss)).collect(Collectors.toList()));
-                    }
-                    if (search.ends.isEmpty() && !search.nearly.isEmpty()) {
-                        config.target = was - 1;
-                        search.tune();
-                        config.target = real.length - 1 + SPARE;
-                    }
-                    if (search.ends.isEmpty()) {
-                        search.ends.add(end);
-                    }
+                if (search.shortest() >= was && !stopped.getAsBoolean()) {
+                    nearly(end, real, was);
                 }
                 if (wide && search.shortest() >= was) {
                     search.detours(end);
@@ -132,19 +122,64 @@ final class RouteOrderLane {
         return best;
     }
 
-    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end) {
+    private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real) {
         RouteOrderLabel out = end;
         for (RouteOrderLabel was = null; out != was && !stopped.getAsBoolean(); ) {
             was = out;
-            search.loops(was);
-            List<RouteOrderLabel> shorter = new ArrayList<RouteOrderLabel>(search.ends);
-            shorter.sort(Comparator.comparingInt((RouteOrderLabel l) -> l.tick).thenComparingDouble(l -> l.miss));
-            for (int i = 0; i < Math.min(LANDED_EACH, shorter.size()) && out == was && !stopped.getAsBoolean(); i++) {
-                out = land(start, rects, shorter.get(i), was.tick - 1) == RouteOrderTune.LANDS ? shorter.get(i) : was;
+            if (CUTS) {
+                search.loops(was);
+                out = landed(start, rects, was, "LOOPS");
             }
-            if (note != null) {
-                note.accept("LOOPS of " + was.tick + ": " + shorter.size() + " shorter, now " + out.tick + ", near " + search.nearly.values().stream().map(near -> near.tick + " " + Math.sqrt(near.miss)).collect(Collectors.toList()));
+            if (out == was && windows != null && windows.size() > 0 && !stopped.getAsBoolean()) {
+                List<List<RouteOrderLabel>> chains = windows.chains(search, real, traced, was.chain(), WINDOWS, stopped);
+                search.meets(was, chains);
+                out = landed(start, rects, was, "WINDOWS " + chains.size() + " of " + windows.size());
             }
+        }
+        return out;
+    }
+
+    private void nearly(RouteOrderLabel end, double[][] real, int was) {
+        search.anew();
+        Map<String, RouteOrderLabel> near = new HashMap<String, RouteOrderLabel>();
+        if (CUTS) {
+            search.loops(end);
+            near.putAll(search.nearly);
+        }
+        if (windows != null && windows.size() > 0) {
+            search.meets(end, windows.chains(search, real, traced, end.chain(), WINDOWS, stopped));
+            near.putAll(search.nearly);
+        }
+        search.ends.clear();
+        search.nearly.clear();
+        search.nearly.putAll(near);
+        int target = config.target;
+        int tuned = config.tuned;
+        config.target = was - 1;
+        config.tuned = NEAR;
+        if (!near.isEmpty() && !stopped.getAsBoolean()) {
+            search.tune();
+        }
+        if (note != null) {
+            note.accept("NEAR ORDERS of " + was + ": " + near.size() + ", now " + search.ends.stream().map(next -> next.tick).collect(Collectors.toList()));
+        }
+        config.target = target;
+        config.tuned = tuned;
+        search.nearly.clear();
+        if (search.ends.isEmpty()) {
+            search.ends.add(end);
+        }
+    }
+
+    private RouteOrderLabel landed(FastPlayer start, List<double[]> rects, RouteOrderLabel was, String name) {
+        RouteOrderLabel out = was;
+        List<RouteOrderLabel> shorter = new ArrayList<RouteOrderLabel>(search.ends);
+        shorter.sort(Comparator.comparingInt((RouteOrderLabel l) -> l.tick).thenComparingDouble(l -> l.miss));
+        for (int i = 0; i < Math.min(LANDED_EACH, shorter.size()) && out == was && !stopped.getAsBoolean(); i++) {
+            out = land(start, rects, shorter.get(i), was.tick - 1) == RouteOrderTune.LANDS ? shorter.get(i) : was;
+        }
+        if (note != null) {
+            note.accept(name + " in " + was.tick + ": " + shorter.size() + " shorter, now " + out.tick + ", near " + search.nearly.values().stream().map(near -> near.tick + " " + Math.sqrt(near.miss)).collect(Collectors.toList()));
         }
         return out;
     }

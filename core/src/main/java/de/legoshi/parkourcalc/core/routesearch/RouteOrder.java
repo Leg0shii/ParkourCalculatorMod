@@ -95,6 +95,7 @@ final class RouteOrder {
     private final double[] least;
     private double[] lefts;
     private List<RouteOrderLabel> route;
+    private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
     int joins;
     int wholes;
     private final long[] goalCells;
@@ -236,6 +237,10 @@ final class RouteOrder {
         return out;
     }
 
+    void anew() {
+        refused.clear();
+    }
+
     void meets(RouteOrderLabel end, List<List<RouteOrderLabel>> chains) {
         joined(end, RouteOrderWindows.landings(chains, end.chain()), SPARE);
     }
@@ -271,6 +276,7 @@ final class RouteOrder {
     private void join(ForkJoinPool crew, Set<RouteOrderLabel> now, int most, boolean quick) {
         List<RouteOrderLabel> all = new ArrayList<RouteOrderLabel>();
         List<RouteOrderLabel> firsts = new ArrayList<RouteOrderLabel>();
+        List<Integer> spares = new ArrayList<Integer>();
         for (RouteOrderLabel label : now) {
             for (int j = 0; j + 1 < route.size(); j++) {
                 RouteOrderLabel to = route.get(j);
@@ -290,8 +296,11 @@ final class RouteOrder {
                         at = made;
                         first = k == j + AFTER ? made : first;
                     }
-                    all.add(at);
-                    firsts.add(first);
+                    if (!quick || refused.add(order(at) + more)) {
+                        all.add(at);
+                        firsts.add(first);
+                        spares.add(more);
+                    }
                 }
             }
         }
@@ -301,6 +310,7 @@ final class RouteOrder {
         run(crew, all.size(), piece -> {
             int i = turns.get(next.getAndIncrement());
             if (config.stopped.getAsBoolean() || quick && all.get(i).tick > least.get() + ABOVE) {
+                refused.remove(order(all.get(i)) + spares.get(i));
                 all.set(i, null);
                 return;
             }
@@ -309,6 +319,7 @@ final class RouteOrder {
             RouteOrderLabel made = fits(flight, firsts.get(i)) ? flight.whole(all.get(i), goalRects()) : null;
             all.set(i, made);
             if (made != null && made.miss <= SOLVED) {
+                refused.remove(order(made) + spares.get(i));
                 least.accumulateAndGet(made.tick, Math::min);
             }
             flights.add(flight);
