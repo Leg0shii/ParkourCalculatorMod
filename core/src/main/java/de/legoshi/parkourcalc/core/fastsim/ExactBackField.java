@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 final class ExactBackField implements ExactLookAhead {
 
     static final int SIDES = 8;
+    private static final int EVERY_SIDE = (1 << SIDES) - 1;
     static final double HALF_ROOT = StrictMath.sqrt(0.5);
     private static final double[] DX = {1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT, 0, HALF_ROOT};
     private static final double[] DZ = {0, HALF_ROOT, 1, HALF_ROOT, 0, -HALF_ROOT, -1, -HALF_ROOT};
@@ -664,20 +665,17 @@ final class ExactBackField implements ExactLookAhead {
         return at;
     }
 
-    static boolean falls(Most from, Push p, double[] need) {
+    static boolean falls(Most from, Push p, double[] need, int sides) {
         double[] rows = from.rows;
-        for (int c = COUNT - 1; c >= 0; c--) {
-            int at = p.at[c];
-            double lead = p.lead[c];
-            double share = p.share[c];
-            double over = p.over[c];
-            double more = p.more[c] + ROOM;
-            for (int d = 0, row = 0; d < SIDES; d++, row += COUNT) {
-                double least = need[row + c] - more;
-                double own = from.speeds[d];
-                if (rows[row] + lead * own < least) return true;
-                double low = rows[row + at];
-                if (low + share * (rows[row + at + 1] - low) + over * own < least) return true;
+        for (int d = 0, row = 0; d < SIDES; d++, row += COUNT) {
+            if ((sides >>> d & 1) == 0) continue;
+            double own = from.speeds[d];
+            double rest = rows[row];
+            for (int c = COUNT - 1; c >= 0; c--) {
+                double least = need[row + c] - (p.more[c] + ROOM);
+                if (rest + p.lead[c] * own < least) return true;
+                double low = rows[row + p.at[c]];
+                if (low + p.share[c] * (rows[row + p.at[c] + 1] - low) + p.over[c] * own < least) return true;
             }
         }
         return false;
@@ -698,7 +696,7 @@ final class ExactBackField implements ExactLookAhead {
     private Most after(Most from, int kind, int n, int to, double[] need) {
         ProofMap.Pad q = pads[to];
         Push p = pushed(kind, n, to);
-        if (falls(from, p, need)) return null;
+        if (falls(from, p, need, EVERY_SIDE)) return null;
         double[] rows = from.rows;
         for (int d = 0; d < SIDES; d++) {
             int row = d * COUNT;

@@ -30,7 +30,7 @@ final class ProofTiles {
     private static final int TOUCH = 3;
 
     private static final double SAME_LINE = 1.0e-9;
-    private static final boolean UNTOUCHED = !"false".equals(System.getProperty("pkc.proof.untouched"));
+    private static final boolean UNTOUCHED = Boolean.getBoolean("pkc.proof.untouched");
 
     static final class Tile {
         final int id;

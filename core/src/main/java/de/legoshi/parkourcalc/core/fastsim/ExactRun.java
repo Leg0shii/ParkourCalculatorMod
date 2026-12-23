@@ -87,6 +87,7 @@ final class ExactRun {
     ProofTrail trail;
     private static final double WORTH_AGAIN = 0.7;
     private static final double WORTH_LATE = 0.9;
+    private static final double WORTH_THIN = Double.parseDouble(System.getProperty("pkc.proof.worthThin", "0.9"));
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
     private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 20000);
@@ -100,6 +101,7 @@ final class ExactRun {
     private static final double LEAN_RISE = Double.parseDouble(System.getProperty("pkc.proof.leanRise", "2"));
     private static final double LEAN_FINER = Double.parseDouble(System.getProperty("pkc.proof.leanFiner", "0.6"));
     private static final double LEAN_LEFT = Double.parseDouble(System.getProperty("pkc.proof.leanLeft", "6"));
+    private static final int SPEEDS_APART = Integer.getInteger("pkc.heights.apart", 1500);
     private static final int DECIDED_MOST = Integer.getInteger("pkc.proof.decidedMost", 600);
     private static final boolean EARLY = !"false".equals(System.getProperty("pkc.proof.early"));
     private static final int SPLIT_PRESSES = 4000;
@@ -149,6 +151,8 @@ final class ExactRun {
             thread.join();
         }
     }
+
+    ExactBackField field;
 
     ExactRun(ExactCase problem) {
         this.problem = problem;
@@ -263,7 +267,8 @@ final class ExactRun {
         String own = SPEEDS[Math.min(pass, SPEEDS.length - 1)];
         if (!own.equals("auto")) return Double.parseDouble(own);
         boolean wet = problem.liquids != null && problem.liquids.size() > 0 || problem.map != null && problem.map.slimes() > 0;
-        return wet ? WET_SPEEDS : 0.0;
+        boolean few = trail != null && pass > 3 && trail.size() <= SPEEDS_APART;
+        return wet && !few ? WET_SPEEDS : 0.0;
     }
 
     private int rise;
@@ -293,9 +298,10 @@ final class ExactRun {
         ProofRules rules = problem.rules();
         ProofTiles tiles = rules.tiles;
         if (FIELD && problem.map != null && (ExactWater.ON || !problem.map.webbed())) {
-            ExactBackField field = new ExactBackField(problem);
+            boolean shared = field != null && field.horizon >= problem.horizon;
+            if (!shared) field = new ExactBackField(problem);
             ahead.add(field);
-            report.seconds += field.seconds;
+            if (!shared) report.seconds += field.seconds;
             tell("FIELD pads %d options %d seconds %.2f", field.pads.length, field.options, field.seconds);
         }
         int turns = passes.size() + (refine == null ? 0 : rounds);
@@ -325,7 +331,8 @@ final class ExactRun {
             search.once = problem.worlds.size() == 1 && (trail == null || trail.timeless()) ? pass.once : 0.0;
             if (trail != null) trail.loose = search.once > 0.0;
             search.through = i + 1 < turns || cell != null || decide != null || LEAN > 0;
-            search.speeds = speeds(i);
+            double joined = speeds(i);
+            search.speeds = joined;
             search.rough = pass.rough();
             ProofSearch.Result r = search.run(problem.first(rules, pass.box, pass.paired, pass.shape));
             last = r;
@@ -352,7 +359,7 @@ final class ExactRun {
             if (search.once > 0.0) {
                 tell("ONCE repeated %d", r.repeated);
                 trail = ProofTrail.once(r.layers, problem.horizon);
-                trail.rounded |= speeds(i) > 0.0;
+                trail.rounded |= joined > 0.0;
                 r.layers.clear();
                 tell("KEPT %s", trail.kept);
                 continue;
@@ -372,7 +379,7 @@ final class ExactRun {
                 }
             }
             trail = new ProofTrail(r.layers, BACK);
-            trail.rounded |= speeds(i) > 0.0;
+            trail.rounded |= joined > 0.0;
             for (int t = 0; watch != null && t < r.layers.size(); t++) {
                 List<ProofSearch.Entry> alive = new ArrayList<ProofSearch.Entry>();
                 for (ProofSearch.Entry e : r.layers.get(t)) if (e.alive) alive.add(e);
@@ -406,7 +413,7 @@ final class ExactRun {
                 long share = late || end ? (long) (THIN_LATE * left) : Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, THIN_SHARE * report.seconds)));
                 if (decided(report, r, share, true) != Decide.UNKNOWN) break;
                 if (raced()) break;
-                boolean worth = trail.size() < WORTH_LATE * (asked == pass ? rest : before);
+                boolean worth = trail.size() < (late ? WORTH_LATE : WORTH_THIN) * (asked == pass ? rest : before);
                 asked = pass;
                 rest = trail.size();
                 if (worth) {
