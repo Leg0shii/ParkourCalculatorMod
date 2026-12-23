@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,6 +30,8 @@ final class RouteOrderLane {
     private static final int WINDOWS = Integer.getInteger("pkc.order.windows", 12);
     private static final int LANDED_EACH = 6;
     private static final int NEAR = 4;
+    private static final int WORTH = 2;
+    private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
     private static final boolean CUTS = !"false".equals(System.getProperty("pkc.order.loops"));
 
     private final IntFunction<FastWorld> worlds;
@@ -85,7 +88,7 @@ final class RouteOrderLane {
             end = without(start, rects, end, real);
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
-                search.steers = (label, must) -> due(label) || must ? land(start, rects, label, was - 1) : RouteOrderTune.OPEN;
+                steers(start, rects, was - 1);
                 search.nearly.clear();
                 search.ends.clear();
                 search.ends.add(end);
@@ -122,10 +125,14 @@ final class RouteOrderLane {
         return best;
     }
 
+    private void steers(FastPlayer start, List<double[]> rects, int most) {
+        search.steers = (label, must) -> due(label) || must ? land(start, rects, label, most) : RouteOrderTune.OPEN;
+    }
+
     private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real) {
         RouteOrderLabel out = end;
-        for (RouteOrderLabel was = null; out != was && !stopped.getAsBoolean(); ) {
-            was = out;
+        while (!stopped.getAsBoolean()) {
+            RouteOrderLabel was = out;
             if (CUTS) {
                 search.loops(was);
                 out = landed(start, rects, was, "LOOPS");
@@ -134,6 +141,22 @@ final class RouteOrderLane {
                 List<List<RouteOrderLabel>> chains = windows.chains(search, real, traced, was.chain(), WINDOWS, stopped);
                 search.meets(was, chains);
                 out = landed(start, rects, was, "WINDOWS " + chains.size() + " of " + windows.size());
+            }
+            if (out == was && SWAPS > 0 && !stopped.getAsBoolean()) {
+                long t0 = System.nanoTime();
+                int count = search.swaps(was, SWAPS);
+                double took = (System.nanoTime() - t0) / 1.0e9;
+                Map<String, RouteOrderLabel> near = new HashMap<String, RouteOrderLabel>(search.nearly);
+                out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
+                near.values().removeIf(label -> search.hoped(label) > was.tick - WORTH);
+                if (out == was && !near.isEmpty() && !stopped.getAsBoolean()) {
+                    steers(start, rects, was.tick - 1);
+                    repaired(near, was.tick);
+                    out = landed(start, rects, was, "REPAIRED " + near.size());
+                }
+            }
+            if (out == was) {
+                return out;
             }
         }
         return out;
@@ -146,13 +169,27 @@ final class RouteOrderLane {
             search.loops(end);
             near.putAll(search.nearly);
         }
+        if (SWAPS > 0) {
+            search.swaps(end, SWAPS);
+            near.putAll(search.nearly);
+        }
         if (windows != null && windows.size() > 0) {
             search.meets(end, windows.chains(search, real, traced, end.chain(), WINDOWS, stopped));
             near.putAll(search.nearly);
         }
+        repaired(near, was);
+        search.nearly.clear();
+        if (search.ends.isEmpty()) {
+            search.ends.add(end);
+        }
+    }
+
+    private void repaired(Map<String, RouteOrderLabel> near, int was) {
         search.ends.clear();
         search.nearly.clear();
-        search.nearly.putAll(near);
+        for (RouteOrderLabel label : near.values()) {
+            search.nearly.merge(search.order(label), label, (a, b) -> search.hoped(b) < search.hoped(a) ? b : a);
+        }
         int target = config.target;
         int tuned = config.tuned;
         config.target = was - 1;
@@ -165,10 +202,6 @@ final class RouteOrderLane {
         }
         config.target = target;
         config.tuned = tuned;
-        search.nearly.clear();
-        if (search.ends.isEmpty()) {
-            search.ends.add(end);
-        }
     }
 
     private RouteOrderLabel landed(FastPlayer start, List<double[]> rects, RouteOrderLabel was, String name) {

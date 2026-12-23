@@ -35,6 +35,8 @@ final class RouteOrderTune {
     private static final boolean SHIFTS_FIRST = !"false".equals(System.getProperty("pkc.order.shiftsFirst"));
     private static final int MOST_TRIED = 20000;
     static final int NEAR = 1;
+    private static final int ROOMY = 3;
+    private static final double EASES = 0.9;
     private static final int CLIMBS_SOONER = Integer.getInteger("pkc.order.climbsSooner", 6);
     private static final int IDLE = 3;
     private static final int CORNERED = 12;
@@ -184,13 +186,26 @@ final class RouteOrderTune {
         double was = best.miss();
         best = best.miss() > most ? cornered(Collections.singletonList(best)).get(0) : best;
         double turned = best.miss();
+        int given = 0;
+        while (best.miss() > most && spare - given >= ROOMY && goes()) {
+            Plan base = best;
+            List<Plan> next = solved(IntStream.range(0, hops).mapToObj(i -> base.with(-1, 0, -1, i)).filter(plan -> plan != null).collect(Collectors.toList()));
+            if (next.isEmpty() || next.get(0).miss() >= EASES * best.miss()) {
+                break;
+            }
+            best = next.get(0);
+            given++;
+            if (note != null) {
+                note.accept(String.format(Locale.ROOT, "GIVES %d %.4f %s%s", best.end.tick, Math.sqrt(best.miss()), Arrays.toString(best.runs), best.end.why.substring(0, Math.min(120, best.end.why.length()))));
+            }
+        }
         best = settled(adopted(best));
         best = best.miss() > most ? cornered(Collections.singletonList(best)).get(0) : best;
         if (note != null) {
             note.accept(String.format(Locale.ROOT, "NEAR %d was %.4f cornered %.4f shifted %.4f %s%s", best.end.tick, Math.sqrt(was), Math.sqrt(turned), Math.sqrt(best.miss()), Arrays.toString(best.runs), best.end.why));
         }
         int idle = 0;
-        for (int more = 0; more < spare && idle < IDLE && best.miss() > most && goes(); more++) {
+        for (int more = given; more < spare && idle < IDLE && best.miss() > most && goes(); more++) {
             double before = best.miss();
             widened();
             List<Plan> next = solved(moved(best, false));
