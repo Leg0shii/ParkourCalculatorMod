@@ -16,7 +16,7 @@ final class PlanLevel {
     final int lane;
     final PlanAlive.Aim aim;
     int listed;
-    final Set<List<Object>> shared = new HashSet<List<Object>>();
+    final Set<PlanKey> shared = new HashSet<PlanKey>();
     int left;
     int attempts;
     int kicks;
@@ -46,9 +46,9 @@ final class PlanLevel {
             return tree.plans;
         }
         List<PlanDraft> fresh = new ArrayList<PlanDraft>();
-        List<List<Object>> names = new ArrayList<List<Object>>();
+        List<PlanKey> names = new ArrayList<PlanKey>();
         for (PlanDraft draft : tree.plans) {
-            List<Object> name = PlanDeadEnds.whole(draft.path);
+            PlanKey name = PlanDeadEnds.whole(draft.path);
             if (!shared.contains(name)) {
                 fresh.add(draft);
                 names.add(name);

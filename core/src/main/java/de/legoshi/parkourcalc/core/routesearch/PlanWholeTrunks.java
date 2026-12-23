@@ -18,15 +18,17 @@ import java.util.function.Supplier;
 
 final class PlanWholeTrunks {
 
+    private static final long OWN = Long.MAX_VALUE;
+
     static final boolean ROOT_FIRST = !"false".equals(System.getProperty("pkc.whole.rootFirst"));
 
     private static final class Visit {
         final int depth;
-        final List<Object> key;
+        final PlanKey key;
         final PlanCells cells;
         final int found;
 
-        Visit(int depth, List<Object> key, PlanCells cells, int found) {
+        Visit(int depth, PlanKey key, PlanCells cells, int found) {
             this.depth = depth;
             this.key = key;
             this.cells = cells;
@@ -37,10 +39,10 @@ final class PlanWholeTrunks {
     private final PlanWholeSolver solver;
     private final double possible;
     private final BooleanSupplier stopped;
-    private Map<List<Object>, Boolean> refused = new ConcurrentHashMap<List<Object>, Boolean>();
-    private Map<List<Object>, Integer> stays = new ConcurrentHashMap<List<Object>, Integer>();
-    private Map<List<Object>, PlanWholeSolver.Hint> hints = new ConcurrentHashMap<List<Object>, PlanWholeSolver.Hint>();
-    private Set<List<Object>> doubtful = ConcurrentHashMap.newKeySet();
+    private Map<PlanKey, Boolean> refused = new ConcurrentHashMap<PlanKey, Boolean>();
+    private Map<PlanKey, Integer> stays = new ConcurrentHashMap<PlanKey, Integer>();
+    private Map<PlanKey, PlanWholeSolver.Hint> hints = new ConcurrentHashMap<PlanKey, PlanWholeSolver.Hint>();
+    private Set<PlanKey> doubtful = ConcurrentHashMap.newKeySet();
     private int[] like;
     int[] faces;
     boolean rootFirst = ROOT_FIRST;
@@ -51,8 +53,8 @@ final class PlanWholeTrunks {
     private PlanWholeTrunks under;
     private boolean grabs;
     private final Deque<Visit> open = new ArrayDeque<Visit>();
-    private final Map<List<Object>, List<PlanCells>> barren = new HashMap<List<Object>, List<PlanCells>>();
-    private final Map<List<Object>, Integer> same = new HashMap<List<Object>, Integer>();
+    private final Map<PlanKey, List<PlanCells>> barren = new HashMap<PlanKey, List<PlanCells>>();
+    private final Map<PlanKey, Integer> same = new HashMap<PlanKey, Integer>();
     private final Map<PlanCandidate, Integer> kinds = new IdentityHashMap<PlanCandidate, Integer>();
     private int found;
     private int shut;
@@ -140,7 +142,7 @@ final class PlanWholeTrunks {
         return out;
     }
 
-    private List<Object> plain(List<PlanTree.Landing> path) {
+    private PlanKey plain(List<PlanTree.Landing> path) {
         if (like == null) {
             return PlanDeadEnds.whole(path);
         }
@@ -154,39 +156,18 @@ final class PlanWholeTrunks {
             }
             at = landing.surface;
         }
-        List<Object> out = PlanDeadEnds.whole(kept);
-        for (int i = 0, n = PlanDeadEnds.SURFACE; i < kept.size() && kept.get(i).surface >= 0; i++, n += PlanDeadEnds.FIELDS) {
-            out.set(n, like[kept.get(i).surface]);
-        }
-        return faces == null ? out : wet(kept, out);
-    }
-
-    private List<Object> wet(List<PlanTree.Landing> kept, List<Object> out) {
-        int n = PlanDeadEnds.FIELDS * kept.size();
-        for (int i = 0; i < kept.size(); i++) {
-            PlanReach.Leg leg = kept.get(i).leg;
-            if (leg.grab != null) {
-                out.set(PlanDeadEnds.FIELDS * i + PlanDeadEnds.LADDER, faces[leg.grab.ladder]);
-            }
-            for (PlanReach.Climb climb : new PlanReach.Climb[]{leg.climb, leg.grab}) {
-                if (climb != null) {
-                    out.set(n, faces[climb.ladder]);
-                    n += PlanDeadEnds.CLIMB_FIELDS;
-                }
-            }
-        }
-        return out;
+        return PlanDeadEnds.whole(kept, like, faces);
     }
 
     int kind(PlanCandidate piece) {
         Integer known = kinds.get(piece);
         if (known == null) {
-            List<Object> key = plain(piece.path);
-            key.add(piece.ticks);
+            PlanKey.Ink key = plain(piece.path).more().add(piece.ticks);
             if (piece.held != null) {
-                key.addAll(Arrays.<Object>asList(faces == null ? piece.held.ladder : faces[piece.held.ladder], piece.held.presses, piece.held.kicks, piece.trail[0][2], piece.held.release, piece.held.turn, piece.held.slack));
+                key.add(faces == null ? piece.held.ladder : faces[piece.held.ladder]).add(piece.held.presses).add(piece.held.kicks).add(piece.trail[0][2]);
+                key.add(piece.held.release).add(piece.held.turn).add(piece.held.slack);
             }
-            known = same.computeIfAbsent(key, k -> same.size());
+            known = same.computeIfAbsent(key.key(), k -> same.size());
             kinds.put(piece, known);
         }
         return known;
@@ -207,13 +188,12 @@ final class PlanWholeTrunks {
         for (int i = 1; i < path.size(); i++) {
             int leave = path.get(i).leg.leave;
             List<PlanTree.Landing> stem = path.subList(0, i);
-            List<Object> stay = plain(stem);
-            List<Object> own = Arrays.<Object>asList(PlanDeadEnds.whole(stem));
+            PlanKey stay = plain(stem);
+            PlanKey own = PlanDeadEnds.whole(stem).with(OWN);
             if (leave >= Math.min(stays.getOrDefault(stay, Integer.MAX_VALUE), stays.getOrDefault(own, Integer.MAX_VALUE))) {
                 return true;
             }
-            List<Object> key = new ArrayList<Object>(stay);
-            key.add(leave);
+            PlanKey key = stay.with(leave);
             if (refuses(key, stem, stem, leave, way)) {
                 stays.merge(refused.containsKey(key) ? stay : own, leave, Math::min);
                 return true;
@@ -222,9 +202,9 @@ final class PlanWholeTrunks {
         if (leg.climb != null || leg.grab == null || leg.grab.touch - leg.grab.enter < 2) {
             return false;
         }
-        List<Object> trunk = plain(path.subList(0, path.size() - 1));
-        trunk.addAll(Arrays.<Object>asList(leg.leave, leg.exit, leg.roof, faces == null ? leg.grab.ladder : faces[leg.grab.ladder], leg.grab.enter, leg.brushed, leg.floor));
-        return refuses(trunk, path.subList(0, path.size() - 1), path, leg.grab.enter, way);
+        PlanKey.Ink trunk = plain(path.subList(0, path.size() - 1)).more().add(leg.leave).add(leg.exit).add(leg.roof);
+        trunk.add(faces == null ? leg.grab.ladder : faces[leg.grab.ladder]).add(leg.grab.enter).add(leg.brushed).add(leg.floor);
+        return refuses(trunk.key(), path.subList(0, path.size() - 1), path, leg.grab.enter, way);
     }
 
     void begin(boolean grabs) {
@@ -241,10 +221,8 @@ final class PlanWholeTrunks {
             }
         }
         PlanTree.Landing last = path.get(path.size() - 1);
-        List<Object> key = plain(path);
-        key.add(landed);
-        List<Object> at = new ArrayList<Object>(key);
-        at.add(last.surface);
+        PlanKey key = plain(path).with(landed);
+        PlanKey at = key.with(last.surface);
         for (PlanCells known : barren.getOrDefault(at, Collections.<PlanCells>emptyList())) {
             if (last.cells.inside(known)) {
                 return true;
@@ -257,12 +235,12 @@ final class PlanWholeTrunks {
         return false;
     }
 
-    private boolean refuses(List<Object> key, List<PlanTree.Landing> stem, List<PlanTree.Landing> path, int until, Supplier<PlanCandidate> way) {
+    private boolean refuses(PlanKey key, List<PlanTree.Landing> stem, List<PlanTree.Landing> path, int until, Supplier<PlanCandidate> way) {
         Boolean known = refused.get(key);
         if (known != null) {
             return known;
         }
-        List<Object> own = Arrays.<Object>asList(key, PlanDeadEnds.whole(stem));
+        PlanKey own = key.with(PlanDeadEnds.whole(stem));
         if (doubtful.contains(own)) {
             found++;
             return true;
@@ -297,7 +275,7 @@ final class PlanWholeTrunks {
         if (tails != null) {
             return tails.fits(way, from, until);
         }
-        List<Object> all = PlanDeadEnds.whole(path);
+        PlanKey all = PlanDeadEnds.whole(path);
         PlanWholeSolver.Hint own = hints.get(all);
         PlanWholeSolver.Hint near = own != null ? own : hints.get(PlanDeadEnds.whole(path.subList(0, path.size() - 1)));
         List<PlanCandidate> alone = new ArrayList<PlanCandidate>(stem);

@@ -109,7 +109,7 @@ final class PlanTree implements PlanReach.Landings {
     PlanLadder left;
     private long asked;
 
-    PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<List<Object>> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
+    PlanTree(PlanMap map, PlanCells[][] remaining, PlanCells[][] direct, int target, PlanClimbs climbs, PlanDeadEnds deadEnds, Set<PlanKey> grabbed, Predicate<PlanReach.Climb> known, int mostPlans, long mostWork, BooleanSupplier stopped) {
         this(map, remaining, direct, target, climbs, deadEnds, PlanGrabs.in(grabbed), known, mostPlans, mostWork, stopped);
     }
 

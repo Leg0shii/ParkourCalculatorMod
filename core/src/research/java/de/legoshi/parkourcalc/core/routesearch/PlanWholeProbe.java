@@ -94,7 +94,7 @@ public final class PlanWholeProbe {
                 continue;
             }
             int to = end ? n : contacts.get(c)[1];
-            PlanTree tree = whole.tree(at, n - from, new PlanOrders.Guide(order, depth), new java.util.HashSet<List<Object>>(), 100000, 40_000_000L);
+            PlanTree tree = whole.tree(at, n - from, new PlanOrders.Guide(order, depth), new java.util.HashSet<PlanKey>(), 100000, 40_000_000L);
             List<PlanDraft> same = new ArrayList<PlanDraft>();
             double nearest = 1.0e9;
             for (PlanDraft d : end ? tree.plans : tree.grabs) {
@@ -214,7 +214,7 @@ public final class PlanWholeProbe {
         java.util.Map<Object, Double> alone = new java.util.HashMap<Object, Double>();
         for (int ticks = from; ticks <= n; ticks++) {
             long start = System.nanoTime();
-            PlanTree tree = whole.tree(map, ticks, new PlanOrders.Guide(order, 0), new java.util.HashSet<List<Object>>(), 200000, 400_000_000L);
+            PlanTree tree = whole.tree(map, ticks, new PlanOrders.Guide(order, 0), new java.util.HashSet<PlanKey>(), 200000, 400_000_000L);
             listed += System.nanoTime() - start;
             int fits = 0;
             int ways = 0;
@@ -231,7 +231,7 @@ public final class PlanWholeProbe {
                 List<PlanCandidate> rest = rests.get(key);
                 if (rest == null) {
                     rest = new ArrayList<PlanCandidate>();
-                    PlanTree later = whole.tree(at, ticks - d.ticks, new PlanOrders.Guide(order, depth), new java.util.HashSet<List<Object>>(), 20000, 2_000_000L);
+                    PlanTree later = whole.tree(at, ticks - d.ticks, new PlanOrders.Guide(order, depth), new java.util.HashSet<PlanKey>(), 20000, 2_000_000L);
                     for (PlanDraft l : later.plans) {
                         WindowPlan plan = PlanCandidate.plan(l, at, scene);
                         if (plan != null) {

@@ -2160,7 +2160,7 @@ public final class PlanSearch {
         int extra = level.extra + (tree.plans.isEmpty() && goalFrom > level.target ? 0 : SPARE_CLIMB_RANK);
         Map<Integer, PlanLevel> ranks = new TreeMap<Integer, PlanLevel>();
         Map<List<Integer>, PlanLevel> columns = new LinkedHashMap<List<Integer>, PlanLevel>();
-        Map<List<Object>, Integer> variants = new HashMap<List<Object>, Integer>();
+        Map<PlanKey, Integer> variants = new HashMap<PlanKey, Integer>();
         List<PlanLevel> order = new ArrayList<PlanLevel>();
         tree.grabs.sort(Comparator.comparingInt(d -> -d.room));
         int place = 0;

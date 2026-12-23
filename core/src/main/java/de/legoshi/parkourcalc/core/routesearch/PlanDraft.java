@@ -167,7 +167,7 @@ final class PlanDraft {
                 double[] to = anchors[contact];
                 at = map.nearest(cells, null, at[0] + part * (to[0] - at[0]), at[1] + part * (to[1] - at[1]));
             }
-            out[t] = new double[]{at[0], at[1], cells.height};
+            out[t] = t < ticks ? at : new double[]{at[0], at[1], cells.height};
             cells = cells.before;
         }
         return out;
@@ -196,7 +196,7 @@ final class PlanDraft {
             boolean within = parts != null && part < parts.length && t < landed + ground[contact];
             double[] inside = within ? map.nearest(cells, parts[part], at[0], at[1]) : null;
             at = inside == null ? map.nearest(cells, null, at[0], at[1]) : inside;
-            out[t] = new double[]{at[0], at[1], cells.height};
+            out[t] = at;
             cells = cells.before;
         }
         if (surfaces[surfaces.length - 1] < 0) {

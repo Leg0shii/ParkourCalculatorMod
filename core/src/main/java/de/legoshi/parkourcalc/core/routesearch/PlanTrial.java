@@ -130,7 +130,7 @@ final class PlanTrial {
         PlanForward forward = new PlanForward(map, ticks + 2, stopped);
         forward.seekGoal();
         PlanTree tree = new PlanTree(map, forward.remaining(ticks), forward.remainingWithoutLadders(ticks), ticks, forward.climbs, new Along(path, map),
-                new HashSet<List<Object>>(), g -> false, MOST_LISTED, LIST_WORK, stopped);
+                new HashSet<PlanKey>(), g -> false, MOST_LISTED, LIST_WORK, stopped);
         tree.grow();
         WindowScene scene = new WindowScene(t -> world, corners(path));
         WindowRows.Target target = new WindowRows.Target(new double[]{box.min.x, box.max.x, box.min.z, box.max.z});
