@@ -102,6 +102,7 @@ final class PlanMap implements Cloneable {
     private static final long MOTIONS = 1L << 24;
     private Map<Long, PlanHangs> hangs = new ConcurrentHashMap<Long, PlanHangs>();
     final boolean rare;
+    volatile int sneaks = PlanMovesSneaks.LONGEST;
     int plain;
     private Map<PlanAcross.Hover, PlanAcross.Hover> hovers = new ConcurrentHashMap<PlanAcross.Hover, PlanAcross.Hover>();
 
