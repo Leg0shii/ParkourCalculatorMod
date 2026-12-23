@@ -9,6 +9,8 @@ final class ExactSetShape {
     static final double AIR_KEEP = 0.91F;
     static final double ROUNDING = 1e-15;
     static final double HOLLOW = 1e-12;
+    private static final double LOOSE = 8 * ROUNDING;
+    private static final double EASY = 1e-4;
     static final double WORTH = Double.parseDouble(System.getProperty("pkc.proofset.worth", "1e-7"));
     private static final Map<String, ExactSetShape> SHAPES = new ConcurrentHashMap<String, ExactSetShape>();
     static final ExactSetShape USUAL = of(Integer.getInteger("pkc.proofset.angles", 32), Integer.getInteger("pkc.proofset.back", 12), Integer.getInteger("pkc.proofset.air", 3));
@@ -28,6 +30,8 @@ final class ExactSetShape {
     final double[] planeY;
     final double airShare;
     final Clip[] clips;
+    final Loop planes;
+    final Loop turns;
     private final double[] turnCos;
     private final double[] turnSin;
     private final double[] turnOver;
@@ -80,6 +84,8 @@ final class ExactSetShape {
             planeY[count + 2 + k] = -leads[k];
         }
         for (int j = 0; j < plane; j++) clips[j] = new Clip(j);
+        planes = new Loop(planeX, planeY);
+        turns = new Loop(px, pz);
         double worst = 0;
         for (int m = half - 1; m > 0; m--) {
             turnCos[m] = px[m];
@@ -175,6 +181,39 @@ final class ExactSetShape {
         return low;
     }
 
+    void around(double[] h, int own, double[] old, int from, double scale) {
+        int most = angles * width - 1;
+        for (int k = 0; k < width; k++) {
+            double b = h[own * width + k];
+            if (!(b < old[from + k])) continue;
+            for (int turn = -width; turn <= width; turn += 2 * width) {
+                double reach = 1e300;
+                int best = 0;
+                int i = own * width + k;
+                for (int m = 1; m < half; m++) {
+                    i += turn;
+                    if (i > most) i -= most + 1;
+                    else if (i < 0) i += most + 1;
+                    double room = h[i] - b * turnCos[m];
+                    double spare = room - reach * turnSin[m];
+                    if (spare > EASY) break;
+                    if (spare < 0.0) {
+                        reach = room * turnOver[m];
+                        best = m;
+                    }
+                }
+                i = own * width + k;
+                for (int m = 1; m < best; m++) {
+                    i += turn;
+                    if (i > most) i -= most + 1;
+                    else if (i < 0) i += most + 1;
+                    double value = b * turnCos[m] + reach * turnSin[m] + turnPad[m] * scale;
+                    if (value < h[i]) h[i] = value;
+                }
+            }
+        }
+    }
+
     void around(double[] h, int own, double scale) {
         double[] b = new double[width];
         double[] t = new double[width];
@@ -197,6 +236,98 @@ final class ExactSetShape {
             }
             double value = line + least * sin + pad;
             if (value < old) h[row + k] = value;
+        }
+    }
+
+    static final class Loop {
+        private final int n;
+        private final double[] nx;
+        private final double[] ny;
+        private final double[] left;
+        private final double[] right;
+        private final double[] room;
+
+        Loop(double[] nx, double[] ny) {
+            n = nx.length;
+            this.nx = nx;
+            this.ny = ny;
+            left = new double[n];
+            right = new double[n];
+            room = new double[n];
+            for (int j = 0; j < n; j++) {
+                int i = j == 0 ? n - 1 : j - 1;
+                int k = j == n - 1 ? 0 : j + 1;
+                double wj = nx[i] * ny[k] - ny[i] * nx[k];
+                left[j] = (nx[j] * ny[k] - ny[j] * nx[k]) / wj;
+                right[j] = (nx[i] * ny[j] - ny[i] * nx[j]) / wj;
+                room[j] = LOOSE * (1 + left[j] + right[j]);
+            }
+        }
+
+        int close(double[] b, int[] before, int[] after, double scale) {
+            int bad = 0;
+            double last = b[n - 1];
+            double here = b[0];
+            for (int j = 0; j < n; j++) {
+                double next = j == n - 1 ? b[0] : b[j + 1];
+                if (here > left[j] * last + right[j] * next + room[j] * scale) before[bad++] = j;
+                last = here;
+                here = next;
+            }
+            if (bad == 0) return 0;
+            int[] todo = new int[bad + 2 * n];
+            System.arraycopy(before, 0, todo, 0, bad);
+            for (int j = 0; j < n; j++) {
+                before[j] = j - 1;
+                after[j] = j + 1;
+            }
+            before[0] = n - 1;
+            after[n - 1] = 0;
+            int from = -1;
+            while (bad > 0) {
+                int j = todo[--bad];
+                int i = before[j];
+                if (i < 0) continue;
+                int k = after[j];
+                double wi = nx[j] * ny[k] - ny[j] * nx[k];
+                double wk = nx[i] * ny[j] - ny[i] * nx[j];
+                double wj = nx[i] * ny[k] - ny[i] * nx[k];
+                double gap = wi * b[i] + wk * b[k] - wj * b[j];
+                if (wj > 1e-9) {
+                    if (gap >= -LOOSE * scale * (wi + wk + wj)) continue;
+                    after[i] = k;
+                    before[k] = i;
+                    before[j] = -1;
+                    todo[bad++] = i;
+                    todo[bad++] = k;
+                    from = i;
+                } else if (gap < -HOLLOW * scale * (wi + wk - wj)) {
+                    return -1;
+                }
+            }
+            if (from < 0) return 0;
+            while (before[from] < 0) from = from == 0 ? n - 1 : from - 1;
+            int changed = 0;
+            int i = from;
+            do {
+                int k = after[i];
+                int m = i + 1 == n ? 0 : i + 1;
+                if (m != k) {
+                    double over = 1.0 / (nx[i] * ny[k] - ny[i] * nx[k]);
+                    while (m != k) {
+                        double wi = (nx[m] * ny[k] - ny[m] * nx[k]) * over;
+                        double wk = (nx[i] * ny[m] - ny[i] * nx[m]) * over;
+                        double value = wi * b[i] + wk * b[k] + ROUNDING * scale * (1 + wi + wk);
+                        if (value < b[m]) {
+                            b[m] = value;
+                            changed++;
+                        }
+                        m = m + 1 == n ? 0 : m + 1;
+                    }
+                }
+                i = k;
+            } while (i != from);
+            return changed;
         }
     }
 
@@ -236,6 +367,32 @@ final class ExactSetShape {
                     over[side][i] = 1 / b;
                     worst = Math.max(worst, (1 + Math.abs(a)) / b);
                     pad[side][i] = 4 * ROUNDING * (1 + Math.abs(a) + b * worst);
+                }
+            }
+        }
+
+        void near(double[] h, double scale) {
+            double limit = h[own];
+            for (int side = 0; side < 2; side++) {
+                int[] list = order[side];
+                double[] a = along[side];
+                double[] b = apart[side];
+                double[] c = over[side];
+                double[] d = pad[side];
+                double reach = 1e300;
+                int best = list.length;
+                for (int i = list.length - 1; i >= 0; i--) {
+                    double room = h[list[i]] - a[i] * limit;
+                    double spare = room - b[i] * reach;
+                    if (spare > EASY) break;
+                    if (spare < 0.0) {
+                        reach = room * c[i];
+                        best = i;
+                    }
+                }
+                for (int i = list.length - 1; i > best; i--) {
+                    double value = a[i] * limit + b[i] * reach + d[i] * scale;
+                    if (value < h[list[i]]) h[list[i]] = value;
                 }
             }
         }
