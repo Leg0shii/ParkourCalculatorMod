@@ -95,7 +95,6 @@ final class ExactRun {
     private static final double THIN_SHARE = Double.parseDouble(System.getProperty("pkc.proof.thinShare", "0.25"));
     private static final int THIN_MOST = Integer.getInteger("pkc.proof.thinMost", 20000);
     private static final int LEAN = Integer.getInteger("pkc.proof.lean", 0);
-    private static final boolean LEAN_LATE = Boolean.getBoolean("pkc.proof.leanLate");
     private static final int LEAN_SETS = Integer.getInteger("pkc.proof.leanSets", 16);
     private static final double LEAN_RISE = Double.parseDouble(System.getProperty("pkc.proof.leanRise", "2"));
     private static final double LEAN_FINER = Double.parseDouble(System.getProperty("pkc.proof.leanFiner", "0.6"));
@@ -308,7 +307,7 @@ final class ExactRun {
             search.liquids = problem.liquids;
             search.ahead = ahead.toArray(new ExactLookAhead[0]);
             search.trail = trail;
-            search.setsAt = pass.box || LEAN_LATE && !pass.parted ? null : lean(pass.sets);
+            search.setsAt = pass.box ? null : lean(pass.sets);
             search.stop = this::halted;
             search.branches = pass.parted;
             search.sectors = pass.parted ? SECTORS : 0;
