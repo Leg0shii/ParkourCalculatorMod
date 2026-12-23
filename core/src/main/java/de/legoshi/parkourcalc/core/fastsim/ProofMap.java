@@ -229,6 +229,7 @@ final class ProofMap {
     private static final double BODY = 1.8F;
     private static final double WET = 0.31;
     private static final double SAG = 0.0785;
+    private static final double PIECE = 1.6;
     private static final double SPRING = 0.2;
     private static final double SOAKED = 0.001;
     private static final int SLICES = Integer.getInteger("pkc.back.slices", 8);
@@ -1301,7 +1302,7 @@ final class ProofMap {
                 }
             }
         }
-        made = strung(made);
+        made = pieces(apart(strung(made)));
         ledges = made.size();
         if (made.isEmpty()) return;
         pads.addAll(made);
@@ -1355,6 +1356,50 @@ final class ProofMap {
                 joined.sunk = p.sunk;
                 out.set(out.size() - 1, joined);
                 last = joined;
+            }
+        }
+        return out;
+    }
+
+    private static List<Pad> apart(List<Pad> made) {
+        Map<List<Object>, List<Pad>> lines = new LinkedHashMap<List<Object>, List<Pad>>();
+        for (Pad p : made) lines.computeIfAbsent(Arrays.<Object>asList(p.x0, p.x1, p.low, p.slime, Arrays.hashCode(p.near)), any -> new ArrayList<Pad>()).add(p);
+        List<Pad> out = new ArrayList<Pad>();
+        for (List<Pad> line : lines.values()) {
+            line.sort((a, b) -> Double.compare(b.z1 - b.z0, a.z1 - a.z0));
+            List<Pad> kept = new ArrayList<Pad>();
+            for (Pad p : line) {
+                boolean told = false;
+                for (Pad q : kept) {
+                    told = q.z0 <= p.z0 && q.z1 >= p.z1 && q.high >= p.high && q.cap >= p.cap && q.hang >= p.hang && (q.risen || !p.risen) && (q.sunk || !p.sunk) && Arrays.equals(q.near, p.near);
+                    if (told) break;
+                }
+                if (!told) kept.add(p);
+            }
+            out.addAll(kept);
+        }
+        return out;
+    }
+
+    private static List<Pad> pieces(List<Pad> made) {
+        List<Pad> out = new ArrayList<Pad>();
+        for (Pad p : made) {
+            int count = (int) Math.ceil((p.z1 - p.z0) / PIECE - EDGE);
+            if (count <= 1) {
+                out.add(p);
+                continue;
+            }
+            for (int i = 0; i < count; i++) {
+                double from = i == 0 ? p.z0 : p.z0 + (p.z1 - p.z0) * i / count - EDGE;
+                double to = i == count - 1 ? p.z1 : p.z0 + (p.z1 - p.z0) * (i + 1) / count + EDGE;
+                Pad part = new Pad(p.x0, p.x1, from, to, p.low, p.high, false, p.slime);
+                part.near = p.near;
+                part.hang = p.hang;
+                part.cap = p.cap;
+                part.snags = true;
+                part.risen = p.risen;
+                part.sunk = p.sunk;
+                out.add(part);
             }
         }
         return out;
@@ -1463,9 +1508,18 @@ final class ProofMap {
                 if (beside[x] == null) beside[x] = on(solid, roofs, a, stop + turn * EDGE, stop - turn * EDGE);
                 if (!passes(beside[x], z0, z1)) continue;
                 if (places == null) return true;
+                if (flush(solid, b, x, z0, z1)) continue;
                 double[] place = {stop - EDGE, stop + EDGE, z == 0 ? side - EDGE : z0 - move, z == 0 ? z1 + move : side + EDGE, p[4], high};
                 widen(places, place);
             }
+        }
+        return false;
+    }
+
+    private static boolean flush(List<double[]> solid, double[] b, int x, double z0, double z1) {
+        for (double[] c : solid) {
+            if (x == 0 ? c[0] > b[0] || c[1] < b[0] : c[1] < b[1] || c[0] > b[1]) continue;
+            if (c[2] + ROOMY < z0 && c[3] - ROOMY > z1) return true;
         }
         return false;
     }
