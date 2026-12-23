@@ -48,13 +48,13 @@ final class RunGate {
 
     void await(Pace own, RunGroup run) {
         synchronized (this) {
-            working.remove(own);
+            if (working.remove(own)) settle(own, System.nanoTime());
             if (own.thread.isInterrupted()) {
                 own.until = System.nanoTime() + SLICE_NANOS;
                 return;
             }
             own.granted = false;
-            own.share.pass = Math.max(own.share.pass, now);
+            own.share.pass = Math.max(own.share.pass, now - 1.0 / own.share.weight);
             waiting.add(own);
             grant(System.nanoTime());
         }
@@ -90,11 +90,17 @@ final class RunGate {
             if (p.thread.getState() == Thread.State.RUNNABLE && time - p.until < OVERRUN_NANOS) continue;
             p.until = time;
             working.remove(i);
+            settle(p, time);
         }
         int running = 0;
         for (Thread t : living) if (t.getState() == Thread.State.RUNNABLE && !known(t)) running++;
         others = running;
         grant(time);
+    }
+
+    private static void settle(Pace p, long time) {
+        double used = Math.min(OVERRUN_NANOS, time - p.since) / (double) SLICE_NANOS;
+        p.share.pass += (used - 1.0) / p.share.weight;
     }
 
     private boolean known(Thread t) {
