@@ -152,8 +152,9 @@ public final class RouteSearchController {
     private static final String NARROW_FRONT = "100:";
     private static final int LIMIT = limit(Runtime.getRuntime().availableProcessors());
     private static final int SEARCH_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.searchLimit", Math.max(LIMIT, Math.min(8, Runtime.getRuntime().availableProcessors() - 1)));
-    private static final int FIRST_LIMIT = Integer.getInteger("pkc.route.firstLimit", Math.max(1, Math.min(4, SEARCH_LIMIT)));
-    private static final long FIRST_LIMIT_NANOS = Long.getLong("pkc.route.firstLimitMs", 750L) * 1_000_000L;
+    private static final int FIRST_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.firstLimit", Math.max(SEARCH_LIMIT, workersOn(Runtime.getRuntime().availableProcessors())));
+    private static final long FIRST_LIMIT_NANOS = Long.getLong("pkc.route.firstLimitMs", 5000L) * 1_000_000L;
+    private static final long GAINS_COME_NANOS = Long.getLong("pkc.route.gainsComeMs", 300L) * 1_000_000L;
     private static final int LANE_THREADS = Integer.getInteger("pkc.route.laneThreads", 4);
     private static final long SIDE_QUIET_NANOS = Long.getLong("pkc.route.sideQuietMs", 1000L) * 1_000_000L;
     private static final int CALM_LIMIT = Integer.getInteger("pkc.route.calmLimit", 4);
@@ -1103,12 +1104,15 @@ public final class RouteSearchController {
     }
 
     private int leadingWorkers() {
-        return LIMIT > 0 ? Math.min(allWorkers(), SEARCH_LIMIT) : allWorkers();
+        return LIMIT > 0 ? Math.min(allWorkers(), FIRST_LIMIT) : allWorkers();
     }
 
     private int allWorkers() {
         if (fastThreads > 0) return fastThreads;
-        int cores = Runtime.getRuntime().availableProcessors();
+        return workersOn(Runtime.getRuntime().availableProcessors());
+    }
+
+    private static int workersOn(int cores) {
         return Math.max(1, Math.min(MOST_THREADS, cores - Math.max(1, cores / CORES_PER_FREE)));
     }
 
@@ -3710,9 +3714,10 @@ public final class RouteSearchController {
     private void share(RunGroup own) {
         boolean none = feed.ticks() == 0;
         boolean rare = !onlyCalm && gainsGrowRare();
-        boolean fresh = none && System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS;
+        boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
-        own.limit(fresh ? FIRST_LIMIT : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : none ? SEARCH_LIMIT : onlyCalm ? Math.min(SEARCH_LIMIT, CALM_LIMIT) : Math.min(SEARCH_LIMIT, working(rare) + (feed.calming() ? CALM_LIMIT / 2 : 0)));
+        own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT
+                : Math.min(SEARCH_LIMIT, working(rare) + (feed.calming() ? CALM_LIMIT / 2 : 0)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? SHARES_QUIET : SHARES_AFTER;
         if (shares == shared) return;
         shared = shares;
