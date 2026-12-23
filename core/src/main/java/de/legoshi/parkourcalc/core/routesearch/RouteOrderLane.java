@@ -31,6 +31,8 @@ final class RouteOrderLane {
     private static final int LANDED_EACH = 6;
     private static final int NEAR = 4;
     private static final int WORTH = 2;
+    private static final int CLOSER = 2;
+    private static final double SLACK = 1.0;
     private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
     private static final boolean CUTS = !"false".equals(System.getProperty("pkc.order.loops"));
 
@@ -98,6 +100,16 @@ final class RouteOrderLane {
                 if (note != null) {
                     note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                 }
+                if (search.shortest() >= was && SWAPS > 0 && !stopped.getAsBoolean()) {
+                    int count = search.swaps(end, CLOSER * SWAPS, 0.0);
+                    near.putAll(search.nearly);
+                    RouteOrderLabel next = landed(start, rects, end, "CLOSE SWAPS " + count);
+                    if (next != end) {
+                        end = next;
+                        continue;
+                    }
+                    search.ends.clear();
+                }
                 if (search.shortest() >= was && !stopped.getAsBoolean()) {
                     nearly(end, was);
                 }
@@ -151,7 +163,7 @@ final class RouteOrderLane {
             }
             if (out == was && SWAPS > 0 && !stopped.getAsBoolean()) {
                 long t0 = System.nanoTime();
-                int count = search.swaps(was, SWAPS);
+                int count = search.swaps(was, SWAPS, SLACK);
                 double took = (System.nanoTime() - t0) / 1.0e9;
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));

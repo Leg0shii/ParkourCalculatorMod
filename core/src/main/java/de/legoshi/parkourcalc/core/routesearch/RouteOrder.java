@@ -90,7 +90,6 @@ final class RouteOrder {
     private static final boolean TELLS = Boolean.getBoolean("pkc.order.swapsTrace");
     private static final int EXTRA = 4;
     private static final int CLIMBS_ON = 16;
-    private static final double SLACK = 1.0;
     private static final int ABOVE = 3;
     private static final int RECENT = 6;
     private static final double JOINS = 0.25;
@@ -114,6 +113,7 @@ final class RouteOrder {
     private final Map<RouteChainMap.Node, List<Step>> steps = new HashMap<RouteChainMap.Node, List<Step>>();
     private final Map<List<Integer>, Integer> learned = new ConcurrentHashMap<List<Integer>, Integer>();
     List<RouteOrderLabel> asked = Collections.emptyList();
+    private double slack;
     private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
     int joins;
     int wholes;
@@ -320,7 +320,7 @@ final class RouteOrder {
         }
 
         private double hoped() {
-            double out = to.tick - at.tick - SLACK * way.size();
+            double out = to.tick - at.tick - slack * way.size();
             int before = at.surface;
             for (Step step : way.subList(flown, way.size())) {
                 out -= cost(before, step);
@@ -334,7 +334,8 @@ final class RouteOrder {
         return Math.max(step.ticks, learned.getOrDefault(Arrays.asList(from, step.ladder, step.to.surface), 0));
     }
 
-    int swaps(RouteOrderLabel end, int most) {
+    int swaps(RouteOrderLabel end, int most, double least) {
+        slack = least;
         List<RouteOrderLabel> known = placed(end);
         for (RouteOrderLabel label : known) {
             if (label.before != null && label.surface >= 0 && label.before.surface >= 0 && (label.leg == null || label.leg.climb == null)) {
@@ -401,7 +402,7 @@ final class RouteOrder {
     private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, double ticks, int left, Map<List<Object>, Swap> all) {
         for (Step step : steps(at)) {
             double then = ticks + (step.ladder >= 0 ? step.ticks : cost(at.surface, step));
-            double gain = to.tick - from.tick - then - SLACK * (way.size() + 1);
+            double gain = to.tick - from.tick - then - slack * (way.size() + 1);
             if (gain <= 0.0 || way.stream().anyMatch(other -> other.to == step.to)) {
                 continue;
             }
