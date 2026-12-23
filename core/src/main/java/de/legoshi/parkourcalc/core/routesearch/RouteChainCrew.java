@@ -11,7 +11,7 @@ final class RouteChainCrew {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.chainCrew"));
 
-    static final boolean ALONE = !"false".equals(System.getProperty("pkc.route.chainAlone"));
+    static final boolean ALONE = !"false".equals(System.getProperty("pkc.route.chainOneSearch"));
 
     private static final boolean ONE = !"false".equals(System.getProperty("pkc.route.chainOneKick"));
     private static final int MOST_HELPERS = 7;

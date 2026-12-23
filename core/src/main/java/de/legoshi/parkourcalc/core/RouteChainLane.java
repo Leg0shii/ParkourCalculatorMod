@@ -27,7 +27,7 @@ final class RouteChainLane {
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
-    private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
+    private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 240000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
     private static final long LEND_MILLIS = 100L;
     private static final boolean LENDS = !"false".equals(System.getProperty("pkc.route.chainLends"));
