@@ -102,6 +102,7 @@ final class RouteOrder {
     private static final int LOOSER = Integer.getInteger("pkc.order.looser", 30);
     private static final double LARGE = 4.0;
     private static final int LARGER = 2;
+    private static final int FEW = Integer.getInteger("pkc.order.few", 3);
     private static final int BARREN = Integer.getInteger("pkc.order.barren", 4);
     private static final boolean SELF = !"false".equals(System.getProperty("pkc.order.self"));
     private static final double LOW_ROOF = 0.5;
@@ -125,6 +126,7 @@ final class RouteOrder {
     private static final int SPREAD_AFTER = Integer.getInteger("pkc.order.spreadAfter", 3);
     private static final int SPREAD_BEAM = Integer.getInteger("pkc.order.spreadBeam", 5);
     private static final double SPREAD_SECONDS = 1.5;
+    private static final long SPREAD_TURN = Long.getLong("pkc.order.spreadTurn", 200L) * 1000000L;
     private static final double SPREAD_AGAIN = 0.25;
     private static final double SPREAD_LAST = 1.0;
     private static final double SPREAD_ON = 3.0;
@@ -174,6 +176,9 @@ final class RouteOrder {
     private Map<Integer, Integer> soonest = new ConcurrentHashMap<Integer, Integer>();
     private static final double EVEN = 0.5;
     private static final double GROWN = Double.parseDouble(System.getProperty("pkc.order.grown", "0.012"));
+    private static final boolean AGAIN_SIDES = !"false".equals(System.getProperty("pkc.order.againSides"));
+    private static final double AGAIN_FROM = 0.6 * 0.6;
+    private static final double AGAIN_LESS = 0.8;
     private static final boolean HOPPED = !"false".equals(System.getProperty("pkc.order.hopped"));
     private final Set<List<Object>> hoppedBefore = Collections.synchronizedSet(new HashSet<List<Object>>());
     private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
@@ -517,7 +522,7 @@ final class RouteOrder {
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
             run(crew, config.threads, i -> {
-                for (Swap swap = next(queue); swap != null && (swap.first || asked.get() < most || swap.gain >= LARGE && asked.get() < LARGER * most || landings.isEmpty() && asked.get() < BARREN * most) && !config.stopped.getAsBoolean(); swap = next(queue)) {
+                for (Swap swap = next(queue); swap != null && (swap.first || asked.get() < most || swap.gain >= LARGE && asked.get() < LARGER * most || landings.size() < FEW && asked.get() < BARREN * most) && !config.stopped.getAsBoolean(); swap = next(queue)) {
                     onwards(swap, flown, asked);
                     if (swap.at == null) {
                         continue;
@@ -895,14 +900,17 @@ final class RouteOrder {
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
             long until = System.nanoTime() + (long) (SPREAD_SECONDS * 1.0e9);
-            run(crew, all.size(), piece -> {
-                Spread one = all.get(next.getAndIncrement());
-                if (System.nanoTime() < until) {
-                    one.goes(least, until);
-                } else if (TELLS) {
-                    config.note.accept("SPREAD late " + one.end().tick);
-                }
-            });
+            for (List<Spread> open = all; !open.isEmpty() && System.nanoTime() < until && !config.stopped.getAsBoolean(); ) {
+                List<Spread> now = open;
+                next.set(0);
+                run(crew, now.size(), piece -> {
+                    Spread one = now.get(next.getAndIncrement());
+                    if (System.nanoTime() < until) {
+                        one.goes(least, now.size() > config.threads ? Math.min(until, System.nanoTime() + SPREAD_TURN) : until);
+                    }
+                });
+                open = now.stream().filter(one -> !one.over).collect(Collectors.toList());
+            }
         } finally {
             crew.shutdown();
         }
@@ -928,6 +936,7 @@ final class RouteOrder {
     private final Map<List<Object>, Integer> spreads = new HashMap<List<Object>, Integer>();
 
     private final class Spread {
+        private boolean over;
         private final List<RouteOrderLabel> known;
         private final List<RouteOrderLabel> hops;
         private final int first;
@@ -1066,6 +1075,7 @@ final class RouteOrder {
         private void goes(AtomicInteger least, long until) {
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
+            over = true;
             beam = beam == null ? new ArrayList<int[]>(Collections.singletonList(runs)) : beam;
             wholes = 0;
             long on = System.nanoTime() + (long) (SPREAD_ON * 1.0e9);
@@ -1142,6 +1152,7 @@ final class RouteOrder {
                     }
                 }
             }
+            over = lands != null || beam.isEmpty() || idle >= SPREAD_IDLE || wholes >= SPREAD_WHOLES;
             boolean corners = before <= Math.min(SPREAD_CORNERED, cornered);
             cornered = corners ? SPREAD_AGAIN * before : cornered;
             long ends = System.nanoTime() + (long) (SPREAD_LAST * 1.0e9);
@@ -1222,7 +1233,18 @@ final class RouteOrder {
             }
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
-            RouteOrderLabel made = fits(flight, firsts.get(i)) ? flight.whole(all.get(i), goalRects()) : null;
+            boolean fits = fits(flight, firsts.get(i));
+            RouteOrderLabel made = fits ? flight.whole(all.get(i), goalRects()) : null;
+            for (int more = 0; quick && AGAIN_SIDES && more < AGAIN && made != null && made.miss > BENDS && made.miss < AGAIN_FROM; more++) {
+                RouteOrderLabel other = flight.whole(made.settled(), goalRects());
+                if (TELLS) {
+                    config.note.accept(String.format(Locale.ROOT, "AGAIN %d %.4f to %.4f", other.tick, Math.sqrt(made.miss), Math.sqrt(other.miss)));
+                }
+                if (other.miss >= AGAIN_LESS * made.miss) {
+                    break;
+                }
+                made = other;
+            }
             if (made == null && quick) {
                 all.get(i).miss = firsts.get(i).miss;
                 apart.merge(order(all.get(i)), all.get(i), (a, b) -> b.tick < a.tick ? b : a);
