@@ -97,6 +97,7 @@ final class ExactLearn {
     private static final boolean WHOLE = Boolean.getBoolean("pkc.learn.whole");
     private static final boolean PLACES = Boolean.getBoolean("pkc.learn.places");
     private static final double SEEDS_SHARE = Double.parseDouble(System.getProperty("pkc.learn.seedShare", "0.3"));
+    private static final boolean SEEDS_EVERY = !"false".equals(System.getProperty("pkc.learn.seedEvery"));
     private static final int MOST_SEEDS = Integer.getInteger("pkc.learn.seeds", 8);
     private static final int MOST_SEEKS = Integer.getInteger("pkc.learn.seeks", 4);
     private static final double ALIKE_LINE = Double.parseDouble(System.getProperty("pkc.learn.seedNear", "0.03"));
@@ -1032,6 +1033,8 @@ final class ExactLearn {
     ExactLearn below;
     private long seeds;
     private long seedShut;
+    private long strange;
+    private String strangest = "";
     private long seedPrograms;
     private double seedSeconds;
     private int seedTick = -1;
@@ -1642,7 +1645,7 @@ final class ExactLearn {
 
     int run(long nanos) {
         deadline = System.nanoTime() + nanos;
-        if (older == null) backwards();
+        if (older == null || SEEDS_EVERY) backwards();
         int early = settle();
         if (early == OVER) return early;
         if (order == null || STEP <= 0.0) return visit(start, 0, all());
@@ -1706,6 +1709,13 @@ final class ExactLearn {
             for (Spot s : layer) {
                 if (halted()) return null;
                 if (s.edges == null) expand(s);
+                if (rules.unsupported || rules.leftRegion) {
+                    if (strange++ == 0) strangest = s.where() + (rules.leftRegion ? " region" : "");
+                    s.edges = null;
+                    rules.unsupported = false;
+                    rules.leftRegion = false;
+                    continue;
+                }
                 for (Edge e : s.edges) if (e.to != null && !e.closed) next.put(e.to, true);
             }
             layer = new ArrayList<Spot>(next.keySet());
@@ -1731,11 +1741,12 @@ final class ExactLearn {
     }
 
     private void backwards() {
-        if (below == null || chief != null || problem.modes != null) return;
+        if (below == null || chief != this || problem.modes != null) return;
         long begin = System.nanoTime();
         long end = begin + (long) (SEEDS_SHARE * (deadline - begin));
+        if (rules.unsupported || rules.leftRegion) return;
         List<List<Spot>> all = grown();
-        if (all == null || rules.unsupported || rules.leftRegion) return;
+        if (all == null) return;
         int shift = problem.horizon - below.problem.horizon;
         Map<String, List<Spot>> had = new HashMap<String, List<Spot>>();
         for (Spot s : below.spots.values()) if (s != null && s.edges != null) had.computeIfAbsent(height(s, s.tick + shift), k -> new ArrayList<Spot>()).add(s);
@@ -1743,6 +1754,7 @@ final class ExactLearn {
         int t = all.size() - 1;
         for (; t > 0 && System.nanoTime() < end && !halted(); t--) for (Spot s : all.get(t)) {
             List<Spot> about = had.get(height(s, t));
+            if (s.edges == null) continue;
             for (Edge e : s.edges) if (!e.closed && System.nanoTime() < end) renew(s, e, t, about);
         }
         seedPrograms = programs - before;
@@ -1833,31 +1845,23 @@ final class ExactLearn {
         return top;
     }
 
+    private void shut(Edge e) {
+        e.closed = true;
+        seedShut++;
+        if (judge != null) judge.closed(e);
+    }
+
     private void renew(Spot s, Edge e, int t, List<Spot> about) {
         List<double[]> rows = wanted(e, about);
+        if (rows.isEmpty() || e.to != null && e.to.edges == null) return;
         aside(s, e, t);
         List<Edge> next = new ArrayList<Edge>();
         List<List<double[]>> ends = new ArrayList<List<double[]>>();
-        if (e.to == null) {
-            if (!stuck(t, null, null, null)) {
-                next.add(null);
-                ends.add(null);
-            }
-        } else if (e.to.edges != null) {
-            for (Edge k : e.to.edges) {
-                if (k.closed) continue;
-                List<double[]> own = new ArrayList<double[]>();
-                if (stuck(t, k, own, null)) continue;
-                next.add(k);
-                ends.add(own);
-            }
-        } else {
-            return;
-        }
+        if (e.to == null) next.add(null);
+        else for (Edge k : e.to.edges) if (!k.closed) next.add(k);
+        for (int k = 0; k < next.size(); k++) ends.add(new ArrayList<double[]>());
         if (next.isEmpty()) {
-            e.closed = true;
-            seedShut++;
-            if (judge != null) judge.closed(e);
+            shut(e);
             return;
         }
         for (double[] row : rows) {
@@ -1867,6 +1871,10 @@ final class ExactLearn {
             box += 2.0 * SAME;
             for (int k = 0; k < next.size() && top < box; k++) top = Math.max(top, furthest(t, next.get(k), ends.get(k), row, box, top));
             double[] made = {row[0], row[1], row[2], row[3], -top - 2.0 * SURE};
+            if (e.least(made) > SURE) {
+                shut(e);
+                return;
+            }
             if (e.share(made) < 0.01) continue;
             if (judge != null) {
                 double[] full = new double[5 * (t + 1)];
@@ -1882,7 +1890,7 @@ final class ExactLearn {
         if (share <= 0) return DEAD;
         List<List<Spot>> all = grown();
         if (all == null) return OVER;
-        if (rules.unsupported || rules.leftRegion || problem.modes != null) return DEAD;
+        if (strange > 0 || rules.unsupported || rules.leftRegion || problem.modes != null) return DEAD;
         for (int t = all.size() - 1; t > 0; t--) {
             for (Spot s : all.get(t)) {
                 for (Edge e : s.edges) {
@@ -3125,7 +3133,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d strangers %d seeds %d shut %d in %d programs %.1f s down to tick %d",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers, seeds, seedShut, seedPrograms, seedSeconds, seedTick);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d strangers %d seeds %d shut %d in %d programs %.1f s down to tick %d strange %d %s",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers, seeds, seedShut, seedPrograms, seedSeconds, seedTick, strange, strangest);
     }
 }
