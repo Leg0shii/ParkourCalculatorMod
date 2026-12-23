@@ -238,6 +238,9 @@ public final class PlanSearch {
     private static final int ODD = 10;
     private static final boolean ODD_CORNERS = !"false".equals(System.getProperty("pkc.route.rareCorners"));
     private static final double ODD_SHARE = Double.parseDouble(System.getProperty("pkc.plan.rareShare", "10"));
+    private static final double ODD_LATER = Double.parseDouble(System.getProperty("pkc.plan.rareLater", "2"));
+    private static final long ODD_FROM = 1_000_000L * Long.getLong("pkc.plan.rareFromMs", 20_000L);
+    private static final long NANOS_PER_WORK = 7_000L;
     private static final int DEEP = 11;
     private static final int KNOWN = 12;
     private static final double KNOWN_SHARE = Double.parseDouble(System.getProperty("pkc.route.knownShare", "3"));
@@ -1351,7 +1354,7 @@ public final class PlanSearch {
         boolean alone = beside.isEmpty() && toGoal.isEmpty() && byLadder.isEmpty() && leading.isEmpty() && late.isEmpty() && shallow && (running == 0 || wholeNanos < mainNanos);
         PriorityQueue<Task> odd = lanes.get(ODD);
         boolean quiet = beside.isEmpty() && toGoal.isEmpty() && byLadder.isEmpty() && leading.isEmpty() && late.isEmpty() && shallow;
-        if (!odd.isEmpty() && (quiet ? lanes.get(WHOLE).isEmpty() || oddNanos <= wholeNanos : oddNanos * ODD_SHARE < mainNanos)) {
+        if (!odd.isEmpty() && (quiet ? lanes.get(WHOLE).isEmpty() || oddNanos <= wholeNanos : oddMay())) {
             return odd.poll();
         }
         if (!lanes.get(WHOLE).isEmpty() && (alone || wholeNanos * WHOLE_SHARE < mainNanos)) {
@@ -1428,6 +1431,11 @@ public final class PlanSearch {
             return climbs.isEmpty() ? direct : climbs;
         }
         return leapNanos[0] <= leapNanos[1] || !climbsMay() ? direct : climbs;
+    }
+
+    private boolean oddMay() {
+        long late = Math.max(0L, mainNanos - (config.threads > 1 ? ODD_FROM : ODD_FROM / NANOS_PER_WORK));
+        return oddNanos < (mainNanos - late) / ODD_SHARE + late / ODD_LATER;
     }
 
     private boolean climbsMay() {
