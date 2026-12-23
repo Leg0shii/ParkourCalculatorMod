@@ -220,7 +220,7 @@ public final class RouteSearchController {
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
     private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 8_000L) * 1_000_000L;
     private static final long EXACT_THIN_NANOS = Long.getLong("pkc.route.exactThinMs", 24_000L) * 1_000_000L;
-    private static final long EXACT_FREE_NANOS = Long.getLong("pkc.route.exactFreeMs", 8_000L) * 1_000_000L;
+    private static final long EXACT_FREE_NANOS = Long.getLong("pkc.route.exactFreeMs", 12_000L) * 1_000_000L;
     private static final long EXACT_TAIL_NANOS = Long.getLong("pkc.route.exactTailMs", 6_000L) * 1_000_000L;
     private static final boolean EXACT_OTHERS = Boolean.getBoolean("pkc.route.exactOthers");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
