@@ -49,6 +49,7 @@ public final class PlanSearch {
     private static final String NO_WAY = "no way in the map";
     private static final int[] DEEPER = {0, 0, 8};
     private static final boolean OTHER_MAPS = !"false".equals(System.getProperty("pkc.plan.otherMaps"));
+    private static final long ODD_ONLY_WORK = Long.getLong("pkc.plan.oddOnlyWork", 400_000L);
 
     public static final class Config {
         public long maxWork = 60_000_000L;
@@ -413,6 +414,7 @@ public final class PlanSearch {
     private boolean searching;
     private Throwable failure;
     private Throwable firstLost;
+    private boolean oddOnly;
     private int lost;
     private int catchLadder = PlanMap.NONE;
     private int catchTick;
@@ -731,11 +733,11 @@ public final class PlanSearch {
                 add(whole(new PlanWhole(world, timeline, origin, goal, c), lengths));
             }
         }
-        if (config.waterBeside && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
+        if (!oddOnly && config.waterBeside && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
             besideNanos = config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             add(wading());
         }
-        if (config.ownOrders && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.spring < map.low[1]) {
+        if (!oddOnly && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.spring < map.low[1]) {
             besideNanos = Math.max(besideNanos, config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
             add(springing());
         }
@@ -949,6 +951,7 @@ public final class PlanSearch {
         springs = false;
         forward = usual;
         firstPossibleTick = limit;
+        oddOnly = true;
         return true;
     }
 
@@ -980,6 +983,10 @@ public final class PlanSearch {
                 long before = past.work();
                 boolean seeks = past.seeks();
                 listed = past.work() - before;
+                if (seeks && oddOnly && past.work() > ODD_ONLY_WORK) {
+                    result.bound.cut(1);
+                    return;
+                }
                 if (seeks) {
                     add(growing(root));
                     return;
