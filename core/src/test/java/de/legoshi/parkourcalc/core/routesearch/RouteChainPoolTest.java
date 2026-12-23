@@ -10,6 +10,8 @@ import org.junit.Test;
 
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -23,6 +25,7 @@ public class RouteChainPoolTest {
     private static final double STANDING = -0.0784000015258789;
     private static final int WAITS = 4;
     private static final int FLIGHTS = 8;
+    private static final long MOST_TURNED_AWAY = 20_000L;
     private static final long LONGEST_NANOS = 120_000_000_000L;
 
     private static final class Top implements RouteGoal {
@@ -107,9 +110,20 @@ public class RouteChainPoolTest {
                 });
             }
         });
-        assertFalse(pool.busy());
+        assertFalse(pool.note(), pool.busy());
         assertTrue(pool.note(), shortest.get() < keys.length);
         assertTrue(pool.note(), pool.note().contains("renewed 3 times"));
+        assertTrue(pool.note(), turnedAway(pool.note()) < MOST_TURNED_AWAY);
+    }
+
+    private static long turnedAway(String note) {
+        Matcher told = Pattern.compile("turned away (\\d+)").matcher(note);
+        long most = -1L;
+        while (told.find()) {
+            most = Math.max(most, Long.parseLong(told.group(1)));
+        }
+        assertTrue(note, most >= 0L);
+        return most;
     }
 
     @Test

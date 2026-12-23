@@ -51,7 +51,9 @@ final class RouteOrderLabel {
     List<Object> drop;
     List<Bump> bumps = Collections.emptyList();
     List<Turn> turns = Collections.emptyList();
+    List<int[]> stops = Collections.emptyList();
     boolean free;
+    double[] top;
     List<List<Turn>> sides;
     double[] jumps;
     String why = "";
@@ -81,8 +83,10 @@ final class RouteOrderLabel {
 
     RouteOrderLabel like(RouteOrderLabel o) {
         bumps = o.bumps;
+        stops = o.stops;
         turns = o.turns;
         free = o.free;
+        top = o.top;
         jumps = o.jumps;
         warm = o.warm;
         paid = o.paid;

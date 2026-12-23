@@ -35,8 +35,8 @@ final class RouteChainOrders {
     private static final int FRUITLESS = Integer.getInteger("pkc.route.ordersFruitless", 3);
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.ordersTrace");
     private static final boolean WINDOWS = !"false".equals(System.getProperty("pkc.route.ordersWindows"));
-    private static final int THREADS_EACH = 7;
-    private static final double EARLY_SHARE = Double.parseDouble(System.getProperty("pkc.route.ordersEarly", "0.5"));
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.ordersShare", "0.5"));
+    private static final double EARLY_SHARE = Double.parseDouble(System.getProperty("pkc.route.ordersEarly", "0.75"));
     private static final double GAINING = Double.parseDouble(System.getProperty("pkc.route.ordersGaining", "4"));
     private static final long RESTS_MILLIS = 100L;
     private static final int FEW_THREADS = 3;
@@ -125,7 +125,7 @@ final class RouteChainOrders {
         this.origin = origin.copy();
         this.goal = goal;
         this.over = over;
-        this.searches = SEARCHES > 0 ? SEARCHES : threads < FEW_THREADS ? 0 : Math.max(1, threads / THREADS_EACH);
+        this.searches = SEARCHES > 0 ? SEARCHES : threads < FEW_THREADS ? 0 : Math.max(1, (int) (SHARE * threads));
         this.early = searches == 0 ? 0 : Math.max(searches, (int) (EARLY_SHARE * threads));
         this.found = found;
     }
@@ -293,7 +293,7 @@ final class RouteChainOrders {
             search(order, way, threads, wide, now, yielded);
         } catch (RuntimeException e) {
             synchronized (this) {
-                note.append(" stopped by ").append(e);
+                note.append(" stopped by ").append(e).append(Arrays.stream(e.getStackTrace()).findFirst().map(at -> " in " + at).orElse(""));
                 broken = true;
             }
         } finally {

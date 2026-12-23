@@ -213,6 +213,7 @@ final class PlanWholeSolver {
     private final double[] pinZ = new double[WindowRollout.MAX_TICKS];
     private final double[] bestZ = new double[WindowRollout.MAX_TICKS];
     private int count;
+    private boolean atRoot;
     private int ticks;
 
     PlanWholeSolver(WindowScene scene, WindowRows.Target target, FastPlayer origin, Judge judge) {
@@ -738,6 +739,15 @@ final class PlanWholeSolver {
         }
     }
 
+    double atRoot(int tick, double most) {
+        atRoot = REACHES;
+        try {
+            return REACHES ? relaxTo(tick, most) : Double.NaN;
+        } finally {
+            atRoot = false;
+        }
+    }
+
     double slowed(double most) {
         slows = true;
         try {
@@ -837,6 +847,10 @@ final class PlanWholeSolver {
                     best = coasting ? Math.min(best, besideWalls()) : best;
                     opened(false);
                     return best;
+                }
+                if (atRoot) {
+                    opened(false);
+                    return Double.NaN;
                 }
                 if (!forced.isEmpty()) {
                     root.forced = forced.toArray(new PlanWholeSides.Choice[0]);
@@ -1090,18 +1104,19 @@ final class PlanWholeSolver {
 
     private boolean stoppable(int untilX, int untilZ) {
         List<PlanWholeSides.Choice> near = new ArrayList<PlanWholeSides.Choice>();
-        boolean metX = false;
-        boolean metZ = false;
+        boolean either = untilX == ticks && untilZ == ticks;
+        boolean needsX = either || untilX < ticks;
+        boolean needsZ = either || untilZ < ticks;
         for (int i = 0; i < count; i++) {
             Piece piece = pool.get(i);
             for (int t = 1; t <= piece.plan.ticks && piece.from + t <= ticks; t++) {
                 near.clear();
-                walls(piece, t, untilX, untilZ, near);
+                walls(piece, t, untilX, untilZ, needsX, needsZ, near);
                 for (PlanWholeSides.Choice wall : near) {
-                    metX |= wall.side / 2 == 0;
-                    metZ |= wall.side / 2 == 1;
+                    needsX &= wall.side / 2 != 0;
+                    needsZ &= wall.side / 2 != 1;
                 }
-                if ((metX || metZ) && (untilX == ticks || metX) && (untilZ == ticks || metZ)) {
+                if (either ? !near.isEmpty() : !needsX && !needsZ) {
                     return true;
                 }
             }
@@ -1436,8 +1451,12 @@ final class PlanWholeSolver {
     }
 
     private void walls(Piece piece, int t, int untilX, int untilZ, List<PlanWholeSides.Choice> out) {
+        walls(piece, t, untilX, untilZ, true, true, out);
+    }
+
+    private void walls(Piece piece, int t, int untilX, int untilZ, boolean asksX, boolean asksZ, List<PlanWholeSides.Choice> out) {
         int at = piece.from + t;
-        if (at - 1 > Math.max(untilX, untilZ) || keptX[at - 1] == 0.0 || keptZ[at - 1] == 0.0) {
+        if (at - 1 > Math.max(asksX ? untilX : -1, asksZ ? untilZ : -1) || keptX[at - 1] == 0.0 || keptZ[at - 1] == 0.0) {
             return;
         }
         for (int axis = 0; axis < 2; axis++) {
@@ -1467,7 +1486,7 @@ final class PlanWholeSolver {
             double[] rect = Arrays.copyOfRange(around, 4 * k, 4 * k + 4);
             for (int side = 0; side < 4; side++) {
                 int axis = side / 2;
-                if (at - 1 > (axis == 0 ? untilX : untilZ)) {
+                if (at - 1 > (axis == 0 ? untilX : untilZ) || !(axis == 0 ? asksX : asksZ)) {
                     continue;
                 }
                 double edge = rect[side];

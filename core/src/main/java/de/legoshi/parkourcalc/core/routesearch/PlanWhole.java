@@ -46,6 +46,7 @@ public final class PlanWhole {
         public boolean stopsAtFirst = true;
         public boolean slows = Boolean.getBoolean("pkc.whole.slows");
         public boolean onlyWithLadder = true;
+        public boolean rootFirst = PlanWholeTrunks.ROOT_FIRST;
         public int mostPieces = 400000;
         PlanForward mapped;
         public BooleanSupplier cancelled = () -> false;
@@ -149,6 +150,7 @@ public final class PlanWhole {
         solver.stopsTwice = config.twoWalls;
         trunks = new PlanWholeTrunks(solver, config.slows ? NEARLY : config.possible, stopped);
         trunks.over(map, scene);
+        trunks.rootFirst = config.rootFirst;
         whole.trunks = trunks;
         if (map.kicks()) {
             trunks.faces = new int[map.ladders.length];
