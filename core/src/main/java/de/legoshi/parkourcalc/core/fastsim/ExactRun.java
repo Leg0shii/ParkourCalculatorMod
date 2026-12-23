@@ -41,6 +41,7 @@ final class ExactRun {
     private static final double ROUGH = Double.parseDouble(System.getProperty("pkc.proof.rough", "2"));
     private static final String[] SPEEDS = System.getProperty("pkc.heights.speeds", "auto").split(",");
     private static final double WET_SPEEDS = 0.03;
+    private static final int WET_EXACT = Integer.getInteger("pkc.heights.exact", 2000);
     static final boolean ROUNDED = joined();
     interface Decide {
         int UNKNOWN = 0;
@@ -263,7 +264,7 @@ final class ExactRun {
         String own = SPEEDS[Math.min(pass, SPEEDS.length - 1)];
         if (!own.equals("auto")) return Double.parseDouble(own);
         boolean wet = problem.liquids != null && problem.liquids.size() > 0 || problem.map != null && problem.map.slimes() > 0;
-        return wet ? WET_SPEEDS : 0.0;
+        return wet && (trail == null || trail.size() > WET_EXACT) ? WET_SPEEDS : 0.0;
     }
 
     private int rise;
@@ -352,7 +353,7 @@ final class ExactRun {
             if (search.once > 0.0) {
                 tell("ONCE repeated %d", r.repeated);
                 trail = ProofTrail.once(r.layers, problem.horizon);
-                trail.rounded |= speeds(i) > 0.0;
+                trail.rounded |= search.speeds > 0.0;
                 r.layers.clear();
                 tell("KEPT %s", trail.kept);
                 continue;
@@ -372,7 +373,7 @@ final class ExactRun {
                 }
             }
             trail = new ProofTrail(r.layers, BACK);
-            trail.rounded |= speeds(i) > 0.0;
+            trail.rounded |= search.speeds > 0.0;
             for (int t = 0; watch != null && t < r.layers.size(); t++) {
                 List<ProofSearch.Entry> alive = new ArrayList<ProofSearch.Entry>();
                 for (ProofSearch.Entry e : r.layers.get(t)) if (e.alive) alive.add(e);
