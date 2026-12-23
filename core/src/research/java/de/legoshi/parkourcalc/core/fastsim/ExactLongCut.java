@@ -12,6 +12,8 @@ final class ExactLongCut {
     static final int NEVER = 1000000;
 
     private static final int LONGEST = 60;
+    private static final double NEAR = 0.05;
+    private static final double MOST = 4.0;
 
     static final class Spot {
         final double x0;
@@ -47,7 +49,7 @@ final class ExactLongCut {
     }
 
     private final List<Spot> spots = new ArrayList<Spot>();
-    private final Map<String, Integer> known = new HashMap<String, Integer>();
+    private final Map<String, List<Integer>> known = new HashMap<String, List<Integer>>();
     private final double[] flight = new double[LONGEST + 1];
     private final int limit;
     private int[] head;
@@ -70,15 +72,22 @@ final class ExactLongCut {
     }
 
     void add(Spot s) {
-        String key = s.x0 + " " + s.x1 + " " + s.z0 + " " + s.z1 + " " + s.low + " " + s.high + " " + s.end;
-        Integer old = known.get(key);
-        if (old == null) {
-            known.put(key, spots.size());
-            spots.add(s);
+        String key = s.top >= 0 ? "top " + s.top : s.low + " " + s.high + " " + s.end + " " + s.bounce;
+        List<Integer> same = known.get(key);
+        if (same == null) known.put(key, same = new ArrayList<Integer>());
+        for (int i : same) {
+            Spot o = spots.get(i);
+            double x0 = Math.min(s.x0, o.x0);
+            double x1 = Math.max(s.x1, o.x1);
+            double z0 = Math.min(s.z0, o.z0);
+            double z1 = Math.max(s.z1, o.z1);
+            boolean beside = s.x0 <= o.x1 + NEAR && o.x0 <= s.x1 + NEAR && s.z0 <= o.z1 + NEAR && o.z0 <= s.z1 + NEAR;
+            if (s.top < 0 && (!beside || x1 - x0 > MOST || z1 - z0 > MOST)) continue;
+            spots.set(i, new Spot(x0, x1, z0, z1, s.low, s.high, s.bounce, s.end, s.top, Math.min(s.from, o.from), Math.min(s.to, o.to)));
             return;
         }
-        Spot o = spots.get(old);
-        spots.set(old, new Spot(s.x0, s.x1, s.z0, s.z1, s.low, s.high, s.bounce || o.bounce, s.end, s.top, Math.min(s.from, o.from), Math.min(s.to, o.to)));
+        same.add(spots.size());
+        spots.add(s);
     }
 
     int size() {
