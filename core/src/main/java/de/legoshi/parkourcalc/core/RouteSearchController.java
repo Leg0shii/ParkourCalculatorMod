@@ -142,8 +142,8 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String NARROW_FRONT = "100:";
     private static final int LIMIT = limit(Runtime.getRuntime().availableProcessors());
-    private static final int FIRST_LIMIT = Integer.getInteger("pkc.route.firstLimit", Math.max(1, Math.min(4, LIMIT)));
     private static final int SEARCH_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.searchLimit", Math.max(LIMIT, Math.min(8, Runtime.getRuntime().availableProcessors() - 1)));
+    private static final int FIRST_LIMIT = Integer.getInteger("pkc.route.firstLimit", Math.max(1, Math.min(4, SEARCH_LIMIT)));
     private static final long FIRST_LIMIT_NANOS = Long.getLong("pkc.route.firstLimitMs", 750L) * 1_000_000L;
     private static final int LANE_THREADS = Integer.getInteger("pkc.route.laneThreads", 4);
     private static final long SIDE_QUIET_NANOS = Long.getLong("pkc.route.sideQuietMs", 1000L) * 1_000_000L;
@@ -499,6 +499,7 @@ public final class RouteSearchController {
     private RunGroup slowStopTold;
     private volatile RouteFeed feed = new RouteFeed(null, null, null, 1, 0, 0L);
     private volatile InputRow feedTemplate;
+    private volatile float feedCame;
     private volatile String liveSource = "";
     private long firstInsertNanos;
     private float trimEndYaw;
@@ -1329,6 +1330,7 @@ public final class RouteSearchController {
         final ConstraintGoal g = goal;
         final InputRow template = human.get(0);
         feedTemplate = template;
+        feedCame = turnBefore(index);
         workerError = null;
         portfolioStopped = false;
         shortener = null;
@@ -3697,11 +3699,16 @@ public final class RouteSearchController {
         boolean none = feed.ticks() == 0;
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean fresh = none && System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS;
-        own.limit(fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : Math.min(LIMIT, Math.max(Math.min(2, LIMIT), LIMIT / slower(rare)) + (feed.calming() ? CALM_LIMIT / 2 : 0)));
+        own.limit(fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : Math.min(LIMIT, working(rare) + (feed.calming() ? CALM_LIMIT / 2 : 0)));
         Map<String, Double> shares = none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? SHARES_QUIET : SHARES_AFTER;
         if (shares == shared) return;
         shared = shares;
         for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
+    }
+
+    private int working(boolean rare) {
+        int turns = slower(rare);
+        return turns == 1 ? SEARCH_LIMIT : Math.max(Math.min(2, LIMIT), LIMIT / turns);
     }
 
     private int slower(boolean rare) {
@@ -4723,6 +4730,7 @@ public final class RouteSearchController {
         }
         final InputRow template = templateAt(index);
         feedTemplate = template;
+        feedCame = turnBefore(index);
         final RouteSearch.Patches patches = searchPatches;
         final ConstraintGoal g = goal;
         if (fast != null) {
@@ -5687,7 +5695,7 @@ public final class RouteSearchController {
             if (f == null) throw new java.util.concurrent.CancellationException("the run is over");
             FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
             FastWorld base = timeline != null ? timeline[0] : f.world;
-            return new WaveRoute(base, f.start, goal, field, template).timeline(timeline).planned(planned);
+            return new WaveRoute(base, f.start, goal, field, template).timeline(timeline).planned(planned).came(feedCame);
         } finally {
             SimTrace.enter(was);
         }
@@ -5707,6 +5715,11 @@ public final class RouteSearchController {
             return better;
         }
         return rows;
+    }
+
+    private float turnBefore(int row) {
+        InputRow before = row <= 0 || row > inputData.size() ? null : inputData.get(row - 1);
+        return before == null || before.isYawLocked() || before.getYaw() == null ? 0.0F : before.getYaw();
     }
 
     private InputRow templateAt(int index) {
