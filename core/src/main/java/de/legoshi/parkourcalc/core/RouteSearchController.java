@@ -163,7 +163,7 @@ public final class RouteSearchController {
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
     private static final long PLAN_WATER_WORK = Long.getLong("pkc.route.planWaterWork", 90_000_000L);
     private static final long PLAN_CREW_WORK = Long.getLong("pkc.route.planCrewWork", 3_000_000L);
-    private static final boolean RETRY_PLAN_WAITS = !"false".equals(System.getProperty("pkc.route.retryPlanWaits"));
+    private static final boolean RETRY_PLAN_WAITS = Boolean.getBoolean("pkc.route.retryPlanWaits");
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 2);
     private static final boolean KEEP_LATER = !"false".equals(System.getProperty("pkc.route.keepLater"));
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
