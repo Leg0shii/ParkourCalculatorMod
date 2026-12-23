@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -49,9 +50,10 @@ final class ExactLandDecide implements ExactRun.Decide {
         for (int i = 1; i < threads; i++) walks.add(new ExactLearn(learn));
         for (int i = learn.order == null ? 0 : 1; i < walks.size(); i++) walks.get(i).order = orders.apply(i);
         List<Thread> others = new ArrayList<Thread>();
+        final Tally tally = new Tally(problem.horizon);
         for (int i = 0; i < threads; i++) {
             final int worker = i;
-            final ExactLearn first = walks.get(i);
+            final ExactLearn first = walks.set(i, null);
             Runnable job = () -> {
                 ExactLearn walk = first;
                 for (int lap = 0; ; lap++) {
@@ -61,12 +63,10 @@ final class ExactLandDecide implements ExactRun.Decide {
                     long left = end - System.nanoTime();
                     int answer = now.run(anew > 0L ? Math.min(left, anew << Math.min(20, lap / LAPS)) : left);
                     if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
-                    if (anew <= 0L || over.getAsBoolean()) return;
+                    tally.add(now);
+                    if (anew <= 0L || over.getAsBoolean() || System.nanoTime() < now.deadline) return;
                     walk = new ExactLearn(learn);
                     walk.order = orders.apply(worker + (lap + 1) * threads);
-                    synchronized (walks) {
-                        walks.add(walk);
-                    }
                 }
             };
             if (threads == 1) job.run();
@@ -81,41 +81,58 @@ final class ExactLandDecide implements ExactRun.Decide {
         for (Thread t : others) t.join();
         if (broken[0] != null) throw new IllegalStateException(broken[0]);
         int answer = verdict.get();
-        boolean sure = true;
-        boolean sound = true;
-        for (ExactLearn walk : walks) {
-            failed += walk.failed;
-            sure &= !walk.unsure;
-            sound &= walk.sound();
-            tell(walk.state());
-        }
+        boolean sure = tally.sure && !learn.unsure;
+        boolean sound = tally.sound && learn.sound();
+        failed += tally.failed;
         if (sound) last = learn;
         StringBuilder line = new StringBuilder("HUNT visits and least miss per tick");
         long[] visits = new long[problem.horizon + 1];
         for (ExactLearn.Spot spot : learn.spots.values()) if (spot != null) visits[spot.tick] += spot.visits;
         for (int t = 0; t <= problem.horizon; t++) {
-            double miss = Double.POSITIVE_INFINITY;
-            long shots = 0;
-            for (ExactLearn walk : walks) {
-                miss = Math.min(miss, walk.misses[t]);
-                shots += walk.shots[t];
-            }
+            double miss = tally.misses[t];
+            long shots = tally.shots[t];
             if (visits[t] > 0 || shots > 0) line.append(String.format(Locale.ROOT, " %d:%d%s", t, visits[t], shots > 0 ? "/" + shots + "/" + String.format(Locale.ROOT, "%.4f", miss) : ""));
         }
         tell(line.toString());
         line = new StringBuilder("HUNT choices blamed, tick kind times");
-        final long[] blames = new long[7 * problem.horizon + 7];
+        final long[] blames = tally.blames;
         List<Integer> order = new ArrayList<Integer>();
-        for (int i = 0; i < blames.length; i++) {
-            for (ExactLearn walk : walks) blames[i] += walk.blames[i];
-            if (blames[i] > 0) order.add(i);
-        }
+        for (int i = 0; i < blames.length; i++) if (blames[i] > 0) order.add(i);
         order.sort((a, b) -> Long.compare(blames[b], blames[a]));
         for (int i : order.subList(0, Math.min(30, order.size()))) line.append(' ').append(i / 7).append(ExactLearn.KINDS[i % 7]).append(blames[i]);
         tell(line.toString());
         tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (sure ? "" : " unsure"));
         if (!found.isEmpty()) return FOUND;
         return sure && sound && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
+    }
+
+    private final class Tally {
+
+        private final double[] misses;
+        private final long[] shots;
+        private final long[] blames;
+        private long failed;
+        private boolean sure = true;
+        private boolean sound = true;
+
+        private Tally(int horizon) {
+            misses = new double[horizon + 1];
+            Arrays.fill(misses, Double.POSITIVE_INFINITY);
+            shots = new long[horizon + 1];
+            blames = new long[7 * horizon + 7];
+        }
+
+        private synchronized void add(ExactLearn walk) {
+            failed += walk.failed;
+            sure &= !walk.unsure;
+            sound &= walk.sound();
+            for (int t = 0; t < misses.length; t++) {
+                misses[t] = Math.min(misses[t], walk.misses[t]);
+                shots[t] += walk.shots[t];
+            }
+            for (int i = 0; i < blames.length; i++) blames[i] += walk.blames[i];
+            tell(walk.state());
+        }
     }
 
     private boolean lands(ExactLearn learn, ExactLandWay way, BooleanSupplier over) {
