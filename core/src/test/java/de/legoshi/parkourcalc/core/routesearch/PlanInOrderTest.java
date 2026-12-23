@@ -72,19 +72,23 @@ public class PlanInOrderTest {
     }
 
     @Test
-    public void refusingAtTheRootFirstLeavesTheSameWays() {
+    public void quickerRefusalsLeaveTheSameWays() {
         List<List<String>> plans = new ArrayList<List<String>>();
-        for (boolean rootFirst : new boolean[]{false, true}) {
+        for (boolean quick : new boolean[]{false, true}) {
             List<int[]> found = new ArrayList<int[]>();
             PlanWhole.Config config = into(found);
-            config.rootFirst = rootFirst;
+            config.rootFirst = quick;
             PlanWhole search = new PlanWhole(world, null, from, goal(), config);
             List<String> said = new ArrayList<String>();
             for (int ticks = shortest.ticks - 4; ticks <= shortest.ticks; ticks++) {
                 PlanWhole.Misses misses = search.misses(ticks, () -> false);
                 said.add(ticks + " " + misses.ways + " " + misses.plans + " " + misses.open);
             }
-            assertTrue(search.inOrder(order, shortest.ticks, () -> false));
+            search = new PlanWhole(world, null, from, goal(), config);
+            for (int ticks = 1; ticks <= shortest.ticks; ticks++) {
+                assertEquals(ticks == shortest.ticks, search.inOrder(order, ticks, () -> false));
+                said.add(search.note());
+            }
             said.add(Arrays.toString(found.get(0)));
             plans.add(said);
         }
