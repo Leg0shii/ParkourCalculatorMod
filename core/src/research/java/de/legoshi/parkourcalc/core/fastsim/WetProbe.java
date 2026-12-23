@@ -15,7 +15,7 @@ public final class WetProbe {
         for (int t = 0; t < path.size(); t++) {
             FastPlayer q = path.get(t);
             String now = (q.onGround ? "ground" : "air") + (q.inWater ? " water" : "") + (q.inWeb ? " web" : "") + " medium " + q.medium;
-            if (!now.equals(before) || t == path.size() - 1) System.out.println(String.format(Locale.ROOT, "AT %d %.3f %.3f %.3f %s", t, q.posX, q.posY, q.posZ, now));
+            if (Boolean.getBoolean("all") || !now.equals(before) || t == path.size() - 1) System.out.println(String.format(Locale.ROOT, "AT %d %.3f %.3f %.3f %s", t, q.posX, q.posY, q.posZ, now));
             before = now;
         }
     }
