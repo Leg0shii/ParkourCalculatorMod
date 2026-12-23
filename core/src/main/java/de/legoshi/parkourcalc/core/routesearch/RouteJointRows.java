@@ -170,7 +170,7 @@ public final class RouteJointRows {
             if (below != Integer.MAX_VALUE && shortest != null && wishing(shortest)) {
                 return null;
             }
-            done = below == Integer.MAX_VALUE || !pool.outdated() && !pool.vary(below, true) && !pool.thin(true) && !pool.deeper() && !(fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
+            done = below == Integer.MAX_VALUE || !pool.forgive() && !pool.outdated() && !pool.vary(below, true) && !pool.thin(true) && !pool.deeper() && !(fresh >= 0 && shortest != null && pool.fresh(shortest, fresh, System.nanoTime() + SLICE_NANOS));
             return null;
         }
         RouteJointPlan plan = pool.solve(row);
@@ -187,6 +187,7 @@ public final class RouteJointRows {
         }
         if (!stopped.getAsBoolean()) {
             pool.close(row);
+            pool.suspect(row, land == null ? -1 : land.broke);
         }
         return null;
     }

@@ -37,6 +37,8 @@ final class RouteJointPool {
     private static final double SAME_PLACE = 2.5;
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.jointRuns"));
     private static final int LEAST_HOP = 9;
+    private static final int SUSPECTS = Integer.getInteger("pkc.route.jointSuspects", 2);
+    private static final boolean HALVES = !"false".equals(System.getProperty("pkc.route.jointHalves"));
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final int AHEAD = 2;
     private static final double HIGHEST = 1.3;
@@ -170,6 +172,7 @@ final class RouteJointPool {
         final int[] least;
         final int[] most;
         int shapes;
+        boolean guess;
 
         Cut(int[] legs, int[] least, int[] most) {
             this.legs = legs;
@@ -472,16 +475,52 @@ final class RouteJointPool {
         final int like;
         final List<RouteJointCatch.Way> ways;
         int asks = PATIENT_CLIMBS;
+        private int failed = -1;
+        private int passed;
+        private final boolean[] asked;
+        private int left;
 
         Climbs(Node from, Node to, int like, List<RouteJointCatch.Way> ways) {
             this.from = from;
             this.to = to;
             this.like = like;
             this.ways = new ArrayList<RouteJointCatch.Way>(ways);
+            if (HALVES) {
+                this.ways.sort((a, b) -> a.steps.length - b.steps.length);
+            }
+            this.passed = ways.size();
+            this.left = ways.size();
+            this.asked = new boolean[ways.size()];
+        }
+
+        int next() {
+            if (HALVES && failed + 1 < passed) {
+                return (failed + passed) / 2;
+            }
+            for (int i = HALVES ? passed - 1 : asked.length - 1; i >= 0; i--) {
+                if (!asked[i]) {
+                    return i;
+                }
+            }
+            for (int i = passed; i < asked.length; i++) {
+                if (!asked[i]) {
+                    return i;
+                }
+            }
+            return -1;
+        }
+
+        void told(int i, boolean lands) {
+            left--;
+            asked[i] = true;
+            if (HALVES && i > failed && i < passed) {
+                failed = lands ? failed : i;
+                passed = lands ? i : passed;
+            }
         }
     }
 
-    private void climb(Climbs c, RouteJointCatch.Way way) {
+    private boolean climb(Climbs c, RouteJointCatch.Way way) {
         Leg in = c.from == source ? null : into(new ArrayList<Leg>(known.values()), c.from);
         Leg out = c.to == sink || c.to.out.isEmpty() ? null : c.to.out.get(0);
         catchTried++;
@@ -495,7 +534,9 @@ final class RouteJointPool {
         if (holds(part, a, a - 1, false) || c.asks-- > 0 && holds(part, a, a - 1, true)) {
             leg(c.from, c.to, way.steps, way.path, way.thrust, c.like).varied |= c.like < 0;
             catchKept++;
+            return true;
         }
+        return false;
     }
 
     private void hop(List<Leg> found, int below) {
@@ -581,12 +622,16 @@ final class RouteJointPool {
         }
         long until = System.nanoTime() + (last ? VARY_NANOS : VARY_NANOS / 5);
         while (!climbs.isEmpty() && System.nanoTime() < until && !over.getAsBoolean()) {
-            Climbs c = climbs.peek();
-            if (c.ways.isEmpty()) {
-                climbs.poll();
-                continue;
+            Climbs c = HALVES ? climbs.poll() : climbs.peek();
+            int i = c.next();
+            c.told(i, climb(c, c.ways.get(i)));
+            if (HALVES ? c.left > 0 : c.left == 0) {
+                if (HALVES) {
+                    climbs.add(c);
+                } else {
+                    climbs.poll();
+                }
             }
-            climb(c, c.ways.remove(c.ways.size() - 1));
         }
         if (last && hops && climbs.isEmpty()) {
             hop(found, below);
@@ -1454,5 +1499,37 @@ final class RouteJointPool {
             legs[i] = row.legs[i].id;
         }
         cut(new Cut(legs, row.counts.clone(), row.counts.clone()));
+    }
+
+    void suspect(Row row, int broke) {
+        int t = 0;
+        int a = 0;
+        while (a < row.counts.length && t + row.legs[a].steps.length + row.counts[a] - 1 <= broke) {
+            t += row.legs[a].steps.length + row.counts[a] - 1;
+            a++;
+        }
+        int b = Math.min(row.legs.length - 1, a + SUSPECTS);
+        if (SUSPECTS <= 0 || broke < 0 || b == a || b - a == row.legs.length - 1) {
+            return;
+        }
+        int[] legs = new int[b - a + 1];
+        for (int i = a; i <= b; i++) {
+            legs[i - a] = row.legs[i].id;
+        }
+        int[] counts = Arrays.copyOfRange(row.counts, a, b);
+        Cut cut = new Cut(legs, counts, counts.clone());
+        cut.guess = true;
+        cut(cut);
+    }
+
+    boolean forgive() {
+        boolean any = false;
+        for (Map<Integer, List<Cut>> all : Arrays.asList(firstCuts, thinCuts)) {
+            for (List<Cut> list : all.values()) {
+                any |= list.removeIf(cut -> cut.guess);
+            }
+        }
+        stale |= any;
+        return any;
     }
 }

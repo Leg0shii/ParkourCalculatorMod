@@ -326,7 +326,7 @@ final class RouteChainBeam {
             Arrival alone = begun(passed, i);
             alone.alone = true;
             alone.longest = marks.get(i) - passed;
-            alone.least = RouteChainSeams.quickest(states[passed], states[marks.get(i)]);
+            alone.least = least(passed, marks.get(i));
             open.add(alone);
         }
     }
@@ -356,7 +356,7 @@ final class RouteChainBeam {
                 far.onto = j;
                 far.until = to;
                 far.longest = span;
-                far.least = RouteChainSeams.quickest(states[a.passed], states[to]);
+                far.least = least(a.passed, to);
                 more.add(far);
                 left--;
             }
@@ -385,6 +385,22 @@ final class RouteChainBeam {
             out[t] = out[t - 1] + (FALLS && !stands && Math.abs(p.posY - left) > FAR_FALL ? 1 : 0);
         }
         return out;
+    }
+
+    private double least(int from, int to) {
+        double straight = RouteChainSeams.quickest(states[from], states[to]);
+        if (fallen[to] == fallen[from]) {
+            return straight;
+        }
+        double sum = 0.0;
+        int since = from;
+        for (int t = from + 1; t <= to; t++) {
+            if (fallen[t] > fallen[t - 1]) {
+                sum += 1.0 + (t - 1 > since ? RouteChainSeams.quickest(states[since], states[t - 1]) : 0.0);
+                since = t;
+            }
+        }
+        return Math.max(straight, sum + (to > since ? RouteChainSeams.quickest(states[since], states[to]) : 0.0));
     }
 
     private static int flown(FastPlayer before, FastPlayer p) {
@@ -1399,7 +1415,7 @@ final class RouteChainBeam {
             this.lead = rest == null ? passed - keys.length : marks.get(reached) - keys.length - rest.keys.length;
             int to = marks.get(Math.min(next + LOOK, marks.size()) - 1);
             this.longest = to - passed;
-            this.least = RouteChainSeams.quickest(states[passed], states[to]);
+            this.least = least(passed, to);
         }
 
         private double away(FastPlayer p, int mark) {
