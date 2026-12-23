@@ -51,16 +51,16 @@ final class PlanLift {
         PlanMap map = reach.map;
         double low = map.surfaces[lift.floor].height;
         double high = map.surfaces[lift.onto].height;
-        PlanCells on = reach.within(reach.within(cells, map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
-        return on == null ? null : reach.within(reach.within(reach.moved(on, distance, speed, high), map.support[lift.onto]), map.free(high, high + WindowScene.BODY));
+        PlanCells on = reach.kept(reach.within(cells, map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
+        return on == null ? null : reach.kept(reach.kept(reach.movedOn(on, distance, speed, high), map.support[lift.onto]), map.free(high, high + WindowScene.BODY));
     }
 
     static PlanCells backward(PlanReach reach, PlanLift lift, PlanCells later, double y, double distance) {
         PlanMap map = reach.map;
         double low = map.surfaces[lift.floor].height;
         double high = map.surfaces[lift.onto].height;
-        PlanCells on = reach.within(reach.within(later, map.support[lift.onto]), map.free(high, high + WindowScene.BODY));
-        return on == null ? null : reach.within(reach.within(reach.moved(on, distance, 0.0, 0.0), map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
+        PlanCells on = reach.kept(reach.within(later, map.support[lift.onto]), map.free(high, high + WindowScene.BODY));
+        return on == null ? null : reach.kept(reach.kept(reach.movedOn(on, distance, 0.0, 0.0), map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
     }
 
     static PlanLift[] collect(PlanSurface[] surfaces, PlanStop stop) {

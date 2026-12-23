@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.Arrays;
+import java.util.function.Consumer;
 
 final class PlanKeyed<V> {
 
@@ -46,6 +47,15 @@ final class PlanKeyed<V> {
                 int to = find(oldKeys[i]);
                 keys[to] = oldKeys[i];
                 values[to] = old[i];
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    void each(Consumer<V> to) {
+        for (int i = 0; count > 0 && i < values.length; i++) {
+            if (values[i] != null) {
+                to.accept((V) values[i]);
             }
         }
     }

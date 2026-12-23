@@ -306,7 +306,34 @@ final class PlanReach {
         }
     }
 
+    PlanCells kept(PlanCells spent, long[] mask) {
+        PlanCells out = within(spent, mask);
+        back(spent);
+        return out;
+    }
+
+    PlanCells movedOn(PlanCells spent, double distance, double speed, double height) {
+        PlanCells out = moved(spent, distance, speed, height);
+        back(spent);
+        return out;
+    }
+
+    PlanCells joined(PlanCells all, PlanCells spent) {
+        if (all == null) {
+            return spent;
+        }
+        if (spent != null) {
+            all.add(spent);
+            back(spent);
+        }
+        return all;
+    }
+
     void rest() {
+        if (room != null && !linked) {
+            climbed.each(room::back);
+            climbed.clear();
+        }
         if (room != null) {
             map.rooms().back(room);
             room = null;

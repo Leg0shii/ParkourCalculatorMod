@@ -149,6 +149,7 @@ final class PlanBackward {
         }
         for (Flight f : ordered) {
             for (int i = 0; i < f.from.length; i++) {
+                reach.back(f.now[i]);
                 f.now[i] = f.earliest > horizon - left - i ? null : airborne(f, i, later);
             }
         }
@@ -180,18 +181,24 @@ final class PlanBackward {
         for (int other = 0; other < later.length; other++) {
             double up = map.surfaces[other].height - s.height;
             if (other != surface && !s.perch && !map.surfaces[other].perch && up > -Math.max(PlanReach.SAME, PlanMovesHeights.HELD) && up <= PlanReach.STEP) {
-                out = joined(out, before(reach.within(later[other], map.support[other]), distance));
+                out = reach.joined(out, spent(reach.within(later[other], map.support[other]), distance));
                 if (layers.size() >= PlanVault.TICKS && PlanVault.fits(map, surface, other)) {
-                    out = joined(out, PlanVault.backward(reach, surface, other, layers.get(layers.size() - PlanVault.TICKS)[other], groundSpeed));
+                    out = reach.joined(out, PlanVault.backward(reach, surface, other, layers.get(layers.size() - PlanVault.TICKS)[other], groundSpeed));
                 }
             }
         }
         out = joined(out, s.perch ? null : PlanVault.twiceBackward(reach, surface, layers, groundSpeed));
         out = joined(out, flight(surface, true).now[0]);
         PlanCells walked = flight(surface, false).now[0];
-        out = joined(out, s.perch ? walked : reach.without(walked, map.solid[surface]));
+        out = s.perch ? joined(out, walked) : reach.joined(out, reach.without(walked, map.solid[surface]));
         PlanCells all = joined(out, grabbing);
-        return reach.within(all == null ? null : reach.gripping(surface, all), possible);
+        PlanCells grips = all == null ? null : reach.gripping(surface, all);
+        PlanCells left = reach.within(grips, possible);
+        if (all != grips) {
+            reach.back(grips);
+        }
+        reach.back(all);
+        return left;
     }
 
     private PlanCells grabs(PlanSurface from, int ladder, int ticks) {
@@ -211,23 +218,28 @@ final class PlanBackward {
     private PlanCells airborne(Flight f, int i, PlanCells[] later) {
         double y = f.from[i];
         double next = f.to[i];
-        PlanCells out = before(reach.within(f.later[i + 1], map.free(next, next + WindowScene.BODY)), f.distance[i]);
-        out = reach.within(out, map.free(Math.min(y, next), Math.max(y, next) + WindowScene.BODY));
+        PlanCells out = spent(reach.within(f.later[i + 1], map.free(next, next + WindowScene.BODY)), f.distance[i]);
+        out = reach.kept(out, map.free(Math.min(y, next), Math.max(y, next) + WindowScene.BODY));
         for (int s : f.landsOn[i]) {
             double top = map.surfaces[s].height;
-            PlanCells on = before(reach.within(later[s], map.free(top, top + WindowScene.BODY)), f.distance[i]);
-            out = joined(out, reach.within(reach.within(on, map.support[s]), map.free(top, y + WindowScene.BODY)));
+            PlanCells on = spent(reach.within(later[s], map.free(top, top + WindowScene.BODY)), f.distance[i]);
+            out = reach.joined(out, reach.kept(reach.kept(on, map.support[s]), map.free(top, y + WindowScene.BODY)));
         }
         for (PlanLift lift : f.lifts[i]) {
-            out = joined(out, PlanLift.backward(reach, lift, later[lift.onto], y, f.distance[i]));
+            out = reach.joined(out, PlanLift.backward(reach, lift, later[lift.onto], y, f.distance[i]));
         }
         for (Flight fall : f.bumps[i]) {
             double feet = fall.from[0];
-            PlanCells under = before(reach.within(fall.later[0], map.free(feet, feet + WindowScene.BODY)), f.distance[i]);
+            PlanCells under = spent(reach.within(fall.later[0], map.free(feet, feet + WindowScene.BODY)), f.distance[i]);
             boolean bumps = LIDS && feet > y + 2.0 * PlanReach.SAME;
-            out = joined(out, bumps ? reach.under(under, y, feet) : reach.within(under, map.free(y, feet + WindowScene.BODY)));
+            out = reach.joined(out, bumps ? reach.under(under, y, feet) : reach.within(under, map.free(y, feet + WindowScene.BODY)));
+            reach.back(under);
         }
         return out;
+    }
+
+    private PlanCells spent(PlanCells cells, double distance) {
+        return cells == null ? null : reach.movedOn(cells, distance, 0.0, 0.0);
     }
 
     private PlanCells before(PlanCells cells, double distance) {

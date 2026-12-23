@@ -37,8 +37,8 @@ final class PlanRoom {
     final PlanLift[][] lifts = new PlanLift[1 << SLOT_BITS][];
 
     private static final boolean CHECKS = Boolean.getBoolean("pkc.plan.checkSpares");
-    private static final int LONGEST = 512;
-    private static final int MOST = 8;
+    private static final int LONGEST = 2048;
+    private static final int MOST = 32;
 
     private final PlanCells[][] spares = new PlanCells[LONGEST][];
     private final int[] counts = new int[LONGEST];
