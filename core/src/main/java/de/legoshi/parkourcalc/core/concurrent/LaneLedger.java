@@ -63,6 +63,7 @@ public final class LaneLedger {
 
     private final Map<String, Entry> lanes = new HashMap<String, Entry>();
     private final Map<Long, Seen> seen = new HashMap<Long, Seen>();
+    private volatile double seconds;
 
     private static Method bytes() {
         try {
@@ -84,6 +85,13 @@ public final class LaneLedger {
             s.now(nanos(ids[i]), bytes[i]);
         }
         for (Iterator<Seen> it = seen.values().iterator(); it.hasNext(); ) if (!it.next().alive) it.remove();
+        double all = 0.0;
+        for (Entry e : lanes.values()) all += e.seconds();
+        seconds = all;
+    }
+
+    public double seconds() {
+        return seconds;
     }
 
     synchronized void look(Thread own, String lane) {

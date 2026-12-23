@@ -68,6 +68,10 @@ final class RouteCrew {
         return name.startsWith(PREFIX) ? name.substring(PREFIX.length()) : name;
     }
 
+    double coreSeconds() {
+        return running().ledger().seconds();
+    }
+
     String ledger() {
         return running().ledger().text();
     }
