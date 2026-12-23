@@ -258,7 +258,7 @@ public final class RouteSearchController {
     private static final long EXACT_TAIL_NANOS = Long.getLong("pkc.route.exactTailMs", 6_000L) * 1_000_000L;
     private static final boolean EXACT_OTHERS = Boolean.getBoolean("pkc.route.exactOthers");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
-    private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 8_000L) * 1_000_000L;
+    private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 5_000L) * 1_000_000L;
     private final ExactMemory exactMemory = new ExactMemory();
     private final ExactMemory exactPressMemory = new ExactMemory();
     private volatile List<InputRow> exactPressed;
@@ -3694,7 +3694,8 @@ public final class RouteSearchController {
         boolean none = feed.ticks() == 0;
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean fresh = none && System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS;
-        own.limit(fresh ? FIRST_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : rare ? Math.max(Math.min(2, LIMIT), LIMIT / Math.max(1, TURNS)) : none ? SEARCH_LIMIT : LIMIT);
+        int turns = rare && planQuiet() == 0L ? Math.min(2, TURNS) : TURNS;
+        own.limit(fresh ? FIRST_LIMIT : onlyCalm ? Math.min(LIMIT, CALM_LIMIT) : rare ? Math.max(Math.min(2, LIMIT), LIMIT / Math.max(1, turns)) : none ? SEARCH_LIMIT : LIMIT);
         Map<String, Double> shares = none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? SHARES_QUIET : SHARES_AFTER;
         if (shares == shared) return;
         shared = shares;
@@ -4446,11 +4447,16 @@ public final class RouteSearchController {
         return asking != null && asking.near(feed.ticks()) && feed.quietNanos() < EXACT_WAIT_NANOS;
     }
 
+    private long planQuiet() {
+        PlanSearch search = planned;
+        return search == null ? Long.MAX_VALUE : search.nanosOn(feed.ticks() - 1);
+    }
+
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
-        if (EARLY_END && !pairsOpen() && quiet > Math.max(EARLY_QUIET_NANOS, (long) (feed.gainSeconds() * 1.0e9))) return true;
+        if (EARLY_END && !pairsOpen() && Math.min(quiet, planQuiet()) > Math.max(EARLY_QUIET_NANOS, (long) (feed.gainSeconds() * 1.0e9))) return true;
         if (tailLanes.get() > 0 && quiet < (pairsOpen() ? PAIRS_QUIET_NANOS : PLAN_QUIET_NANOS) / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
     }
