@@ -97,6 +97,10 @@ final class RouteOrder {
     private static final double ROOF_BESIDE = 1.5;
     private static final boolean STRIPS = !"false".equals(System.getProperty("pkc.order.strips"));
     private static final int LETS = Integer.getInteger("pkc.order.lets", 4);
+    private static final boolean SPRINGS = !"false".equals(System.getProperty("pkc.order.springs"));
+    private static final double LEANS_SECONDS = Double.parseDouble(System.getProperty("pkc.order.leansSeconds", "3.0"));
+    private static final double LEANS_FROM = 0.01;
+    private static final int SPRINGS_LATER = Integer.getInteger("pkc.order.springsLater", 1);
     private static final int JUMPS_OVER = 5;
     private static final int JUMPS_MOST = 3;
     private static final boolean DUCKS = !"false".equals(System.getProperty("pkc.order.ducks"));
@@ -757,7 +761,6 @@ final class RouteOrder {
     }
 
     private static final boolean FAR_SWAPS = !"false".equals(System.getProperty("pkc.order.farSwaps"));
-    private static final boolean SPRINGS = !"false".equals(System.getProperty("pkc.order.springs"));
 
     private void listed(List<RouteOrderLabel> known, int i, Map<List<Object>, Swap> all) {
         RouteOrderLabel from = known.get(i);
@@ -765,6 +768,16 @@ final class RouteOrder {
             return;
         }
         List<Integer> now = new ArrayList<Integer>();
+        List<RouteOrderLabel> laters = new ArrayList<RouteOrderLabel>();
+        for (int more = 1; more <= SPRINGS_LATER && from.bounce > 0.0 && from.before.surface >= 0 && from.before.bounce <= 0.0; more++) {
+            RouteOrderLabel later = new RouteOrderLabel(from.before, from.surface, from.tick + more, from.run + more, from.leg, from.cells, from.bounce, false).like(from);
+            later.node = from.node;
+            later.left = from.left;
+            later.sure = proved(later);
+            if (later.sure) {
+                laters.add(later);
+            }
+        }
         int apart = 0;
         for (int j = i + 1; j < Math.min(known.size(), i + 1 + (FAR_SWAPS ? LOW_OVER : SWAPS)) && apart < SWAPS; j++) {
             RouteOrderLabel to = known.get(j);
@@ -772,6 +785,11 @@ final class RouteOrder {
             now.add(to.surface);
             if (to.surface >= 0 && (to.bounce <= 0.0 || to.ends) && known.subList(i + 1, j).stream().noneMatch(other -> other.surface == to.surface)) {
                 swaps(from, to, new ArrayList<Integer>(now), new ArrayList<Step>(), from.node, again(from), 0, Math.min(DEEP, j - i + 1), all);
+                for (RouteOrderLabel later : laters) {
+                    if (later.tick < to.tick) {
+                        swaps(later, to, new ArrayList<Integer>(now), new ArrayList<Step>(), later.node, again(later), 0, Math.min(DEEP, j - i + 1), all);
+                    }
+                }
             }
         }
         if (JUMPS) {
@@ -2110,6 +2128,7 @@ final class RouteOrder {
         AtomicInteger next = new AtomicInteger();
         AtomicInteger least = new AtomicInteger(Integer.MAX_VALUE - ABOVE);
         long frees = System.nanoTime() + (long) (FREES_SECONDS * 1.0e9);
+        long leans = System.nanoTime() + (long) (LEANS_SECONDS * 1.0e9);
         run(crew, all.size(), piece -> {
             int i = turns.get(next.getAndIncrement());
             if (config.stopped.getAsBoolean() || quick && all.get(i).tick > least.get() + ABOVE) {
@@ -2153,6 +2172,13 @@ final class RouteOrder {
                 config.note.accept(String.format(Locale.ROOT, "SHORT %d miss %.4f%s%s", made.tick, Math.sqrt(made.miss), ticks(made), flight.prices()));
             }
             flight.follows = null;
+            if (quick && LEANS_SECONDS > 0.0 && made != null && made.miss > SOLVED && made.miss < LEANS_FROM && System.nanoTime() < leans) {
+                RouteOrderLabel leaned = flight.leaned(made, goalRects(), () -> config.stopped.getAsBoolean() || least.get() <= all.get(i).tick || System.nanoTime() >= leans);
+                if (config.note != null) {
+                    config.note.accept(String.format(Locale.ROOT, "LEANED %d %.4f to %.4f", made.tick, Math.sqrt(made.miss), Math.sqrt(leaned.miss)));
+                }
+                made = leaned;
+            }
             all.set(i, made);
             if (TELLS) {
                 config.note.accept(String.format(Locale.ROOT, "JOIN %d ticks +%d: %s", turns.isEmpty() ? 0 : i, spares.get(i), made == null ? "refused" : String.format(Locale.ROOT, "%d miss %.4f", made.tick, Math.sqrt(made.miss))));
