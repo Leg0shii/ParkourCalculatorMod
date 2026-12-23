@@ -4,6 +4,7 @@ final class PlanSlack {
 
     static final int TICKS = 2;
     private static final boolean ON = !"false".equals(System.getProperty("pkc.route.slackClimbs"));
+    static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.slackRuns"));
 
     private PlanSlack() {
     }
