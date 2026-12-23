@@ -31,7 +31,7 @@ final class RouteOrderTune {
 
     private final ConcurrentLinkedQueue<RouteOrderFlight> flights = new ConcurrentLinkedQueue<RouteOrderFlight>();
     private final Supplier<RouteOrderFlight> fresh;
-    Consumer<String> note = text -> { };
+    Consumer<String> note;
     BooleanSupplier stopped = () -> false;
     private final List<double[]> goal;
     private final double most;
@@ -134,20 +134,26 @@ final class RouteOrderTune {
         double turned = best.miss();
         best = settled(adopted(best));
         best = best.miss() > most ? cornered(Collections.singletonList(best)).get(0) : best;
-        note.accept(String.format(Locale.ROOT, "NEAR %d was %.4f cornered %.4f shifted %.4f %s%s", best.end.tick, Math.sqrt(was), Math.sqrt(turned), Math.sqrt(best.miss()), Arrays.toString(best.runs), best.end.why));
+        if (note != null) {
+            note.accept(String.format(Locale.ROOT, "NEAR %d was %.4f cornered %.4f shifted %.4f %s%s", best.end.tick, Math.sqrt(was), Math.sqrt(turned), Math.sqrt(best.miss()), Arrays.toString(best.runs), best.end.why));
+        }
         int idle = 0;
         for (int more = 0; more < spare && idle < IDLE && best.miss() > most && goes(); more++) {
             double before = best.miss();
             List<Plan> next = solved(moved(best, false));
             Plan base = best;
-            note.accept("ADDS to " + best.end.tick + Arrays.toString(best.runs) + ": " + next.stream().limit(8).map(plan -> java.util.stream.IntStream.range(0, hops).filter(i -> plan.runs[i] != base.runs[i]).mapToObj(i -> "r" + i).collect(Collectors.joining()) + String.format(Locale.ROOT, " %.4f%s", Math.sqrt(plan.miss()), plan.end.why.substring(0, Math.min(90, plan.end.why.length())))).collect(Collectors.joining("; ")));
+            if (note != null) {
+                note.accept("ADDS to " + best.end.tick + Arrays.toString(best.runs) + ": " + next.stream().limit(8).map(plan -> java.util.stream.IntStream.range(0, hops).filter(i -> plan.runs[i] != base.runs[i]).mapToObj(i -> "r" + i).collect(Collectors.joining()) + String.format(Locale.ROOT, " %.4f%s", Math.sqrt(plan.miss()), plan.end.why.substring(0, Math.min(90, plan.end.why.length())))).collect(Collectors.joining("; ")));
+            }
             if (next.isEmpty()) {
                 return best.end;
             }
             best = settled(next.get(0));
             best = adopted(best.miss() > most ? cornered(Collections.singletonList(best)).get(0) : best);
             idle = best.miss() < WORTH * before ? 0 : idle + 1;
-            note.accept(String.format(Locale.ROOT, "SPARE %d %.4f then %.4f %s%s", best.end.tick, Math.sqrt(next.get(0).miss()), Math.sqrt(best.miss()), Arrays.toString(best.runs), best.end.why));
+            if (note != null) {
+                note.accept(String.format(Locale.ROOT, "SPARE %d %.4f then %.4f %s%s", best.end.tick, Math.sqrt(next.get(0).miss()), Math.sqrt(best.miss()), Arrays.toString(best.runs), best.end.why));
+            }
         }
         if (best.miss() > most) {
             return best.end;
@@ -165,14 +171,18 @@ final class RouteOrderTune {
                 continue;
             }
             starts = solved(fewer);
-            note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
+            if (note != null) {
+                note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
+            }
             Plan all = together(best, starts);
             if (all != null) {
                 best = all;
                 continue;
             }
             starts = cornered(starts);
-            note.accept(String.format(Locale.ROOT, "CORNERED %.1f s, %d solves %d wholes %d settles %d rounds ", (System.nanoTime() - begun) / 1.0e9, asked.get(), flights.stream().mapToLong(f -> f.wholes).sum(), flights.stream().mapToLong(f -> f.solved).sum(), flights.stream().mapToLong(RouteOrderFlight::rounds).sum()) + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")));
+            if (note != null) {
+                note.accept(String.format(Locale.ROOT, "CORNERED %.1f s, %d solves %d wholes %d settles %d rounds ", (System.nanoTime() - begun) / 1.0e9, asked.get(), flights.stream().mapToLong(f -> f.wholes).sum(), flights.stream().mapToLong(f -> f.solved).sum(), flights.stream().mapToLong(RouteOrderFlight::rounds).sum()) + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")));
+            }
             for (int i = 0; i < Math.min(STARTS, starts.size()) && (next == null || next.miss() > most) && goes(); i++) {
                 next = settled(starts.get(i).miss() > most ? adopted(starts.get(i)) : starts.get(i));
             }
@@ -273,9 +283,6 @@ final class RouteOrderTune {
             List<Plan> next = solved(all);
             if (next.isEmpty() || next.get(0).miss() >= WORTH * best.miss()) {
                 return best;
-            }
-            if (System.getProperty("pkc.order.ranks") != null) {
-                note.accept("RANK " + all.indexOf(next.get(0)) + " of " + all.size() + " " + Math.sqrt(best.miss()) + " to " + Math.sqrt(next.get(0).miss()));
             }
             best = next.get(0);
         }

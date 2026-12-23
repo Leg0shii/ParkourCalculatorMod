@@ -42,7 +42,7 @@ final class RouteOrder {
         double miss = 1.0e-5;
         int threads = 1;
         BooleanSupplier stopped = () -> false;
-        Consumer<String> note = text -> { };
+        Consumer<String> note;
     }
 
     private static final int SHOWN = Integer.getInteger("pkc.order.shown", -1);
@@ -123,6 +123,7 @@ final class RouteOrder {
         this.config = config;
         this.goalCells = map.area(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
         this.scene = new RouteOrderFlight.Scene(map);
+        scene.tells = config.note != null;
         this.longest = config.target + 1;
         this.least = new double[map.surfaces.length];
         Arrays.fill(least, Double.POSITIVE_INFINITY);
@@ -260,7 +261,9 @@ final class RouteOrder {
         all.removeIf(Objects::isNull);
         wholes += all.size();
         for (RouteOrderLabel end : all) {
-            config.note.accept(String.format(Locale.ROOT, "JOIN %d miss %.4f%s %s%s", end.tick, Math.sqrt(end.miss), ticks(end), order(end), end.why));
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "JOIN %d miss %.4f%s %s%s", end.tick, Math.sqrt(end.miss), ticks(end), order(end), end.why));
+            }
             if (end.miss <= SOLVED) {
                 ends.add(end);
                 solved.accept(end);
@@ -433,46 +436,25 @@ final class RouteOrder {
                 } else if (near == null || to.miss < near.miss) {
                     near = to;
                     lacking = flight.lacking;
-                    why = flight.broken() + " real " + flight.against(real);
+                    why = config.note == null ? "" : flight.broken() + " real " + flight.against(real);
                 }
             }
             if (next == null && !loose) {
-                config.note.accept(String.format(Locale.ROOT, "TRACE exact heights: %d alike, longest same until %d by %s, nearest %s", asked, most, other, near == null ? "none" : String.format(Locale.ROOT, "%.4f %s %s", Math.sqrt(near.miss), ticks(near), why)) + flight.prices() + lacking);
+                if (config.note != null) {
+                    config.note.accept(String.format(Locale.ROOT, "TRACE exact heights: %d alike, longest same until %d by %s, nearest %s", asked, most, other, near == null ? "none" : String.format(Locale.ROOT, "%.4f %s %s", Math.sqrt(near.miss), ticks(near), why)) + flight.prices() + lacking);
+                }
                 loose = true;
                 continue;
             }
             if (next == null) {
-                StringBuilder heights = new StringBuilder();
-                for (int t = at.tick; t < real.length && t < at.tick + 30; t++) {
-                    heights.append(String.format(Locale.ROOT, " %.4f%s", real[t][1], real[t][3] > 0.0 ? "g" : ""));
+                if (config.note != null) {
+                    lost(at, real, leaving, most, other, asked, near, why);
                 }
-                config.note.accept(String.format(Locale.ROOT, "TRACE lost after %d%s of %d at %s left %.1f, %d listed, longest same until %d by %s, real%s, %d alike, nearest %s", at.tick, ticks(at), real.length - 1, at.node == null ? "start" : chain.name(at.node), at.left, leaving.out.size(), most, other, heights, asked, near == null ? "none" : String.format(Locale.ROOT, "%.4f %s %s", Math.sqrt(near.miss), ticks(near), why)));
-                StringBuilder list = new StringBuilder();
-                for (RouteOrderLabel to : leaving.out) {
-                    list.append(ticks(to).substring(ticks(at).length())).append(String.format(Locale.ROOT, " %s bounce %.2f;", chain.name(to.node), to.bounce));
-                }
-                config.note.accept("TRACE listed " + list + " odd " + leaving.odd);
-                StringBuilder rows = new StringBuilder("TRACE real");
-                for (int t = Math.max(0, at.tick - 60); t < real.length && t < at.tick + 80; t++) {
-                    rows.append(String.format(Locale.ROOT, "%n    R %d %.6f %.9f %.6f %s", t, real[t][0], real[t][1], real[t][2], real[t][3] > 0.0 ? "g" : ""));
-                }
-                for (RouteOrderLabel to : leaving.out) {
-                    if (to.tick < real.length && !to.ends && real[to.tick][3] > 0.0 && Math.abs(real[to.tick][1] - map.surfaces[to.surface].height) < PlanReach.SAME) {
-                        rows.append("\n    AT ").append(ticks(to).substring(ticks(at).length())).append(" bounce ").append(to.bounce);
-                        for (double[] r : map.surfaces[to.surface].rects) {
-                            rows.append(' ').append(Arrays.toString(r));
-                        }
-                    }
-                }
-                for (double[] b : map.blocks) {
-                    if (System.getProperty("pkc.order.look") != null && b[0] < 4804.1 && b[1] > 4803.3 && b[2] < 8460.7 && b[3] > 8459.9 && b[5] > 21.5 && b[4] < 25) {
-                        rows.append("\n    BLOCK ").append(Arrays.toString(b));
-                    }
-                }
-                config.note.accept(rows.toString());
                 return at.before == null ? null : at;
             }
-            config.note.accept(String.format(Locale.ROOT, "TRACE %d%s miss %.4f to %s left %.1f real %d", next.tick, next.ends ? " end" : "", Math.sqrt(next.miss), chain.name(next.node), next.node.left, real.length - 1 - next.tick));
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "TRACE %d%s miss %.4f to %s left %.1f real %d", next.tick, next.ends ? " end" : "", Math.sqrt(next.miss), chain.name(next.node), next.node.left, real.length - 1 - next.tick));
+            }
             if (loose) {
                 real = sooner(real, landing(real, next.leaves()), next.tick);
                 flight.real = real;
@@ -485,6 +467,32 @@ final class RouteOrder {
             next.left = next.node.left;
             at = next;
         }
+    }
+
+    private void lost(RouteOrderLabel at, double[][] real, Leaving leaving, int most, String other, int asked, RouteOrderLabel near, String why) {
+        StringBuilder heights = new StringBuilder();
+        for (int t = at.tick; t < real.length && t < at.tick + 30; t++) {
+            heights.append(String.format(Locale.ROOT, " %.4f%s", real[t][1], real[t][3] > 0.0 ? "g" : ""));
+        }
+        config.note.accept(String.format(Locale.ROOT, "TRACE lost after %d%s of %d at %s left %.1f, %d listed, longest same until %d by %s, real%s, %d alike, nearest %s", at.tick, ticks(at), real.length - 1, at.node == null ? "start" : chain.name(at.node), at.left, leaving.out.size(), most, other, heights, asked, near == null ? "none" : String.format(Locale.ROOT, "%.4f %s %s", Math.sqrt(near.miss), ticks(near), why)));
+        StringBuilder list = new StringBuilder();
+        for (RouteOrderLabel to : leaving.out) {
+            list.append(ticks(to).substring(ticks(at).length())).append(String.format(Locale.ROOT, " %s bounce %.2f;", chain.name(to.node), to.bounce));
+        }
+        config.note.accept("TRACE listed " + list + " odd " + leaving.odd);
+        StringBuilder rows = new StringBuilder("TRACE real");
+        for (int t = Math.max(0, at.tick - 60); t < real.length && t < at.tick + 80; t++) {
+            rows.append(String.format(Locale.ROOT, "%n    R %d %.6f %.9f %.6f %s", t, real[t][0], real[t][1], real[t][2], real[t][3] > 0.0 ? "g" : ""));
+        }
+        for (RouteOrderLabel to : leaving.out) {
+            if (to.tick < real.length && !to.ends && real[to.tick][3] > 0.0 && Math.abs(real[to.tick][1] - map.surfaces[to.surface].height) < PlanReach.SAME) {
+                rows.append("\n    AT ").append(ticks(to).substring(ticks(at).length())).append(" bounce ").append(to.bounce);
+                for (double[] r : map.surfaces[to.surface].rects) {
+                    rows.append(' ').append(Arrays.toString(r));
+                }
+            }
+        }
+        config.note.accept(rows.toString());
     }
 
     private static int landing(double[][] real, int leaves) {
@@ -524,7 +532,9 @@ final class RouteOrder {
             flight.hard = false;
             to.turns = flight.solve(to, config.hops, 0.0, 0.0, null, config.miss) ? flight.lastSides() : to.turns;
             if (known(to)) {
-                config.note.accept(String.format(Locale.ROOT, "CATCH %d enter %d ladder %d height %.3f miss %.4f %s real %s", to.tick, to.leaves() + to.leg.climb.enter, to.leg.climb.ladder, PlanReach.height(to.leg.climb.height, map), Math.sqrt(to.miss), flight.broken(), flight.against(known)));
+                if (config.note != null) {
+                    config.note.accept(String.format(Locale.ROOT, "CATCH %d enter %d ladder %d height %.3f miss %.4f %s real %s", to.tick, to.leaves() + to.leg.climb.enter, to.leg.climb.ladder, PlanReach.height(to.leg.climb.height, map), Math.sqrt(to.miss), flight.broken(), flight.against(known)));
+                }
             }
             flights.add(flight);
             catches.put(keys.get(i), to);
@@ -649,6 +659,9 @@ final class RouteOrder {
         for (int i = 0; i < now.size(); i++) {
             if (now.get(i).ends && lands.get(i).isEmpty()) {
                 nearly.merge(order(now.get(i)), now.get(i), (a, b) -> b.miss < a.miss ? b : a);
+                if (config.note != null) {
+                    config.note.accept(String.format(Locale.ROOT, "ENDS %d miss %.4f%s %s", now.get(i).tick, Math.sqrt(now.get(i).miss), ticks(now.get(i)), order(now.get(i))));
+                }
             }
         }
         for (List<RouteOrderLabel> found : lands) {
@@ -705,22 +718,30 @@ final class RouteOrder {
         long t1 = System.nanoTime();
         grow(crew, new ArrayList<RouteOrderLabel>(next));
         for (RouteOrderLabel label : next) {
-            config.note.accept(String.format(Locale.ROOT, "    %s at %.2f %.2f v %.3f %.3f bounce %.2f ahead %.2f left %.0f from %s", chain.name(label.node), label.x[tick], label.z[tick], label.moveX, label.moveZ, label.bounce, label.ahead[0], label.left, ticks(label)));
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "    %s at %.2f %.2f v %.3f %.3f bounce %.2f ahead %.2f left %.0f from %s", chain.name(label.node), label.x[tick], label.z[tick], label.moveX, label.moveZ, label.bounce, label.ahead[0], label.left, ticks(label)));
+            }
         }
         RouteOrderLabel near = null;
         for (int i = 0; i < now.size(); i++) {
             near = lands.get(i).isEmpty() && (near == null || now.get(i).miss < near.miss) ? now.get(i) : near;
         }
         if (near != null) {
-            config.note.accept(String.format(Locale.ROOT, "    misses by %.3f: %s from%s", Math.sqrt(near.miss), chain.name(near.node), ticks(near)));
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "    misses by %.3f: %s from%s", Math.sqrt(near.miss), chain.name(near.node), ticks(near)));
+            }
             if (tick == SHOWN) {
                 RouteOrderFlight flight = flights.peek();
                 flight.solve(near, config.hops, wishes(near.node)[0][0], wishes(near.node)[0][1], null, 1.0e9);
-                config.note.accept(flight.text());
+                if (config.note != null) {
+                    config.note.accept(flight.text());
+                }
             }
         }
         if (!all.isEmpty()) {
-            config.note.accept(String.format(Locale.ROOT, "%d: %d tried in %.2f s, %d land, %d kept, %d ends, leaving %.2f s", tick, all.size(), (t1 - t0) / 1.0e9, landed - before, next.size(), ends.size(), (System.nanoTime() - t1) / 1.0e9));
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "%d: %d tried in %.2f s, %d land, %d kept, %d ends, leaving %.2f s", tick, all.size(), (t1 - t0) / 1.0e9, landed - before, next.size(), ends.size(), (System.nanoTime() - t1) / 1.0e9));
+            }
         }
     }
 
@@ -965,15 +986,21 @@ final class RouteOrder {
 
     private void follow(RouteOrderLabel label, RouteOrderFlight flight) {
         if (TOWARDS != null && label.node != null && chain.name(label.node).contains(TOWARDS)) {
-            config.note.accept(String.format(Locale.ROOT, "TOWARDS%s %d%s miss %.4f %s | %s%s", flight.hard ? "H" : "", label.tick, ticks(label), Math.sqrt(label.miss), flight.broken(), order(label), flight.hard ? flight.text() : ""));
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "TOWARDS%s %d%s miss %.4f %s | %s%s", flight.hard ? "H" : "", label.tick, ticks(label), Math.sqrt(label.miss), flight.broken(), order(label), flight.hard ? flight.text() : ""));
+            }
         }
         if (known != null && label.node != null && label.before.follows) {
-            config.note.accept(String.format(Locale.ROOT, "AFTER%s %d%s miss %.4f %s to %s real %s", flight.hard ? "H" : "", label.tick, ticks(label), Math.sqrt(label.miss), flight.broken(), chain.name(label.node), flight.against(known)));
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "AFTER%s %d%s miss %.4f %s to %s real %s", flight.hard ? "H" : "", label.tick, ticks(label), Math.sqrt(label.miss), flight.broken(), chain.name(label.node), flight.against(known)));
+            }
         }
         String rows = known == null || label.before.before != null && !label.before.follows ? null : flight.against(known);
         if (rows != null) {
             label.follows = !rows.startsWith("!");
-            config.note.accept(String.format(Locale.ROOT, "FOLLOWS %d%s%s miss %.4f%s", label.tick, label.ends ? " end" : "", ticks(label), Math.sqrt(label.miss), rows));
+            if (config.note != null) {
+                config.note.accept(String.format(Locale.ROOT, "FOLLOWS %d%s%s miss %.4f%s", label.tick, label.ends ? " end" : "", ticks(label), Math.sqrt(label.miss), rows));
+            }
         }
     }
 

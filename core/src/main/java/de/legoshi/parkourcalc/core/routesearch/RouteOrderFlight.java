@@ -87,6 +87,7 @@ final class RouteOrderFlight {
     private static final double STRAIGHT = 0.98;
 
     static final class Scene {
+        boolean tells;
         final PlanMap map;
         private final Map<Long, List<double[]>> near = new HashMap<Long, List<double[]>>();
 
@@ -940,7 +941,7 @@ final class RouteOrderFlight {
                 best.miss = Math.max(best.miss, 2.0 * CERTAIN);
             }
         }
-        best.why = best.miss > CERTAIN && best.miss < CLOSE ? prices() + lacking : "";
+        best.why = scene.tells && best.miss > CERTAIN && best.miss < NEARBY ? prices() + lacking : "";
         coarse();
         return best;
     }
@@ -1083,6 +1084,10 @@ final class RouteOrderFlight {
         relax.pin(k);
     }
 
+    boolean tells() {
+        return scene.tells;
+    }
+
     long rounds() {
         return relax.rounds;
     }
@@ -1159,7 +1164,7 @@ final class RouteOrderFlight {
         for (int k = done; k < n; k++) {
             double much = jumps[k] && !halted(true, k + 1) && !halted(false, k + 1) ? Math.hypot(relax.thrustX[k], relax.thrustZ[k]) : 1.0;
             lacks = much < FIRM && much > WALKED ? Math.max(lacks, (FIRM - much) * relax.push[k]) : lacks;
-            lacking += much < FIRM && much > WALKED ? String.format(Locale.ROOT, " jump %d much %.3f lean %.2f %.2f thrust %.3f %.3f", offset + k, much, relax.leanX[k], relax.leanZ[k], relax.thrustX[k], relax.thrustZ[k]) : "";
+            lacking += scene.tells && much < FIRM && much > WALKED ? String.format(Locale.ROOT, " jump %d much %.3f lean %.2f %.2f thrust %.3f %.3f", offset + k, much, relax.leanX[k], relax.leanZ[k], relax.thrustX[k], relax.thrustZ[k]) : "";
         }
         soft += lacks > 0.0 ? 1 : 0;
         return now + lacks * lacks;

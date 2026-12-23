@@ -25,7 +25,7 @@ final class RouteOrderLane {
     private final RouteChainMap map;
     private final int threads;
     private final BooleanSupplier stopped;
-    Consumer<String> note = text -> { };
+    Consumer<String> note;
     Consumer<PlanSearch.Given> found = route -> { };
     RouteOrder.Config config = new RouteOrder.Config();
     RouteOrder search;
@@ -53,9 +53,6 @@ final class RouteOrderLane {
             return null;
         }
         search.ends.add(end);
-        RouteOrderFlight flight = new RouteOrderFlight(search.scene, search.longest);
-        RouteOrderLabel same = flight.whole(end.settled(), rects);
-        note.accept("AGAIN " + Math.sqrt(same.miss) + " " + flight.broken() + " prices" + flight.prices() + " lacking" + flight.lacking + " against " + flight.against(real));
         ForkJoinPool crew = new ForkJoinPool(threads);
         try {
             land(crew, start, rects, real.length - 1);
@@ -68,10 +65,14 @@ final class RouteOrderLane {
                 if (!Boolean.getBoolean("pkc.order.around")) {
                     search.tune();
                 }
-                note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
+                if (note != null) {
+                    note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
+                }
                 if (search.shortest() >= was) {
                     search.detours(end);
-                    note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined " + search.wholes + " solved, shortest " + search.shortest());
+                    if (note != null) {
+                        note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined " + search.wholes + " solved, shortest " + search.shortest());
+                    }
                     if (search.ends.isEmpty()) {
                         search.tune();
                     }
@@ -110,7 +111,9 @@ final class RouteOrderLane {
             search.search();
             land(crew, start, rects, most);
             if (best == null || best.keys.length > search.shortest()) {
-                note.accept("lands without tuning: " + (best == null ? 0 : best.keys.length));
+                if (note != null) {
+                    note.accept("lands without tuning: " + (best == null ? 0 : best.keys.length));
+                }
                 search.tune();
                 land(crew, start, rects, most);
             }
@@ -129,7 +132,9 @@ final class RouteOrderLane {
         List<RouteOrderLabel> chain = end.settled().chain();
         RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), worlds, goal, rects);
         PlanSearch.Given way = exact.land(start, 0, chain.get(0).before, chain);
-        note.accept("at once: " + exact.note() + " of" + search.ticks(end) + search.order(end));
+        if (note != null) {
+            note.accept("at once: " + exact.note() + " of" + search.ticks(end) + search.order(end));
+        }
         synchronized (seen) {
             if (way != null && way.keys.length <= most && (best == null || way.keys.length < best.keys.length)) {
                 best = way;
@@ -161,7 +166,9 @@ final class RouteOrderLane {
                 List<RouteOrderLabel> chain = now.get(i).settled().chain();
                 RouteOrderExact exact = new RouteOrderExact(new RouteOrderFlight(search.scene, search.longest), worlds, goal, rects);
                 ways[i] = exact.land(start, 0, chain.get(0).before, chain);
-                note.accept("exact: " + exact.note() + " of" + search.ticks(now.get(i)) + search.order(now.get(i)));
+                if (note != null) {
+                    note.accept("exact: " + exact.note() + " of" + search.ticks(now.get(i)) + search.order(now.get(i)));
+                }
             });
             for (PlanSearch.Given way : ways) {
                 if (way != null && way.keys.length <= most && (best == null || way.keys.length < best.keys.length)) {
