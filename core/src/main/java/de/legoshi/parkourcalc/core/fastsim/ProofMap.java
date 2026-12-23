@@ -526,6 +526,7 @@ final class ProofMap {
         for (boolean again = true; again;) {
             again = false;
             for (double[] b : walls) {
+                if (b[0] <= own[0] && b[1] >= own[1] && b[2] <= own[2] && b[3] >= own[3]) return false;
                 for (int axis = 0; axis < 4; axis += 2) {
                     int cross = 2 - axis;
                     if (b[cross] > own[cross] || b[cross + 1] < own[cross + 1]) continue;
