@@ -32,6 +32,9 @@ final class RouteChainOrders {
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.ordersTrace");
     private static final boolean WINDOWS = !"false".equals(System.getProperty("pkc.route.ordersWindows"));
     private static final int THREADS_EACH = 7;
+    private static final double EARLY_SHARE = Double.parseDouble(System.getProperty("pkc.route.ordersEarly", "0.5"));
+    private static final double GAINING = Double.parseDouble(System.getProperty("pkc.route.ordersGaining", "4"));
+    private static final long RESTS_MILLIS = 100L;
     private static final int FEW_THREADS = 3;
     private static final int MOST_ORDERS = 200;
 
@@ -60,6 +63,10 @@ final class RouteChainOrders {
     private final RouteGoal goal;
     private final BooleanSupplier over;
     private final int searches;
+    private final int early;
+    private volatile long gained = System.nanoTime();
+    private int lent;
+    private int resting;
     private final BiConsumer<int[], float[]> found;
     private final long began = System.nanoTime();
     private final StringBuilder note = new StringBuilder();
@@ -81,7 +88,27 @@ final class RouteChainOrders {
         this.goal = goal;
         this.over = over;
         this.searches = SEARCHES > 0 ? SEARCHES : threads < FEW_THREADS ? 0 : Math.max(1, threads / THREADS_EACH);
+        this.early = searches == 0 ? 0 : Math.max(searches, (int) (EARLY_SHARE * threads));
         this.found = found;
+    }
+
+    private int most() {
+        return System.nanoTime() - gained < GAINING * 1.0e9 ? early : searches;
+    }
+
+    private synchronized boolean rests() {
+        if (resting >= lent) {
+            return false;
+        }
+        resting++;
+        try {
+            wait(RESTS_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            resting--;
+        }
+        return true;
     }
 
     synchronized void on(RouteChainMap known) {
@@ -94,6 +121,7 @@ final class RouteChainOrders {
 
     synchronized void meet(FastPlayer[] states) {
         int ticks = states.length - 1;
+        gained = ticks < shortest ? System.nanoTime() : gained;
         shortest = Math.min(shortest, ticks);
         if (searches == 0 || ticks >= shortest + reach(true)) {
             return;
@@ -170,13 +198,16 @@ final class RouteChainOrders {
     }
 
     boolean step() {
+        if (rests()) {
+            return true;
+        }
         Order order;
         boolean wide = false;
         int threads;
         double[][] places;
         FastPlayer[] states;
         synchronized (this) {
-            if (map == null || broken || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= searches || over.getAsBoolean()) {
+            if (map == null || broken || fruitless >= FRUITLESS && shortest > fruitlessAt - OVERTAKEN || running >= most() || over.getAsBoolean()) {
                 return false;
             }
             List<Order> due = due(false);
@@ -188,8 +219,9 @@ final class RouteChainOrders {
                 return false;
             }
             order = due.get(0);
-            threads = wide ? searches : Math.max(1, (searches - running) / due.size());
+            threads = wide ? searches : Math.max(1, (most() - running) / due.size());
             running += threads;
+            lent += threads - 1;
             order.runs = true;
             places = order.places;
             states = order.states;
@@ -208,6 +240,8 @@ final class RouteChainOrders {
         } finally {
             synchronized (this) {
                 running -= threads;
+                lent -= threads - 1;
+                notifyAll();
                 boolean gained = now[0] < places.length - 1;
                 fruitless = gained || yielded[0] ? 0 : fruitless + 1;
                 fruitlessAt = shortest;
