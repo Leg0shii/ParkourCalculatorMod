@@ -34,7 +34,10 @@ final class ProofRules {
     final ExactWorldsModes modes;
     int mode;
     private double[][] clicked;
+    private double[] pressing;
     ProofTiles tiles;
+
+    final ExactWorldsBuried buried;
 
     ProofRules(FastWorld[] timeline, FastWorld world, double[] region) {
         this(timeline, world, region, new FastPlayer());
@@ -60,6 +63,7 @@ final class ProofRules {
         this.linesX = lines[0];
         this.linesZ = lines[1];
         this.tiles = new ProofTiles(worlds, low, high);
+        this.buried = new ExactWorldsBuried(worlds, low, high);
         this.water = ExactWater.ON && ExactWater.holdsLiquid(worlds, region) ? new ExactWater(worlds) : null;
         this.tiles.leap = effects.leap;
         if (start.inWater && water == null || buried(worldAt(0), start)) unsupported = true;
@@ -149,10 +153,17 @@ final class ProofRules {
             new ProofRuleStep(this, node, out).run();
             return;
         }
-        for (double[] box : clicked) {
-            ProofSet set = node.set.cutPlaces(box[0], box[1], box[2], box[3]);
-            if (set != null && !set.empty()) new ProofRuleStep(this, node.with(set), out).run();
+        for (double[] place : clicked) {
+            ProofSet set = node.set.cutPlaces(place);
+            if (set == null || set.empty()) continue;
+            pressing = place;
+            new ProofRuleStep(this, node.with(set), out).run();
         }
+        pressing = null;
+    }
+
+    double[] pressing() {
+        return pressing;
     }
 
     static int floor(double v) {

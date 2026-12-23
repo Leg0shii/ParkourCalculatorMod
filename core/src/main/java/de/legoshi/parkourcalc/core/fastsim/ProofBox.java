@@ -35,6 +35,11 @@ final class ProofBox extends ProofSet {
         return out;
     }
 
+    @Override
+    ProofSet cutAlong(int up, double top, double bottom) {
+        return this;
+    }
+
     static ProofBox around(ProofSet set) {
         ProofBox out = new ProofBox(new double[SIDES], new double[SIDES], new double[SIDES]);
         for (int d = 0; d < SIDES; d++) {

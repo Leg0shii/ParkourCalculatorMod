@@ -262,7 +262,10 @@ final class ExactRivalDecide implements ExactRun.Decide {
         }
         ExactLandWay way = new ExactLandWay();
         way.nodes.add(first);
-        if (rules.modes != null) way.modes = new int[at.length];
+        if (rules.modes != null) {
+            way.modes = new int[at.length];
+            way.spots = at;
+        }
         for (t = 0; t < at.length; t++) {
             Option own = open.get(t).get(taken[t]);
             if (Boolean.getBoolean("pkc.rival.show")) tell("STEP %d of %d off %.7f y %.4f vy %.4f ground %s flags %d at %.5f %.5f v %.5f %.5f push %.5f next %s after %s place %s", t, open.get(t).size(), own.wrong, own.node.y, own.node.vy, own.node.ground, own.node.gait, at[t][0], at[t][1], at[t][2], at[t][3], own.step.push, java.util.Arrays.toString(own.step.next), java.util.Arrays.toString(own.step.after), java.util.Arrays.toString(own.step.place));
