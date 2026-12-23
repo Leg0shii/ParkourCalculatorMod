@@ -76,7 +76,8 @@ public final class ExactUnion {
             ExactRail rail = new ExactRail(p.timeline, world, first, 0, best, 1, stop);
             ExactCase c = rail.whole(p.timeline, world, goal);
             ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
-            decide.walk.orders = worker -> ExactLandNear.along(routes, c.horizon);
+            decide.walk.anew = ExactLandPieces.ANEW;
+            decide.walk.orders = lap -> ExactLandPieces.turned(ExactLandNear.along(routes, c.horizon), lap);
             decide.walk.say = System.out::println;
             ExactRun run = new ExactRun(c);
             run.threads = 1;

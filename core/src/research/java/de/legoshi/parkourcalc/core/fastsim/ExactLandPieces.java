@@ -19,11 +19,19 @@ public final class ExactLandPieces {
     private static final boolean LOUD = Boolean.getBoolean("pkc.pieces.say");
     private static final boolean LAZY = !"false".equals(System.getProperty("pkc.pieces.lazy"));
     private static final int DICE = Integer.getInteger("pkc.pieces.dice", 0);
+    static final long ANEW = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.pieces.anew", "2.5")));
+    private static final double LUCK = 0.05;
     private static final double TALLEST = 1.3;
     private static final int LEAST = 6;
     private static final int LESS = Integer.getInteger("pkc.pieces.less", 1);
 
     private ExactLandPieces() {
+    }
+
+    static ExactLearn.Order turned(ExactLearn.Order along, int luck) {
+        if (luck == 0) return along;
+        ExactLearn.Order dice = ExactLandDecide.shuffled(luck);
+        return (from, edge) -> along.cost(from, edge) + LUCK * luck * dice.cost(from, edge);
     }
 
     static List<String> ask(RouteBenchSuite.Problem p, List<FastPlayer> path, List<String> rows, int at, int wide, double tube, double seconds, String[] answer) throws Exception {
@@ -38,7 +46,8 @@ public final class ExactLandPieces {
         ExactRail rail = new ExactRail(times, world, rest, at - from, to - from, LESS, stop);
         ExactCase c = rail.whole(times, world, ProofMain.problem(p, 1).goal);
         ExactDuel decide = new ExactDuel(c, stop, (long) (seconds * 1e9), ExactDuel.WALK);
-        if (LAZY) decide.walk.orders = worker -> rail.along(KIND);
+        decide.walk.anew = LAZY ? ANEW : 0L;
+        if (LAZY) decide.walk.orders = lap -> turned(rail.along((KIND + lap) % ExactRail.KINDS), lap / ExactRail.KINDS);
         else decide.walk.before = walk -> rail.lead(walk, KIND, stop);
         if (DICE != 0) decide.walk.before = walk -> {
             walk.dice = new Random(DICE);
