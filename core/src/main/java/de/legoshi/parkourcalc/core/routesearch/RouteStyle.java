@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -18,6 +19,7 @@ public final class RouteStyle {
     private static final double START = 0.6;
     private static final double BACK = 1.5;
     private static final double BACK_FULL = 20.0;
+    private static final double LEAD_TICKS = 3.0;
     private static final int PAUSE = 6;
     private static final int REST = 12;
     private static final double FLICK_LEAST = 30.0;
@@ -42,7 +44,7 @@ public final class RouteStyle {
     private RouteStyle() {
     }
 
-    static double cost(double from, float[] yaws, int[] keys, FastPlayer[] played) {
+    static double cost(FastPlayer origin, float[] yaws, int[] keys, FastPlayer[] played) {
         double[] facing = new double[yaws.length];
         double[][] place = new double[2][yaws.length + 1];
         for (int t = 0; t <= yaws.length; t++) {
@@ -52,10 +54,10 @@ public final class RouteStyle {
             place[0][t] = played[t].posX;
             place[1][t] = played[t].posZ;
         }
-        return cost(from, facing, keys, place);
+        return cost(origin.yaw, origin.turnRate, facing, keys, place);
     }
 
-    public static double cost(double from, double[] yaw, int[] keys, double[][] place) {
+    public static double cost(double from, double lead, double[] yaw, int[] keys, double[][] place) {
         int n = yaw.length;
         double[] turn = new double[n];
         double before = from;
@@ -66,7 +68,7 @@ public final class RouteStyle {
         double out = drive(keys, n) + away(yaw, place);
         boolean[] flick = new boolean[n + 1];
         for (int t = 0; t + 1 < n; t++) {
-            if (flicks(turn, keys, place, t)) {
+            if (flicks(lead, turn, keys, place, t)) {
                 flick[t] = true;
                 flick[t + 1] = true;
                 double weaker = Math.min(Math.abs(turn[t]), Math.abs(turn[t + 1]));
@@ -76,17 +78,18 @@ public final class RouteStyle {
         for (int t = 0; t < n; t++) {
             turn[t] = flick[t] ? 0.0 : turn[t];
         }
-        double way = 0.0;
-        double mass = 0.0;
+        boolean led = Math.abs(lead) > SEEN;
+        double way = led ? Math.signum(lead) : 0.0;
+        double mass = led ? LEAD_TICKS * Math.abs(lead) : 0.0;
         double massBefore = 0.0;
         int rest = 0;
-        int last = 0;
+        int last = led ? -1 : 0;
         for (int t = 0; t < n; t++) {
             double d = turn[t];
             double size = Math.abs(d);
             out += SQUARE * d * d + TRAVEL * size + HEAVY_WORTH * Math.max(0.0, size - HEAVY) + MOST_WORTH * Math.max(0.0, size - MOST);
-            if (t > 0 && !flick[t] && !flick[t - 1]) {
-                double change = d - turn[t - 1];
+            if ((t > 0 || led) && !flick[t] && (t == 0 || !flick[t - 1])) {
+                double change = d - (t == 0 ? lead : turn[t - 1]);
                 out += JERK * change * change + CHANGE * Math.abs(change);
             }
             if (size <= SEEN) {
@@ -111,11 +114,11 @@ public final class RouteStyle {
         return BACK * Math.max(0.0, 1.0 - rest / (double) REST) * Math.min(1.0, Math.min(before, after) / BACK_FULL);
     }
 
-    static boolean flicks(double[] turn, int[] keys, double[][] place, int t) {
+    static boolean flicks(double lead, double[] turn, int[] keys, double[][] place, int t) {
         double out = Math.abs(turn[t]);
         double back = Math.abs(turn[t + 1]);
         return (keys[t] & FastMovement.JUMP) != 0 && turn[t] * turn[t + 1] < 0.0 && Math.min(out, back) >= FLICK_LEAST && Math.max(out, back) <= FLICK_MOST
-                && Math.abs(turn[t] + turn[t + 1]) <= FLICK_OFF && (t == 0 || Math.abs(turn[t - 1]) <= FLICK_CALM)
+                && Math.abs(turn[t] + turn[t + 1]) <= FLICK_OFF && Math.abs(t == 0 ? lead : turn[t - 1]) <= FLICK_CALM
                 && (t + 2 >= turn.length || Math.abs(turn[t + 2]) <= FLICK_CALM) && straight(place, t);
     }
 
@@ -128,7 +131,7 @@ public final class RouteStyle {
         }
         double came = Math.atan2(place[1][t] - place[1][from], place[0][t] - place[0][from]);
         double goes = Math.atan2(place[1][to] - place[1][t], place[0][to] - place[0][t]);
-        return Math.abs(PlanCalm.wrap(Math.toDegrees(goes - came))) < STRAIGHT;
+        return Math.abs(PlanCalm.wrap(Angles.deg(goes - came))) < STRAIGHT;
     }
 
     static double heading(double[][] place, int t) {
@@ -136,7 +139,7 @@ public final class RouteStyle {
         int from = Math.max(0, t - 1);
         double x = place[0][to] - place[0][from];
         double z = place[1][to] - place[1][from];
-        return Math.hypot(x, z) > GOES ? Math.toDegrees(Math.atan2(-x, z)) : Double.NaN;
+        return Math.hypot(x, z) > GOES ? Angles.deg(Math.atan2(-x, z)) : Double.NaN;
     }
 
     private static double away(double[] yaw, double[][] place) {
