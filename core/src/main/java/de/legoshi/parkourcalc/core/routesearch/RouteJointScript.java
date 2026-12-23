@@ -24,6 +24,7 @@ final class RouteJointScript {
     static final double SNEAK_PART = Math.sqrt(2.0) * MovementRules.INPUT_SCALE * MovementRules.SNEAK_SCALE;
     private static final boolean SOFT = !"false".equals(System.getProperty("pkc.route.jointSoft"));
     private static final double W_PART = MovementRules.INPUT_SCALE;
+    private static final double SIDEWAYS = Math.sqrt(0.5);
 
     static final class Step {
         double from;
@@ -58,10 +59,33 @@ final class RouteJointScript {
         boolean walks;
         boolean soft;
         boolean sneaks;
+        boolean skewed;
         double[] cell;
         double[] cellAfter;
         double[] slime;
         int tick;
+
+        double ground() {
+            return skewed ? skewedGround(radius) : (radius - MovementRules.SPRINT_JUMP_PUSH) / MovementRules.INPUT_SCALE;
+        }
+
+        Step skewed() {
+            Step s = copy();
+            double push = SIDEWAYS * ground();
+            s.radius = Math.hypot(MovementRules.SPRINT_JUMP_PUSH + push, push);
+            s.skewed = true;
+            return s;
+        }
+
+        private static double skewedGround(double radius) {
+            double b = SIDEWAYS * MovementRules.SPRINT_JUMP_PUSH;
+            return Math.sqrt(b * b + radius * radius - (double) MovementRules.SPRINT_JUMP_PUSH * MovementRules.SPRINT_JUMP_PUSH) - b;
+        }
+
+        double aside() {
+            double push = SIDEWAYS * ground();
+            return Math.toDegrees(Math.atan2(push, MovementRules.SPRINT_JUMP_PUSH + push));
+        }
 
         Step copy() {
             Step s = new Step();
@@ -97,6 +121,7 @@ final class RouteJointScript {
             s.walks = walks;
             s.soft = soft;
             s.sneaks = sneaks;
+            s.skewed = skewed;
             s.cell = cell;
             s.cellAfter = cellAfter;
             s.slime = slime;
@@ -377,7 +402,7 @@ final class RouteJointScript {
         Step[] out = steps.clone();
         Step s = steps[0].copy();
         s.walks = walks;
-        s.radius = s.jump ? W_PART * groundPush(start, s.drag, walks) + (walks ? 0.0 : MovementRules.SPRINT_JUMP_PUSH) : groundPush(start, s.drag, walks);
+        s.radius = s.jump && !walks ? W_PART * groundPush(start, s.drag, false) + MovementRules.SPRINT_JUMP_PUSH : groundPush(start, s.drag, walks);
         out[0] = s;
         if (steps.length > 1 && !steps[1].grounded && !steps[1].wet && !steps[1].sneaks) {
             out[1] = steps[1].copy();
@@ -466,7 +491,7 @@ final class RouteJointScript {
             s.carry = MovementRules.WATER_DRAG;
             s.radius = MovementRules.AIR_PUSH;
         } else if (s.jump) {
-            s.radius = b.collidedHorizontally || s.soft ? W_PART * groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
+            s.radius = b.collidedHorizontally || s.soft ? groundPush(slip, true) : W_PART * groundPush(slip, false) + MovementRules.SPRINT_JUMP_PUSH;
         } else if (b.onGround) {
             s.radius = groundPush(slip, b.collidedHorizontally);
             s.stroll = W_PART * groundPush(slip, true);

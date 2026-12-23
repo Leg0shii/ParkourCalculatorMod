@@ -119,8 +119,9 @@ final class RouteJointLand {
         RouteJointScript.Step s = plan.steps[t];
         double degrees = Math.toDegrees(heading[t]);
         if (s.jump) {
-            keys[t] = s.soft ? FastMovement.A | FastMovement.JUMP : FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP;
-            degrees += s.soft ? 90.0 : 0.0;
+            boolean aside = s.skewed || s.radius < MovementRules.SPRINT_JUMP_PUSH;
+            keys[t] = s.soft ? FastMovement.A | FastMovement.S | FastMovement.JUMP : FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP | (aside ? FastMovement.A : 0);
+            degrees += s.soft ? 135.0 : s.skewed ? s.aside() : aside ? 45.0 : 0.0;
         } else {
             keys[t] = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
             degrees += 45.0;
@@ -187,13 +188,13 @@ final class RouteJointLand {
                 vx -= (double) (sin(f) * MovementRules.SPRINT_JUMP_PUSH);
                 vz += (double) (cos(f) * MovementRules.SPRINT_JUMP_PUSH);
             }
-            float forward = s.soft || idle[t] ? 0.0F : MovementRules.INPUT_SCALE;
-            float strafe = s.jump && !s.soft || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
+            float forward = idle[t] ? 0.0F : s.soft ? -MovementRules.INPUT_SCALE : MovementRules.INPUT_SCALE;
+            float strafe = s.jump && !s.skewed && s.radius > MovementRules.SPRINT_JUMP_PUSH || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
             if (s.sneaks) {
                 forward *= MovementRules.SNEAK_SCALE;
                 strafe *= MovementRules.SNEAK_SCALE;
             }
-            float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.radius - MovementRules.SPRINT_JUMP_PUSH : s.radius) / MovementRules.INPUT_SCALE : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : c.radius[t]);
+            float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.ground() : s.radius) : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : c.radius[t]);
             float f = (float) Math.sqrt((double) (strafe * strafe + forward * forward));
             f = push / Math.max(1.0F, f);
             strafe *= f;
@@ -540,13 +541,13 @@ final class RouteJointLand {
             vx -= (double) (sin(f) * MovementRules.SPRINT_JUMP_PUSH);
             vz += (double) (cos(f) * MovementRules.SPRINT_JUMP_PUSH);
         }
-        float forward = s.soft || idle[t] ? 0.0F : MovementRules.INPUT_SCALE;
-        float strafe = s.jump && !s.soft || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
+        float forward = idle[t] ? 0.0F : s.soft ? -MovementRules.INPUT_SCALE : MovementRules.INPUT_SCALE;
+        float strafe = s.jump && !s.skewed && s.radius > MovementRules.SPRINT_JUMP_PUSH || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
         if (s.sneaks) {
             forward *= MovementRules.SNEAK_SCALE;
             strafe *= MovementRules.SNEAK_SCALE;
         }
-        float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.radius - MovementRules.SPRINT_JUMP_PUSH : s.radius) / MovementRules.INPUT_SCALE : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : c.radius[t]);
+        float push = (float) (strolls[t] ? s.stroll / MovementRules.INPUT_SCALE : s.jump ? (s.radius > 0.2 ? s.ground() : s.radius) : s.sneaks ? c.radius[t] / RouteJointScript.SNEAK_PART : c.radius[t]);
         float f = (float) Math.sqrt((double) (strafe * strafe + forward * forward));
         f = push / Math.max(1.0F, f);
         strafe *= f;

@@ -1202,6 +1202,7 @@ final class RouteJointPool {
                 }
                 RouteJointPlan p = plan(row, lean);
                 p.from(now, null);
+                p.gentle = SOFT_FIXES || now.gentle;
                 p.forced.putAll(forced);
                 p.forced.put(land.broke, land.brokeAt + side * land.brokeWide);
                 p.settle(ENOUGH);
@@ -1378,6 +1379,16 @@ final class RouteJointPool {
                 break;
             }
         }
+        if (GENTLE && best.cost < hopeless) {
+            RouteJointPlan p = plan(part, 0);
+            p.gentle = true;
+            shape.accept(p);
+            if (clean(p)) {
+                gentle++;
+                return p;
+            }
+            best = p.cost < best.cost ? p : best;
+        }
         if (!told.isEmpty() && best.cost < hopeless) {
             RouteJointPlan p = plan(part, 0);
             shape.accept(p);
@@ -1457,6 +1468,9 @@ final class RouteJointPool {
         return true;
     }
 
+    private static final boolean GENTLE = !"false".equals(System.getProperty("pkc.route.jointGentle"));
+    long gentle;
+    private static final boolean SOFT_FIXES = !"false".equals(System.getProperty("pkc.route.jointSoftFixes"));
     private static final int DEEPEST = Integer.getInteger("pkc.route.jointDeepest", 3);
     private static final int SHAKES = Integer.getInteger("pkc.route.jointShakes", 6);
     private static final double SHAKE_WIDE = 0.15;

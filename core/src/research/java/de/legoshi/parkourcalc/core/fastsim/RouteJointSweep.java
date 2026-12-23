@@ -133,7 +133,11 @@ public final class RouteJointSweep {
             for (int i = 0; i < known.size(); i++) {
                 long until = System.nanoTime() + 2000000000L;
                 RouteJointRows one = new RouteJointRows(p.timeline != null ? p.timeline[0] : p.world, p.timeline, start, p.goal, () -> System.nanoTime() > until);
-                System.out.println("HOLD " + name + " " + known.get(i).length + " " + i + " " + RouteJointProbe.lands(one, p.goal, known.get(i), turns.get(i)));
+                String said = RouteJointProbe.lands(one, p.goal, known.get(i), turns.get(i));
+                System.out.println("HOLD " + name + " " + known.get(i).length + " " + i + " " + said);
+                if (!said.startsWith("LANDS")) {
+                    System.out.println("REAL " + name + " " + known.get(i).length + " " + i + RouteJointProbe.real(one, known.get(i), turns.get(i)));
+                }
             }
             return;
         }
