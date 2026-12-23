@@ -59,6 +59,11 @@ final class RouteCrew {
         return group().urgent(lane(name), name, body);
     }
 
+    Thread calm(String name, Runnable body) {
+        RunGroup own = group();
+        return own.limited() ? own.thread("calm", name, body) : own.urgent("calm", name, body);
+    }
+
     private static String lane(String name) {
         return name.startsWith(PREFIX) ? name.substring(PREFIX.length()) : name;
     }
