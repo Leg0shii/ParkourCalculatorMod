@@ -131,6 +131,7 @@ final class RouteOrderTune {
     }
 
     int limit = MOST_TRIED;
+    boolean cheap;
 
     private boolean goes() {
         return asked.get() <= limit && !stopped.getAsBoolean();
@@ -250,6 +251,9 @@ final class RouteOrderTune {
             if (sure != best) {
                 best = sure;
                 continue;
+            }
+            if (cheap) {
+                return best.end;
             }
             widened();
             long t0 = System.nanoTime();

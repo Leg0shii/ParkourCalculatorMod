@@ -44,6 +44,8 @@ final class RouteOrder {
         int enough = 6;
         int tuned = 24;
         boolean once;
+        boolean cheap;
+        int sooner = Integer.MAX_VALUE;
         int hard = 8;
         double miss = 1.0e-5;
         int threads = 1;
@@ -84,6 +86,10 @@ final class RouteOrder {
     private static final int LOOSER = Integer.getInteger("pkc.order.looser", 30);
     private static final double LARGE = 4.0;
     private static final int LARGER = 2;
+    private static final boolean SELF = !"false".equals(System.getProperty("pkc.order.self"));
+    private static final double LOW_ROOF = 0.5;
+    private static final int DUCKED = 3;
+    private static final int JUMPED = 12;
     private static final int BEHIND = 2;
     private static final double QUICK_SECONDS = Double.parseDouble(System.getProperty("pkc.order.quickSeconds", "3"));
     private static final int QUICKLY = Integer.getInteger("pkc.order.quickly", 50);
@@ -121,7 +127,7 @@ final class RouteOrder {
     private RouteOrderLabel flew;
     private Map<List<Object>, RouteOrderLabel> reaches;
     private Map<Integer, Integer> soonest = new ConcurrentHashMap<Integer, Integer>();
-    private static final double EVEN = 0.01;
+    private static final double EVEN = 0.5;
     private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
     int joins;
     int wholes;
@@ -297,6 +303,10 @@ final class RouteOrder {
             }
         }
         known = new ArrayList<Step>(out.values());
+        if (SELF && at.surface >= 0 && !map.surfaces[at.surface].bouncy) {
+            double height = map.surfaces[at.surface].height;
+            known.add(new Step(at, map.ceilingsBetween(height, height + LOW_ROOF).length > 0 ? DUCKED : JUMPED, PlanMap.NONE));
+        }
         steps.put(at, known);
         return known;
     }
@@ -328,7 +338,7 @@ final class RouteOrder {
         }
 
         private double hoped() {
-            double out = Math.min(to.tick, soonest.getOrDefault(to.tick, to.tick) + BEHIND) - at.tick - slack * way.size();
+            double out = (even > 0 ? to.tick : Math.min(to.tick, soonest.getOrDefault(to.tick, to.tick) + BEHIND)) - at.tick - slack * way.size() + extra();
             int before = at.surface;
             for (Step step : way.subList(flown, way.size())) {
                 out -= cost(before, step);
@@ -339,19 +349,26 @@ final class RouteOrder {
     }
 
     private double cost(int from, Step step) {
-        return Math.max(step.ticks, learned.getOrDefault(Arrays.asList(from, step.ladder, step.to.surface), 0));
+        return from == step.to.surface && step.ladder < 0 ? step.ticks : Math.max(step.ticks, learned.getOrDefault(Arrays.asList(from, step.ladder, step.to.surface), 0));
     }
 
-    int level(RouteOrderLabel end, int most) {
-        even = 1;
+    int level(RouteOrderLabel end, int most, int longer) {
+        int target = config.target;
+        even = 1 + longer;
+        config.target = Math.min(longest - 1, Math.max(target, end.tick + longer));
         try {
             refused.add(order(end) + 0);
-            int count = swaps(end, most, -EVEN);
-            ends.removeIf(label -> label.tick != end.tick);
+            int count = swaps(end, most, 0.0);
+            ends.removeIf(label -> label.tick < end.tick);
             return count;
         } finally {
             even = 0;
+            config.target = target;
         }
+    }
+
+    private double extra() {
+        return even == 0 ? 0.0 : even - EVEN;
     }
 
     int swaps(RouteOrderLabel end, int most, double least) {
@@ -426,8 +443,8 @@ final class RouteOrder {
     private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, double ticks, int left, Map<List<Object>, Swap> all) {
         for (Step step : steps(at)) {
             double then = ticks + (step.ladder >= 0 ? step.ticks : cost(at.surface, step));
-            double gain = to.tick - from.tick - then - slack * (way.size() + 1);
-            if (gain <= 0.0 || way.stream().anyMatch(other -> other.to == step.to)) {
+            double gain = to.tick - from.tick - then - slack * (way.size() + 1) + extra();
+            if (gain <= 0.0 || step.to != at && way.stream().anyMatch(other -> other.to == step.to)) {
                 continue;
             }
             way.add(step);
@@ -490,11 +507,12 @@ final class RouteOrder {
 
     private RouteOrderLabel soonest(RouteOrderLabel at, Step step, boolean ends) {
         RouteOrderLabel best = null;
+        boolean self = at.surface == step.to.surface && step.ladder < 0;
         for (int run : at.surface < 0 || at.bounce > 0.0 ? STANDS : RUN_UPS) {
-            if (best != null && (step.ladder < 0 || run + step.ticks > best.tick - at.tick)) {
+            if (best != null && (step.ladder < 0 && !self || run + step.ticks > best.tick - at.tick)) {
                 break;
             }
-            for (RouteOrderLabel to : flown(at, step, run, step.ticks + (step.ladder >= 0 ? CLIMBS_ON : EXTRA), ends)) {
+            for (RouteOrderLabel to : flown(at, step, run, self ? JUMPED + EXTRA : step.ticks + (step.ladder >= 0 ? CLIMBS_ON : EXTRA), ends)) {
                 best = best == null || to.tick < best.tick ? to : best;
             }
             if (best != null) {
@@ -579,7 +597,7 @@ final class RouteOrder {
                     continue;
                 }
                 int spare = to.bounce > 0.0 ? 0 : Math.min(most, to.tick - label.tick - 1 + even);
-                for (int more = spare * even; more <= spare; more = after(more)) {
+                for (int more = even == 0 ? 0 : Math.max(0, spare + 1 - even); more <= spare; more = after(more)) {
                     RouteOrderLabel at = label;
                     RouteOrderLabel first = null;
                     for (int k = j + 1; k < route.size(); k++) {
@@ -703,11 +721,12 @@ final class RouteOrder {
             RouteOrderTune tune = new RouteOrderTune(() -> new RouteOrderFlight(scene, longest), goalRects(), SOLVED);
             tune.stopped = () -> config.stopped.getAsBoolean() || config.once && (!more.isEmpty() || System.nanoTime() > until);
             tune.note = config.note;
+            tune.cheap = config.cheap;
             tune.limit = config.once ? QUICKLY : tune.limit;
             tune.others = this::others;
             tune.steers = (label, must) -> {
                 int tick = steers.applyAsInt(label, must);
-                if (tick == RouteOrderTune.LANDS) {
+                if (tick == RouteOrderTune.LANDS && label.tick <= config.sooner) {
                     more.add(label);
                 }
                 return tick;
