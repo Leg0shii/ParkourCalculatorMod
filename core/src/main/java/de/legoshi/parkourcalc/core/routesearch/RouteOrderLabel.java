@@ -1,0 +1,149 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+final class RouteOrderLabel {
+
+    static final class Bump {
+        final int tick;
+        final int side;
+        final double wall;
+
+        Bump(int tick, int side, double wall) {
+            this.tick = tick;
+            this.side = side;
+            this.wall = wall;
+        }
+    }
+
+    static final class Turn {
+        final int tick;
+        final double[] block;
+        final int side;
+
+        Turn(int tick, double[] block, int side) {
+            this.tick = tick;
+            this.block = block;
+            this.side = side;
+        }
+    }
+
+    final RouteOrderLabel before;
+    final int surface;
+    final int tick;
+    final int run;
+    final PlanReach.Leg leg;
+    final PlanCells cells;
+    final double bounce;
+    final boolean ends;
+    double[] x;
+    double[] z;
+    double moveX;
+    double moveZ;
+    double drag;
+    boolean sprints = true;
+    boolean follows;
+    boolean shy;
+    boolean hangs;
+    List<Object> drop;
+    List<Bump> bumps = Collections.emptyList();
+    List<Turn> turns = Collections.emptyList();
+    List<List<Turn>> sides;
+    double[] jumps;
+    String why = "";
+    int[][] loads = new int[0][];
+    List<Turn> warm = Collections.emptyList();
+    List<List<Turn>> rows;
+    double[] worths;
+    List<double[]> paid = Collections.emptyList();
+    List<List<double[]>> prices;
+    double[][] leaps;
+    double miss = Double.POSITIVE_INFINITY;
+    double cut = Double.POSITIVE_INFINITY;
+    double[] ahead;
+    double left;
+    RouteChainMap.Node node;
+
+    RouteOrderLabel(RouteOrderLabel before, int surface, int tick, int run, PlanReach.Leg leg, PlanCells cells, double bounce, boolean ends) {
+        this.before = before;
+        this.surface = surface;
+        this.tick = tick;
+        this.run = run;
+        this.leg = leg;
+        this.cells = cells;
+        this.bounce = bounce;
+        this.ends = ends;
+    }
+
+    RouteOrderLabel like(RouteOrderLabel o) {
+        bumps = o.bumps;
+        turns = o.turns;
+        jumps = o.jumps;
+        warm = o.warm;
+        paid = o.paid;
+        return this;
+    }
+
+    boolean steps() {
+        return leg != null && leg.exit == WindowContact.Exit.STEP && bounce <= 0.0;
+    }
+
+    boolean follows() {
+        return before != null && before.follows;
+    }
+
+    RouteOrderLabel caught() {
+        RouteOrderLabel out = new RouteOrderLabel(before, surface, leaves() + leg.climb.touch, run, leg, cells, 0.0, false);
+        out.hangs = true;
+        return out;
+    }
+
+    RouteOrderLabel settled() {
+        if (sides == null) {
+            return this;
+        }
+        List<RouteOrderLabel> chain = chain();
+        RouteOrderLabel at = chain.get(0).before;
+        for (int i = 0; i < chain.size(); i++) {
+            RouteOrderLabel to = chain.get(i);
+            RouteOrderLabel next = new RouteOrderLabel(at, to.surface, to.tick, to.run, to.leg, to.cells, to.bounce, to.ends).like(to);
+            next.turns = sides.get(i);
+            next.jumps = leaps[i];
+            next.warm = rows.get(i);
+            next.paid = prices.get(i);
+            next.node = to.node;
+            next.left = to.left;
+            next.miss = to.miss;
+            at = next;
+        }
+        return at;
+    }
+
+    int leaves() {
+        return before.tick + run;
+    }
+
+    List<RouteOrderLabel> chain() {
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
+        for (RouteOrderLabel at = this; at.before != null; at = at.before) {
+            out.add(at);
+        }
+        Collections.reverse(out);
+        return out;
+    }
+
+    double moves(RouteOrderLabel along, int axis) {
+        double[] at = axis == 0 ? along.x : along.z;
+        return drag * (at[tick] - at[tick - 1]);
+    }
+
+    double differs(RouteOrderLabel o) {
+        return Math.hypot(x[tick] - o.x[o.tick], z[tick] - o.z[o.tick]) + RouteOrderFlight.AHEAD * Math.hypot(moveX - o.moveX, moveZ - o.moveZ);
+    }
+
+    double speed() {
+        return Math.hypot(moveX, moveZ);
+    }
+}
