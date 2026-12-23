@@ -47,7 +47,7 @@ final class RouteTailRun {
     private static final double CELL = 0.5 / PlanMap.PER_BLOCK;
     private static final double AT_WALL = 0.03;
     private static final int AGAIN = Integer.getInteger("pkc.route.runAgain", 1);
-    private static final long AGAIN_NANOS = 3_000_000_000L;
+    private static final long AGAIN_NANOS = 8_000_000_000L;
     private static final double[] AHEADS = {WindowRows.AHEAD, 2.0 * WindowRows.AHEAD};
     private static final int MOST_IDLE = 6;
     private static final double LEAST_GAIN = 0.01;
