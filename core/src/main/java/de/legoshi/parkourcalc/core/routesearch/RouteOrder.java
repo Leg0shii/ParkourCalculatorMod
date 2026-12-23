@@ -1063,7 +1063,7 @@ final class RouteOrder {
             from = from.before;
             hops = Math.max(hops, i + 1);
         }
-        return flight.solve(first, hops, 0.0, 0.0, null, FAR) || first.miss <= FAR || deep && flight.grown(first, hops, null) <= FAR;
+        return flight.solve(first, hops, 0.0, 0.0, null, FAR) || first.miss <= FAR || deep && flight.grown(first, recent(first, BEFORE + AFTER, 0), null) <= FAR;
     }
 
     final Map<String, RouteOrderLabel> apart = new ConcurrentHashMap<String, RouteOrderLabel>();
