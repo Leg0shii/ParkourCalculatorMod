@@ -51,6 +51,8 @@ final class RouteChainOrders {
     private static final long RESTS_MILLIS = 100L;
     private static final int FEW_THREADS = 3;
     private static final double SECOND = 1.0e9;
+    private static final double AGAIN = 0.4;
+    private static final double SPENT = 1.6;
     private static final double STUCK = Double.parseDouble(System.getProperty("pkc.lean.stuck", "15"));
     static final double PATIENT = Double.parseDouble(System.getProperty("pkc.lean.dry", "15"));
     private static final double DRY_SHARE = Double.parseDouble(System.getProperty("pkc.lean.dryShare", "0.5"));
@@ -147,6 +149,7 @@ final class RouteChainOrders {
     private volatile long gained = System.nanoTime();
     double patience = PATIENT;
     private volatile long advanced = System.nanoTime();
+    private volatile long granted;
     private int lent;
     private int resting;
     private final BiConsumer<int[], float[]> found;
@@ -210,6 +213,7 @@ final class RouteChainOrders {
     synchronized void meet(int[] keys, float[] yaws, FastPlayer[] states) {
         int ticks = states.length - 1;
         gained = ticks < shortest ? System.nanoTime() : gained;
+        advanced = ticks < shortest ? gained : advanced;
         shortest = Math.min(shortest, ticks);
         if (searches == 0 || ticks >= shortest + reach(true)) {
             return;
@@ -353,9 +357,18 @@ final class RouteChainOrders {
         return System.nanoTime() - advanced > Math.min(STUCK, patience) * SECOND;
     }
 
+    private double allowed(long now) {
+        return Math.max(patience * SECOND, DRY_SHARE * (now - began));
+    }
+
     private boolean dry() {
         long now = System.nanoTime();
-        return RouteChainLean.ON && now - advanced > Math.max(patience * SECOND, DRY_SHARE * (now - began));
+        return RouteChainLean.ON && now - advanced > allowed(now) && now - granted > AGAIN * patience * SECOND;
+    }
+
+    private boolean spent() {
+        long now = System.nanoTime();
+        return RouteChainLean.ON && now - advanced > SPENT * allowed(now);
     }
 
     private boolean dived() {
@@ -423,7 +436,7 @@ final class RouteChainOrders {
                 due = due(true);
                 wide = true;
             }
-            if (due.isEmpty()) {
+            if (due.isEmpty() || spent()) {
                 return false;
             }
             order = due.get(0);
@@ -435,7 +448,7 @@ final class RouteChainOrders {
             order.doubled = false;
             order.told = false;
             order.latest = null;
-            advanced = System.nanoTime();
+            granted = System.nanoTime();
             way = order.way;
             calls++;
         }
@@ -505,7 +518,7 @@ final class RouteChainOrders {
         lane.planned = ticks -> {
             if (from.begins + ticks + rest < planned.get()) {
                 gains.set(System.nanoTime());
-                advanced = System.nanoTime();
+                advanced = from.begins + ticks + rest < shortest ? System.nanoTime() : advanced;
             }
             planned.set(Math.min(planned.get(), from.begins + ticks + rest));
             last.set(System.nanoTime());

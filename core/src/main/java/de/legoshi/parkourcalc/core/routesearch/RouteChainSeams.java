@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -173,6 +174,7 @@ public final class RouteChainSeams {
     private final AtomicLong sliced = new AtomicLong();
     private final RouteCross cross;
     private final AtomicLong crossed = new AtomicLong();
+    private final AtomicInteger solving = new AtomicInteger();
     private final AtomicLong wholed = new AtomicLong();
     private volatile int wholeFrom = Integer.MAX_VALUE;
     private int barren;
@@ -590,6 +592,7 @@ public final class RouteChainSeams {
             return false;
         }
         long began = System.nanoTime();
+        solving.incrementAndGet();
         try {
             boolean ran = ledger.run(RouteChainLedger.Part.WHOLE, () -> whole.slice((keys, yaws) -> ledger.as(RouteChainLedger.Part.WHOLE, () -> tell(keys, yaws))));
             wholeFrom = ran ? now : wholeFrom;
@@ -598,6 +601,7 @@ public final class RouteChainSeams {
             note("whole route stopped by " + e);
             return false;
         } finally {
+            solving.decrementAndGet();
             wholed.addAndGet(System.nanoTime() - began);
         }
     }
@@ -710,7 +714,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return cut != null && cut.busy() || orders.busy() || WHOLE && whole.busy() || beam != null && !beam.idle();
+        return cut != null && cut.busy() || orders.busy() || WHOLE && (lean == null || solving.get() > 0 || lean.may(RouteChainLedger.Part.WHOLE)) && whole.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {

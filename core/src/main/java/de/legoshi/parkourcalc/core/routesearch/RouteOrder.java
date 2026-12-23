@@ -843,7 +843,7 @@ final class RouteOrder {
         }
         List<Integer> now = new ArrayList<Integer>();
         List<RouteOrderLabel> laters = new ArrayList<RouteOrderLabel>();
-        for (int more = 1; more <= SPRINGS_LATER && from.bounce > 0.0 && from.before.surface >= 0 && from.before.bounce <= 0.0; more++) {
+        for (int more = 1; more <= SPRINGS_LATER && from.bounce > 0.0 && from.before != null && from.before.surface >= 0 && from.before.bounce <= 0.0; more++) {
             RouteOrderLabel later = new RouteOrderLabel(from.before, from.surface, from.tick + more, from.run + more, from.leg, from.cells, from.bounce, false).like(from);
             later.node = from.node;
             later.left = from.left;
