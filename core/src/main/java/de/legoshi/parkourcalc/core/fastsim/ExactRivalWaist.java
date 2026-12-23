@@ -12,13 +12,11 @@ import java.util.function.Predicate;
 final class ExactRivalWaist {
 
     static final double FIRST = Double.parseDouble(System.getProperty("pkc.proof.waist", "0"));
-    private static final double WALK = Double.parseDouble(System.getProperty("pkc.proof.waistWalk", "2"));
-    private static final int FINE = Integer.getInteger("pkc.proof.waistFine", 0);
-    private static final int FINE_MOST = Integer.getInteger("pkc.proof.waistFineMost", 400);
+    private static final int FINE = Integer.getInteger("pkc.proof.waistFine", 3);
     private static final int FINE_SETS = Integer.getInteger("pkc.proof.waistFineSets", 4);
     private static final double MIDDLE = Double.parseDouble(System.getProperty("pkc.proof.waistMiddle", "2"));
     private static final double LONG = Double.parseDouble(System.getProperty("pkc.proof.waistLong", "1.5"));
-    private static final int SMALL = Integer.getInteger("pkc.proof.waistSmall", 150);
+    private static final double EACH = Double.parseDouble(System.getProperty("pkc.proof.waistEach", "0.006"));
     private static final double LAST = Double.parseDouble(System.getProperty("pkc.proof.waistLast", "15"));
     private static final double TREE = Double.parseDouble(System.getProperty("pkc.proof.waistTree", "0"));
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
@@ -36,8 +34,10 @@ final class ExactRivalWaist {
         final int depth;
         final String name;
         final double share;
+        final int fine;
 
-        Part(List<List<ProofSearch.Entry>> kept, long used, int depth, String name, double share) {
+        Part(List<List<ProofSearch.Entry>> kept, long used, int depth, String name, double share, int fine) {
+            this.fine = fine;
             this.share = share;
             this.kept = kept;
             this.used = used;
@@ -83,7 +83,7 @@ final class ExactRivalWaist {
 
     int decide(List<List<ProofSearch.Entry>> layers, int threads) throws InterruptedException {
         List<List<ProofSearch.Entry>> kept = alive(layers);
-        divide(new Part(kept, 0L, 0, "", 1.0));
+        divide(new Part(kept, 0L, 0, "", 1.0, 0));
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 0; i < threads; i++) {
             Thread worker = new Thread(this::work, "route-exact-waist-" + i);
@@ -149,11 +149,8 @@ final class ExactRivalWaist {
         int size = part.size();
         ProofTrail trail = trail(part.kept);
         List<List<ProofSearch.Entry>> kept = part.kept;
-        int fine = 0;
-        for (int round = 0; round < ROUNDS + FINE; round++) {
-            if (round >= ROUNDS && fine == 0) fine = 1;
-            if (fine > 0 && (fine > FINE || size > FINE_MOST)) break;
-            ProofSearch.Result r = pass(trail, fine);
+        for (int round = 0; round < ROUNDS; round++) {
+            ProofSearch.Result r = pass(trail, part.fine);
             if (r == null) {
                 over = true;
                 return;
@@ -164,17 +161,18 @@ final class ExactRivalWaist {
             }
             kept = alive(r.layers);
             trail = trail(kept);
-            int now = new Part(kept, 0L, 0, "", 1.0).size();
+            int now = new Part(kept, 0L, 0, "", 1.0, 0).size();
             boolean worth = now < WORTH * size;
             size = now;
-            if (fine > 0 || !worth) fine++;
+            if (!worth) break;
         }
         List<ExactLand.Move> way = null;
         ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
         walk.threads = 1;
         if (say != null && part.depth >= LOUD) walk.say = say;
-        boolean last = waist(kept, part.used) < 0;
-        int answer = walk.decide(trail, kept, (long) ((last ? LAST : size <= SMALL ? LONG : WALK) * 1.0e9));
+        boolean whole = waist(kept, part.used) < 0;
+        boolean last = whole && part.fine >= FINE;
+        int answer = walk.decide(trail, kept, (long) ((last ? LAST : Math.min(LONG, 0.1 + EACH * size)) * 1.0e9));
         if (answer == ExactRun.Decide.UNKNOWN && size <= TREE_MOST && TREE > 0.0 && !late()) {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
             if (say != null && part.depth >= LOUD) tree.say = say;
@@ -204,14 +202,24 @@ final class ExactRivalWaist {
                 stuck++;
             }
             tell(part, "stuck", size, begin);
+            chain(kept);
             return;
         }
         synchronized (this) {
             parts++;
             split++;
         }
+        if (whole) {
+            tell(part, "finer", size, begin);
+            Part finer = new Part(kept, 0L, part.depth + 1, part.name + " finer", part.share, part.fine + 1);
+            synchronized (this) {
+                open.push(finer);
+                notifyAll();
+            }
+            return;
+        }
         tell(part, "split", size, begin);
-        divide(new Part(kept, part.used, part.depth, part.name, part.share));
+        divide(new Part(kept, part.used, part.depth, part.name, part.share, part.fine));
     }
 
     private synchronized void done(Part part, boolean sets, int size, long begin) {
@@ -221,6 +229,16 @@ final class ExactRivalWaist {
         deepest = Math.max(deepest, part.depth);
         closed += part.share;
         tell(part, sets ? "refused by sets" : "refused by the walk", size, begin);
+    }
+
+    private void chain(List<List<ProofSearch.Entry>> kept) {
+        if (say == null) return;
+        for (int t = 0; t < kept.size(); t++) {
+            for (ProofSearch.Entry e : kept.get(t)) {
+                ProofSet set = e.node.set;
+                say.accept(String.format(Locale.ROOT, "STUCK %d y %.4f vy %.4f ground %b kind %d x %.6f..%.6f z %.6f..%.6f vx %.5f..%.5f vz %.5f..%.5f", t, e.node.y, e.node.vy, e.node.ground, e.node.gait, -set.support(-1, 0, 0), set.support(1, 0, 0), -set.support(0, -1, 0), set.support(0, 1, 0), -set.supportSpeed(-1, 0), set.supportSpeed(1, 0), -set.supportSpeed(0, -1), set.supportSpeed(0, 1)));
+            }
+        }
     }
 
     private void tell(Part part, String what, int size, long begin) {
@@ -286,14 +304,14 @@ final class ExactRivalWaist {
             for (int i = 0; i < part.kept.get(at).size(); i++) {
                 List<List<ProofSearch.Entry>> own = new ArrayList<List<ProofSearch.Entry>>(part.kept);
                 own.set(at, Collections.singletonList(part.kept.get(at).get(i)));
-                made.add(new Part(own, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " t" + at + "/" + i, part.share / (part.kept.get(at).size() + 1)));
+                made.add(new Part(own, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " t" + at + "/" + i, part.share / (part.kept.get(at).size() + 1), part.fine));
             }
             List<List<ProofSearch.Entry>> early = new ArrayList<List<ProofSearch.Entry>>(part.kept);
             boolean ends = false;
             for (int t = 0; t < at; t++) for (ProofSearch.Entry e : part.kept.get(t)) ends |= e.hit;
             for (int t = at; t < early.size(); t++) early.set(t, new ArrayList<ProofSearch.Entry>());
             if (!ends) closed += part.share / (part.kept.get(at).size() + 1);
-            else made.add(new Part(early, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " before t" + at, part.share / (part.kept.get(at).size() + 1)));
+            else made.add(new Part(early, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " before t" + at, part.share / (part.kept.get(at).size() + 1), part.fine));
         }
         Collections.reverse(made);
         if (truth != null) {
