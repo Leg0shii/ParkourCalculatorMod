@@ -1090,7 +1090,7 @@ public final class PlanSearch {
             config.tally.given(contacts, map);
         }
         follow(order);
-        if (KNOWN_ORDER && config.knownGiven && lane(order) == BY_LADDER && knownOrders.add(order)) {
+        if (KNOWN_ORDER && timed == null && config.knownGiven && lane(order) == BY_LADDER && knownOrders.add(order)) {
             int soonest = Math.max(1, firstPossibleTick);
             PlanRoot root = new PlanRoot(origin, new int[0], new float[0], ways, ways.map, new PlanOrders.Guide(order, 0), new ArrayList<Integer>());
             add(inOrder(root, order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(ways))));
@@ -1143,7 +1143,7 @@ public final class PlanSearch {
                     PlanRoot root = new PlanRoot(origin, new int[0], new float[0], over, over.map, new PlanOrders.Guide(offer.order, 0), new ArrayList<Integer>());
                     root.offer = offer;
                     PlanLevel level = new PlanLevel(root, offer.ticks, offer.rank(), lane(offer.order));
-                    if (KNOWN_ORDER && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
+                    if (KNOWN_ORDER && timed == null && level.lane == BY_LADDER && knownOrders.add(offer.order)) {
                         add(inOrder(root, offer.order, knownOrders.size(), soonest, soonest, new PlanWhole(world, timeline, origin, goal, wholeInOrder(over))));
                     }
                     add(listing(level, 0));
