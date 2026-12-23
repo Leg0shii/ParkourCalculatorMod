@@ -111,6 +111,9 @@ public final class RouteSearchController {
     private static final long PLAN_QUIET_NANOS = Long.getLong("pkc.route.planQuietMs", 10000L) * 1_000_000L;
     private static final long PAIRS_QUIET_NANOS = Long.getLong("pkc.route.pairsQuietMs", 30000L) * 1_000_000L;
     private static final boolean EARLY_END = !"false".equals(System.getProperty("pkc.route.earlyEnd"));
+    private static final double EARLY_LEAST_SECONDS = Double.parseDouble(System.getProperty("pkc.route.earlyLeast", "1.5"));
+    private static final double EARLY_PER_SECOND = Double.parseDouble(System.getProperty("pkc.route.earlyPerSecond", "2.0"));
+    private static final double EARLY_MOST_SECONDS = Double.parseDouble(System.getProperty("pkc.route.earlyMost", "8.0"));
     private static final long EARLY_QUIET_NANOS = Long.getLong("pkc.route.earlyQuietMs", 5000L) * 1_000_000L;
     private static final long SWAP_QUIET_NANOS = Long.getLong("pkc.route.swapQuietMs", 10000L) * 1_000_000L;
     private static final int CALM_TAKES_LONG = 100;
@@ -4468,12 +4471,18 @@ public final class RouteSearchController {
         return search == null ? Long.MAX_VALUE : search.nanosOn(feed.ticks() - 1);
     }
 
+    static long earlyQuiet(double gainSeconds) {
+        double most = EARLY_QUIET_NANOS / 1.0e9;
+        double early = Math.min(most, EARLY_LEAST_SECONDS + EARLY_PER_SECOND * gainSeconds);
+        return (long) (Math.max(early, Math.min(gainSeconds, EARLY_MOST_SECONDS)) * 1.0e9);
+    }
+
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
         if (LIMIT > 0 && feed.ticks() >= CALM_TAKES_LONG && quiet > SPENT_QUIET_NANOS && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
-        if (EARLY_END && !pairsOpen() && Math.min(quiet, planQuiet()) > Math.max(EARLY_QUIET_NANOS, (long) (feed.gainSeconds() * 1.0e9))) return true;
+        if (EARLY_END && !pairsOpen() && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
         if (tailLanes.get() > 0 && quiet < (pairsOpen() ? PAIRS_QUIET_NANOS : PLAN_QUIET_NANOS) / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;
         return planCovers || tailLanes.get() > 0 || quiet > QUIET_SHARE * feed.gainSeconds() * 1.0e9;
     }
