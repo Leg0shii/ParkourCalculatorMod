@@ -128,6 +128,7 @@ final class RouteChainBeam {
     private static final double DEEP = Double.parseDouble(System.getProperty("pkc.beam.deep", "0"));
     private static final int WIDE_ORDERS = Integer.getInteger("pkc.beam.wideOrders", 72);
     private static final double WIDE_ROOM = 10.0;
+    private static final int NEXT_ORDERS = Integer.getInteger("pkc.beam.nextOrders", 100);
     private static final boolean FALLS = !"false".equals(System.getProperty("pkc.beam.falls"));
     private static final double FAR_FALL = 3.0;
     private static final double SECOND = 1.0e9;
@@ -1039,7 +1040,7 @@ final class RouteChainBeam {
         c.threads = 1;
         c.maxWork = Long.MAX_VALUE;
         boolean old = a.old() && (rest == null || rest == a.rest);
-        boolean staged = old && own && !a.deep;
+        boolean staged = old && own && !a.deep && to - begins <= WIDE_ORDERS;
         if (staged && a.stagedTo != to) {
             a.stagedTo = to;
             a.stage = 0;
@@ -1510,7 +1511,7 @@ final class RouteChainBeam {
 
         boolean free(int j, int look) {
             boolean wide = old() && (look == 0 ? WIDE_AT_FIRST : room() >= WIDE_ROOM);
-            return onto >= 0 || span(j) - fallen(j) <= (wide ? WIDE_ORDERS : OWN_ORDERS);
+            return onto >= 0 || span(j) - fallen(j) <= (old() && j == next ? Math.max(WIDE_ORDERS, NEXT_ORDERS) : wide ? WIDE_ORDERS : OWN_ORDERS);
         }
 
         boolean briefly() {

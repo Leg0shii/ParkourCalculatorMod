@@ -377,7 +377,7 @@ final class WindowRollout {
                 keys[t] |= contact.ladder.key;
             }
         }
-        if (PlanMovesHovers.sneaks(plan, at, ground, left, steps, p)) {
+        if (PlanMovesHovers.sneaks(plan, at, ground, left, steps, p) || !ground && contact.sneaks(t)) {
             keys[t] |= FastMovement.SNEAK;
         }
         if (contact.catchesDry() && t >= contact.ladder.since && contact.ladder.sneaksAt(t - contact.ladder.since)) {

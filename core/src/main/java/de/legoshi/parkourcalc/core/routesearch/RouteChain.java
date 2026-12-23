@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -126,6 +127,11 @@ public final class RouteChain {
     private static final int AHEAD = 45;
     private static final double FAR = 1000.0;
     private static final double BLAME = 25.0;
+    private static final boolean WAITS = !"false".equals(System.getProperty("pkc.route.chainWaits"));
+    private static final int LEAST_WAIT = 4;
+    private static final int MOST_WAIT = 200;
+    private static final int RUN_UP = 10;
+    private static final double WAIT_NEAR = 2.0;
     private static final int EARLY_TRIES = 4;
 
     static final class Stop {
@@ -192,6 +198,8 @@ public final class RouteChain {
         final Map<PlanSearch, RouteChainGrab> plates = new HashMap<PlanSearch, RouteChainGrab>();
         boolean second;
         boolean lone;
+        boolean late;
+        boolean waited;
         int tier;
         boolean dry;
         RouteChainKick kick;
@@ -288,6 +296,7 @@ public final class RouteChain {
                 blamed = from.lent;
                 return;
             }
+            late = least > wanted + LEAST_WAIT;
             for (int spare : config.spares) {
                 turns.add(search(MOST_TICKS, spare));
             }
@@ -437,6 +446,7 @@ public final class RouteChain {
     private boolean telling;
     private boolean mapped;
     private int begins;
+    private final Set<List<Object>> waited = new HashSet<List<Object>>();
     private int busy;
     private int turn;
     private int swam;
@@ -554,12 +564,15 @@ public final class RouteChain {
         return System.nanoTime() - t0;
     }
 
-    private synchronized void swumBetter(int[] keys, float[] yaws) {
-        int before = limit;
-        shorten(keys, yaws);
-        if (limit < before && config.onRoute != null) {
-            config.onRoute.accept(result.keys.clone(), result.yaws.clone());
+    private void swumBetter(int[] keys, float[] yaws) {
+        synchronized (this) {
+            int before = limit;
+            shorten(keys, yaws);
+            if (limit < before) {
+                finds(result.keys, result.yaws);
+            }
         }
+        tellFinds();
     }
 
     private boolean swum() {
@@ -596,7 +609,7 @@ public final class RouteChain {
 
     public double look() {
         if (map == null) {
-            map = new RouteChainMap(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
+            map = RouteChainMap.withPerches(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
             map.aim(goal.region());
             seams.map(map.map, map.fallen, map);
             water = RouteChainWater.ON && head == 0 ? new RouteChainWater(this, map, goal, origin, config.threads, this::over, this::swumBetter) : null;
@@ -1395,6 +1408,10 @@ public final class RouteChain {
         } else if (worked.remove(key(leg.from.node, leg.to)) != null) {
             wasted(leg, 0L);
         }
+        if (leg.landed == Integer.MAX_VALUE && !leg.waited && !leg.further && (leg.done || leg.late || leg.work > config.further)) {
+            leg.waited = true;
+            leg.blamed |= waits(leg);
+        }
         if (leg.landed == Integer.MAX_VALUE && !leg.blamed && (leg.done || leg.work > 2 * config.windowWork * leg.patience()) && !over()) {
             leg.blamed = true;
             int blame = leg.done && (!leg.grabs || leg.nanos > GRAB_NANOS) ? CLOSED : 1;
@@ -1411,6 +1428,51 @@ public final class RouteChain {
         }
         tidy();
         notifyAll();
+    }
+
+    private boolean waits(Leg leg) {
+        PlanTimed timed = map.map.timed;
+        FastPlayer p = leg.from.player;
+        if (!WAITS || timed == null || !p.onGround || leg.from.node.bounce > 0.0) {
+            return false;
+        }
+        RouteChainMap.Node to = leg.to;
+        AABB near = new AABB(new Vec3dCore(Math.min(p.posX, to.x) - WAIT_NEAR, Math.min(p.posY, to.height) - WAIT_NEAR, Math.min(p.posZ, to.z) - WAIT_NEAR),
+                new Vec3dCore(Math.max(p.posX, to.x) + WAIT_NEAR, Math.max(p.posY, to.height) + WAIT_NEAR, Math.max(p.posZ, to.z) + WAIT_NEAR));
+        int now = begins + leg.from.tick;
+        boolean out = false;
+        for (int change : timed.changes(now, now + MOST_WAIT, near)) {
+            for (int at : new int[]{change - leg.hoped - RUN_UP, change - leg.hoped, change}) {
+                out |= at - now >= LEAST_WAIT && (waited.contains(waiting(leg.from, at)) || waited(leg.from, at - now));
+            }
+        }
+        return out;
+    }
+
+    private List<Object> waiting(Stop from, int at) {
+        return Arrays.<Object>asList(from.node, at);
+    }
+
+    private boolean waited(Stop from, int ticks) {
+        FastPlayer p = from.player.copy();
+        Movement189 movement = Movement189.on(worldAt(from.tick));
+        int[] keys = new int[ticks];
+        float[] yaws = new float[ticks];
+        Arrays.fill(keys, 0, ticks - 1, FastMovement.SNEAK);
+        Arrays.fill(yaws, p.yaw);
+        for (int i = 0; i < ticks; i++) {
+            movement.world(worldAt(from.tick + i));
+            movement.tick(p, keys[i]);
+            if (!p.onGround || p.posY != from.player.posY) {
+                return false;
+            }
+        }
+        waited.add(waiting(from, begins + from.tick + ticks));
+        Stop stop = new Stop(from, p, keys, yaws, from.node);
+        stop.rest = stop.tick;
+        stop.node.stops.add(stop);
+        stops.add(stop);
+        return true;
     }
 
     private void tidy() {

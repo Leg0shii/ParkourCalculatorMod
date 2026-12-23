@@ -1,6 +1,8 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.PriorityQueue;
@@ -19,6 +21,19 @@ final class ExactLand {
     private static final double WALK = 0.1;
     private static final double WALK_AIR = 0.02F;
     private static final int MOST_CHOICES = 400;
+    private static final int AHEAD = Integer.getInteger("pkc.land.ahead", 30);
+    private static final int QUICK_TRIES = 4;
+    private static final int DIVES = 12;
+    private static final double DIVE_SHARE = 0.5;
+    private static final int LAST = 10;
+    private static final int LAST_WIDER = 8;
+    private static final int WIDEST = 128;
+    private static final int PLANS = 4;
+    private static final int[][] HARDER = {{4, 12}, {16, 12}, {64, 12}};
+    private static final double ALIKE = 1.0e-7;
+    private static final double APART = 0.02;
+    private static final double EVEN = 1.0e-5;
+    private static final int AGAIN = 6;
     private static final double NEXT_TO = 1.0e-3;
     private static final double LEVEL = 1.0e-9;
     private static final double TOUCH = 2.0e-5;
@@ -40,6 +55,7 @@ final class ExactLand {
         final float yaw;
         double room;
         double most;
+        ExactLandCone cone;
 
         Move(FastPlayer at, Move from, int keys, float yaw) {
             this.at = at;
@@ -85,8 +101,13 @@ final class ExactLand {
     int played;
     int reached;
     double bestRoom;
+    String stuck = "";
+    int backs;
     BooleanSupplier stop = () -> false;
     Consumer<String> say;
+    private double[][] planPlace;
+    private double[][] planMove;
+    private double planRoom;
     private double[] pushX = new double[0];
     private double[] pushZ = new double[0];
 
@@ -95,12 +116,17 @@ final class ExactLand {
         this.goal = goal;
         this.way = way;
         this.rules = rules;
-        this.model = new Movement189(rules.worldAt(0));
+        this.model = Movement189.on(rules.worldAt(0));
         radius = new double[way.ticks()];
         now = new Choice(way.rests, new int[radius.length], new double[radius.length], new double[radius.length]);
         for (int t = 0; t < radius.length; t++) {
             ExactLandStep step = way.steps.get(t);
-            radius[t] = step.unknown ? 0.045 : step.push / 1.00006;
+            radius[t] = step.lost() ? 0.045 : Math.min(way.most[t], step.push / 1.00006);
+            if (step.push > 0.2 && radius[t] < 0.2) now.leaps[t] = WALKS;
+            if (way.least[t] <= 0.0) continue;
+            now.leaps[t] = LEAPS;
+            now.aimX[t] = Math.cos(way.angle[t]);
+            now.aimZ[t] = Math.sin(way.angle[t]);
         }
         places = new double[radius.length][];
         for (int t = 0; t < radius.length; t++) {
@@ -111,7 +137,11 @@ final class ExactLand {
     }
 
     double room(FastPlayer p, int from, double giveUpUnder) {
-        int n = way.ticks() - from;
+        return room(p, from, way.ticks(), giveUpUnder);
+    }
+
+    private double room(FastPlayer p, int from, int until, double giveUpUnder) {
+        int n = until - from;
         ExactLandCone cone = new ExactLandCone(n);
         cone.start[0] = p.posX;
         cone.start[1] = p.posZ;
@@ -123,28 +153,30 @@ final class ExactLand {
             ExactLandStep step = way.steps.get(t);
             ExactLandStep last = g == 0 ? null : way.steps.get(t - 1);
             boolean leaps = now.leaps[t] == LEAPS;
-            cone.radius[g] = leaps ? RING_HALF : now.leaps[t] == WALKS ? WALK : g == 0 ? able(p, t) : radius[t];
+            cone.radius[g] = leaps ? thick(t) : now.leaps[t] == WALKS ? Math.min(WALK, radius[t]) : g == 0 ? able(p, t) : radius[t];
             if (g > 0 && now.leaps[t - 1] == WALKS) cone.radius[g] = Math.min(cone.radius[g], WALK_AIR);
-            cone.centre[0][g] = leaps ? RING * now.aimX[t] : 0.0;
-            cone.centre[1][g] = leaps ? RING * now.aimZ[t] : 0.0;
+            cone.centre[0][g] = leaps ? ring(t) * now.aimX[t] : 0.0;
+            cone.centre[1][g] = leaps ? ring(t) * now.aimZ[t] : 0.0;
             for (int axis = 0; axis < 2; axis++) {
                 cone.keep[axis][g] = kept(last, axis, t);
                 cone.stop[axis][g] = last != null && !last.free(axis);
                 if (cone.stop[axis][g]) cone.wall[axis][g] = last.stop[axis];
+                cone.back[axis][g] = way.back[axis][t];
+                cone.share[axis][g] = way.still[axis][t] ? 0.0 : step.share(axis);
                 int slides = way.slides[axis][t];
-                double by = slides * way.limit(axis, t);
-                cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * way.limit(axis, t - 1);
+                double by = slides * way.limit(t);
+                cone.slide[axis][g] = last == null || way.slides[axis][t - 1] == 0 ? 0.0 : way.slides[axis][t - 1] * way.limit(t - 1);
                 if (slides != 0) {
-                    cone.row(g + 1, axis, true, -slides, -way.limit(axis, t));
+                    cone.row(g + 1, axis, true, -slides, -way.limit(t));
                     if (g > 0 && !cone.stop[axis][g] && cone.slide[axis][g] == 0.0) {
                         box(cone, g, axis, moved(step.next, by), null);
-                        if (step.free(axis)) box(cone, g, axis, moved(step.after, by), g + 1 < n ? moved(places[t + 1], by) : null);
+                        if (step.free(axis)) box(cone, g, axis, moved(step.after, by), t + 1 < way.ticks() ? moved(places[t + 1], by) : null);
                     }
                     continue;
                 }
                 box(cone, g + 1, axis, step.next, null);
                 if (!step.free(axis)) continue;
-                if (g + 1 < n) box(cone, g + 1, axis, step.after, places[t + 1]);
+                if (t + 1 < way.ticks()) box(cone, g + 1, axis, step.after, places[t + 1]);
                 if (step.clamp < ExactLandStep.FAR) {
                     cone.row(g + 1, axis, true, 1.0, step.clamp);
                     cone.row(g + 1, axis, true, -1.0, step.clamp);
@@ -161,9 +193,16 @@ final class ExactLand {
                 }
             }
         }
-        ExactLandStep end = way.steps.get(way.ticks() - 1);
+        ExactLandStep end = way.steps.get(until - 1);
         double[] pad = {goal.minX, goal.maxX, goal.minZ, goal.maxZ};
-        for (int axis = 0; axis < 2; axis++) if (end.free(axis) && way.slides[axis][way.ticks() - 1] == 0) box(cone, n, axis, pad, end.after);
+        for (int axis = 0; axis < 2 && until < way.ticks(); axis++) {
+            if (!end.free(axis) || way.slides[axis][until - 1] != 0) continue;
+            for (int side = -1; side <= 1; side += 2) {
+                cone.row(n, axis, false, side, side * planPlace[axis][until] + planRoom);
+                cone.row(n, axis, true, side, side * planMove[axis][until] + planRoom);
+            }
+        }
+        for (int axis = 0; axis < 2 && until == way.ticks(); axis++) if (end.free(axis) && way.slides[axis][way.ticks() - 1] == 0) box(cone, n, axis, pad, end.after);
         double room = cone.solve(giveUpUnder);
         last = cone;
         solves++;
@@ -172,12 +211,21 @@ final class ExactLand {
         return room;
     }
 
+    private double ring(int t) {
+        return way.least[t] > 0.0 ? 0.5 * (way.least[t] + radius[t]) : RING;
+    }
+
+    private double thick(int t) {
+        return way.least[t] > 0.0 ? 0.5 * Math.max(1.0e-7, radius[t] - way.least[t]) : RING_HALF;
+    }
+
     private boolean turn(int from) {
         boolean turned = false;
         for (int g = 0; g < pushX.length; g++) {
             int t = from + g;
             if (now.leaps[t] != LEAPS) continue;
             double size = Math.hypot(pushX[g], pushZ[g]);
+            if (!(size > 1.0e-9)) continue;
             double x = pushX[g] / size;
             double z = pushZ[g] / size;
             if (Math.abs(x - now.aimX[t]) + Math.abs(z - now.aimZ[t]) < 1.0e-3) continue;
@@ -193,24 +241,52 @@ final class ExactLand {
         c.room = room(p, from, -1.0);
         for (int i = 0; i < TURNS && turn(from); i++) c.room = room(p, from, -1.0);
         c.tick = -1;
+        blur(c, from, null);
+    }
+
+    private int blur(Choice c, int from, Choice clear) {
+        int out = 0;
         for (int g = 0; g < pushX.length; g++) {
             int t = from + g;
             ExactLandStep step = way.steps.get(t);
-            if (step.push > 0.2 && c.leaps[t] == 0 && Math.hypot(pushX[g], pushZ[g]) < RING - RING_HALF) {
-                c.tick = t;
-                c.axis = 2;
-                return;
+            double size = Math.hypot(pushX[g], pushZ[g]);
+            if (step.push > 0.2 && c.leaps[t] == 0 && size < RING - RING_HALF) {
+                if (out++ == 0) {
+                    c.tick = t;
+                    c.axis = 2;
+                }
+                if (clear == null) return out;
+                clear.leaps[t] = size > RING / 2.0 ? LEAPS : WALKS;
+                clear.aimX[t] = pushX[g] / Math.max(1.0e-9, size);
+                clear.aimZ[t] = pushZ[g] / Math.max(1.0e-9, size);
             }
-            if (t + 1 == way.ticks()) return;
+            if (t + 1 == way.ticks()) return out;
             for (int axis = 0; axis < 2; axis++) {
                 if (!step.free(axis) || step.crept || way.slides[axis][t] != 0 || c.rests[axis][t + 1] != ExactLandWay.OPEN) continue;
                 double speed = Math.abs(step.keep[axis] * last.moves()[axis][g + 1]);
                 if (speed == 0.0 || speed >= SLOW - 1.0e-6) continue;
-                c.tick = t + 1;
-                c.axis = axis;
-                return;
+                if (out++ == 0) {
+                    c.tick = t + 1;
+                    c.axis = axis;
+                }
+                if (clear == null) return out;
+                clear.rests[axis][t + 1] = ExactLandWay.RESTS;
             }
         }
+        return out;
+    }
+
+    private Choice dive(Choice c, FastPlayer p, int from) {
+        double least = c.room * DIVE_SHARE;
+        for (int i = 0; i < DIVES && c.room > 0.0 && !stop.getAsBoolean(); i++) {
+            Choice clear = c.copy();
+            if (blur(c, from, clear) == 0) return c;
+            solve(clear, p, from);
+            if (clear.room < least) return null;
+            c = clear;
+            choices++;
+        }
+        return null;
     }
 
     private void slide(Choice c, FastPlayer p, int from) {
@@ -246,6 +322,12 @@ final class ExactLand {
         Choice first = now.copy();
         solve(first, p, from);
         slide(first, p, from);
+        Choice clear = dive(first, p, from);
+        if (clear != null) {
+            now = clear;
+            return clear.room;
+        }
+        now = first;
         open.add(first);
         Choice best = first;
         for (choices = 0; choices < MOST_CHOICES && !open.isEmpty() && !stop.getAsBoolean(); choices++) {
@@ -281,7 +363,7 @@ final class ExactLand {
 
     private double kept(ExactLandStep last, int axis, int t) {
         if (last == null || !last.free(axis) || now.rests[axis][t] == ExactLandWay.RESTS) return 0.0;
-        return last.unknown ? 0.546 : last.keep[axis];
+        return last.lost() ? 0.546 : last.keep[axis];
     }
 
     private static double[] moved(double[] rows, double by) {
@@ -326,6 +408,7 @@ final class ExactLand {
             double at = axis == 0 ? q.posX : q.posZ;
             if (!step.free(axis) && (Math.abs(at - step.stop[axis]) > SAME || (axis == 0 ? q.motionX : q.motionZ) != 0.0)) return false;
             if (at < step.after[2 * axis] - SAME || at > step.after[2 * axis + 1] + SAME) return false;
+            if (at < places[t][2 * axis] - SAME || at > places[t][2 * axis + 1] + SAME) return false;
         }
         if (!step.unknown && (node.gait & ProofNode.CONTACT) != (ProofNode.gait(q) & ProofNode.CONTACT)) return false;
         ProofTiles.Tile tile = rules.tile(node);
@@ -350,17 +433,23 @@ final class ExactLand {
         double size = Math.hypot(ux, uz);
         double wanted = Math.toDegrees(Math.atan2(-ux, uz));
         for (int held : HELD) {
-            for (int more = 0; more < (p.onGround ? 4 : 2); more++) {
+            double[] rise = {Double.NaN, Double.NaN};
+            for (int more = 0; more < (p.onGround || rules.water != null ? 4 : 2); more++) {
                 int creep = more & 1;
                 boolean leaps = more > 1;
                 int keys = held | (creep == 1 ? FastMovement.SNEAK : 0) | (leaps ? FastMovement.JUMP : 0);
                 if (held == 0 && creep == 1 && !p.onGround) continue;
                 FastPlayer q = p.copy();
-                model.world(rules.worldAt(t));
+                model.world(way.world(rules, t));
                 model.tick(q, keys);
                 double f = q.moveForward * 0.98F;
                 double s = q.moveStrafe * 0.98F;
-                double base = p.onGround ? ground(p, q, t) : p.jumpMovementFactor;
+                if (!leaps) {
+                    rise[creep] = q.motionY;
+                } else if (!p.onGround && q.motionY == rise[creep]) {
+                    continue;
+                }
+                double base = q.inWater ? ExactWater.THRUST : p.onGround ? ground(p, q, t) : p.jumpMovementFactor;
                 double length = f * f + s * s;
                 double ahead = 0.0;
                 double left = 0.0;
@@ -369,7 +458,7 @@ final class ExactLand {
                     ahead = f * scale;
                     left = s * scale;
                 }
-                if (leaps && q.sprinting) ahead += 0.2F;
+                if (leaps && p.onGround && q.sprinting) ahead += 0.2F;
                 double ring = Math.hypot(ahead, left);
                 if (ring < 1.0e-6) {
                     add(out, q, from, keys, t);
@@ -379,6 +468,10 @@ final class ExactLand {
                 double turn = wanted + lean;
                 boolean close = Math.abs(ring - size) < 0.02 * ring;
                 for (double off : NEAR) play(out, from, keys, turn + off, t);
+                if (close && Math.abs(ring - size) > EVEN) {
+                    if (Math.abs(ux) < ring) near(out, from, keys, lean, ux, Math.copySign(Math.sqrt(ring * ring - ux * ux), uz), t);
+                    if (Math.abs(uz) < ring) near(out, from, keys, lean, Math.copySign(Math.sqrt(ring * ring - uz * uz), ux), uz, t);
+                }
                 if (!close) {
                     for (double off : WIDE) if (off != 0.0) play(out, from, keys, turn + off, t);
                     if (Math.abs(ux) < ring) {
@@ -399,7 +492,7 @@ final class ExactLand {
 
     private static double needed(ExactLandStep step, int axis, double place, double speed) {
         double stop = step.stop[axis];
-        double off = stop - place - (Math.abs(speed) < SLOW ? 0.0 : speed);
+        double off = (stop - place) / (step.web ? ExactBlocks.WEB_WALK : 1.0) - (Math.abs(speed) < SLOW ? 0.0 : speed);
         if (Math.abs(step.next[2 * axis] - stop) < NEXT_TO) return Math.max(off, Double.MIN_VALUE);
         if (Math.abs(step.next[2 * axis + 1] - stop) < NEXT_TO) return Math.min(off, -Double.MIN_VALUE);
         return off;
@@ -409,13 +502,18 @@ final class ExactLand {
         return Math.copySign(Math.max(Math.abs(needed) + TOUCH, Math.sqrt(Math.max(0.0, r * r - along * along))), needed);
     }
 
+    private void near(List<Move> out, Move from, int keys, double lean, double x, double z, int t) {
+        double turn = Math.toDegrees(Math.atan2(-x, z)) + lean;
+        for (double off : NEAR) play(out, from, keys, turn + off, t);
+    }
+
     private void side(List<Move> out, Move from, int keys, double lean, double x, double z, int t) {
         double turn = Math.toDegrees(Math.atan2(-x, z)) + lean;
         for (double off : ASIDE) play(out, from, keys, turn + off, t);
     }
 
     private double ground(FastPlayer p, FastPlayer q, int t) {
-        FastWorld world = rules.worldAt(t);
+        FastWorld world = way.world(rules, t);
         double keep = world.at(ProofRules.floor(p.posX), ProofRules.floor(p.minY) - 1, ProofRules.floor(p.posZ)).slipperiness * 0.91F;
         return 0.1 * (q.sprinting ? 1.3 : 1.0) * 0.16277136 / (keep * keep * keep);
     }
@@ -436,6 +534,139 @@ final class ExactLand {
     private boolean lands(FastPlayer p) {
         ProofSearch.Goal g = goal;
         return p.onGround && Math.abs(p.posY - g.y) < ExactCase.GOAL_TOLERANCE && p.posX >= g.minX && p.posX <= g.maxX && p.posZ >= g.minZ && p.posZ <= g.maxZ;
+    }
+
+    private void plan(FastPlayer p, int from) {
+        planRoom = room(p, from, -1.0);
+        for (int axis = 0; axis < 2; axis++) {
+            for (int g = 1; g <= way.ticks() - from; g++) {
+                planPlace[axis][from + g] = last.places()[axis][g];
+                planMove[axis][from + g] = last.moves()[axis][g];
+            }
+        }
+    }
+
+    private double soon(FastPlayer p, int from, double giveUpUnder) {
+        return room(p, from, Math.min(way.ticks(), from + AHEAD), giveUpUnder);
+    }
+
+    private void take(Move m) {
+        last = m.cone;
+        pushX = last.thrust[0];
+        pushZ = last.thrust[1];
+    }
+
+    List<Move> quick(double least) {
+        planPlace = new double[2][way.ticks() + 1];
+        planMove = new double[2][way.ticks() + 1];
+        plan(start, 0);
+        if (planRoom < least) return null;
+        int n = way.ticks();
+        List<List<Move>> layers = new ArrayList<List<Move>>();
+        layers.add(new ArrayList<Move>(Collections.singletonList(new Move(start.copy(), null, 0, start.yaw))));
+        int wide = 1;
+        Choice settled = now;
+        int harder = 0;
+        int until = -1;
+        boolean fresh = true;
+        for (int t = 0; !stop.getAsBoolean(); ) {
+            List<Move> layer = layers.get(t);
+            if (t > until) wide = 1;
+            if (fresh && t > 0 && !layer.isEmpty()) settles(layer.get(0).at, t);
+            boolean open = !fresh && t % AGAIN != 0 || plans(layer, t, least);
+            fresh = false;
+            List<Move> next = open ? next(layer, t, n - t <= LAST ? Math.min(WIDEST, LAST_WIDER * wide) : wide, least) : new ArrayList<Move>();
+            if (next == null) return null;
+            if (t + 1 == n && !next.isEmpty()) return chain(next.get(0));
+            if (!next.isEmpty()) {
+                t++;
+                while (layers.size() > t) layers.remove(t);
+                layers.add(next);
+                reached = Math.max(reached, t);
+                bestRoom = next.get(0).room;
+                continue;
+            }
+            if (t > until) {
+                if (layer.size() > 0 && t == reached) stuck = stuck(layer.get(0), t, 0) + why();
+                backs++;
+                harder = 0;
+            }
+            if (harder == HARDER.length) {
+                now = settled;
+                return null;
+            }
+            wide = HARDER[harder][0];
+            until = Math.max(until, t + 1);
+            t = Math.max(0, t - HARDER[harder++][1]);
+            fresh = true;
+        }
+        return null;
+    }
+
+    private void settles(FastPlayer p, int from) {
+        Choice had = now;
+        double room = room(p, from, -1.0);
+        Choice open = had.copy();
+        for (int axis = 0; axis < 2; axis++) {
+            for (int t = from + 1; t <= Math.min(way.ticks() - 1, from + AHEAD); t++) open.rests[axis][t] = way.rests[axis][t];
+        }
+        solve(open, p, from);
+        Choice clear = dive(open, p, from);
+        now = clear != null && clear.room > room ? clear : had;
+    }
+
+    private boolean plans(List<Move> layer, int t, double least) {
+        planRoom = -1.0;
+        for (int i = 0; i < layer.size() && i < PLANS && planRoom < least; i++) plan(layer.get(i).at, t);
+        if (planRoom < least) return false;
+        for (Move m : layer) {
+            m.room = soon(m.at, t, -1.0);
+            m.cone = last;
+        }
+        return true;
+    }
+
+    private List<Move> next(List<Move> layer, int t, int width, double least) {
+        int n = way.ticks();
+        List<Move> waiting = new ArrayList<Move>();
+        for (Move m : layer) {
+            take(m);
+            double[][] pull = last.pulls();
+            for (Move q : tries(m, t)) {
+                if (t + 1 == n && lands(q.at)) return Collections.singletonList(q);
+                q.most = most(m, q, t, m.room, pull);
+                waiting.add(q);
+            }
+            m.cone = null;
+        }
+        List<Move> next = new ArrayList<Move>();
+        if (t + 1 == n) return next;
+        waiting.sort((a, b) -> Double.compare(b.most, a.most));
+        double apart = width > 1 ? Math.max(ALIKE, APART * planRoom) : ALIKE;
+        int asked = 0;
+        for (Move q : waiting) {
+            if (stop.getAsBoolean()) return null;
+            double bar = next.size() < width ? least : Math.max(least, next.get(width - 1).room);
+            if (q.most < bar + (next.size() < width ? 0.0 : CLOSE) || next.size() >= width && asked >= QUICK_TRIES * width) break;
+            if (known(next, q, apart)) continue;
+            asked++;
+            q.room = soon(q.at, t + 1, bar);
+            if (q.room < bar) continue;
+            q.cone = last;
+            int at = next.size();
+            while (at > 0 && next.get(at - 1).room < q.room) at--;
+            next.add(at, q);
+        }
+        return new ArrayList<Move>(next.subList(0, Math.min(width, next.size())));
+    }
+
+    private double most(Move m, Move q, int t, double own, double[][] pull) {
+        double vx = Math.abs(m.at.motionX) < SLOW ? 0.0 : m.at.motionX;
+        double vz = Math.abs(m.at.motionZ) < SLOW ? 0.0 : m.at.motionZ;
+        double most = own;
+        if (way.steps.get(t).free(0)) most += pull[0][0] * (went(m.at, q.at, 0, t) - vx - pushX[0]);
+        if (way.steps.get(t).free(1)) most += pull[1][0] * (went(m.at, q.at, 1, t) - vz - pushZ[0]);
+        return most;
     }
 
     List<Move> land(double least) {
@@ -462,8 +693,8 @@ final class ExactLand {
                         continue;
                     }
                     q.most = own;
-                    if (freeX) q.most += pull[0][0] * (q.at.posX - m.at.posX - vx - wanted[0]);
-                    if (freeZ) q.most += pull[1][0] * (q.at.posZ - m.at.posZ - vz - wanted[1]);
+                    if (freeX) q.most += pull[0][0] * (went(m.at, q.at, 0, t) - vx - wanted[0]);
+                    if (freeZ) q.most += pull[1][0] * (went(m.at, q.at, 1, t) - vz - wanted[1]);
                     waiting.add(q);
                 }
             }
@@ -473,13 +704,14 @@ final class ExactLand {
                 if (stop.getAsBoolean()) return null;
                 double bar = next.size() < beam ? least : Math.max(least, next.get(beam - 1).room);
                 if (q.most < bar + (next.size() < beam ? 0.0 : CLOSE)) break;
-                if (known(next, q)) continue;
+                if (known(next, q, ALIKE)) continue;
                 q.room = room(q.at, t + 1, bar);
                 if (q.room < bar) continue;
                 int at = next.size();
                 while (at > 0 && next.get(at - 1).room < q.room) at--;
                 next.add(at, q);
             }
+            if (next.isEmpty()) stuck = stuck(layer.get(0), t, tried);
             layer = new ArrayList<Move>(next.subList(0, Math.min(beam, next.size())));
             reached = t + 1;
             bestRoom = layer.isEmpty() ? Double.NaN : layer.get(0).room;
@@ -490,9 +722,34 @@ final class ExactLand {
         return null;
     }
 
-    private static boolean known(List<Move> list, Move q) {
+    private String stuck(Move m, int t, int tried) {
+        room(m.at, t, -1.0);
+        ProofNode to = way.nodes.get(t + 1);
+        ExactLandStep step = way.steps.get(t);
+        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, " stuck %d fits %d at %.6f %.6f %.6f by %.6f %.6f %.6f %s wants %.6f %.6f y %.6f %.6f %s stop %.4f %.4f next %s", t, tried, m.at.posX, m.at.posY, m.at.posZ, m.at.motionX, m.at.motionY, m.at.motionZ, m.at.onGround,
+                pushX[0], pushZ[0], to.y, to.vy, to.ground, step.stop[0], step.stop[1], java.util.Arrays.toString(step.next)));
+        double wanted = Math.toDegrees(Math.atan2(-pushX[0], pushZ[0]));
+        int leap = m.at.onGround && to.y > m.at.posY + LEVEL ? FastMovement.JUMP : 0;
+        for (int keys : new int[] {W | SPRINT | leap, W | A | SPRINT | leap}) {
+            FastPlayer q = m.at.copy();
+            q.yaw = (float) ((keys & A) == 0 ? wanted : wanted + 45.0);
+            model.world(way.world(rules, t));
+            model.tick(q, keys);
+            out.append(String.format(Locale.ROOT, " got %.6f %.6f %.6f by %.6f %.6f %.6f %s fits %s", q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, q.onGround, fits(q, t + 1)));
+            out.append(String.format(Locale.ROOT, " gait %d wants %d", ProofNode.gait(q), to.gait));
+        }
+        out.append(" place ").append(java.util.Arrays.toString(places[t]));
+        return out.toString();
+    }
+
+    private double went(FastPlayer p, FastPlayer q, int axis, int t) {
+        if (way.back[axis][t] != 0.0 || way.still[axis][t]) return (axis == 0 ? q.motionX : q.motionZ) / way.steps.get(t).keep[axis];
+        return (axis == 0 ? q.posX - p.posX : q.posZ - p.posZ) / way.steps.get(t).share(axis);
+    }
+
+    private static boolean known(List<Move> list, Move q, double apart) {
         for (Move o : list) {
-            if (Math.abs(o.at.posX - q.at.posX) + Math.abs(o.at.posZ - q.at.posZ) + Math.abs(o.at.motionX - q.at.motionX) + Math.abs(o.at.motionZ - q.at.motionZ) < 1.0e-7
+            if (Math.abs(o.at.posX - q.at.posX) + Math.abs(o.at.posZ - q.at.posZ) + Math.abs(o.at.motionX - q.at.motionX) + Math.abs(o.at.motionZ - q.at.motionZ) < apart
                     && o.at.sprinting == q.at.sprinting) return true;
         }
         return false;

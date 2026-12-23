@@ -6,7 +6,7 @@ import java.util.TreeSet;
 final class ExactBlocks {
 
     static final double WEB_FALL = 0.05000000074505806D;
-    private static final double WEB_WALK = 0.25D;
+    static final double WEB_WALK = 0.25D;
     private static final double HALF = ProofRuleLines.HALF;
     private static final double INSET = ProofRuleLines.INSET;
     private static final double PAD = 1.0e-13;
@@ -14,7 +14,9 @@ final class ExactBlocks {
     private ExactBlocks() {
     }
 
-    static ProofSet slowed(ProofSet set) {
+    static ProofSet slowed(ProofSet moved) {
+        if (moved instanceof ExactLandSet) return ((ExactLandSet) moved).slowed(slowed(ExactLandSet.inner(moved)));
+        ProofSet set = moved;
         if (set instanceof ProofBox) {
             double x0 = -set.support(-1, 0, 0);
             double x1 = set.support(1, 0, 0);
