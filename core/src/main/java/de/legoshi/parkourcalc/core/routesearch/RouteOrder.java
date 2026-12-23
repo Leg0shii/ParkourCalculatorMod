@@ -91,6 +91,8 @@ final class RouteOrder {
     private static final boolean JUMPS = !"false".equals(System.getProperty("pkc.order.jumps"));
     private static final boolean ROOFS = !"false".equals(System.getProperty("pkc.order.roofs"));
     private static final double ROOF_BESIDE = 1.5;
+    private static final boolean STRIPS = !"false".equals(System.getProperty("pkc.order.strips"));
+    private static final int LETS = Integer.getInteger("pkc.order.lets", 4);
     private static final int JUMPS_OVER = 5;
     private static final int JUMPS_MOST = 3;
     private static final boolean DUCKS = !"false".equals(System.getProperty("pkc.order.ducks"));
@@ -729,7 +731,7 @@ final class RouteOrder {
     }
 
     private void jumps(RouteOrderLabel from, RouteOrderLabel to, RouteOrderLabel over, List<Integer> now, Map<List<Object>, Swap> all) {
-        if (over.surface == to.surface || over.node == null || over.bounce > 0.0) {
+        if (over.node == null || over.bounce > 0.0 || over.surface == to.surface && (!STRIPS || over != from)) {
             return;
         }
         List<Step> way = new ArrayList<Step>();
@@ -753,11 +755,13 @@ final class RouteOrder {
         List<Step> way = new ArrayList<Step>(first);
         int before = ticks;
         double far = far(from, to);
+        boolean strip = from.surface == to.surface;
+        int least = strip ? along.ticks : LAST_JUMP;
         for (int count = 1; count <= most; count++) {
             way.add(along);
             before += along.ticks;
-            jumped(from, to, way, new Step(to.node, Math.max(LAST_JUMP, (int) Math.ceil((far - JUMPS_SPARE) / JUMPS_SPEED) - before), PlanMap.NONE), before, now, all);
-            for (Step over : along.ticks > DUCKED ? Collections.<Step>emptyList() : beside(along.to)) {
+            jumped(from, to, way, new Step(to.node, Math.max(least, (int) Math.ceil((far - JUMPS_SPARE) / JUMPS_SPEED) - before), PlanMap.NONE), before, now, all);
+            for (Step over : strip || along.ticks > DUCKED ? Collections.<Step>emptyList() : beside(along.to)) {
                 if (over.to.surface == to.surface) {
                     continue;
                 }
@@ -2501,6 +2505,7 @@ final class RouteOrder {
         private void fly(PlanCells cells) {
             if (from.surface < 0) {
                 new PlanReach(map, this, false).start(limit());
+                lets(limit());
                 return;
             }
             if (from.bounce > 0.0) {
@@ -2508,6 +2513,42 @@ final class RouteOrder {
                 return;
             }
             new PlanReach(map, this, false).leave(from.surface, 0, cells, limit());
+        }
+
+        private void lets(int most) {
+            double height = map.origin.posY;
+            PlanHangs hangs = map.hangs(height, map.origin.motionY);
+            PlanReach reach = new PlanReach(map, null, false);
+            for (int ladder = 0; ladder < map.ladders.length && LETS > 0 && map.held == null; ladder++) {
+                PlanCells cells = map.ladders[ladder].wet() || !map.ladders[ladder].spans(height) ? null : reach.within(map.origin(), map.columns[ladder]);
+                for (int n = 1; n <= Math.min(LETS, most - 1) && cells != null; n++) {
+                    cells = reach.crept(cells, height, hangs.lowest(n), PlanReach.AIR_PUSH, PlanReach.SLIDE);
+                    for (PlanHangs.Way way : cells == null ? Collections.<PlanHangs.Way>emptyList() : hangs.ways(n)) {
+                        if ((way.presses >> n - 1 & 1) != 0 && map.ladders[ladder].spans(way.height)) {
+                            lets(ladder, way, n, cells);
+                        }
+                    }
+                    cells = cells == null ? null : reach.within(cells, map.columns[ladder]);
+                }
+            }
+        }
+
+        private void lets(int ladder, PlanHangs.Way way, int ticks, PlanCells cells) {
+            PlanReach.Leg leg = new PlanReach.Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP);
+            double motion = map.origin.motionY;
+            for (int t = 0; t < ticks; t++) {
+                boolean sneaks = (way.presses >> t & 1) != 0;
+                leg = sneaks ? leg.sneaking(ladder, t) : PlanReach.settled(motion) < -PlanReach.SLIDE ? leg.brushing(ladder, t) : leg;
+                motion = PlanReach.falling(PlanHangs.move(motion, sneaks));
+            }
+            List<Fall> falls = new ArrayList<Fall>();
+            fall(leg, cells.copy(), way.height, way.motion, ticks, 0, 0, falls);
+            for (Fall fall : falls) {
+                PlanReach.Leg to = fall.leg.bumped() ? leg.under(fall.leg.roof) : leg;
+                if (wants(fall.surface, fall.ticks)) {
+                    land(fall.leg.floor >= 0 ? to.over(fall.leg.floor) : to, fall.surface, fall.ticks, fall.cells, fall.bounce);
+                }
+            }
         }
 
         private boolean really(int tick, double height) {

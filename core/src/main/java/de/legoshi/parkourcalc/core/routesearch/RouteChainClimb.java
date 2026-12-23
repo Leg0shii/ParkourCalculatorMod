@@ -103,6 +103,9 @@ final class RouteChainClimb {
     }
 
     private static final int PIECE = 32;
+    private static final int PLACES = 24;
+    private static final long MIX = 0x9E3779B97F4A7C15L;
+    private static final double RANKS = 1 << 24;
     private static final double PLACE = 50.0;
     private static final double SPEED = 100.0;
     private static final int[][] SIDES = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -767,9 +770,14 @@ final class RouteChainClimb {
         if (all.size() <= KEPT) {
             return all;
         }
-        all.sort((a, b) -> Double.compare(a.left, b.left));
+        long[] order = new long[all.size()];
+        for (int i = 0; i < order.length; i++) {
+            order[i] = Math.round((Math.min(all.get(i).left, FAR) + FAR) * RANKS) << PLACES | i;
+        }
+        Arrays.sort(order);
         Map<Integer, List<Node>> parts = new HashMap<Integer, List<Node>>();
-        for (Node node : all) {
+        for (long at : order) {
+            Node node = all.get((int) (at & (1L << PLACES) - 1L));
             parts.computeIfAbsent(node.part, k -> new ArrayList<Node>()).add(node);
         }
         List<List<Node>> groups = new ArrayList<List<Node>>(parts.values());
@@ -810,10 +818,18 @@ final class RouteChainClimb {
         if (sorted.size() <= most) {
             return sorted;
         }
-        Map<Long, int[]> crowds = new HashMap<Long, int[]>();
+        int mask = Integer.highestOneBit(sorted.size()) * 4 - 1;
+        long[] places = new long[mask + 1];
+        int[] crowds = new int[mask + 1];
         List<List<Node>> rounds = new ArrayList<List<Node>>();
         for (Node node : sorted) {
-            int round = crowds.computeIfAbsent(16L * key(node.player, SPREAD, 4.0 * SPREAD, 0.0) + state(node.player), k -> new int[1])[0]++;
+            long place = 16L * key(node.player, SPREAD, 4.0 * SPREAD, 0.0) + state(node.player);
+            int at = (int) (place * MIX >>> 40) & mask;
+            while (crowds[at] > 0 && places[at] != place) {
+                at = at + 1 & mask;
+            }
+            places[at] = place;
+            int round = crowds[at]++;
             if (round == rounds.size()) {
                 rounds.add(new ArrayList<Node>());
             }

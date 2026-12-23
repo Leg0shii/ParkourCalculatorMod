@@ -48,7 +48,7 @@ final class ChainBench {
             res.found = true;
             res.best = at;
             long t1 = System.nanoTime();
-            boolean turns = new WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(keys, yaws) != null;
+            boolean turns = new WaveRoute(w0, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(keys, start.follows ? FacingTurn.followed(start.yaw, yaws) : yaws) != null;
             steps.append(String.format(Locale.ROOT, " turns %b in %.2f s", turns, (System.nanoTime() - t1) / 1e9));
             steps.append(String.format(Locale.ROOT, " [%d at %.1f s, cpu %.1f s]", keys.length, at, cpu() - cpuBefore));
             if (System.getProperty("pkc.chain.out") != null) {
