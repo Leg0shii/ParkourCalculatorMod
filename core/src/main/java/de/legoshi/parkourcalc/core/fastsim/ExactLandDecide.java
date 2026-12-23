@@ -22,7 +22,7 @@ final class ExactLandDecide implements ExactRun.Decide {
     private static final boolean ALIKE = Boolean.getBoolean("pkc.learn.alike");
     long anew;
     BooleanSupplier hard;
-    private static final long GRACE = Long.getLong("pkc.land.graceMs", 1500L) * 1000000L;
+    static final long GRACE = Long.getLong("pkc.land.graceMs", 1500L) * 1000000L;
     int threads = Integer.getInteger("pkc.learn.threads", 1);
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 

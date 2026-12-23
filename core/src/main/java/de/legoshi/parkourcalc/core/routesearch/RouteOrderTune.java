@@ -168,13 +168,13 @@ final class RouteOrderTune {
     int limit = MOST_TRIED;
     boolean cheap;
     boolean brief;
-    int patience = Integer.MAX_VALUE;
     private static final int EARNS = Integer.getInteger("pkc.order.earns", 10);
     private static final int EARNS_BEFORE = 3;
     private static final int EARNS_MORE = 5;
     private static final double EARNS_BLOCK = 20.0;
     private List<Grab> grabbed = Collections.emptyList();
     private Plan grabbedOf;
+    int patience = Integer.MAX_VALUE;
     private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
 

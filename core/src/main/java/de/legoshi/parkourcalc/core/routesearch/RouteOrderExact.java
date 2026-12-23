@@ -47,6 +47,7 @@ final class RouteOrderExact {
     private static final double GIVES = Double.parseDouble(System.getProperty("pkc.order.gives", "2.0e-6"));
     private static final double BEARS_FROM = 1.0e-7;
     private static final double BEARS_MOST = 1.0e-4;
+    private static final double ENOUGH = Double.parseDouble(System.getProperty("pkc.order.enough", "2"));
 
     private final RouteOrderFlight flight;
     private final boolean tells;
@@ -104,7 +105,7 @@ final class RouteOrderExact {
             }
             long t0 = System.nanoTime();
             flight.gives(GIVES);
-            PlanSearch.Given steered = steer(from, begins, last.tick, wish * wishX, wish * wishZ, text);
+            PlanSearch.Given steered = steer(from, begins, last.tick, wish * wishX, wish * wishZ, Math.max(flight.fits, ENOUGH * last.miss), text);
             flight.gives(Double.POSITIVE_INFINITY);
             text.append(String.format(Locale.ROOT, " in %.2f s", (System.nanoTime() - t0) / 1.0e9));
             if (steered != null) {
@@ -121,7 +122,7 @@ final class RouteOrderExact {
         return null;
     }
 
-    private PlanSearch.Given steer(FastPlayer from, int begins, int n, double wishX, double wishZ, StringBuilder text) {
+    private PlanSearch.Given steer(FastPlayer from, int begins, int n, double wishX, double wishZ, double enough, StringBuilder text) {
         Movement189 movement = Movement189.on(worlds.apply(begins));
         WaveSearch.Goal reach = WaveRoute.reach(goal);
         FastPlayer at = from.copy();
@@ -156,7 +157,7 @@ final class RouteOrderExact {
             double cheapest = Double.MAX_VALUE;
             String refused = "";
             int[] ways = !must && much >= SLIM_FROM && much <= SLIM_TO ? SLIM : PLAIN;
-            for (int next = 0; next < 2 * ways.length && cheapest > flight.fits; next++) {
+            for (int next = 0; next < 2 * ways.length && cheapest > enough; next++) {
                 int way = ways[next % ways.length];
                 boolean slim = way == SLIMMED;
                 if (next == ways.length) {

@@ -78,6 +78,10 @@ final class ExactStart {
         player.jumpMovementFactor = 0.026F;
     }
 
+    double[] area() {
+        return new double[] {places[0], places[2], places[1], places[5]};
+    }
+
     ProofTiles.Tile tile(FastWorld world) {
         return new ProofTiles.Tile(-1, places[0] + (walled(world, 0, places[0], -1) ? SHY : 0.0), places[2] - (walled(world, 0, places[2], 1) ? SHY : 0.0),
                 places[1] + (walled(world, 1, places[1], -1) ? SHY : 0.0), places[5] - (walled(world, 1, places[5], 1) ? SHY : 0.0));
