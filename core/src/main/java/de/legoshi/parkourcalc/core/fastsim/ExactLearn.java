@@ -294,6 +294,7 @@ final class ExactLearn {
         volatile double[][] rows;
         double[] box;
         boolean slowed;
+        String held = "";
 
         Spot(int tick, double y, double vy, boolean ground, int gait) {
             this.tick = tick;
@@ -304,7 +305,7 @@ final class ExactLearn {
         }
 
         String key() {
-            return slowed ? where() + SLOWED : where();
+            return slowed ? where() + held + SLOWED : where() + held;
         }
 
         String where() {
@@ -727,6 +728,9 @@ final class ExactLearn {
     private final double[][] states;
     private static final Bunch NEW = new Bunch();
     private static final String SLOWED = " slowed";
+    private static final boolean HELD = !"false".equals(System.getProperty("pkc.learn.held"));
+    private static final double NEAR_WALL = 1.0e-6;
+    private static final double SAME_LINE = 1.0e-9;
     private static final boolean ARCS = !"false".equals(System.getProperty("pkc.learn.arcs"));
     private final Map<Integer, Arc> cutArcs = new HashMap<Integer, Arc>();
     private final Map<Integer, Arc> betweenArcs = new HashMap<Integer, Arc>();
@@ -901,6 +905,7 @@ final class ExactLearn {
         out = new Spot(s.tick, s.y, s.vy, s.ground, s.gait);
         out.tiles.addAll(s.tiles);
         out.box = s.box;
+        out.held = s.held;
         out.slowed = true;
         spots.put(out.key(), out);
         return out;
@@ -931,6 +936,40 @@ final class ExactLearn {
         }
         spots.put(key, s);
         return s;
+    }
+
+    private Spot held(Spot s, ProofNode arrives, ExactLandStep step) {
+        if (s == null || !HELD || step.unknown || step.free(0) && step.free(1)) return s;
+        StringBuilder lines = new StringBuilder();
+        List<ProofNode> kept = new ArrayList<ProofNode>(s.tiles);
+        for (int axis = 0; axis < 2; axis++) {
+            if (step.free(axis)) continue;
+            double stop = step.stop[axis];
+            boolean up = Math.abs(step.next[2 * axis] - stop) < NEAR_WALL;
+            boolean down = Math.abs(step.next[2 * axis + 1] - stop) < NEAR_WALL;
+            if (up == down || behind(rules.tile(arrives), axis, stop, up)) continue;
+            int before = kept.size();
+            for (int i = kept.size() - 1; i >= 0; i--) if (behind(rules.tile(kept.get(i)), axis, stop, up)) kept.remove(i);
+            if (kept.size() < before) lines.append(" held ").append(axis).append(up).append(Double.doubleToLongBits(stop));
+        }
+        if (lines.length() == 0) return s;
+        if (kept.isEmpty()) return null;
+        String key = s.where() + lines;
+        Spot out = spots.get(key);
+        if (out != null) return out;
+        out = new Spot(s.tick, s.y, s.vy, s.ground, s.gait);
+        out.tiles.addAll(kept);
+        out.box = new double[] {FAR, -FAR, FAR, -FAR, FAR, -FAR, FAR, -FAR};
+        for (ProofNode m : kept) Bunch.hull(out.box, box(m.set));
+        out.held = lines.toString();
+        spots.put(key, out);
+        return out;
+    }
+
+    private static boolean behind(ProofTiles.Tile tile, int axis, double stop, boolean up) {
+        double low = axis == 0 ? tile.x0 : tile.z0;
+        double high = axis == 0 ? tile.x1 : tile.z1;
+        return up ? low >= stop - SAME_LINE : high <= stop + SAME_LINE;
     }
 
     private static boolean touches(ExactLandStep step, double[] box) {
@@ -973,7 +1012,7 @@ final class ExactLearn {
                         kinds.computeIfAbsent("goal " + m.kind(), k -> new ArrayList<Move>()).add(m);
                     }
                     if (next.tick >= problem.horizon || trail.within(next.tick, next.y, next.y, next.vy, next.vy, next.ground, plain) == null) return;
-                    Spot to = spot(bare);
+                    Spot to = held(spot(bare), bare, step);
                     if (to == null) return;
                     Move m = new Move(n, box, tile, bare, step, null, speed, seeks ? INNER : INSIDE);
                     m.mode = mode;
