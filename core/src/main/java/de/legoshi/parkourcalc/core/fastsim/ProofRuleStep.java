@@ -909,11 +909,30 @@ final class ProofRuleStep {
         for (Held h : held) {
             backs = h.backs;
             past = h.past;
+            reaches(0, h.x);
+            reaches(1, h.z);
             emit(null, h.both, h.x, h.z, h.low, h.high, h.after, h.ground, 1.0D);
         }
         backs = 15;
         past = null;
         held.clear();
+    }
+
+    private void reaches(int axis, Part part) {
+        if (part.side > 0) past[2 * axis] = part.stop - SLACK;
+        if (part.side < 0) past[2 * axis + 1] = part.stop + SLACK;
+    }
+
+    private ProofRuleSpread touching(Part x, Part z) {
+        if (x.free() && z.free()) return whole;
+        int axis = x.free() ? 1 : 0;
+        Part part = x.free() ? z : x;
+        String key = "wall " + axis + " " + part.side + " " + part.stop;
+        if (spreads.containsKey(key)) return spreads.get(key);
+        ProofSet cut = part.side < 0 ? crept.cutNext(axis, Double.NEGATIVE_INFINITY, part.stop + SLACK) : crept.cutNext(axis, part.stop - SLACK, Double.POSITIVE_INFINITY);
+        ProofRuleSpread spread = cut == null ? null : new ProofRuleSpread(cut, -1);
+        spreads.put(key, spread);
+        return spread;
     }
 
     private boolean edgeAt(double low, double high, double dy, double vy, boolean lifted) {
@@ -958,6 +977,8 @@ final class ProofRuleStep {
 
     private void edgeCell(Part x, Part z, double[] box, double low, double high, double after, boolean ground) {
         boolean free = x.free() && z.free();
+        ProofRuleSpread whole = touching(x, z);
+        if (whole == null) return;
         if (floating || free && open(x.rep, z.rep)) {
             if (floating || z.cell == cells[1] && bridged(0, x.cell, reachLow[0], reachHigh[0])
                     || x.cell == cells[0] && bridged(1, z.cell, reachLow[1], reachHigh[1])) {
