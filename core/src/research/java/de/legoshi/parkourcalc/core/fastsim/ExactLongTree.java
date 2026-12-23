@@ -16,7 +16,7 @@ public final class ExactLongTree {
     private static final Pattern PASS = Pattern.compile("PASS .* first (-?\\d+) stopped false .*");
     private static final double SPEED = 0.68;
     private static final double WIDEST = Double.parseDouble(System.getProperty("pkc.tree.widest", "8"));
-    private static final int CANDIDATES = Integer.getInteger("pkc.tree.candidates", 2);
+    private static final int CANDIDATES = Integer.getInteger("pkc.tree.candidates", 3);
     private static final double ASK = Double.parseDouble(System.getProperty("pkc.tree.ask", "20"));
     private static final int SHORT = Integer.getInteger("pkc.tree.short", 45);
     private static final int CLASSES = Integer.getInteger("pkc.tree.classes", 2);
@@ -31,6 +31,7 @@ public final class ExactLongTree {
     private final long begin = System.nanoTime();
     private final Map<String, Part> known = new HashMap<String, Part>();
     private final java.util.TreeSet<String> unseen = new java.util.TreeSet<String>();
+    private final List<double[]> hints = new ArrayList<double[]>();
     private int number;
     private int sets;
 
@@ -84,6 +85,7 @@ public final class ExactLongTree {
         boolean split;
         boolean refined;
         List<Stop> way = new ArrayList<Stop>();
+        final List<Stop> known = new ArrayList<Stop>();
         double[] gate;
         Part without;
         Part first;
@@ -198,7 +200,25 @@ public final class ExactLongTree {
             if (top != null && apart(p, top)) p.way.add(new Stop(tick, top));
         }
         if (p.way.isEmpty() && !p.over) guess(p, given);
+        hinted(p, given);
         say("TABLE %d from %s to %s bans %d limit %d at least %d%s stops %d in %.1f s", p.id, told(p.from), told(p.to), p.bans.size(), p.limit, p.table, p.over ? " or more" : "", p.way.size(), (System.nanoTime() - since) / 1e9);
+    }
+
+    private void hinted(Part p, ExactCase given) {
+        p.known.clear();
+        for (double[] h : hints) {
+            ProofMap.Pad best = null;
+            for (ProofMap.Pad q : given.map.useful()) {
+                if (q.touch() || q.slime || Math.abs(q.low - h[4]) > 1.0e-6 || q.x1 <= h[0] + 0.8 || q.x0 >= h[1] - 0.8 || q.z1 <= h[2] + 0.8 || q.z0 >= h[3] - 0.8) continue;
+                if (best == null || q.fromStart + q.toGoal < best.fromStart + best.toGoal) best = q;
+            }
+            if (best == null) continue;
+            double[] top = gate(given, h[4], h[0] + 0.8, h[1] - 0.8, h[2] + 0.8, h[3] - 0.8);
+            if (top == null || !apart(p, top)) continue;
+            boolean same = false;
+            for (Stop o : p.known) same |= meets(o.top, top);
+            if (!same) p.known.add(new Stop(p.table * best.fromStart / Math.max(1, best.fromStart + best.toGoal), top));
+        }
     }
 
     private void guess(Part p, ExactCase given) {
@@ -303,7 +323,7 @@ public final class ExactLongTree {
         p.split = true;
         int middle = p.table / 2;
         List<Stop> near = new ArrayList<Stop>();
-        for (Stop s : p.way) {
+        for (Stop s : p.known.isEmpty() ? p.way : p.known) {
             boolean same = false;
             for (Stop o : near) same |= told(o.top).equals(told(s.top));
             if (!same) near.add(s);
@@ -451,6 +471,15 @@ public final class ExactLongTree {
             one.limit = most;
             tree.ask(one, most, Double.parseDouble(System.getProperty("pkc.long.seconds", "150")));
             return;
+        }
+        if (System.getProperty("pkc.tree.hints") != null) {
+            List<FastPlayer> way = ProofMain.route(p, System.getProperty("pkc.tree.hints"));
+            for (int i = 1; i < way.size(); i++) {
+                if (!way.get(i).onGround || way.get(i - 1).onGround) continue;
+                double[] top = ExactLongGates.top(p, way.get(i));
+                if (top != null) tree.hints.add(top);
+            }
+            say("HINTS %d", tree.hints.size());
         }
         Part root = tree.part(null, end, bans, Math.min(most, Integer.getInteger("pkc.tree.first", most)));
         int shown = 0;
