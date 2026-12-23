@@ -118,7 +118,7 @@ public final class CalmerLength {
         long end = began + config.nanos;
         BooleanSupplier over = () -> config.cancelled.getAsBoolean() || System.nanoTime() > end;
         int most = Math.min(least + MORE, WindowRollout.MAX_TICKS);
-        PlanForward ways = known != null && known.map.timed == null && PlanTimed.of(worlds == null ? world : worlds[0], worlds, most + 1, origin, goal.region()) == null ? new PlanForward(known.map, most, over) : null;
+        PlanForward ways = known != null && known.map.timed == null && PlanTimed.of(worlds == null ? world : worlds[0], worlds, most + 1, origin, goal.region()) == null ? known.last() > most && known.whole() ? known : new PlanForward(known.map, most, over) : null;
         for (int ticks = least + 1; ticks <= most && !over.getAsBoolean(); ticks++) {
             long now = System.nanoTime();
             RouteSiblings.Config c = new RouteSiblings.Config();

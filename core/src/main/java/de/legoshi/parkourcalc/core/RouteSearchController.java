@@ -5278,7 +5278,7 @@ public final class RouteSearchController {
             if (f == null) throw new java.util.concurrent.CancellationException("the run is over");
             FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
             FastWorld base = timeline != null ? timeline[0] : f.world;
-            return new WaveRoute(base, f.start, goal, field, template).timeline(timeline);
+            return new WaveRoute(base, f.start, goal, field, template).timeline(timeline).planned(planned);
         } finally {
             SimTrace.enter(was);
         }

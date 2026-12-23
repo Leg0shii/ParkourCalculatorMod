@@ -23,6 +23,7 @@ final class RouteSiblings {
         long nanos;
         long steadyNanos = STEADY_NANOS;
         long extraNanos;
+        PlanForward ways;
         BooleanSupplier cancelled = () -> false;
     }
 
@@ -119,12 +120,13 @@ final class RouteSiblings {
         this.goal = goal;
         this.solver = solver;
         this.config = config;
+        this.base = config.ways;
         this.end = System.nanoTime() + config.nanos;
         touches = new RouteTouches(new RouteLanding(world, worlds, origin, goal, this::over), Math.max(1, config.threads / 2));
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again%s%s", landed, seen, kinds.size(), calmed, again, broken > 0 ? ", " + broken + " threw" : "", note.toString() + stretched + touches.note());
+        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again%s%s", landed, seen, kinds.size(), calmed, again, broken > 0 ? ", " + broken + " threw" : "", (config.ways == null ? "" : ", known map") + note + stretched + touches.note());
     }
 
     PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result known) {
