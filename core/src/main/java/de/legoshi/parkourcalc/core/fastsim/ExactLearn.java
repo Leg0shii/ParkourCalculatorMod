@@ -1026,6 +1026,7 @@ final class ExactLearn {
     private static final int PULL = 4;
     private static final int MOVING = 5;
     private static final int STRENGTH = 6;
+    private static final boolean MIXED_FIRST = !"false".equals(System.getProperty("pkc.learn.mixedFirst"));
     static final String[] KINDS = {" half ", " sign ", " rest ", " slide ", " pull ", " moving ", " push "};
     private final List<Split> levels = new ArrayList<Split>();
     private BitSet blame = new BitSet();
@@ -3131,6 +3132,7 @@ final class ExactLearn {
             most = off;
             best = i;
         }
+        if (best >= 0 && MIXED_FIRST && part[best / 2].mixed) return new Split(HALVES, best / 2, part[best / 2]);
         if (best >= 0) return new Split(SIGN, best, null);
         most = 1.0e-9;
         for (int i = 2 * base; i < 2 * length; i++) {
