@@ -1279,6 +1279,7 @@ final class ProofMap {
                 }
             }
         }
+        made = strung(made);
         ledges = made.size();
         if (made.isEmpty()) return;
         pads.addAll(made);
@@ -1296,6 +1297,33 @@ final class ProofMap {
             if (place[0] >= q.x0 && place[1] <= q.x1 && place[2] >= q.z0 && place[3] <= q.z1) return true;
         }
         return false;
+    }
+
+    private static List<Pad> strung(List<Pad> made) {
+        Map<List<Object>, List<Pad>> lines = new LinkedHashMap<List<Object>, List<Pad>>();
+        for (Pad p : made) lines.computeIfAbsent(Arrays.<Object>asList(p.x0, p.x1, p.low, p.high, p.hang, p.slime, p.risen, p.sunk, Arrays.hashCode(p.near)), any -> new ArrayList<Pad>()).add(p);
+        List<Pad> out = new ArrayList<Pad>();
+        for (List<Pad> line : lines.values()) {
+            line.sort((a, b) -> Double.compare(a.z0, b.z0));
+            Pad last = null;
+            for (Pad p : line) {
+                if (last == null || p.z0 > last.z1 || !Arrays.equals(p.near, last.near)) {
+                    out.add(p);
+                    last = p;
+                    continue;
+                }
+                if (p.z1 <= last.z1) continue;
+                Pad joined = new Pad(last.x0, last.x1, last.z0, p.z1, p.low, p.high, false, p.slime);
+                joined.near = p.near;
+                joined.hang = p.hang;
+                joined.snags = true;
+                joined.risen = p.risen;
+                joined.sunk = p.sunk;
+                out.set(out.size() - 1, joined);
+                last = joined;
+            }
+        }
+        return out;
     }
 
     private static void widen(List<double[]> places, double[] place) {
