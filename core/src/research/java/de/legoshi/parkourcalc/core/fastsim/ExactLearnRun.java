@@ -36,6 +36,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
         ExactLearn.Edge root = e;
         while (root != null && !truth.containsKey(root)) root = root.parent;
         if (root == null) return null;
+        if (e.slowed && ran.contains(root)) return null;
         double[] s = truth.get(root);
         if (!reaches(e.to, after.get(root))) return null;
         for (ExactLearn.Move m : e.all.moves) if (real(m, s, after.get(root)) && fits(e, m, s, after.get(root))) return s;
@@ -73,6 +74,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
         return true;
     }
 
+    private final Set<ExactLearn.Edge> ran = Collections.newSetFromMap(new IdentityHashMap<ExactLearn.Edge, Boolean>());
     BiPredicate<Integer, Integer> pressed = (tick, mode) -> true;
 
     int follow(List<FastPlayer> real) {
@@ -98,6 +100,7 @@ final class ExactLearnRun implements ExactLearn.Judge {
                     truth.put(e, s);
                     now.put(e, p);
                     after.put(e, b);
+                    if (a.sprinting) ran.add(e);
                     if (e.to != null) then.add(e.to);
                 }
             }

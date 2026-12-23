@@ -733,6 +733,9 @@ final class ExactLearn {
                     if (base == run && most > BOOST) continue;
                     add(out, both ? base : STRAIGHT * base, turn, wide, k > 1 && k < 7);
                     add(out, both ? SNEAKING * Math.sqrt(2.0) * base : SNEAKING * base, turn, wide, true);
+                    if (!both) {
+                        add(out, Math.sqrt(0.5) * base, turn, wide, true);
+                    }
                 }
             }
             return out;
@@ -749,6 +752,7 @@ final class ExactLearn {
         final int[] fixed = new int[CODES];
         final int[] mixtures = new int[CODES + 1];
         Edge parent;
+        boolean slowed;
         private volatile double[] speeds;
         volatile boolean closed;
         volatile double[] open;
@@ -768,6 +772,7 @@ final class ExactLearn {
             Edge e = new Edge(to, all);
             System.arraycopy(fixed, 0, e.fixed, 0, CODES);
             e.parent = this;
+            e.slowed = slowed;
             e.arcs.addAll(arcs);
             e.arcs.add(a);
             e.cuts.addAll(cuts);
@@ -813,6 +818,7 @@ final class ExactLearn {
             System.arraycopy(fixed, 0, e.fixed, 0, CODES);
             System.arraycopy(mixtures, 0, e.mixtures, 0, CODES + 1);
             e.parent = this;
+            e.slowed = slowed;
             e.closed = closed;
             e.open = open;
             e.dead.addAll(dead);
@@ -864,6 +870,7 @@ final class ExactLearn {
                 Edge e = new Edge(to, b);
                 System.arraycopy(now, 0, e.fixed, 0, CODES);
                 e.parent = this;
+                e.slowed = slowed;
                 e.arcs.addAll(arcs);
                 e.cuts.addAll(cuts);
                 e.dead.addAll(dead);
@@ -1594,6 +1601,7 @@ final class ExactLearn {
             }
         }
         out.sort((a, b) -> Integer.compare(a.rank(), b.rank()));
+        for (Edge e : out) e.slowed = s.slowed;
         s.first = out.toArray(new Edge[0]);
         s.edges = s.first;
     }
