@@ -1197,7 +1197,7 @@ public final class RouteChain {
     }
 
     long aside() {
-        return ASIDE ? aside.get() : 0L;
+        return ASIDE && config.crew.shares(config.threads) ? aside.get() : 0L;
     }
 
     private Leg record() {
