@@ -120,6 +120,8 @@ public final class RouteChain {
     private static final int MOST_ARRIVALS = 40;
     private static final int[] LOOKS = {60, 90};
     private static final int[] FAR_LOOKS = {90};
+    private static final boolean ASIDE = !"false".equals(System.getProperty("pkc.route.chainAside"));
+    static final long SERVE_MILLIS = 20L;
     private static final int PIONEERS = Integer.getInteger("pkc.route.chainPioneers", 3);
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
     private static final int[] NEAR_LOOKS = {60};
@@ -247,6 +249,7 @@ public final class RouteChain {
         boolean climbed;
         boolean cornered;
         boolean eager;
+        boolean placed;
 
         Leg(Stop from, RouteChainMap.Node to, int least, double hops) {
             this(from, to, least, hops, null);
@@ -380,6 +383,7 @@ public final class RouteChain {
                 ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, under() - from.tick), () -> over() || !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
             } finally {
                 config.crew.climbing(-1);
+                aside.addAndGet(System.nanoTime() - t0);
             }
             work += climb.work();
             note(String.format(Locale.ROOT, "corner %s at %d to %s x %.2f to %.2f, z %.2f to %.2f: %s, %.1fM in %.1f s", map.name(from.node), from.tick, map.name(to), aim.region().min.x, aim.region().max.x, aim.region().min.z, aim.region().max.z, !possible ? "closed" : ticks < 0 ? "none" : ticks + " ticks", climb.work() / 1.0e6, (System.nanoTime() - t0) / 1.0e9));
@@ -440,16 +444,17 @@ public final class RouteChain {
         private void kicks(long t0) {
             long before = kick.work();
             boolean had = past(to);
-            config.crew.kicking(to.surface, 1);
+            config.crew.kicking(to.surface, placed, 1);
             boolean on;
             try {
                 on = RouteChainSwim.slice(kick, tier - 1, () -> over() || !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws));
             } finally {
-                config.crew.kicking(to.surface, -1);
+                config.crew.kicking(to.surface, placed, -1);
             }
             work += Math.max(1L, kick.work() - before);
             kickWork += Math.max(1L, kick.work() - before);
             kickNanos += System.nanoTime() - t0;
+            aside.addAndGet(System.nanoTime() - t0);
             nanos += System.nanoTime() - t0;
             if (!on) {
                 kick = null;
@@ -481,6 +486,20 @@ public final class RouteChain {
                 nanos += System.nanoTime() - t0;
                 return;
             }
+            placed = swims && config.crew.shares(config.threads) && !(kickWork > 0L && kick == null);
+            if (placed && !config.crew.seeks(to.surface, config.threads, settled())) {
+                return;
+            }
+            try {
+                searches(t0);
+            } finally {
+                if (placed) {
+                    config.crew.leaves(to.surface);
+                }
+            }
+        }
+
+        private void searches(long t0) {
             if (swims && kicks()) {
                 kicks(t0);
                 return;
@@ -556,6 +575,7 @@ public final class RouteChain {
     private volatile int outside = Integer.MAX_VALUE;
     private final RouteChainSeams seams;
     private final RouteChainSeams.Config sewing = new RouteChainSeams.Config();
+    private final AtomicLong aside = new AtomicLong();
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
@@ -771,6 +791,9 @@ public final class RouteChain {
             }
             while (idle < IDLE_NANOS) {
                 if (first != null && !finished() && first.join()) {
+                    continue;
+                }
+                if (!over() && config.crew.serve(config.threads, SERVE_MILLIS)) {
                     continue;
                 }
                 Leg leg = take();
@@ -1171,6 +1194,10 @@ public final class RouteChain {
             next = !leg.busy && (next == null || leg.spent() - leg.stayed < next.spent() - next.stayed) ? leg : next;
         }
         return running >= Math.max(1, config.threads / 2) ? null : next;
+    }
+
+    long aside() {
+        return ASIDE ? aside.get() : 0L;
     }
 
     private Leg record() {
