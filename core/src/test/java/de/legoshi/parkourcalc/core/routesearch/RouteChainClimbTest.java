@@ -72,6 +72,34 @@ public class RouteChainClimbTest {
     }
 
     @Test
+    public void theLastRunHitsTheEdgeOfTheVine() {
+        FastWorld world = world(true);
+        FastPlayer from = new FastPlayer();
+        new Movement189(new FastWorld(0, 0, 0, 1, 1, 1)).setPosition(from, 9.63552, 1.05711, 10.07245);
+        from.motionX = 0.02109;
+        from.motionY = -0.0784;
+        from.motionZ = 0.06593;
+        List<Integer> lengths = new ArrayList<Integer>();
+        RouteChainClimb climb = new RouteChainClimb(new FastWorld[]{world}, from.copy(), top());
+        assertTrue(climb.possible());
+        int first = climb.search(RouteChainClimb.MOST, () -> false, (player, keys, yaws) -> {
+            FastPlayer p = from.copy();
+            Movement189 movement = new Movement189(world);
+            for (int i = 0; i < keys.length; i++) {
+                p.yaw = yaws[i];
+                movement.tick(p, keys[i]);
+            }
+            assertTrue(p.onGround);
+            assertEquals(2.0, p.posY, 1.0e-9);
+            assertEquals(player.posX, p.posX, 0.0);
+            assertEquals(player.posZ, p.posZ, 0.0);
+            lengths.add(keys.length);
+        });
+        assertEquals(lengths.get(0).intValue(), first);
+        assertTrue("" + first, first <= 20);
+    }
+
+    @Test
     public void withoutTheSecondVineThereIsNoWay() {
         assertFalse(new RouteChainClimb(new FastWorld[]{world(false)}, start(), top()).possible());
     }
