@@ -972,7 +972,8 @@ final class ProofRuleStep {
             return (reachHigh[axis] <= base[1] || lines[axis].high(part.cell) <= base[1] + SLACK / 2)
                     && (reachLow[axis] >= base[0] || lines[axis].low(part.cell) >= base[0] - SLACK / 2);
         }
-        return part.stop == base[part.side > 0 ? 1 : 0];
+        double stop = base[part.side > 0 ? 1 : 0];
+        return axis == 0 ? part.stop == stop : part.noFurther(stop);
     }
 
     private void edgeCell(Part x, Part z, double[] box, double low, double high, double after, boolean ground) {
