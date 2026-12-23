@@ -1,7 +1,10 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -15,6 +18,8 @@ public final class ExactGateLevels {
     private static final double GAP = 1.0e-3;
     private static final double SOON = Double.parseDouble(System.getProperty("pkc.gate.soonTree", "2"));
     private static final int SMALL = Integer.getInteger("pkc.gate.smallTree", 400);
+
+    private static final int LATER = Integer.getInteger("pkc.gate.later", 2);
 
     private static final class Level {
         double low;
@@ -56,9 +61,6 @@ public final class ExactGateLevels {
             if (!single && places > SMALL) return UNKNOWN;
             return tree.decide(trail, open, Math.min(nanos, single ? each : (long) (SOON * 1.0e9)));
         }
-    }
-
-    private ExactGateLevels() {
     }
 
     private static List<Level> levels(List<ProofSearch.Entry> layer) {
@@ -138,64 +140,182 @@ public final class ExactGateLevels {
         ExactCase c = new ExactCase(null, world, start, to, horizon, true);
         System.out.println(String.format(Locale.ROOT, "READY %.1f s, unseen %s", (System.nanoTime() - stop) / 1e9 + Double.parseDouble(args[8]), c.unseen()));
         Deque<Part> todo = new ArrayDeque<Part>();
-        Part first = new Part();
-        String known = System.getProperty("pkc.gate.heights");
-        if (known != null) for (String one : known.split(";")) {
-            String[] v = one.split(":");
-            first.heights.put(Integer.parseInt(v[0]), new double[] {Double.parseDouble(v[1]), Double.parseDouble(v[2])});
-        }
-        todo.push(first);
-        int refused = 0;
-        int open = 0;
-        int cuts = 0;
-        List<ExactRun.Pass> all = ExactRun.passes();
-        while (!todo.isEmpty() && System.nanoTime() < stop) {
-            Part now = todo.pop();
-            ExactRun run = new ExactRun(c);
-            run.threads = 1;
-            run.gate = new ExactGate(to);
-            run.gate.heights.putAll(now.heights);
-            if (!"-".equals(args[6])) for (String one : args[6].split(";")) {
+        Path left = folder.resolve("levels-" + args[9] + "-left.txt");
+        Path told = folder.resolve("levels-" + args[9] + "-done.txt");
+        if (Files.exists(left)) for (String line : Files.readAllLines(left, StandardCharsets.UTF_8)) todo.addLast(read(line));
+        else {
+            Part first = new Part();
+            String known = System.getProperty("pkc.gate.heights");
+            if (known != null) for (String one : known.split(";")) {
                 String[] v = one.split(":");
-                run.gate.pins.put(Integer.parseInt(v[0]) - from, ExactGatePins.goal(Double.parseDouble(v[1]), Double.parseDouble(v[2]), Double.parseDouble(v[3]), Double.parseDouble(v[4]), Double.parseDouble(v[5])));
+                first.heights.put(Integer.parseInt(v[0]), new double[] {Double.parseDouble(v[1]), Double.parseDouble(v[2])});
             }
-            if (now.trail != null) {
-                run.trail = now.trail;
-                run.passes = new ArrayList<ExactRun.Pass>(all.subList(1, all.size()));
+            todo.push(first);
+            Files.write(told, ("QUESTION from " + args[2] + " " + from + " to " + args[4] + " by " + limit + " pins " + args[6] + " heights from tick " + from + ": " + known + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+        String levels = System.getProperty("pkc.gate.allowed");
+        Map<Integer, double[]> allowed = new TreeMap<Integer, double[]>();
+        if (levels != null) for (String line : Files.readAllLines(Paths.get(levels), StandardCharsets.UTF_8)) {
+            String[] v = line.trim().split(" ");
+            double[] pairs = new double[v.length - 1];
+            for (int i = 0; i < pairs.length; i++) pairs[i] = Double.parseDouble(v[i + 1]);
+            allowed.put(Integer.parseInt(v[0]) - from, pairs);
+        }
+        ExactGateLevels all = new ExactGateLevels(c, to, from, horizon, args[6], each, stop, todo, told);
+        all.allowed.putAll(allowed);
+        all.kept = folder.resolve("levels-" + args[9] + "-kept.txt");
+        int workers = Integer.getInteger("pkc.gate.workers", 1);
+        Thread[] threads = new Thread[workers];
+        for (int i = 0; i < workers; i++) {
+            threads[i] = new Thread(all::work, "levels-" + i);
+            threads[i].start();
+        }
+        for (Thread t : threads) t.join();
+        if (all.broken != null) throw new IllegalStateException(all.broken);
+        StringBuilder rest = new StringBuilder();
+        for (Part one : todo) rest.append(write(one)).append('\n');
+        Files.write(left, rest.toString().getBytes(StandardCharsets.UTF_8));
+        System.out.println("DONE " + (todo.isEmpty() && all.open == 0 ? "NOTHING LEFT" : "NOT CLOSED") + " refused " + all.refused + " open " + all.open + " cut " + all.cuts + " left " + todo.size());
+        for (Part one : todo) System.out.println("LEFT" + one.name);
+    }
+
+    private final ExactCase problem;
+    private final ProofSearch.Goal to;
+    private final int from;
+    private final int horizon;
+    private final String pins;
+    private final long each;
+    private final long stop;
+    private final Deque<Part> todo;
+    private final Path told;
+    private final List<ExactRun.Pass> passes = ExactRun.passes();
+    private final Map<Integer, double[]> allowed = new TreeMap<Integer, double[]>();
+    private Path kept;
+    private int busy;
+    private int refused;
+    private int open;
+    private int cuts;
+    private Throwable broken;
+
+    private ExactGateLevels(ExactCase problem, ProofSearch.Goal to, int from, int horizon, String pins, long each, long stop, Deque<Part> todo, Path told) {
+        this.problem = problem;
+        this.to = to;
+        this.from = from;
+        this.horizon = horizon;
+        this.pins = pins;
+        this.each = each;
+        this.stop = stop;
+        this.todo = todo;
+        this.told = told;
+    }
+
+    private static String write(Part one) {
+        StringBuilder out = new StringBuilder(one.depth + "|" + one.clean + "|" + one.name + "|");
+        for (Map.Entry<Integer, double[]> e : one.heights.entrySet()) out.append(e.getKey()).append(':').append(e.getValue()[0]).append(':').append(e.getValue()[1]).append(';');
+        return out.toString();
+    }
+
+    private static Part read(String line) {
+        String[] f = line.split("\\|", -1);
+        Part out = new Part();
+        out.depth = Integer.parseInt(f[0]);
+        out.clean = Boolean.parseBoolean(f[1]);
+        out.name = f[2];
+        for (String one : f[3].split(";")) {
+            if (one.isEmpty()) continue;
+            String[] v = one.split(":");
+            out.heights.put(Integer.parseInt(v[0]), new double[] {Double.parseDouble(v[1]), Double.parseDouble(v[2])});
+        }
+        return out;
+    }
+
+    private void work() {
+        try {
+            while (true) {
+                Part now;
+                synchronized (todo) {
+                    while (todo.isEmpty() && busy > 0 && System.nanoTime() < stop && broken == null) todo.wait(200);
+                    if (todo.isEmpty() || System.nanoTime() >= stop || broken != null) return;
+                    now = todo.pop();
+                    busy++;
+                }
+                boolean ended = false;
+                try {
+                    ended = ask(now);
+                } finally {
+                    synchronized (todo) {
+                        if (!ended) todo.addLast(now);
+                        busy--;
+                        todo.notifyAll();
+                    }
+                }
             }
-            Look look = new Look(c, each);
-            run.decide = look;
-            long left = stop - System.nanoTime();
-            ExactReport report = run.run(left);
-            boolean clean = now.clean && !report.unsupported && !report.leftRegion;
-            double[] cut = look.levels == null ? null : cut(look.levels);
+        } catch (Throwable e) {
+            synchronized (todo) {
+                broken = e;
+            }
+        }
+    }
+
+    private void keep(List<List<Level>> levels) throws Exception {
+        StringBuilder out = new StringBuilder();
+        for (int t = 1; t < levels.size(); t++) {
+            if (levels.get(t).isEmpty()) continue;
+            out.append(from + t);
+            for (Level l : levels.get(t)) out.append(' ').append(l.low - GAP).append(' ').append(l.high + GAP);
+            out.append('\n');
+        }
+        Files.write(kept, out.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private boolean ask(Part now) throws Exception {
+        ExactRun run = new ExactRun(problem);
+        run.threads = 1;
+        run.gate = new ExactGate(to);
+        run.gate.heights.putAll(now.heights);
+        run.gate.allowed.putAll(allowed);
+        if (!"-".equals(pins)) for (String one : pins.split(";")) {
+            String[] v = one.split(":");
+            run.gate.pins.put(Integer.parseInt(v[0]) - from, ExactGatePins.goal(Double.parseDouble(v[1]), Double.parseDouble(v[2]), Double.parseDouble(v[3]), Double.parseDouble(v[4]), Double.parseDouble(v[5])));
+        }
+        if (now.trail != null) {
+            run.trail = now.trail;
+            run.passes = new ArrayList<ExactRun.Pass>(passes.subList(Math.max(1, passes.size() - LATER), passes.size()));
+        }
+        Look look = new Look(problem, each);
+        run.decide = look;
+        ExactReport report = run.run(stop - System.nanoTime());
+        boolean clean = now.clean && !report.unsupported && !report.leftRegion;
+        double[] cut = look.levels == null ? null : cut(look.levels);
+        boolean sure = report.refused >= horizon && clean;
+        if (!sure && !report.found && System.nanoTime() >= stop) return false;
+        if (now.depth == 0 && look.levels != null && kept != null) keep(look.levels);
+        synchronized (todo) {
             String verdict;
-            if (report.refused >= horizon && clean) {
+            if (sure) {
                 refused++;
                 verdict = "REFUSED";
             } else if (report.found) {
-                verdict = "FOUND";
                 open++;
-            } else if (System.nanoTime() >= stop) {
-                todo.push(now);
-                break;
+                verdict = "FOUND";
             } else if (cut == null) {
                 open++;
                 verdict = "OPEN";
             } else {
                 cuts++;
-                verdict = String.format(Locale.ROOT, "CUT at %d %.3f share %.2f", from + (int) cut[1], cut[2], cut[0]);
+                verdict = String.format(Locale.ROOT, "CUT at %d %.4f share %.2f", from + (int) cut[1], cut[2], cut[0]);
                 todo.push(part(now, (int) cut[1], cut[2], Double.POSITIVE_INFINITY, run.trail, clean, now.depth + 1));
                 todo.push(part(now, (int) cut[1], Double.NEGATIVE_INFINITY, cut[2], run.trail, clean, now.depth + 1));
             }
-            System.out.println(String.format(Locale.ROOT, "PART depth %d%s | %s places %d seconds %.1f passes %d clean %s", now.depth, now.name, verdict, look.places, report.seconds, report.passes, clean));
-            if ("OPEN".equals(verdict)) {
-                StringBuilder line = new StringBuilder("HEIGHTS");
+            StringBuilder line = new StringBuilder(String.format(Locale.ROOT, "PART depth %d%s | %s places %d seconds %.1f passes %d clean %s", now.depth, now.name, verdict, look.places, report.seconds, report.passes, clean));
+            if ("OPEN".equals(verdict) || "FOUND".equals(verdict)) {
+                line.append("\nHEIGHTS");
                 for (int t = 0; look.levels != null && t < look.levels.size(); t++) if (!look.levels.get(t).isEmpty()) line.append(String.format(Locale.ROOT, " %d:%.4f", from + t, look.levels.get(t).get(0).low));
-                System.out.println(line);
+                line.append("\nPART ").append(write(now));
             }
+            System.out.println(line);
+            Files.write(told, (line + "\n").getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         }
-        System.out.println("DONE " + (todo.isEmpty() && open == 0 ? "ALL REFUSED" : "NOT CLOSED") + " refused " + refused + " open " + open + " cut " + cuts + " left " + todo.size());
-        for (Part one : todo) System.out.println("LEFT" + one.name);
+        return true;
     }
 }
