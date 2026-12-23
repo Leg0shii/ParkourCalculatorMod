@@ -22,6 +22,7 @@ final class RouteOrderFlight {
     private static final double LOOSE = 100.0;
     private static final double SURELY = 1.0e-7;
     private static final double CERTAIN = 6.25e-6;
+    private static final double HARDLY = 1.1;
     private static final double NEARBY = 0.04;
     private static final double SEEN = 0.25;
     private static final int ANEW = 3;
@@ -556,7 +557,7 @@ final class RouteOrderFlight {
 
     private boolean tries(RouteOrderLabel label, int hops, double wishX, double wishZ, List<double[]> goal, double most) {
         shortly = false;
-        relax.hopeless = presses ? ROUNDED_FROM : Double.POSITIVE_INFINITY;
+        relax.hopeless = presses ? ROUNDED_FROM : 2.0 * enough;
         if (once(label, hops, wishX, wishZ, goal, most)) {
             return true;
         }
@@ -870,7 +871,7 @@ final class RouteOrderFlight {
             relax.roughly = rough ? ROUGH : 0.0;
             miss = relax.solve(WISH * wishX, WISH * wishZ, AHEAD);
             relax.roughly = 0.0;
-            if (real == null && miss > Math.max(GIVE_UP, 9.0 * most)) {
+            if (real == null && (miss > Math.max(GIVE_UP, 9.0 * most) || miss > 2.0 * enough)) {
                 break;
             }
             open = rows() || rough;
@@ -921,13 +922,24 @@ final class RouteOrderFlight {
         presses = true;
     }
 
+    RouteOrderLabel whole(RouteOrderLabel end, List<double[]> goal, double cut) {
+        enough = cut;
+        try {
+            RouteOrderLabel out = whole(end, goal);
+            out.cut = out.miss > cut ? cut : Double.POSITIVE_INFINITY;
+            return out;
+        } finally {
+            enough = Double.POSITIVE_INFINITY;
+        }
+    }
+
     RouteOrderLabel whole(RouteOrderLabel end, List<double[]> goal) {
         presses = false;
         hard = false;
         wholes++;
         solve(end, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
         RouteOrderLabel best = end;
-        for (int more = 0; more < ANEW && best.miss > SURELY && best.miss < NEARBY; more++) {
+        for (int more = 0; more < ANEW && best.miss > SURELY && best.miss < NEARBY && best.miss <= enough; more++) {
             RouteOrderLabel next = best.settled();
             solve(next, Integer.MAX_VALUE, 0.0, 0.0, goal, LOOSE);
             if (next.miss >= LESS * best.miss) {
@@ -943,7 +955,7 @@ final class RouteOrderFlight {
                 next.miss = 0.0;
                 best = next;
             } else {
-                best.miss = Math.max(best.miss, 2.0 * CERTAIN);
+                best.miss = Math.max(best.miss, CERTAIN * (HARDLY + (2.0 - HARDLY) * Math.min(1.0, Math.sqrt(next.miss / CERTAIN))));
             }
         }
         best.why = scene.tells && best.miss > CERTAIN && best.miss < NEARBY ? prices() + lacking : "";
@@ -1102,6 +1114,7 @@ final class RouteOrderFlight {
     }
 
     String lacking = "";
+    private double enough = Double.POSITIVE_INFINITY;
 
     String prices() {
         StringBuilder out = new StringBuilder();

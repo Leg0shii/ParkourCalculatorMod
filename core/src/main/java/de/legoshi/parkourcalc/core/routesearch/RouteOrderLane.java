@@ -10,6 +10,9 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
@@ -38,6 +41,7 @@ final class RouteOrderLane {
     boolean wide;
     private PlanSearch.Given best;
     private final AtomicReference<RouteOrderLabel> waits = new AtomicReference<RouteOrderLabel>();
+    private volatile RuntimeException fault;
     private long steered;
     private int plannedTicks;
     private final Set<String> seen = new HashSet<String>();
@@ -63,6 +67,11 @@ final class RouteOrderLane {
         }
         search.ends.add(end);
         ForkJoinPool crew = new ForkJoinPool(threads);
+        ExecutorService hand = threads < 2 ? null : Executors.newSingleThreadExecutor(work -> {
+            Thread thread = new Thread(work, "route-order-hand");
+            thread.setDaemon(true);
+            return thread;
+        });
         try {
             if (wide) {
                 land(crew, start, rects, real.length - 1);
@@ -70,16 +79,19 @@ final class RouteOrderLane {
             while (end != null && !stopped.getAsBoolean()) {
                 int was = end.tick;
                 search.solved = label -> {
-                    if (due(label)) {
+                    boolean due = due(label);
+                    if (hand != null) {
+                        waits.set(label);
+                        hand.execute(() -> landWaiting(start, rects, was - 1));
+                    } else if (due) {
                         land(start, rects, label, was - 1);
                     } else {
                         waits.set(label);
                     }
                 };
                 search.slower = () -> {
-                    RouteOrderLabel label = waits.getAndSet(null);
-                    if (label != null) {
-                        land(start, rects, label, was - 1);
+                    if (hand == null) {
+                        landWaiting(start, rects, was - 1);
                     }
                 };
                 search.nearly.clear();
@@ -100,6 +112,7 @@ final class RouteOrderLane {
                         search.tune();
                     }
                 }
+                quiet(hand);
                 land(crew, start, rects, was - 1);
                 end = null;
                 for (RouteOrderLabel next : search.ends) {
@@ -108,8 +121,37 @@ final class RouteOrderLane {
             }
         } finally {
             crew.shutdown();
+            if (hand != null) {
+                hand.shutdown();
+            }
         }
         return best;
+    }
+
+    private void landWaiting(FastPlayer start, List<double[]> rects, int most) {
+        RouteOrderLabel label = waits.getAndSet(null);
+        try {
+            if (label != null) {
+                land(start, rects, label, most);
+            }
+        } catch (RuntimeException e) {
+            fault = e;
+        }
+    }
+
+    private void quiet(ExecutorService hand) {
+        try {
+            if (hand != null) {
+                hand.submit(() -> { }).get();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause());
+        }
+        if (fault != null) {
+            throw fault;
+        }
     }
 
     private boolean due(RouteOrderLabel end) {
