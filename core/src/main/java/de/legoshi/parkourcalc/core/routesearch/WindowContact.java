@@ -111,6 +111,7 @@ final class WindowContact implements Cloneable {
     int release;
     int slack = -1;
     int slipAt = -1;
+    int slipTo = -1;
     boolean[] jumps = new boolean[0];
     boolean[] kicks = new boolean[0];
     PlanLadder kicked;
@@ -124,6 +125,8 @@ final class WindowContact implements Cloneable {
     double bumpMotion;
     PlanHop hop;
     long brushed;
+    long sneaked;
+    boolean quiet;
     boolean passes;
     double[] rung;
     FastWorld rungs;
@@ -152,6 +155,10 @@ final class WindowContact implements Cloneable {
 
     boolean brushes(int tick) {
         return tick < Long.SIZE && (brushed >> tick & 1L) != 0L;
+    }
+
+    boolean sneaks(int tick) {
+        return tick < Long.SIZE && (sneaked >> tick & 1L) != 0L;
     }
 
     PlanLadder fallsPast(FastPlayer p) {

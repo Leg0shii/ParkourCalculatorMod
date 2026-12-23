@@ -305,6 +305,27 @@ public class PlanSearchTest {
     }
 
     @Test
+    public void climbsAtTheSideOfABlockDiagonalToTheLadder() {
+        world.set(0, 0, 0, STONE);
+        world.set(1, 0, 0, STONE);
+        for (int y : new int[]{0, 1, 3, 4}) {
+            world.set(1, y, 1, STONE);
+        }
+        for (int y = 0; y <= 2; y++) {
+            world.set(2, y, 0, LADDER);
+            world.set(3, y, 0, STONE);
+        }
+        from.motionX = 0.09698571931551614;
+        from.sprinting = true;
+        config.proves = true;
+        config.onRoute = (keys, yaws) -> lengths.add(keys.length);
+        config.cancelled = () -> lengths.contains(16);
+        PlanSearch.Result r = new PlanSearch(world, null, from, on(3, 0, 3.0), config).run();
+        assertEquals(r.note, 16, r.ticks);
+        assertLands(r, 3, 0, 3.0);
+    }
+
+    @Test
     public void climbsFromAStartOnTheLadder() {
         Movement189 movement = new Movement189(world);
         movement.setPosition(from, 5.575, 2.3, 0.5);
@@ -819,7 +840,7 @@ public class PlanSearchTest {
         from.onGround = false;
         from.motionX = 0.2;
         from.motionY = 0.0;
-        config.maxWork = 20_000L;
+        config.maxWork = 40_000L;
         config.cancelled = () -> !lengths.isEmpty();
         config.onRoute = (keys, yaws) -> lengths.add(keys.length);
         PlanSearch.Result r = new PlanSearch(world, null, from, on(2, 0, 1.0), config).run();

@@ -25,6 +25,7 @@ final class ExactChainSolver {
     private static final double BACK = 0.995;
 
     int ticks;
+    boolean set;
     double startX;
     double startZ;
     double startVx;
@@ -217,6 +218,7 @@ final class ExactChainSolver {
     void begin(int length, double x, double z, double vx, double vz) {
         if (length > push.length) room(length + 16);
         ticks = length;
+        set = false;
         startX = x;
         startZ = z;
         startVx = vx;
@@ -256,6 +258,7 @@ final class ExactChainSolver {
     }
 
     void between(int what, int tick, int axis, double low, double high, double looseLow, double looseHigh) {
+        if (set && tick == 0 && (what == PLACE || what == SPEED)) return;
         int index = 2 * tick + axis;
         row(what, index, 1.0, high, looseHigh);
         row(what, index, -1.0, -low, looseLow);
@@ -339,6 +342,7 @@ final class ExactChainSolver {
     }
 
     void cut(int tick, double[] weight, int from, double most, double loose) {
+        if (set && tick == 0) return;
         if (ends == endTick.length) {
             endRow = Arrays.copyOf(endRow, 2 * endRow.length);
             endTick = Arrays.copyOf(endTick, 2 * ends);

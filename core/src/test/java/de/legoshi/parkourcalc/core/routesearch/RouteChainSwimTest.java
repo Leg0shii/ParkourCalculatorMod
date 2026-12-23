@@ -1,0 +1,154 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import org.junit.Test;
+
+import java.util.Collections;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class RouteChainSwimTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
+    private static final BlockKind WATER = BlockKind.of("minecraft:water", 0, 0.6F, new double[0]);
+    private static final int[][] BLOCKS = {{-2, 0, 0}, {-1, 0, 0}, {0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {5, 1, -1}, {5, 2, -1}, {5, 3, -1}, {8, 1, 0}, {11, 1, 0}};
+    private static final long LONGEST_NANOS = 120_000_000_000L;
+
+    private static final class Top implements RouteGoal {
+        private final AABB region;
+
+        Top(int[] block) {
+            region = new AABB(new Vec3dCore(block[0] - 0.3, block[1] + 1.0, block[2] - 0.3), new Vec3dCore(block[0] + 1.3, block[1] + 1.0, block[2] + 1.3));
+        }
+
+        @Override
+        public boolean reached(RouteProbe probe) {
+            return probe.onGround && probe.position.y == region.min.y && probe.position.x >= region.min.x && probe.position.x <= region.max.x
+                    && probe.position.z >= region.min.z && probe.position.z <= region.max.z;
+        }
+
+        @Override
+        public boolean needsGround() {
+            return true;
+        }
+
+        @Override
+        public AABB region() {
+            return region;
+        }
+    }
+
+    @Test
+    public void kicksOffAWallInFloatingWaterBetweenTwoJumps() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -20; x < 30; x++) {
+            for (int z = -20; z < 20; z++) {
+                for (int y = -10; y < 30; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        for (int[] block : BLOCKS) {
+            world.set(block[0], block[1], block[2], STONE);
+        }
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, -1.5, 1.0, 0.5);
+        start.onGround = true;
+        assertFalse(search(world, start).found());
+        world.set(5, 1, 0, WATER);
+        RouteChain.Result found = search(world, start);
+        assertTrue(found.note, found.found());
+        Movement189 movement = new Movement189(world);
+        FastPlayer p = start.copy();
+        for (int i = 0; i < found.keys.length; i++) {
+            p.yaw = found.yaws[i];
+            movement.tick(p, found.keys[i]);
+        }
+        int[] goal = BLOCKS[BLOCKS.length - 1];
+        assertTrue(p.onGround);
+        assertEquals(goal[1] + 1.0, p.posY, 0.0);
+        assertEquals(goal[0] + 0.5, p.posX, 0.8);
+        assertEquals(goal[2] + 0.5, p.posZ, 0.8);
+    }
+
+    @Test
+    public void waterInTheMiddleOfAnImaginedDryJumpIsStillOffered() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -20; x < 30; x++) {
+            for (int z = -20; z < 20; z++) {
+                for (int y = -10; y < 30; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        world.set(0, 0, 0, STONE);
+        world.set(1, 0, 0, STONE);
+        world.set(4, 0, 0, STONE);
+        world.set(3, 1, 1, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        RouteChainMap map = map(world, start);
+        assertTrue(map.swimsTo(map.under(start)).isEmpty());
+        world.set(3, 1, 0, WATER);
+        map = map(world, start);
+        boolean offered = false;
+        for (RouteChainMap.Node to : map.swimsTo(map.under(start)).keySet()) {
+            offered |= to.stands() && Math.abs(to.x - 4.5) < 1.0 && Math.abs(to.height - 1.0) < 1.0e-6;
+        }
+        assertTrue(offered);
+    }
+
+    @Test
+    public void theTargetOfAWaterHopIsTheWholePad() {
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 30, 20);
+        for (int x = -20; x < 30; x++) {
+            for (int z = -20; z < 20; z++) {
+                for (int y = -10; y < 30; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        world.set(0, 0, 0, STONE);
+        for (int x = 3; x < 6; x++) {
+            world.set(x, 0, 0, STONE);
+        }
+        world.set(8, 0, 0, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        RouteChainMap map = map(world, start);
+        FastPlayer there = start.copy();
+        new Movement189(world).setPosition(there, 4.5, 1.0, 0.5);
+        AABB pad = map.whole(map.under(there));
+        assertEquals(2.7, pad.min.x, 1.0e-3);
+        assertEquals(6.3, pad.max.x, 1.0e-3);
+        assertEquals(-0.3, pad.min.z, 1.0e-3);
+        assertEquals(1.3, pad.max.z, 1.0e-3);
+        assertEquals(1.0, pad.min.y, 0.0);
+    }
+
+    private static RouteChainMap map(FastWorld world, FastPlayer start) {
+        AABB goal = new Top(new int[]{4, 0, 0}).region();
+        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal), 1, () -> false);
+        map.aim(goal);
+        return map;
+    }
+
+    private static RouteChain.Result search(FastWorld world, FastPlayer start) {
+        long began = System.nanoTime();
+        RouteChain.Config config = new RouteChain.Config();
+        config.threads = 2;
+        config.firstOnly = true;
+        config.cancelled = () -> System.nanoTime() - began > LONGEST_NANOS;
+        return new RouteChain(world, null, start, new Top(BLOCKS[BLOCKS.length - 1]), config).run();
+    }
+}

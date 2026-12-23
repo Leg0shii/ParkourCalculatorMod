@@ -13,12 +13,27 @@ final class ExactGate {
     ProofSearch.Goal[] barred = {};
     ProofSearch.Goal pinned;
     int pinTick = -1;
+    final TreeMap<Integer, ProofSearch.Goal> pins = new TreeMap<Integer, ProofSearch.Goal>();
+    int only = -1;
     private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
     private Map<Integer, TreeMap<Double, ProofSet>> whole;
     private boolean strange;
 
     ExactGate(ProofSearch.Goal top) {
         this.top = top;
+    }
+
+    static ExactGate pinned(ExactGate from) {
+        if (from == null || from.pins.isEmpty() && from.only < 0) return null;
+        ExactGate out = new ExactGate(null);
+        out.pins.putAll(from.pins);
+        out.only = from.only;
+        out.banned = from.banned;
+        return out;
+    }
+
+    boolean due(int tick) {
+        return (only < 0 || tick == only) && (pins.isEmpty() || tick > pins.lastKey());
     }
 
     synchronized void begin() {
@@ -49,18 +64,19 @@ final class ExactGate {
     }
 
     ProofNode pin(ProofNode node, double low, double high) {
-        if (pinned == null || node.tick != pinTick) return node;
-        if (!on(pinned, node, low, high)) return null;
-        ProofSet part = node.set.cutPlace(ProofSet.X, pinned.minX, pinned.maxX);
-        if (part != null) part = part.cutPlace(ProofSet.Z, pinned.minZ, pinned.maxZ);
+        ProofSearch.Goal here = pinned != null && node.tick == pinTick ? pinned : pins.get(node.tick);
+        if (here == null) return node;
+        if (!on(here, node, low, high)) return null;
+        ProofSet part = node.set.cutPlace(ProofSet.X, here.minX, here.maxX);
+        if (part != null) part = part.cutPlace(ProofSet.Z, here.minZ, here.maxZ);
         if (part == null || part.empty()) return null;
-        ProofTiles.Tile own = node.tile == null ? new ProofTiles.Tile(-1, pinned.minX, pinned.maxX, pinned.minZ, pinned.maxZ)
-                : new ProofTiles.Tile(node.tile.id, Math.max(node.tile.x0, pinned.minX), Math.min(node.tile.x1, pinned.maxX), Math.max(node.tile.z0, pinned.minZ), Math.min(node.tile.z1, pinned.maxZ));
+        ProofTiles.Tile own = node.tile == null ? new ProofTiles.Tile(-1, here.minX, here.maxX, here.minZ, here.maxZ)
+                : new ProofTiles.Tile(node.tile.id, Math.max(node.tile.x0, here.minX), Math.min(node.tile.x1, here.maxX), Math.max(node.tile.z0, here.minZ), Math.min(node.tile.z1, here.maxZ));
         return new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, own);
     }
 
     boolean take(ProofNode node, double low, double high, double slowest, double fastest) {
-        if (!on(top, node, low, high)) return false;
+        if (top == null || !on(top, node, low, high)) return false;
         ProofSet part = node.set.cutPlace(ProofSet.X, top.minX, top.maxX);
         if (part != null) part = part.cutPlace(ProofSet.Z, top.minZ, top.maxZ);
         if (part == null || part.empty()) return false;

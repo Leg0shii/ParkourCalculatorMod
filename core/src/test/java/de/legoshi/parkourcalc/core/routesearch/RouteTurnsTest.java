@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
@@ -25,6 +26,7 @@ public class RouteTurnsTest {
     private final double[] edgeOff = new double[TICKS];
     private final double[] edgeOn = new double[TICKS];
     private int gaps;
+    private double spare = SPARE;
 
     private static BlockKind floor(double from, double to) {
         return BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{from, 0, 0, to, 1, 1});
@@ -68,10 +70,10 @@ public class RouteTurnsTest {
             p.yaw = relative ? p.yaw + FacingTurn.to(p.yaw, facings[t]) : facings[t];
             movement.tick(p, keys[t]);
             if (measure && before && !p.onGround) {
-                edgeOff[gaps] = held - 0.3 + SPARE;
+                edgeOff[gaps] = held - 0.3 + spare;
             }
             if (measure && !before && p.onGround) {
-                edgeOn[gaps++] = last + 0.3 - SPARE;
+                edgeOn[gaps++] = last + 0.3 - spare;
             }
             before = p.onGround;
             held = last;
@@ -106,8 +108,45 @@ public class RouteTurnsTest {
     }
 
     @Test
+    public void edgesTenTimesTighterStillLandWithManyStatesPerTick() {
+        spare = Double.parseDouble(System.getProperty("pkc.test.spare", "1.0e-6"));
+        course();
+        FastWorld world = world(true);
+        FastPlayer end = run(world, yaws, false, false);
+        assertTrue(gaps > 10 && end.onGround);
+        WaveSearch.Goal goal = p -> p.onGround && p.posX >= end.posX - SPARE;
+        float[] settled = new RouteTurnsBeam(world, null, origin(world), keys, yaws, goal, 3_000_000L, () -> false).settle();
+        assertNotNull(settled);
+        assertTrue(goal.reached(run(world, settled, true, false)));
+    }
+
+    @Test
+    public void aPlayerThatFollowsItsFacingWalksWhatTheRelativeTurnsWalk() {
+        course();
+        FastWorld world = world(false);
+        Movement189 movement = new Movement189(world);
+        for (float start : new float[]{-90.0F, 624.0738F, -1000.5F}) {
+            FastPlayer found = origin(world);
+            found.yaw = start;
+            FastPlayer rows = found.copy();
+            found.follows = true;
+            found.facing = start;
+            float[] facings = FacingTurn.followed(start, yaws);
+            for (int t = 0; t < TICKS; t++) {
+                found.yaw = yaws[t];
+                movement.tick(found, keys[t]);
+                rows.yaw += FacingTurn.to(rows.yaw, facings[t]);
+                movement.tick(rows, keys[t]);
+                assertEquals(found.posX, rows.posX, 0.0);
+                assertEquals(found.posZ, rows.posZ, 0.0);
+            }
+        }
+    }
+
+    @Test
     public void theWorkIsLimited() {
         course();
         assertNull(settled(world(true), p -> false, 100_000L));
+        assertNull(new RouteTurnsBeam(world(true), null, origin(world(true)), keys, yaws, p -> false, 100_000L, () -> false).settle());
     }
 }

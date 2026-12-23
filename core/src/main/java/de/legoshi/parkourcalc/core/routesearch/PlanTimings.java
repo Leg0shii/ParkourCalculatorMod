@@ -33,14 +33,19 @@ final class PlanTimings {
     private final Map<List<Object>, Order> orders = new ConcurrentHashMap<List<Object>, Order>();
 
     Order of(PlanDraft draft, int target) {
-        List<Object> key = new ArrayList<Object>();
+        List<Object> key = contacts(draft);
         key.add(target);
+        return orders.computeIfAbsent(key, k -> new Order());
+    }
+
+    static List<Object> contacts(PlanDraft draft) {
+        List<Object> key = new ArrayList<Object>();
         for (PlanTree.Landing landing : draft.path) {
             key.add(PlanOrders.contact(landing));
             key.add(landing.leg.floor);
             key.add(landing.leg.exit);
             key.add(landing.leg.bumped());
         }
-        return orders.computeIfAbsent(key, k -> new Order());
+        return key;
     }
 }

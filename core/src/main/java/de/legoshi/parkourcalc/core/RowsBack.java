@@ -133,9 +133,10 @@ final class RowsBack {
                 AABB region = region(real, end, part, first, was);
                 FastRoute world = FastRoute.build(mc, start, region, was, first, n);
                 if (world == null) continue;
+                FastRoute later = was == stays ? world : FastRoute.build(mc, start, region, stays, first, n);
+                if (later == null) continue;
                 FastWorld[] timeline = worlds(world, was, first, n);
-                FastWorld[] after = was == stays ? timeline
-                        : worlds(FastRoute.build(mc, start, region, stays, first, n), stays, first, n);
+                FastWorld[] after = was == stays ? timeline : worlds(later, stays, first, n);
                 return new RowsBack(world, part, timeline, after, patches, spanFirst);
             }
             return null;

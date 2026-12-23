@@ -5,24 +5,31 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 final class RouteChainMap {
 
     static final class Node {
-        final int id;
+        int id;
         final int surface;
         final int ladder;
         final double height;
@@ -39,6 +46,7 @@ final class RouteChainMap {
         int part;
         double learned;
         volatile double dull = -1.0;
+        Node swum;
         final List<RouteChain.Stop> stops = new ArrayList<RouteChain.Stop>();
         final Map<List<Object>, Integer> further = new HashMap<List<Object>, Integer>();
 
@@ -55,6 +63,16 @@ final class RouteChainMap {
         boolean stands() {
             return surface >= 0;
         }
+
+        private Node fresh() {
+            Node out = new Node(id, surface, ladder, height, cells, x, z);
+            out.opened = opened;
+            out.left = left;
+            out.bare = bare;
+            out.bounce = bounce;
+            out.part = part;
+            return out;
+        }
     }
 
     static final class Hop {
@@ -64,11 +82,15 @@ final class RouteChainMap {
         int failures;
         double bounce;
         double wasted;
+        int bathed;
+        final boolean swims;
 
-        private Hop(Node from, Node to, int ticks) {
+        private Hop(Node from, Node to, int ticks, boolean swims) {
+            this.swims = swims;
             this.from = from;
             this.to = to;
             this.ticks = ticks;
+            this.bathed = swims ? ticks : 0;
         }
     }
 
@@ -76,6 +98,7 @@ final class RouteChainMap {
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final int LONGEST = 64;
+    private static final int PERCH_ROUNDS = 3;
     private static final double RUNNING = 0.36;
     private static final double RUNG = 2.0;
     private static final double HIGHER = 0.05;
@@ -93,6 +116,20 @@ final class RouteChainMap {
     private static final int ROUND = 16;
     private static final double JUMP = 0.42;
     private static final int STEPS = 12;
+    private static final boolean SWIMS = !"false".equals(System.getProperty("pkc.route.chainSwims"));
+    private static final double POOL_NEAR = 6.0;
+    private static final double POOL_ABOVE = 2.65;
+    private static final double POOL_BELOW = 24.0;
+    private static final boolean BATHED = !"false".equals(System.getProperty("pkc.route.chainBathed"));
+    private static final int SWIM_GAIN = 12;
+    private static final long HIGHEST = 1_000_000L;
+    private static final int KICK_STEP = 10;
+    private static final double KICKED = 0.25;
+    private static final double SAME_KICK = 0.2;
+    private static final int LATER_KICK = 8;
+    private static final double TOGETHER = 3.0;
+    private static final double SAME_HEIGHT = 1.0e-6;
+    private static final boolean PADS = !"false".equals(System.getProperty("pkc.route.chainPads"));
 
     private final ForkJoinPool crew;
     final PlanMap map;
@@ -103,27 +140,181 @@ final class RouteChainMap {
     private final Map<Long, Node> grips = new HashMap<Long, Node>();
     private final AABB goal;
     private AABB aimed;
-    private List<Node> aims;
+    List<Node> aims;
     private long work;
     private int parts;
+    private PlanMap wet;
+    String times = "";
+    private double shallow;
+    private static final boolean TIMED = !"false".equals(System.getProperty("pkc.route.chainTimed"));
+    private final FastWorld world;
+    private final Map<List<Integer>, PlanForward.Fallen> around = new ConcurrentHashMap<List<Integer>, PlanForward.Fallen>();
+    private final Map<Long, Swum> kicked = new ConcurrentHashMap<Long, Swum>();
 
     RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
-        this.goal = places.get(places.size() - 1);
-        this.crew = new ForkJoinPool(Math.max(1, threads));
-        this.map = crew.submit(() -> new PlanMap(world, origin, around(origin, places), false)).join();
-        this.fallen = new PlanForward.Fallen(map, LONGEST);
-        this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
-        for (int i = 0; i < map.surfaces.length; i++) {
-            stands.add(new ArrayList<Node>());
-            tile(i);
+        this(world, null, origin, places, threads, stopped);
+    }
+
+    RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
+        this(world, timeline, origin, places, Collections.<PlanSurface>emptyList(), threads, stopped);
+    }
+
+    static RouteChainMap withPerches(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
+        RouteChainMap out = new RouteChainMap(world, timeline, origin, places, threads, stopped);
+        List<PlanSurface> all = new ArrayList<PlanSurface>();
+        for (int i = 0; i < PERCH_ROUNDS && !out.lands() && !stopped.getAsBoolean(); i++) {
+            BitSet reached = out.reachedTops();
+            List<PlanSurface> more = PlanLift.between(out.map.tops(), reached, out.map.blocks, out.map.effects.jump);
+            all.addAll(more);
+            RouteChainMap next = more.isEmpty() ? out : new RouteChainMap(world, timeline, origin, places, all, threads, stopped);
+            if (next.reachedTops().cardinality() <= reached.cardinality()) {
+                break;
+            }
+            next.times += ", " + more.size() + " perches more";
+            out = next;
         }
+        return out;
+    }
+
+    private BitSet reachedTops() {
+        double[] there = distances(start, true);
+        BitSet out = new BitSet();
+        for (Node node : nodes) {
+            if (node.stands() && !map.surfaces[node.surface].perch && there[node.id] < Double.POSITIVE_INFINITY) {
+                out.set(node.surface);
+            }
+        }
+        return out;
+    }
+
+    private boolean lands() {
+        double[] there = distances(start, true);
+        List<Node> on = on(goal);
+        return on.isEmpty() || on.stream().anyMatch(node -> there[node.id] < Double.POSITIVE_INFINITY);
+    }
+
+    private RouteChainMap(FastWorld world, FastWorld[] timeline, FastPlayer origin, List<AABB> places, List<PlanSurface> perches, int threads, BooleanSupplier stopped) {
+        this.world = world;
+        this.goal = places.get(places.size() - 1);
+        long t0 = System.nanoTime();
+        this.crew = new ForkJoinPool(Math.max(1, threads));
+        AABB area = around(origin, places);
+        PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
+        this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, PlanStop.NEVER).atAnyTick()).join();
+        this.fallen = new PlanForward.Fallen(map, LONGEST);
+        this.wet = SWIMS ? swimming() : null;
+        this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);
+        long t1 = System.nanoTime();
+        this.start = add(new Node(0, PlanMap.NONE, PlanMap.NONE, origin.posY, null, origin.posX, origin.posZ));
+        for (List<List<Node>> tiled : crew.submit(() -> PlanLift.each(map.surfaces.length).mapToObj(this::tile).collect(Collectors.toList())).join()) {
+            stands.add(new ArrayList<Node>());
+            for (List<Node> part : tiled) {
+                parts++;
+                for (Node node : part) {
+                    node.part = parts;
+                    node.id = nodes.size();
+                    stands.get(node.surface).add(add(node));
+                }
+            }
+        }
+        long t2 = System.nanoTime();
+        int rounds = 0;
         List<Node> ends = ends(goal);
         List<Node> open = Collections.singletonList(start);
         while (!open.isEmpty() && !stopped.getAsBoolean()) {
             grow(open, stopped);
             open = nearest(ends);
+            rounds++;
         }
+        times = String.format(Locale.ROOT, "%.2f blocks, %.2f places, %.2f hops in %d rounds", (t1 - t0) / 1.0e9, (t2 - t1) / 1.0e9, (System.nanoTime() - t2) / 1.0e9, rounds);
         crew.shutdown();
+        kicked.clear();
+        wet = null;
+    }
+
+    RouteChainMap(RouteChainMap o) {
+        this.world = o.world;
+        this.goal = o.goal;
+        this.crew = o.crew;
+        this.map = o.map;
+        this.fallen = o.fallen;
+        this.parts = o.parts;
+        this.shallow = o.shallow;
+        this.aimed = o.aimed;
+        for (Node node : o.nodes) {
+            nodes.add(node.fresh());
+        }
+        this.start = nodes.get(o.start.id);
+        for (List<Node> on : o.stands) {
+            stands.add(on.stream().map(node -> nodes.get(node.id)).collect(Collectors.toList()));
+        }
+        for (Map.Entry<Long, Node> grip : o.grips.entrySet()) {
+            grips.put(grip.getKey(), nodes.get(grip.getValue().id));
+        }
+        for (Node node : o.nodes) {
+            for (Hop hop : node.hops.values()) {
+                Hop own = new Hop(nodes.get(hop.from.id), nodes.get(hop.to.id), hop.ticks, hop.swims);
+                own.bounce = hop.bounce;
+                own.bathed = hop.bathed;
+                own.from.hops.put(own.to, own);
+                own.to.back.put(own.from, own);
+            }
+        }
+        this.aims = o.aims.stream().map(node -> nodes.get(node.id)).collect(Collectors.toList());
+    }
+
+    List<Node> way(int spare) {
+        double[] there = distances(start, true);
+        double least = Double.POSITIVE_INFINITY;
+        for (Node node : aims) {
+            least = Math.min(least, there[node.id]);
+        }
+        Set<Node> out = new LinkedHashSet<Node>();
+        for (Node node : nodes) {
+            if (node != start && there[node.id] + node.left <= least + spare) {
+                out.add(node);
+            }
+        }
+        Node at = start;
+        while (at != null && at.left > 0.0) {
+            Node next = null;
+            double best = Double.POSITIVE_INFINITY;
+            for (Hop hop : at.hops.values()) {
+                double left = cost(hop) + hop.to.left;
+                if (hop.to.left < at.left && left < best) {
+                    best = left;
+                    next = hop.to;
+                }
+            }
+            if (next != null) {
+                out.add(next);
+            }
+            at = next;
+        }
+        return new ArrayList<Node>(out);
+    }
+
+    private PlanMap swimming() {
+        PlanMap out = PlanPool.collect(world, map.low, map.high).isEmpty() ? null : map.wet();
+        return out == null || !out.kicks() ? null : out;
+    }
+
+    private boolean bathes(Node node) {
+        boolean flies = node == start && map.start < 0;
+        if (wet == null || !node.stands() && !flies) {
+            return false;
+        }
+        for (PlanPool pool : wet.pools) {
+            if (node.height > pool.low - POOL_ABOVE && node.height < pool.high + POOL_BELOW && pool.walls.length > 0) {
+                double x = Math.max(pool.west, Math.min(pool.east + 1.0, node.x));
+                double z = Math.max(pool.north, Math.min(pool.south + 1.0, node.z));
+                double[] at = flies ? new double[]{node.x, node.z} : map.nearest(node.cells, null, x, z);
+                if (Math.hypot(at[0] - Math.max(pool.west, Math.min(pool.east + 1.0, at[0])), at[1] - Math.max(pool.north, Math.min(pool.south + 1.0, at[1]))) < POOL_NEAR) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private List<Node> reachable(AABB at) {
@@ -159,6 +350,11 @@ final class RouteChainMap {
     }
 
     private List<Node> ends(AABB at) {
+        List<Node> out = on(at);
+        return out.isEmpty() ? closest(at, new double[nodes.size()]) : out;
+    }
+
+    private List<Node> on(AABB at) {
         PlanCells cells = new PlanCells(0, map.rows - 1, 0, map.words - 1);
         cells.bits = map.area(new double[]{at.min.x, at.max.x, at.min.z, at.max.z});
         List<Node> out = new ArrayList<Node>();
@@ -167,7 +363,7 @@ final class RouteChainMap {
                 out.add(node);
             }
         }
-        return out.isEmpty() ? closest(at, new double[nodes.size()]) : out;
+        return out;
     }
 
     private List<Node> nearest(List<Node> ends) {
@@ -231,97 +427,125 @@ final class RouteChainMap {
         return best;
     }
 
-    private void tile(int surface) {
-        PlanCells all = whole(surface);
-        if (all == null) {
-            return;
-        }
-        for (int i = 0; i < all.bits.length; i++) {
-            while (all.bits[i] != 0L) {
-                part(surface, all.bits, i * 64 + Long.numberOfTrailingZeros(all.bits[i]), map.words * 64);
-            }
-        }
+    Node under(FastPlayer player) {
+        return on(map.surfaceUnder(player), player.posX, player.posZ);
     }
 
-    private void part(int surface, long[] left, int first, int wide) {
-        int[] open = new int[256];
-        int n = 0;
-        open[n++] = first;
-        left[first >> 6] &= ~(1L << first);
-        for (int i = 0; i < n; i++) {
-            int x = open[i] % wide;
-            int z = open[i] / wide;
-            for (int k = 0; k < 4; k++) {
-                int nx = x + (k == 0 ? 1 : k == 1 ? -1 : 0);
-                int nz = z + (k == 2 ? 1 : k == 3 ? -1 : 0);
-                int at = nz * wide + nx;
-                if (nx < 0 || nz < 0 || nx >= wide || nz >= map.rows || (left[at >> 6] >>> at & 1L) == 0L) {
-                    continue;
-                }
-                left[at >> 6] &= ~(1L << at);
-                if (n == open.length) {
-                    open = Arrays.copyOf(open, 2 * n);
-                }
-                open[n++] = at;
+    private List<List<Node>> tile(int surface) {
+        List<List<Node>> out = new ArrayList<List<Node>>();
+        PlanCells left = whole(surface);
+        PlanCells part = left == null ? null : new PlanCells(left.low, left.high, left.west, left.east);
+        for (int i = 0; left != null && i < left.bits.length; i++) {
+            while (left.bits[i] != 0L) {
+                out.add(part(surface, part, flood(left, part, i)));
             }
         }
-        Map<Integer, List<int[]>> tiles = new HashMap<Integer, List<int[]>>();
-        int west = Integer.MAX_VALUE;
-        int north = Integer.MAX_VALUE;
-        int east = 0;
-        int south = 0;
-        for (int i = 0; i < n; i++) {
-            west = Math.min(west, open[i] % wide);
-            east = Math.max(east, open[i] % wide);
-            north = Math.min(north, open[i] / wide);
-            south = Math.max(south, open[i] / wide);
+        return out;
+    }
+
+    private static int[] flood(PlanCells left, PlanCells part, int first) {
+        int wide = left.width();
+        int[] at = new int[64];
+        long[] from = new long[64];
+        int[] box = {Integer.MAX_VALUE, -1, Integer.MAX_VALUE, -1};
+        int n = 1;
+        at[0] = first;
+        from[0] = Long.lowestOneBit(left.bits[first]);
+        while (n > 0) {
+            int i = at[--n];
+            long found = run(from[n], left.bits[i]);
+            if (found == 0L) {
+                continue;
+            }
+            left.bits[i] &= ~found;
+            part.bits[i] |= found;
+            int row = i / wide;
+            int word = i % wide;
+            box = new int[]{Math.min(box[0], row), Math.max(box[1], row),
+                    Math.min(box[2], word * 64 + Long.numberOfTrailingZeros(found)), Math.max(box[3], word * 64 + 63 - Long.numberOfLeadingZeros(found))};
+            if (n + 4 > at.length) {
+                at = Arrays.copyOf(at, 2 * at.length);
+                from = Arrays.copyOf(from, at.length);
+            }
+            for (int k = 0; k < 4; k++) {
+                boolean inside = k == 0 ? row > 0 : k == 1 ? i + wide < left.bits.length : k == 2 ? word > 0 : word + 1 < wide;
+                at[n] = i + (k == 0 ? -wide : k == 1 ? wide : k == 2 ? -1 : 1);
+                from[n] = !inside ? 0L : left.bits[at[n]] & (k < 2 ? found : k == 2 ? found << 63 : found >>> 63);
+                n += from[n] != 0L ? 1 : 0;
+            }
         }
-        int acrossX = Math.max(1, (int) Math.round((east - west + 1) / TILE));
-        int acrossZ = Math.max(1, (int) Math.round((south - north + 1) / TILE));
-        for (int i = 0; i < n; i++) {
-            int tx = (open[i] % wide - west) * acrossX / (east - west + 1);
-            int tz = (open[i] / wide - north) * acrossZ / (south - north + 1);
-            tiles.computeIfAbsent(tz * acrossX + tx, k -> new ArrayList<int[]>()).add(new int[]{open[i] % wide, open[i] / wide});
+        return box;
+    }
+
+    private static long run(long from, long open) {
+        long out = from & open;
+        for (long more = out; more != 0L; out |= more) {
+            more = (out << 1 | out >>> 1) & open & ~out;
         }
-        parts++;
+        return out;
+    }
+
+    private List<Node> part(int surface, PlanCells all, int[] box) {
+        int deep = box[1] - box[0] + 1;
+        int wide = box[3] - box[2] + 1;
+        int acrossX = Math.max(1, (int) Math.round(wide / TILE));
+        int acrossZ = Math.max(1, (int) Math.round(deep / TILE));
         Map<Integer, Node> made = new HashMap<Integer, Node>();
-        for (Map.Entry<Integer, List<int[]>> e : tiles.entrySet()) {
-            Node node = tile(surface, e.getValue());
-            node.part = parts;
-            made.put(e.getKey(), node);
+        for (int i = 0; i < acrossX * acrossZ; i++) {
+            int tx = i % acrossX;
+            int tz = i / acrossX;
+            Node node = tile(surface, all, new int[]{box[0] + first(tz, acrossZ, deep), box[0] + first(tz + 1, acrossZ, deep) - 1,
+                    box[2] + first(tx, acrossX, wide), box[2] + first(tx + 1, acrossX, wide) - 1});
+            if (node != null) {
+                made.put(i, node);
+            }
+        }
+        for (int z = box[0]; z <= box[1]; z++) {
+            Arrays.fill(all.bits, z * all.width() + (box[2] >> 6), z * all.width() + (box[3] >> 6) + 1, 0L);
         }
         for (Map.Entry<Integer, Node> e : made.entrySet()) {
             int tx = e.getKey() % acrossX;
             link(e.getValue(), tx + 1 < acrossX ? made.get(e.getKey() + 1) : null);
             link(e.getValue(), made.get(e.getKey() + acrossX));
         }
+        return new ArrayList<Node>(made.values());
     }
 
-    private Node tile(int surface, List<int[]> spots) {
-        int west = Integer.MAX_VALUE;
-        int north = Integer.MAX_VALUE;
-        int east = 0;
-        int south = 0;
-        double x = 0.0;
-        double z = 0.0;
-        for (int[] s : spots) {
-            west = Math.min(west, s[0]);
-            east = Math.max(east, s[0]);
-            north = Math.min(north, s[1]);
-            south = Math.max(south, s[1]);
-            x += s[0];
-            z += s[1];
+    private static int first(int tile, int across, int size) {
+        return (tile * size + across - 1) / across;
+    }
+
+    private Node tile(int surface, PlanCells all, int[] box) {
+        int[] hit = {Integer.MAX_VALUE, -1, Integer.MAX_VALUE, -1};
+        long count = 0L;
+        long x = 0L;
+        long z = 0L;
+        long[] bits = new long[(box[1] - box[0] + 1) * all.width()];
+        for (int row = box[0]; row <= box[1]; row++) {
+            for (int word = box[2] >> 6; word <= box[3] >> 6; word++) {
+                long here = all.bits[row * all.width() + word] & -1L << Math.max(0, box[2] - word * 64) & -1L >>> 63 - Math.min(63, box[3] - word * 64);
+                bits[(row - box[0]) * all.width() + word] = here;
+                if (here != 0L) {
+                    hit = new int[]{Math.min(hit[0], row), row, Math.min(hit[2], word), Math.max(hit[3], word)};
+                }
+                for (long left = here; left != 0L; left &= left - 1L) {
+                    x += word * 64 + Long.numberOfTrailingZeros(left);
+                    z += all.low + row;
+                    count++;
+                }
+            }
         }
-        PlanCells cells = new PlanCells(north, south, west >> 6, east >> 6);
-        for (int[] s : spots) {
-            cells.bits[cells.row(s[1]) + (s[0] >> 6)] |= 1L << s[0];
+        if (count == 0L) {
+            return null;
+        }
+        PlanCells cells = new PlanCells(all.low + hit[0], all.low + hit[1], hit[2], hit[3]);
+        for (int row = hit[0]; row <= hit[1]; row++) {
+            System.arraycopy(bits, (row - box[0]) * all.width() + hit[2], cells.bits, (row - hit[0]) * cells.width(), cells.width());
         }
         cells.speed = RUNNING;
         cells.height = map.surfaces[surface].height;
-        double[] middle = map.nearest(cells, null, map.x(x / spots.size()), map.z(z / spots.size()));
-        Node node = add(new Node(nodes.size(), surface, PlanMap.NONE, cells.height, cells, middle[0], middle[1]));
-        stands.get(surface).add(node);
-        return node;
+        double[] middle = map.nearest(cells, null, map.x((double) x / count), map.z((double) z / count));
+        return new Node(0, surface, PlanMap.NONE, cells.height, cells, middle[0], middle[1]);
     }
 
     private void link(Node a, Node b) {
@@ -333,9 +557,17 @@ final class RouteChainMap {
     }
 
     private void hop(Node a, Node b, int ticks) {
+        hop(a, b, ticks, false);
+    }
+
+    private void hop(Node a, Node b, int ticks, boolean swims) {
         Hop known = a.hops.get(b);
-        if (a != b && (known == null || known.ticks > ticks)) {
-            Hop hop = new Hop(a, b, ticks);
+        if (swims && known != null) {
+            known.bathed = known.bathed == 0 ? ticks : Math.min(known.bathed, ticks);
+        }
+        if (a != b && (known == null || known.ticks > (swims ? ticks + SWIM_GAIN : ticks))) {
+            Hop hop = new Hop(a, b, ticks, swims);
+            hop.bathed = swims ? ticks : known == null ? 0 : known.bathed;
             a.hops.put(b, hop);
             b.back.put(a, hop);
         }
@@ -343,25 +575,44 @@ final class RouteChainMap {
 
     private void grow(List<Node> open, BooleanSupplier stopped) {
         List<Seen> seen = new ArrayList<Seen>();
+        List<Seen> swum = new ArrayList<Seen>();
         for (Node node : open) {
             node.opened = true;
             seen.add(new Seen());
+            swum.add(bathes(node) ? new Seen() : null);
         }
-        crew.submit(() -> IntStream.range(0, open.size()).parallel().filter(i -> !stopped.getAsBoolean()).forEach(i -> look(open.get(i), seen.get(i)))).join();
+        IntStream.range(0, 2 * open.size()).mapToObj(i -> crew.submit(() -> {
+            if (i < open.size() && !stopped.getAsBoolean()) {
+                look(open.get(i), seen.get(i));
+            } else if (i >= open.size() && swum.get(i - open.size()) != null && !stopped.getAsBoolean()) {
+                swim(open.get(i - open.size()), swum.get(i - open.size()));
+            }
+        })).collect(Collectors.toList()).forEach(ForkJoinTask::join);
         for (int i = 0; i < open.size(); i++) {
             work += seen.get(i).work;
             for (Map.Entry<Long, int[]> e : seen.get(i).ticks.entrySet()) {
                 hop(open.get(i), node(e.getKey()), e.getValue()[0]);
             }
-            for (Map.Entry<Node, Double> e : seen.get(i).bounces.entrySet()) {
-                Hop into = open.get(i).hops.get(e.getKey());
-                if (into != null) {
-                    into.bounce = Math.max(into.bounce, e.getValue());
+            bounced(open.get(i), seen.get(i).bounces);
+            if (swum.get(i) != null) {
+                work += swum.get(i).work;
+                for (Map.Entry<Long, int[]> e : swum.get(i).ticks.entrySet()) {
+                    hop(open.get(i), node(e.getKey()), e.getValue()[0], true);
                 }
-                if (e.getValue() > e.getKey().bounce + HIGHER) {
-                    e.getKey().bounce = e.getValue();
-                    e.getKey().opened = false;
-                }
+                bounced(open.get(i), swum.get(i).bounces);
+            }
+        }
+    }
+
+    private static void bounced(Node from, Map<Node, Double> bounces) {
+        for (Map.Entry<Node, Double> e : bounces.entrySet()) {
+            Hop into = from.hops.get(e.getKey());
+            if (into != null) {
+                into.bounce = Math.max(into.bounce, e.getValue());
+            }
+            if (e.getValue() > e.getKey().bounce + HIGHER) {
+                e.getKey().bounce = e.getValue();
+                e.getKey().opened = false;
             }
         }
     }
@@ -401,6 +652,124 @@ final class RouteChainMap {
         seen.work += reach.work();
     }
 
+    private void swim(Node node, Seen seen) {
+        Swum first = new Swum(true);
+        PlanReach reach = new PlanReach(wet, first, false);
+        if (node.stands()) {
+            reach.leave(node.surface, 0, overEdge(reach, node), LONGEST);
+        } else {
+            reach.start(LONGEST);
+        }
+        first.work = reach.work();
+        seen.work += first.work;
+        Map<Long, Integer> least = new HashMap<Long, Integer>();
+        PriorityQueue<long[]> open = new PriorityQueue<long[]>((a, b) -> Long.compare(a[0], b[0]));
+        first.kicks.forEach((key, tick) -> open.add(new long[]{tick, key}));
+        while (!open.isEmpty()) {
+            long[] top = open.poll();
+            int tick = (int) top[0];
+            if (tick >= LONGEST || least.getOrDefault(top[1], Integer.MAX_VALUE) <= tick) {
+                continue;
+            }
+            least.put(top[1], tick);
+            Swum fall = kicked.computeIfAbsent(top[1], this::fall);
+            fall.kicks.forEach((key, later) -> open.add(new long[]{tick + later, key}));
+            fall.ticks.forEach((key, later) -> seen.at(key, tick + later));
+            fall.bounces.forEach((on, bounce) -> seen.bounces.merge(on, bounce, Math::max));
+        }
+    }
+
+    private Swum fall(long kick) {
+        Swum out = new Swum(false);
+        int height = (int) (kick % HIGHEST);
+        PlanReach reach = new PlanReach(wet, out, false);
+        reach.climb(new PlanReach.Climb((int) (kick / HIGHEST), 0, 0, 0, height, PlanReach.NEVER), PlanPool.edges(height)[0], LONGEST);
+        out.work = reach.work();
+        return out;
+    }
+
+    private final class Swum implements PlanReach.Landings {
+        final Map<Long, Integer> ticks = new HashMap<Long, Integer>();
+        final Map<Long, Integer> kicks = new HashMap<Long, Integer>();
+        final Map<Integer, Integer> flown = new HashMap<Integer, Integer>();
+        final Map<Node, Double> bounces = new HashMap<Node, Double>();
+        final int[] stood = new int[nodes.size()];
+        final boolean dry;
+        long work;
+
+        private Swum(boolean dry) {
+            this.dry = dry;
+            Arrays.fill(stood, Integer.MAX_VALUE);
+        }
+
+        @Override
+        public boolean falls(PlanReach reach, PlanReach.Leg leg, PlanCells cells, int tick, double height, double motion) {
+            if (motion < KICKED) {
+                return true;
+            }
+            int at = (int) Math.round(height / SAME_KICK);
+            Integer known = flown.get(at);
+            if (known != null && tick < known + LATER_KICK && tick >= known) {
+                return true;
+            }
+            flown.put(at, tick);
+            return false;
+        }
+
+        @Override
+        public double lowest(int tick) {
+            return dry ? shallow : Double.NEGATIVE_INFINITY;
+        }
+
+        @Override
+        public boolean wants(int contact, int tick) {
+            if (dry) {
+                return false;
+            }
+            if (contact >= 0) {
+                for (Node node : stands.get(contact)) {
+                    if (stood[node.id] > tick) {
+                        return true;
+                    }
+                }
+                return wet.surfaces[contact].bouncy;
+            }
+            PlanLadder ladder = wet.ladders[PlanOrders.ladderOf(contact)];
+            for (int rung = (int) (ladder.low * RUNG); rung < (ladder.high + 1) * RUNG; rung++) {
+                if (ticks.getOrDefault(key(PlanOrders.ladderOf(contact), rung), Integer.MAX_VALUE) > tick) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+            if (leg.climb == null && climb.touch == 0) {
+                return true;
+            }
+            if (wet.ladders[climb.ladder].wet()) {
+                kicks.merge(climb.ladder * HIGHEST + (climb.height + KICK_STEP - 1) / KICK_STEP * KICK_STEP, climb.touch, Math::min);
+            } else if (leg.climb != null) {
+                ticks.merge(key(climb.ladder, (long) Math.floor(cells.height * RUNG)), climb.touch, Math::min);
+            }
+            return false;
+        }
+
+        @Override
+        public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
+            for (Node node : leg.climb == null ? new ArrayList<Node>() : stands.get(surface)) {
+                if (bounce > bounces.getOrDefault(node, 0.0) + HIGHER && meets(cells, node.cells)) {
+                    bounces.put(node, bounce);
+                }
+                if (stood[node.id] > tick && meets(cells, node.cells)) {
+                    stood[node.id] = tick;
+                    ticks.put((long) node.id, tick);
+                }
+            }
+        }
+    }
+
     private static PlanCells overEdge(PlanReach reach, Node node) {
         PlanCells out = reach.stay(node.surface, node.cells);
         if (out == null) {
@@ -414,17 +783,16 @@ final class RouteChainMap {
 
     private PlanCells whole(int surface) {
         double height = map.surfaces[surface].height;
-        PlanCells out = new PlanCells(0, map.rows - 1, 0, map.words - 1);
         long[] free = map.free(height, height + WindowScene.BODY);
-        boolean any = false;
-        for (int i = 0; i < out.bits.length; i++) {
-            out.bits[i] = map.support[surface][i] & free[i];
-            any |= out.bits[i] != 0L;
+        int[] at = IntStream.range(0, free.length).filter(i -> (map.support[surface][i] & free[i]) != 0L).toArray();
+        if (at.length == 0) {
+            return null;
         }
-        out.speed = RUNNING;
-        out.spill = 0.0;
-        out.height = height;
-        return any ? out : null;
+        PlanCells out = new PlanCells(at[0] / map.words, at[at.length - 1] / map.words, 0, map.words - 1);
+        for (int i : at) {
+            out.bits[i - out.low * map.words] = map.support[surface][i] & free[i];
+        }
+        return out;
     }
 
     private final class Seen implements PlanReach.Landings {
@@ -513,12 +881,63 @@ final class RouteChainMap {
         final int tick;
 
         final double hops;
+        final boolean swims;
+        boolean beside;
 
-        private Reached(Node node, int tick, double hops) {
+        private Reached(Node node, int tick, double hops, boolean swims) {
+            this.swims = swims;
             this.node = node;
             this.tick = tick;
             this.hops = hops;
         }
+    }
+
+    List<Reached> guessed(Node from, int ticks, int spare) {
+        double[] there = distances(from, true);
+        List<Reached> out = new ArrayList<Reached>();
+        Set<Node> known = new HashSet<Node>();
+        for (Node node : nodes) {
+            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
+                if (!wet(from, node, there)) {
+                    out.add(new Reached(node, (int) there[node.id], parts(from, node, there), false));
+                    known.add(node);
+                }
+            }
+        }
+        out.addAll(swims(from, known, ticks, from.left + spare));
+        return out;
+    }
+
+    private boolean wet(Node from, Node to, double[] there) {
+        for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
+            Hop last = null;
+            for (Hop hop : at.back.values()) {
+                if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
+                    last = hop;
+                    break;
+                }
+            }
+            if (last == null || last.swims) {
+                return last != null;
+            }
+            at = last.from;
+        }
+        return false;
+    }
+
+    private Collection<Reached> swims(Node from, Set<Node> known, double ticks, double most) {
+        Map<Integer, Reached> out = new HashMap<Integer, Reached>();
+        for (Map.Entry<Node, Integer> swim : swimsTo(from).entrySet()) {
+            Node to = swim.getKey();
+            Hop dry = from.hops.get(to);
+            boolean beside = known.contains(to);
+            if (to.stands() && to.left < Double.POSITIVE_INFINITY && (!beside || BATHED && dry != null && dry.bathed > 0) && swim.getValue() <= ticks && swim.getValue() + to.left <= most) {
+                Reached at = new Reached(to, swim.getValue(), 1.0, true);
+                at.beside = beside;
+                out.merge(to.surface, at, (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
+            }
+        }
+        return out.values();
     }
 
     List<Reached> reached(FastPlayer player, Node from, int[] looks, int spare, BooleanSupplier stopped) {
@@ -554,18 +973,24 @@ final class RouteChainMap {
         PlanForward forward = new PlanForward(window, ticks, stopped, new PlanCrew(null), window.pools.length > 0 == map.pools.length > 0 ? fallen : null, stands, holds);
         Set<Node> known = new HashSet<Node>();
         int enough = ticks;
-        for (int tick = 0; tick <= enough && !stopped.getAsBoolean(); tick++) {
+        boolean ends = false;
+        for (Hop hop : from.hops.values()) {
+            ends |= hop.to.bare == 0.0;
+        }
+        for (int tick = 0; tick <= (ends ? ticks : enough) && !stopped.getAsBoolean(); tick++) {
             PlanCells[] cells = forward.reached(tick);
             for (int s = 0; s < cells.length; s++) {
                 for (Node node : cells[s] == null ? new ArrayList<Node>() : this.stands.get(s)) {
                     if (node.left < Double.POSITIVE_INFINITY && !known.contains(node) && meets(cells[s], node.cells)) {
                         known.add(node);
+                        ends &= node.bare != 0.0;
                         enough = node.part != from.part && node.stands() && node.bare < from.bare ? Math.min(enough, tick + FURTHER) : enough;
-                        out.add(new Reached(node, tick, parts(from, node, there)));
+                        out.add(new Reached(node, tick, parts(from, node, there), false));
                     }
                 }
             }
         }
+        out.addAll(swims(from, known, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
         return nearer(from, out);
     }
 
@@ -745,6 +1170,84 @@ final class RouteChainMap {
             }
         }
         return out;
+    }
+
+    Map<Node, Integer> swimsTo(Node from) {
+        Map<Node, Integer> out = new HashMap<Node, Integer>();
+        PriorityQueue<Map.Entry<Node, Integer>> open = new PriorityQueue<Map.Entry<Node, Integer>>((a, b) -> Integer.compare(a.getValue(), b.getValue()));
+        for (Hop hop : from.hops.values()) {
+            if (hop.swims || BATHED && hop.bathed > 0) {
+                open.add(new AbstractMap.SimpleEntry<Node, Integer>(hop.to, hop.bathed));
+            }
+        }
+        while (!open.isEmpty()) {
+            Map.Entry<Node, Integer> top = open.poll();
+            if (top.getValue() > RouteChainSwim.MOST_TICKS || out.putIfAbsent(top.getKey(), top.getValue()) != null || top.getKey().stands()) {
+                continue;
+            }
+            for (Hop hop : top.getKey().hops.values()) {
+                open.add(new AbstractMap.SimpleEntry<Node, Integer>(hop.to, top.getValue() + hop.ticks));
+            }
+        }
+        return out;
+    }
+
+    void forget() {
+        around.clear();
+    }
+
+    PlanForward swimmable(FastPlayer player, Node from, Node to, AABB goal, BooleanSupplier stopped) {
+        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, map.timed, player, goal, true, PlanStop.NEVER).atAnyTick(), RouteChainSwim.MOST_TICKS));
+        boolean[] stands = new boolean[near.map.surfaces.length];
+        boolean[] holds = new boolean[near.map.ladders.length];
+        Arrays.fill(stands, true);
+        Arrays.fill(holds, true);
+        PlanMap window = near.map.window(player, goal, stands, holds);
+        window.lowest = near.map.lowest;
+        return new PlanForward(window, RouteChainSwim.MOST_TICKS, stopped, new PlanCrew(null), near, stands, holds);
+    }
+
+    AABB whole(Node node) {
+        AABB out = place(node);
+        for (Node other : stands.get(node.surface)) {
+            if (Math.hypot(other.x - node.x, other.z - node.z) < TOGETHER) {
+                out = around(out, place(other));
+            }
+        }
+        return PADS ? pad(node, out) : out;
+    }
+
+    private AABB pad(Node node, AABB known) {
+        List<double[]> left = new ArrayList<double[]>();
+        for (PlanSurface surface : map.surfaces) {
+            if (!surface.perch && Math.abs(surface.height - node.height) < SAME_HEIGHT) {
+                left.addAll(surface.rects);
+            }
+        }
+        List<double[]> open = new ArrayList<double[]>();
+        open.add(new double[]{known.min.x, known.max.x, known.min.z, known.max.z});
+        AABB out = known;
+        while (!open.isEmpty()) {
+            double[] at = open.remove(open.size() - 1);
+            for (int i = left.size() - 1; i >= 0; i--) {
+                double[] rect = left.get(i);
+                double west = Math.max(rect[0], node.x - TOGETHER);
+                double east = Math.min(rect[1], node.x + TOGETHER);
+                double north = Math.max(rect[2], node.z - TOGETHER);
+                double south = Math.min(rect[3], node.z + TOGETHER);
+                if (west < east && north < south && at[0] <= east && at[1] >= west && at[2] <= south && at[3] >= north) {
+                    left.remove(i);
+                    open.add(new double[]{west, east, north, south});
+                    out = around(out, new AABB(new Vec3dCore(west, node.height, north), new Vec3dCore(east, node.height, south)));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static AABB around(AABB a, AABB b) {
+        return new AABB(new Vec3dCore(Math.min(a.min.x, b.min.x), a.min.y, Math.min(a.min.z, b.min.z)),
+                new Vec3dCore(Math.max(a.max.x, b.max.x), a.max.y, Math.max(a.max.z, b.max.z)));
     }
 
     AABB place(Node node) {

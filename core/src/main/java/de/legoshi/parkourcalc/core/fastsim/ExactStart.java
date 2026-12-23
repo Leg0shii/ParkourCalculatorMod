@@ -131,6 +131,26 @@ final class ExactStart {
         return true;
     }
 
+    String mark() {
+        ProofSet set = held != null ? held : ProofSet.hull(places, moves, 1.0);
+        double[] all = new double[ProofSet.ANGLES * (ProofSet.COUNT + 1) + 2];
+        int n = 0;
+        for (int i = 0; i < ProofSet.ANGLES; i++) {
+            for (int k = 0; k < ProofSet.COUNT; k++) all[n++] = set.support(ProofSet.PX[i], ProofSet.PZ[i], ProofSet.LEADS[k]);
+            all[n++] = set.supportSpeed(ProofSet.PX[i], ProofSet.PZ[i]);
+        }
+        all[n++] = y;
+        all[n] = rise;
+        long sum = 17L;
+        for (double v : all) sum = (sum ^ Double.doubleToLongBits(v)) * 0x100000001B3L;
+        return "set=" + Long.toHexString(sum);
+    }
+
+    double most(double x, double z, double speedX, double speedZ) {
+        ProofSet set = held != null ? held : ProofSet.hull(places, moves, 1.0);
+        return set.support(x, z, speedX, speedZ);
+    }
+
     static double speed(FastPlayer start) {
         return top == null ? Math.hypot(start.motionX, start.motionZ) : top.quickest;
     }

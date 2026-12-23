@@ -30,6 +30,8 @@ final class PlanCandidate {
     boolean walls;
     WindowSides.Side side;
     boolean finer;
+    volatile double[] straight;
+    boolean uneven;
     List<PlanPress.Start> pressed = Collections.emptyList();
     boolean blocked;
     Boolean fits;
@@ -67,6 +69,7 @@ final class PlanCandidate {
     private int repairs;
     private int starts;
     volatile boolean closed;
+    volatile boolean alongWalls;
     volatile boolean tight;
     private double nearest = Double.MAX_VALUE;
     private boolean close;
@@ -105,18 +108,20 @@ final class PlanCandidate {
                 c.rects = map.standsOn(draft.surfaces[i], c.rects);
             }
             c.ground = draft.ground[i];
-            int middle = PlanVault.middle(draft.floors[i]);
-            int under = Math.max(draft.floors[i], middle);
+            c.quiet = draft.quiet[i];
+            int floor = PlanMovesHopLifts.hop(draft.floors[i]);
+            int middle = PlanVault.middle(floor);
+            int under = Math.max(PlanMovesHopLifts.lower(draft.floors[i]), middle);
             c.lower = under < 0 ? null : scene.contactAt(at[0], map.surfaces[under].height, at[1], false, map.surfaces[under].slipperiness);
-            if (draft.floors[i] == PlanVault.LEG) {
+            if (floor == PlanVault.LEG) {
                 PlanVault.apply(out.contact(i - 1), height);
             } else if (middle >= 0) {
                 PlanVault.apply(out.contact(i - 1), map.surfaces[middle].height);
-            } else if (draft.floors[i] == PlanHop.ROOF) {
+            } else if (PlanMovesDucks.roof(floor)) {
                 double[] from = draft.anchors[i - 1];
                 PlanHop.under(scene.ceilingAt(draft.roofs[i], from[0], from[1])).apply(out.contact(i - 1));
-            } else if (draft.floors[i] <= PlanHop.LEG) {
-                map.hops[PlanHop.LEG - draft.floors[i]].apply(out.contact(i - 1));
+            } else if (floor <= PlanHop.LEG) {
+                map.hops[PlanHop.LEG - floor].apply(out.contact(i - 1));
             }
             if (c.lower != null && c.lower.kind == null) {
                 return null;
@@ -128,6 +133,7 @@ final class PlanCandidate {
             PlanReach.Leg leg = draft.legs[i];
             if (leg != null && leg.brushed != 0L) {
                 c.brushed = leg.brushed;
+                c.sneaked = leg.sneaked;
                 c.rung = map.ladders[leg.rung].column();
                 c.rungs = scene.rungs(map.ladders[leg.rung]);
             }
@@ -135,7 +141,8 @@ final class PlanCandidate {
             c.release = c.climbedTo ? draft.climbs[0].release : 0;
             c.slack = c.climbedTo && !draft.climbs[0].slips() ? draft.climbs[0].slack - 1 : -1;
             c.slipAt = c.climbedTo && draft.climbs[0].slips() ? draft.climbs[0].slack - 1 : -1;
-            if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo && draft.floors[i] != PlanHop.ROOF) {
+            c.slipTo = c.slipAt < 0 ? -1 : draft.climbs[0].turn - 1;
+            if (!Double.isNaN(draft.roofs[i]) && !c.climbedTo && !PlanMovesDucks.roof(floor)) {
                 double[] from = i == 0 ? new double[]{map.origin.posX, map.origin.posZ} : draft.anchors[i - 1];
                 c.ceiling = scene.ceilingAt(draft.roofs[i], from[0], from[1]);
                 if (i > 0 && out.contact(i - 1).slippery()) {
