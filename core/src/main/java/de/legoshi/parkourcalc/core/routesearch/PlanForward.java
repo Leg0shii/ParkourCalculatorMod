@@ -48,11 +48,12 @@ final class PlanForward implements PlanReach.Landings {
     private final Map<Drop, Drop> alike = new HashMap<Drop, Drop>();
     private final Map<PlanFalls.Outline, PlanCells> shapes = new HashMap<PlanFalls.Outline, PlanCells>();
     private final Map<Integer, Map<List<Number>, PlanCells>> bounces = new HashMap<Integer, Map<List<Number>, PlanCells>>();
-    private final BooleanSupplier stopped;
+    private volatile BooleanSupplier stopped;
+    private boolean broken;
     private long extraWork;
     private volatile long doneWork;
     private static final boolean ECHO = !"false".equals(System.getProperty("pkc.plan.echo"));
-    private static final double SPEEDS = 100.0;
+    private static final double SPEEDS = 2000.0;
     private static final double SPILLS = 4.0;
     private static final double LAGS = 20.0;
     private final Launch[] lately;
@@ -115,6 +116,17 @@ final class PlanForward implements PlanReach.Landings {
             out += walk.reach.work();
         }
         return out;
+    }
+
+    void serves(BooleanSupplier now) {
+        BooleanSupplier was = stopped;
+        if (was != now) {
+            stopped = was.getAsBoolean() ? now : () -> was.getAsBoolean() && now.getAsBoolean();
+        }
+    }
+
+    synchronized boolean whole() {
+        return !broken;
     }
 
     int seekGoal() {
@@ -224,6 +236,7 @@ final class PlanForward implements PlanReach.Landings {
                 on.add(s);
             }
             leave(on, next);
+            broken |= stopped.getAsBoolean();
             doneWork = counted();
         }
         climbs.settle(next - 1);

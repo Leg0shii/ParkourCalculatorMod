@@ -89,7 +89,8 @@ public class RouteChainKickTest {
     }
 
     private static void lands(FastWorld world, double height, ConstraintGoal goal, boolean chained) {
-        RouteChainKick kick = new RouteChainKick(new FastWorld[]{world}, start(height), goal, 400, 24);
+        RouteChainKick kick = new RouteChainKick(new FastWorld[]{world}, start(height), goal, 150, 24);
+        kick.quick = true;
         assertTrue(kick.possible());
         assertEquals(chained, kick.chained());
         List<FastPlayer> ends = new ArrayList<FastPlayer>();
@@ -111,6 +112,34 @@ public class RouteChainKickTest {
             assertTrue(end.onGround);
             assertEquals(5.0, end.posY, 0.0);
         }
+    }
+
+    @Test
+    public void aGivenWayIsNeverLostInANarrowSearch() {
+        FastWorld world = world(true);
+        List<int[]> keys = new ArrayList<int[]>();
+        List<float[]> yaws = new ArrayList<float[]>();
+        RouteChainKick first = new RouteChainKick(new FastWorld[]{world}, start(1.0), top(), 150, 24);
+        first.quick = true;
+        int ticks = first.search(80, () -> false, (player, k, y) -> {
+            keys.add(k);
+            yaws.add(y);
+        });
+        assertTrue(ticks > 0);
+        FastPlayer[] way = new FastPlayer[ticks];
+        FastPlayer p = start(1.0);
+        Movement189 movement = new Movement189(world);
+        for (int t = 0; t < ticks; t++) {
+            way[t] = p.copy();
+            p.yaw = yaws.get(0)[t];
+            movement.tick(p, keys.get(0)[t]);
+        }
+        RouteChainKick again = new RouteChainKick(new FastWorld[]{world}, start(1.0), top(), 1, 8);
+        again.quick = true;
+        again.loose = true;
+        again.along(way, keys.get(0), yaws.get(0));
+        int found = again.search(ticks, () -> false, (player, k, y) -> assertTrue(player.onGround));
+        assertTrue(found > 0 && found <= ticks);
     }
 
     @Test

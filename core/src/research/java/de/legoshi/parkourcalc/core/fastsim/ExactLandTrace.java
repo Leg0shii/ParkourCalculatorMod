@@ -48,7 +48,7 @@ final class ExactLandTrace {
             int[] seen = new int[2];
             ProofNode from = ExactLandWay.wrapped(at);
             rules.step(from, next -> {
-                if (next.y != q.posY || next.vy != q.motionY || next.ground != q.onGround || !next.carries(q)) return;
+                if (Math.abs(next.y - q.posY) > 1.0e-9 || Math.abs(next.vy - q.motionY) > 1.0e-9 || next.ground != q.onGround || !next.carries(q)) return;
                 seen[0]++;
                 if (!next.set.contains(q.posX, q.posZ, q.motionX, q.motionZ, 1.0e-6) || !rules.inTile(next, q)) return;
                 seen[1]++;
@@ -115,6 +115,46 @@ final class ExactLandTrace {
         }
     }
 
+    private static void strengths(ExactLandWay way, List<FastPlayer> path) {
+        double worst = 0.0;
+        double pulled = 0.0;
+        int seen = 0;
+        int crept = 0;
+        boolean walked = false;
+        for (int t = 0; t < way.ticks(); t++) {
+            FastPlayer p = path.get(t);
+            FastPlayer q = path.get(t + 1);
+            ExactLandStep step = way.steps.get(t);
+            boolean walks = walked;
+            walked = false;
+            if (step.unknown || !step.free(0) || !step.free(1) || way.slides[0][t] != 0 || way.slides[1][t] != 0 || step.clamp != ExactLandStep.FAR) continue;
+            double goX = q.motionX / step.keep[0];
+            double goZ = q.motionZ / step.keep[1];
+            double size = Math.hypot(goX - (Math.abs(p.motionX) < SLOW ? 0.0 : p.motionX), goZ - (Math.abs(p.motionZ) < SLOW ? 0.0 : p.motionZ));
+            double off = 1.0;
+            for (double one : step.strengths()) off = Math.min(off, Math.abs(size - one) / Math.max(one, 0.005));
+            seen++;
+            boolean air = Math.abs(step.push / 1.00006 - 0.026) < 1.0e-5 && walks && size > 0.02 * 1.0002;
+            walked = size <= step.walks() * 1.0004;
+            if (off > 2.0e-4 || air) System.out.println(String.format(Locale.ROOT, "STRENGTH %d %.7f of %.7f off %.6f%s", t, size, step.push, off, air ? " AFTER A WALK" : ""));
+            worst = Math.max(worst, off);
+            if (!step.crept) continue;
+            crept++;
+            double[] back = {goX - (q.posX - p.posX), goZ - (q.posZ - p.posZ)};
+            double[] moved = {q.posX - p.posX, q.posZ - p.posZ};
+            for (int axis = 0; axis < 2; axis++) {
+                double wrong = Math.min(Math.abs(moved[axis]), Math.abs(back[axis] - 0.05 * Math.rint(back[axis] / 0.05)));
+                pulled = Math.max(pulled, wrong);
+                int sides = step.backs >> 2 * axis & 3;
+                double wish = (axis == 0 ? p.posX : p.posZ) + (axis == 0 ? goX : goZ);
+                double out = Math.max(Math.max(step.past[2 * axis] - wish, wish - step.past[2 * axis + 1]), Math.max((sides & 1) == 0 ? -back[axis] : 0.0, (sides & 2) == 0 ? back[axis] : 0.0));
+                System.out.println("BACKS " + t + " " + axis + " " + sides + " " + back[axis] + " " + moved[axis] + (out > 2.0e-6 ? " OUTSIDE " + out : ""));
+                if (wrong > 1.0e-7) System.out.println("PULLED " + t + " " + axis + " " + back[axis] + " " + moved[axis]);
+            }
+        }
+        System.out.println(String.format(Locale.ROOT, "STRENGTHS seen %d worst %.7f crept %d worst %.9f", seen, worst, crept, pulled));
+    }
+
     static ProofSearch.Goal goal(de.legoshi.parkourcalc.core.sim.AABB box) {
         return new ProofSearch.Goal(box.min.x, box.max.x, box.min.z, box.max.z, box.min.y, ExactCase.GOAL_TOLERANCE);
     }
@@ -127,6 +167,8 @@ final class ExactLandTrace {
         ProofRules rules = rules(p, path);
         ExactLandWay way = along(rules, path);
         if (way == null) return;
+        strengths(way, path);
+        if (Boolean.getBoolean("pkc.land.strengths")) return;
         ExactLand land = new ExactLand(rules, path.get(0), goal(p.goal.region()), way);
         if (SAY) land.say = System.out::println;
         for (int t = 0; t < n; t++) {

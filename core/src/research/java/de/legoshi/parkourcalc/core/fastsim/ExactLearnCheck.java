@@ -103,12 +103,21 @@ public final class ExactLearnCheck {
                 if (w.crept[2 * t + a]) {
                     int held = w.held[2 * t + a];
                     c.creep(t, a, held > 0 ? 0.0 : -0.2, held < 0 ? 0.0 : 0.2);
+                    if (held == 0 && Double.isNaN(w.stop[2 * t + a]) && Boolean.getBoolean("pkc.check.mix")) c.mix(t, a, -0.2 + 0.1 * (t % 2), 0.2);
                     if (held != 0 && Double.isNaN(w.stop[2 * t + a])) c.between(ExactChainSolver.HELD, t, a, held > 0 ? 0.0 : Double.NEGATIVE_INFINITY, held < 0 ? 0.0 : Double.POSITIVE_INFINITY);
                 }
                 if (w.rows[t + 1] != null) c.between(t % 2 == 0 && Double.isNaN(w.stop[2 * t + a]) ? ExactChainSolver.LAND : ExactChainSolver.PLACE, t % 2 == 0 && Double.isNaN(w.stop[2 * t + a]) ? t : t + 1, a, w.rows[t + 1][2 * a], w.rows[t + 1][2 * a + 1], t % 3 == 0 ? 20.0 : 1.0, t % 4 == 0 ? 7.0 : 1.0);
             }
         }
         if (w.end != null) c.end(w.end, 0, w.end[4]);
+    }
+
+    private static void rings(ExactChainSolver c, Random r) {
+        for (int t = 0; t < c.ticks; t++) {
+            if (r.nextInt(3) > 0) continue;
+            double half = Math.PI / (2 + r.nextInt(12));
+            c.ring(t, r.nextDouble() * 7.0, c.push[t] * (0.7 + 0.29 * r.nextDouble()) * Math.cos(half));
+        }
     }
 
     private static double reached(ExactChainSolver c, int t) {
@@ -133,6 +142,7 @@ public final class ExactLearnCheck {
                 rounds = 0;
             }
             load(c, way(new Random(i)));
+            if (Boolean.getBoolean("pkc.check.rings")) rings(c, new Random(~i));
             c.solve();
             rounds += c.rounds;
             if (c.upper <= 0.0) open++;

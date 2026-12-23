@@ -11,10 +11,11 @@ final class PlanMovesOver {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.plan.over"));
     private static final double NEAR = 0.01;
-    private static final double SOLVED = 0.01;
+    private static final double SOLVED = 0.001;
     private static final double HOPELESS = 0.4;
     private static final double GAIN = 0.7;
     private static final int MOST = 3;
+    private static final int ROUNDS = 3;
 
     private final WindowDescent descent;
     private final PlanOdds odds;
@@ -38,22 +39,36 @@ final class PlanMovesOver {
         if (!ON || c.start == null || before <= SOLVED || before >= HOPELESS || !odds.worth(before)) {
             return;
         }
-        List<Integer> ticks = ticks(c);
-        if (ticks.isEmpty()) {
-            return;
-        }
         long best = 0L;
-        for (int tick : ticks) {
-            c.plan.over = 1L << tick;
-            double[] start = descent.relaxQuickly(c.plan, c.start, null);
-            if (start != null && descent.relaxedMiss < c.miss && descent.relaxedMiss < GAIN * before) {
-                best = c.plan.over;
-                c.start = start;
-                c.miss = descent.relaxedMiss;
+        long tried = 0L;
+        for (int round = 0; round < ROUNDS; round++) {
+            c.plan.over = best;
+            double kept = c.miss;
+            List<Integer> ticks = ticks(c);
+            if (ticks.isEmpty() && round == 0) {
+                c.plan.over = 0L;
+                return;
+            }
+            for (int tick : ticks) {
+                double[] start = (tried >> tick & 1L) != 0L ? null : over(c, tick);
+                tried |= 1L << tick;
+                if (start != null && descent.relaxedMiss < c.miss && descent.relaxedMiss < GAIN * before) {
+                    best = c.plan.over;
+                    c.start = start;
+                    c.miss = descent.relaxedMiss;
+                }
+            }
+            if (c.miss >= kept || c.miss < SOLVED) {
+                break;
             }
         }
         c.plan.over = best;
         odds.tell(before, best != 0L && (c.miss < SOLVED || before >= PlanSolver.SCREEN && c.miss < PlanSolver.SCREEN));
+    }
+
+    private double[] over(PlanCandidate c, int tick) {
+        c.plan.over = 1L << tick;
+        return descent.relaxQuickly(c.plan, c.start, null);
     }
 
     private List<Integer> ticks(PlanCandidate c) {
@@ -77,7 +92,7 @@ final class PlanMovesOver {
         return out.size() > MOST ? out.subList(0, MOST) : out;
     }
 
-    private static double past(List<double[]> rects, double x, double z) {
+    static double past(List<double[]> rects, double x, double z) {
         double least = Double.MAX_VALUE;
         for (double[] r : rects) {
             least = Math.min(least, Math.max(Math.max(r[0] - x, x - r[1]), Math.max(r[2] - z, z - r[3])));

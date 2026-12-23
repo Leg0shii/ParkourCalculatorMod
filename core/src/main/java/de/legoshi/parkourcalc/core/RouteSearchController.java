@@ -153,6 +153,8 @@ public final class RouteSearchController {
     private static final long HEAP_POLL_NANOS = 500_000_000L;
     private static final double HEAP_EXACT_SHARE = 0.7;
     private static final long EXACT_QUIET_NANOS = 300_000_000L;
+    private static final int EXACT_WARM_TICKS = 8;
+    private static final long EXACT_CALM_NANOS = Long.getLong("pkc.route.exactCalmMs", 1_000L) * 1_000_000L;
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
@@ -214,11 +216,18 @@ public final class RouteSearchController {
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = Boolean.getBoolean("pkc.route.exactStops");
     private static final boolean EXACT_AFTER = ExactLane.WORDS || Boolean.getBoolean("pkc.route.exactAfter");
+    private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
+    private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 8_000L) * 1_000_000L;
+    private static final long EXACT_THIN_NANOS = Long.getLong("pkc.route.exactThinMs", 24_000L) * 1_000_000L;
+    private static final long EXACT_FREE_NANOS = Long.getLong("pkc.route.exactFreeMs", 12_000L) * 1_000_000L;
     private static final long EXACT_TAIL_NANOS = Long.getLong("pkc.route.exactTailMs", 6_000L) * 1_000_000L;
+    private static final boolean EXACT_OTHERS = Boolean.getBoolean("pkc.route.exactOthers");
     private static final int EXACT_THREADS = Integer.getInteger("pkc.route.exactThreads", 0);
     private static final long EXACT_WAIT_NANOS = Long.getLong("pkc.route.exactWaitMs", 8_000L) * 1_000_000L;
     private final ExactMemory exactMemory = new ExactMemory();
+    private final ExactMemory exactPressMemory = new ExactMemory();
+    private volatile List<InputRow> exactPressed;
     private volatile ExactLane exact;
     private volatile List<InputRow> exactRows;
     private volatile boolean exactClosed;
@@ -620,6 +629,7 @@ public final class RouteSearchController {
         steerBack(found.rows, searchEnd);
         pressBlocks = found.blocks;
         pressedAt = found.click;
+        exactPressed = found.rows;
         List<BlockOverride> live = new ArrayList<BlockOverride>(inputData.getBlockOverrides().all());
         live.addAll(pressBlocks);
         inputData.getBlockOverrides().replaceAll(live);
@@ -634,6 +644,7 @@ public final class RouteSearchController {
         inputData.getBlockOverrides().replaceAll(live);
         pressBlocks = Collections.emptyList();
         pressedAt = -1;
+        exactPressed = null;
     }
 
     private void startExact(InputRow template, final List<InputRow> first) {
@@ -655,11 +666,20 @@ public final class RouteSearchController {
         int total = workerCount();
         c.threads = EXACT_THREADS > 0 ? EXACT_THREADS : total < 8 ? 1 : total < 16 ? 2 : 4;
         c.alone = Math.max(c.threads, total / 2);
-        c.memory = exactMemory;
+        c.presses = EXACT_PRESSES && pressesButtons.getAsBoolean();
+        c.memory = c.presses ? exactPressMemory : exactMemory;
+        c.landed = rows -> rows == exactPressed;
+        c.anyHeight = !ConstraintGoal.hasHeight(goal.constraints());
         if (!EXACT_AFTER) {
             c.longest = EXACT_LONGEST;
             c.climbs = false;
             c.tailNanos = EXACT_TAIL_NANOS;
+            c.freeNanos = EXACT_FREE_NANOS;
+            c.nearNanos = EXACT_NEAR_NANOS;
+            c.thinNanos = EXACT_THIN_NANOS;
+            if (EXACT_OTHERS) c.others = this::otherRoutes;
+            c.beside = this::otherRoutes;
+            if (quiet) c.tailsOver = EXACT_WARM_TICKS;
         }
         c.searching = () -> {
             Thread w = worker;
@@ -667,6 +687,8 @@ public final class RouteSearchController {
         };
         c.stopped = () -> feed != own || !EXACT_AFTER && !c.searching.getAsBoolean();
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
+        c.calming = () -> calming != null || own.calming();
+        c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
@@ -677,6 +699,8 @@ public final class RouteSearchController {
         };
         final ExactLane lane = new ExactLane(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal.region(), () -> {
             List<InputRow> best = own.best();
+            List<InputRow> pressed = exactPressed;
+            if (pressed != null && (best == null || pressed.size() <= best.size())) return pressed;
             return best != null ? best : exactRows != null ? exactRows : first;
         }, c);
         synchronized (exactLock) {
@@ -713,7 +737,7 @@ public final class RouteSearchController {
     }
 
     ExactVerdict exactVerdict() {
-        if (pressesButtons.getAsBoolean()) return null;
+        if (pressesButtons.getAsBoolean() && !EXACT_PRESSES) return null;
         ExactLane lane = exact;
         return lane != null ? lane.verdict() : exactVerdict;
     }
@@ -724,7 +748,7 @@ public final class RouteSearchController {
     }
 
     boolean checksLength() {
-        return exact != null && !pressesButtons.getAsBoolean();
+        return exact != null && (EXACT_PRESSES || !pressesButtons.getAsBoolean());
     }
 
     boolean shortestPossible(int ticks) {
@@ -1617,6 +1641,7 @@ public final class RouteSearchController {
         pressJob = null;
         pressBlocks = Collections.emptyList();
         pressedAt = -1;
+        exactPressed = null;
         pressNote = "";
         endAt = e;
         searchEnd = e;
@@ -4416,6 +4441,14 @@ public final class RouteSearchController {
         }
     }
 
+    private List<List<InputRow>> otherRoutes() {
+        List<List<InputRow>> out = new ArrayList<List<InputRow>>();
+        synchronized (laneLock) {
+            for (Rival r : rivals) out.add(r.rows);
+        }
+        return out;
+    }
+
     int rivalCount() {
         synchronized (laneLock) {
             return rivals.size();
@@ -5245,7 +5278,7 @@ public final class RouteSearchController {
             if (f == null) throw new java.util.concurrent.CancellationException("the run is over");
             FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
             FastWorld base = timeline != null ? timeline[0] : f.world;
-            return new WaveRoute(base, f.start, goal, field, template).timeline(timeline);
+            return new WaveRoute(base, f.start, goal, field, template).timeline(timeline).planned(planned);
         } finally {
             SimTrace.enter(was);
         }

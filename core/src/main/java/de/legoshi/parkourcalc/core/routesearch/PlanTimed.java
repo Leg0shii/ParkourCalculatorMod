@@ -17,8 +17,10 @@ final class PlanTimed {
     final FastWorld loose;
     private final List<FastWorld> versions;
     private final List<Integer> since;
+    private final List<List<int[]>> cells;
 
-    private PlanTimed(FastWorld loose, List<FastWorld> versions, List<Integer> since) {
+    private PlanTimed(FastWorld loose, List<FastWorld> versions, List<Integer> since, List<List<int[]>> cells) {
+        this.cells = cells;
         this.loose = loose;
         this.versions = versions;
         this.since = since;
@@ -39,6 +41,8 @@ final class PlanTimed {
         List<Integer> since = new ArrayList<Integer>();
         versions.add(first);
         since.add(0);
+        List<List<int[]>> cells = new ArrayList<List<int[]>>();
+        cells.add(new ArrayList<int[]>());
         FastWorld loose = WindowShuts.without(first, origin);
         for (int t = 1; timeline != null && t < Math.min(ticks, timeline.length) && versions.size() < MOST_VERSIONS; t++) {
             if (timeline[t] == timeline[t - 1]) {
@@ -52,12 +56,16 @@ final class PlanTimed {
             for (int[] at : changed) {
                 loose.set(at[0], at[1], at[2], common(loose.at(at[0], at[1], at[2]), timeline[t].at(at[0], at[1], at[2])));
             }
+            cells.add(changed);
             versions.add(timeline[t]);
             since.add(t);
         }
-        return loose == null ? null : new PlanTimed(loose, versions, since);
+        return loose == null ? null : new PlanTimed(loose, versions, since, cells);
     }
 
+    int settled() {
+        return since.get(since.size() - 1);
+    }
 
     private static List<int[]> changed(FastWorld a, FastWorld b, int[] low, int[] high) {
         List<int[]> out = new ArrayList<int[]>();
@@ -91,7 +99,7 @@ final class PlanTimed {
     }
 
     PlanTimed changing(Integer... ticks) {
-        return new PlanTimed(loose, versions, Arrays.asList(ticks));
+        return new PlanTimed(loose, versions, Arrays.asList(ticks), cells);
     }
 
     PlanTimed later(int tick) {
@@ -99,7 +107,18 @@ final class PlanTimed {
         for (int at : since) {
             out.add(at - tick);
         }
-        return new PlanTimed(loose, versions, out);
+        return new PlanTimed(loose, versions, out, cells);
+    }
+
+    List<Integer> changes(int after, int until, AABB near) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 1; i < versions.size(); i++) {
+            if (since.get(i) > after && since.get(i) <= until && cells.get(i).stream().anyMatch(at -> at[0] + 1 > near.min.x && at[0] < near.max.x
+                    && at[1] + 1 > near.min.y && at[1] < near.max.y && at[2] + 1 > near.min.z && at[2] < near.max.z)) {
+                out.add(since.get(i));
+            }
+        }
+        return out;
     }
 
     List<FastWorld> versions() {

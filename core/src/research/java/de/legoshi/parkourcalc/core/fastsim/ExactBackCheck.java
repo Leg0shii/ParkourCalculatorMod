@@ -21,6 +21,8 @@ public final class ExactBackCheck {
         random = new Random(seed);
     }
 
+    private static final double[][] THIN = {{1, 1}, {1, 0.25}, {0.25, 0.06}, {0.06, 0.06}};
+
     public static void main(String[] args) throws Exception {
         long seed = Long.getLong("pkc.back.seed", 1L);
         double seconds = Double.parseDouble(System.getProperty("pkc.back.seconds", "40"));
@@ -52,7 +54,7 @@ public final class ExactBackCheck {
     private void arena(String kind, long stop) throws Exception {
         FastWorld world = build(kind);
         FastWorld[] timeline = kind.equals("changing") ? ProofWalks.changing(world, random, 60) : null;
-        Movement189 model = new Movement189(world);
+        Movement189 model = Movement189.on(world);
         for (int i = 0; i < 12 && System.nanoTime() < stop; i++) {
             FastPlayer p = ProofWalks.randomState(world, model, random);
             if (p == null) return;
@@ -85,8 +87,9 @@ public final class ExactBackCheck {
         ExactCase problem = new ExactCase(timeline, world, path.get(0), goal, last, true);
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
-        run.passes = Arrays.asList(new ExactRun.Pass(true, false, 1, 0.02, 4, 2), new ExactRun.Pass(false, false, 1, 0.02, 1, 2),
-                new ExactRun.Pass(false, false, 1 + 3 * random.nextInt(2), 0.01, 1, 1), new ExactRun.Pass(false, random.nextBoolean(), 1, 0.02, 1, 2));
+        double[] thin = THIN[random.nextInt(THIN.length)];
+        run.passes = Arrays.asList(new ExactRun.Pass(true, false, 1, 0.02, 4, 2), new ExactRun.Pass(false, false, 1, 0.02, random.nextBoolean() ? 3 : 1, 2),
+                new ExactRun.Pass(false, false, 1 + 3 * random.nextInt(2), 0.01, thin[0], 1), new ExactRun.Pass(false, random.nextBoolean(), 1, 0.02, thin[1], 2));
         List<String> lines = new ArrayList<String>();
         run.say = lines::add;
         String[] lost = {null};

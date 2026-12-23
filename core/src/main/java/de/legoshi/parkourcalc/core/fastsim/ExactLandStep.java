@@ -4,6 +4,12 @@ final class ExactLandStep {
 
     static final double FAR = Double.POSITIVE_INFINITY;
 
+    private static final double STRAIGHT = 0.98;
+    private static final double SNEAK = 0.294;
+    private static final double SNEAK_ASIDE = 0.294 * Math.sqrt(2.0);
+    private static final double[] PARTS = {0.0, SNEAK / 1.3, SNEAK, SNEAK_ASIDE / 1.3, SNEAK_ASIDE, Math.sqrt(0.5) / 1.3, Math.sqrt(0.5), STRAIGHT / 1.3, 1.0 / 1.3, STRAIGHT, 1.0};
+    private static final double[] NONE = new double[0];
+
     final double[] place = {-FAR, FAR, -FAR, FAR};
     final double[] next = {-FAR, FAR, -FAR, FAR};
     final double[] after = {-FAR, FAR, -FAR, FAR};
@@ -14,7 +20,22 @@ final class ExactLandStep {
     double clamp = FAR;
     boolean crept;
     boolean unknown;
-    final boolean[] held = {true, true};
+    boolean web;
+    final double[] past = {-FAR, FAR, -FAR, FAR};
+    int backs = 15;
+
+    void lose() {
+        unknown = true;
+        web = false;
+    }
+
+    boolean lost() {
+        return unknown && !web;
+    }
+
+    double share(int axis) {
+        return web && free(axis) ? ExactBlocks.WEB_WALK : 1.0;
+    }
 
     ExactLandStep copy() {
         ExactLandStep out = new ExactLandStep();
@@ -28,8 +49,29 @@ final class ExactLandStep {
         out.clamp = clamp;
         out.crept = crept;
         out.unknown = unknown;
-        System.arraycopy(held, 0, out.held, 0, 2);
+        out.web = web;
+        System.arraycopy(past, 0, out.past, 0, 4);
+        out.backs = backs;
         return out;
+    }
+
+    double[] strengths() {
+        if (unknown) return NONE;
+        double most = push / 1.00006;
+        if (crept) return new double[] {0.0, most * Math.sqrt(0.5), most};
+        if (most <= 0.2) {
+            double[] out = new double[PARTS.length];
+            for (int i = 0; i < out.length; i++) out[i] = PARTS[i] * most;
+            return out;
+        }
+        double run = (most - 0.2) / STRAIGHT;
+        double walk = run / 1.3;
+        return new double[] {0.0, SNEAK * walk, SNEAK_ASIDE * walk, STRAIGHT * walk, walk, Math.sqrt(0.04 + run * run + 0.4 * run * Math.sqrt(0.5)), most};
+    }
+
+    double walks() {
+        double most = push / 1.00006;
+        return unknown || crept || most <= 0.04 ? 0.0 : (most <= 0.2 ? most : (most - 0.2) / STRAIGHT) / 1.3;
     }
 
     boolean free(int axis) {
