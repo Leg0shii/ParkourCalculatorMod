@@ -1,0 +1,216 @@
+WITNESS bump-into-a-pane-beside-the-way
+WORLD 4809 40 8435 4820 53 8449
+TIME 0
+BLOCK 4811 43 8438 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8439 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8440 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8441 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8442 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8443 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8444 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8445 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8446 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 43 8447 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8438 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8439 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8440 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8441 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8442 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8443 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8444 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8445 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8446 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 44 8447 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8438 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8439 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8440 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8441 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8442 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8443 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8444 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8445 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8446 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 45 8447 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8438 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8439 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8440 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8441 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8442 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8443 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8444 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8445 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8446 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 46 8447 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8438 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8439 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8440 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8441 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8442 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8443 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8444 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8445 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8446 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 47 8447 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8438 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8439 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8440 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8441 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8442 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8443 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8444 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8445 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8446 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 48 8447 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8438 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8439 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8440 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8441 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8442 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8443 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8444 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8445 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8446 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 49 8447 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8438 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8439 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8440 minecraft:obsidian 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8441 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8442 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8443 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8444 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8445 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8446 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4811 50 8447 minecraft:coal_block 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8438 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8439 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8440 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8441 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8442 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8443 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8444 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8445 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8446 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 43 8447 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8438 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8439 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8440 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8441 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8442 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8443 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8444 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8445 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8446 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 44 8447 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8438 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8439 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8440 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8441 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8442 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8443 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8444 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8445 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8446 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 45 8447 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8438 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8439 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8440 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8441 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8442 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8443 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8444 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8445 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8446 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 46 8447 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8438 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8439 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8440 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8441 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8442 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8443 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8444 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8445 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8446 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 47 8447 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8438 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8439 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8440 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8441 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8442 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8443 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8444 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8445 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8446 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 48 8447 minecraft:dark_oak_fence 0 0.6 0.375 0.0 0.0 0.625 1.5 1.0 0.0 0.0 0.375 0.625 1.5 0.625
+BLOCK 4812 49 8438 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8439 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8440 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8441 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8442 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8443 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8444 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8445 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8446 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 49 8447 minecraft:dark_oak_fence 0 0.6 0.375 0.0 0.0 0.625 1.5 1.0 0.0 0.0 0.375 0.625 1.5 0.625
+BLOCK 4812 50 8438 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8439 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8440 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8441 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8442 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8443 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8444 minecraft:planks 5 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8445 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8446 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4812 50 8447 minecraft:wool 12 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4813 44 8440 minecraft:spruce_fence 0 0.6 0.0 0.0 0.375 1.0 1.5 0.625
+BLOCK 4813 45 8440 minecraft:log 4 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4813 45 8444 minecraft:spruce_fence 0 0.6 0.0 0.0 0.375 1.0 1.5 0.625
+BLOCK 4813 46 8440 minecraft:spruce_fence 0 0.6 0.0 0.0 0.375 1.0 1.5 0.625
+BLOCK 4813 46 8444 minecraft:log 4 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4813 47 8444 minecraft:spruce_fence 0 0.6 0.0 0.0 0.375 1.0 1.5 0.625
+BLOCK 4813 48 8446 minecraft:stained_glass_pane 12 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625
+BLOCK 4813 49 8446 minecraft:stained_glass_pane 12 0.6 0.0 0.0 0.4375 0.5 1.0 0.5625
+BLOCK 4814 44 8440 minecraft:spruce_fence 0 0.6 0.0 0.0 0.375 0.625 1.5 0.625
+BLOCK 4814 45 8440 minecraft:log 4 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4814 45 8444 minecraft:spruce_fence 0 0.6 0.0 0.0 0.375 0.625 1.5 0.625
+BLOCK 4814 46 8440 minecraft:spruce_fence 0 0.6 0.0 0.0 0.375 0.625 1.5 0.625
+BLOCK 4814 46 8444 minecraft:log 4 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4814 47 8444 minecraft:spruce_fence 0 0.6 0.0 0.0 0.375 0.625 1.5 0.625
+BLOCK 4815 44 8442 minecraft:planks 1 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4815 47 8442 minecraft:stained_hardened_clay 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4816 44 8442 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4816 46 8442 minecraft:wool 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4816 47 8442 minecraft:barrier 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4816 48 8442 minecraft:carpet 14 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK 4817 44 8442 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4817 45 8442 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4817 46 8442 minecraft:wool 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4817 47 8442 minecraft:stained_hardened_clay 0 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4817 48 8442 minecraft:wool 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4817 49 8442 minecraft:carpet 14 0.6 0.0 0.0 0.0 1.0 0.0625 1.0
+BLOCK 4818 43 8442 minecraft:wool 11 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+BLOCK 4818 46 8442 minecraft:wool 14 0.6 0.0 0.0 0.0 1.0 1.0 1.0
+START posX=4815.436046201202 posY=45.0 posZ=8443.19375532788 minX=4815.136046189281 minY=45.0 minZ=8442.89375531596 maxX=4815.736046213123 maxY=46.799999952316284 maxZ=8443.493755339801 motionX=-0.24018419010096156 motionY=-0.0784000015258789 motionZ=-0.05728351564648612 yaw=157.39015 onGround=true collidedHorizontally=false collidedVertically=true inWater=false inWeb=false sprinting=true sneaking=false lowBox=false jumpTicks=0 jumpMovementFactor=0.025999999 fallDistance=0.0 prevSneak=false prevMoveForward=1.0 sprintToggleTimer=0 sprintingTicksLeft=590 speed=0 slowness=0 jumpBoost=0 moveForward=1.0 moveStrafe=0.0 medium=0 turnCost=0.0 turnRate=0.0 follows=false facing=0.0
+KEYS 81 159.9116
+KEYS 65 164.66649
+KEYS 65 173.69447
+KEYS 81 191.836
+KEYS 69 219.18428
+KEYS 69 248.48412
+KEYS 69 277.71152
+KEYS 73 302.15958
+KEYS 73 307.69537
+KEYS 73 312.53708
+KEYS 73 317.2566
+KEYS 73 322.12292
+KEYS 73 327.69827
+KEYS 81 346.14145
+KEYS 65 350.3189
+KEYS 65 354.03464
+KEYS 65 357.69928
+KEYS 65 361.44055
+KEYS 65 365.2742
+KEYS 69 369.08554
+KEYS 69 372.22763
+KEYS 69 374.42825
+GOAL 4813.699999988079 4815.300000011921 8443.699999988079 8445.300000011921 47.0
+END

@@ -119,6 +119,7 @@ final class PlanWholeSolver {
     private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.whole.beside", "0.03"));
     private static final int STOP_TRIES = Integer.getInteger("pkc.whole.stopTries", 6);
     private static final boolean STEADY = !"false".equals(System.getProperty("pkc.whole.steady"));
+    static final boolean LADDER_LIMIT = !"false".equals(System.getProperty("pkc.whole.ladderLimit"));
     private static final boolean SAME_ROWS = !"false".equals(System.getProperty("pkc.whole.sameRows"));
     private static final boolean CLOSES = !"false".equals(System.getProperty("pkc.whole.close"));
     private static final boolean EDGES = !"false".equals(System.getProperty("pkc.whole.edges"));
@@ -387,8 +388,10 @@ final class PlanWholeSolver {
                 FastPlayer a = r.states[j];
                 FastPlayer b = r.states[j + 1];
                 r.ignoreInertia = free;
+                r.capped = LADDER_LIMIT;
                 r.link(j, link);
                 r.ignoreInertia = false;
+                r.capped = false;
                 boolean joint = i > 0 && j == 0;
                 PlanLadder pressed = joint ? wall : r.snaps(j) ? piece.plan.plan.contact(0).kicked : null;
                 pinX[t] = pressed != null && pressed.wet() && pressed.normalX != 0 ? pressed.wall : Double.NaN;

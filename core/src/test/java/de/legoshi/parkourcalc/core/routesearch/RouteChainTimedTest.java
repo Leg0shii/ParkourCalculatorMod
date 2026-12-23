@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -67,7 +68,44 @@ public class RouteChainTimedTest {
         landsWithTheBlock(BLOCKS[FIRST], 0, GONE, BLOCKS[FIRST]);
     }
 
-    private static void landsWithTheBlock(int[] changing, int from, int until, int[] goal) {
+    @Test
+    public void knowsByWhichTickItHasToBeThere() {
+        assertTrue(latest(GONE) >= 0.0);
+        assertTrue(latest(GONE) < GONE);
+        assertEquals(latest(GONE) + SOON, latest(GONE + SOON), 0.0);
+        assertEquals(Double.POSITIVE_INFINITY, latest(TICKS), 0.0);
+        assertEquals(1, vanishing(GONE));
+        assertEquals(0, vanishing(TICKS));
+    }
+
+    private static double latest(int until) {
+        return map(until).start.latest;
+    }
+
+    private static int vanishing(int until) {
+        int count = 0;
+        for (RouteChainMap.Node node : map(until).nodes) {
+            count += node.vanishes ? 1 : 0;
+        }
+        return count;
+    }
+
+    private static RouteChainMap map(int until) {
+        FastWorld[] timeline = timeline(BLOCKS[FIRST], 0, until, BLOCKS[FIRST]);
+        AABB goal = new Top(BLOCKS[FIRST]).region();
+        RouteChainMap map = new RouteChainMap(timeline[0], timeline, start(timeline[0]), Collections.singletonList(goal), 1, () -> false);
+        map.aim(goal);
+        return map;
+    }
+
+    private static FastPlayer start(FastWorld world) {
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 1.0, -1.5);
+        start.onGround = true;
+        return start;
+    }
+
+    private static FastWorld[] timeline(int[] changing, int from, int until, int[] goal) {
         FastWorld world = new FastWorld(-8, -4, -10, 16, 12, 18);
         for (int x = -8; x < 16; x++) {
             for (int z = -10; z < 18; z++) {
@@ -85,9 +123,12 @@ public class RouteChainTimedTest {
         FastWorld[] timeline = new FastWorld[TICKS];
         Arrays.fill(timeline, world);
         Arrays.fill(timeline, from, until, whole);
-        FastPlayer start = new FastPlayer();
-        new Movement189(world).setPosition(start, 0.5, 1.0, -1.5);
-        start.onGround = true;
+        return timeline;
+    }
+
+    private static void landsWithTheBlock(int[] changing, int from, int until, int[] goal) {
+        FastWorld[] timeline = timeline(changing, from, until, goal);
+        FastPlayer start = start(timeline[0]);
         long began = System.nanoTime();
         RouteChain.Config config = new RouteChain.Config();
         config.threads = 2;
@@ -95,7 +136,7 @@ public class RouteChainTimedTest {
         config.cancelled = () -> System.nanoTime() - began > LONGEST_NANOS;
         RouteChain.Result found = new RouteChain(timeline[0], timeline, start, new Top(goal), config).run();
         assertTrue(found.note, found.found());
-        Movement189 movement = new Movement189(world);
+        Movement189 movement = new Movement189(timeline[0]);
         FastPlayer p = start.copy();
         for (int i = 0; i < found.keys.length; i++) {
             p.yaw = found.yaws[i];
