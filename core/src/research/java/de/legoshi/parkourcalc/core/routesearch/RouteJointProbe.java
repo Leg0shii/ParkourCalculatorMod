@@ -148,7 +148,9 @@ public final class RouteJointProbe {
             }
             missing++;
             boolean here = leg.from.id >= nodes || leg.to.id >= nodes;
-            out.append(here ? " | new place " : " | ").append(shape(leg)).append(String.format(Locale.ROOT, " y%.2f>%.2f", leg.from.height, leg.to.height));
+            double[] p = leg.path[0];
+            double[] q = leg.path[leg.steps.length];
+            out.append(here ? " | new place " : " | ").append(shape(leg)).append(String.format(Locale.ROOT, " y%.2f>%.2f from %.2f %.2f%s to %.2f %.2f%s", leg.from.height, leg.to.height, p[0], p[1], leg.from.id >= nodes ? " NEW" : "", q[0], q[1], leg.to.id >= nodes ? " NEW" : ""));
             if (!here) {
                 out.append(ways(pool, leg)).append(" known:");
                 for (RouteJointPool.Leg other : leg.from.out) {
