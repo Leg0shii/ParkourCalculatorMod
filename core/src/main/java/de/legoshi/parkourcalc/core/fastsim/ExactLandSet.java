@@ -138,8 +138,8 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet stopSlow(double limit) {
         ExactLandStep next = step.copy();
-        if (moved) {
-            next.unknown = true;
+        if (moved || step.web) {
+            next.lose();
         } else {
             sneak.restart();
         }
@@ -150,7 +150,7 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet clampSpeed(double limit) {
         ExactLandStep next = step.copy();
-        if (moved) next.unknown = true;
+        if (moved || step.web) next.lose();
         else sneak.clamped = true;
         next.clamp = limit;
         return with(own.clampSpeed(limit), next);
@@ -159,7 +159,7 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet push(double radius) {
         ExactLandStep next = step.copy();
-        if (moved || step.push > 0.0) next.unknown = true;
+        if (moved || step.web || step.push > 0.0) next.lose();
         next.push = Math.max(step.push, radius);
         ProofSet after = own.push(radius);
         if (radius < sneak.push && after != null) {
@@ -199,7 +199,7 @@ final class ExactLandSet extends ProofSet {
     @Override
     ProofSet advance(double stopX, double stopZ, double keepX, double keepZ) {
         ExactLandStep next = step.copy();
-        if (moved) next.unknown = true;
+        if (moved) next.lose();
         next.stop[0] = stopX;
         next.stop[1] = stopZ;
         next.keep[0] = keepX;

@@ -24,6 +24,11 @@ final class ExactLandStep {
     final double[] past = {-FAR, FAR, -FAR, FAR};
     int backs = 15;
 
+    void lose() {
+        unknown = true;
+        web = false;
+    }
+
     boolean lost() {
         return unknown && !web;
     }

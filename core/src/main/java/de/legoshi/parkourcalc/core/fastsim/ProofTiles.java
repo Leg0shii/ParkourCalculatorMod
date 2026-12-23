@@ -2,8 +2,11 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,6 +18,7 @@ final class ProofTiles {
     private static final double HEIGHT = 1.8F;
     double leap = 0.42F;
     private static final double EDGE = 1.0e-7;
+    private static final int ALONE = 16;
     private static final double TIE = 1.0e-9;
     private static final double CONTACT = 2.0e-11;
     private static final double MARGIN = 3.0e-5;
@@ -154,6 +158,7 @@ final class ProofTiles {
     private final int[] high;
     private final Item[][] items;
     private final List<double[]> boxes;
+    private final Set<double[]> changing;
     private final double[] levels;
     private final Map<State, Partition> known = new ConcurrentHashMap<State, Partition>();
     private final Map<String, Partition> shapes = new ConcurrentHashMap<String, Partition>();
@@ -170,6 +175,7 @@ final class ProofTiles {
         items = from.items;
         levels = from.levels;
         boxes = from.boxes;
+        changing = from.changing;
     }
 
     ProofTiles(List<FastWorld> worlds, int[] low, int[] high) {
@@ -181,6 +187,7 @@ final class ProofTiles {
         this.high = high.clone();
         items = new Item[(high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1)][];
         boxes = new ArrayList<double[]>();
+        changing = Collections.newSetFromMap(new IdentityHashMap<double[], Boolean>());
         TreeSet<Double> found = new TreeSet<Double>();
         List<Item> here = new ArrayList<Item>();
         for (int x = low[0]; x <= high[0]; x++) {
@@ -208,6 +215,7 @@ final class ProofTiles {
             for (int q = 0; q < kind.boxCount; q++) {
                 double[] b = ProofRuleLines.box(kind, q, x, y, z);
                 boxes.add(b);
+                if (!fixed) changing.add(b);
                 found.add(b[1]);
                 found.add(b[4]);
             }
@@ -364,14 +372,19 @@ final class ProofTiles {
         for (int x = low[0]; x <= high[0]; x++) {
             for (int z = low[2]; z <= high[2]; z++) {
                 int code = 0;
+                int shared = -1;
                 for (FastWorld w : worlds) {
-                    if (game.climbs(w, x, row, z)) code |= 1;
-                    if (!ground) continue;
-                    float slip = w.at(x, row - 1, z).slipperiness;
-                    if (slip > 0.9F) code |= 2;
-                    else if (slip > 0.7F) code |= 4;
+                    int here = game.climbs(w, x, row, z) ? 1 : 0;
+                    if (ground) {
+                        float slip = w.at(x, row - 1, z).slipperiness;
+                        if (slip > 0.9F) here |= 2;
+                        else if (slip > 0.7F) here |= 4;
+                    }
+                    code |= here;
+                    shared &= here;
                 }
                 if (code == 0) continue;
+                if (shared != code) code |= ALONE;
                 centres.add(new double[] {x, z, code});
                 linesX.add((double) x);
                 linesX.add(x + 1.0);
@@ -399,6 +412,7 @@ final class ProofTiles {
                     if (b[4] <= feet + EDGE) floors[k] = Math.max(floors[k], b[4]);
                     else if (b[1] >= head - EDGE) ceilings[k] = Math.min(ceilings[k], b[1]);
                     else codes[k] |= 8;
+                    if (changing.contains(b)) codes[k] |= ALONE;
                 }
             }
         }
@@ -432,7 +446,7 @@ final class ProofTiles {
     }
 
     private static boolean same(double[] floors, double[] ceilings, int[] codes, int a, int b) {
-        return floors[a] == floors[b] && ceilings[a] == ceilings[b] && codes[a] == codes[b];
+        return (codes[a] & ALONE) == 0 && floors[a] == floors[b] && ceilings[a] == ceilings[b] && codes[a] == codes[b];
     }
 
     private static double start(double[] at, int cell) {

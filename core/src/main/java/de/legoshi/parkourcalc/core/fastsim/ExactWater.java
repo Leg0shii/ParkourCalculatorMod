@@ -23,7 +23,7 @@ final class ExactWater {
     private static final double INSET = ProofRuleLines.INSET;
     private static final double SLACK = 1.0e-7;
     private static final double DEEP = 0.4000000059604645D;
-    private static final double LAVA_INSET = 0.10000000149011612D;
+    static final double LAVA_INSET = 0.10000000149011612D;
     private static final double[] STILL = {0.0D, 0.0D, 0.0D};
     static final Medium DRY = new Medium(1.0D, 1.0D, STILL);
 
@@ -418,6 +418,12 @@ final class ExactWater {
             v = n == 1 ? then : (v - 0.08D) * 0.9800000190734863D;
             if (n > 1 && Math.abs(v) < cut) v = 0.0D;
         }
+        return out;
+    }
+
+    static double[] rebounds(double speed) {
+        double[] out = new double[4];
+        for (int i = 0; i < out.length; i++) out[i] = -(speed + i / 2 * SWIM) * (i % 2 == 0 ? 0.800000011920929D : 0.5D) - SINK + LIFT;
         return out;
     }
 

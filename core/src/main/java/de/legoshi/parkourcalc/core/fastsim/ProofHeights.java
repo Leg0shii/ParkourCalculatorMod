@@ -33,8 +33,6 @@ final class ProofHeights {
     private final TreeSet<Double> bottoms = new TreeSet<Double>();
     private final TreeSet<Double> hopTops;
     private final TreeSet<Double> hopBottoms;
-    private final TreeSet<Double> stops = new TreeSet<Double>();
-    private final TreeSet<Double> roofs = new TreeSet<Double>();
     private final List<double[]> boxes = new ArrayList<double[]>();
     private final boolean ground;
     private final double slow;
@@ -61,12 +59,13 @@ final class ProofHeights {
         bodies = game.lowSneak ? new double[] {HEIGHT, LOW} : new double[] {HEIGHT};
         this.slow = Math.min(slow, 0.0);
         int y0 = floor(low + this.slow - 1.0) - 2;
-        int y1 = floor(high + HEIGHT + Math.max(Math.max(fast, STEP), leap)) + 2;
+        int above = floor(high + HEIGHT + Math.max(Math.max(fast, STEP), leap)) + 2;
         double west = -Math.max(set.support(-1, 0, 0), set.support(-1, 0, 1)) - ProofRuleLines.HALF;
         double east = Math.max(set.support(1, 0, 0), set.support(1, 0, 1)) + ProofRuleLines.HALF;
         double north = -Math.max(set.support(0, -1, 0), set.support(0, -1, 1)) - ProofRuleLines.HALF;
         double south = Math.max(set.support(0, 1, 0), set.support(0, 1, 1)) + ProofRuleLines.HALF;
-        boolean wet = (world.near(floor(west - WIDE), y0, floor(north - WIDE), floor(east + WIDE), y1, floor(south + WIDE)) & (BlockKind.WATER | BlockKind.LAVA)) != 0;
+        boolean wet = (world.near(floor(west - WIDE), y0, floor(north - WIDE), floor(east + WIDE), above, floor(south + WIDE)) & (BlockKind.WATER | BlockKind.LAVA)) != 0;
+        int y1 = wet ? Math.max(above, floor(high + HEIGHT + STEP - this.slow) + 1) : above;
         double reach = ground || wet ? WIDE : AIR;
         int x0 = floor(west - reach);
         int x1 = floor(east + reach);
@@ -95,10 +94,6 @@ final class ProofHeights {
                     }
                 }
             }
-        }
-        for (double[] b : boxes) {
-            stops.add(b[4]);
-            roofs.add(b[1]);
         }
         ends(boxes, tops, bottoms);
         boolean same = all.size() == boxes.size();
@@ -159,8 +154,8 @@ final class ProofHeights {
 
     boolean fixed(double y, double byV) {
         if (byV != 0.0) return false;
-        if (near(stops, y)) return true;
-        for (double body : bodies) if (near(roofs, y + body)) return true;
+        if (near(tops, y)) return true;
+        for (double body : bodies) if (near(bottoms, y + body)) return true;
         return false;
     }
 
@@ -243,6 +238,7 @@ final class ProofHeights {
                     double[] swims = ExactWater.moves(vy + pull);
                     if (web) swims = ExactBlocks.withWeb(swims);
                     for (int i = 0; i < swims.length; i++) levels(more, swims[i], part[0], part[1], i % 3 == 0 && i < 6 ? SWIM : HOP);
+                    if (slime) for (double hop : ExactWater.rebounds(vy + pull)) levels(more, hop, part[0], part[1], HOP);
                 }
             }
             found.addAll(more);
