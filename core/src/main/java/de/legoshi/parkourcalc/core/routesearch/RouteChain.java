@@ -133,6 +133,7 @@ public final class RouteChain {
     private static final boolean WAITS = !"false".equals(System.getProperty("pkc.route.chainWaits"));
     private static final boolean STAYS = !"false".equals(System.getProperty("pkc.route.chainStays"));
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.chainRuns"));
+    private static final boolean MENDS = !"false".equals(System.getProperty("pkc.route.chainMends"));
     private static final int MOST_RUNS = Integer.getInteger("pkc.route.chainMostRuns", 6);
     private static final int RUN_KEPT = 4;
     private static final double NEAR_RUN = 0.7;
@@ -199,6 +200,7 @@ public final class RouteChain {
         boolean stays;
         long stayed;
         boolean runs;
+        boolean mends;
         int tries;
         double missed = Double.POSITIVE_INFINITY;
         boolean done;
@@ -423,6 +425,10 @@ public final class RouteChain {
                 nanos += System.nanoTime() - t0;
                 return;
             }
+            if (mends) {
+                mend.slice();
+                return;
+            }
             if (runs) {
                 RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), tries, RouteChain.this::over);
                 run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
@@ -510,6 +516,9 @@ public final class RouteChain {
     private int runTurn;
     private final Map<List<Object>, Long> stayed = new HashMap<List<Object>, Long>();
     private int stayTurn;
+    private RouteTailMend mend;
+    private Stop root;
+    private int mendTurn;
     private int busy;
     private int turn;
     private int swam;
@@ -687,7 +696,9 @@ public final class RouteChain {
             return result;
         }
         if (given.isEmpty() || !Boolean.getBoolean("pkc.chain.onlyGiven")) {
-            stops.add(new Stop(null, origin.copy(), new int[0], new float[0], map.start));
+            root = new Stop(null, origin.copy(), new int[0], new float[0], map.start);
+            stops.add(root);
+            mend = MENDS && map.start.latest < Double.POSITIVE_INFINITY ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), this::mended) : null;
         }
         synchronized (this) {
             mapped = true;
@@ -745,6 +756,9 @@ public final class RouteChain {
         result.work += map.work();
         note(closed + " closed");
         note(seams.note());
+        if (mend != null) {
+            note(mend.state());
+        }
         if (water != null) {
             note(water.note());
         }
@@ -1193,7 +1207,26 @@ public final class RouteChain {
         return best == null ? null : from(best);
     }
 
+    private Leg mends() {
+        if (mend == null || settled() || ++mendTurn % 2 != 0 || !mend.asks()) {
+            return null;
+        }
+        Leg leg = new Leg(root, root.node, 0, 1.0);
+        leg.mends = true;
+        mend.begins();
+        return leg;
+    }
+
+    private void mended(RouteChainMap.Node node, FastPlayer player, int[] keys, float[] yaws) {
+        note("MENDED " + map.name(node) + " " + keys.length);
+        harvested(new Leg(root, node, keys.length, 1.0), player, keys, yaws);
+    }
+
     private Leg next() {
+        Leg mending = mends();
+        if (mending != null) {
+            return mending;
+        }
         Leg ashore = ashore();
         if (ashore != null) {
             return ashore;
@@ -1491,6 +1524,9 @@ public final class RouteChain {
                 first.landed(head, stop);
             }
             note(String.format(Locale.ROOT, "%s at %d lands on %s at %d [%.0f] (%.2f %.2f, %.2f %.2f) after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, stop.node.latest - begins, p.posX, p.posZ, p.motionX, p.motionZ, leg.nanos / 1.0e9, leg.work / 1.0e6));
+            if (mend != null && begins + stop.tick > stop.node.latest && mend.late(stop.node, stop.node.latest - begins, keys(stop), yaws(stop))) {
+                note(mend.state());
+            }
             if (leg.to.left == 0.0 && reach.reached(p)) {
                 if (stop.tick < limit) {
                     limit = stop.tick;
@@ -1572,6 +1608,10 @@ public final class RouteChain {
         busy--;
         leg.busy = false;
         leg.front = false;
+        if (leg.mends) {
+            notifyAll();
+            return;
+        }
         if (leg.looks && leg.from.ahead == null) {
             leg.from.ahead = new ArrayList<RouteChainMap.Reached>();
         }

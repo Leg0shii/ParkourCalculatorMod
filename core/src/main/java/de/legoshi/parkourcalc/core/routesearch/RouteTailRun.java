@@ -78,6 +78,10 @@ final class RouteTailRun {
     private static final double BESIDE = 0.12;
     private static final double CLOSEST = 0.1;
     private static final float SLANT = 45.0F;
+    private static final int[] SIDES = {
+        FastMovement.S | FastMovement.D, FastMovement.D, FastMovement.W | FastMovement.D, FastMovement.W,
+        FastMovement.W | FastMovement.A, FastMovement.A, FastMovement.S | FastMovement.A, FastMovement.S
+    };
     private static final double LEAST_RUN = 1.0;
     private static final double CLOSE = 0.7;
     private static final double INSET = 0.05;
@@ -340,9 +344,10 @@ final class RouteTailRun {
         }
         double low = Math.min(p.posY, region.min.y) - DEEP;
         float held = Float.NaN;
+        int holds = RUN;
         for (int i = 0; i < MOST_FLIGHT && ticks < keys.length; i++) {
             boolean jumps = i == flight.stays && p.onGround;
-            boolean slants = flight.slants && !jumps;
+            boolean slants = flight.slants && !jumps && Float.isNaN(held);
             float yaw = Float.isNaN(held) ? flight.yaw(i - flight.stays) : held;
             float wall = climb(p, ticks, p.collidedHorizontally ? Math.min(flight.press, AT_WALL) : flight.press);
             boolean climbs = i > flight.stays && !Float.isNaN(wall);
@@ -351,10 +356,13 @@ final class RouteTailRun {
                     miss[1] += p.collidedHorizontally ? 0.0 : gap(p, ticks);
                     miss[0] = Math.min(miss[0], p.collidedHorizontally ? HELD * (1.0 + Math.max(0.0, region.min.y - p.posY)) : HELD + CAUGHT * (1.0 + gap(p, ticks)));
                 }
-                tick(p, ticks++, p.collidedHorizontally || p.posY - MovementRules.LADDER_FALL >= Math.floor(p.posY) ? RUN : RUN | FastMovement.SNEAK, wall);
-                held = wall;
+                int side = side(wall, ticks);
+                int sneaks = p.collidedHorizontally || p.posY - MovementRules.LADDER_FALL >= Math.floor(p.posY) ? 0 : FastMovement.SNEAK;
+                held = wall + side * SLANT;
+                holds = SIDES[side + 3] | FastMovement.SPRINT;
+                tick(p, ticks++, holds | sneaks, held);
             } else {
-                tick(p, ticks++, jumps ? RUN | FastMovement.JUMP : slants ? RUN | FastMovement.A : RUN, slants ? yaw + SLANT : yaw);
+                tick(p, ticks++, jumps ? RUN | FastMovement.JUMP : slants ? RUN | FastMovement.A : holds, slants ? yaw + SLANT : yaw);
             }
             if (i <= flight.stays) {
                 if (i < flight.stays && !p.onGround) {
@@ -478,6 +486,20 @@ final class RouteTailRun {
         double sideX = p.motionX - along * x / away;
         double sideZ = p.motionZ - along * z / away;
         return (float) Math.toDegrees(Math.atan2(sideX - press * x / away, press * z / away - sideZ));
+    }
+
+    private int side(float heading, int ticks) {
+        int best = 0;
+        for (int side = -3; side <= 4 && ticks > 0; side++) {
+            if (Math.abs(turned(heading + side * SLANT - yaws[ticks - 1])) < Math.abs(turned(heading + best * SLANT - yaws[ticks - 1]))) {
+                best = side;
+            }
+        }
+        return best;
+    }
+
+    private static float turned(float degrees) {
+        return degrees - 360.0F * Math.round(degrees / 360.0F);
     }
 
     private static float toward(FastPlayer p, double[] at) {
