@@ -35,6 +35,7 @@ final class ProofMap {
 
     private static final double[] NOTHING = new double[0];
     private static final double[] SPEEDS = speeds();
+    private static final boolean SEALS = !"false".equals(System.getProperty("pkc.map.seals"));
     private static final boolean FEED = Boolean.getBoolean("pkc.proof.feed");
     private static final int ROUNDS = 80;
 
@@ -49,6 +50,8 @@ final class ProofMap {
         double high;
         double foot;
         boolean trips;
+        boolean sealed;
+        boolean straight;
         final boolean ladder;
         final boolean slime;
         double slowest;
@@ -351,6 +354,7 @@ final class ProofMap {
         pads.addAll(goals);
         far(fast);
         markSteps();
+        if (SEALS && !within(worlds, start)) seal(worlds, effects.game.lowSneak ? LOW : BODY);
         lift();
         List<Pad> held = new ArrayList<Pad>();
         for (Pad p : pads) {
@@ -405,6 +409,8 @@ final class ProofMap {
             for (int i = 0; i + 1 < SPEEDS.length; i++) {
                 Pad made = new Pad(p.x0, p.x1, p.z0, p.z1, p.low, p.high, false, true);
                 made.near = p.near;
+                made.sealed = p.sealed;
+                made.straight = p.straight;
                 made.slowest = SPEEDS[i];
                 made.swiftest = SPEEDS[i + 1];
                 made.springs = arc(sprung(SPEEDS[i + 1]));
@@ -867,6 +873,106 @@ final class ProofMap {
         return out;
     }
 
+    private void seal(List<FastWorld> worlds, double body) {
+        for (Pad p : pads) {
+            if (p.touch()) continue;
+            double[] own = {p.x0 - past, p.x1 + past, p.z0 - past, p.z1 + past};
+            p.sealed = covered(own, beside(worlds, own[0], own[1], own[2], own[3], p.low - 2 * EDGE, p.low - STEP + body));
+            p.straight = p.sealed || !varies(worlds, own, p.low, body) && !cornered(own, beside(worlds, own[0], own[1], own[2], own[3], p.low - 2 * EDGE, p.low - STEP + body), overrun);
+        }
+    }
+
+    private static boolean varies(List<FastWorld> worlds, double[] own, double low, double body) {
+        double half = ProofRuleLines.HALF;
+        for (int x = floor(own[0] - 1.0); x <= floor(own[1] + 1.0); x++) {
+            for (int z = floor(own[2] - 1.0); z <= floor(own[3] + 1.0); z++) {
+                for (int y = floor(low - STEP) - 1; y <= floor(low + BODY); y++) {
+                    BlockKind first = worlds.get(0).at(x, y, z);
+                    boolean always = true;
+                    for (FastWorld w : worlds) always &= w.at(x, y, z) == first;
+                    for (FastWorld w : worlds) {
+                        BlockKind kind = w.at(x, y, z);
+                        for (int i = 0; i < kind.boxCount; i++) {
+                            double[] b = ProofRuleLines.box(kind, i, x, y, z);
+                            if (b[4] <= low - STEP - EDGE || b[1] >= low + BODY + EDGE) continue;
+                            if (b[0] - half >= own[1] || b[3] + half <= own[0] || b[2] - half >= own[3] || b[5] + half <= own[2]) continue;
+                            if (!always || b[4] <= low - EDGE || b[1] >= low - STEP + body - EDGE) return true;
+                        }
+                        if (always) break;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean cornered(double[] own, List<double[]> walls, double move) {
+        Double[] xs = cuts(own, walls, 0).toArray(new Double[0]);
+        Double[] zs = cuts(own, walls, 2).toArray(new Double[0]);
+        boolean[][] open = new boolean[xs.length - 1][zs.length - 1];
+        for (int i = 0; i < open.length; i++) for (int k = 0; k < open[i].length; k++) open[i][k] = !closed(walls, xs[i], xs[i + 1], zs[k], zs[k + 1]);
+        List<int[]> rooms = new ArrayList<int[]>();
+        for (int i = 0; i < open.length; i++) {
+            for (int k = 0; k < open[i].length; k++) {
+                if (!open[i][k]) continue;
+                int right = i;
+                while (right + 1 < open.length && open[right + 1][k]) right++;
+                int front = k;
+                while (front + 1 < open[i].length && open[i][front + 1]) front++;
+                for (int a = i; a <= right; a++) {
+                    for (int c = k; c <= front; c++) {
+                        if (!open[a][c]) return true;
+                        open[a][c] = false;
+                    }
+                }
+                rooms.add(new int[] {i, right + 1, k, front + 1});
+            }
+        }
+        for (int i = 0; i < rooms.size(); i++) {
+            for (int k = i + 1; k < rooms.size(); k++) {
+                int[] a = rooms.get(i);
+                int[] b = rooms.get(k);
+                double wide = Math.max(xs[a[0]] - xs[b[1]], xs[b[0]] - xs[a[1]]);
+                double deep = Math.max(zs[a[2]] - zs[b[3]], zs[b[2]] - zs[a[3]]);
+                if (Math.max(wide, deep) <= move) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean closed(List<double[]> walls, double x0, double x1, double z0, double z1) {
+        for (double[] b : walls) if (b[0] + ROOMY <= x0 && b[1] - ROOMY >= x1 && b[2] + ROOMY <= z0 && b[3] - ROOMY >= z1) return true;
+        return false;
+    }
+
+    private static boolean covered(double[] own, List<double[]> walls) {
+        TreeSet<Double> xs = cuts(own, walls, 0);
+        TreeSet<Double> zs = cuts(own, walls, 2);
+        for (double x0 : xs) {
+            Double x1 = xs.higher(x0);
+            if (x1 == null) break;
+            for (double z0 : zs) {
+                Double z1 = zs.higher(z0);
+                if (z1 == null) break;
+                if (!closed(walls, x0, x1, z0, z1)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static TreeSet<Double> cuts(double[] own, List<double[]> walls, int axis) {
+        TreeSet<Double> out = new TreeSet<Double>();
+        out.add(own[axis]);
+        out.add(own[axis + 1]);
+        for (double[] b : walls) {
+            double low = b[axis] + ROOMY;
+            double high = b[axis + 1] - ROOMY;
+            if (low > own[axis] && low < own[axis + 1]) out.add(low);
+            if (high > own[axis] && high < own[axis + 1]) out.add(high);
+        }
+        return out;
+    }
+
     private void roomy(List<FastWorld> worlds, double body) {
         List<Head> open = new ArrayList<Head>(heads.size());
         for (Head h : heads) {
@@ -921,8 +1027,7 @@ final class ProofMap {
             p.foot = p.low;
             p.trips = false;
             if (p.touch()) continue;
-            if (p.near.length > 0) p.foot = p.low - STEP - EDGE;
-            else if (beside(around, p)) p.foot = p.low - STEP - EDGE;
+            if (!p.sealed && (!p.straight && p.near.length > 0 || beside(around, p))) p.foot = p.low - STEP - EDGE;
             else if (begin.onGround && above(p, begin.posY, begin.posY) && gap(p, begin.posX, begin.posX, begin.posZ, begin.posZ) <= walked[1]) p.foot = begin.posY;
         }
         around.bound();
@@ -930,7 +1035,7 @@ final class ProofMap {
         while (more) {
             more = false;
             for (Pad p : pads) {
-                if (p.touch() || p.foot < p.low) continue;
+                if (p.touch() || p.sealed || p.straight || p.foot < p.low) continue;
                 for (Pad q : around.around(p, past + walked[1], p.low, p.low + STEP + EDGE)) {
                     if (q.foot >= p.low - EDGE || q.touch() || gap(p, q.x0, q.x1, q.z0, q.z1) > past + walked[1]) continue;
                     p.foot = p.low - STEP - EDGE;
