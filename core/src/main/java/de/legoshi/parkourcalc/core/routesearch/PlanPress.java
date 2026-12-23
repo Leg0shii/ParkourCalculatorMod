@@ -41,6 +41,7 @@ final class PlanPress {
     private final WindowDescent descent;
     private final WindowRollout rollout;
     private final PlanOdds later;
+    private boolean others;
 
     PlanPress(WindowDescent descent, PlanOdds later) {
         this.descent = descent;
@@ -58,6 +59,15 @@ final class PlanPress {
 
     List<Start> starts(PlanCandidate c, double[] free, double below, WindowSides.Side also) {
         return starts(c, free, below, also, false);
+    }
+
+    List<Start> otherStarts(PlanCandidate c, double[] free, WindowSides.Side floor, boolean late) {
+        others = true;
+        try {
+            return starts(c, free, Double.MAX_VALUE, floor, late);
+        } finally {
+            others = false;
+        }
     }
 
     private List<Start> starts(PlanCandidate c, double[] free, double below, WindowSides.Side also, boolean late) {
@@ -89,6 +99,9 @@ final class PlanPress {
                         end++;
                     }
                     for (int[] side : SIDES) {
+                        if (others && also.faces(side)) {
+                            continue;
+                        }
                         Flight flight = new Flight(side, t, end, heights[AT_LANDING ? end : end - 1], stands[end - 1]);
                         press(c, free, flight, Math.min(end, t + LATEST), below, also, out);
                         flights.add(flight);

@@ -36,6 +36,8 @@ final class RouteOrderLane {
     private static final int NEAR = 4;
     private static final int WORTH = 2;
     private static final boolean REPAIRS = Boolean.getBoolean("pkc.order.repairs");
+    private static final int SOON = Integer.getInteger("pkc.order.soon", 3);
+    private static final double SOON_MISS = 0.06;
     private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.order.spreads"));
     private static final boolean DEEP_LOOPS = !"false".equals(System.getProperty("pkc.order.deepLoops"));
     private static final boolean DEEP = !"false".equals(System.getProperty("pkc.order.deep"));
@@ -265,6 +267,8 @@ final class RouteOrderLane {
                 double took = (System.nanoTime() - t0) / 1.0e9;
                 near.putAll(search.nearly);
                 out = landed(start, rects, was, String.format(Locale.ROOT, "SWAPS %d, %.1f s,", count, took));
+                boolean close = near.values().stream().anyMatch(label -> label.tick <= was.tick - SOON && label.miss < SOON_MISS * SOON_MISS);
+                out = out == was && SOON > 0 && close ? spread(start, rects, was) : out;
             }
             if (out == was) {
                 return out;

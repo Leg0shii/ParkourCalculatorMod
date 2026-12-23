@@ -43,6 +43,7 @@ public class ExactSlackTest {
 
     private ExactSlack along(List<FastPlayer> way) throws Exception {
         ExactSlack slack = new ExactSlack();
+        slack.patience = Long.MAX_VALUE;
         slack.follow(way, null, world, 2, () -> false);
         return slack;
     }
@@ -94,5 +95,18 @@ public class ExactSlackTest {
         int asked = 0;
         for (ExactSlack.Spot next = slack.take(); next != null && asked < 1000; next = slack.take(), asked++) slack.answered(next, false, true);
         assertTrue(asked > 6 && asked < 1000);
+    }
+
+    @Test
+    public void aRankingCutShortGoesOnAtTheNextCall() throws Exception {
+        List<FastPlayer> way = way(LOOP);
+        String whole = along(way).toString();
+        ExactSlack slack = new ExactSlack();
+        slack.patience = 0L;
+        slack.follow(way, null, world, 2, () -> false);
+        assertEquals(1.0, slack.worth(RUN, RUN + 45), 0.0);
+        slack.patience = Long.MAX_VALUE;
+        slack.follow(way, null, world, 2, () -> false);
+        assertEquals(whole, slack.toString());
     }
 }
