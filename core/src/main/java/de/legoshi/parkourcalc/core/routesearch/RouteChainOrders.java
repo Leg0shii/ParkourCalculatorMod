@@ -51,6 +51,10 @@ final class RouteChainOrders {
     private static final double GAINING = Double.parseDouble(System.getProperty("pkc.route.ordersGaining", "4"));
     private static final long RESTS_MILLIS = 100L;
     private static final int FEW_THREADS = 3;
+    private static final double SECOND = 1.0e9;
+    private static final double STUCK = Double.parseDouble(System.getProperty("pkc.lean.stuck", "4"));
+    private static final double DRY = Double.parseDouble(System.getProperty("pkc.lean.dry", "8"));
+    private static final double DRY_SHARE = Double.parseDouble(System.getProperty("pkc.lean.dryShare", "0.35"));
     private static final int MOST_ORDERS = 200;
     private static final int LEAST = 20;
     private static final double AROUND = 0.3;
@@ -142,6 +146,7 @@ final class RouteChainOrders {
     private final int searches;
     private final int early;
     private volatile long gained = System.nanoTime();
+    private volatile long advanced = System.nanoTime();
     private int lent;
     private int resting;
     private final BiConsumer<int[], float[]> found;
@@ -169,8 +174,8 @@ final class RouteChainOrders {
         this.origin = origin.copy();
         this.goal = goal;
         this.over = over;
-        this.searches = SEARCHES > 0 ? SEARCHES : threads < FEW_THREADS ? 0 : Math.max(1, (int) (SHARE * threads));
-        this.early = searches == 0 ? 0 : Math.max(searches, (int) (EARLY_SHARE * threads));
+        this.searches = SEARCHES > 0 ? SEARCHES : RouteChainLean.ON ? RouteChainLean.few(threads) : threads < FEW_THREADS ? 0 : Math.max(1, (int) (SHARE * threads));
+        this.early = searches == 0 ? 0 : RouteChainLean.ON ? searches : Math.max(searches, (int) (EARLY_SHARE * threads));
         this.found = found;
     }
 
@@ -179,7 +184,7 @@ final class RouteChainOrders {
     }
 
     private synchronized boolean rests() {
-        if (resting >= lent) {
+        if (resting >= lent || RouteChainLean.ON && stuck()) {
             return false;
         }
         resting++;
@@ -340,6 +345,19 @@ final class RouteChainOrders {
         return running > 0;
     }
 
+    synchronized boolean reads() {
+        return running > 0 || map != null && searches > 0 && !due(false).isEmpty() && fruitless < FRUITLESS;
+    }
+
+    synchronized boolean stuck() {
+        return System.nanoTime() - advanced > STUCK * SECOND;
+    }
+
+    private boolean dry() {
+        long now = System.nanoTime();
+        return RouteChainLean.ON && now - advanced > Math.max(DRY * SECOND, DRY_SHARE * (now - began));
+    }
+
     private boolean dived() {
         Dive dive;
         synchronized (this) {
@@ -382,6 +400,10 @@ final class RouteChainOrders {
     }
 
     boolean step() {
+        return step(!RouteChainLean.ON);
+    }
+
+    boolean step(boolean widely) {
         if (rests()) {
             return true;
         }
@@ -397,7 +419,7 @@ final class RouteChainOrders {
                 return false;
             }
             List<Order> due = due(false);
-            if (due.isEmpty() && searches >= WIDE && WIDE > 0 && running == 0) {
+            if (widely && due.isEmpty() && searches >= WIDE && WIDE > 0 && running == 0) {
                 due = due(true);
                 wide = true;
             }
@@ -413,6 +435,7 @@ final class RouteChainOrders {
             order.doubled = false;
             order.told = false;
             order.latest = null;
+            advanced = System.nanoTime();
             way = order.way;
             calls++;
         }
@@ -457,7 +480,7 @@ final class RouteChainOrders {
 
     private boolean ends(Order order, AtomicInteger planned, Way from, int[] now, AtomicLong last, AtomicLong gains, boolean[] yielded, long since, boolean wide) {
         String why = over.getAsBoolean() ? "the end" : doubled(order) ? "a double" : overtaken(order, planned.get()) ? "a shorter one" : yields(order, now[0] < from.ticks(), last, yielded) ? "a fresh one"
-                : !wide && now[0] == from.ticks() && System.nanoTime() - (PLANS_COUNT ? Math.max(since, gains.get()) : since) > PATIENCE * 1.0e9 ? "no gain" : null;
+                : dry() ? "nothing more" : !wide && now[0] == from.ticks() && System.nanoTime() - (PLANS_COUNT ? Math.max(since, gains.get()) : since) > PATIENCE * 1.0e9 ? "no gain" : null;
         if (TRACE && why != null && !order.told) {
             order.told = true;
             trace("STOPS for " + why + ", holds " + order.ticks() + " planned " + planned.get() + " shortest " + shortest);
@@ -482,6 +505,7 @@ final class RouteChainOrders {
         lane.planned = ticks -> {
             if (from.begins + ticks + rest < planned.get()) {
                 gains.set(System.nanoTime());
+                advanced = System.nanoTime();
             }
             planned.set(Math.min(planned.get(), from.begins + ticks + rest));
             last.set(System.nanoTime());

@@ -22,6 +22,8 @@ public final class RowsPlan {
     }
 
     private static final int MOST_TICKS = 110;
+    private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.improveChain"));
+    private static final int CHAIN_TICKS = Integer.getInteger("pkc.route.improveChainTicks", 45);
 
     private final FastWorld world;
     private final FastWorld[] timeline;
@@ -46,16 +48,30 @@ public final class RowsPlan {
         int[] keys = new int[old.size()];
         float[] yaws = new float[old.size()];
         build.played(old, keys, yaws);
+        String chain = "";
+        if (CHAINS && old.size() >= CHAIN_TICKS) {
+            RouteChain.Result shorter = chained(keys, yaws);
+            chain = shorter.found() ? "chain " + old.size() + " to " + shorter.keys.length + ", " : "chain can not read the rows, ";
+            if (config.cancelled.getAsBoolean()) {
+                note = chain + "stopped";
+                return;
+            }
+            if (shorter.found() && shorter.keys.length < keys.length) {
+                keys = shorter.keys;
+                yaws = shorter.yaws;
+            }
+        }
+        final int size = keys.length;
         PlanSearch.Config c = new PlanSearch.Config();
         c.threads = config.threads;
         c.maxWork = config.maxWork;
-        c.maxTicks = Math.min(old.size() - 1, MOST_TICKS);
+        c.maxTicks = Math.min(size - 1, MOST_TICKS);
         c.extraTicks = Math.max(c.extraTicks, c.maxTicks);
         c.proves = true;
         c.ownOrders = config.ownOrders;
         c.siftsGuided = false;
         c.given.add(new PlanSearch.Given(keys, yaws));
-        final int[] least = {old.size()};
+        final int[] least = {size};
         c.cancelled = () -> {
             int now = config.shortest.getAsInt();
             if (now > 0 && now < least[0]) {
@@ -76,9 +92,32 @@ public final class RowsPlan {
         search = new PlanSearch(world, timeline, start, goal, c);
         PlanSearch.Result result = search.run();
         int now = config.shortest.getAsInt();
-        shortest = result.covered && result.bound.shortest(now > 0 ? now : old.size());
-        note = String.format(Locale.ROOT, "%s, first possible %d,%s %.1fM work, %.1fs%s", result.note, result.firstPossibleTick, gains,
+        shortest = result.covered && result.bound.shortest(now > 0 ? now : size);
+        note = String.format(Locale.ROOT, "%s%s, first possible %d,%s %.1fM work, %.1fs%s", chain, result.note, result.firstPossibleTick, gains,
                 result.work / 1e6, (System.nanoTime() - began) / 1e9, shortest ? ", proven" : "");
+    }
+
+    private RouteChain.Result chained(int[] keys, float[] yaws) {
+        RouteChain.Config c = new RouteChain.Config();
+        c.threads = config.threads;
+        c.onlyGiven = true;
+        final RouteChain[] chain = new RouteChain[1];
+        c.cancelled = () -> {
+            int now = config.shortest.getAsInt();
+            if (now > 0) {
+                chain[0].shorterThan(now);
+            }
+            return config.cancelled.getAsBoolean();
+        };
+        c.onRoute = (k, y) -> {
+            List<InputRow> rows = k.length < keys.length ? build.rows(k, y) : null;
+            if (rows != null) {
+                config.onRoute.accept(rows);
+            }
+        };
+        chain[0] = new RouteChain(world, timeline, start, goal, c);
+        chain[0].shorten(keys, yaws);
+        return chain[0].run();
     }
 
     public boolean shortest() {

@@ -54,7 +54,7 @@ public final class RouteChain {
         public int behind = 5;
         public int longer = 8;
         public double alike = 0.7;
-        public double seams = 0.8;
+        public double seams = RouteChainLean.ON ? RouteChainLean.SEAMS : 0.8;
         public double lends = 1.0;
         public int sight = 40;
         public double waste = Double.parseDouble(System.getProperty("pkc.route.chainWaste", "80"));
@@ -62,6 +62,7 @@ public final class RouteChain {
         public double room = 0.1;
         public double closer = 0.3;
         public boolean firstOnly;
+        public boolean onlyGiven = Boolean.getBoolean("pkc.chain.onlyGiven");
         public boolean guessed;
         public int heads = -1;
         public int open = 8;
@@ -105,7 +106,7 @@ public final class RouteChain {
     private static final long GRAB_FIRST = 40_000L;
     private static final long SWIM_MOST = 12_000_000L;
     private static final int SWIM_TURN = 2;
-    static final boolean OWN_WALK = !"false".equals(System.getProperty("pkc.route.chainOwnWalk"));
+    static final boolean OWN_WALK = "true".equals(System.getProperty("pkc.route.chainOwnWalk", String.valueOf(!RouteChainLean.ON)));
     private static final double OWN_LONGER = 1.1;
     private static final double OWN_SECONDS = 6.0;
     private static final double OWN_SEAMS = 0.3;
@@ -772,7 +773,7 @@ public final class RouteChain {
             result.note = note.toString();
             return result;
         }
-        if (given.isEmpty() || !Boolean.getBoolean("pkc.chain.onlyGiven")) {
+        if (given.isEmpty() || !config.onlyGiven) {
             root = new Stop(null, origin.copy(), new int[0], new float[0], map.start);
             stops.add(root);
             mend = MENDS && map.start.latest < Double.POSITIVE_INFINITY ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), config.crowded, this::mended) : null;
