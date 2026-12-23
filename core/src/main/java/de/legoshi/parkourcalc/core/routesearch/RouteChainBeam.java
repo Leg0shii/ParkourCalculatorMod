@@ -1417,7 +1417,7 @@ final class RouteChainBeam {
             FastPlayer there = states[rest == null ? passed : marks.get(reached)];
             this.behind = REAL_LEAD && on < marks.size() ? Math.max(0.0, Math.max(away(end, marks.get(on)) - away(there, marks.get(on)), detour(end, there))) : 0.0;
             this.lead = rest == null ? passed - keys.length : marks.get(reached) - keys.length - rest.keys.length;
-            int to = marks.get(Math.min(next + LOOK, marks.size()) - 1);
+            int to = marks.get(Math.min(Math.min(next + LOOK, marks.size()) - 1, FALLS ? aim(turn) : marks.size()));
             this.longest = to - passed;
             this.least = least(passed, to);
         }
@@ -1541,7 +1541,7 @@ final class RouteChainBeam {
         }
 
         private int fallen(int j) {
-            return rest == null && span(j) <= LOOSE_SPAN ? fallen[to(j)] - fallen[passed] : 0;
+            return span(j) <= LOOSE_SPAN ? Math.max(0, fallen[to(j)] - fallen[rest == null || old() ? passed : marks.get(reached)]) : 0;
         }
 
         int span(int j) {
