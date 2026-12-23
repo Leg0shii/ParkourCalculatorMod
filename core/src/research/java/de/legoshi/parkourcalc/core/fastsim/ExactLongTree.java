@@ -123,6 +123,7 @@ public final class ExactLongTree {
         int table;
         int exact;
         int step = 2;
+        int cap = Integer.MAX_VALUE;
         boolean over;
         boolean asked;
         boolean walked;
@@ -418,7 +419,7 @@ public final class ExactLongTree {
 
     private void exact(Part p) {
         int before = p.own();
-        int limit = before + p.step - 1;
+        int limit = Math.min(p.cap, before + p.step - 1);
         ask(p, limit, ASK);
         if (p.exact > limit) p.step = Math.min(16, 2 * p.step);
         else if (p.step > 1) p.step = Math.max(1, p.step / 4);
@@ -706,6 +707,7 @@ public final class ExactLongTree {
             p.bans = new ArrayList<double[]>();
             int ticks = stop - before;
             p.limit = Math.max(4, ticks - 1);
+            p.cap = ticks - 1;
             table(p);
             for (int round = 0; round < 6 && p.own() < ticks && !p.asked; round++) exact(p);
             int own = Math.min(ticks, p.own());
