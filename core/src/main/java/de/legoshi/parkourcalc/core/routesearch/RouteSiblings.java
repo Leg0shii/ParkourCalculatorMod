@@ -146,7 +146,7 @@ final class RouteSiblings {
         }
         PlanCalm.Result from = known;
         round(known == null ? own : new Route(known.keys, known.yaws), ROUND_NANOS, null);
-        for (int next = 0; !over() && (!quiet() || stillRough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1) || from != best); ) {
+        for (int next = 0; !over() && (!quiet() || rough()) && (next < CATCHES.length && (CATCHES[next][1] == 0 || kinds() > 1) || from != best); ) {
             PlanCalm.Result now = best;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == CATCHES.length || CATCHES[next][1] > 0 && kinds() == 1)) {
                 from = now;
@@ -278,10 +278,6 @@ final class RouteSiblings {
         return kinds.size();
     }
 
-    private boolean stillRough() {
-        return rough() && kinds() > 1;
-    }
-
     private boolean rough() {
         PlanCalm.Result now = best;
         return !longer && now != null && now.cost > ROUGH;
@@ -323,7 +319,7 @@ final class RouteSiblings {
                 ready.compareAndSet(0L, now);
             }
             long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(NOTHING_NANOS, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
-            return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS && (catches == null || !stillRough());
+            return over() || ready.get() != 0L && now - ready.get() > most || now - fresh > DRY_NANOS && (catches == null || !rough());
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {
