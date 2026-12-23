@@ -12,7 +12,7 @@ public final class ExactLandRoam {
     private static final double[] TUBES = {0.05, 0.15, 0.4, 1.0, 2.0, 3.5};
     private static final double WIDER = 2.0;
     private static final double LONGER = 2.0;
-    private static final double SHORTEST = 3.0;
+    private static final double SHORTEST = Double.parseDouble(System.getProperty("pkc.roam.first", "6"));
     private static final int EDGE = 24;
 
     private static final class Arm {
