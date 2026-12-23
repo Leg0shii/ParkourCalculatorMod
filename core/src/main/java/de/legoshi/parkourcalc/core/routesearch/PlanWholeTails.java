@@ -90,8 +90,10 @@ final class PlanWholeTails {
         for (int j = 0; j < ticks; j++) {
             int t = j + FREE;
             r.ignoreInertia = true;
+            r.capped = PlanWholeSolver.LADDER_LIMIT;
             r.link(j, link);
             r.ignoreInertia = false;
+            r.capped = false;
             put(t, j == 0 ? alongX : 1.0, j == 0 ? alongZ : 1.0, j == 0 ? DRAG * alongX : link[0], j == 0 ? DRAG * alongZ : link[1], link[2], link[3]);
             chain.nearX[t] = link[4];
             chain.nearZ[t] = link[5];
