@@ -84,6 +84,7 @@ final class ExactRivalWaist {
     private double[] asked;
     private volatile boolean over;
     private Throwable fault;
+    ExactLearn learned;
     Consumer<String> say;
     List<ExactLand.Move> found;
     Predicate<List<List<ProofSearch.Entry>>> truth;
@@ -109,7 +110,9 @@ final class ExactRivalWaist {
         List<List<ProofSearch.Entry>> kept = alive(layers);
         won = new double[kept.size() + 1];
         asked = new double[kept.size() + 1];
-        divide(new Part(kept, 0L, 0, "", 1.0));
+        Part whole = new Part(kept, 0L, 0, "", 1.0);
+        whole.learned = HANDS ? learned : null;
+        divide(whole);
         List<Thread> crew = new ArrayList<Thread>();
         for (int i = 0; i < threads; i++) {
             Thread worker = new Thread(this::work, "route-exact-waist-" + i);

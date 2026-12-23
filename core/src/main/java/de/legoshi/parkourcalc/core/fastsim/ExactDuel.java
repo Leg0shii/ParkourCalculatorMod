@@ -77,6 +77,11 @@ final class ExactDuel implements ExactRun.Decide {
         return own;
     }
 
+    ExactLearn lines() {
+        if (walk != null && walk.last != null) return walk.last;
+        return aside == null ? null : aside.last;
+    }
+
     List<ExactLand.Move> found() {
         if (aside != null && !aside.found.isEmpty()) return aside.found;
         return walk != null && (tree == null || !walk.found.isEmpty()) ? walk.found : tree.found;
