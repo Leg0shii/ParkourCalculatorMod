@@ -226,10 +226,16 @@ public final class ExactLongTree {
             ExactBackField field = new ExactBackField(given);
             built = System.nanoTime();
             ProofNode at = node(own);
-            for (; k <= p.limit; k++) {
-                if (field.dead(at, k)) continue;
-                way = field.way(at, k);
-                if (!way.endsWith(" none")) break;
+            while (k <= p.limit && field.dead(at, k)) k++;
+            int above = p.limit + 1;
+            for (int next = p.limit; k < above; next = (k + above) / 2) {
+                String found = field.dead(at, next) ? " none" : field.way(at, next);
+                if (found.endsWith(" none")) {
+                    k = next + 1;
+                    continue;
+                }
+                above = next;
+                way = found;
             }
         }
         long tried = System.nanoTime();
