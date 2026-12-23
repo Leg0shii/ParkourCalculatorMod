@@ -26,6 +26,7 @@ final class RouteSiblings {
         long nanos;
         long steadyNanos = STEADY_NANOS;
         long extraNanos;
+        long quietNanos = QUIET_NANOS;
         PlanForward ways;
         IntSupplier crew = () -> 0;
         BooleanSupplier cancelled = () -> false;
@@ -162,7 +163,7 @@ final class RouteSiblings {
             touches.add(known);
         }
         boolean stretched = keys.length >= LONG && STRETCH_NANOS > 0L;
-        quietNanos = stretched ? Math.max(QUIET_NANOS, STRETCH_NANOS) : QUIET_NANOS;
+        quietNanos = stretched ? Math.max(QUIET_NANOS, STRETCH_NANOS) : config.quietNanos;
         hire(Math.max(1, config.threads - config.threads / 2 - (stretched ? 1 : 0)), null);
         if (stretched) {
             hire(1, own);
@@ -184,7 +185,7 @@ final class RouteSiblings {
             round(own, OWN_NANOS, SHIFT);
         }
         hire(config.threads / 2, null);
-        gained = Math.max(gained, System.nanoTime() - quietNanos + (stretched ? STRETCH_NANOS / 2 : LAST_NANOS));
+        gained = Math.max(gained, System.nanoTime() - quietNanos + (stretched ? STRETCH_NANOS / 2 : Math.min(LAST_NANOS, quietNanos)));
         while (!over() && !quiet()) {
             pause();
         }
