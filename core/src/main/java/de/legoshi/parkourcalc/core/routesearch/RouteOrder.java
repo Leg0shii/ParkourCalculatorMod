@@ -119,7 +119,7 @@ final class RouteOrder {
     private static final double LARGE = 4.0;
     private static final int LARGER = 2;
     private static final int FEW = Integer.getInteger("pkc.order.few", 3);
-    private static final int BARREN = Integer.getInteger("pkc.order.barren", 4);
+    private static final int BARREN = Integer.getInteger("pkc.order.barren", 8);
     private static final boolean SELF = !"false".equals(System.getProperty("pkc.order.self"));
     private static final double LOW_ROOF = 0.5;
     private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0.003"));
@@ -225,6 +225,9 @@ final class RouteOrder {
     }
 
     private Map<List<Object>, RouteOrderLabel> reaches;
+    private static final boolean FUTILE = !"false".equals(System.getProperty("pkc.order.futile"));
+    private final Map<Integer, Integer> futile = new ConcurrentHashMap<Integer, Integer>();
+    private final Map<RouteOrderLabel, Integer> arrivals = new ConcurrentHashMap<RouteOrderLabel, Integer>();
     private Map<Integer, Integer> soonest = new ConcurrentHashMap<Integer, Integer>();
     private static final double EVEN = 0.5;
     private static final double GROWN = Double.parseDouble(System.getProperty("pkc.order.grown", "0.012"));
@@ -574,6 +577,7 @@ final class RouteOrder {
             known.add(0, start);
         }
         if (end != flew) {
+            futile.clear();
             apart.clear();
         }
         reaches = end == flew ? reaches : new ConcurrentHashMap<List<Object>, RouteOrderLabel>();
@@ -614,6 +618,10 @@ final class RouteOrder {
                 config.note.accept("ROUND asked " + asked.get() + " of " + BARREN * most + ", " + queue.size() + " wait, " + landings.size() + " landed, " + ends.size() + " join");
             }
             goes = INSISTS && ends.isEmpty() && asked.get() < BARREN * most && !queue.isEmpty() && !config.stopped.getAsBoolean();
+            if (ends.isEmpty()) {
+                landings.forEach(label -> futile.merge(arrivals.getOrDefault(label, label.tick), label.tick, Math::max));
+            }
+            arrivals.clear();
             soonest.clear();
         }
         nearly.putAll(close);
@@ -652,7 +660,10 @@ final class RouteOrder {
                             broken.merge(swap.blocks, 1, Integer::sum);
                             continue;
                         }
-                        soonest.merge(swap.to.tick, swap.at.tick, Math::min);
+                        arrivals.put(swap.at, swap.to.tick);
+                        if (!FUTILE || swap.at.tick > futile.getOrDefault(swap.to.tick, 0)) {
+                            soonest.merge(swap.to.tick, swap.at.tick, Math::min);
+                        }
                         landings.add(swap.at);
                         List<Swap> hopped = hopped(swap);
                         synchronized (queue) {
