@@ -98,6 +98,15 @@ final class ExactWorldsModes {
         for (int i = 0; i < stays.length; i++) for (FastWorld w : ExactWorlds.distinct(plain, world, null, horizon + 1)) stays[i] |= this.presses[i].used(w) != w;
     }
 
+    String describe() {
+        StringBuilder out = new StringBuilder("width ").append(width);
+        for (int i = 0; i < presses.length; i++) {
+            int[] at = presses[i].button();
+            out.append(" button ").append(at[0]).append(',').append(at[1]).append(',').append(at[2]).append(" ticks ").append(presses[i].ticks()).append(stays[i] ? " stays" : "").append(rough[i] ? " rough" : "");
+        }
+        return hands.length == 0 ? out.toString() : out.append(" hands of this run ").append(System.nanoTime()).toString();
+    }
+
     String hands() {
         StringBuilder out = new StringBuilder().append(hands.length);
         for (int[] at : hands) out.append(" ").append(at[0]).append(",").append(at[1]).append(",").append(at[2]);
