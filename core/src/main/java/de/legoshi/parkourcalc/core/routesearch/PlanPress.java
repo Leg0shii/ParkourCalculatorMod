@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
@@ -13,12 +14,14 @@ final class PlanPress {
     private static final int LATEST = 3;
     private static final int LONGEST = 3;
     private static final int MOST = 3;
+    private static final boolean PRESSES_LATE = !"false".equals(System.getProperty("pkc.plan.pressesLate"));
     private static final boolean AT_LANDING = !"false".equals(System.getProperty("pkc.plan.landingWalls"));
 
     static final class Start {
         final double[] headings;
         final double miss;
         final WindowSides.Side side;
+        private boolean late;
 
         Start(double[] headings, double miss, WindowSides.Side side) {
             this.side = side;
@@ -67,14 +70,28 @@ final class PlanPress {
             descent.against(null);
         }
         out.sort(Comparator.comparingDouble(s -> s.miss));
-        return out.size() > MOST ? out.subList(0, MOST) : out;
+        List<Start> kept = new ArrayList<Start>(most(out, false, MOST));
+        kept.addAll(most(out, true, 1));
+        return kept;
+    }
+
+    private static List<Start> most(List<Start> starts, boolean late, int most) {
+        List<Start> out = new ArrayList<Start>();
+        for (Start start : starts) {
+            if (start.late == late && out.size() < most) {
+                out.add(start);
+            }
+        }
+        return out;
     }
 
     private void press(PlanCandidate c, double[] free, int[] side, int leave, int end, double below, WindowSides.Side also, List<Start> out) {
         double into = Math.toDegrees(Math.atan2(-side[0], side[1]));
         int before = -1;
         int last = AT_LANDING ? end : end - 1;
-        for (int from = leave; from < Math.min(end, leave + LATEST); from++) {
+        int tried = 0;
+        boolean late = false;
+        for (int from = leave; from < (PRESSES_LATE ? end : Math.min(end, leave + LATEST)) && tried < LATEST; from++) {
             double[] headings = free.clone();
             Arrays.fill(headings, from, end, into);
             descent.against(null);
@@ -86,12 +103,17 @@ final class PlanPress {
                 hit++;
             }
             if (hit > last || hit > rollout.length) {
+                if (PRESSES_LATE && (hit <= last || passesOver(from, last))) {
+                    late = true;
+                    continue;
+                }
                 return;
             }
             if (hit == before) {
                 continue;
             }
             before = hit;
+            tried++;
             FastPlayer p = rollout.states[hit];
             WindowSides.Side wall = side[0] != 0 ? WindowSides.joined(side[0] > 0 ? 0 : 1, p.posX, also) : WindowSides.joined(side[1] > 0 ? 2 : 3, p.posZ, also);
             if (wall == also) {
@@ -103,12 +125,44 @@ final class PlanPress {
                 if (descent.play(c.plan, headings) && rollout.length == c.ticks) {
                     double[] start = descent.relaxQuickly(c.plan, headings, null);
                     if (start != null && descent.relaxedMiss < below) {
-                        out.add(new Start(start, descent.relaxedMiss, wall));
+                        Start press = new Start(start, descent.relaxedMiss, wall);
+                        press.late = late || from >= leave + LATEST;
+                        out.add(press);
                     }
                 }
                 Arrays.fill(headings, from, end, into);
             }
         }
+    }
+
+    private boolean passesOver(int from, int last) {
+        double floor = rollout.states[last].posY + PlanReach.SAME;
+        for (int t = from + 1; t <= last; t++) {
+            FastPlayer p = rollout.states[t];
+            for (int x = WindowScene.floor(p.posX - WindowScene.HALF_WIDTH); x <= WindowScene.floor(p.posX + WindowScene.HALF_WIDTH); x++) {
+                for (int z = WindowScene.floor(p.posZ - WindowScene.HALF_WIDTH); z <= WindowScene.floor(p.posZ + WindowScene.HALF_WIDTH); z++) {
+                    if (standsUnder(p, x, z, floor)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean standsUnder(FastPlayer p, int x, int z, double floor) {
+        for (int y = WindowScene.floor(floor) - 1; y <= WindowScene.floor(p.posY); y++) {
+            BlockKind kind = rollout.scene.real.at(x, y, z);
+            for (int i = 0; i < kind.boxCount; i++) {
+                double top = y + kind.boxes[6 * i + 4];
+                boolean under = kind.boxes[6 * i] + x < p.posX + WindowScene.HALF_WIDTH && kind.boxes[6 * i + 3] + x > p.posX - WindowScene.HALF_WIDTH
+                        && kind.boxes[6 * i + 2] + z < p.posZ + WindowScene.HALF_WIDTH && kind.boxes[6 * i + 5] + z > p.posZ - WindowScene.HALF_WIDTH;
+                if (under && top > floor && top <= p.posY + PlanReach.SAME) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     boolean solve(PlanCandidate c, Start start, int rounds) {

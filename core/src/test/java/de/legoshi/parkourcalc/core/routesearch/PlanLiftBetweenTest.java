@@ -8,9 +8,11 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertTrue;
 
 public class PlanLiftBetweenTest {
@@ -19,6 +21,8 @@ public class PlanLiftBetweenTest {
     private static final double SLAB = 0.5;
     private static final double GOAL = 2.5;
     private static final double RISE = 1.2523;
+    private static final double[] BESIDE = {-5.0e-7, 0.0, 5.0e-7, 0.05, 0.3};
+    private static final double[] FALLS = {0.0, 0.0784, 0.6};
 
     private static BlockKind box(double high, double in) {
         return BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{in, 0, in, 1 - in, high, 1 - in});
@@ -64,5 +68,25 @@ public class PlanLiftBetweenTest {
     @Test
     public void listsNothingWhenEveryTopIsReached() {
         assertTrue(between(map(), GOAL).isEmpty());
+    }
+
+    @Test
+    public void findsTheSameLiftsAsALookAtAllOfThem() {
+        PlanMap map = map();
+        int found = 0;
+        int hair = 0;
+        for (PlanSurface surface : map.surfaces) {
+            for (double beside : BESIDE) {
+                for (double fall : FALLS) {
+                    double y = surface.height + beside;
+                    PlanLift[] all = Arrays.stream(map.lifts).filter(lift -> lift.fits(map.surfaces, y, y - fall)).toArray(PlanLift[]::new);
+                    assertArrayEquals(all, map.liftsBetween(y, y - fall));
+                    found += all.length;
+                    hair += (int) Arrays.stream(all).filter(lift -> map.surfaces[lift.floor].height > y).count();
+                }
+            }
+        }
+        assertTrue(found > 0);
+        assertTrue(hair > 0);
     }
 }

@@ -39,7 +39,7 @@ final class ExactLearn {
     private static final int STILL = Integer.MIN_VALUE;
     private static final double PULLS = 0.05;
     private static final double CLOSE = 1.0e-7;
-    private static final double STRONG = 0.01;
+    private static final double STRONG = Double.parseDouble(System.getProperty("pkc.learn.strong", "0.01"));
     private static final double WEAK = 2.0e-4;
     private static final double STRIDE = 0.2;
     private static final double ABOUT = 2.0e-4;
@@ -1198,8 +1198,9 @@ final class ExactLearn {
             if (step.clamp < FAR) {
                 int slide = slides[split];
                 solver.between(ExactChainSolver.MOVE, t, axis, slide == RIGHT ? step.clamp : -step.clamp, slide == LEFT ? -step.clamp : step.clamp);
-                if (slide == OPEN || slide == RIGHT) down = Math.min(down, Math.min(0.0, step.clamp - most));
-                if (slide == OPEN || slide == LEFT) up = Math.max(up, Math.max(0.0, -step.clamp - least));
+                double over = this.least[tick] > 0.0 ? solver.push[t] : 0.0;
+                if (slide == OPEN || slide == RIGHT) down = Math.min(down, Math.min(0.0, step.clamp - (rest == RESTS ? 0.0 : most) - over));
+                if (slide == OPEN || slide == LEFT) up = Math.max(up, Math.max(0.0, -step.clamp - (rest == RESTS ? 0.0 : least) + over));
             }
             solver.drift(t, axis, down, up);
         }
@@ -1377,7 +1378,7 @@ final class ExactLearn {
                 if (s.edges == null) chief.expand(s);
             }
         }
-        if (chief.rules.unsupported || chief.rules.leftRegion || rules.game != ExactBlocksGame.V1_8_9) {
+        if (chief.rules.unsupported && !seeks || chief.rules.leftRegion || rules.game != ExactBlocksGame.V1_8_9) {
             unsure = true;
             return OVER;
         }

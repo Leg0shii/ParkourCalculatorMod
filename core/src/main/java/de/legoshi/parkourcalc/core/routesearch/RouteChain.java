@@ -127,11 +127,13 @@ public final class RouteChain {
     private static final int AHEAD = 45;
     private static final double FAR = 1000.0;
     private static final double BLAME = 25.0;
+    private static final boolean LEAVES = !"false".equals(System.getProperty("pkc.route.chainLeaves"));
     private static final boolean WAITS = !"false".equals(System.getProperty("pkc.route.chainWaits"));
     private static final int LEAST_WAIT = 4;
     private static final int MOST_WAIT = 200;
     private static final int RUN_UP = 10;
     private static final double WAIT_NEAR = 2.0;
+    private static final int EARLY_TRIES = 4;
 
     static final class Stop {
         final Stop before;
@@ -151,6 +153,7 @@ public final class RouteChain {
         int looks;
         boolean lent;
         boolean swam;
+        boolean early;
         volatile List<RouteChainMap.Reached> ahead;
 
         Stop(Stop before, FastPlayer player, int[] keys, float[] yaws, RouteChainMap.Node node) {
@@ -295,6 +298,9 @@ public final class RouteChain {
                 return;
             }
             late = least > wanted + LEAST_WAIT;
+            for (int last : LEAVES ? mapped.map.goalLeaves(least, least + config.spares[config.spares.length - 1]) : Collections.<Integer>emptyList()) {
+                turns.add(search(last, -1));
+            }
             for (int spare : config.spares) {
                 turns.add(search(MOST_TICKS, spare));
             }
@@ -449,6 +455,7 @@ public final class RouteChain {
     private int turn;
     private int swam;
     private RouteChainFirst first;
+    private RouteChainWater water;
     private int head;
     private boolean rested;
     private final List<Stop> roots = new ArrayList<Stop>();
@@ -561,6 +568,34 @@ public final class RouteChain {
         return System.nanoTime() - t0;
     }
 
+    private void swumBetter(int[] keys, float[] yaws) {
+        synchronized (this) {
+            int before = limit;
+            shorten(keys, yaws);
+            if (limit < before) {
+                finds(result.keys, result.yaws);
+            }
+        }
+        tellFinds();
+    }
+
+    private boolean swum() {
+        int[] keys;
+        float[] yaws;
+        synchronized (this) {
+            if (water == null || !result.found()) {
+                return false;
+            }
+            keys = result.keys;
+            yaws = result.yaws;
+        }
+        long t0 = System.nanoTime();
+        water.route(keys, yaws);
+        boolean more = water.slice();
+        seaming.addAndGet(more ? System.nanoTime() - t0 : 0L);
+        return more;
+    }
+
     private void sew() {
         while (result.found() && !over() && (chaining.get() + seaming.get()) * (walking ? OWN_SEAMS : config.seams) >= seaming.get()) {
             long t0 = System.nanoTime();
@@ -581,6 +616,7 @@ public final class RouteChain {
             map = RouteChainMap.withPerches(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
             map.aim(goal.region());
             seams.map(map.map, map.fallen, map);
+            water = RouteChainWater.ON && head == 0 ? new RouteChainWater(this, map, goal, origin, config.threads, this::over, this::swumBetter) : null;
         }
         return map.start.left;
     }
@@ -628,11 +664,13 @@ public final class RouteChain {
                     }
                     tellFinds();
                     chaining.addAndGet(System.nanoTime() - t0);
+                    swum();
                     sew();
                     idle = 0L;
                 } else if (over() || !result.found()) {
                     return;
                 } else {
+                    swum();
                     long t0 = System.nanoTime();
                     boolean sewn = seams.slice();
                     seaming.addAndGet(System.nanoTime() - t0);
@@ -648,6 +686,9 @@ public final class RouteChain {
         result.work += map.work();
         note(closed + " closed");
         note(seams.note());
+        if (water != null) {
+            note(water.note());
+        }
         if (first != null) {
             note(first.note());
         }
@@ -939,11 +980,34 @@ public final class RouteChain {
         return best;
     }
 
+    synchronized void ashore(FastPlayer p, int[] keys, float[] yaws) {
+        RouteChainMap.Node node = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
+        if (node == null || keys.length + node.bare >= under()) {
+            return;
+        }
+        for (Stop other : node.stops) {
+            if (other.tick <= keys.length && Math.hypot(other.player.posX - p.posX, other.player.posZ - p.posZ) < config.alike
+                    && Math.hypot(other.player.motionX - p.motionX, other.player.motionZ - p.motionZ) < config.alike * SPEED) {
+                return;
+            }
+        }
+        Stop stop = new Stop(stops.get(0), p, keys, yaws, node);
+        stop.rest = Double.POSITIVE_INFINITY;
+        stop.swam = true;
+        stop.early = true;
+        node.stops.add(stop);
+        stops.add(stop);
+        seams.reached(p, keys, yaws, node.left);
+        note(String.format(Locale.ROOT, "swum ashore on %s at %d", map.name(node), keys.length));
+        notifyAll();
+    }
+
     private Leg ashore() {
         Stop best = null;
         double least = result.found() ? 0.0 : least();
         for (Stop stop : stops) {
-            if (stop.swam && !result.found() && stop.tries == 0 && left(stop) <= least && usable(stop) && (best == null || rank(stop) < rank(best))) {
+            boolean due = stop.early ? stop.tries < EARLY_TRIES : stop.swam && !result.found() && stop.tries == 0 && left(stop) <= least;
+            if (due && usable(stop) && (best == null || rank(stop) < rank(best))) {
                 best = stop;
             }
         }
@@ -1578,7 +1642,7 @@ public final class RouteChain {
         note.append(String.format(Locale.ROOT, "%n %6.1f s %s", (System.nanoTime() - began) / 1.0e9, text));
     }
 
-    private static final class Landing implements RouteGoal {
+    static final class Landing implements RouteGoal {
         private final AABB region;
 
         Landing(AABB region) {

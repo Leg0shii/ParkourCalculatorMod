@@ -122,6 +122,11 @@ public final class WaveRoute {
         return this;
     }
 
+    public WaveRoute planned(PlanSearch search) {
+        planned = search;
+        return this;
+    }
+
     private FastWorld worldAt(int tick) {
         if (worlds == null) {
             return world;
@@ -656,6 +661,7 @@ public final class WaveRoute {
     private static final long PLAN_CALM_QUICK_NANOS = Long.getLong("pkc.route.planCalmQuickMs", 600L) * 1_000_000L;
     private static final long SECTION_NANOS = Long.getLong("pkc.route.sectionMs", 6000L) * 1_000_000L;
     private static final long SIBLING_NANOS = Long.getLong("pkc.route.siblingMs", 10000L) * 1_000_000L;
+    private static final boolean SHARES_WAYS = !"false".equals(System.getProperty("pkc.route.sharesWays"));
     private static final long SIBLING_EXTRA_NANOS = Long.getLong("pkc.route.siblingExtraMs", 5000L) * 1_000_000L;
     public volatile String calmNote = "";
     public volatile String evenNote = "";
@@ -665,6 +671,7 @@ public final class WaveRoute {
     public volatile List<InputRow> slower;
     public volatile Runnable onCalmed = () -> {};
     private PlanForward lately;
+    private PlanSearch planned;
     public volatile String guideNote = "";
     public volatile String guideProfile = "";
 
@@ -766,6 +773,7 @@ public final class WaveRoute {
         config.nanos = Math.max(most / 2, most - AGAIN_NANOS);
         config.extraNanos = SIBLING_EXTRA_NANOS;
         config.cancelled = () -> cancelled;
+        config.ways = planned == null || !SHARES_WAYS ? null : planned.waysFor(world, worlds, origin(), goal, keys.length);
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();
         PlanCalm.Result best = siblings.calmest(keys, yaws, plan);
