@@ -71,7 +71,7 @@ final class RouteOrderLane {
                 note.accept("TUNED " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                 if (search.shortest() >= was) {
                     search.detours(end);
-                    note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined, shortest " + search.shortest());
+                    note.accept("DETOURS of " + was + ": " + search.ends.size() + " shorter, " + search.nearly.size() + " near, " + search.joins + " joined " + search.wholes + " solved, shortest " + search.shortest());
                     if (search.ends.isEmpty()) {
                         search.tune();
                     }

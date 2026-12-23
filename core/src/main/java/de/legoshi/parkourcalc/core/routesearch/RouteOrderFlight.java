@@ -30,6 +30,7 @@ final class RouteOrderFlight {
     private static final double STRAIGHTER = 0.95;
     private static final int HOME = 8;
     static final int LATE = 9;
+    static final int SLOWS = 10;
     private static final int MOST_CLAMPS = 3;
     private static final boolean CLAMPS = !"false".equals(System.getProperty("pkc.order.clamps"));
     private static final double SLOWER = 1.0e-3;
@@ -199,6 +200,7 @@ final class RouteOrderFlight {
     private final Map<Integer, double[]> homes = new HashMap<Integer, double[]>();
     private int glideAt;
     private final Map<Integer, Integer> clamps = new HashMap<Integer, Integer>();
+    private final Set<Integer> brakes = new HashSet<Integer>();
     private double clear = CLEAR;
     private double startX;
     private double startZ;
@@ -613,12 +615,17 @@ final class RouteOrderFlight {
         }
         speeds.clear();
         clamps.clear();
+        brakes.clear();
         turns.clear();
         homes.clear();
         lates.clear();
         for (RouteOrderLabel to : chain) {
             for (RouteOrderLabel.Turn turn : to.turns) {
                 int tick = to.leaves() - from + turn.tick;
+                if (turn.side >= SLOWS) {
+                    brakes.add(2 * tick + turn.side - SLOWS);
+                    continue;
+                }
                 if (turn.side == LATE) {
                     lates.put(tick, turn.block);
                     continue;
@@ -701,6 +708,11 @@ final class RouteOrderFlight {
             double[] home = stands.get(t) == null || stands.get(t).size() < 2 ? null : home(stands.get(t), relax.placeX[t], relax.placeZ[t]);
             if (home != null) {
                 out.get(leg).add(new RouteOrderLabel.Turn(t + offset - chain.get(leg).leaves(), home, HOME));
+            }
+            for (int axis = 0; axis < 2; axis++) {
+                if (brakes.contains(2 * t + axis)) {
+                    out.get(leg).add(new RouteOrderLabel.Turn(t + offset - chain.get(leg).leaves(), new double[6], SLOWS + axis));
+                }
             }
             if (lates.containsKey(t)) {
                 out.get(leg).add(new RouteOrderLabel.Turn(t + offset - chain.get(leg).leaves(), lates.get(t), LATE));
@@ -846,6 +858,7 @@ final class RouteOrderFlight {
         boolean open = true;
         boolean rough = ROUGH > 0.0 && !relax.patient;
         clamps.clear();
+        brakes.forEach(key -> clamps.put(key, MOST_CLAMPS));
         for (int round = 0; round < ROUNDS && open; round++) {
             solved++;
             relax.roughly = rough ? ROUGH : 0.0;
@@ -1019,6 +1032,17 @@ final class RouteOrderFlight {
                 if ((walls[side][t] != null || stands) && relax.price(t, side) > 0.0) {
                     all.add(new int[]{t + offset, side, stands ? 1 : 0});
                     heaviest = Math.max(heaviest, relax.price(t, side));
+                }
+            }
+        }
+        for (int t = 1; t < n; t++) {
+            for (int axis = 0; axis < 2; axis++) {
+                int way = RouteOrderDual.STEP + (axis == 1 ? 0 : 2);
+                for (int side = way; side < way + 2 && relax.kept(axis == 1, t) != 0.0; side++) {
+                    if (relax.price(t, side) > 0.0) {
+                        all.add(new int[]{t + offset, side, 2 + axis});
+                        heaviest = Math.max(heaviest, relax.price(t, side));
+                    }
                 }
             }
         }

@@ -40,7 +40,7 @@ final class RouteOrderCorners {
         Set<List<Object>> made = new HashSet<List<Object>>();
         for (int[] load : label.loads) {
             if (load[2] > 0) {
-                corners.late(load[0], out);
+                corners.adds(load[0], load[2] == 1 ? RouteOrderFlight.LATE : RouteOrderFlight.SLOWS + load[2] - 2, out);
                 continue;
             }
             for (int shift : SHIFTS) {
@@ -52,13 +52,13 @@ final class RouteOrderCorners {
         return out;
     }
 
-    private void late(int tick, List<RouteOrderLabel> out) {
+    private void adds(int tick, int side, List<RouteOrderLabel> out) {
         RouteOrderLabel at = chain.get(0).before;
         for (RouteOrderLabel to : chain) {
             RouteOrderLabel next = copy(at, to);
-            if (tick >= to.before.tick && tick < to.leaves()) {
+            if (tick >= to.before.tick && tick < (side == RouteOrderFlight.LATE ? to.leaves() : to.tick)) {
                 next.turns = new ArrayList<RouteOrderLabel.Turn>(to.turns);
-                next.turns.add(new RouteOrderLabel.Turn(tick - to.leaves(), new double[6], RouteOrderFlight.LATE));
+                next.turns.add(new RouteOrderLabel.Turn(tick - to.leaves(), new double[6], side));
             }
             at = next;
         }

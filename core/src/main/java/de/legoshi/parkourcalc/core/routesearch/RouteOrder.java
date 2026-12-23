@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -69,6 +70,9 @@ final class RouteOrder {
     private static final int SPARE = 3;
     private static final int RECENT = 6;
     private static final double JOINS = 0.25;
+    private static final double FAR = 1.0;
+    private static final int BEFORE = 5;
+    private static final int AFTER = 3;
     private static final int MOST_ASKED = 200;
     private static final double SAME_AHEAD = 0.02;
 
@@ -81,6 +85,7 @@ final class RouteOrder {
     private double[] lefts;
     private List<RouteOrderLabel> route;
     int joins;
+    int wholes;
     private final long[] goalCells;
     private final List<List<RouteOrderLabel>> open = new ArrayList<List<RouteOrderLabel>>();
     private final Map<List<Object>, double[]> ahead = new HashMap<List<Object>, double[]>();
@@ -210,8 +215,17 @@ final class RouteOrder {
         }
     }
 
+    private boolean fits(RouteOrderFlight flight, RouteOrderLabel first) {
+        if (first == null || first.ends) {
+            return true;
+        }
+        flight.hard = false;
+        return flight.solve(first, BEFORE + AFTER, 0.0, 0.0, null, FAR) || first.miss <= FAR;
+    }
+
     private void join(ForkJoinPool crew, Set<RouteOrderLabel> now) {
         List<RouteOrderLabel> all = new ArrayList<RouteOrderLabel>();
+        List<RouteOrderLabel> firsts = new ArrayList<RouteOrderLabel>();
         for (RouteOrderLabel label : now) {
             for (int j = 0; j + 1 < route.size(); j++) {
                 RouteOrderLabel to = route.get(j);
@@ -221,6 +235,7 @@ final class RouteOrder {
                 int spare = to.bounce > 0.0 ? 0 : Math.min(SPARE, to.tick - label.tick - 1);
                 for (int more = 0; more <= spare; more++) {
                     RouteOrderLabel at = label;
+                    RouteOrderLabel first = null;
                     for (int k = j + 1; k < route.size(); k++) {
                         RouteOrderLabel next = route.get(k);
                         int run = next.run + (k == j + 1 ? more : 0);
@@ -228,18 +243,22 @@ final class RouteOrder {
                         made.node = next.node;
                         made.left = next.left;
                         at = made;
+                        first = k == j + AFTER ? made : first;
                     }
                     all.add(at);
+                    firsts.add(first);
                 }
             }
         }
         run(crew, all.size(), i -> {
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
-            all.set(i, flight.whole(all.get(i), goalRects()));
+            all.set(i, fits(flight, firsts.get(i)) ? flight.whole(all.get(i), goalRects()) : null);
             flights.add(flight);
         });
         joins += all.size();
+        all.removeIf(Objects::isNull);
+        wholes += all.size();
         for (RouteOrderLabel end : all) {
             config.note.accept(String.format(Locale.ROOT, "JOIN %d miss %.4f%s %s%s", end.tick, Math.sqrt(end.miss), ticks(end), order(end), end.why));
             if (end.miss <= SOLVED) {
@@ -850,7 +869,9 @@ final class RouteOrder {
         run(crew, found.size(), i -> found.get(i).go());
         for (Leaving leaving : found) {
             for (RouteOrderLabel label : leaving.out) {
-                open.get(label.tick).add(label);
+                if (label.tick < open.size()) {
+                    open.get(label.tick).add(label);
+                }
             }
             leaving.odd.forEach((k, v) -> skipped.merge(k, v, Integer::sum));
         }
