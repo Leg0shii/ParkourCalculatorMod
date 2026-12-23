@@ -27,6 +27,7 @@ final class ExactLandDecide implements ExactRun.Decide {
     IntFunction<ExactLearn.Order> orders = worker -> worker == 0 || ALIKE ? null : shuffled(worker);
 
     private static final int LAPS = 3;
+    private static final int STEADY = Integer.getInteger("pkc.rail.steadyFrom", 2);
     private static final boolean HANDED = !"false".equals(System.getProperty("pkc.learn.handed"));
     private final ExactCase problem;
     private ExactLearn last;
@@ -56,6 +57,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         final Tally tally = new Tally(problem.horizon);
         for (int i = 0; i < threads; i++) {
             final int worker = i;
+            final long again = worker == 0 && threads >= STEADY ? 0L : anew;
             final ExactLearn first = walks.set(i, null);
             Runnable job = () -> {
                 ExactLearn walk = first;
@@ -64,10 +66,10 @@ final class ExactLandDecide implements ExactRun.Decide {
                     now.stop = over;
                     now.lander = way -> lands(now, way, late);
                     long left = end - System.nanoTime();
-                    int answer = now.run(anew > 0L ? Math.min(left, anew << Math.min(20, lap / LAPS)) : left);
+                    int answer = now.run(again > 0L ? Math.min(left, again << Math.min(20, lap / LAPS)) : left);
                     if (answer == ExactLearn.FREE || answer == ExactLearn.DEAD) verdict.compareAndSet(ExactLearn.OVER, answer);
                     tally.add(now);
-                    if (anew <= 0L || over.getAsBoolean() || System.nanoTime() < now.deadline) return;
+                    if (again <= 0L || over.getAsBoolean() || System.nanoTime() < now.deadline) return;
                     walk = new ExactLearn(learn);
                     walk.order = orders.apply(worker + (lap + 1) * threads);
                 }
