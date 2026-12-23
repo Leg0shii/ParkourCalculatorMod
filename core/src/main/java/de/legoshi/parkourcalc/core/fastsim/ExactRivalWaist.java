@@ -26,6 +26,7 @@ final class ExactRivalWaist {
     private static final int ROUNDS = Integer.getInteger("pkc.proof.waistRounds", 4);
     private static final double WORTH = 0.9;
     private static final int LEAN = Integer.getInteger("pkc.proof.waistLean", 0);
+    private static final String ONLY = System.getProperty("pkc.proof.waistOnly") == null ? null : " " + System.getProperty("pkc.proof.waistOnly");
     private static final int LOUD = Integer.getInteger("pkc.proof.waistLoud", 1000);
 
     private static final class Part {
@@ -59,6 +60,7 @@ final class ExactRivalWaist {
     private final ArrayDeque<Part> open = new ArrayDeque<Part>();
     private int busy;
     private volatile boolean over;
+    private volatile boolean partly;
     private Throwable fault;
     Consumer<String> say;
     List<ExactLand.Move> found;
@@ -97,7 +99,7 @@ final class ExactRivalWaist {
         if (say != null) say.accept(String.format(Locale.ROOT, "WAIST closed %.5f parts %d refused by sets %d by the walk %d (tree %d) split %d stuck %d deepest %d left %d", closed, parts, bySets, byWalk, byTree, split, stuck, deepest, open.size()));
         if (truth != null && !over && stuck == 0) wrong = "WAIST REFUSED A REAL PATH, by sets " + bySets + " by the walk " + byWalk;
         if (found != null) return ExactRun.Decide.FOUND;
-        return over || stuck > 0 ? ExactRun.Decide.UNKNOWN : ExactRun.Decide.REFUSED;
+        return over || partly || stuck > 0 ? ExactRun.Decide.UNKNOWN : ExactRun.Decide.REFUSED;
     }
 
     private boolean late() {
@@ -169,9 +171,9 @@ final class ExactRivalWaist {
         List<ExactLand.Move> way = null;
         ExactLandDecide walk = new ExactLandDecide(problem, this::late, Math.max(1L, deadline - System.nanoTime()));
         walk.threads = 1;
-        if (say != null && part.depth >= LOUD) walk.say = say;
         boolean whole = waist(kept, part.used) < 0;
         boolean last = whole && part.fine >= FINE;
+        if (say != null && (part.depth >= LOUD || ONLY != null && whole)) walk.say = say;
         int answer = walk.decide(trail, kept, (long) ((last ? LAST : Math.min(LONG, 0.1 + EACH * size)) * 1.0e9));
         if (answer == ExactRun.Decide.UNKNOWN && size <= TREE_MOST && TREE > 0.0 && !late()) {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
@@ -314,6 +316,10 @@ final class ExactRivalWaist {
             else made.add(new Part(early, part.used | (at < 64 ? 1L << at : 0L), part.depth + 1, part.name + " before t" + at, part.share / (part.kept.get(at).size() + 1), part.fine));
         }
         Collections.reverse(made);
+        if (ONLY != null) {
+            over |= made.removeIf(p -> !(ONLY + " ").startsWith(p.name + " ") && !(p.name + " ").startsWith(ONLY + " ")) && made.isEmpty();
+            partly = true;
+        }
         if (truth != null) {
             made.removeIf(p -> !truth.test(p.kept));
         }
