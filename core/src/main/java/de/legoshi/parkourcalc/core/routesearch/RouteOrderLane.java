@@ -47,6 +47,8 @@ final class RouteOrderLane {
     private static final int BEYOND_PATIENCE = 40;
     private static final boolean ONWARDS = !"false".equals(System.getProperty("pkc.order.onwards"));
     private static final int ONWARDS_BACK = Integer.getInteger("pkc.order.onwardsBack", 2);
+    private static final int LEVEL_NEAR = Integer.getInteger("pkc.order.levelNear", 6);
+    private static final double LEVEL_MISS = Double.parseDouble(System.getProperty("pkc.order.levelMiss", "0.1"));
     private static final int LEVELS = Integer.getInteger("pkc.order.levels", 4);
     private static final int LONGER = Integer.getInteger("pkc.order.longer", 1);
     private final Set<String> levels = new HashSet<String>();
@@ -391,10 +393,24 @@ final class RouteOrderLane {
             search.level(from, SWAPS, longer);
             search.ends.removeIf(label -> !levels.add(label.tick + search.order(label)));
             others.addAll(search.ends);
+            List<RouteOrderLabel> close = search.nearly.values().stream().filter(label -> label.tick <= was + longer && label.miss < LEVEL_MISS * LEVEL_MISS).sorted(Comparator.comparingDouble(label -> label.miss)).filter(label -> levels.add("near " + label.tick + search.order(label))).limit(LEVEL_NEAR).collect(Collectors.toList());
             search.nearly.clear();
             int count = search.ends.size();
             if (count > 0) {
                 tuned(start, rects, was, longer, count, true);
+            }
+            if (!close.isEmpty() && search.shortest() >= was && !stopped.getAsBoolean()) {
+                List<RouteOrderLabel> before = new ArrayList<RouteOrderLabel>(search.ends);
+                search.ends.clear();
+                close.forEach(label -> search.nearly.put(label.tick + search.order(label), label));
+                tuned(start, rects, was, longer, close.size(), true);
+                search.nearly.clear();
+                List<RouteOrderLabel> settled = search.ends.stream().filter(label -> levels.add(label.tick + search.order(label))).collect(Collectors.toList());
+                others.addAll(settled);
+                if (note != null) {
+                    note.accept("LEVEL NEAR " + round + " of " + was + ": " + close.stream().map(label -> String.format(Locale.ROOT, "%.3f", Math.sqrt(label.miss))).collect(Collectors.toList()) + ", " + settled.size() + " settled, shortest " + search.shortest());
+                }
+                search.ends.addAll(before);
             }
             if (note != null) {
                 note.accept("LEVEL " + round + " of " + was + (longer > 0 ? " and " + longer : "") + ": " + count + " orders, shortest " + search.shortest());

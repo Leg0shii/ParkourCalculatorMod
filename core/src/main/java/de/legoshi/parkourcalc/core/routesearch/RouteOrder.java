@@ -175,6 +175,7 @@ final class RouteOrder {
     private static final double FAR = 1.0;
     private static final int BEFORE = 5;
     private static final int AFTER = 3;
+    private static final int LAST = Integer.getInteger("pkc.order.last", 2);
     private static final int MOST_BESIDE = 60;
     private static final int SCREEN = Integer.getInteger("pkc.order.screen", 2);
     private static final double SCREENED = 1.0e-2;
@@ -189,6 +190,7 @@ final class RouteOrder {
     private final double[] least;
     private double[] lefts;
     private List<RouteOrderLabel> route;
+    private static final int APART = Integer.getInteger("pkc.order.apart", 4);
     private final Map<RouteChainMap.Node, List<Step>> steps = new HashMap<RouteChainMap.Node, List<Step>>();
     private final Map<List<Object>, Integer> broken = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> refuted = new ConcurrentHashMap<List<Object>, Integer>();
@@ -392,11 +394,11 @@ final class RouteOrder {
                 continue;
             }
             if (hop.to.surface >= 0) {
-                sooner(out, hop.to, hop.ticks, PlanMap.NONE);
+                sooner(out, hop.to, hop.ticks, PlanMap.NONE, APART);
             } else if (CLIMBS && hop.to.ladder >= 0) {
                 for (RouteChainMap.Hop off : hop.to.hops.values()) {
                     if (!off.swims && off.to.surface >= 0 && off.to != at) {
-                        sooner(out, off.to, hop.ticks + off.ticks, hop.to.ladder);
+                        sooner(out, off.to, hop.ticks + off.ticks, hop.to.ladder, APART);
                     }
                 }
             }
@@ -434,8 +436,8 @@ final class RouteOrder {
         return false;
     }
 
-    private static void sooner(Map<List<Integer>, Step> out, RouteChainMap.Node to, int ticks, int ladder) {
-        List<Integer> key = Arrays.asList(to.surface, ladder);
+    private static void sooner(Map<List<Integer>, Step> out, RouteChainMap.Node to, int ticks, int ladder, int apart) {
+        List<Integer> key = apart <= 0 ? Arrays.asList(to.surface, ladder) : Arrays.asList(to.surface, ladder, (int) Math.floor(to.x / apart), (int) Math.floor(to.z / apart));
         Step known = out.get(key);
         if (known == null || known.ticks > ticks) {
             out.put(key, new Step(to, ticks, ladder));
@@ -736,7 +738,7 @@ final class RouteOrder {
         int before = 0;
         if (over.surface != from.surface) {
             int least = Math.max(LAST_JUMP, (int) Math.ceil((far(from, over) - JUMPS_SPARE) / JUMPS_SPEED));
-            Step first = steps(from.node).stream().filter(step -> step.ladder < 0 && step.to.surface == over.surface).findFirst().orElse(new Step(over.node, least, PlanMap.NONE));
+            Step first = steps(from.node).stream().filter(step -> step.ladder < 0 && step.to.surface == over.surface).min(Comparator.comparingInt(step -> step.ticks)).orElse(new Step(over.node, least, PlanMap.NONE));
             way.add(first);
             before = first.ticks;
         }
@@ -786,7 +788,7 @@ final class RouteOrder {
             boolean along = step.to.surface == at.surface;
             for (Step on : along && step.ladder < 0 ? steps(step.to) : Collections.singletonList(step)) {
                 if (on.to.surface != at.surface) {
-                    sooner(out, on.to, on.ticks, on.ladder);
+                    sooner(out, on.to, on.ticks, on.ladder, 0);
                 }
             }
         }
@@ -1436,6 +1438,14 @@ final class RouteOrder {
         return spare < LOOSE ? spare + 1 : spare + spare / 3 + 1;
     }
 
+    private static int after(int spare, int most) {
+        int next = after(spare);
+        for (int last = most - LAST + 1; last <= most; last++) {
+            next = last > spare ? Math.min(next, last) : next;
+        }
+        return next;
+    }
+
     private void join(ForkJoinPool crew, Set<RouteOrderLabel> now, int most, boolean quick) {
         List<RouteOrderLabel> all = new ArrayList<RouteOrderLabel>();
         List<RouteOrderLabel> firsts = new ArrayList<RouteOrderLabel>();
@@ -1452,7 +1462,7 @@ final class RouteOrder {
                     continue;
                 }
                 int spare = to.bounce > 0.0 ? 0 : Math.min(most, to.tick - label.tick - 1 + even);
-                for (int more = even == 0 ? 0 : Math.max(0, spare + 1 - even); more <= spare; more = after(more)) {
+                for (int more = even == 0 ? 0 : Math.max(0, spare + 1 - even); more <= spare; more = after(more, spare)) {
                     RouteOrderLabel at = label;
                     RouteOrderLabel first = null;
                     for (int k = j + 1; k < route.size(); k++) {
