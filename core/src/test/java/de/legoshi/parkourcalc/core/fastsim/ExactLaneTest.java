@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
@@ -216,6 +217,30 @@ public class ExactLaneTest {
         lane.run();
         assertTrue(lane.note(), lane.note().contains("near") && lane.note().contains("found"));
         assertEquals(lane.note(), least, best.get().size());
+    }
+
+    @Test
+    public void aWalkThatEndsBeforeItsTimeIsNotBegunAnew() throws Exception {
+        ProofSearch.Goal there = new ProofSearch.Goal(goal.minX, goal.maxX, goal.minZ, goal.maxZ, goal.minY, ExactCase.GOAL_TOLERANCE);
+        ExactCase problem = new ExactCase(null, world, start, there, shortest().size(), true);
+        AtomicInteger walks = new AtomicInteger();
+        AtomicInteger asked = new AtomicInteger();
+        ExactRun run = new ExactRun(problem);
+        run.threads = 1;
+        run.decide = (trail, open, nanos) -> {
+            ExactLandDecide decide = new ExactLandDecide(problem, () -> false, nanos);
+            decide.anew = 1_000_000L;
+            decide.before = learn -> learn.rules.leftRegion = true;
+            decide.orders = lap -> {
+                walks.incrementAndGet();
+                return ExactLandDecide.shuffled(lap);
+            };
+            asked.incrementAndGet();
+            return decide.decide(trail, open, nanos);
+        };
+        run.run(500_000_000L);
+        assertTrue(asked.get() > 0);
+        assertEquals(asked.get(), walks.get());
     }
 
     @Test
