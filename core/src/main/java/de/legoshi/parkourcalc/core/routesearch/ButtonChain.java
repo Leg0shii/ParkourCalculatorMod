@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
+import de.legoshi.parkourcalc.core.anglesolver.solver.WorkDeadline;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.ButtonAim;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -60,22 +61,35 @@ public final class ButtonChain {
         final ConstraintGoal onto;
         final Object spot;
         final double rank;
+        final boolean again;
 
         Task(Place at, PressedBlocks press, ConstraintGoal onto, Object spot, double rank) {
+            this(at, press, onto, spot, rank, false);
+        }
+
+        private Task(Place at, PressedBlocks press, ConstraintGoal onto, Object spot, double rank, boolean again) {
             this.at = at;
             this.press = press;
             this.onto = onto;
             this.spot = spot;
             this.rank = rank;
+            this.again = again;
+        }
+
+        Task later() {
+            return new Task(at, press, onto, spot, rank + LATER, true);
         }
     }
 
     private static final int MOST_PRESSES = 6;
     private static final int MOST_EACH = 10;
     private static final double PER_BLOCK = 4.0;
+    private static final double PER_BLOCK_UP = 8.0;
     private static final double PER_PRESS = 2.0;
     private static final double SIDE = 0.3;
     private static final double EDGE = 1.0e-4;
+    private static final double LATER = 12.0;
+    private static final long FIRST_NANOS = 1_500_000_000L;
     private static final long TASK_NANOS = 6_000_000_000L;
     private static final long SETTLE_NANOS = 300_000_000L;
     private static final long CALM_NANOS = 200_000_000L;
@@ -146,7 +160,7 @@ public final class ButtonChain {
             }
             double from = at.ticks() + press.after + PER_PRESS * at.presses();
             if (at.way != null) {
-                more.add(new Task(at, press, null, null, from + PER_BLOCK * distance(at.origin.posX, at.origin.posY, at.origin.posZ)));
+                more.add(new Task(at, press, null, null, from + ahead(at.origin.posX, at.origin.posY, at.origin.posZ)));
             }
             FastWorld moved = press.opened(at.plain[0]);
             for (int[] hatch : press.hatches) {
@@ -156,7 +170,7 @@ public final class ButtonChain {
                 }
                 double top = hatch[1] + k.boxes[4];
                 more.add(new Task(at, press, onto(k.boxes, hatch, top), Arrays.asList(cell(hatch), k.meta, states(moved, all)),
-                        from + PER_BLOCK * distance(hatch[0] + 0.5, top, hatch[2] + 0.5)));
+                        from + ahead(hatch[0] + 0.5, top, hatch[2] + 0.5)));
             }
         }
         synchronized (this) {
@@ -187,12 +201,12 @@ public final class ButtonChain {
         return new ConstraintGoal(on, top);
     }
 
-    private double distance(double x, double y, double z) {
+    private double ahead(double x, double y, double z) {
         AABB r = PlanArea.closed(goal.region(), origin);
         double dx = Math.max(0.0, Math.max(r.min.x - x, x - r.max.x));
         double dy = Math.max(0.0, Math.max(r.min.y - y, y - r.max.y));
         double dz = Math.max(0.0, Math.max(r.min.z - z, z - r.max.z));
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return PER_BLOCK * Math.sqrt(dx * dx + dz * dz) + (y < r.min.y ? PER_BLOCK_UP : PER_BLOCK) * dy;
     }
 
     private synchronized Task next() {
@@ -223,9 +237,14 @@ public final class ButtonChain {
     private void work() {
         for (Task t = next(); t != null; t = next()) {
             try {
-                PressRoute way = leg(t.at, t.press, t.onto == null ? goal : t.onto, 1, Integer.MAX_VALUE);
+                WorkDeadline until = WorkDeadline.in(WorkDeadline.Clock.THREAD_CPU, t.again ? TASK_NANOS : FIRST_NANOS);
+                PressRoute way = leg(t.at, t.press, t.onto == null ? goal : t.onto, 1, Integer.MAX_VALUE, until);
                 if (way != null) {
                     landed(t, way);
+                } else if (!t.again && until.over()) {
+                    synchronized (this) {
+                        open.add(t.later());
+                    }
                 }
             } catch (Throwable e) {
                 synchronized (this) {
@@ -239,12 +258,11 @@ public final class ButtonChain {
         }
     }
 
-    private PressRoute leg(Place at, PressedBlocks press, RouteGoal to, int threads, int most) {
-        long until = System.nanoTime() + TASK_NANOS;
+    private PressRoute leg(Place at, PressedBlocks press, RouteGoal to, int threads, int most, WorkDeadline until) {
         long[] first = new long[1];
         ButtonRoutes.Config c = config(threads);
         c.shortest = () -> Math.max(1, (most == Integer.MAX_VALUE ? limit() : most) - at.ticks());
-        c.cancelled = () -> config.cancelled.getAsBoolean() || System.nanoTime() > until || first[0] != 0L && System.nanoTime() - first[0] > SETTLE_NANOS;
+        c.cancelled = () -> config.cancelled.getAsBoolean() || until.over() || first[0] != 0L && System.nanoTime() - first[0] > SETTLE_NANOS;
         c.onRoute = r -> first[0] = first[0] == 0L ? System.nanoTime() : first[0];
         ButtonRoutes routes = new ButtonRoutes(at.plain[0], at.plain, at.origin, to, c);
         ButtonAim.Pressed route = routes.run(Collections.singletonList(press));
@@ -327,7 +345,7 @@ public final class ButtonChain {
         for (int i = which + 1; i < route.legs.size() && out != null; i++) {
             at = place(at, out);
             PressRoute.Leg rest = route.legs.get(i);
-            out = leg(at, rest.route.press, rest.goal, threads, rest.from + rest.route.keys.length + 1);
+            out = leg(at, rest.route.press, rest.goal, threads, rest.from + rest.route.keys.length + 1, WorkDeadline.wallAbsolute(System.nanoTime() + TASK_NANOS));
         }
         return out;
     }
