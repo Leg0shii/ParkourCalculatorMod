@@ -133,7 +133,7 @@ public final class ExactLandRoam {
                         if (a.at <= at + arm.wide + EDGE && a.at + a.wide >= at - EDGE) a.again();
                     }
                 }
-            } else if (all != null && way != null) {
+            } else if (way != null && asked != version) {
                 arm.again();
             } else if (answer.equals("cut") || answer.startsWith("f") || answer.startsWith("F")) {
                 arm.seconds = Math.max(arm.seconds, took) * LONGER;
