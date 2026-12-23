@@ -87,7 +87,7 @@ final class ExactRun {
     ProofTrail trail;
     private static final double WORTH_AGAIN = 0.7;
     private static final double WORTH_LATE = 0.9;
-    private static final double WORTH_THIN = Double.parseDouble(System.getProperty("pkc.proof.worthThin", "0.9"));
+    private static final double WORTH_THIN = Double.parseDouble(System.getProperty("pkc.proof.worthThin", "0.7"));
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
     private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 20000);
@@ -263,6 +263,8 @@ final class ExactRun {
         return false;
     }
 
+    List<ExactLand.Move> landed;
+
     private double speeds(int pass) {
         String own = SPEEDS[Math.min(pass, SPEEDS.length - 1)];
         if (!own.equals("auto")) return Double.parseDouble(own);
@@ -271,7 +273,6 @@ final class ExactRun {
         return wet && !few ? WET_SPEEDS : 0.0;
     }
 
-    List<ExactLand.Move> landed;
     private int rise;
     private int[] leaned;
 
@@ -400,7 +401,7 @@ final class ExactRun {
                 continue;
             }
             if (raced()) break;
-            boolean end = i + 1 >= passes.size();
+            boolean end = i + 1 >= passes.size() || passes.get(i + 1).paired && trail.size() > PAIRED_MOST;
             if (LEAN > 0 && end && pass.parted && deadline - System.nanoTime() > LEAN_LEFT * 1.0e9 * r.seconds) {
                 rise++;
                 again = 0;
@@ -446,6 +447,7 @@ final class ExactRun {
         long begin = System.nanoTime();
         ExactRivalWaist waist = new ExactRivalWaist(problem, ahead, this::halted, deadline);
         waist.say = say;
+        waist.rounded = trail.rounded;
         int verdict = waist.decide(r.layers, threads);
         report.seconds += (System.nanoTime() - begin) / 1e9;
         report.found = verdict == Decide.FOUND;
