@@ -180,7 +180,7 @@ final class RouteFeed {
         ticks = rows.size();
         cut();
         if (worker == null) {
-            worker = crew.urgent("pkc-route-feed", this::work);
+            worker = crew.calm("pkc-route-feed", this::work);
             worker.start();
         }
         notifyAll();
