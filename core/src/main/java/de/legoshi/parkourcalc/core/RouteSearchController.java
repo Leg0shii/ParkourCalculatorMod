@@ -3521,6 +3521,13 @@ public final class RouteSearchController {
     public void onWorldChange() {
         onDocumentReplaced();
         ahead.close();
+        endWarmup();
+        fast = null;
+        field = null;
+        searchStart = null;
+        joinStart = null;
+        written = null;
+        searchPatches = null;
     }
 
     public void onDocumentReplaced() {
