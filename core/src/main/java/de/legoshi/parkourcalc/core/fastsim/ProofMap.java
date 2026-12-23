@@ -977,7 +977,7 @@ final class ProofMap {
                 if (b.tick + (to.touch() ? 0 : 1) >= best || !b.head.sticky && b.head.y < to.low - STEP - EDGE) continue;
                 double rest = gap(to, b.head.x0, b.head.x1, b.head.z0, b.head.z1) - overrun - EDGE;
                 int more = 0;
-                while (b.tick + more < best && walked[Math.max(1, more)] < rest) more++;
+                while (more < LONGEST && b.tick + more < best && walked[Math.max(1, more)] < rest) more++;
                 if (b.tick + more >= best) continue;
                 long bumped = flight(b, to) & after & later(b.tick + more);
                 if (bumped != 0) best = Math.min(best, Long.numberOfTrailingZeros(bumped));

@@ -41,7 +41,7 @@ final class ExactBackField implements ExactLookAhead {
     private static final boolean CHECKED = Boolean.getBoolean("pkc.back.checked");
     private static final int MOST_KINDS = 1 << 16;
     private static final double FAR = 1.0e8;
-    private static final int KEPT = Integer.getInteger("pkc.back.kept", 16);
+    private static final int KEPT = Integer.getInteger("pkc.back.kept", 64);
     private static final int LAST_BIT = 63;
     private static final int WALK = 0;
     private static final int JUMP = 1;
@@ -1141,7 +1141,8 @@ final class ExactBackField implements ExactLookAhead {
 
     private String name(int i, int n, boolean jump) {
         ProofMap.Pad p = pads[i];
-        return String.format(java.util.Locale.ROOT, " %s%d>%s[%.2f..%.2f %.3f..%.3f %.2f..%.2f]", jump ? "j" : "w", n, p.goal ? "GOAL" : p.ladder ? "ladder" : p.web ? "web" : p.pool ? "pool" : p.slime ? "slime" : "", p.x0, p.x1, p.low, p.high, p.z0, p.z1);
+        String fast = p.slime && !p.goal ? String.format(java.util.Locale.ROOT, "{%.2f..%.2f}", p.slowest, p.swiftest) : "";
+        return String.format(java.util.Locale.ROOT, " %s%d>%s[%.2f..%.2f %.3f..%.3f %.2f..%.2f]%s", jump ? "j" : "w", n, p.goal ? "GOAL" : p.ladder ? "ladder" : p.web ? "web" : p.pool ? "pool" : p.slime ? "slime" : "", p.x0, p.x1, p.low, p.high, p.z0, p.z1, fast);
     }
 
     private boolean unlinked(Asked asked) {

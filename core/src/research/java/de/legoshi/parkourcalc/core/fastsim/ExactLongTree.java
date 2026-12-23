@@ -21,7 +21,6 @@ public final class ExactLongTree {
     private static final int WIDE = Integer.getInteger("pkc.tree.tops", 16);
     private static final int ROUNDS = Integer.getInteger("pkc.tree.rounds", 5);
     private static final double ASK = Double.parseDouble(System.getProperty("pkc.tree.ask", "20"));
-    private static final int SHORT = Integer.getInteger("pkc.tree.short", 45);
     private static final int EARLY = Integer.getInteger("pkc.tree.early", 25);
     private static final int CLASSES = Integer.getInteger("pkc.tree.classes", 2);
     private static final boolean TOLD = Boolean.getBoolean("pkc.tree.told");
@@ -611,19 +610,11 @@ public final class ExactLongTree {
             table(p);
             return true;
         }
-        if (!p.walked && p.own() > EARLY && p.own() < most) {
-            walk(p);
-            return true;
-        }
-        if (!p.split && p.own() > SHORT) {
-            split(p);
-            return true;
-        }
         if (!p.asked) {
             exact(p);
             return true;
         }
-        if (!p.walked && p.own() < most) {
+        if (!p.walked && p.own() > EARLY && p.own() < most) {
             walk(p);
             return true;
         }
