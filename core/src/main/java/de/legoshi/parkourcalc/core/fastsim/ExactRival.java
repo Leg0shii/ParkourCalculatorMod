@@ -240,7 +240,7 @@ final class ExactRival {
 
     private void expand(Spot from, List<Spot> next) {
         for (int mode : rules.modesOf(from.entry.node)) {
-            rules.mode = mode;
+            rules.enter(from.entry.node, mode);
             expandIn(from, next);
         }
         unsure |= rules.unsupported || rules.leftRegion;
