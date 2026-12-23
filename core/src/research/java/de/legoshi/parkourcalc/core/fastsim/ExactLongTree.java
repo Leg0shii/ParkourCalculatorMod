@@ -15,6 +15,8 @@ public final class ExactLongTree {
     private static final Pattern STEP = Pattern.compile(" ([jw])(\\d+)>([a-zA-Z]*)\\[(-?[\\d.]+?)\\.\\.(-?[\\d.]+) (-?[\\d.]+?)\\.\\.(-?[\\d.]+) (-?[\\d.]+?)\\.\\.(-?[\\d.]+)\\]");
     private static final Pattern PASS = Pattern.compile("PASS .* first (-?\\d+) stopped false .*");
     private static final double SPEED = 0.68;
+    private static final double DRY = Double.parseDouble(System.getProperty("pkc.tree.dry", "0.41"));
+    private static final double FAR = 9.5;
     private static final double WIDEST = Double.parseDouble(System.getProperty("pkc.tree.widest", "8"));
     private static final int WIDE = Integer.getInteger("pkc.tree.tops", 12);
     private static final int ROUNDS = Integer.getInteger("pkc.tree.rounds", 5);
@@ -50,15 +52,17 @@ public final class ExactLongTree {
         final double[] top;
         final ProofSet set;
         final String name;
+        final double speed;
 
-        From(double[] top, ProofSet set, String name) {
+        From(double[] top, ProofSet set, String name, double speed) {
+            this.speed = speed;
             this.top = top;
             this.set = set;
             this.name = name;
         }
 
         ExactStart stand() {
-            return set == null ? new ExactStart(top[0], top[1], top[2], top[3], top[4], SPEED) : new ExactStart(top[0], set);
+            return set == null ? new ExactStart(top[0], top[1], top[2], top[3], top[4], speed) : new ExactStart(top[0], set);
         }
     }
 
@@ -291,7 +295,7 @@ public final class ExactLongTree {
         double[] exact = {Double.NaN, out[1] - past, out[2] + past, out[3] - past, out[4] + past};
         for (ProofMap.Pad q : given.map.useful()) if (!q.touch() && Math.abs(q.low - y) < 0.001) exact[0] = q.low;
         if (Double.isNaN(exact[0])) return null;
-        return !foot(exact) && new From(exact, null, "").stand().plain(world) ? exact : null;
+        return !foot(exact) && new From(exact, null, "", SPEED).stand().plain(world) ? exact : null;
     }
 
     private ExactGate ask(Part p, int limit, double seconds) {
@@ -401,11 +405,23 @@ public final class ExactLongTree {
             i = -1;
         }
         if (!gone.isEmpty()) {
-            if (top[2] - top[1] > 2 * WIDEST || top[4] - top[3] > 2 * WIDEST || !apart(p, top) || foot(top) || !new From(top, null, "").stand().plain(world)) return false;
+            if (top[2] - top[1] > 2 * WIDEST || top[4] - top[3] > 2 * WIDEST || !apart(p, top) || foot(top) || !new From(top, null, "", SPEED).stand().plain(world)) return false;
             clear.removeAll(gone);
         }
         clear.add(new Stop(tick, top));
         return true;
+    }
+
+    private double fastest(double[] top) {
+        for (int x = Math.max(world.minX(), (int) Math.floor(top[1] - FAR)); x <= Math.min(world.maxX(), (int) Math.floor(top[2] + FAR)); x++) {
+            for (int z = Math.max(world.minZ(), (int) Math.floor(top[3] - FAR)); z <= Math.min(world.maxZ(), (int) Math.floor(top[4] + FAR)); z++) {
+                for (int y = world.minY(); y <= world.maxY(); y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    if (kind.has(BlockKind.SLIME) || kind.slipperiness > 0.61F) return SPEED;
+                }
+            }
+        }
+        return DRY;
     }
 
     private boolean foot(double[] top) {
@@ -477,7 +493,7 @@ public final class ExactLongTree {
             int left = s.tick + s.tick / 4 + 8;
             int right = Math.max(0, p.table - s.tick) + p.table / 4 + 8;
             Part first = part(p.from, s.top, bans, Math.min(p.limit, left));
-            Part any = part(new From(s.top, null, "any " + told(s.top)), p.to, p.bans, Math.min(p.limit, right));
+            Part any = part(new From(s.top, null, "any " + told(s.top), fastest(s.top)), p.to, p.bans, Math.min(p.limit, right));
             p.cuts.add(new Cut(s.top, first, any));
             say("  CUT %s tick %d: %d%s + %d%s (%d, %d)", told(s.top), s.tick, first.value(), first.over ? "+" : "", any.value(), any.over ? "+" : "", first.id, any.id);
         }
@@ -517,7 +533,7 @@ public final class ExactLongTree {
                 }
             }
             if (all == null) continue;
-            From own = new From(c.top, all, "set" + ++sets + " " + told(c.top));
+            From own = new From(c.top, all, "set" + ++sets + " " + told(c.top), SPEED);
             if (!own.stand().plain(world)) return;
             say("SET %d of part %d from tick %d: %s", sets, p.id, tick, ExactGateChain.describe(all));
             late.add(new Late(tick, part(own, p.to, p.bans, c.any.limit)));
