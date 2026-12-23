@@ -71,7 +71,7 @@ public final class RouteChainSeams {
     }
 
     private static final String ORDERS = System.getProperty("pkc.route.orders");
-    private static final int ORDERS_THREADS = 14;
+    private static final int ORDERS_THREADS = 4;
     private static final int FIRST_JOINT = 2;
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.chainWalks"));
     private static final boolean JOINS_MORE = !"false".equals(System.getProperty("pkc.route.chainJoins"));
