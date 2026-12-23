@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
 final class RouteTailRun {
@@ -41,13 +42,17 @@ final class RouteTailRun {
     private static final double SAME = 0.01;
     private static final double LANE = 0.3;
     private static final double PRESS = 0.1;
+    private static final double PRESSES = 1.5;
     private static final double REACH = 1.0;
     private static final double CELL = 0.5 / PlanMap.PER_BLOCK;
     private static final double AT_WALL = 0.03;
+    private static final int AGAIN = Integer.getInteger("pkc.route.runAgain", 1);
     private static final double[] AHEADS = {WindowRows.AHEAD, 2.0 * WindowRows.AHEAD};
     private static final int MOST_IDLE = 6;
     private static final double LEAST_GAIN = 0.01;
     private static final double HOPELESS = 1.5;
+    private static final double GAINED = 0.005;
+    private static final double LONGEST_HUNG = 40.0;
     private static final double HELD = 0.01;
     private static final double CAUGHT = 0.05;
     private static final int NEVER = -2;
@@ -62,7 +67,7 @@ final class RouteTailRun {
     private static final double WIDE = 40.0;
     private static final double DEGREES = 40.0;
     private static final int FLIGHT_ROUNDS = 40;
-    private static final int AFTER = 6;
+    private static final int AFTER = 12;
     private static final int PARENTS = 40;
     private static final int MOST_ALIKE = 8;
     private static final double DEEP = 1.0;
@@ -109,7 +114,15 @@ final class RouteTailRun {
 
         Way beside(Random random, double wide) {
             return new Way(new double[]{turn[0] + random.nextGaussian() * wide, turn[1] + random.nextGaussian() * wide}, Math.max(CLOSEST, brake + random.nextGaussian() * wide),
-                    new double[]{edge[0] + random.nextGaussian() * wide, edge[1] + random.nextGaussian() * wide}, Math.max(0, wait + random.nextInt(3) - 1), slants, landings);
+                    new double[]{edge[0] + random.nextGaussian() * wide, edge[1] + random.nextGaussian() * wide}, random.nextInt(4) == 0 ? Math.max(0, wait + random.nextInt(3) - 1) : wait, slants, landings);
+        }
+
+        Way along(Way a, Way b, double share) {
+            return new Way(moved(turn, a.turn, b.turn, share), Math.max(CLOSEST, brake + share * (a.brake - b.brake)), moved(edge, a.edge, b.edge, share), wait, slants, landings);
+        }
+
+        private static double[] moved(double[] at, double[] a, double[] b, double share) {
+            return new double[]{at[0] + share * (a[0] - b[0]), at[1] + share * (a[1] - b[1])};
         }
 
         Way until(int landing) {
@@ -172,7 +185,11 @@ final class RouteTailRun {
         Flight beside(Random random, double wide) {
             boolean runs = random.nextInt(3) > 0;
             return new Flight(runs ? way.beside(random, wide) : way, stepped(stays, random), heading + random.nextGaussian() * wide * DEGREES,
-                    bend + random.nextGaussian() * wide * DEGREES * 2.0, stepped(begins, random), Math.max(1, stepped(lasts, random)), random.nextInt(8) == 0 ? !slants : slants, press * Math.exp(4.0 * wide * random.nextGaussian()));
+                    bend + random.nextGaussian() * wide * DEGREES * 2.0, stepped(begins, random), Math.max(1, stepped(lasts, random)), random.nextInt(8) == 0 ? !slants : slants, random.nextInt(4) == 0 ? PRESS * Math.exp(PRESSES * random.nextGaussian()) : press * Math.exp(4.0 * wide * random.nextGaussian()));
+        }
+
+        Flight along(Flight a, Flight b, double share) {
+            return new Flight(way.along(a.way, b.way, share), stays, heading + share * (a.heading - b.heading), bend + share * (a.bend - b.bend), begins, lasts, slants, press * Math.pow(a.press / b.press, share));
         }
 
         private static int stepped(int count, Random random) {
@@ -188,7 +205,7 @@ final class RouteTailRun {
         }
 
         double value() {
-            return lands() ? ticks - 1.0e6 + hung / (1.0 + hung) : miss + (hung > 0.0 ? HELD * hung / (1.0 + hung) : TICK * TICK * ticks);
+            return lands() ? ticks - 1.0e6 + Math.min(LONGEST_HUNG, hung) / LONGEST_HUNG : miss + (hung > 0.0 ? HELD * hung / (1.0 + hung) : TICK * TICK * ticks);
         }
     }
 
@@ -204,6 +221,7 @@ final class RouteTailRun {
     long work;
     private final int seed;
     private double ahead;
+    private double price = 1.0;
     double miss = Double.POSITIVE_INFINITY;
     private final List<double[]> grounds = new ArrayList<double[]>();
     private final Map<Integer, List<double[]>> pulled = new HashMap<Integer, List<double[]>>();
@@ -224,6 +242,13 @@ final class RouteTailRun {
     }
 
     List<Arrival> landings(int most) {
+        List<Arrival> out = new ArrayList<Arrival>();
+        landings(most, out::add);
+        out.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
+        return out;
+    }
+
+    void landings(int most, Consumer<Arrival> found) {
         Random random = new Random(seed);
         List<Flight> best = new ArrayList<Flight>();
         for (int i = 0; i < AHEADS.length && (i == 0 || !best.isEmpty() && !best.get(0).lands() && best.get(0).miss < HOPELESS) && !stopped.getAsBoolean(); i++) {
@@ -231,15 +256,25 @@ final class RouteTailRun {
             best = flights(marks(), random);
         }
         miss = best.isEmpty() ? miss : best.get(0).miss;
-        List<Arrival> out = new ArrayList<Arrival>();
-        for (Flight flight : nearest(best, most)) {
-            if (flight.lands()) {
+        tell(best, most, Integer.MAX_VALUE, found);
+        for (int i = 0; i < AGAIN && miss == 0.0 && !stopped.getAsBoolean(); i++) {
+            int least = best.get(0).ticks;
+            price *= 2.0;
+            List<Flight> all = flights(marks(), random);
+            tell(all, most, least, found);
+            all.addAll(best);
+            best = nearest(all, PARENTS);
+        }
+    }
+
+    private void tell(List<Flight> flights, int most, int under, Consumer<Arrival> found) {
+        for (Flight flight : nearest(flights, most)) {
+            if (flight.lands() && flight.ticks < under) {
                 FastPlayer p = origin.copy();
                 fly(p, flight, null);
-                out.add(new Arrival(Arrays.copyOf(keys, flight.ticks), Arrays.copyOf(yaws, flight.ticks), p));
+                found.accept(new Arrival(Arrays.copyOf(keys, flight.ticks), Arrays.copyOf(yaws, flight.ticks), p));
             }
         }
-        return out;
     }
 
     private List<Flight> flights(List<Mark> marks, Random random) {
@@ -252,19 +287,20 @@ final class RouteTailRun {
         }
         best = nearest(best, PARENTS);
         int landed = 0;
-        int least = Integer.MAX_VALUE;
+        double least = Double.POSITIVE_INFINITY;
         int idle = 0;
         for (int round = 0; round < FLIGHT_ROUNDS && landed < AFTER && idle < MOST_IDLE && !best.isEmpty() && best.get(0).miss < HOPELESS && !stopped.getAsBoolean(); round++) {
             double before = best.get(0).miss;
             List<Flight> more = new ArrayList<Flight>(best);
             for (Flight flight : best) {
                 for (int i = 0; i < CHILDREN; i++) {
-                    more.add(flown(flight.beside(random, WIDTHS[i % WIDTHS.length])));
+                    boolean steps = i % 2 == 0;
+                    more.add(flown(steps ? flight.beside(random, WIDTHS[i / 2 % WIDTHS.length]) : flight.along(best.get(random.nextInt(best.size())), best.get(random.nextInt(best.size())), random.nextDouble())));
                 }
             }
             best = nearest(more, PARENTS);
-            landed = !best.get(0).lands() ? 0 : best.get(0).ticks < least ? 1 : landed + 1;
-            least = best.get(0).lands() ? best.get(0).ticks : least;
+            landed = !best.get(0).lands() ? 0 : best.get(0).value() < least - GAINED ? 1 : landed + 1;
+            least = landed == 1 ? best.get(0).value() : least;
             idle = best.get(0).lands() || before - best.get(0).miss > LEAST_GAIN * before ? 0 : idle + 1;
         }
         return best;
@@ -358,7 +394,7 @@ final class RouteTailRun {
                 }
             }
         }
-        Random random = new Random(marks.size());
+        Random random = new Random(marks.size() + Double.hashCode(price));
         List<Mark> best = apart(marks, ROOTS);
         for (int round = 0; round < ROUNDS && !stopped.getAsBoolean(); round++) {
             List<Mark> more = new ArrayList<Mark>(best);
@@ -583,7 +619,7 @@ final class RouteTailRun {
                 }
                 double speed = (aheadX * p.motionX + aheadZ * p.motionZ) / away;
                 if (marks != null && speed > SPEED) {
-                    marks.add(new Mark(way, landings, t + 1, p, -away(new double[]{p.posX + ahead * p.motionX, p.posZ + ahead * p.motionZ}) - TICK * AHEADS[0] * AHEADS[0] / (ahead * ahead) * (t + 1)));
+                    marks.add(new Mark(way, landings, t + 1, p, -away(new double[]{p.posX + ahead * p.motionX, p.posZ + ahead * p.motionZ}) - price * TICK * AHEADS[0] * AHEADS[0] / (ahead * ahead) * (t + 1)));
                 }
             }
         }

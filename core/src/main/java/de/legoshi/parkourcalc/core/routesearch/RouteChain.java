@@ -401,9 +401,7 @@ public final class RouteChain {
             }
             if (runs) {
                 RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), tries, RouteChain.this::over);
-                for (RouteTailRun.Arrival arrival : run.landings(RUN_KEPT)) {
-                    harvested(this, arrival.player, arrival.keys, arrival.yaws);
-                }
+                run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
                 work += run.work;
                 missed = run.miss;
                 done = true;
