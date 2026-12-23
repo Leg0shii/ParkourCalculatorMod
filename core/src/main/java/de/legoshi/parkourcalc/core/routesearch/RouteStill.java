@@ -699,6 +699,9 @@ final class RouteStill {
             }
         }
         model.known(nowYaws, open, shut);
+        if (played == null) {
+            return null;
+        }
         model.guards(path);
         model.tighten(played, path);
         return null;
