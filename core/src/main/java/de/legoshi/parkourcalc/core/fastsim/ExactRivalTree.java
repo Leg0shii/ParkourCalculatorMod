@@ -119,6 +119,7 @@ final class ExactRivalTree {
     private static final int PATIENCE = Integer.getInteger("pkc.rival.patience", 60);
     private static final boolean WHOLE = Boolean.getBoolean("pkc.rival.whole");
     private static final int HALF_PATIENCE = Integer.getInteger("pkc.rival.halfPatience", 15);
+    private static final int CASE_PATIENCE = Integer.getInteger("pkc.rival.casePatience", 40);
     private static final double ALIVE = Double.parseDouble(System.getProperty("pkc.rival.alive", "0.5"));
     private final java.util.Set<Long> alive = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicInteger spared = new java.util.concurrent.atomic.AtomicInteger();
@@ -240,6 +241,25 @@ final class ExactRivalTree {
 
     private static final int WALKED = Integer.getInteger("pkc.rival.walked", 60);
     private static final double WALKS_EARLY = Double.parseDouble(System.getProperty("pkc.rival.walksEarly", "0.5"));
+    private static final double WALKS_FREE = Double.parseDouble(System.getProperty("pkc.rival.walksFree", "3"));
+    private static final double WALKS_SHARE = Double.parseDouble(System.getProperty("pkc.rival.walksShare", "0.05"));
+    private static final double WALKS_EARN = Double.parseDouble(System.getProperty("pkc.rival.walksEarn", "3"));
+    private double early;
+    private int earned;
+
+    private synchronized boolean earns() {
+        return early < WALKS_FREE + WALKS_SHARE * seconds() + WALKS_EARN * earned;
+    }
+
+    private List<Leaf> early(Leaf leaf) {
+        long since = System.nanoTime();
+        List<Leaf> gone = walked(leaf, WALKS_EARLY);
+        synchronized (this) {
+            early += (System.nanoTime() - since) / 1.0e9;
+            if (gone != null) earned++;
+        }
+        return gone;
+    }
 
     private List<Leaf> walked(Leaf leaf, double most) {
         BitSet open = kept(leaf.field);
@@ -713,13 +733,19 @@ final class ExactRivalTree {
             }
             int many = jobs.size();
             final List<Trim> done = new ArrayList<Trim>();
+            final java.util.concurrent.atomic.AtomicInteger vain = new java.util.concurrent.atomic.AtomicInteger();
             Thread[] crew = new Thread[Math.min(threads, Math.max(1, many))];
             for (int c = 0; c < crew.length; c++) {
                 crew[c] = new Thread(() -> {
                     for (java.util.concurrent.Callable<Trim> job = jobs.poll(); job != null && System.nanoTime() < end && !over(); job = jobs.poll()) {
+                        if (until > 0 && vain.get() >= CASE_PATIENCE) break;
                         try {
                             Trim out = job.call();
-                            if (out == null) continue;
+                            if (out == null) {
+                                vain.incrementAndGet();
+                                continue;
+                            }
+                            vain.set(0);
                             synchronized (done) {
                                 done.add(out);
                             }
@@ -1184,9 +1210,9 @@ final class ExactRivalTree {
             boolean firm = level == 0 && cone.check() < REFUSED;
             return refuse(leaf, why(leaf, firm));
         }
-        if (level == 0 && walker != null && front == null && f.openEdges() <= WALKED && f.openEdges() <= 0.6 * leaf.asked) {
+        if (level == 0 && walker != null && front == null && f.openEdges() <= WALKED && f.openEdges() <= 0.6 * leaf.asked && earns()) {
             leaf.asked = f.openEdges();
-            List<Leaf> gone = walked(leaf, WALKS_EARLY);
+            List<Leaf> gone = early(leaf);
             if (found) return null;
             if (gone != null) return gone;
         }
