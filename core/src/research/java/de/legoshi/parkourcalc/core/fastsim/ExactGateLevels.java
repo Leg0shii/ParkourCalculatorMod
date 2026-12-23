@@ -270,7 +270,7 @@ public final class ExactGateLevels {
 
     private boolean ask(Part now) throws Exception {
         ExactRun run = new ExactRun(problem);
-        run.threads = 1;
+        run.threads = now.depth == 0 ? Integer.getInteger("pkc.gate.rootThreads", 1) : 1;
         run.gate = new ExactGate(to);
         run.gate.heights.putAll(now.heights);
         run.gate.allowed.putAll(allowed);
@@ -290,6 +290,10 @@ public final class ExactGateLevels {
         boolean sure = report.refused >= horizon && clean;
         if (!sure && !report.found && System.nanoTime() >= stop) return false;
         if (now.depth == 0 && look.levels != null && kept != null) keep(look.levels);
+        if (now.depth == 0 && Boolean.getBoolean("pkc.gate.rootOnly") && !sure) {
+            System.out.println("KEPT heights " + kept);
+            return true;
+        }
         synchronized (todo) {
             String verdict;
             if (sure) {
