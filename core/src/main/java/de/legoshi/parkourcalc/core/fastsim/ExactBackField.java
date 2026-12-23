@@ -685,6 +685,14 @@ final class ExactBackField implements ExactLookAhead {
             return out;
         }
 
+        Most rounded() {
+            Most out = new Most();
+            for (int r = 0; r < rows.length; r++) out.rows[r] = rows[r] - 1.0e-9;
+            for (int d = 0; d < SIDES; d++) out.speeds[d] = speeds[d] - 1.0e-9;
+            for (int g = 0; g < runs.length; g++) out.runs[g] = runs[g] - 1.0e-9;
+            return out;
+        }
+
         Most rising() {
             Most out = new Most();
             for (int d = 0; d < SIDES; d++) {
@@ -959,7 +967,7 @@ final class ExactBackField implements ExactLookAhead {
                     double[] need = needs[w.to][ticks - n];
                     if (!w.takes(n) || need == null) continue;
                     Most then = after(w.walks(n) ? slide : climb, kind(i, w.walks(n)), n, w.to, need);
-                    if (then != null && meets(then, need) && failures[w.to][ticks - n].over(then) == null) throw new IllegalStateException("a reason that lets a way through");
+                    if (then != null && meets(then, need) && failures[w.to][ticks - n].over(then.rounded()) == null) throw new IllegalStateException("a reason that lets a way through");
                 }
             }
         }
