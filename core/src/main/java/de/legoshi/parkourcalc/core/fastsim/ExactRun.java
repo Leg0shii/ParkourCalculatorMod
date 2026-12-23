@@ -401,7 +401,7 @@ final class ExactRun {
                 continue;
             }
             if (raced()) break;
-            boolean end = i + 1 >= passes.size();
+            boolean end = i + 1 >= passes.size() || passes.get(i + 1).paired && trail.size() > PAIRED_MOST;
             if (LEAN > 0 && end && pass.parted && deadline - System.nanoTime() > LEAN_LEFT * 1.0e9 * r.seconds) {
                 rise++;
                 again = 0;
