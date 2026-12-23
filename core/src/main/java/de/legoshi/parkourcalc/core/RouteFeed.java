@@ -383,10 +383,16 @@ final class RouteFeed {
     }
 
     void alone() {
-        alone = true;
         synchronized (this) {
+            alone = true;
+            widen();
             notifyAll();
         }
+    }
+
+    private void widen() {
+        WaveRoute w = running;
+        if (alone && w != null) w.widen(threads);
     }
 
     void finish() {
@@ -394,6 +400,7 @@ final class RouteFeed {
         synchronized (this) {
             closing = true;
             alone = true;
+            widen();
             w = worker;
             notifyAll();
         }
@@ -460,6 +467,7 @@ final class RouteFeed {
                 synchronized (this) {
                     if (best != rows || stops != stopped) continue;
                     running = w;
+                    widen();
                     calming = next;
                     cut = false;
                 }
