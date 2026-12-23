@@ -415,6 +415,10 @@ final class PlanCorners {
         return firstCost.get() * BEFORE_TRIES < others;
     }
 
+    synchronized boolean idle() {
+        return seen.isEmpty() && asFirst.get() == 0;
+    }
+
     synchronized long spent() {
         return spent;
     }
