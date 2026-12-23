@@ -47,6 +47,8 @@ final class RouteFrames {
     private long last;
     private long collections;
     private long collecting;
+    private long began;
+    private long spent;
 
     void frame(long now, boolean running) {
         if (running && !ran) {
@@ -54,6 +56,8 @@ final class RouteFrames {
             during = new Gaps();
             collections = count();
             collecting = millis();
+            began = now;
+            spent = processNanos();
         } else if (!running && (ran || idle.frames >= IDLE_FRAMES)) {
             older = idle;
             idle = new Gaps();
@@ -64,8 +68,18 @@ final class RouteFrames {
     }
 
     String note() {
-        return String.format(Locale.ROOT, "frames before: %s, during: %s, memory cleaned %d times in %d ms", before.text(), during.text(),
-                count() - collections, millis() - collecting);
+        double cores = last > began && spent > 0L ? (processNanos() - spent) / (double) (System.nanoTime() - began) : 0.0;
+        return String.format(Locale.ROOT, "frames before: %s, during: %s, memory cleaned %d times in %d ms, %.1f cores", before.text(), during.text(),
+                count() - collections, millis() - collecting, cores);
+    }
+
+    private static long processNanos() {
+        try {
+            Class<?> type = Class.forName("com.sun.management.OperatingSystemMXBean");
+            return ((Number) type.getMethod("getProcessCpuTime").invoke(ManagementFactory.getOperatingSystemMXBean())).longValue();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return 0L;
+        }
     }
 
     private static long count() {
