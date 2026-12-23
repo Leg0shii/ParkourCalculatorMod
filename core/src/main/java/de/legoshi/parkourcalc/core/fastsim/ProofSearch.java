@@ -174,6 +174,7 @@ final class ProofSearch {
     private final int horizon;
     private final int threads;
     private final int setsPerKey;
+    int[] setsAt;
     private final double near;
     private final long deadline;
     private final boolean prune;
@@ -319,19 +320,20 @@ final class ProofSearch {
         }
         ProofNode node = entry.node;
         int best = -1;
+        int most = setsAt == null ? setsPerKey : setsAt[node.tick];
         double bestGrowth = Double.POSITIVE_INFINITY;
         int alike = 0;
         for (int i = 0; i < list.size(); i++) {
             Entry other = list.get(i);
             if (entry.shape == null ? Math.max(entry.high, other.high) - Math.min(entry.low, other.low) > most(node) : !entry.shape.near(other.shape, wide, speeds)) continue;
             alike++;
-            double growth = setsPerKey == 1 ? 0.0 : growth(probe(entry), probe(other));
+            double growth = most == 1 ? 0.0 : growth(probe(entry), probe(other));
             if (growth < bestGrowth) {
                 bestGrowth = growth;
                 best = i;
             }
         }
-        if (best < 0 || bestGrowth > near && alike < setsPerKey) {
+        if (best < 0 || bestGrowth > near && alike < most) {
             list.add(entry);
             return;
         }
