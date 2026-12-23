@@ -45,7 +45,7 @@ final class RouteSiblings {
         }
 
         double hope() {
-            return busy ? Double.MAX_VALUE : calm.cost * Math.pow(TIRED, looks);
+            return busy ? Double.MAX_VALUE : calm.cost * Math.pow(TIRED, looks) * (looks == 1 ? SECOND_WORTH : 1.0);
         }
     }
 
@@ -77,6 +77,8 @@ final class RouteSiblings {
     private static final boolean SHIFTS = !"false".equals(System.getProperty("pkc.route.siblingShifts"));
     private static final long AGAIN = 40L;
     private static final double TIRED = 1.08;
+    private static final long SECOND = Long.getLong("pkc.route.siblingSecond", 5L);
+    private static final double SECOND_WORTH = Double.parseDouble(System.getProperty("pkc.route.siblingSecondWorth", "0.8"));
     private static final double HEIGHTS = 100.0;
     private static final int SEEDS_APART = 1000;
     private static final long LONGER_AGAIN = Long.getLong("pkc.route.longerAgain", 3L);
@@ -540,10 +542,11 @@ final class RouteSiblings {
             }
             PlanCalm.Config look = new PlanCalm.Config();
             look.nanos = Math.max(LOOK_NANOS, LOOK_NANOS * route.keys.length * route.keys.length / LOOK_SQUARE);
-            look.cancelled = route.calm == null ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
+            boolean second = SECOND > 0L && !longer && route.looks == 1;
+            look.cancelled = route.calm == null || second ? this::over : () -> over() || !waiting.isEmpty() || !touches.idle();
             boolean fresh = route.calm == null;
             if (!fresh) {
-                look.nanos *= deeper;
+                look.nanos *= second ? Math.min(SECOND, deeper) : deeper;
                 look.seed = (long) SEEDS_APART * (route.looks + 1);
                 look.warmth = route.looks % 2 == 0 ? PlanCalm.WARM : look.warmth;
             }
