@@ -47,6 +47,7 @@ final class PlanMap implements Cloneable {
     FastPlayer origin;
     final PlanEffects effects;
     PlanReach.Climb held;
+    private volatile int[] kin;
     PlanTimed timed;
     private final long[][] grips;
     final FastWorld ground;
@@ -547,6 +548,24 @@ final class PlanMap implements Cloneable {
             }
         }
         return out.toArray(new PlanLadder[0]);
+    }
+
+    int kin(int contact) {
+        return contact > PlanOrders.ladder(0) ? contact : PlanOrders.ladder(kin()[PlanOrders.ladderOf(contact)]);
+    }
+
+    private int[] kin() {
+        int[] out = kin;
+        if (out == null) {
+            out = new int[ladders.length];
+            for (int i = 0; i < out.length; i++) {
+                while (out[i] < i && !ladders[i].kin(ladders[out[i]])) {
+                    out[i]++;
+                }
+            }
+            kin = out;
+        }
+        return out;
     }
 
     int ladderUnder(FastPlayer player) {
