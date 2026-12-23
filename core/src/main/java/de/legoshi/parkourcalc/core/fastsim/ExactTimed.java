@@ -16,7 +16,6 @@ final class ExactTimed {
     private static final double AROUND = 4.0;
     private static final int PASSES = Integer.getInteger("pkc.timed.passes", 3);
     private static final int TAIL = 20;
-    private static final double SPEED = 5.0;
 
     final List<FastPlayer> path;
     String decides = ExactDuel.WALK;
@@ -49,30 +48,6 @@ final class ExactTimed {
     static String place(List<FastPlayer> path, int t) {
         FastPlayer q = path.get(t);
         return Math.floor(q.posX) + " " + Math.round(q.posY * 100.0) + " " + Math.floor(q.posZ);
-    }
-
-    static List<FastPlayer> mix(List<FastPlayer> route, List<FastPlayer> other) {
-        double least = WIDE;
-        List<FastPlayer> best = null;
-        for (int turn = 0; turn < 2; turn++) {
-            List<FastPlayer> first = turn == 0 ? route : other;
-            List<FastPlayer> then = turn == 0 ? other : route;
-            for (int i = 1; i < first.size(); i++) {
-                for (int j = Math.max(1, i + then.size() - route.size() + 1); j < then.size(); j++) {
-                    double gap = apart(first.get(i), then.get(j));
-                    if (gap >= least) continue;
-                    least = gap;
-                    best = new ArrayList<FastPlayer>(first.subList(0, i));
-                    best.addAll(then.subList(j, then.size()));
-                }
-            }
-        }
-        return best;
-    }
-
-    private static double apart(FastPlayer a, FastPlayer b) {
-        if (a.onGround != b.onGround || Math.abs(a.posY - b.posY) >= ALIKE || Math.abs(a.motionY - b.motionY) >= ALIKE) return Double.POSITIVE_INFINITY;
-        return Math.hypot(a.posX - b.posX, a.posZ - b.posZ) + SPEED * Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ);
     }
 
     private double[][] places() {
