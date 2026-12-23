@@ -98,7 +98,16 @@ public final class ExactLearnCheck {
             for (int a = 0; a < 2; a++) {
                 c.stop[2 * t + a] = w.stop[2 * t + a];
                 c.keep[2 * t + a] = w.keep[2 * t + a];
-                c.drift(t, a, -w.slow[2 * t + a], w.slow[2 * t + a]);
+                if (Boolean.getBoolean("pkc.check.tilt") && (t + a) % 3 > 0) {
+                    c.carry[2 * t + a] = 0.9;
+                    c.drift(t, a, -0.02, 0.02);
+                    c.tilt(t, a, 0, true, 1.0, 0.004);
+                    c.tilt(t, a, 1, true, 0.87, 0.005);
+                    c.tilt(t, a, 0, false, 0.85, -0.005);
+                    c.tilt(t, a, 1, false, 0.95, -0.004 * (1 + t % 2));
+                } else {
+                    c.drift(t, a, -w.slow[2 * t + a], w.slow[2 * t + a]);
+                }
                 c.crept[2 * t + a] = w.crept[2 * t + a];
                 if (w.crept[2 * t + a]) {
                     int held = w.held[2 * t + a];
@@ -152,6 +161,7 @@ public final class ExactLearnCheck {
             if (c.rounds >= 40 && worst++ < 10) System.out.println("SLOW " + i + " " + c.lower + " " + c.upper + " rounds " + c.rounds);
             for (int t = 1; t <= c.ticks; t++) turned = Math.max(turned, reached(c, t - 1) - reached(c, t));
         }
+        System.out.println("rows " + c.rowsSeen + " kept " + c.rowsKept);
         System.out.println(String.format(Locale.ROOT, "open %d refused %d unclear %d rounds %.1f us %.1f weights fall along a way by at most %.3e", open, refused, unclear, rounds / (cases / 2.0),
                 (System.nanoTime() - begin) / 1000.0 / (cases / 2.0), turned));
     }

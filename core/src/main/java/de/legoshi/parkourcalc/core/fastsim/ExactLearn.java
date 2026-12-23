@@ -243,6 +243,7 @@ final class ExactLearn {
         final double[][] sides = new double[8][6];
         private ProofSet whole;
         private volatile double[][] slopes;
+        private double[] slopeRows;
         private Bunch low;
         private Bunch high;
 
@@ -301,14 +302,20 @@ final class ExactLearn {
         double[] beyond(double[] state) {
             if (moves.length == 0) return null;
             double most = SURE;
-            double[] best = null;
-            for (double[] row : slopes()) {
-                double over = at(row, state);
+            double[][] rows = slopes();
+            double[] all = slopeRows;
+            double x = state[0];
+            double z = state[1];
+            double vx = state[2];
+            double vz = state[3];
+            int best = -1;
+            for (int i = 0, k = 0; k < all.length; i++, k += 5) {
+                double over = all[k] * x + all[k + 1] * z + all[k + 2] * vx + all[k + 3] * vz + all[k + 4];
                 if (over <= most) continue;
                 most = over;
-                best = row;
+                best = i;
             }
-            return best;
+            return best < 0 ? null : rows[best];
         }
 
         boolean owns(double[] row) {
@@ -335,6 +342,9 @@ final class ExactLearn {
                     out.add(new double[] {by * x / size, by * z / size, lead * x / size, lead * z / size, (-far - SAME) / size});
                 }
             }
+            double[] all = new double[5 * out.size()];
+            for (int i = 0; i < out.size(); i++) System.arraycopy(out.get(i), 0, all, 5 * i, 5);
+            slopeRows = all;
             slopes = out.toArray(new double[0][]);
             return slopes;
         }
@@ -1126,6 +1136,8 @@ final class ExactLearn {
     private int jump;
     private long jumps;
     private long refined;
+    private static final boolean BENT = !"false".equals(System.getProperty("pkc.learn.bent"));
+    private static final double THINNEST = 1.0e-6;
     private static final boolean HULL = !"false".equals(System.getProperty("pkc.learn.hull"));
     private static final boolean ORDERED = !"false".equals(System.getProperty("pkc.learn.ordered"));
     private long eases;
@@ -1665,6 +1677,51 @@ final class ExactLearn {
                 if (slide == OPEN || slide == LEFT) up = Math.max(up, Math.max(0.0, -step.clamp - (rest == RESTS ? 0.0 : least) + over));
             }
             solver.drift(t, axis, down, up);
+            if (BENT && rest == OPEN && solver.carry[i] < 1.0 && !(step.clamp < FAR) && up - down > 1.0e-12) bent(t, axis, least, most);
+        }
+    }
+
+    private void bent(int t, int axis, double least, double most) {
+        double[] v = new double[6];
+        double[] w = new double[6];
+        int n = 0;
+        if (least < -SLOW) {
+            v[n] = least;
+            w[n++] = least;
+            v[n] = -SLOW;
+            w[n++] = -SLOW;
+        }
+        v[n] = Math.max(least, -SLOW);
+        w[n++] = 0.0;
+        v[n] = Math.min(most, SLOW);
+        w[n++] = 0.0;
+        if (most > SLOW) {
+            v[n] = SLOW;
+            w[n++] = SLOW;
+            v[n] = most;
+            w[n++] = most;
+        }
+        for (int side = 0; side < 2; side++) {
+            boolean top = side == 0;
+            int from = 0;
+            for (int i = 1; i < n && v[i] == v[from]; i++) if (top ? w[i] > w[from] : w[i] < w[from]) from = i;
+            for (int edge = 0; edge < ExactChainSolver.TILTS; edge++) {
+                int to = -1;
+                double best = 0.0;
+                for (int i = 0; i < n; i++) {
+                    if (!(v[i] > v[from] + THINNEST)) continue;
+                    double slope = (w[i] - w[from]) / (v[i] - v[from]);
+                    if (to >= 0 && (top ? slope < best : slope > best)) continue;
+                    if (to >= 0 && slope == best && v[i] < v[to]) continue;
+                    best = slope;
+                    to = i;
+                }
+                if (to < 0) break;
+                double rest = top ? -FAR : FAR;
+                for (int i = 0; i < n; i++) rest = top ? Math.max(rest, w[i] - best * v[i]) : Math.min(rest, w[i] - best * v[i]);
+                solver.tilt(t, axis, edge, top, best, rest);
+                from = to;
+            }
         }
     }
 
@@ -3279,7 +3336,7 @@ final class ExactLearn {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d strangers %d seeds %d shut %d in %d programs %.1f s down to tick %d strange %d %s old places %d met %d wanted %d late %d of %d from tick %.1f",
-                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers, seeds, seedShut, seedPrograms, seedSeconds, seedTick, strange, strangest, seedPlaces, seedMet, seedWanted, lates, lateAsked, lates == 0 ? 0.0 : (double) lateTicks / lates);
+        return String.format(Locale.ROOT, "LEARN settled %d closed %d, programs %d (tests %d, rounds %.1f) refused %d covered %d visits %d spots %d expanded %d closed %d single %d merged %d lost %d deepest %d widest %d splits %s eases %d skipped %d refined %d jumps %d reused %d leaps %d checked %d wave %.1f parted %d heirs %d lent %d vain %d restarts %d placed %d turned %d whole %d sloped %d strangers %d seeds %d shut %d in %d programs %.1f s down to tick %d strange %d %s old places %d met %d wanted %d late %d of %d from tick %.1f limits %d of %d",
+                settled, shut, programs, tests, programs == 0 ? 0.0 : (double) rounds / programs, refused, covered, visits, spots.size(), expanded, closed, single, merged, lost, deepest, widest, Arrays.toString(splits), eases, skipped, refined, jumps, reused, leaps, checked, wave, parted, heirs, lent, vain, restarts, placed, turned, joinedUp, sloped, strangers, seeds, seedShut, seedPrograms, seedSeconds, seedTick, strange, strangest, seedPlaces, seedMet, seedWanted, lates, lateAsked, lates == 0 ? 0.0 : (double) lateTicks / lates, solver.rowsKept, solver.rowsSeen);
     }
 }
