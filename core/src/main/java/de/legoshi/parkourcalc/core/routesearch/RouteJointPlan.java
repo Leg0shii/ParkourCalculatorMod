@@ -97,6 +97,8 @@ final class RouteJointPlan {
     boolean[] cutX;
     boolean[] cutZ;
     static final double RESTS = 1.0e3;
+    static final double SLIM = 1.0e2;
+    static final double SLIM_PART = 0.98F;
     final Map<Integer, Double> forced = new TreeMap<Integer, Double>();
     private double nearX;
     private double nearZ;
@@ -468,9 +470,15 @@ final class RouteJointPlan {
                     chain.thrustZ[t] = 0.0;
                     continue;
                 }
+                boolean slim = slim(t);
+                double at = slim ? e.getValue() - SLIM : e.getValue();
+                double push = slim ? SLIM_PART * steps[t].radius : steps[t].radius;
+                if (slim) {
+                    chain.radius[t] = push;
+                }
                 chain.full[t] = true;
-                chain.thrustX[t] = -steps[t].radius * Math.sin(e.getValue());
-                chain.thrustZ[t] = steps[t].radius * Math.cos(e.getValue());
+                chain.thrustX[t] = -push * Math.sin(at);
+                chain.thrustZ[t] = push * Math.cos(at);
             }
         }
         if (!any) {
@@ -478,6 +486,11 @@ final class RouteJointPlan {
             return cost;
         }
         return settle(enough);
+    }
+
+    boolean slim(int t) {
+        Double at = forced.get(t);
+        return at != null && at != RESTS && at > 0.5 * SLIM;
     }
 
     private boolean free(int t) {
