@@ -453,7 +453,7 @@ public final class RouteChainSeams {
             route = best;
             way = chart;
         }
-        return way != null && route != null && route.ticks() >= config.leastWalk && orders.due(route.ticks()) && orders.step(way, route.states);
+        return way != null && route != null && route.ticks() >= config.leastWalk && orders.due(route.ticks()) && orders.step(way, route.states, route.keys, route.yaws);
     }
 
     public boolean slice() {

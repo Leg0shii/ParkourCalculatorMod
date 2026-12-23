@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -92,10 +93,10 @@ public class RouteChainOrdersTest {
         });
         FastPlayer[] states = states(world, start, keys, yaws);
         assertTrue(orders.due(keys.length));
-        assertTrue(orders.step(map, states));
+        assertTrue(orders.step(map, states, keys, yaws));
         assertTrue(orders.note(), shortest.get() < keys.length);
         assertFalse(orders.busy());
-        assertFalse(orders.step(map, states));
+        assertFalse(orders.step(map, states, keys, yaws));
         assertFalse(orders.due(shortest.get()));
         assertTrue(orders.due(shortest.get() - 1));
     }
@@ -111,5 +112,20 @@ public class RouteChainOrdersTest {
             out[t + 1] = player.copy();
         }
         return out;
+    }
+
+    @Test
+    public void onlyThePartBehindTheLastWaterIsAsked() {
+        FastPlayer[] states = new FastPlayer[8];
+        for (int t = 0; t < states.length; t++) {
+            states[t] = new FastPlayer();
+            states[t].onGround = t < 2 || t == 6 || t == 7;
+        }
+        assertEquals(0, RouteChainOrders.ashore(states));
+        states[3].inWater = true;
+        states[4].inWater = true;
+        assertEquals(6, RouteChainOrders.ashore(states));
+        states[7].inWater = true;
+        assertEquals(7, RouteChainOrders.ashore(states));
     }
 }

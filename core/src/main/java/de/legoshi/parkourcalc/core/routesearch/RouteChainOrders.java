@@ -2,7 +2,9 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -10,6 +12,7 @@ import java.util.function.IntFunction;
 
 final class RouteChainOrders {
 
+    private static final int LEAST = 20;
     private static final int BEHIND = Integer.getInteger("pkc.route.ordersBehind", 6);
     private static final int THREADS = Integer.getInteger("pkc.route.ordersThreads", 0);
 
@@ -49,8 +52,9 @@ final class RouteChainOrders {
         return running > 0;
     }
 
-    boolean step(RouteChainMap map, FastPlayer[] states) {
+    boolean step(RouteChainMap map, FastPlayer[] states, int[] keys, float[] yaws) {
         int ticks = states.length - 1;
+        int ashore = ashore(states);
         boolean wide;
         synchronized (this) {
             if (!due(ticks)) {
@@ -65,18 +69,26 @@ final class RouteChainOrders {
         }
         long t0 = System.nanoTime();
         try {
-            double[][] places = new double[states.length][];
-            for (int t = 0; t < states.length; t++) {
-                places[t] = new double[]{states[t].posX, states[t].posY, states[t].posZ, states[t].onGround ? 1.0 : 0.0};
+            if (ticks - ashore < LEAST) {
+                return true;
             }
-            RouteOrderLane lane = new RouteOrderLane(worlds, goal, map, threads, () -> over.getAsBoolean() || shortest <= now - BEHIND);
+            double[][] places = new double[states.length - ashore][];
+            for (int t = 0; t < places.length; t++) {
+                FastPlayer p = states[ashore + t];
+                places[t] = new double[]{p.posX, p.posY, p.posZ, p.onGround ? 1.0 : 0.0};
+            }
+            RouteOrderLane lane = new RouteOrderLane(ashore == 0 ? worlds : t -> worlds.apply(ashore + t), goal, map, threads, () -> over.getAsBoolean() || shortest <= now - BEHIND);
             lane.wide = wide;
             lane.found = way -> {
-                now = Math.min(now, way.keys.length);
-                tell(ticks, way.keys.length, wide);
-                found.accept(way.keys, way.yaws);
+                int[] k = Arrays.copyOf(keys, ashore + way.keys.length);
+                float[] y = Arrays.copyOf(yaws, k.length);
+                System.arraycopy(way.keys, 0, k, ashore, way.keys.length);
+                System.arraycopy(way.yaws, 0, y, ashore, way.yaws.length);
+                now = Math.min(now, k.length);
+                tell(ticks, k.length, wide);
+                found.accept(k, y);
             };
-            lane.better(origin.copy(), places);
+            lane.better(ashore == 0 ? origin.copy() : states[ashore].copy(), places);
         } catch (RuntimeException e) {
             stop(e);
         } finally {
@@ -88,6 +100,20 @@ final class RouteChainOrders {
             }
         }
         return true;
+    }
+
+    static int ashore(FastPlayer[] states) {
+        int wet = -1;
+        for (int t = 0; t < states.length; t++) {
+            FastPlayer p = states[t];
+            wet = p.inWater || p.inWeb || (p.medium & ~Movement189.MEDIUM_LADDER) != 0 ? t : wet;
+        }
+        for (int t = wet + 1; wet >= 0 && t < states.length; t++) {
+            if (states[t].onGround && !states[t - 1].onGround) {
+                return t;
+            }
+        }
+        return wet < 0 ? 0 : states.length - 1;
     }
 
     private synchronized void tell(int from, int ticks, boolean wide) {
