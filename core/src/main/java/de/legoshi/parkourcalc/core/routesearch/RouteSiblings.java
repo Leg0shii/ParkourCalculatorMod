@@ -69,6 +69,7 @@ final class RouteSiblings {
     private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 6L);
     private static final double GAIN = 0.97;
     private static final long KIND_NANOS = 4_000_000_000L;
+    private static final boolean GROWS = !"false".equals(System.getProperty("pkc.route.siblingGrows"));
     private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
     private static final double NEAR = 1.2;
     private static final long WORK = 1_000_000_000L;
@@ -106,6 +107,7 @@ final class RouteSiblings {
     private volatile long fresh;
     private volatile long first;
     private volatile boolean settled;
+    private volatile boolean listing;
     private volatile long newKind;
     private volatile long quietNanos = QUIET_NANOS;
     private volatile BooleanSupplier roundOver = () -> false;
@@ -140,7 +142,7 @@ final class RouteSiblings {
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again%s%s", landed, seen, kinds.size(), calmed, again, broken > 0 ? ", " + broken + " threw" : "", (config.ways == null ? "" : ", known map") + note + stretched + touches.note());
+        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again by %d threads%s%s", landed, seen, kinds.size(), calmed, again, crew.size(), broken > 0 ? ", " + broken + " threw" : "", (config.ways == null ? "" : ", known map") + note + stretched + touches.note());
     }
 
     PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result known) {
@@ -254,7 +256,11 @@ final class RouteSiblings {
             finish(aside.thread);
             note.append(aside.told);
         }
-        for (Thread t : crew) {
+        List<Thread> all;
+        synchronized (crew) {
+            all = new ArrayList<Thread>(crew);
+        }
+        for (Thread t : all) {
             finish(t);
         }
         return best;
@@ -343,11 +349,23 @@ final class RouteSiblings {
     }
 
     private void hire(int threads, Route own) {
-        for (int i = 0; i < threads; i++) {
-            Thread t = new Thread(() -> work(own), "pkc-route-sibling-" + crew.size());
-            t.setDaemon(true);
-            t.start();
-            crew.add(t);
+        synchronized (crew) {
+            for (int i = 0; i < threads && !settled; i++) {
+                Thread t = new Thread(() -> work(own), "pkc-route-sibling-" + crew.size());
+                t.setDaemon(true);
+                t.start();
+                crew.add(t);
+            }
+        }
+    }
+
+    private void grow() {
+        if (!GROWS || longer) {
+            return;
+        }
+        synchronized (crew) {
+            int wanted = config.crew.getAsInt();
+            hire((listing ? wanted / 2 : wanted) - crew.size(), null);
         }
     }
 
@@ -396,9 +414,11 @@ final class RouteSiblings {
             c.nearFrom = catches[1];
             c.nearTo = catches[2];
         }
+        listing = true;
         if (search(c, running)) {
             gained = Math.max(gained, ready.get());
         }
+        listing = false;
         note.append(String.format(Locale.ROOT, ", %s%.0f at %.1fs", catches == null ? "" : catches[0] == SHIFTED ? "shifted " : "own " + catches[0] + catches[1] + " ", best == null ? -1.0 : best.cost, (System.nanoTime() - began) / 1e9));
     }
 
@@ -545,6 +565,7 @@ final class RouteSiblings {
         }
         boolean turn = true;
         while (!over()) {
+            grow();
             boolean touching = !touches.idle() && (turn || idle());
             turn = !touching;
             Route route = touching ? touched() : next();
