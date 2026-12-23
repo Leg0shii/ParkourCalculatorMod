@@ -357,7 +357,7 @@ final class RouteChainOrders {
         last.set(time - (long) ((YIELDS - LOOKS) * 1.0e9));
         synchronized (this) {
             List<Order> due = due(false);
-            yielded[0] = !due.isEmpty() && due.get(0).fresh() && due.get(0).hope() < shortest && (gained || !order.fresh());
+            yielded[0] = !due.isEmpty() && due.get(0).fresh() && due.get(0).hope() < shortest && order.ticks() > shortest + OVERTAKEN && (gained || !order.fresh());
             return yielded[0];
         }
     }

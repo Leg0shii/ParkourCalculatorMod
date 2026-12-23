@@ -37,6 +37,7 @@ final class RouteOrderTune {
     static final int NEAR = 1;
     private static final int ROOMY = 3;
     private static final double EASES = 0.9;
+    private static final int GIVEN = 5;
     private static final int CLIMBS_SOONER = Integer.getInteger("pkc.order.climbsSooner", 6);
     private static final int IDLE = 3;
     private static final int CORNERED = 12;
@@ -191,7 +192,13 @@ final class RouteOrderTune {
         int given = 0;
         while (best.miss() > most && spare - given >= ROOMY && goes()) {
             Plan base = best;
-            List<Plan> next = solved(IntStream.range(0, hops).mapToObj(i -> base.with(-1, 0, -1, i)).filter(plan -> plan != null).collect(Collectors.toList()));
+            double[] worths = base.end.worths;
+            List<Plan> more = IntStream.range(0, hops).mapToObj(i -> base.with(-1, 0, -1, i)).filter(plan -> plan != null).collect(Collectors.toList());
+            if (worths != null) {
+                more.sort(Comparator.comparingDouble(plan -> gain(plan, base, worths)));
+                more = more.subList(0, Math.min(GIVEN, more.size()));
+            }
+            List<Plan> next = solved(more);
             if (next.isEmpty() || next.get(0).miss() >= EASES * best.miss()) {
                 break;
             }
