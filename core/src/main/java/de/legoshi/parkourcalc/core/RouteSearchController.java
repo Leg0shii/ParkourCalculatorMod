@@ -1720,7 +1720,7 @@ public final class RouteSearchController {
                 }
                 long t0 = System.nanoTime();
                 SimTrace.enter("warmup");
-                int found = RouteWarmup.run(RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupCancel);
+                int found = RouteWarmup.run(probe.rules(), RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupCancel);
                 warmupNote = String.format(Locale.ROOT, "warm-up %d found in %.1fs%s", found, (System.nanoTime() - t0) / 1e9,
                         warmupCancel.get() ? ", cancelled" : "");
             } catch (Throwable e) {
