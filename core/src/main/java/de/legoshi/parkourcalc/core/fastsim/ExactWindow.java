@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -16,6 +17,7 @@ final class ExactWindow {
     private static final int TALL_FROM = Integer.getInteger("pkc.rail.tallFrom", 1);
     private static final double TALL = Double.parseDouble(System.getProperty("pkc.rail.tall", "1.3"));
     private static final double BEHIND = Double.parseDouble(System.getProperty("pkc.rail.behind", "0.5"));
+    private static final boolean FRONT = !"false".equals(System.getProperty("pkc.rail.front"));
     private static final int AGAIN = Integer.getInteger("pkc.rail.again", 2);
     private static final int TURN = Integer.getInteger("pkc.rail.turn", 1);
     private static final boolean HOPS = !"false".equals(System.getProperty("pkc.rail.hops"));
@@ -61,6 +63,7 @@ final class ExactWindow {
     List<ExactLand.Move> moves = Collections.emptyList();
     String said = "cut";
     int reach;
+    boolean tight;
     private int turn;
     private ExactCase known;
     private Rest rest;
@@ -282,7 +285,8 @@ final class ExactWindow {
 
     private int ask(List<FastPlayer> way, ProofSearch.Goal target, int from, int to, int less, List<FastPlayer> guide, long nanos, BooleanSupplier halt) throws Exception {
         ExactSpan span = new ExactSpan(nanos, walkers == 1);
-        BooleanSupplier over = new ExactLane.Halt(() -> halt.getAsBoolean() || span.over());
+        AtomicBoolean held = new AtomicBoolean();
+        BooleanSupplier over = new ExactLane.Halt(() -> halt.getAsBoolean() || span.over() || held.get());
         ExactRail rail = new ExactRail(timeline, world, way, from, to, less, over, tube || thin > 0.0 || close() ? BESIDE_IT : FREELY, known);
         known = rail.window;
         rail.guide = guide;
@@ -303,6 +307,10 @@ final class ExactWindow {
             end.walk.anew = anew;
         }
         if (end.walk != null) end.walk.say = say;
+        if (end.walk != null && FRONT) {
+            end.walk.front = from;
+            end.walk.tight = held;
+        }
         if (end.walk != null) end.walk.hard = new ExactLane.Halt(() -> halt.getAsBoolean() || span.over(ExactLandDecide.GRACE));
         ExactRun run = new ExactRun(problem);
         run.threads = 1;
@@ -322,6 +330,7 @@ final class ExactWindow {
         run.passes = guide == null ? passes : Arrays.asList(passes.get(0), passes.get(passes.size() - 1));
         ExactReport report = run.run(span.most());
         moves = end.found();
+        tight = moves.isEmpty() && held.get();
         if (!moves.isEmpty()) return ExactRun.Decide.FOUND;
         return report.refused >= problem.horizon ? ExactRun.Decide.REFUSED : ExactRun.Decide.UNKNOWN;
     }
