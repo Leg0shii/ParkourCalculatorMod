@@ -20,6 +20,7 @@ import java.util.function.BooleanSupplier;
 final class RouteChainClimb {
 
     static final int MOST = 90;
+    static final boolean AIMS = !"false".equals(System.getProperty("pkc.route.climbAims"));
     private static final double WIDE = 0.1;
     private static final double FINE = 0.04;
     private static final double MARGIN = 1.3;
@@ -56,10 +57,28 @@ final class RouteChainClimb {
     private static final int KEPT = 4000;
     private static final int SLIPS = 2;
     private static final int LONGER = 2;
+    private static final int AIMED = 150;
+    private static final int LOOKED = 1500;
+    private static final int LONGEST_RUN = 14;
+    private static final int MOST_RUNS = 6;
+    private static final int LANDS_WITHIN = 8;
+    private static final int HALVINGS = 16;
+    private static final double ALIKE = 0.03;
+    private static final double STEEPEST = 89.5 * Math.PI / 180.0;
+    private static final double ALONG = 89.5 * Math.PI / 180.0;
+    private static final double[] LANDS = {-STEEPEST, -0.25 * Math.PI, 0.0, 0.25 * Math.PI, ALONG};
+    private static final int TURNS_AFTER = 2;
+    private static final double[] SECOND = {40.0 * Math.PI / 180.0, 55.0 * Math.PI / 180.0, 70.0 * Math.PI / 180.0, 0.5 * Math.PI};
+    private static final double AWAY = 90.5 * Math.PI / 180.0;
+    private static final double BACK = 87.0 * Math.PI / 180.0;
+    private static final double[] LOST = {0.0, 0.0808, 0.2408};
+    private static final int[][] WAYS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final int FORWARD = FastMovement.W | FastMovement.SPRINT;
-    private static final int[] HELD_KEYS = {FORWARD, FORWARD | FastMovement.A | FastMovement.SNEAK};
-    private static final int[] STAND_KEYS = {FORWARD, FORWARD | FastMovement.JUMP};
-    private static final int[] AIR_KEYS = {FORWARD};
+    private static final int STRONG = AIMS ? FORWARD | FastMovement.A : FORWARD;
+    private static final float STRAFE = 45.0F;
+    private static final int[] HELD_KEYS = {STRONG, FORWARD | FastMovement.A | FastMovement.SNEAK};
+    private static final int[] STAND_KEYS = {STRONG, FORWARD | FastMovement.JUMP};
+    private static final int[] AIR_KEYS = {STRONG};
 
     private static final class Node {
         FastPlayer player = new FastPlayer();
@@ -68,6 +87,12 @@ final class RouteChainClimb {
         float yaw;
         double left;
         int part;
+    }
+
+    private static final class Run {
+        FastPlayer player;
+        int[] keys;
+        float[] yaws;
     }
 
     private static final double PLACE = 50.0;
@@ -102,6 +127,8 @@ final class RouteChainClimb {
     private long work;
     private final int[][] queue = new int[FAR][1 << 10];
     private final int[] queued = new int[FAR];
+    private final Map<Integer, List<Run>> runs = new HashMap<Integer, List<Run>>();
+    private final FastPlayer flying = new FastPlayer();
 
     RouteChainClimb(FastWorld[] worlds, FastPlayer from, RouteGoal goal) {
         this.worlds = worlds;
@@ -393,7 +420,7 @@ final class RouteChainClimb {
         layer.add(start);
         FastPlayer p = new FastPlayer();
         int first = -1;
-        for (int tick = 0; tick < most && !layer.isEmpty() && !stopped.getAsBoolean(); tick++) {
+        for (int tick = 0; tick < most && !(layer.isEmpty() && runs.isEmpty()) && !stopped.getAsBoolean(); tick++) {
             movement.world(worlds[Math.min(tick, worlds.length - 1)]);
             Map<Long, Node> next = new HashMap<Long, Node>();
             int ends = 0;
@@ -402,7 +429,7 @@ final class RouteChainClimb {
                 boolean holds = holds(q);
                 for (int keys : q.onGround ? STAND_KEYS : holds ? HELD_KEYS : AIR_KEYS) {
                     for (float yaw : YAWS) {
-                        ends += step(movement, node, p, keys, yaw, tick, most, next, landed) ? 1 : 0;
+                        ends += step(movement, node, p, keys, AIMS && (keys & FastMovement.A) != 0 ? yaw + STRAFE : yaw, tick, most, next, landed) ? 1 : 0;
                     }
                 }
                 ends += step(movement, node, p, holds ? FastMovement.SNEAK : 0, node.yaw, tick, most, next, landed) ? 1 : 0;
@@ -410,13 +437,166 @@ final class RouteChainClimb {
             for (Node node : layer) {
                 node.player = null;
             }
+            for (Run run : runs.getOrDefault(tick + 1, new ArrayList<Run>())) {
+                landed.at(run.player, run.keys, run.yaws);
+                ends++;
+            }
             if (ends > 0) {
                 first = first < 0 ? tick + 1 : first;
                 most = Math.min(most, first + LONGER);
             }
             layer = keep(new ArrayList<Node>(next.values()));
+            if (AIMS && !stopped.getAsBoolean()) {
+                aim(movement, layer, tick + 1, most);
+                for (int length : runs.keySet()) {
+                    most = Math.min(most, length + LONGER);
+                }
+            }
         }
         return first;
+    }
+
+    private void aim(Movement189 movement, List<Node> layer, int depth, int most) {
+        int tries = 0;
+        int looks = 0;
+        double top = goal.region().min.y;
+        for (Node node : layer) {
+            FastPlayer p = node.player;
+            double room = top - SKIN - p.posY - p.motionY;
+            if (!p.collidedHorizontally || !holds(p) || room < 0.0 || room > LONGEST_RUN * CLIMB) {
+                continue;
+            }
+            if (tries >= AIMED || looks++ >= LOOKED) {
+                return;
+            }
+            for (int[] wall : WAYS) {
+                if (!blocked(movement, p, depth, wall)) {
+                    continue;
+                }
+                for (int[] way : WAYS) {
+                    if (way[0] * wall[0] + way[1] * wall[1] == 0) {
+                        for (int off = 0; off < LOST.length; off++) {
+                            int run = 1 + (int) Math.floor((room + LOST[off]) / CLIMB);
+                            tries += run > off + 1 && depth + run < most && aim(movement, node, depth, run, off, most, way, wall) ? 1 : 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean blocked(Movement189 movement, FastPlayer p, int depth, int[] wall) {
+        flying.copyFrom(p);
+        tick(movement, depth, wall, wall, 0.0);
+        return flying.collidedHorizontally && Math.abs(flying.posX - p.posX) * Math.abs(wall[0]) + Math.abs(flying.posZ - p.posZ) * Math.abs(wall[1]) < SKIN;
+    }
+
+    private float tick(Movement189 movement, int tick, int[] way, int[] wall, double angle) {
+        double x = wall[0] * Math.cos(angle) + way[0] * Math.sin(angle);
+        double z = wall[1] * Math.cos(angle) + way[1] * Math.sin(angle);
+        flying.yaw = (float) (Math.atan2(-x, z) * 180.0 / Math.PI) + STRAFE;
+        movement.world(worlds[Math.min(tick, worlds.length - 1)]);
+        movement.tick(flying, STRONG);
+        work++;
+        return flying.yaw;
+    }
+
+    private double edge(FastPlayer p, int[] way) {
+        int y = (int) Math.floor(goal.region().min.y - SKIN);
+        int x = (int) Math.floor(p.posX);
+        int z = (int) Math.floor(p.posZ);
+        for (int i = 0; i < 2 && worlds[0].at(x + way[0], y, z + way[1]).has(BlockKind.LADDER); i++) {
+            x += way[0];
+            z += way[1];
+        }
+        return way[0] + way[1] > 0 ? (way[0] != 0 ? x : z) + 1.0 - SKIN : -(way[0] != 0 ? x : z) - SKIN;
+    }
+
+    private static double heading(int tick, int run, int off, int turns, double angle) {
+        if (tick >= run) {
+            return 0.5 * Math.PI;
+        }
+        if (off > 0 && tick >= run - 1 - off) {
+            return tick < run - 1 ? AWAY : BACK;
+        }
+        return tick < turns ? angle : ALONG;
+    }
+
+    private double along(Movement189 movement, FastPlayer p, int depth, int run, int off, int turns, double angle, int[] way, int[] wall) {
+        flying.copyFrom(p);
+        for (int i = 0; i < run; i++) {
+            tick(movement, depth + i, way, wall, heading(i, run, off, turns, angle));
+        }
+        return flying.posX * way[0] + flying.posZ * way[1];
+    }
+
+    private boolean aim(Movement189 movement, Node node, int depth, int run, int off, int most, int[] way, int[] wall) {
+        FastPlayer p = node.player;
+        double edge = edge(p, way);
+        if (along(movement, p, depth, run, off, 0, 0.0, way, wall) < edge) {
+            return false;
+        }
+        int turns = 1;
+        while (turns < run - off && along(movement, p, depth, run, off, turns, -STEEPEST, way, wall) > edge) {
+            turns++;
+        }
+        if (turns >= run - off) {
+            return false;
+        }
+        double low = -STEEPEST;
+        double high = ALONG;
+        for (int i = 0; i < HALVINGS; i++) {
+            double middle = 0.5 * (low + high);
+            if (along(movement, p, depth, run, off, turns, middle, way, wall) <= edge) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        land(movement, node, depth, run, off, turns, low, most, way, wall);
+        return true;
+    }
+
+    private void land(Movement189 movement, Node node, int depth, int run, int off, int turns, double angle, int most, int[] way, int[] wall) {
+        for (double second : SECOND) {
+            for (double after : LANDS) {
+                flying.copyFrom(node.player);
+                float[] yaws = new float[run + LANDS_WITHIN];
+                for (int i = 0; i < yaws.length && depth + i < most && !(i > run + 1 && flying.posY < goal.region().min.y - SKIN); i++) {
+                    yaws[i] = tick(movement, depth + i, way, wall, i <= run ? heading(i, run, off, turns, angle) : i < run + TURNS_AFTER ? second : after);
+                    if (flying.onGround) {
+                        if (goal.reached(probe(flying))) {
+                            add(node, depth, Arrays.copyOf(yaws, i + 1));
+                            return;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private void add(Node node, int depth, float[] yaws) {
+        List<Run> same = runs.computeIfAbsent(depth + yaws.length, k -> new ArrayList<Run>());
+        for (Run other : same) {
+            FastPlayer p = other.player;
+            if (same.size() >= MOST_RUNS || Math.abs(p.posX - flying.posX) + Math.abs(p.posZ - flying.posZ) < ALIKE && Math.abs(p.motionX - flying.motionX) + Math.abs(p.motionZ - flying.motionZ) < ALIKE) {
+                return;
+            }
+        }
+        Run run = new Run();
+        run.player = flying.copy();
+        run.keys = new int[depth + yaws.length];
+        run.yaws = new float[run.keys.length];
+        Arrays.fill(run.keys, depth, run.keys.length, STRONG);
+        System.arraycopy(yaws, 0, run.yaws, depth, yaws.length);
+        Node at = node;
+        for (int i = depth - 1; i >= 0; i--) {
+            run.keys[i] = at.keys;
+            run.yaws[i] = at.yaw;
+            at = at.before;
+        }
+        same.add(run);
     }
 
     private boolean step(Movement189 movement, Node node, FastPlayer p, int keys, float yaw, int tick, int most, Map<Long, Node> next, RouteChainGrab.Caught landed) {
