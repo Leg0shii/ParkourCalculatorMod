@@ -161,10 +161,6 @@ final class ExactRivalWaist {
     private void store(File file) {
         List<ExactRivalParts.Part> left = new ArrayList<ExactRivalParts.Part>(open);
         left.addAll(hard);
-        if (!ExactRivalParts.fits(left)) {
-            if (say != null) say.accept("WAIST parts with joined heights are not stored");
-            return;
-        }
         history.add(ExactRivalParts.program());
         try {
             ExactRivalParts.of(left, closed, before + bySets + byWalk, runs + 1, rounded, history).save(file, question(), shape());
@@ -209,7 +205,7 @@ final class ExactRivalWaist {
             }
             boolean settled = false;
             try {
-                settled = look(TRIP && ExactRivalParts.fits(Collections.singletonList(part)) ? ExactRivalParts.again(part, question(), shape()) : part);
+                settled = look(TRIP ? ExactRivalParts.again(part, question(), shape()) : part);
             } catch (Throwable e) {
                 synchronized (this) {
                     fault = e;

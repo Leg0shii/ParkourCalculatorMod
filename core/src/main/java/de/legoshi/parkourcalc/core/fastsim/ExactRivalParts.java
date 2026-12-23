@@ -31,7 +31,7 @@ import java.util.zip.GZIPOutputStream;
 
 final class ExactRivalParts {
 
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
     private static final int BESIDE = 3;
 
     static final class Part {
@@ -149,11 +149,6 @@ final class ExactRivalParts {
         return String.format("%040x", new BigInteger(1, sum.digest()));
     }
 
-    static boolean fits(List<Part> parts) {
-        for (Part p : parts) for (List<ProofSearch.Entry> layer : p.kept) for (ProofSearch.Entry e : layer) if (e.shape != null) return false;
-        return true;
-    }
-
     void save(File to, String question, ExactSetShape shape) throws IOException {
         File next = new File(to.getPath() + ".next");
         write(Files.newOutputStream(next.toPath()), question, shape);
@@ -222,6 +217,8 @@ final class ExactRivalParts {
             out.writeDouble(n.tile.z0);
             out.writeDouble(n.tile.z1);
         }
+        out.writeBoolean(e.shape != null);
+        if (e.shape != null) e.shape.write(out);
         for (int p = 0; p < shape.angles; p++) {
             for (int k = 0; k < shape.count; k++) out.writeDouble(n.set.support(shape.px[p], shape.pz[p], shape.leads[k]));
             out.writeDouble(n.set.supportSpeed(shape.px[p], shape.pz[p]));
@@ -300,6 +297,7 @@ final class ExactRivalParts {
             double z1 = in.readDouble();
             tile = new ProofTiles.Tile(id, x0, x1, z0, z1);
         }
+        ExactHeights heights = in.readBoolean() ? ExactHeights.read(in) : null;
         double[] h = new double[shape.angles * shape.width];
         for (int p = 0; p < shape.angles; p++) {
             for (int k = 0; k < shape.count; k++) h[p * shape.width + k] = in.readDouble();
@@ -308,6 +306,7 @@ final class ExactRivalParts {
         ProofNode node = new ProofNode(tick, y, vy, ground, cellX, cellZ, gait, new ProofSet(shape, h).paired(), tile);
         ProofSearch.Entry e = new ProofSearch.Entry(node, null, 0, low, high);
         e.hit = hit;
+        e.shape = heights;
         e.alive = true;
         return e;
     }
