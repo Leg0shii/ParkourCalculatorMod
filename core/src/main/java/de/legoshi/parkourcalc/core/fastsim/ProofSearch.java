@@ -722,7 +722,7 @@ final class ProofSearch {
                 expand(now.get(index), own, made);
             } else {
                 for (int mode : own.modesOf(now.get(index).node)) {
-                    own.mode = mode;
+                    own.enter(now.get(index).node, mode);
                     expand(now.get(index), own, made);
                 }
             }
