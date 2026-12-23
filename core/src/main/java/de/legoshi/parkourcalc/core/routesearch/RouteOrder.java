@@ -2435,7 +2435,7 @@ final class RouteOrder {
     FastPlayer from;
 
     private RouteOrderLabel start() {
-        RouteOrderLabel start = new RouteOrderLabel(null, from == map.origin ? map.start : map.surfaceUnder(from), 0, 0, null, from == map.origin ? map.origin() : map.at(from), 0.0, false);
+        RouteOrderLabel start = new RouteOrderLabel(null, from == map.origin ? map.start : map.surfaceUnder(from), 0, 0, null, from == map.origin ? map.origin() : map.at(from), from.onGround && from.motionY >= PlanReach.BOUNCE ? from.motionY : 0.0, false);
         start.x = new double[]{from.posX};
         start.z = new double[]{from.posZ};
         start.moveX = from.motionX;

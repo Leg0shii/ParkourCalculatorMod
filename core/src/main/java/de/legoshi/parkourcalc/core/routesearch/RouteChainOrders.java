@@ -260,6 +260,10 @@ final class RouteChainOrders {
         return running > 0;
     }
 
+    synchronized boolean reads() {
+        return running > 0 || map != null && searches > 0 && !due(false).isEmpty() && fruitless < FRUITLESS;
+    }
+
     boolean step() {
         if (rests()) {
             return true;
