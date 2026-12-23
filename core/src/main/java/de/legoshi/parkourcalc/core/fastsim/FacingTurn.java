@@ -13,6 +13,9 @@ public final class FacingTurn {
     }
 
     public static float to(float facing, float target) {
+        if (pushesAlike(facing, target)) {
+            return 0.0F;
+        }
         double want = near(facing, target);
         float goal = (float) want;
         float delta = (float) (want - facing);

@@ -172,6 +172,18 @@ final class PlanCalmBench {
                 sum(start.yaw, yaws), most(start.yaw, yaws), out);
     }
 
+    private static void fine(String name, FastPlayer start, int[] keys, float[] yaws) {
+        StringBuilder out = new StringBuilder();
+        double before = start.yaw;
+        for (int t = 0; t < keys.length; t++) {
+            double d = yaws[t] - before;
+            d -= 360.0 * Math.rint(d / 360.0);
+            before = yaws[t];
+            out.append(d == 0.0 ? " 0" : String.format(Locale.ROOT, " %.3f", d)).append((keys[t] & 16) != 0 ? "J" : "");
+        }
+        System.out.println(name + ":" + out);
+    }
+
     private static void show(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, String path) throws Exception {
         int[][] pressed = new int[1][];
         float[] yaws = load(path, pressed);
@@ -190,6 +202,24 @@ final class PlanCalmBench {
                 System.out.println("replays " + p.replays(new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline).rows(r.keys, r.yaws)));
                 dump(p, start, world, r.keys, r.yaws);
                 save(Paths.get(path + ".flip"), r.keys, r.yaws);
+            }
+            return;
+        }
+        if (Integer.getInteger("pkc.calm.still", 0) > 0) {
+            WaveRoute wave = new WaveRoute(world, p.start, p.goal, p.field, new InputRow()).timeline(p.timeline);
+            for (int run = 0; run < Integer.getInteger("pkc.calm.runs", 1); run++) {
+                long began = System.nanoTime();
+                float[] still = wave.stilled(keys, yaws, Integer.getInteger("pkc.calm.still") * 1_000_000L);
+                double ms = (System.nanoTime() - began) / 1.0e6;
+                float[] out = still == null ? yaws : still;
+                List<InputRow> rows = wave.rows(keys, out);
+                System.out.printf(Locale.ROOT, "STILL %s %d ticks %s, score %.2f to %.2f, %.0f ms, replays %b%n", Paths.get(path).getFileName(), keys.length, wave.stillNote,
+                        wave.worth(wave.rows(keys, yaws)), wave.worth(rows), ms, rows != null && p.replays(rows));
+                if (run == 0) {
+                    fine("was", start, keys, yaws);
+                    fine("now", start, keys, out);
+                    save(Paths.get(path + ".still"), keys, out);
+                }
             }
             return;
         }

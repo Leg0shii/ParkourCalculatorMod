@@ -4728,7 +4728,7 @@ public final class RouteSearchController {
 
     private double rateOf(List<InputRow> rows) {
         if (fast == null) throw new java.util.concurrent.CancellationException("the run is over");
-        return waveOn(feedTemplate).worth(rows);
+        return waveOn(feedTemplate).rank(rows);
     }
 
     private int bound(int fallback) {

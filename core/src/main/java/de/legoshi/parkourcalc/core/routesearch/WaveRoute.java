@@ -912,7 +912,7 @@ public final class WaveRoute {
     }
 
     private void offer(CalmerLength longer, List<InputRow> made, List<InputRow> shown, double[] shortest) {
-        List<InputRow> rows = calmer(made);
+        List<InputRow> rows = still(calmer(made), false);
         double[] turns = rows == null ? null : turns(rows);
         if (rows != null && CalmerLength.worthATick(turns, shortest)) {
             calmerLength = new CalmerLength.Result(rows, turns, shown, shortest);
@@ -1054,6 +1054,53 @@ public final class WaveRoute {
         }
         System.arraycopy(out.keys, 0, keys, 0, keys.length);
         return out.yaws;
+    }
+
+    private static final boolean STILL = Boolean.parseBoolean(System.getProperty("pkc.route.still", "true"));
+    private static final long STILL_NANOS = 400_000_000L;
+    private static final long STILL_TICK_NANOS = 12_000_000L;
+    private static final long STILL_QUICK_NANOS = 400_000_000L;
+
+    public String stillNote = "";
+
+    private List<InputRow> still(List<InputRow> rows, boolean quick) {
+        if (!STILL || rows == null) {
+            return rows;
+        }
+        boolean cut = cancelled;
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        float[] out = stilled(keys, yaws, quick || cut ? STILL_QUICK_NANOS : STILL_NANOS + STILL_TICK_NANOS * keys.length);
+        calmNote += " | " + stillNote;
+        List<InputRow> calm = out == null ? null : calmRows(keys, out);
+        return calm == null || rank(calm) > rank(rows) ? rows : calm;
+    }
+
+    private List<List<InputRow>> stillest(List<List<InputRow>> choices, List<InputRow> rows, boolean quick) {
+        List<InputRow> best = choices.isEmpty() ? rows : choices.get(0);
+        List<InputRow> calm = still(best, quick);
+        if (calm == best) {
+            return choices;
+        }
+        List<List<InputRow>> out = new ArrayList<List<InputRow>>(choices);
+        out.add(0, calm);
+        calmChoices = out;
+        return out;
+    }
+
+    public double rank(List<InputRow> rows) {
+        int[] keys = new int[rows.size()];
+        float[] yaws = new float[rows.size()];
+        played(rows, keys, yaws);
+        return RouteTrend.worth(world, worlds, origin(), keys, yaws) + (STILL ? RouteStill.price(origin().yaw, yaws) : 0.0);
+    }
+
+    public float[] stilled(int[] keys, float[] yaws, long nanos) {
+        boolean cut = cancelled;
+        RouteStill.Result out = nanos <= 0L ? null : RouteStill.still(world, worlds, origin(), reach(), calmRect(), keys, yaws, viaTick, via, nanos, () -> cancelled && !cut);
+        stillNote = RouteStill.told(out);
+        return out == null ? null : out.yaws;
     }
 
     public float[] evenTurns(int[] keys, float[] yaws, long nanos) {
@@ -1363,9 +1410,14 @@ public final class WaveRoute {
             calmNote = String.format(Locale.ROOT, "no gain steps=%d watch=%.2f travel=%.0f | %s", keySteps.size(), firstWatch,
                     firstTravel, note);
         }
-        if (!quick) {
+        if (quick) {
+            onCalmed.run();
+            choices = stillest(choices, rows, true);
+        } else {
             onCalmed.run();
             choices = steady ? choices : evened(choices, rows);
+            choices = stillest(choices, rows, false);
+            onCalmed.run();
             List<List<InputRow>> found = new ArrayList<List<InputRow>>(choices);
             found.add(rows);
             lengthen(found);

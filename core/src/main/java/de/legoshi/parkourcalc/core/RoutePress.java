@@ -41,6 +41,7 @@ final class RoutePress {
     private static final long MOST_NANOS = 60_000_000_000L;
     private static final long LEAST_MORE_NANOS = 3_000_000_000L;
     private static final int RAMP = 4;
+    private static final int RAMP_BACK = 12;
 
     private final FastWorld world;
     private final ConstraintGoal goal;
@@ -174,10 +175,11 @@ final class RoutePress {
             rows.get(i).setPitchLocked(true);
             rows.get(i).setPitch(i == click ? pitch : startPitch + (pitch - startPitch) * share);
         }
-        int to = Math.min(rows.size() - 1, click + RAMP);
-        for (int i = click + 1; i <= to; i++) {
-            rows.get(i).setPitchLocked(true);
-            rows.get(i).setPitch(pitch + (startPitch - pitch) * (i - click) / RAMP);
+        int back = Math.min(rows.size() - 1 - click, RAMP_BACK);
+        for (int i = 1; i <= back; i++) {
+            float share = i / (float) back;
+            rows.get(click + i).setPitchLocked(true);
+            rows.get(click + i).setPitch(i == back ? startPitch : pitch + (startPitch - pitch) * share * share * (3f - 2f * share));
         }
     }
 
