@@ -93,6 +93,7 @@ final class RouteFrames {
     private long began;
     private long spent;
     private String fullBefore = "none";
+    private long longestPoll;
 
     void frame(long now, boolean running) {
         if (running && !ran) {
@@ -103,6 +104,7 @@ final class RouteFrames {
             began = now;
             spent = processNanos();
             fullBefore = FULL.take();
+            longestPoll = 0L;
         } else if (!running && (ran || idle.frames >= IDLE_FRAMES)) {
             older = idle;
             idle = new Gaps();
@@ -112,9 +114,13 @@ final class RouteFrames {
         last = now;
     }
 
+    void polled(long nanos) {
+        longestPoll = Math.max(longestPoll, nanos);
+    }
+
     String note() {
         double cores = last > began && spent > 0L ? (processNanos() - spent) / (double) (System.nanoTime() - began) : 0.0;
-        return String.format(Locale.ROOT, "frames before: %s, during: %s, memory cleaned %d times in %d ms, fully before: %s, during: %s, %.1f cores", before.text(), during.text(),
+        return String.format(Locale.ROOT, "frames before: %s, during: %s, longest poll %.0f ms, memory cleaned %d times in %d ms, fully before: %s, during: %s, %.1f cores", before.text(), during.text(), longestPoll / 1e6,
                 count() - collections, millis() - collecting, fullBefore, FULL.take(), cores);
     }
 

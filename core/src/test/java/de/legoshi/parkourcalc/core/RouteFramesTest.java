@@ -52,4 +52,15 @@ public class RouteFramesTest {
         }
         assertTrue(note, note.contains("during: 1 x System.gc() "));
     }
+
+    @Test
+    public void tellsTheLongestPollOfThisSearchOnly() {
+        frames(1, 7L, true);
+        frames.polled(300L * MILLI);
+        frames(1, 7L, false);
+        frames(1, 7L, true);
+        frames.polled(40L * MILLI);
+        frames.polled(3L * MILLI);
+        assertTrue(frames.note(), frames.note().contains("longest poll 40 ms"));
+    }
 }

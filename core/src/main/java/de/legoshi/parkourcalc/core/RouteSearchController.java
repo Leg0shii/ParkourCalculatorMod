@@ -3573,9 +3573,11 @@ public final class RouteSearchController {
     }
 
     public void poll() {
-        frames.frame(System.nanoTime(), phase == Phase.RUNNING);
+        long polled = System.nanoTime();
+        frames.frame(polled, phase == Phase.RUNNING);
         endThreads();
         pollRun();
+        frames.polled(System.nanoTime() - polled);
         settleLonger();
         settlePath();
         noteResult();
