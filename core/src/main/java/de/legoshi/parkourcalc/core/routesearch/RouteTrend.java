@@ -354,11 +354,11 @@ public final class RouteTrend {
         final int[] tightest;
         Result base;
         final RouteCells cells;
+        final boolean exact;
 
         Worker(PlanCalmModel model, Start from) {
             this.model = model;
             n = model.n;
-            model.measured = n > WHOLE;
             cells = new RouteCells(model);
             start = new double[2][n + 1];
             for (int t = 0; t <= n; t++) {
@@ -385,6 +385,19 @@ public final class RouteTrend {
             tightest = new int[2 * KINDS * 2 * (n / SOON + 1)];
             path = model.new Path();
             next = model.new Path();
+            exact = n > WHOLE || tight();
+            model.measured = exact;
+        }
+
+        private boolean tight() {
+            model.freeze(start);
+            model.run(given.yaw, given.set, path);
+            for (int k = 0; k < model.count; k++) {
+                if (path.miss[k] > 0.0) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private void follow(Result from) {
@@ -460,7 +473,7 @@ public final class RouteTrend {
                 idle = 0;
                 dared = NONE;
             }
-            boolean windowed = n > WHOLE;
+            boolean windowed = exact;
             if (windowed && known.set != null && known.score < now.score - SAME) {
                 now = known;
                 place = null;
@@ -715,11 +728,11 @@ public final class RouteTrend {
                     out.keys[t] = given.keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, set[t]);
                     out.yaws[t] = (float) yaw[t];
                 }
-                FastPlayer[] played = n > WHOLE ? rounded(out) : play(out.keys, out.yaws);
+                FastPlayer[] played = exact ? rounded(out) : play(out.keys, out.yaws);
                 if (played[n] != null && goal.reached(played[n]) && model.breaks(played) == 0) {
                     landed.incrementAndGet();
                     out.score = score(origin.yaw, out.yaws, played);
-                    out.yaw = n > WHOLE ? realised(out.yaws) : yaw.clone();
+                    out.yaw = exact ? realised(out.yaws) : yaw.clone();
                     out.set = set.clone();
                     out.played = played;
                     for (Result known = lead.get(); out.score < known.score; known = lead.get()) {
@@ -729,7 +742,7 @@ public final class RouteTrend {
                     }
                     return out;
                 }
-                if (n > WHOLE) {
+                if (exact) {
                     model.guards(path);
                 } else {
                     model.learn(played, path);
