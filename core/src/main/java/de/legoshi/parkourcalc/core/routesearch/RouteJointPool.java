@@ -47,6 +47,8 @@ final class RouteJointPool {
     private static final double SAME_PLACE = 2.5;
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.jointRuns"));
     private static final int LEAST_HOP = 9;
+    private static final boolean ONCE = !"false".equals(System.getProperty("pkc.route.jointOnce"));
+    private static final boolean LEAPS = !"false".equals(System.getProperty("pkc.route.jointLeaps"));
     private static final boolean HALVES = !"false".equals(System.getProperty("pkc.route.jointHalves"));
     private static final int STUCK = Integer.getInteger("pkc.route.jointStuck", 2);
     private static final int SUSPECTS = Integer.getInteger("pkc.route.jointSuspects", 2);
@@ -720,6 +722,7 @@ final class RouteJointPool {
                 one.add(new RouteJointCatch.Way(soft, leg.path, leg.thrust));
                 climbs.add(new Climbs(leg.from, leg.to, leg.id, one));
             }
+            ways.removeIf(way -> ONCE && (known.containsKey(sign(leg.from, leg.to, way.steps)) || !tried.add(sign(leg.from, leg.to, way.steps))));
             if (!ways.isEmpty()) {
                 climbs.add(new Climbs(leg.from, leg.to, leg.id, ways));
             }
@@ -1373,11 +1376,22 @@ final class RouteJointPool {
                         low = ones;
                     }
                     for (int k = a; k <= b; k++) {
+                        if (LEAPS && low[k] > 2 && !open(with(new Row(row.legs, low), k, 1), a, b, width <= CAREFUL)) {
+                            low[k] = 1;
+                        }
                         while (low[k] > 1 && !open(with(new Row(row.legs, low), k, low[k] - 1), a, b, width <= CAREFUL)) {
                             low[k]--;
                         }
                         if (width <= (thin ? THIN_SURE : SURE) && high[k] < row.legs[k].to.highest && !open(with(new Row(row.legs, high), k, row.legs[k].to.highest), a, b, width <= CAREFUL)) {
                             high[k] = row.legs[k].to.highest;
+                        }
+                        for (int end = row.legs[k].to.highest; LEAPS && width <= (thin ? THIN_SURE : SURE) && high[k] + 2 < end; ) {
+                            int middle = (high[k] + end) / 2;
+                            if (open(with(new Row(row.legs, high), k, middle), a, b, width <= CAREFUL)) {
+                                end = middle;
+                            } else {
+                                high[k] = middle;
+                            }
                         }
                         while (width <= (thin ? THIN_SURE : SURE) && high[k] < row.legs[k].to.highest && !open(with(new Row(row.legs, high), k, high[k] + 1), a, b, width <= CAREFUL)) {
                             high[k]++;

@@ -92,6 +92,44 @@ public final class RouteJointProbe {
 
     private static final boolean detail = Boolean.getBoolean("pkc.joint.detail");
 
+    private static String ways(RouteJointPool pool, RouteJointPool.Leg leg) {
+        try {
+            java.lang.reflect.Field field = RouteJointPool.class.getDeclaredField("climbs");
+            field.setAccessible(true);
+            int lists = 0;
+            StringBuilder out = new StringBuilder();
+            for (Object c : (java.util.List<?>) field.get(pool)) {
+                java.lang.reflect.Field[] f = new java.lang.reflect.Field[5];
+                String[] names = {"from", "to", "ways", "asked", "usual"};
+                for (int i = 0; i < f.length; i++) {
+                    f[i] = c.getClass().getDeclaredField(names[i]);
+                    f[i].setAccessible(true);
+                }
+                if (f[0].get(c) != leg.from || f[1].get(c) != leg.to) {
+                    continue;
+                }
+                lists++;
+                java.util.List<?> ways = (java.util.List<?>) f[2].get(c);
+                boolean[] asked = (boolean[]) f[3].get(c);
+                int open = 0;
+                for (boolean b : asked) {
+                    open += b ? 0 : 1;
+                }
+                out.append(" list of ").append(ways.size()).append(" open ").append(open).append(" usual ").append(f[4].get(c));
+                for (int i = 0; i < ways.size(); i++) {
+                    RouteJointCatch.Way way = (RouteJointCatch.Way) ways.get(i);
+                    RouteJointPool.Leg same = new RouteJointPool.Leg(-1, -1, leg.from, leg.to, way.steps, way.path, way.thrust);
+                    if (shape(same).equals(shape(leg))) {
+                        out.append(asked[i] ? " IN IT, asked" : " IN IT, open");
+                    }
+                }
+            }
+            return " (" + lists + " lists" + out + ")";
+        } catch (ReflectiveOperationException e) {
+            return " (" + e + ")";
+        }
+    }
+
     public static String lacks(RouteJointRows rows, String name, int[] keys, float[] yaws) {
         RouteJointPool pool = rows.pool;
         int legs = pool.legs();
@@ -112,7 +150,7 @@ public final class RouteJointProbe {
             boolean here = leg.from.id >= nodes || leg.to.id >= nodes;
             out.append(here ? " | new place " : " | ").append(shape(leg)).append(String.format(Locale.ROOT, " y%.2f>%.2f", leg.from.height, leg.to.height));
             if (!here) {
-                out.append(" known:");
+                out.append(ways(pool, leg)).append(" known:");
                 for (RouteJointPool.Leg other : leg.from.out) {
                     if (other.to == leg.to && other.id < legs) {
                         out.append(' ').append(shape(other));
