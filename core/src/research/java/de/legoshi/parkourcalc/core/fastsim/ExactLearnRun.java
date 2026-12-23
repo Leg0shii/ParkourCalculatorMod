@@ -63,6 +63,9 @@ final class ExactLearnRun implements ExactLearn.Judge {
             int slide = e.fixed[4 + axis];
             if (sign != ExactLearn.OPEN && Math.min(sign * go, sign * held) < -1.0e-9) return false;
             if (rest != ExactLearn.OPEN && Math.abs(s[2 + axis]) < SLOW != (rest == ExactLearn.RESTS)) return false;
+            int moves = e.fixed[6 + axis];
+            if (moves == ExactLearn.FITS && Math.abs(s[2 + axis]) >= SLOW) return false;
+            if (moves == ExactLearn.LEFT && s[2 + axis] > -SLOW || moves == ExactLearn.RIGHT && s[2 + axis] < SLOW) return false;
             if (slide == ExactLearn.LEFT && go > 1.0e-9 - m.step.clamp || slide == ExactLearn.RIGHT && go < m.step.clamp - 1.0e-9) return false;
             if (slide == ExactLearn.FITS && Math.abs(go) > m.step.clamp - 1.0e-9) return false;
         }
