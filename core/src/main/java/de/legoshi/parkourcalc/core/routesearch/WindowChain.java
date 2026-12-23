@@ -13,6 +13,8 @@ final class WindowChain {
     final double[] carryZ = new double[MOST];
     final double[] freeX = new double[MOST];
     final double[] freeZ = new double[MOST];
+    final boolean[] pinnedX = new boolean[MOST];
+    final boolean[] pinnedZ = new boolean[MOST];
 
     private final WindowRollout rollout;
     private final WindowRows rows;
@@ -115,7 +117,7 @@ final class WindowChain {
             for (int j = t - 1; j >= 0; j--) {
                 gain = j == t - 1 ? 1.0 : past + carryX[j + 1] * gain;
                 out[j] -= nx * freeX[j] * gain * rollout.thrustZ[j];
-                if (STOPS_HOLD && freeX[j] == 0.0) {
+                if (STOPS_HOLD && pinnedX[j]) {
                     past = j == t - 1 ? later - 1.0 : 0.0;
                 }
             }
@@ -126,7 +128,7 @@ final class WindowChain {
             for (int j = t - 1; j >= 0; j--) {
                 gain = j == t - 1 ? 1.0 : past + carryZ[j + 1] * gain;
                 out[j] += nz * freeZ[j] * gain * rollout.thrustX[j];
-                if (STOPS_HOLD && freeZ[j] == 0.0) {
+                if (STOPS_HOLD && pinnedZ[j]) {
                     past = j == t - 1 ? later - 1.0 : 0.0;
                 }
             }
@@ -179,8 +181,8 @@ final class WindowChain {
         for (int j = 0; j < size; j++) {
             moveX = carryX[j] * moveX - freeX[j] * rollout.thrustZ[j] * step[j];
             moveZ = carryZ[j] * moveZ + freeZ[j] * rollout.thrustX[j] * step[j];
-            x = STOPS_HOLD && freeX[j] == 0.0 ? 0.0 : x + moveX;
-            z = STOPS_HOLD && freeZ[j] == 0.0 ? 0.0 : z + moveZ;
+            x = STOPS_HOLD && pinnedX[j] ? 0.0 : x + moveX;
+            z = STOPS_HOLD && pinnedZ[j] ? 0.0 : z + moveZ;
             movedX[j + 1] = x;
             movedZ[j + 1] = z;
         }
@@ -296,11 +298,11 @@ final class WindowChain {
             double tx = rollout.thrustX[j];
             double tz = rollout.thrustZ[j];
             total -= x * tx + z * tz + Math.hypot(x, z) * Math.hypot(tx, tz);
-            if (STOPS_HOLD && freeX[j] == 0.0) {
+            if (STOPS_HOLD && pinnedX[j]) {
                 laterX = 0.0;
                 gainX = 0.0;
             }
-            if (STOPS_HOLD && freeZ[j] == 0.0) {
+            if (STOPS_HOLD && pinnedZ[j]) {
                 laterZ = 0.0;
                 gainZ = 0.0;
             }
