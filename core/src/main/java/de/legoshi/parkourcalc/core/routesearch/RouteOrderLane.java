@@ -33,7 +33,10 @@ final class RouteOrderLane {
     private static final int WORTH = 2;
     private static final boolean REPAIRS = Boolean.getBoolean("pkc.order.repairs");
     private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.order.spreads"));
-    private static final boolean BEYOND_BRIEF = Boolean.getBoolean("pkc.order.beyondBrief");
+    private static final int BEYOND_ROUNDS = Integer.getInteger("pkc.order.beyondRounds", 4);
+    private static final int BEYOND_EACH = 4;
+    private static final int BEYOND_APART = 12;
+    private static final int BEYOND_PATIENCE = 40;
     private static final int LEVELS = Integer.getInteger("pkc.order.levels", 4);
     private static final int LONGER = Integer.getInteger("pkc.order.longer", 1);
     private final Set<String> levels = new HashSet<String>();
@@ -156,7 +159,7 @@ final class RouteOrderLane {
                         search.nearly.clear();
                         search.ends.clear();
                         search.ends.add(end);
-                        if (RouteOrder.BEYOND > 0 && !near.isEmpty() && !stopped.getAsBoolean()) {
+                        if (RouteOrder.BEYOND > 0 && !(near.isEmpty() && search.apart.isEmpty()) && !stopped.getAsBoolean()) {
                             beyond(start, rects, end);
                         }
                     }
@@ -286,15 +289,29 @@ final class RouteOrderLane {
 
     private void beyond(FastPlayer start, List<double[]> rects, RouteOrderLabel end) {
         search.ends.clear();
-        search.spread(end, near.values(), RouteOrder.BEYOND);
+        Map<String, RouteOrderLabel> all = new HashMap<String, RouteOrderLabel>(near);
+        search.apart.values().stream().sorted(Comparator.comparingDouble(search::hoped)).limit(BEYOND_APART).forEach(label -> all.put(label.tick + search.order(label), label));
+        search.spread(end, all.values(), RouteOrder.BEYOND);
         search.ends.removeIf(label -> !levels.add(label.tick + search.order(label)));
-        int count = search.ends.size();
-        String ticks = search.ends.stream().map(label -> label.tick).collect(Collectors.toList()).toString();
-        if (count > 0) {
-            tuned(start, rects, end.tick, RouteOrder.BEYOND, count, false);
-        }
-        if (note != null) {
-            note.accept("BEYOND " + end.tick + ": " + ticks + ", shortest " + search.shortest());
+        for (int round = 0; !search.ends.isEmpty() && !stopped.getAsBoolean(); round++) {
+            String ticks = search.ends.stream().map(label -> label.tick).collect(Collectors.toList()).toString();
+            tuned(start, rects, end.tick, RouteOrder.BEYOND, Math.min(BEYOND_EACH, search.ends.size()), false);
+            if (note != null) {
+                note.accept("BEYOND " + round + " of " + end.tick + ": " + ticks + ", shortest " + search.shortest());
+            }
+            if (search.ends.isEmpty() || search.shortest() < end.tick || round >= BEYOND_ROUNDS) {
+                break;
+            }
+            RouteOrderLabel other = search.ends.get(0);
+            search.nearly.clear();
+            search.ends.clear();
+            search.swaps(other, SWAPS, 0.0);
+            if (search.ends.isEmpty() && !stopped.getAsBoolean()) {
+                List<RouteOrderLabel> close = new ArrayList<RouteOrderLabel>(search.nearly.values());
+                close.addAll(search.apart.values());
+                search.spread(other, close, 0);
+            }
+            search.ends.removeIf(label -> label.tick >= other.tick || !levels.add(label.tick + search.order(label)));
         }
         search.nearly.clear();
         search.ends.removeIf(label -> label.tick >= end.tick);
@@ -306,7 +323,8 @@ final class RouteOrderLane {
     private void tuned(FastPlayer start, List<double[]> rects, int was, int longer, int count, boolean once) {
         steers(start, rects, was - 1);
         config.once = once;
-        config.brief = !once && BEYOND_BRIEF;
+        config.brief = !once;
+        config.patience = once ? Integer.MAX_VALUE : BEYOND_PATIENCE;
         int tuned = config.tuned;
         int target = config.target;
         config.tuned = count;
@@ -318,6 +336,7 @@ final class RouteOrderLane {
         config.sooner = Integer.MAX_VALUE;
         config.once = false;
         config.brief = false;
+        config.patience = Integer.MAX_VALUE;
     }
 
     private void level(FastPlayer start, List<double[]> rects, RouteOrderLabel end, int was, int longer) {

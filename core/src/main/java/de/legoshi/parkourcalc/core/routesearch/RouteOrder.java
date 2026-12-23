@@ -107,6 +107,7 @@ final class RouteOrder {
     private static final double LOW_ROOF = 0.5;
     private static final double PROVED_MISS = Double.parseDouble(System.getProperty("pkc.order.proved", "0.003"));
     private static final int DUCKED = 3;
+    private static final int LOW = -2;
     private static final int JUMPED = 12;
     private static final int BEHIND = 2;
     private static final double QUICK_SECONDS = Double.parseDouble(System.getProperty("pkc.order.quickSeconds", "3"));
@@ -172,6 +173,8 @@ final class RouteOrder {
     private Map<List<Object>, RouteOrderLabel> reaches;
     private Map<Integer, Integer> soonest = new ConcurrentHashMap<Integer, Integer>();
     private static final double EVEN = 0.5;
+    private static final boolean HOPPED = !"false".equals(System.getProperty("pkc.order.hopped"));
+    private final Set<List<Object>> hoppedBefore = Collections.synchronizedSet(new HashSet<List<Object>>());
     private final Set<String> refused = Collections.synchronizedSet(new HashSet<String>());
     int joins;
     int wholes;
@@ -349,16 +352,16 @@ final class RouteOrder {
         known = new ArrayList<Step>(out.values());
         if (SELF && at.surface >= 0 && !map.surfaces[at.surface].bouncy) {
             double height = map.surfaces[at.surface].height;
-            known.add(new Step(at, map.ceilingsBetween(height, height + LOW_ROOF).length > 0 && (!ROOFS || roofed(at, height)) ? DUCKED : JUMPED, PlanMap.NONE));
+            known.add(new Step(at, map.ceilingsBetween(height, height + LOW_ROOF).length > 0 && (!ROOFS || roofed(at.x, at.z, height)) ? DUCKED : JUMPED, PlanMap.NONE));
         }
         steps.put(at, known);
         return known;
     }
 
-    private boolean roofed(RouteChainMap.Node at, double height) {
+    private boolean roofed(double x, double z, double height) {
         for (double[] b : map.blocks) {
             double under = b[4] - WindowScene.BODY - height;
-            if (under > -PlanReach.SAME && under < LOW_ROOF && Math.max(b[0] - at.x, at.x - b[1]) < ROOF_BESIDE && Math.max(b[2] - at.z, at.z - b[3]) < ROOF_BESIDE) {
+            if (under > -PlanReach.SAME && under < LOW_ROOF && Math.max(b[0] - x, x - b[1]) < ROOF_BESIDE && Math.max(b[2] - z, z - b[3]) < ROOF_BESIDE) {
                 return true;
             }
         }
@@ -384,6 +387,7 @@ final class RouteOrder {
         double slack;
         double gain;
         double rank;
+        boolean first;
 
         private Swap(RouteOrderLabel from, RouteOrderLabel to, List<Step> way, double gain) {
             this.from = from;
@@ -476,9 +480,13 @@ final class RouteOrder {
             start.node = start.node == null ? chain.on(start.surface, start.x[0], start.z[0]) : start.node;
             known.add(0, start);
         }
+        if (end != flew) {
+            apart.clear();
+        }
         reaches = end == flew ? reaches : new ConcurrentHashMap<List<Object>, RouteOrderLabel>();
         flew = end;
         soonest = new ConcurrentHashMap<Integer, Integer>();
+        hoppedBefore.clear();
         Map<List<Object>, RouteOrderLabel> flown = reaches;
         Map<List<Object>, Swap> all = new LinkedHashMap<List<Object>, Swap>();
         for (int i = 0; i + 1 < known.size(); i++) {
@@ -508,7 +516,7 @@ final class RouteOrder {
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {
             run(crew, config.threads, i -> {
-                for (Swap swap = next(queue); swap != null && (asked.get() < most || swap.gain >= LARGE && asked.get() < LARGER * most || landings.isEmpty() && asked.get() < BARREN * most) && !config.stopped.getAsBoolean(); swap = next(queue)) {
+                for (Swap swap = next(queue); swap != null && (swap.first || asked.get() < most || swap.gain >= LARGE && asked.get() < LARGER * most || landings.isEmpty() && asked.get() < BARREN * most) && !config.stopped.getAsBoolean(); swap = next(queue)) {
                     onwards(swap, flown, asked);
                     if (swap.at == null) {
                         continue;
@@ -525,6 +533,10 @@ final class RouteOrder {
                         }
                         soonest.merge(swap.to.tick, swap.at.tick, Math::min);
                         landings.add(swap.at);
+                        List<Swap> hopped = hopped(swap);
+                        synchronized (queue) {
+                            queue.addAll(hopped);
+                        }
                         if (TELLS) {
                             StringBuilder way = new StringBuilder();
                             swap.way.forEach(step -> way.append(' ').append(step.ladder >= 0 ? "l" : "").append(chain.name(step.to)));
@@ -538,6 +550,36 @@ final class RouteOrder {
         }
         joined(end, landings, LOOSER);
         return landings.size();
+    }
+
+    private List<Swap> hopped(Swap swap) {
+        List<Swap> out = new ArrayList<Swap>();
+        List<RouteOrderLabel> hops = new ArrayList<RouteOrderLabel>();
+        for (RouteOrderLabel at = swap.at; HOPPED && at != null && at != swap.from; at = at.before) {
+            hops.add(0, at);
+        }
+        for (int k = 0; k < hops.size() && hops.size() == swap.way.size(); k++) {
+            RouteOrderLabel hop = hops.get(k);
+            RouteChainMap.Node on = hop.before.node;
+            if (hop.run < DUCKED - 1 || on == null || on.surface < 0 || hop.before.bounce > 0.0) {
+                continue;
+            }
+            RouteOrderLabel at = hop.before;
+            if (!roofed(at.x[at.tick], at.z[at.tick], map.surfaces[on.surface].height)) {
+                continue;
+            }
+            List<Step> way = new ArrayList<Step>(swap.way);
+            way.add(k, new Step(on, DUCKED, PlanMap.NONE));
+            List<Object> key = new ArrayList<Object>(Arrays.<Object>asList(swap.from.tick, swap.to.tick));
+            way.forEach(other -> key.addAll(Arrays.<Object>asList(other.to.surface, other.ladder)));
+            if (hoppedBefore.add(key)) {
+                Swap more = new Swap(swap.from, swap.to, way, swap.gain);
+                more.first = true;
+                more.rank = Double.MAX_VALUE;
+                out.add(more);
+            }
+        }
+        return out;
     }
 
     private void jumps(List<RouteOrderLabel> known, Map<List<Object>, Swap> all) {
@@ -640,6 +682,9 @@ final class RouteOrder {
         synchronized (queue) {
             while (!queue.isEmpty()) {
                 Swap swap = queue.poll();
+                if (swap.first) {
+                    return swap;
+                }
                 double now = swap.hoped();
                 double rank = now - swap.alike();
                 if (now > 0.0 && (rank >= swap.rank || queue.isEmpty())) {
@@ -658,7 +703,7 @@ final class RouteOrder {
     private void onwards(Swap swap, Map<List<Object>, RouteOrderLabel> flown, AtomicInteger asked) {
         Step step = swap.way.get(swap.flown++);
         swap.key.add(step.to.surface);
-        swap.key.add(step.ladder);
+        swap.key.add(step.ladder < 0 && step.ticks == DUCKED && swap.at.surface == step.to.surface ? LOW : step.ladder);
         boolean ends = swap.to.ends && swap.flown == swap.way.size();
         swap.key.add(ends);
         RouteOrderLabel best = flown.get(swap.key);
@@ -828,11 +873,13 @@ final class RouteOrder {
         return flight.solve(first, hops, 0.0, 0.0, null, FAR) || first.miss <= FAR;
     }
 
+    final Map<String, RouteOrderLabel> apart = new ConcurrentHashMap<String, RouteOrderLabel>();
+
     int spread(RouteOrderLabel was, Collection<RouteOrderLabel> near, int beyond) {
         List<RouteOrderLabel> known = placed(was);
         Map<String, RouteOrderLabel> orders = new HashMap<String, RouteOrderLabel>();
         for (RouteOrderLabel label : near) {
-            if (label.tick < was.tick - 1) {
+            if (label.tick < was.tick - 1 + beyond) {
                 orders.merge(order(label), label, (a, b) -> b.tick < a.tick ? b : a);
             }
         }
@@ -1172,6 +1219,10 @@ final class RouteOrder {
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? new RouteOrderFlight(scene, longest) : used;
             RouteOrderLabel made = fits(flight, firsts.get(i)) ? flight.whole(all.get(i), goalRects()) : null;
+            if (made == null && quick) {
+                all.get(i).miss = firsts.get(i).miss;
+                apart.merge(order(all.get(i)), all.get(i), (a, b) -> b.tick < a.tick ? b : a);
+            }
             if (made != null && made.miss > SOLVED && made.miss < BENDS && !stiff.contains(Math.round(Math.sqrt(made.miss) * GRAINS))) {
                 RouteOrderLabel bent = flight.cornered(made, goalRects(), true, () -> config.stopped.getAsBoolean() || least.get() <= all.get(i).tick);
                 if (config.note != null) {
