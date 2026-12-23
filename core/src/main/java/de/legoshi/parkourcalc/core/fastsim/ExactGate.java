@@ -1,0 +1,79 @@
+package de.legoshi.parkourcalc.core.fastsim;
+
+import java.util.Map;
+import java.util.TreeMap;
+
+final class ExactGate {
+
+    static final double REST = (0.0D - 0.08D) * 0.9800000190734863D;
+    private static final double LEVEL = 1.0e-9;
+
+    final ProofSearch.Goal top;
+    ProofSearch.Goal banned;
+    ProofSearch.Goal[] barred = {};
+    ProofSearch.Goal pinned;
+    int pinTick = -1;
+    private Map<Integer, TreeMap<Double, ProofSet>> now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
+    private Map<Integer, TreeMap<Double, ProofSet>> whole;
+    private boolean strange;
+
+    ExactGate(ProofSearch.Goal top) {
+        this.top = top;
+    }
+
+    synchronized void begin() {
+        now = new TreeMap<Integer, TreeMap<Double, ProofSet>>();
+        strange = false;
+    }
+
+    synchronized void end(boolean complete) {
+        if (complete && !strange) whole = now;
+    }
+
+    synchronized Map<Integer, TreeMap<Double, ProofSet>> arrivals() {
+        return whole;
+    }
+
+    private static boolean on(ProofSearch.Goal top, ProofNode node, double low, double high) {
+        return node.ground && top.y >= low - LEVEL && top.y <= high + LEVEL;
+    }
+
+    private static boolean inside(ProofSearch.Goal top, ProofNode node, double low, double high) {
+        return high - low < LEVEL && node.set.support(1, 0, 0) <= top.maxX && -node.set.support(-1, 0, 0) >= top.minX
+                && node.set.support(0, 1, 0) <= top.maxZ && -node.set.support(0, -1, 0) >= top.minZ;
+    }
+
+    boolean bans(ProofNode node, double low, double high) {
+        for (ProofSearch.Goal b : barred) if (on(b, node, low, high) && inside(b, node, low, high)) return true;
+        return banned != null && on(banned, node, low, high) && inside(banned, node, low, high);
+    }
+
+    ProofNode pin(ProofNode node, double low, double high) {
+        if (pinned == null || node.tick != pinTick) return node;
+        if (!on(pinned, node, low, high)) return null;
+        ProofSet part = node.set.cutPlace(ProofSet.X, pinned.minX, pinned.maxX);
+        if (part != null) part = part.cutPlace(ProofSet.Z, pinned.minZ, pinned.maxZ);
+        if (part == null || part.empty()) return null;
+        ProofTiles.Tile own = node.tile == null ? new ProofTiles.Tile(-1, pinned.minX, pinned.maxX, pinned.minZ, pinned.maxZ)
+                : new ProofTiles.Tile(node.tile.id, Math.max(node.tile.x0, pinned.minX), Math.min(node.tile.x1, pinned.maxX), Math.max(node.tile.z0, pinned.minZ), Math.min(node.tile.z1, pinned.maxZ));
+        return new ProofNode(node.tick, node.y, node.vy, node.ground, node.cellX, node.cellZ, node.gait, part, own);
+    }
+
+    boolean take(ProofNode node, double low, double high, double slowest, double fastest) {
+        if (!on(top, node, low, high)) return false;
+        ProofSet part = node.set.cutPlace(ProofSet.X, top.minX, top.maxX);
+        if (part != null) part = part.cutPlace(ProofSet.Z, top.minZ, top.maxZ);
+        if (part == null || part.empty()) return false;
+        boolean single = fastest - slowest < LEVEL;
+        ProofSet usual = part.in(ExactSetShape.USUAL);
+        synchronized (this) {
+            strange |= !single;
+            TreeMap<Double, ProofSet> tick = now.get(node.tick);
+            if (tick == null) now.put(node.tick, tick = new TreeMap<Double, ProofSet>());
+            ProofSet known = tick.get(node.vy);
+            if (known == null) tick.put(node.vy, usual.copy());
+            else known.join(usual);
+        }
+        return single && inside(top, node, low, high);
+    }
+}
