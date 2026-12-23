@@ -76,6 +76,7 @@ final class RouteOrderDives {
     private final float[] given;
     private final int[] pressed;
     private String arrived = "";
+    private final StringBuilder rests = new StringBuilder();
     private int[] bestKeys;
     private float[] bestYaws;
     int catches;
@@ -186,7 +187,7 @@ final class RouteOrderDives {
     }
 
     String held() {
-        StringBuilder out = new StringBuilder(arrived);
+        StringBuilder out = new StringBuilder(arrived).append(rests);
         for (Catch at : held) {
             out.append(String.format(Locale.ROOT, " %d:%.2f", at.keys.length, at.player.posY));
         }
@@ -209,13 +210,15 @@ final class RouteOrderDives {
         c.maxWork = FINISH_WORK;
         c.cancelled = () -> over.getAsBoolean() || System.nanoTime() - began > FINISH_NANOS;
         c.onRoute = (pressed, turned) -> {
-            int before = best();
+            int was = best();
             finished(fall, at, pressed, turned);
-            if (best() < before) {
+            if (best() < was) {
                 found.accept(bestKeys, bestYaws);
             }
         };
+        int before = best();
         new PlanSearch(later[0], later, at.player.copy(), fall.until == keys.length ? goal : landing(fall), c).run();
+        rests.append(String.format(Locale.ROOT, " rest %d to %d in %.2f s", before, best(), (System.nanoTime() - began) / 1.0e9));
     }
 
     private void finished(Fall fall, Catch at, int[] pressed, float[] turned) {
