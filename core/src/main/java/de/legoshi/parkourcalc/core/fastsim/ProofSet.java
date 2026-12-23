@@ -351,8 +351,9 @@ class ProofSet {
         for (ProofSet from : others) {
             double[] theirs = from.in(shape).bound;
             if (apart(theirs, tolerance)) continue;
+            if (!gains(bound, theirs, tolerance)) return this;
             if (part == null) part = new double[bound.length];
-            if (!least(bound, theirs, tolerance, part)) return this;
+            least(bound, theirs, tolerance, part);
             if (EACH_MEET) {
                 ProofSet own = new ProofSet(shape, part);
                 if (own.empty() || !own.tighten((1 << shape.half) - 1, (1L << shape.width) - 1, 0)) continue;
@@ -399,15 +400,17 @@ class ProofSet {
         return least < -tolerance;
     }
 
-    private static boolean least(double[] mine, double[] theirs, double tolerance, double[] out) {
-        double gain = 0;
+    private static boolean gains(double[] mine, double[] theirs, double tolerance) {
+        for (int i = 0; i < mine.length; i++) if (mine[i] - (theirs[i] + tolerance) > WORTH) return true;
+        return false;
+    }
+
+    private static void least(double[] mine, double[] theirs, double tolerance, double[] out) {
         for (int i = 0; i < mine.length; i++) {
             double value = theirs[i] + tolerance;
             double own = mine[i];
-            if (own - value > gain) gain = own - value;
             out[i] = value < own ? value : own;
         }
-        return gain > WORTH;
     }
 
     private static void most(double[] all, double[] part) {
@@ -544,7 +547,9 @@ class ProofSet {
 
     ProofSet cutPlaces(double lowX, double highX, double lowZ, double highZ) {
         ProofSet part = cutPlace(X, lowX, highX);
-        return part == null ? null : part.cutPlace(Z, lowZ, highZ);
+        if (part == null) return null;
+        if (part == this || part.shared || part.getClass() != ProofSet.class) return part.cutPlace(Z, lowZ, highZ);
+        return part.cut(Z, shape.zero, lowZ, highZ, true);
     }
 
     ProofSet cutPlaces(double[] place) {
@@ -574,9 +579,13 @@ class ProofSet {
         double top = Math.min(most, bound[over]);
         double bottom = Math.min(least, bound[under]);
         if (top + bottom < -HOLLOW * scale()) return null;
+        if (!EXACT) {
+            ProofSet part = clipped(up, column, top, bottom, false);
+            if (part != null && pair != null) part.pair = pair.clone();
+            return part;
+        }
         ProofSet set = new ProofSet(shape, bound.clone());
         if (pair != null) set.pair = pair.clone();
-        if (!EXACT) return set.clip(up, column, top, bottom) ? set : null;
         set.bound[over] = top;
         set.bound[under] = bottom;
         return set.tighten(1 << up, 1L << column, up, true) ? set : null;
@@ -591,30 +600,40 @@ class ProofSet {
     }
 
     private ProofSet cut(int axis, int column, double low, double high) {
+        return cut(axis, column, low, high, false);
+    }
+
+    private ProofSet cut(int axis, int column, double low, double high, boolean mine) {
         int up = axis == X ? 0 : shape.angles / 4;
         int over = up * shape.width + column;
         int under = (up + shape.half) * shape.width + column;
-        if (bound[over] <= high && bound[under] <= -low) return copy();
+        if (bound[over] <= high && bound[under] <= -low) return mine ? this : copy();
         double top = Math.min(high, bound[over]);
         double bottom = Math.min(-low, bound[under]);
         if (top + bottom < -HOLLOW * scale()) return null;
-        ProofSet set = new ProofSet(shape, bound.clone());
-        if (pair != null) set.pair = pair.clone();
+        boolean above = high < bound[over];
+        boolean beneath = -low < bound[under];
+        double pad = pair == null ? 0.0 : 32 * ROUNDING * scale();
+        ProofSet set;
         if (EXACT) {
+            set = new ProofSet(shape, bound.clone());
             set.bound[over] = top;
             set.bound[under] = bottom;
             if (!set.tighten(1 << up, 1L << column, up, true)) return null;
-        } else if (!set.clip(up, column, top, bottom)) return null;
+        } else {
+            set = clipped(up, column, top, bottom, mine);
+            if (set == null) return null;
+        }
         if (pair == null) return set;
-        double pad = 32 * ROUNDING * scale();
-        if (high < bound[over]) set.pair = shape.pairs().cut(set.pair, axis, column, true, high, pad);
-        if (-low < bound[under]) set.pair = shape.pairs().cut(set.pair, axis, column, false, -low, pad);
+        set.pair = pair.clone();
+        if (above) set.pair = shape.pairs().cut(set.pair, axis, column, true, high, pad);
+        if (beneath) set.pair = shape.pairs().cut(set.pair, axis, column, false, -low, pad);
         if (shape.pairs().meetDiagonal(set.pair, set.bound) && !set.tighten((1 << shape.half) - 1, 0, up)) return null;
         shape.pairs().takeDiagonal(set.pair, set.bound);
         return set;
     }
 
-    private boolean clip(int up, int column, double top, double bottom) {
+    private ProofSet clipped(int up, int column, double top, double bottom, boolean mine) {
         double[] h = bound;
         double scale = scale();
         double[] plane = new double[shape.plane];
@@ -642,7 +661,13 @@ class ProofSet {
         for (int k = 0; k < shape.width; k++) {
             double a = plane[1 + k];
             double b = k == shape.speed ? plane[0] : plane[shape.count + 2 + k];
-            if (a + b < -tolerance) return false;
+            if (a + b < -tolerance) return null;
+        }
+        ProofSet set = mine ? this : new ProofSet(shape, bound.clone());
+        h = set.bound;
+        for (int k = 0; k < shape.width; k++) {
+            double a = plane[1 + k];
+            double b = k == shape.speed ? plane[0] : plane[shape.count + 2 + k];
             gainUp = Math.max(gainUp, h[row + k] - a);
             gainBack = Math.max(gainBack, h[back + k] - b);
             if (LOCAL) {
@@ -655,11 +680,11 @@ class ProofSet {
         if (LOCAL) {
             if (gainUp > WORTH) shape.around(h, up, old, 0, scale);
             if (gainBack > WORTH) shape.around(h, up + shape.half, old, shape.width, scale);
-            return true;
+            return set;
         }
         if (gainUp > WORTH) shape.around(h, up, scale);
         if (gainBack > WORTH) shape.around(h, up + shape.half, scale);
-        return true;
+        return set;
     }
 
     private boolean tighten(int axes, long columns, int firstAxis) {
@@ -673,6 +698,7 @@ class ProofSet {
         double[] b = new double[room];
         int[] before = new int[room];
         int[] after = new int[room];
+        int[] todo = new int[3 * room];
         for (int round = 0; round < HALF_ROUNDS && (axes != 0 || columns != 0); round += 2) {
             for (int step = 0; step < shape.half && axes != 0; step++) {
                 int p = (firstAxis + step) % shape.half;
@@ -683,7 +709,7 @@ class ProofSet {
                 b[0] = h[back + shape.speed];
                 System.arraycopy(h, row, b, 1, shape.width);
                 System.arraycopy(h, back, b, shape.count + 2, shape.count);
-                int changed = LOCAL ? shape.planes.close(b, before, after, scale) : ExactSetShape.relax(shape.planeX, shape.planeY, b, shape.plane, before, after, scale);
+                int changed = LOCAL ? shape.planes.close(b, before, after, todo, scale) : ExactSetShape.relax(shape.planeX, shape.planeY, b, shape.plane, before, after, scale);
                 if (changed < 0) return false;
                 if (changed == 0) continue;
                 for (int k = 0; k < shape.width; k++) {
@@ -701,7 +727,7 @@ class ProofSet {
                 for (int p = 0, i = k; p < shape.angles; p++, i += shape.width) b[p] = h[i];
                 int changed = single && round == 0
                     ? shape.relaxAround(b, firstAxis, before, after, scale)
-                    : LOCAL ? shape.turns.close(b, before, after, scale) : ExactSetShape.relax(shape.px, shape.pz, b, shape.angles, before, after, scale);
+                    : LOCAL ? shape.turns.close(b, before, after, todo, scale) : ExactSetShape.relax(shape.px, shape.pz, b, shape.angles, before, after, scale);
                 if (changed < 0) return false;
                 if (changed == 0) continue;
                 for (int p = 0, i = k; p < shape.angles; p++, i += shape.width) {
