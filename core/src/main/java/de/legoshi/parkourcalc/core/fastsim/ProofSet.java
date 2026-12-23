@@ -8,6 +8,7 @@ class ProofSet {
     static final int X = 0;
     static final int Z = 1;
 
+    private static final boolean LOCAL = !"false".equals(System.getProperty("pkc.proofset.local"));
     private static final int HALF_ROUNDS = Integer.getInteger("pkc.proofset.halves", 3);
     private static final double WORTH = ExactSetShape.WORTH;
     private static final double ROUNDING = ExactSetShape.ROUNDING;
@@ -580,6 +581,7 @@ class ProofSet {
         double[] h = bound;
         double scale = scale();
         double[] plane = new double[shape.plane];
+        double[] old = LOCAL ? new double[2 * shape.width] : null;
         int row = up * shape.width;
         int back = (up + shape.half) * shape.width;
         plane[0] = h[back + shape.speed];
@@ -589,11 +591,13 @@ class ProofSet {
         int under = column == shape.speed ? 0 : shape.count + 2 + column;
         if (top < plane[over]) {
             plane[over] = top;
-            shape.clips[over].apply(plane, scale);
+            if (LOCAL) shape.clips[over].near(plane, scale);
+            else shape.clips[over].apply(plane, scale);
         }
         if (bottom < plane[under]) {
             plane[under] = bottom;
-            shape.clips[under].apply(plane, scale);
+            if (LOCAL) shape.clips[under].near(plane, scale);
+            else shape.clips[under].apply(plane, scale);
         }
         double tolerance = HOLLOW * scale;
         double gainUp = 0;
@@ -604,8 +608,17 @@ class ProofSet {
             if (a + b < -tolerance) return false;
             gainUp = Math.max(gainUp, h[row + k] - a);
             gainBack = Math.max(gainBack, h[back + k] - b);
+            if (LOCAL) {
+                old[k] = h[row + k];
+                old[shape.width + k] = h[back + k];
+            }
             h[row + k] = a;
             h[back + k] = b;
+        }
+        if (LOCAL) {
+            if (gainUp > WORTH) shape.around(h, up, old, 0, scale);
+            if (gainBack > WORTH) shape.around(h, up + shape.half, old, shape.width, scale);
+            return true;
         }
         if (gainUp > WORTH) shape.around(h, up, scale);
         if (gainBack > WORTH) shape.around(h, up + shape.half, scale);
@@ -633,7 +646,7 @@ class ProofSet {
                 b[0] = h[back + shape.speed];
                 System.arraycopy(h, row, b, 1, shape.width);
                 System.arraycopy(h, back, b, shape.count + 2, shape.count);
-                int changed = ExactSetShape.relax(shape.planeX, shape.planeY, b, shape.plane, before, after, scale);
+                int changed = LOCAL ? shape.planes.close(b, before, after, scale) : ExactSetShape.relax(shape.planeX, shape.planeY, b, shape.plane, before, after, scale);
                 if (changed < 0) return false;
                 if (changed == 0) continue;
                 for (int k = 0; k < shape.width; k++) {
@@ -651,7 +664,7 @@ class ProofSet {
                 for (int p = 0, i = k; p < shape.angles; p++, i += shape.width) b[p] = h[i];
                 int changed = single && round == 0
                     ? shape.relaxAround(b, firstAxis, before, after, scale)
-                    : ExactSetShape.relax(shape.px, shape.pz, b, shape.angles, before, after, scale);
+                    : LOCAL ? shape.turns.close(b, before, after, scale) : ExactSetShape.relax(shape.px, shape.pz, b, shape.angles, before, after, scale);
                 if (changed < 0) return false;
                 if (changed == 0) continue;
                 for (int p = 0, i = k; p < shape.angles; p++, i += shape.width) {
