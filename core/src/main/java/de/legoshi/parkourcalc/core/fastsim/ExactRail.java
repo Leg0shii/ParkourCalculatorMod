@@ -66,7 +66,7 @@ final class ExactRail implements ExactLookAhead {
         }
     }
 
-    private static double[] frame(List<FastPlayer> path, ProofSearch.Goal goal, double room) {
+    static double[] frame(List<FastPlayer> path, ProofSearch.Goal goal, double room) {
         double[] frame = {goal.minX, goal.y, goal.minZ, goal.maxX, goal.y, goal.maxZ};
         for (FastPlayer q : path) {
             frame[0] = Math.min(frame[0], q.posX);

@@ -69,4 +69,30 @@ public class ExactSlackTest {
         assertEquals(missed, slack.worth(0, 45), 1.0e-9);
         assertTrue(slack.toString(), slack.worth(RUN, RUN + 45) > slack.worth(0, 45));
     }
+
+    @Test
+    public void theWorstStretchIsAskedFirstForFourLessThenTwoThenOne() throws Exception {
+        ExactSlack slack = along(way(LOOP));
+        ExactSlack.Spot worst = slack.take();
+        assertTrue(slack.toString(), worst.from < RUN + LOOP && worst.to > RUN);
+        assertEquals(4, worst.less);
+        ExactSlack.Spot other = slack.take();
+        assertTrue(other == null || other.overlap(worst.from, worst.to) < 0.2);
+        slack.answered(worst, false, true);
+        assertEquals(2, worst.less);
+        slack.answered(worst, false, false);
+        assertEquals(2, worst.less);
+        slack.answered(worst, true, true);
+        assertEquals(2, worst.less);
+        slack.answered(worst, false, true);
+        assertEquals(1, worst.less);
+    }
+
+    @Test
+    public void aStretchIsLeftAloneAfterAllItsQuestions() throws Exception {
+        ExactSlack slack = along(way(LOOP));
+        int asked = 0;
+        for (ExactSlack.Spot next = slack.take(); next != null && asked < 1000; next = slack.take(), asked++) slack.answered(next, false, true);
+        assertTrue(asked > 6 && asked < 1000);
+    }
 }
