@@ -40,6 +40,56 @@ public final class RouteJointProbe {
         }
     }
 
+    private static String told(RouteJointPool pool, RouteJointPool.Row row, RouteJointCut cut, int[] keys, float[] yaws) {
+        StringBuilder out = new StringBuilder(cut.prices == null ? "box" : "sum");
+        RouteJointScript s = new RouteJointScript(pool.world, pool.worlds, pool.start, keys, yaws);
+        int slots = cut.legs.length;
+        for (int last = slots - 1; last < row.legs.length; last++) {
+            if (!cut.forbids(row.legs, row.counts, last)) {
+                continue;
+            }
+            int from = last - slots + 1;
+            for (int k = 0; k < slots; k++) {
+                RouteJointPool.Leg leg = row.legs[from + k];
+                double v = cut.value(k, cut.at(k, leg.id), k == 0 ? 0 : row.counts[from + k - 1]);
+                double real = 0.0;
+                for (int side = 0; side < 2 && cut.prices != null; side++) {
+                    double[] price = cut.prices[k + side];
+                    if (price == null) {
+                        continue;
+                    }
+                    int t = s.stays.get(from + k + side - 1).first;
+                    RouteJointScript.Step before = s.steps[t - 1];
+                    double mx = before.stopX ? 0.0 : s.path[t][0] - s.path[t - 1][0];
+                    double mz = before.stopZ ? 0.0 : s.path[t][1] - s.path[t - 1][1];
+                    double sum = price[0] * (s.path[t][0] - price[4]) + price[1] * (mx - price[5]) + price[2] * (s.path[t][1] - price[6]) + price[3] * (mz - price[7]);
+                    real += side == 0 ? -sum : sum;
+                }
+                out.append(String.format(Locale.ROOT, " | c%d #%d of %d %.2e real %.2e%s", k == 0 ? 0 : row.counts[from + k - 1], leg.id, cut.legs[k].length, v, real, real < v - 1.0e-9 ? " <<< " + shape(leg) : ""));
+            }
+            break;
+        }
+        return out.toString();
+    }
+
+    public static String wrongs(RouteJointRows rows, java.util.List<int[]> keys, java.util.List<float[]> yaws) {
+        RouteJointPool pool = rows.pool;
+        int asked = 0;
+        int wrong = 0;
+        pool.looking = true;
+        for (int i = 0; i < keys.size(); i++) {
+            RouteJointPool.Row row = pool.row(keys.get(i), yaws.get(i), true);
+            asked += row == null ? 0 : 1;
+            java.util.List<RouteJointCut> why = row == null ? new java.util.ArrayList<RouteJointCut>() : pool.refusals(row);
+            wrong += why.isEmpty() ? 0 : 1;
+            for (int c = 0; c < why.size() && wrong < 6; c++) {
+                System.out.println("WHY " + told(pool, row, why.get(c), keys.get(i), yaws.get(i)));
+            }
+        }
+        pool.looking = false;
+        return "WRONG " + wrong + " of " + asked + " known routes refused";
+    }
+
     private static final boolean detail = Boolean.getBoolean("pkc.joint.detail");
 
     public static String lacks(RouteJointRows rows, String name, int[] keys, float[] yaws) {
@@ -80,7 +130,7 @@ public final class RouteJointProbe {
         pool.over = () -> false;
         for (int kind = 0; kind < 4; kind++) {
             pool.thin(kind > 1);
-            pool.exact = kind % 2 == 1;
+            pool.exact(kind % 2 == 1);
             for (int a = 0; a <= row.counts.length; a++) {
                 for (int b = a - 1; b < row.counts.length; b++) {
                     if (b + 1 < row.legs.length && !pool.holds(row, a, b)) {
@@ -96,6 +146,123 @@ public final class RouteJointProbe {
                 }
             }
         }
+        return out.toString();
+    }
+
+    public static String stuck(RouteJointRows rows, String name, int[] keys, float[] yaws) {
+        RouteJointPool pool = rows.pool;
+        pool.over = () -> false;
+        java.util.Map<Integer, List<double[][][]>> had = new java.util.HashMap<Integer, List<double[][][]>>();
+        for (RouteJointPool.Leg leg : pool.flights()) {
+            had.put(leg.id, new java.util.ArrayList<double[][][]>(leg.shapes));
+        }
+        java.util.Map<List<Integer>, double[][][]> walked = new java.util.HashMap<List<Integer>, double[][][]>(pool.ground);
+        pool.looking = true;
+        RouteJointPool.Row row = pool.row(keys, yaws, true);
+        pool.looking = false;
+        java.util.Map<List<Integer>, double[][][]> more = new java.util.HashMap<List<Integer>, double[][][]>(pool.ground);
+        pool.ground.clear();
+        pool.ground.putAll(walked);
+        if (row == null) {
+            return "STUCK " + name + " no row";
+        }
+        java.util.Map<Integer, List<double[][][]>> now = new java.util.HashMap<Integer, List<double[][][]>>();
+        for (RouteJointPool.Leg leg : row.legs) {
+            now.put(leg.id, new java.util.ArrayList<double[][][]>(leg.shapes));
+        }
+        StringBuilder out = new StringBuilder("STUCK " + name + " " + keys.length + " " + row);
+        RouteJointScript own = new RouteJointScript(pool.world, pool.worlds, pool.start, keys, yaws);
+        for (int kind = 0; kind < 4; kind++) {
+            pool.thin(kind > 1);
+            pool.exact(kind % 2 == 1);
+            boolean told = false;
+            for (int width = 0; width <= row.counts.length && !told; width++) {
+                for (int a = 0; a + width <= row.counts.length && !told; a++) {
+                    int b = a + width - 1;
+                    if (b + 1 >= row.legs.length) {
+                        continue;
+                    }
+                    for (RouteJointPool.Leg leg : row.legs) {
+                        List<double[][][]> keep = had.get(leg.id);
+                        leg.shapes.clear();
+                        leg.shapes.addAll(keep == null ? now.get(leg.id) : keep);
+                    }
+                    if (pool.holds(row, a, b)) {
+                        continue;
+                    }
+                    RouteJointPlan bad = pool.lastPlan;
+                    double cost = pool.lastCost;
+                    int from = Math.max(0, a - 1);
+                    RouteJointPool.Row part = row.part(from, Math.min(row.legs.length - 1, b + 2));
+                    int far = from == 0 ? 0 : own.stays.get(from - 1).first - 1;
+                    RouteJointPlan good = pool.plan(part, 0);
+                    good.window(a - from, b - from);
+                    int shift = Integer.MIN_VALUE;
+                    int t0 = b + 1 < row.counts.length ? own.stays.get(b + 1).first : own.steps.length;
+                    shift = t0 - good.n;
+                    for (int t = good.first; t <= good.n; t++) {
+                        if (t + shift < 0) {
+                            continue;
+                        }
+                        good.x[t] = own.path[t + shift][0];
+                        good.z[t] = own.path[t + shift][1];
+                        if (t < good.n) {
+                            good.chain.thrustX[t] = own.thrust[t + shift][0];
+                            good.chain.thrustZ[t] = own.thrust[t + shift][1];
+                            good.cutX[t] = own.steps[t + shift].cutX;
+                            good.cutZ[t] = own.steps[t + shift].cutZ;
+                        }
+                    }
+                    good.warm = true;
+                    double right = good.settle(1.0e-13);
+                    for (int k = 2 * good.first + 2; k <= 2 * good.n + 1; k++) {
+                        if (good.chain.low[k] > good.chain.high[k]) {
+                            out.append(String.format(Locale.ROOT, "%n clash at tick %d %s from %.5f to %.5f", k / 2, k % 2 == 0 ? "x" : "z", good.chain.low[k], good.chain.high[k]));
+                            int tt = k / 2;
+                            for (int what = 0; what < 4; what++) {
+                                double px = good.x[tt];
+                                double pz = good.z[tt];
+                                double[][] rects = what == 0 ? tt < good.n ? good.script.sweep(good.steps[tt], px, pz, tt) : good.script.still(good.steps[tt - 1], px, pz, tt - 1) : what == 1 ? good.script.edges(good.steps[tt - 1], px, pz, tt - 1) : what == 2 ? tt < good.n ? good.script.tops(good.steps[tt], px, pz, tt) : new double[0][] : good.script.ends(good.steps[tt - 1], px, pz, tt - 1);
+                                for (double[] r : rects) {
+                                    if (px > r[0] - 0.4 && px < r[1] + 0.4 && pz > r[2] - 0.4 && pz < r[3] + 0.4) {
+                                        out.append(String.format(Locale.ROOT, "%n    %s %.3f %.3f %.3f %.3f for %.4f %.4f", what == 0 ? "wall" : what == 1 ? "roof" : what == 2 ? "floor" : "step", r[0], r[1], r[2], r[3], px, pz));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for (int t = good.first; cost > 1.0 && t < good.n && t + shift >= 0; t++) {
+                        if (own.steps[t + shift].slips) {
+                            double[] q = own.path[t + shift + 1];
+                            for (double[] r : RouteJointScript.boxes(pool.world, RouteJointScript.floor(q[0]), RouteJointScript.floor(q[1]), own.steps[t + shift].from - 1.0, own.steps[t + shift].from + 3.0)) {
+                                if (q[0] > r[0] - 0.9 && q[0] < r[3] + 0.9 && q[1] > r[2] - 0.9 && q[1] < r[5] + 0.9) {
+                                    out.append(String.format(Locale.ROOT, "%n  BOX x %.3f %.3f y %.3f %.3f z %.3f %.3f", r[0], r[3], r[1], r[4], r[2], r[5]));
+                                }
+                            }
+                        }
+                    }
+                    java.util.List<String> x = bad.choices();
+                    java.util.List<String> y = good.choices();
+                    java.util.List<String> both = new java.util.ArrayList<String>(x);
+                    both.retainAll(y);
+                    x.removeAll(both);
+                    y.removeAll(both);
+                    out.append(cost < 1.0 ? "" : "\n " + bad.where(6)).append(String.format(Locale.ROOT, "%n %s%s window %d..%d of %d ticks refused %.2e, told the way %.2e, bans %d, only stuck %s, only real %s", kind > 1 ? "thin " : "", kind % 2 == 1 ? "exact" : "wide", a, b, good.n - good.first, cost, right, bad.banned.size(), x, y));
+                    for (int t = good.first; t < good.n && t + shift >= 0 && good.n - good.first < 60; t++) {
+                        RouteJointScript.Step g = own.steps[t + shift];
+                        out.append(String.format(Locale.ROOT, "%n   tick %d y %.4f>%.4f %s push %.4f of %.4f plan %.4f at %.4f %.4f plan %.4f %.4f lost %d", t, g.from, g.to,
+                                (g.grounded ? "ground " : "") + (g.jump ? "jump " : "") + (g.soft ? "soft " : "") + (g.walks ? "walks " : "") + (g.stands ? "stands " : "") + (g.rises ? "rises " : "") + (g.bumps ? "bumps " : "") + (g.slips ? "slips " : "") + (g.ladder ? "ladder " : "") + (g.climbs ? "climbs " : "") + (g.sneaks ? "sneaks " : "") + (g.stopX ? "stopX " : "") + (g.stopZ ? "stopZ " : "") + (g.wet ? "wet " : "") + (g.bounces ? "bounces " : ""),
+                                Math.hypot(own.thrust[t + shift][0], own.thrust[t + shift][1]), good.steps[t].radius, Math.hypot(bad.chain.thrustX[t], bad.chain.thrustZ[t]), own.path[t + shift][0], own.path[t + shift][1], bad.x[t], bad.z[t], bad.lost()));
+                    }
+                    told = true;
+                }
+            }
+        }
+        for (RouteJointPool.Leg leg : row.legs) {
+            leg.shapes.clear();
+            leg.shapes.addAll(now.get(leg.id));
+        }
+        pool.ground.putAll(more);
         return out.toString();
     }
 
@@ -131,7 +298,7 @@ public final class RouteJointProbe {
         for (int v = 0; v < hopeless.length; v++) {
             RouteJointPool.hopeless = hopeless[v];
             RouteJointPool.doubtMost = same[v];
-            pool.exact = true;
+            pool.exact(true);
             long t0 = System.nanoTime();
             int asked = 0;
             StringBuilder missed = new StringBuilder();
@@ -202,7 +369,7 @@ public final class RouteJointProbe {
                     continue;
                 }
                 System.out.println("FRESH none tried " + pool.freshTried);
-                if (pool.vary(1 << 20, true)) {
+                if (pool.vary(1 << 20, true, null)) {
                     System.out.println("VARY legs " + pool.legs());
                     continue;
                 }

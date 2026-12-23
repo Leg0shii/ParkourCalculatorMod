@@ -119,7 +119,8 @@ final class RouteJointLand {
         RouteJointScript.Step s = plan.steps[t];
         double degrees = Math.toDegrees(heading[t]);
         if (s.jump) {
-            keys[t] = FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP;
+            keys[t] = s.soft ? FastMovement.A | FastMovement.JUMP : FastMovement.W | FastMovement.SPRINT | FastMovement.JUMP;
+            degrees += s.soft ? 90.0 : 0.0;
         } else {
             keys[t] = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
             degrees += 45.0;
@@ -186,8 +187,8 @@ final class RouteJointLand {
                 vx -= (double) (sin(f) * MovementRules.SPRINT_JUMP_PUSH);
                 vz += (double) (cos(f) * MovementRules.SPRINT_JUMP_PUSH);
             }
-            float forward = idle[t] ? 0.0F : MovementRules.INPUT_SCALE;
-            float strafe = s.jump || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
+            float forward = s.soft || idle[t] ? 0.0F : MovementRules.INPUT_SCALE;
+            float strafe = s.jump && !s.soft || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
             if (s.sneaks) {
                 forward *= MovementRules.SNEAK_SCALE;
                 strafe *= MovementRules.SNEAK_SCALE;
@@ -539,8 +540,8 @@ final class RouteJointLand {
             vx -= (double) (sin(f) * MovementRules.SPRINT_JUMP_PUSH);
             vz += (double) (cos(f) * MovementRules.SPRINT_JUMP_PUSH);
         }
-        float forward = idle[t] ? 0.0F : MovementRules.INPUT_SCALE;
-        float strafe = s.jump || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
+        float forward = s.soft || idle[t] ? 0.0F : MovementRules.INPUT_SCALE;
+        float strafe = s.jump && !s.soft || idle[t] || strolls[t] ? 0.0F : MovementRules.INPUT_SCALE;
         if (s.sneaks) {
             forward *= MovementRules.SNEAK_SCALE;
             strafe *= MovementRules.SNEAK_SCALE;
