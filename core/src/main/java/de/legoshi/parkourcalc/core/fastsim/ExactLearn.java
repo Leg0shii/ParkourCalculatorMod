@@ -91,6 +91,7 @@ final class ExactLearn {
     private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.learn.spreads"));
     private static final boolean WEAK_FIRST = Boolean.parseBoolean(System.getProperty("pkc.learn.weakFirst", "false"));
     private static final int MOST_LANDINGS = 6;
+    private static final int FEW_LANDINGS = Integer.getInteger("pkc.learn.fewLandings", 3);
     private static final double SIDE = 3.0;
     private static final int MOST_TESTS = 60;
     private static final int MOST_ROWS = 24;
@@ -1178,6 +1179,7 @@ final class ExactLearn {
     private int leapTo = -1;
     private int left = Integer.MAX_VALUE;
     private int landings;
+    private int unlanded;
     private final Map<Edge, List<Split>> remembered = new IdentityHashMap<Edge, List<Split>>();
     private boolean prefix;
     private boolean replays;
@@ -3351,9 +3353,11 @@ final class ExactLearn {
         if (s != null) return split(length, into, s);
         if (base > 0 || prefix) return FREE;
         s = returned(length);
+        if (s == null && lander != null && unlanded >= FEW_LANDINGS) s = moving(length);
         if (s != null) return split(length, into, s);
         ExactLandWay way = hand(length);
         if (lander != null && !lander.lands(way)) {
+            unlanded++;
             boolean enough = order != null && STEP > 0.0 && ++landings >= MOST_LANDINGS;
             s = enough ? null : moving(length);
             if (s == null && !enough) s = weak(length, WEAK);
