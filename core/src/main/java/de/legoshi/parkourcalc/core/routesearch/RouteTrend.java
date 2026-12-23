@@ -4,8 +4,6 @@ import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.anglesolver.solver.BandQp;
 import de.legoshi.parkourcalc.core.anglesolver.solver.ForwardPath;
 import de.legoshi.parkourcalc.core.anglesolver.solver.HeadingBand;
-import de.legoshi.parkourcalc.core.anglesolver.solver.ShapeSmooth.Norm;
-import de.legoshi.parkourcalc.core.anglesolver.solver.ShapeSmooth.Weights;
 import de.legoshi.parkourcalc.core.anglesolver.solver.WatchScore;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -34,8 +32,14 @@ public final class RouteTrend {
     private static final Weights EASE = new Weights(Norm.L1, 0.0, 1.0, 1.0, 0.0);
     private static final Weights EASE_LOOK = new Weights(Norm.L1, 0.2, 1.0, 1.0, 1.0);
     private static final Weights SPARSE_LOOK = new Weights(Norm.LOG, 0.2, 1.0, 1.0, 1.0);
-    private static final Weights[][] CHAINS = {
-            {ENERGY, EASE_LOOK}, {ENERGY, EASE}, {ENERGY, SPARSE_LOOK, EASE_LOOK}, {EASE_LOOK}};
+    private static final Weights TASTED = new Weights(Norm.STYLE, 1.0, 1.0, 0.0, 0.0);
+    private static final Weights TASTED_LOOK = new Weights(Norm.STYLE, 1.0, 1.0, 0.0, 1.0);
+    private static final Weights[][] CHAINS = Integer.getInteger("pkc.route.trendChains", 1) == 0 ? new Weights[][]{
+            {ENERGY, EASE_LOOK}, {ENERGY, EASE}, {ENERGY, SPARSE_LOOK, EASE_LOOK}, {EASE_LOOK}} : Integer.getInteger("pkc.route.trendChains", 1) == 1 ? new Weights[][]{
+            {TASTED_LOOK}, {ENERGY, EASE_LOOK}, {TASTED}, {EASE_LOOK}} : new Weights[][]{{TASTED_LOOK}, {TASTED}};
+    private static final double SCALE = 500.0;
+    private static final double AWAY_EPS = 5.0;
+    private static final boolean KEYED = Boolean.parseBoolean(System.getProperty("pkc.route.trendKeyed", "true"));
     private static final double TURNED_PER_POINT = 900.0;
     private static final double EPS = 0.5;
     private static final double LOOK_SCALE = 100.0;
@@ -51,7 +55,7 @@ public final class RouteTrend {
     private static final double LINE_SHRINK = 0.4;
     private static final int LINE_STEPS = 5;
     private static final int TRIES = 5;
-    private static final int STEPS = 40;
+    private static final int STEPS = Integer.getInteger("pkc.route.trendSteps", 40);
     private static final double CLOSE = 1.0e-3;
     private static final double SAME = 1.0e-3;
     private static final int MOST = Integer.getInteger("pkc.route.trendWays", 18);
@@ -66,11 +70,11 @@ public final class RouteTrend {
     private static final int LONGEST_WAIT = 6;
     private static final int HOLDS = 3;
     private static final double WRONG = 10.0;
-    private static final double GAIN = 1.0e-4;
+    private static final double GAIN = Double.parseDouble(System.getProperty("pkc.route.trendGain", "1.0e-4"));
     private static final double HEAT = Double.parseDouble(System.getProperty("pkc.route.trendHeat", "0.5"));
     private static final int IDLE = Integer.getInteger("pkc.route.trendIdle", 40);
     private static final int WINDOW = Integer.getInteger("pkc.route.trendWindow", 60);
-    private static final int WHOLE = Integer.getInteger("pkc.route.trendWhole", 90);
+    static final int WHOLE = Integer.getInteger("pkc.route.trendWhole", 90);
     private static final int JOINS = 3;
     private static final int CELL_TURNS = 8;
     private static final double HAIR = 5.0e-4;
@@ -85,6 +89,26 @@ public final class RouteTrend {
     private static final double[][] STENCILS = {{1.0, -1.0}, {1.0, -2.0, 1.0}, {1.0, -3.0, 3.0, -1.0}};
     private static final double NONE = Double.MAX_VALUE;
 
+    private enum Norm {
+        L1, L2, LOG, STYLE
+    }
+
+    private static final class Weights {
+        final Norm norm;
+        final double travel;
+        final double accel;
+        final double jerk;
+        final double heading;
+
+        Weights(Norm norm, double travel, double accel, double jerk, double heading) {
+            this.norm = norm;
+            this.travel = travel;
+            this.accel = accel;
+            this.jerk = jerk;
+            this.heading = heading;
+        }
+    }
+
     static final class Result {
         int[] keys;
         float[] yaws;
@@ -97,18 +121,46 @@ public final class RouteTrend {
     private static final class Look {
         private final HeadingBand band;
         private final int first;
+        private final double[] goes;
 
         Look(HeadingBand band, int first) {
             this.band = band;
             this.first = first;
+            goes = null;
+        }
+
+        Look(double[][] place, int n) {
+            band = null;
+            first = 0;
+            goes = new double[n];
+            for (int t = 0; t < n; t++) {
+                goes[t] = RouteStyle.heading(place, t);
+            }
         }
 
         double excess(int t, double yaw) {
+            if (goes != null) {
+                double off = PlanCalm.wrap(yaw - goes[t]);
+                return Double.isNaN(off) || Math.abs(off) <= RouteStyle.AWAY ? 0.0 : off - Math.signum(off) * RouteStyle.AWAY;
+            }
             return band.excess(t - first, yaw);
         }
 
+        double cost(int t, double yaw) {
+            double off = excess(t, yaw);
+            if (goes != null) {
+                double a = Math.abs(off);
+                return SCALE * RouteStyle.AWAY_WORTH * (Math.sqrt(a * a + AWAY_EPS * AWAY_EPS) - AWAY_EPS);
+            }
+            return band.weight(t - first) * off * off / LOOK_SCALE;
+        }
+
+        double bend(int t, double off) {
+            return goes != null ? SCALE * RouteStyle.AWAY_WORTH / Math.sqrt(off * off + AWAY_EPS * AWAY_EPS) : 2.0 * band.weight(t - first) / LOOK_SCALE;
+        }
+
         double weight(int t) {
-            return band.weight(t - first);
+            return goes != null ? 1.0 : band.weight(t - first);
         }
     }
 
@@ -124,6 +176,9 @@ public final class RouteTrend {
         }
     }
 
+    private static final double QUIET_TICKS = 30.0;
+    private static final double STILL_GAINS = 0.995;
+
     private final FastWorld world;
     private final FastWorld[] worlds;
     private final FastPlayer origin;
@@ -137,6 +192,9 @@ public final class RouteTrend {
     private volatile String note = "";
     private long until;
     private long whole;
+    private long quiet;
+    private double leading;
+    private volatile long gainedAt;
 
     private int viaTick;
     private double[] via;
@@ -149,6 +207,19 @@ public final class RouteTrend {
         this.goal = goal;
         this.rect = rect;
         this.cancelled = cancelled;
+    }
+
+    void quiet(long coreNanos, int threads) {
+        quiet = (long) (coreNanos * Math.pow(Math.max(1.0, starts.isEmpty() ? 1.0 : Math.min(WHOLE, starts.get(0).given.keys.length) / QUIET_TICKS), 1.5) / Math.max(1, threads));
+    }
+
+    private void gained(double score) {
+        synchronized (starts) {
+            if (score < STILL_GAINS * leading) {
+                leading = score;
+                gainedAt = System.nanoTime();
+            }
+        }
     }
 
     static long scaled(long nanos, int ticks) {
@@ -177,7 +248,7 @@ public final class RouteTrend {
         Result given = new Result();
         given.keys = keys;
         given.yaws = yaws;
-        given.score = score(origin.yaw, yaws, trace);
+        given.score = score(origin.yaw, yaws, keys, trace);
         starts.add(new Start(given, trace));
     }
 
@@ -195,6 +266,8 @@ public final class RouteTrend {
         if (best.given.keys.length > WHOLE) {
             starts.retainAll(Collections.singleton(best));
         }
+        leading = best.given.score;
+        gainedAt = System.nanoTime();
         double most = FAR * best.given.score + MERGE_WORTH;
         starts.removeIf(start -> start.given.score > most);
         AtomicInteger seeds = new AtomicInteger();
@@ -234,7 +307,8 @@ public final class RouteTrend {
     }
 
     private boolean spent() {
-        return System.nanoTime() >= until || cancelled.getAsBoolean();
+        long now = System.nanoTime();
+        return now >= until || quiet > 0L && now - gainedAt > quiet || cancelled.getAsBoolean();
     }
 
     private void work(AtomicInteger seeds) {
@@ -257,7 +331,7 @@ public final class RouteTrend {
 
     static double worth(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws) {
         RouteTrend trend = new RouteTrend(world, worlds, origin, null, null, null);
-        return score(origin.yaw, yaws, trend.play(keys, yaws));
+        return score(origin.yaw, yaws, keys, trend.play(keys, yaws));
     }
 
     private FastPlayer[] play(int[] keys, float[] yaws) {
@@ -277,7 +351,10 @@ public final class RouteTrend {
         return out;
     }
 
-    static double score(float from, float[] yaws, FastPlayer[] played) {
+    static double score(float from, float[] yaws, int[] keys, FastPlayer[] played) {
+        if (RouteStyle.ON) {
+            return RouteStyle.cost(from, yaws, keys, played);
+        }
         double[] wrapped = new double[yaws.length];
         double[][] place = new double[2][yaws.length + 1];
         for (int t = 0; t <= yaws.length; t++) {
@@ -333,12 +410,24 @@ public final class RouteTrend {
         return new ForwardPath(walked[0], none, walked[1], none, none, none);
     }
 
-    private static double psi(double v, Norm norm) {
+    private static double psi(double v, Norm norm, int order) {
         double a = Math.abs(v);
+        if (norm == Norm.STYLE) {
+            double line = Math.sqrt(a * a + EPS * EPS) - EPS;
+            double over = Math.max(0.0, a - RouteStyle.HEAVY);
+            return SCALE * (order == 0 ? RouteStyle.SQUARE * a * a + RouteStyle.TRAVEL * line + RouteStyle.HEAVY_WORTH * (Math.sqrt(over * over + EPS * EPS) - EPS)
+                    : RouteStyle.JERK * a * a + RouteStyle.CHANGE * line);
+        }
         return norm == Norm.L2 ? 0.5 * a * a : norm == Norm.L1 ? a - EPS * Math.log1p(a / EPS) : Math.log1p(a / EPS) + EPS / (a + EPS) - 1.0;
     }
 
-    private static double bend(double v, Norm norm) {
+    private static double bend(double v, Norm norm, int order) {
+        if (norm == Norm.STYLE) {
+            double over = Math.max(0.0, Math.abs(v) - RouteStyle.HEAVY);
+            double a = Math.sqrt(v * v + EPS * EPS);
+            return SCALE * (order == 0 ? 2.0 * RouteStyle.SQUARE + RouteStyle.TRAVEL / a + RouteStyle.HEAVY_WORTH * over / Math.sqrt(over * over + EPS * EPS) / a
+                    : 2.0 * RouteStyle.JERK + RouteStyle.CHANGE / a);
+        }
         double a = Math.abs(v) + EPS;
         return norm == Norm.L2 ? 1.0 : norm == Norm.L1 ? 1.0 / a : 1.0 / (a * a);
     }
@@ -523,7 +612,7 @@ public final class RouteTrend {
                 return;
             }
             close.incrementAndGet();
-            double score = score(origin.yaw, yaw, path.place);
+            double score = own();
             for (int round = 0; round < MERGES && score < now.score + MERGE_WORTH; round++) {
                 double[] was = yaw;
                 int[] ways = way;
@@ -533,7 +622,7 @@ public final class RouteTrend {
                     break;
                 }
                 solve(chain[chain.length - 1], STEPS);
-                double merged = path.missed < CLOSE ? score(origin.yaw, yaw, path.place) : NONE;
+                double merged = path.missed < CLOSE ? own() : NONE;
                 if (merged >= score) {
                     yaw = was;
                     way = ways;
@@ -580,12 +669,24 @@ public final class RouteTrend {
                     model.run(other.yaw, other.set, path);
                     follow(other);
                     solve(last, STEPS);
-                    if (path.missed >= CLOSE || score(origin.yaw, yaw, path.place) >= other.score - SAME) {
+                    if (path.missed >= CLOSE || own() >= other.score - SAME) {
                         break;
                     }
                     out = land(last);
                 }
             }
+        }
+
+        private int[] keys() {
+            int[] out = new int[n];
+            for (int t = 0; t < n; t++) {
+                out[t] = given.keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, set[t]);
+            }
+            return out;
+        }
+
+        private double own() {
+            return RouteStyle.ON ? RouteStyle.cost(origin.yaw, yaw, keys(), path.place) : score(origin.yaw, yaw, path.place);
         }
 
         private double against(int t, double turn) {
@@ -743,12 +844,14 @@ public final class RouteTrend {
                 FastPlayer[] played = exact ? rounded(out) : play(out.keys, out.yaws);
                 if (played[n] != null && goal.reached(played[n]) && model.breaks(played) == 0) {
                     landed.incrementAndGet();
-                    out.score = score(origin.yaw, out.yaws, played);
+                    out.score = score(origin.yaw, out.yaws, out.keys, played);
                     out.yaw = exact ? realised(out.yaws) : yaw.clone();
                     out.set = set.clone();
                     out.played = played;
                     for (Result known = lead.get(); out.score < known.score; known = lead.get()) {
                         if (lead.compareAndSet(known, out)) {
+                            gained(out.score);
+                            WaveRoute.lead(out.score, w == TASTED ? "T" : w == TASTED_LOOK ? "L" : "e");
                             break;
                         }
                     }
@@ -807,6 +910,9 @@ public final class RouteTrend {
 
         private Look look(double[] u, PlanCalmModel.Path along, int from, int to) {
             RunGroup.check();
+            if (RouteStyle.ON) {
+                return new Look(along.place, n);
+            }
             int first = Math.max(0, from - LOOK_PAD);
             int last = Math.min(n, to + LOOK_PAD);
             return new Look(HeadingBand.of(RouteTrend.path(along.place, first, last), Arrays.copyOfRange(u, first, last)), first);
@@ -831,13 +937,12 @@ public final class RouteTrend {
                     double d = u(t) - u(t - 1);
                     double d1 = t >= 1 ? u(t - 1) - u(t - 2) : 0.0;
                     double d2 = t >= 2 ? u(t - 2) - u(t - 3) : 0.0;
-                    sum += w.travel * psi(d, w.norm);
-                    sum += t >= 1 ? w.accel * psi(d - d1, w.norm) : 0.0;
-                    sum += t >= 2 ? w.jerk * psi(d - 2.0 * d1 + d2, w.norm) : 0.0;
+                    sum += w.travel * psi(d, w.norm, 0);
+                    sum += t >= 1 ? w.accel * psi(d - d1, w.norm, 1) : 0.0;
+                    sum += t >= 2 ? w.jerk * psi(d - 2.0 * d1 + d2, w.norm, 2) : 0.0;
                 }
                 if (band != null && (t < seen() || t >= shut + SEEN_AFTER)) {
-                    double off = band.excess(t, yaw[t]);
-                    sum += w.heading * band.weight(t) * off * off / LOOK_SCALE;
+                    sum += w.heading * band.cost(t, yaw[t]);
                 }
             }
             return sum;
@@ -851,16 +956,15 @@ public final class RouteTrend {
             RunGroup.check();
             double sum = 0.0;
             for (int t = seen(); band != null && t < Math.min(n, shut + SEEN_AFTER); t++) {
-                double off = band.excess(t, u[t]);
-                sum += w.heading * band.weight(t) * off * off / LOOK_SCALE;
+                sum += w.heading * band.cost(t, u[t]);
             }
             double d1 = open >= 1 ? u[open - 1] - (open == 1 ? origin.yaw : u[open - 2]) : 0.0;
             double d2 = open >= 2 ? u[open - 2] - (open == 2 ? origin.yaw : u[open - 3]) : 0.0;
             for (int t = open; t < Math.min(n, shut + STENCILS.length - 1); t++) {
                 double d = u[t] - (t == 0 ? origin.yaw : u[t - 1]);
-                sum += w.travel * psi(d, w.norm);
-                sum += t >= 1 ? w.accel * psi(d - d1, w.norm) : 0.0;
-                sum += t >= 2 ? w.jerk * psi(d - 2.0 * d1 + d2, w.norm) : 0.0;
+                sum += w.travel * psi(d, w.norm, 0);
+                sum += t >= 1 ? w.accel * psi(d - d1, w.norm, 1) : 0.0;
+                sum += t >= 2 ? w.jerk * psi(d - 2.0 * d1 + d2, w.norm, 2) : 0.0;
                 double over = Math.max(0.0, Math.abs(d) - FLICK);
                 sum += 0.5 * STEEP * over * over;
                 double wrong = against(t, d);
@@ -877,12 +981,12 @@ public final class RouteTrend {
             double d2 = open >= 2 ? u[open - 2] - (open == 2 ? origin.yaw : u[open - 3]) : 0.0;
             for (int t = open; t < Math.min(n, shut + STENCILS.length - 1); t++) {
                 double d = u[t] - (t == 0 ? origin.yaw : u[t - 1]);
-                term(h, g, t, STENCILS[0], d, w.travel * bend(d, w.norm));
+                term(h, g, t, STENCILS[0], d, w.travel * bend(d, w.norm, 0));
                 if (t >= 1) {
-                    term(h, g, t, STENCILS[1], d - d1, w.accel * bend(d - d1, w.norm));
+                    term(h, g, t, STENCILS[1], d - d1, w.accel * bend(d - d1, w.norm, 1));
                 }
                 if (t >= 2) {
-                    term(h, g, t, STENCILS[2], d - 2.0 * d1 + d2, w.jerk * bend(d - 2.0 * d1 + d2, w.norm));
+                    term(h, g, t, STENCILS[2], d - 2.0 * d1 + d2, w.jerk * bend(d - 2.0 * d1 + d2, w.norm, 2));
                 }
                 if (Math.abs(d) > FLICK) {
                     term(h, g, t, STENCILS[0], d - Math.signum(d) * FLICK, STEEP);
@@ -897,7 +1001,7 @@ public final class RouteTrend {
                 if (band != null) {
                     double off = band.excess(t, u[t]);
                     if (off != 0.0 && t < shut) {
-                        double q = 2.0 * w.heading * band.weight(t) / LOOK_SCALE;
+                        double q = w.heading * band.bend(t, off);
                         h[t - open][0] += q;
                         g[t - open] += q * off;
                     }
@@ -975,7 +1079,7 @@ public final class RouteTrend {
                             u[open + t] += alpha * move[t];
                         }
                         model.run(u, set, next, path, open);
-                        Look to = w.heading > 0.0 ? look(u, next) : null;
+                        Look to = w.heading <= 0.0 ? null : RouteStyle.ON ? band : look(u, next);
                         double cost = cost(u, w, to);
                         boolean lands = next.missed < SETTLED && missed < SETTLED && cost < now - 1.0e-9;
                         if (lands || missed >= SETTLED && next.missed < (1.0 - 0.3 * alpha) * missed) {
@@ -1006,19 +1110,26 @@ public final class RouteTrend {
             double strict = POINT ? Math.pow(10.0, 1.2 * random.nextDouble() - 0.7) : 0.05 + 0.4 * random.nextDouble();
             double weak = POINT ? Math.pow(10.0, 1.5 + 1.5 * random.nextDouble()) : 40.0 + 160.0 * random.nextDouble();
             double reverse = Math.pow(10.0, REVERSE * random.nextDouble());
+            boolean styled = KEYED && random.nextInt(4) != 0;
+            if (styled) {
+                taste = 1.2 * random.nextDouble() * random.nextDouble();
+                strict = Math.pow(10.0, 1.5 * random.nextDouble() - 2.3);
+                weak = Math.pow(10.0, 1.6 * random.nextDouble() + 0.2);
+                reverse = 2.0 * random.nextDouble();
+            }
             Look band = look(yaw, path, 0, n);
             double[][] at = new double[n][];
             double[][] price = new double[n][];
             int[][] sets = new int[n][];
             for (int t = 0; t < n; t++) {
-                options(t, t >= first && t < last, random, taste, strict, weak, band, at, price, sets);
+                options(t, t >= first && t < last, random, taste, strict, weak, band, at, price, sets, styled);
                 cheapest(t, at, price, sets);
             }
-            choose(at, price, sets, reverse);
+            choose(at, price, sets, reverse, styled);
         }
 
         private void options(int t, boolean open, Random random, double taste, double strict, double weak, Look band,
-                             double[][] at, double[][] price, int[][] sets) {
+                             double[][] at, double[][] price, int[][] sets, boolean styled) {
             boolean fast = t == 0 ? model.sprintsAtStart : (PlanCalmModel.SETS[set[t - 1]] & PlanCalmModel.W) != 0;
             double size = Math.hypot(path.thrust[0][t], path.thrust[1][t]);
             if (!open) {
@@ -1053,7 +1164,7 @@ public final class RouteTrend {
                     at[t][slot] = heads - side + SLACK[i];
                     double look = yaw[t] + PlanCalm.wrap(at[t][slot] - yaw[t]);
                     double off = band.excess(t, look);
-                    price[t][slot] = cost + strict * Math.abs(SLACK[i]) + (POINT ? OFF * Math.abs(off) : band.weight(t) * off * off / LOOK_SCALE);
+                    price[t][slot] = cost + strict * Math.abs(SLACK[i]) + (styled ? RouteStyle.AWAY_WORTH * Math.abs(off) : POINT ? OFF * Math.abs(off) : band.weight(t) * off * off / LOOK_SCALE);
                     sets[t][slot] = s;
                 }
             }
@@ -1084,14 +1195,20 @@ public final class RouteTrend {
             sets[t] = Arrays.copyOf(sets[t], kept);
         }
 
-        private void choose(double[][] at, double[][] price, int[][] sets, double reverse) {
+        private double turned(int t, double d) {
+            double a = Math.abs(d);
+            return RouteStyle.SQUARE * d * d + RouteStyle.TRAVEL * a + RouteStyle.HEAVY_WORTH * Math.max(0.0, a - RouteStyle.HEAVY)
+                    + Math.max(0.0, a - FLICK) + (way[t] * d < 0.0 ? 0.05 * a : 0.0);
+        }
+
+        private void choose(double[][] at, double[][] price, int[][] sets, double reverse, boolean styled) {
             RunGroup.check();
             double[][] worth = new double[1][at[0].length];
             double[][] turn = new double[1][at[0].length];
             int[][][] back = new int[n][][];
             for (int j = 0; j < at[0].length; j++) {
                 turn[0][j] = PlanCalm.wrap(at[0][j] - origin.yaw);
-                worth[0][j] = price[0][j] + (way[0] * turn[0][j] < 0.0 ? WRONG : TRAVEL) * Math.abs(turn[0][j]) + STEEP * Math.max(0.0, Math.abs(turn[0][j]) - FLICK);
+                worth[0][j] = styled ? price[0][j] + turned(0, turn[0][j]) : price[0][j] + (way[0] * turn[0][j] < 0.0 ? WRONG : TRAVEL) * Math.abs(turn[0][j]) + STEEP * Math.max(0.0, Math.abs(turn[0][j]) - FLICK);
             }
             for (int t = 1; t < n; t++) {
                 int from = at[t - 1].length;
@@ -1102,6 +1219,24 @@ public final class RouteTrend {
                 for (int i = 0; i < from; i++) {
                     for (int j = 0; j < to; j++) {
                         double d = PlanCalm.wrap(at[t][j] - at[t - 1][i]);
+                        if (styled) {
+                            double least = NONE;
+                            int best = 0;
+                            for (int k = 0; k < worth.length; k++) {
+                                double was = turn[k][i];
+                                double change = d - was;
+                                double cost = worth[k][i] + RouteStyle.JERK * change * change + RouteStyle.CHANGE * Math.abs(change)
+                                        + (d * was < 0.0 ? reverse * Math.min(1.0, Math.min(Math.abs(d), Math.abs(was)) / 2.0) : 0.0);
+                                if (cost < least) {
+                                    least = cost;
+                                    best = k;
+                                }
+                            }
+                            turned[i][j] = d;
+                            back[t][i][j] = best;
+                            sum[i][j] = least + price[t][j] + turned(t, d) + RouteStyle.switches(PlanCalmModel.SETS[sets[t - 1][i]], PlanCalmModel.SETS[sets[t][j]]);
+                            continue;
+                        }
                         double least = NONE;
                         int best = 0;
                         for (int k = 0; k < worth.length; k++) {

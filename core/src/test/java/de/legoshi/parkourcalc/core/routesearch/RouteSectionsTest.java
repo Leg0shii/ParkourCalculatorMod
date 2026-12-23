@@ -57,12 +57,12 @@ public class RouteSectionsTest {
         rough.found = true;
         rough.keys = keys;
         rough.yaws = yaws;
-        rough.cost = PlanCalm.rate(origin.yaw, yaws);
+        rough.cost = PlanCalm.rate(world, null, origin, keys, yaws);
         RouteSections sections = new RouteSections(world, null, origin, goal, rect, 3_000_000_000L, () -> false);
         PlanCalm.Result calm = sections.calm(rough, 2);
         assertEquals(TICKS, calm.keys.length);
         assertTrue(sections.note(), calm.cost < 0.6 * rough.cost);
-        assertEquals(calm.cost, PlanCalm.rate(origin.yaw, calm.yaws), 1.0e-9);
+        assertEquals(calm.cost, PlanCalm.rate(world, null, origin, calm.keys, calm.yaws), 1.0e-9);
         assertTrue(goal.reached(play(calm.keys, calm.yaws)));
     }
 
@@ -78,7 +78,7 @@ public class RouteSectionsTest {
                 && Math.abs(p.motionZ - end.motionZ) < 2.0 * near;
         PlanCalm.Result calm = PlanCalm.solve(world, null, origin, keys, yaws, goal, rect, config);
         assertTrue(calm.note, calm.found);
-        assertTrue(calm.cost < PlanCalm.rate(origin.yaw, yaws));
+        assertTrue(calm.cost < PlanCalm.rate(world, null, origin, keys, yaws));
         assertTrue(goal.reached(play(calm.keys, calm.yaws)));
     }
 
@@ -93,6 +93,6 @@ public class RouteSectionsTest {
         PlanCalm.Result calm = PlanCalm.solve(world, null, origin, keys, yaws, goal, rect, config);
         assertTrue(calm.note, calm.found);
         assertEquals(-50.0, calm.yaws[TICKS - 1], 25.0);
-        assertEquals(calm.cost, PlanCalm.rate(origin.yaw, calm.yaws) + Math.abs(-50.0 - calm.yaws[TICKS - 1]), 1.0e-3);
+        assertEquals(calm.cost, PlanCalm.rate(world, null, origin, calm.keys, calm.yaws) + Math.abs(-50.0 - calm.yaws[TICKS - 1]), 1.0e-3);
     }
 }

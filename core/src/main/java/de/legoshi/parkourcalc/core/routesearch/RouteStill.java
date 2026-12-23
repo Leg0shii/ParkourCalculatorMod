@@ -729,7 +729,7 @@ final class RouteStill {
     }
 
     private double score(float[] yaws, FastPlayer[] played) {
-        return RouteTrend.score(origin.yaw, yaws, played);
+        return RouteTrend.score(origin.yaw, yaws, keys, played);
     }
 
     private double[] unwrapped(float[] yaws) {

@@ -666,43 +666,8 @@ final class PlanCalmModel {
         }
         count = 0;
         for (int t = 0; t < n; t++) {
-            if (trace[t + 1].collidedVertically && !floors.get(t).isEmpty()) {
-                boolean steps = ground[t] && !jumps[t] && (trace[t + 1].posY > trace[t].posY + SAME || stepsBack(floors.get(t), t))
-                        || !over(floors.get(t), trace[t]) && over(floors.get(t), trace[t + 1]);
-                stay(floors.get(t), steps ? t + 1 : t, place);
-                if (sneaks[t] && ground[t] && trace[t + 1].onGround) {
-                    stay(floors.get(t), t + 1, place);
-                }
-            }
-            if (!blips.get(t).isEmpty()) {
-                stay(blips.get(t), t + 1, place);
-            }
-            if (rungCounts[t] && rung[t]) {
-                stay(rungs.get(t), t, place);
-            }
-            if (wet[t] && t > 0) {
-                stay(pools.get(t), t, place);
-            }
-            if (trace[t + 1].inWeb) {
-                stay(snares.get(t), t + 1, place);
-            }
-            if ((trace[t + 1].medium & Movement189.MEDIUM_SOUL_SAND) != 0) {
-                for (double[] cell : touched(t, trace[t + 1], BlockKind.SOUL_SAND, true)) {
-                    stay(Collections.singletonList(cell), t + 1, place);
-                }
-            }
-            if (!tops.get(t).isEmpty()) {
-                reach(t, place);
-            }
-            for (int i = 0; i < 2; i++) {
-                if (cuts[i][t] > 0) {
-                    ledge(i, t, place);
-                }
-                if (hit[i][t] != 0) {
-                    lean(i, t, place);
-                    row(RAW, t, i, -hit[i][t], hit[i][t] * wall[i][t] + press[i][t]);
-                }
-            }
+            contacts(t, place);
+            sides(t, place);
         }
         for (int t = 0; t < n; t++) {
             double[] box = hops[t];
@@ -713,70 +678,129 @@ final class PlanCalmModel {
         }
         for (int pass = 0; pass < 2; pass++) {
             for (int t = 0; t < n; t++) {
-                for (double[] box : leaps.get(t)) {
-                    avoid(box, t + 1, t + 1, place, pass == 0);
-                }
-                for (double[] box : bodies.get(t)) {
-                    avoid(box, t, t + 1, place, pass == 0);
-                }
-                for (double[] box : vines.get(t)) {
-                    avoid(box, t + 1, t + 1, place, pass == 0);
-                }
-                for (double[] box : odd.get(t)) {
-                    avoid(box, t, t, place, pass == 0);
-                }
-                for (double[] box : bogs.get(t)) {
-                    avoid(box, t + 1, t + 1, place, pass == 0);
-                }
-                if (!trace[t + 1].inWeb) {
-                    for (double[] box : snares.get(t)) {
-                        avoid(box, t + 1, t + 1, place, pass == 0);
-                    }
-                }
-                for (double[] box : sweeps.get(t)) {
-                    avoid(box, t, t, place, pass == 0);
-                }
-                if (t > 0) {
-                    for (double[] box : dries.get(t)) {
-                        avoid(box, t, t, place, pass == 0);
-                    }
-                }
-                FastPlayer b = trace[t + 1];
-                if (t + 1 < n && b.onGround && Math.abs(b.posY - trace[n].posY) < SAME && !within(goal, b.posX, b.posZ)) {
-                    avoid(goal, t + 1, t + 1, place, pass == 0);
-                }
-                if (rungCounts[t] && !rung[t]) {
-                    for (double[] box : rungs.get(t)) {
-                        avoid(box, t, t, place, pass == 0);
-                    }
-                }
+                shut(t, place, pass == 0);
             }
         }
         for (int i = 0; i < 2; i++) {
-            within(i, n, goal[2 * i], goal[2 * i + 1]);
-            if (via != null) {
-                within(i, viaTick, via[2 * i], via[2 * i + 1]);
+            ends(i);
+            borders(i);
+        }
+    }
+
+    private void contacts(int t, double[][] place) {
+        if (trace[t + 1].collidedVertically && !floors.get(t).isEmpty()) {
+            boolean steps = ground[t] && !jumps[t] && (trace[t + 1].posY > trace[t].posY + SAME || stepsBack(floors.get(t), t))
+                    || !over(floors.get(t), trace[t]) && over(floors.get(t), trace[t + 1]);
+            stay(floors.get(t), steps ? t + 1 : t, place);
+            if (sneaks[t] && ground[t] && trace[t + 1].onGround) {
+                stay(floors.get(t), t + 1, place);
             }
-            if (joins && hit[i][n - 1] == 0) {
-                double move = (motion(trace[n], i) - kick[i][n - 1]) / drag[n - 1];
-                row(MOVE, n - 1, i, 1, -move - JOINED);
-                row(MOVE, n - 1, i, -1, move - JOINED);
+        }
+        if (!blips.get(t).isEmpty()) {
+            stay(blips.get(t), t + 1, place);
+        }
+        if (rungCounts[t] && rung[t]) {
+            stay(rungs.get(t), t, place);
+        }
+        if (wet[t] && t > 0) {
+            stay(pools.get(t), t, place);
+        }
+        if (trace[t + 1].inWeb) {
+            stay(snares.get(t), t + 1, place);
+        }
+        if ((trace[t + 1].medium & Movement189.MEDIUM_SOUL_SAND) != 0) {
+            for (double[] cell : touched(t, trace[t + 1], BlockKind.SOUL_SAND, true)) {
+                stay(Collections.singletonList(cell), t + 1, place);
             }
-            if (motion != null && drag[n - 1] > 0.0 && hit[i][n - 1] == 0) {
-                row(MOVE, n - 1, i, -1, (motion[2 * i] - kick[i][n - 1]) / drag[n - 1]);
-                row(MOVE, n - 1, i, 1, (kick[i][n - 1] - motion[2 * i + 1]) / drag[n - 1]);
+        }
+        if (!tops.get(t).isEmpty()) {
+            reach(t, place);
+        }
+    }
+
+    private void sides(int t, double[][] place) {
+        for (int i = 0; i < 2; i++) {
+            if (cuts[i][t] > 0) {
+                ledge(i, t, place);
             }
-            for (int t = 1; t <= n; t++) {
-                if (hit[i][t - 1] != 0) {
-                    continue;
-                }
-                double room = Math.max(0.0, high[i][t] - low[i][t]);
-                if (low[i][t] > -FAR) {
-                    border(t, i, -1, low[i][t], room);
-                }
-                if (high[i][t] < FAR) {
-                    border(t, i, 1, high[i][t], room);
-                }
+            if (hit[i][t] != 0) {
+                lean(i, t, place);
+                row(RAW, t, i, -hit[i][t], hit[i][t] * wall[i][t] + press[i][t]);
+            }
+        }
+    }
+
+    private void shut(int t, double[][] place, boolean first) {
+        for (double[] box : leaps.get(t)) {
+            avoid(box, t + 1, t + 1, place, first);
+        }
+        for (double[] box : bodies.get(t)) {
+            avoid(box, t, t + 1, place, first);
+        }
+        for (double[] box : vines.get(t)) {
+            avoid(box, t + 1, t + 1, place, first);
+        }
+        for (double[] box : odd.get(t)) {
+            avoid(box, t, t, place, first);
+        }
+        for (double[] box : bogs.get(t)) {
+            avoid(box, t + 1, t + 1, place, first);
+        }
+        if (!trace[t + 1].inWeb) {
+            for (double[] box : snares.get(t)) {
+                avoid(box, t + 1, t + 1, place, first);
+            }
+        }
+        shutRest(t, place, first);
+    }
+
+    private void shutRest(int t, double[][] place, boolean first) {
+        for (double[] box : sweeps.get(t)) {
+            avoid(box, t, t, place, first);
+        }
+        if (t > 0) {
+            for (double[] box : dries.get(t)) {
+                avoid(box, t, t, place, first);
+            }
+        }
+        FastPlayer b = trace[t + 1];
+        if (t + 1 < n && b.onGround && Math.abs(b.posY - trace[n].posY) < SAME && !within(goal, b.posX, b.posZ)) {
+            avoid(goal, t + 1, t + 1, place, first);
+        }
+        if (rungCounts[t] && !rung[t]) {
+            for (double[] box : rungs.get(t)) {
+                avoid(box, t, t, place, first);
+            }
+        }
+    }
+
+    private void ends(int i) {
+        within(i, n, goal[2 * i], goal[2 * i + 1]);
+        if (via != null) {
+            within(i, viaTick, via[2 * i], via[2 * i + 1]);
+        }
+        if (joins && hit[i][n - 1] == 0) {
+            double move = (motion(trace[n], i) - kick[i][n - 1]) / drag[n - 1];
+            row(MOVE, n - 1, i, 1, -move - JOINED);
+            row(MOVE, n - 1, i, -1, move - JOINED);
+        }
+        if (motion != null && drag[n - 1] > 0.0 && hit[i][n - 1] == 0) {
+            row(MOVE, n - 1, i, -1, (motion[2 * i] - kick[i][n - 1]) / drag[n - 1]);
+            row(MOVE, n - 1, i, 1, (kick[i][n - 1] - motion[2 * i + 1]) / drag[n - 1]);
+        }
+    }
+
+    private void borders(int i) {
+        for (int t = 1; t <= n; t++) {
+            if (hit[i][t - 1] != 0) {
+                continue;
+            }
+            double room = Math.max(0.0, high[i][t] - low[i][t]);
+            if (low[i][t] > -FAR) {
+                border(t, i, -1, low[i][t], room);
+            }
+            if (high[i][t] < FAR) {
+                border(t, i, 1, high[i][t], room);
             }
         }
     }
