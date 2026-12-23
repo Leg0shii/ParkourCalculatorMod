@@ -13,6 +13,7 @@ final class RouteChainCrew {
 
     private final ArrayDeque<Job> jobs = new ArrayDeque<Job>();
     private final AtomicInteger resting = new AtomicInteger();
+    private final AtomicInteger kicking = new AtomicInteger();
     private final AtomicInteger helped = new AtomicInteger();
 
     interface Hand {
@@ -50,6 +51,14 @@ final class RouteChainCrew {
 
     boolean rests() {
         return ON && resting.get() > 0;
+    }
+
+    void kicking(int more) {
+        kicking.addAndGet(more);
+    }
+
+    boolean needs(int threads) {
+        return ON && kicking.get() * (MOST_HELPERS + 1) >= threads;
     }
 
     int helped() {

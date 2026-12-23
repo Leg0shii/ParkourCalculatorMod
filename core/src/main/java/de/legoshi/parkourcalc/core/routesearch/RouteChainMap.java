@@ -81,6 +81,7 @@ final class RouteChainMap {
         int failures;
         double bounce;
         double wasted;
+        int bathed;
         final boolean swims;
 
         private Hop(Node from, Node to, int ticks, boolean swims) {
@@ -88,6 +89,7 @@ final class RouteChainMap {
             this.from = from;
             this.to = to;
             this.ticks = ticks;
+            this.bathed = swims ? ticks : 0;
         }
     }
 
@@ -116,6 +118,7 @@ final class RouteChainMap {
     private static final double POOL_NEAR = 6.0;
     private static final double POOL_ABOVE = 1.3;
     private static final double POOL_BELOW = 24.0;
+    private static final boolean BATHED = !"false".equals(System.getProperty("pkc.route.chainBathed"));
     private static final int SWIM_GAIN = 12;
     private static final long HIGHEST = 1_000_000L;
     private static final int KICK_STEP = 10;
@@ -210,6 +213,7 @@ final class RouteChainMap {
             for (Hop hop : node.hops.values()) {
                 Hop own = new Hop(nodes.get(hop.from.id), nodes.get(hop.to.id), hop.ticks, hop.swims);
                 own.bounce = hop.bounce;
+                own.bathed = hop.bathed;
                 own.from.hops.put(own.to, own);
                 own.to.back.put(own.from, own);
             }
@@ -511,8 +515,12 @@ final class RouteChainMap {
 
     private void hop(Node a, Node b, int ticks, boolean swims) {
         Hop known = a.hops.get(b);
+        if (swims && known != null) {
+            known.bathed = known.bathed == 0 ? ticks : Math.min(known.bathed, ticks);
+        }
         if (a != b && (known == null || known.ticks > (swims ? ticks + SWIM_GAIN : ticks))) {
             Hop hop = new Hop(a, b, ticks, swims);
+            hop.bathed = swims ? ticks : known == null ? 0 : known.bathed;
             a.hops.put(b, hop);
             b.back.put(a, hop);
         }
@@ -814,6 +822,7 @@ final class RouteChainMap {
 
         final double hops;
         final boolean swims;
+        boolean beside;
 
         private Reached(Node node, int tick, double hops, boolean swims) {
             this.swims = swims;
@@ -860,8 +869,12 @@ final class RouteChainMap {
         Map<Integer, Reached> out = new HashMap<Integer, Reached>();
         for (Map.Entry<Node, Integer> swim : swimsTo(from).entrySet()) {
             Node to = swim.getKey();
-            if (to.stands() && to.left < Double.POSITIVE_INFINITY && !known.contains(to) && swim.getValue() <= ticks && swim.getValue() + to.left <= most) {
-                out.merge(to.surface, new Reached(to, swim.getValue(), 1.0, true), (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
+            Hop dry = from.hops.get(to);
+            boolean beside = known.contains(to);
+            if (to.stands() && to.left < Double.POSITIVE_INFINITY && (!beside || BATHED && dry != null && dry.bathed > 0) && swim.getValue() <= ticks && swim.getValue() + to.left <= most) {
+                Reached at = new Reached(to, swim.getValue(), 1.0, true);
+                at.beside = beside;
+                out.merge(to.surface, at, (a, b) -> a.tick + a.node.left <= b.tick + b.node.left ? a : b);
             }
         }
         return out.values();
@@ -1103,8 +1116,8 @@ final class RouteChainMap {
         Map<Node, Integer> out = new HashMap<Node, Integer>();
         PriorityQueue<Map.Entry<Node, Integer>> open = new PriorityQueue<Map.Entry<Node, Integer>>((a, b) -> Integer.compare(a.getValue(), b.getValue()));
         for (Hop hop : from.hops.values()) {
-            if (hop.swims) {
-                open.add(new AbstractMap.SimpleEntry<Node, Integer>(hop.to, hop.ticks));
+            if (hop.swims || BATHED && hop.bathed > 0) {
+                open.add(new AbstractMap.SimpleEntry<Node, Integer>(hop.to, hop.bathed));
             }
         }
         while (!open.isEmpty()) {
