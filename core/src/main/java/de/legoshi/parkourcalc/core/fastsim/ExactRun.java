@@ -87,6 +87,7 @@ final class ExactRun {
     ProofTrail trail;
     private static final double WORTH_AGAIN = 0.7;
     private static final double WORTH_LATE = 0.9;
+    private static final double WORTH_THIN = Double.parseDouble(System.getProperty("pkc.proof.worthThin", "0.9"));
     private static final int AGAIN = Integer.getInteger("pkc.proof.again", 7);
     private static final int PAIRED_MOST = Integer.getInteger("pkc.proof.pairedMost", 1000);
     private static final int SOON_MOST = Integer.getInteger("pkc.proof.soonMost", 20000);
@@ -409,7 +410,7 @@ final class ExactRun {
                 long share = late || end ? (long) (THIN_LATE * left) : Math.min(left / 5, (long) (1.0e9 * Math.max(1.0, THIN_SHARE * report.seconds)));
                 if (decided(report, r, share, true) != Decide.UNKNOWN) break;
                 if (raced()) break;
-                boolean worth = trail.size() < WORTH_LATE * (asked == pass ? rest : before);
+                boolean worth = trail.size() < (late ? WORTH_LATE : WORTH_THIN) * (asked == pass ? rest : before);
                 asked = pass;
                 rest = trail.size();
                 if (worth) {

@@ -191,12 +191,18 @@ public final class ProofMain {
     private static ExactLearn below;
     private static int landed;
     private static int possible;
+    private static String edge = "";
 
     private static void cold(RouteBenchSuite.Problem p) throws Exception {
         long begin = System.nanoTime();
         double most = Double.parseDouble(System.getProperty("pkc.proof.coldSeconds", "100"));
         int refused = ExactCase.NEVER;
-        for (int far = 15; refused >= far; far += 15) refused = problem(p, far).least() - 1;
+        edge = "";
+        for (int far = 15; refused >= far; far += 15) {
+            ExactCase c = problem(p, far);
+            refused = c.least() - 1;
+            if (edge.isEmpty()) edge = c.unseen();
+        }
         int best = 0;
         int step = 3;
         int failed = ExactCase.NEVER;
@@ -229,7 +235,7 @@ public final class ProofMain {
                 failed = Math.min(failed, horizon);
             }
         }
-        say("COLD %s %s length %d refused %d first %.1f seconds %.1f", p.label, best > 0 && refused == best - 1 ? "SOLVED" : best > 0 ? "found" : "open", best, refused, first, (System.nanoTime() - begin) / 1e9);
+        say("COLD %s %s length %d refused %d first %.1f seconds %.1f edge '%s'", p.label, best > 0 && refused == best - 1 ? "SOLVED" : best > 0 ? "found" : "open", best, refused, first, (System.nanoTime() - begin) / 1e9, edge);
     }
 
     private static boolean ask(RouteBenchSuite.Problem p, int target, int horizon, long nanos) throws Exception {
@@ -294,6 +300,7 @@ public final class ProofMain {
         if (decide != null) below = decide.last();
         if (report.found) landed = decide.found().size();
         if (report.open != null && !report.unsupported && !report.leftRegion) possible = report.open.ticks();
+        if ((report.refused == horizon || possible > 0) && edge.isEmpty()) edge = c.unseen();
         return report.refused == horizon;
     }
 
