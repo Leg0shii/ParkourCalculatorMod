@@ -47,6 +47,7 @@ final class RouteTailRun {
     private static final double CELL = 0.5 / PlanMap.PER_BLOCK;
     private static final double AT_WALL = 0.03;
     private static final int AGAIN = Integer.getInteger("pkc.route.runAgain", 1);
+    private static final long AGAIN_NANOS = 8_000_000_000L;
     private static final double[] AHEADS = {WindowRows.AHEAD, 2.0 * WindowRows.AHEAD};
     private static final int MOST_IDLE = 6;
     private static final double LEAST_GAIN = 0.01;
@@ -254,6 +255,7 @@ final class RouteTailRun {
 
     void landings(int most, Consumer<Arrival> found) {
         Random random = new Random(seed);
+        long began = System.nanoTime();
         List<Flight> best = new ArrayList<Flight>();
         for (int i = 0; i < AHEADS.length && (i == 0 || !best.isEmpty() && !best.get(0).lands() && best.get(0).miss < HOPELESS) && !stopped.getAsBoolean(); i++) {
             ahead = AHEADS[i];
@@ -261,7 +263,7 @@ final class RouteTailRun {
         }
         miss = best.isEmpty() ? miss : best.get(0).miss;
         tell(best, most, Integer.MAX_VALUE, found);
-        for (int i = 0; i < AGAIN && miss == 0.0 && !stopped.getAsBoolean(); i++) {
+        for (int i = 0; i < AGAIN && miss == 0.0 && System.nanoTime() - began < AGAIN_NANOS && !stopped.getAsBoolean(); i++) {
             int least = best.get(0).ticks;
             price *= 2.0;
             List<Flight> all = flights(marks(), random);
