@@ -18,6 +18,7 @@ final class ExactRivalWaist {
     private static final int TREE_MOST = Integer.getInteger("pkc.proof.waistTreeMost", 200);
     private static final double QUICK = Double.parseDouble(System.getProperty("pkc.proof.waistQuick", "1"));
     private static final int ASKS = Integer.getInteger("pkc.proof.waistAsks", 0);
+    private static final int TREE_SOON = Integer.getInteger("pkc.proof.waistTreeSoon", TREE_MOST);
     private static final double COARSE = Double.parseDouble(System.getProperty("pkc.proof.waistCoarse", "1"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.proof.waistNear", "0.01"));
     private static final int SETS = Integer.getInteger("pkc.proof.waistSets", 1);
@@ -198,7 +199,7 @@ final class ExactRivalWaist {
         if (say != null && part.depth >= LOUD) walk.say = say;
         boolean last = waist(kept, part.used) < 0;
         int answer = walk.decide(trail, kept, (long) ((last ? LAST : WALK) * 1.0e9));
-        if (answer == ExactRun.Decide.UNKNOWN && size <= TREE_MOST && TREE > 0.0 && !late()) {
+        if (answer == ExactRun.Decide.UNKNOWN && size <= (last ? TREE_MOST : TREE_SOON) && TREE > 0.0 && !late()) {
             ExactRivalDecide tree = new ExactRivalDecide(problem, this::late, (long) (TREE * 1.0e9));
             if (say != null && part.depth >= LOUD) tree.say = say;
             answer = tree.decide(trail, kept, (long) (TREE * 1.0e9));
