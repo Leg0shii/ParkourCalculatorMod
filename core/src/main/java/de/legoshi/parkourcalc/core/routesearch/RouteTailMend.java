@@ -15,7 +15,8 @@ final class RouteTailMend {
     }
 
     private static final long SLICE_NANOS = 200_000_000L;
-    private static final long MOST_NANOS = Long.getLong("pkc.route.chainMendMs", 60_000L) * 1_000_000L;
+    private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 12_000L) * 1_000_000L;
+    private static final long AHEAD_NANOS = Long.getLong("pkc.route.chainAheadMs", 3_000L) * 1_000_000L;
     static final int TURN = 8;
     private static final double SHARE = 0.75;
     private static final double REST = 0.25;
@@ -33,11 +34,17 @@ final class RouteTailMend {
     private final Mended mended;
     private final Map<RouteChainMap.Node, Integer> tired = new HashMap<RouteChainMap.Node, Integer>();
     private RouteChainMap.Node node;
+    private RouteChainMap.Node lateAt;
+    private double lateBy;
+    private int[] lateKeys;
+    private float[] lateYaws;
     private RouteChainSeams seams;
     private int ticks;
     private double latest;
     private int running;
     private long spent;
+    private volatile long until;
+    private String rests = "";
 
     RouteTailMend(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteChainMap map, int threads, BooleanSupplier over, BooleanSupplier full, Mended mended) {
         this.world = world;
@@ -51,6 +58,13 @@ final class RouteTailMend {
     }
 
     synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
+        boolean further = lateAt == null || at.left < lateAt.left || at == lateAt && keys.length < lateKeys.length;
+        if (further && keys.length > by && keys.length - by <= MOST_LATE * keys.length) {
+            lateAt = at;
+            lateBy = by;
+            lateKeys = keys;
+            lateYaws = yaws;
+        }
         if (keys.length <= by || keys.length - by > MOST_LATE * keys.length || keys.length >= tired.getOrDefault(at, Integer.MAX_VALUE)) {
             return false;
         }
@@ -72,10 +86,18 @@ final class RouteTailMend {
         return further && begins(at, by, keys, yaws);
     }
 
+    synchronized boolean freshens() {
+        if (node != null || lateAt == null || lateKeys.length <= lateBy) {
+            return false;
+        }
+        tired.remove(lateAt);
+        return begins(lateAt, lateBy, lateKeys, lateYaws);
+    }
+
     private boolean begins(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
         RouteChainSeams.Config config = new RouteChainSeams.Config();
         config.threads = threads;
-        config.cancelled = () -> over.getAsBoolean() || node != at;
+        config.cancelled = () -> over.getAsBoolean() || node != at || System.nanoTime() > until;
         config.full = full;
         config.onRoute = (k, y) -> sooner(at, k, y);
         RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(map.whole(at)), config);
@@ -84,6 +106,7 @@ final class RouteTailMend {
         ticks = keys.length;
         latest = by;
         spent = 0L;
+        renew();
         seams = next;
         if (!next.add(keys, yaws)) {
             tired.put(at, 0);
@@ -101,6 +124,10 @@ final class RouteTailMend {
 
     synchronized boolean asks() {
         return node != null && !full.getAsBoolean() && running < Math.max(1, (ticks > latest ? SHARE : REST) * threads);
+    }
+
+    private void renew() {
+        until = System.nanoTime() + (ticks > latest ? LATE_NANOS : AHEAD_NANOS);
     }
 
     private void leave() {
@@ -125,8 +152,9 @@ final class RouteTailMend {
         synchronized (this) {
             running--;
             spent += System.nanoTime() - began;
-            if (now == seams && node != null && (spent > MOST_NANOS || !more && running == 0 && !now.working())) {
+            if (now == seams && node != null && (System.nanoTime() > until || !more && running == 0 && !now.working())) {
                 tired.put(node, ticks);
+                rests += String.format(java.util.Locale.ROOT, ", rested %s at %d for %.0f after %.1f s", map.name(node), ticks, latest, spent / 1.0e9);
                 leave();
             }
         }
@@ -139,6 +167,11 @@ final class RouteTailMend {
             }
             ticks = keys.length;
             spent = 0L;
+            renew();
+            if (at == lateAt && ticks < lateKeys.length) {
+                lateKeys = keys;
+                lateYaws = yaws;
+            }
             if (ticks > latest) {
                 return;
             }
@@ -154,6 +187,6 @@ final class RouteTailMend {
     }
 
     synchronized String state() {
-        return node == null ? "no mending" : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest) + ", " + spent / 1_000_000L + " ms";
+        return node == null ? "no mending" + rests : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest) + ", " + spent / 1_000_000L + " ms";
     }
 }

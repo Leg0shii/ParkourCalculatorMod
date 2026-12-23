@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import org.junit.Test;
 
 import java.util.ArrayList;
@@ -190,5 +191,22 @@ public class RouteChainKickTest {
     @Test
     public void withoutWaterThereIsNoKick() {
         assertFalse(new RouteChainKick(new FastWorld[]{world(false)}, start(1.0), top(), 400, 24).possible());
+    }
+
+    @Test
+    public void theTickOfACrossingIsTheOneOfTheFlight() {
+        java.util.Random random = new java.util.Random(5);
+        for (int i = 0; i < 20000; i++) {
+            double gap = random.nextDouble() * 12.0 - 1.0;
+            double pace = random.nextDouble() * 0.8 - 0.3;
+            double speed = pace;
+            int ticks = 0;
+            for (double at = 0.0; at < gap && ticks < 26; ticks++) {
+                speed += ticks == 1 ? MovementRules.AIR_PUSH : MovementRules.SPRINT_AIR_PUSH;
+                at += speed;
+                speed *= MovementRules.AIR_DRAG;
+            }
+            org.junit.Assert.assertEquals(ticks, RouteChainKick.crosses(gap, pace));
+        }
     }
 }
