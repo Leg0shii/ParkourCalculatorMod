@@ -77,10 +77,6 @@ final class ExactRivalTree {
     private final int trace;
     private final double warm = Double.parseDouble(System.getProperty("pkc.rival.warm", "2"));
     private int busy;
-    private volatile int lately;
-    private int lateAsked;
-    private int lateShut;
-    private long lateSpared;
     private int solved;
     private int refused;
     private int rounds;
@@ -135,10 +131,6 @@ final class ExactRivalTree {
     private int[] front;
     private static final double FRONTS = Double.parseDouble(System.getProperty("pkc.rival.fronts", "0.4"));
     private static final int MOST_FRONT = Integer.getInteger("pkc.rival.frontMost", 300);
-    private static final double TAILS = Double.parseDouble(System.getProperty("pkc.rival.tails", "0"));
-    private static final int TAIL = Integer.getInteger("pkc.rival.tail", 8);
-    private static final int TAIL_MOST = Integer.getInteger("pkc.rival.tailMost", 3000);
-    private static final boolean LATER = Boolean.getBoolean("pkc.rival.later");
     private static final boolean BACKS = !"false".equals(System.getProperty("pkc.rival.backs"));
     private static final int FRONT = Integer.getInteger("pkc.rival.front", 8);
     private static final double LATE = Double.parseDouble(System.getProperty("pkc.rival.late", "0.01"));
@@ -362,7 +354,7 @@ final class ExactRivalTree {
     }
 
     String state() {
-        return String.format(Locale.ROOT, "RIVAL %s faults %d failed %d deeper %d again %d stuck %d calm %d jumped %d walked %d gone %d same %d reasons %.1f of %.1f later %d of %d spared %d chains %d empty %d unsure %d leaves %d refused %d rounds %d closed %.6f open %d seconds %.2f", found ? "FOUND" : refused() ? "REFUSED" : "OPEN", faults, failed, deeper, again, stuck, calmed, jumped, walked, spent, same, kept / Math.max(1.0, refused), asked / Math.max(1.0, refused), lateShut, lateAsked, lateSpared, chains, empty, unsure, solved, refused, rounds, closed,
+        return String.format(Locale.ROOT, "RIVAL %s faults %d failed %d deeper %d again %d stuck %d calm %d jumped %d walked %d gone %d same %d reasons %.1f of %.1f chains %d empty %d unsure %d leaves %d refused %d rounds %d closed %.6f open %d seconds %.2f", found ? "FOUND" : refused() ? "REFUSED" : "OPEN", faults, failed, deeper, again, stuck, calmed, jumped, walked, spent, same, kept / Math.max(1.0, refused), asked / Math.max(1.0, refused), chains, empty, unsure, solved, refused, rounds, closed,
                 open.size(), seconds());
     }
 
@@ -386,10 +378,6 @@ final class ExactRivalTree {
         thin = f;
         if (done || f.openEdges() == 0) root.closed = true;
         if (root.closed || found) return;
-        if (TAILS > 0 && tails(f, threads)) {
-            root.closed = true;
-            return;
-        }
         if (probing) {
             root.closed = f.openEdges() == 0;
             return;
@@ -440,27 +428,6 @@ final class ExactRivalTree {
             if (own.seconds() > left || window[side][0] == first && window[side][1] == last) over[side] = true;
             if (side == 0) window[0][1] = Math.min(last, window[0][1] + FRONT);
             else window[1][0] = Math.max(first, window[1][0] - FRONT);
-        }
-        return false;
-    }
-
-    private boolean tails(ExactRivalField f, int threads) throws InterruptedException {
-        int last = 0;
-        for (int n = 0; n < f.nodes; n++) if (f.nodeOpen[n]) last = Math.max(last, f.tick[n]);
-        double all = TAILS * (deadline - System.nanoTime()) / 1.0e9;
-        long until = System.nanoTime() + (long) (1.0e9 * all);
-        for (int first = last - TAIL; first > f.tick[0] && System.nanoTime() < until && !over(); first -= 2) {
-            ExactRivalField part = f.later(first);
-            if (part == null || part.openEdges() == 0 || part.openEdges() > TAIL_MOST) continue;
-            ExactRivalTree own = new ExactRivalTree(places, Math.min(all / 4, (until - System.nanoTime()) / 1.0e9));
-            own.front = new int[] {first, last};
-            own.stop = stop;
-            own.say = say;
-            own.root = new Step(null, null, true);
-            own.grow(new Leaf(part, own.root), threads);
-            faults += own.faults;
-            tell("TAIL from tick %d places %d ways %d %s busy%s", first, part.openNodes(), part.openEdges(), own.state(), own.busiest());
-            if (own.refused()) return true;
         }
         return false;
     }
@@ -1124,125 +1091,55 @@ final class ExactRivalTree {
         return new ArrayList<Leaf>();
     }
 
-    private static final class Blame {
-        double[][] weights;
-        double[][] layer;
-        int first;
-    }
-
-    private Blame blame(ExactRivalField f) {
-        Blame out = new Blame();
-        out.weights = new double[places.size()][];
-        out.layer = new double[TICKS][];
-        out.first = f.tick[0];
-        for (int n = 1; n < f.nodes; n++) {
-            if (!f.nodeOpen[n] || f.end[n]) continue;
-            double[] own = java.util.Arrays.copyOfRange(f.weight, ExactRivalField.DIM * n, ExactRivalField.DIM * (n + 1));
-            out.weights[f.origin[n]] = own;
-            if (f.tick[n] < TICKS) out.layer[f.tick[n]] = own;
-        }
-        return out;
-    }
-
-    private static boolean shut(ExactRivalField base, List<ExactRivalCut> cuts, Blame blame) {
+    private static boolean shut(ExactRivalField base, List<ExactRivalCut> cuts, double[][] weights, double[][] layer) {
         ExactRivalField f = base.with(cuts);
         if (f.openEdges() == 0) return true;
-        if (blame == null) return false;
-        if (blame.first > f.tick[0]) f = f.later(blame.first);
-        if (f == null) return false;
-        if (f.openEdges() == 0) return true;
+        if (weights == null) return false;
         for (int n = 1; n < f.nodes; n++) {
-            double[] own = blame.weights[f.origin[n]] != null ? blame.weights[f.origin[n]] : f.tick[n] < TICKS ? blame.layer[f.tick[n]] : null;
+            double[] own = weights[n] != null ? weights[n] : layer[f.tick[n] - f.tick[0]];
             if (own != null && !f.end[n]) System.arraycopy(own, 0, f.weight, ExactRivalField.DIM * n, ExactRivalField.DIM);
         }
         return f.value() < REFUSED;
-    }
-
-    private Blame late(ExactRivalField f, int first) {
-        ExactRivalField own = f.later(first);
-        if (own == null || own.openEdges() == 0) return null;
-        ExactRivalCone cone = new ExactRivalCone(own, null);
-        for (int i = 0; i < 60 && !over(); i++) {
-            boolean moved = cone.round();
-            double v = cone.bound > 1.0e-6 && (i % 2 == 1 || !moved) ? cone.check() : 0;
-            if (v < REFUSED) {
-                for (int k = 0; k < 6 && v > -0.3 * cone.cost && cone.round(); k++) v = cone.check();
-                return cone.check() < REFUSED ? blame(own) : null;
-            }
-            if (cone.cost < enough && cone.miss < 1.0e-5 || !moved || cone.gap() < 1.0e-7) return null;
-        }
-        return null;
-    }
-
-    private static List<Step> fewer(ExactRivalField base, List<Step> steps, Blame blame, boolean all) {
-        List<Step> left = new ArrayList<Step>(steps);
-        for (int size = left.size() > 8 ? 4 : 1; size > 0; size /= 4) {
-            for (int end = left.size() - (all ? 0 : 1); end > 0; end -= size) {
-                int from = Math.max(0, end - size);
-                List<Step> own = new ArrayList<Step>(left);
-                own.subList(from, end).clear();
-                if (shut(base, cuts(own), blame)) left = own;
-            }
-        }
-        return left;
-    }
-
-    private static List<ExactRivalCut> cuts(List<Step> steps) {
-        List<ExactRivalCut> out = new ArrayList<ExactRivalCut>();
-        for (Step s : steps) out.add(s.cut);
-        return out;
     }
 
     private BitSet why(Leaf leaf, boolean weighed) {
         BitSet out = new BitSet();
         List<Step> steps = new ArrayList<Step>();
         for (Step s = leaf.step; s.parent != null; s = s.parent) {
-            if (s.solid) out.set(s.depth);
-            else steps.add(0, s);
+            out.set(s.depth);
+            if (!s.solid) steps.add(0, s);
         }
-        if (leaf.base != null && steps.size() > 1 && JUMPS) {
-            Blame blame = weighed ? blame(leaf.field) : null;
-            if (shut(leaf.base, cuts(steps), blame)) {
-                steps = fewer(leaf.base, steps, blame, false);
-                if (weighed && LATER) steps = later(leaf, steps);
+        if (leaf.base == null || steps.size() < 2 || !JUMPS) return out;
+        ExactRivalField f = leaf.field;
+        double[][] weights = null;
+        double[][] layer = null;
+        if (weighed) {
+            weights = new double[leaf.base.nodes][];
+            layer = new double[leaf.base.nodes + 1][];
+            int[] at = new int[places.size()];
+            for (int n = 0; n < leaf.base.nodes; n++) at[leaf.base.origin[n]] = n;
+            for (int n = 1; n < f.nodes; n++) {
+                if (!f.nodeOpen[n] || f.end[n]) continue;
+                double[] own = java.util.Arrays.copyOfRange(f.weight, ExactRivalField.DIM * n, ExactRivalField.DIM * (n + 1));
+                weights[at[f.origin[n]]] = own;
+                layer[f.tick[n] - f.tick[0]] = own;
             }
         }
-        for (Step s : steps) out.set(s.depth);
+        List<ExactRivalCut> cuts = new ArrayList<ExactRivalCut>();
+        for (Step s : steps) cuts.add(s.cut);
+        if (!shut(leaf.base, cuts, weights, layer)) return out;
+        for (int size = steps.size() > 8 ? 4 : 1; size > 0; size /= 4) {
+            for (int end = steps.size() - 1; end > 0; end -= size) {
+                int from = Math.max(0, end - size);
+                List<ExactRivalCut> fewer = new ArrayList<ExactRivalCut>(cuts);
+                fewer.subList(from, end).clear();
+                if (!shut(leaf.base, fewer, weights, layer)) continue;
+                cuts = fewer;
+                for (Step s : steps.subList(from, end)) out.clear(s.depth);
+                steps.subList(from, end).clear();
+            }
+        }
         return out;
-    }
-
-    private List<Step> later(Leaf leaf, List<Step> steps) {
-        int low = leaf.base.tick[0];
-        int high = Integer.MAX_VALUE;
-        for (int round = 0; round < 3 && steps.size() > 1 && !over(); round++) {
-            java.util.TreeSet<Integer> ticks = new java.util.TreeSet<Integer>();
-            for (Step s : steps) if (s.cut.tick >= low && s.cut.tick + 1 < high) ticks.add(s.cut.tick + 1);
-            if (ticks.isEmpty()) break;
-            List<Integer> all = new ArrayList<Integer>(ticks);
-            Integer near = round == 0 && lately > 0 ? ticks.floor(lately) : null;
-            int first = near != null ? near : all.get(all.size() / 2);
-            ExactRivalField f = leaf.base.with(cuts(steps));
-            Blame blame = f.openEdges() == 0 ? null : late(f, first);
-            synchronized (this) {
-                lateAsked++;
-                if (blame != null) lateShut++;
-            }
-            if (blame == null || !shut(leaf.base, cuts(steps), blame)) {
-                high = first;
-                continue;
-            }
-            List<Step> own = new ArrayList<Step>();
-            for (Step s : steps) if (s.cut.tick < 0 || s.cut.tick >= first) own.add(s);
-            if (!shut(leaf.base, cuts(own), blame)) own = steps;
-            int many = steps.size();
-            steps = fewer(leaf.base, own, blame, true);
-            synchronized (this) {
-                lateSpared += many - steps.size();
-            }
-            low = first;
-        }
-        if (low > leaf.base.tick[0]) lately = low;
-        return steps;
     }
 
     private List<Leaf> close(Leaf leaf) {
