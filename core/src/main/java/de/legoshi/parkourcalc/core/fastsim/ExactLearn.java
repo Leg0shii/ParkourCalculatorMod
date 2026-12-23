@@ -852,7 +852,7 @@ final class ExactLearn {
                     double[] aim = new double[4];
                     aim[2 + i / 2] = i % 2 == 0 ? -1.0 : 1.0;
                     for (double[] row : cuts) {
-                        double most = most(aim, row) + SAME;
+                        double most = most(aim, new double[] {row[0], row[1], row[2], row[3], row[4] - SURE}) + SAME;
                         now[i] = i % 2 == 0 ? Math.max(now[i], -most) : Math.min(now[i], most);
                     }
                 }
@@ -1323,7 +1323,7 @@ final class ExactLearn {
                     if (to == null) return;
                     Move m = new Move(n, box, tile, bare, step, null, speed, seeks && (THIN & 8) != 0 ? INNER : INSIDE);
                     m.mode = mode;
-                    String key = System.identityHashCode(to) + " " + next.y + " " + next.vy + " " + next.ground + " " + (m.joins() ? "" : walked(next.gait)) + " " + m.group();
+                    String key = to.key() + " " + next.y + " " + next.vy + " " + next.ground + " " + (m.joins() ? "" : walked(next.gait)) + " " + m.group();
                     targets.put(key, to);
                     kinds.computeIfAbsent(key, k -> new ArrayList<Move>()).add(m);
                 });
