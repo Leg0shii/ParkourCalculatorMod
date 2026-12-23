@@ -109,8 +109,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         for (int i : order.subList(0, Math.min(30, order.size()))) line.append(' ').append(i / 7).append(ExactLearn.KINDS[i % 7]).append(blames[i]);
         tell(line.toString());
         for (String busy : learn.busiest(Integer.getInteger("pkc.learn.busiest", 0))) tell(busy);
-        long back = 0;
-        for (ExactLearn walk : walks) back += walk.turnedBack;
+        long back = tally.back;
         tell("HUNT learn " + (answer == ExactLearn.FREE ? "way" : answer == ExactLearn.DEAD ? "refused" : "time out") + " ways not landed " + failed + (back > 0 ? " turned back " + back : "") + (sure ? "" : " unsure"));
         if (!found.isEmpty()) return FOUND;
         return sure && sound && failed == 0 && learn.refused(answer) && ExactLandSet.KNIFE == 0.0 && !stop.getAsBoolean() ? REFUSED : UNKNOWN;
@@ -122,6 +121,7 @@ final class ExactLandDecide implements ExactRun.Decide {
         private final long[] shots;
         private final long[] blames;
         private long failed;
+        private long back;
         private boolean sure = true;
         private boolean sound = true;
 
@@ -134,6 +134,7 @@ final class ExactLandDecide implements ExactRun.Decide {
 
         private synchronized void add(ExactLearn walk) {
             failed += walk.failed;
+            back += walk.turnedBack;
             sure &= !walk.unsure;
             sound &= walk.sound();
             for (int t = 0; t < misses.length; t++) {
