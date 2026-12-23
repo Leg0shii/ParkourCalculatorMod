@@ -1023,8 +1023,8 @@ final class RouteOrder {
         return at;
     }
 
-    private static int recent(RouteOrderLabel to) {
-        return recent(to, RECENT, RECENT_TICKS);
+    private int recent(RouteOrderLabel to) {
+        return recent(to, RECENT, deep ? 0 : RECENT_TICKS);
     }
 
     private static int recent(RouteOrderLabel to, int least, int ticks) {
