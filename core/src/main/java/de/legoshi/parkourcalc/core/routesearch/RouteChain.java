@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -89,6 +90,9 @@ public final class RouteChain {
     static final int STEPPED = 0;
     static final int BUSY = 1;
     static final int DRY = 2;
+    private static final boolean CORNERS = !"false".equals(System.getProperty("pkc.route.chainCorners"));
+    private static final long CORNER_WAIT = 1_500_000_000L;
+    private static final int MOST_CLIMBS = 3;
     private static final long IDLE_NANOS = 3_000_000_000L;
     private static final long REST_MILLIS = 20L;
     private static final double WORK_PER_NANO = 4.0e-4;
@@ -141,6 +145,8 @@ public final class RouteChain {
     private static final boolean RUNS = !"false".equals(System.getProperty("pkc.route.chainRuns"));
     private static final boolean MENDS = !"false".equals(System.getProperty("pkc.route.chainMends"));
     private static final int MOST_RUNS = Integer.getInteger("pkc.route.chainMostRuns", 6);
+    private static final int RUN_FLIGHT = 30;
+    private static final double RUN_DROP = 1.0;
     private static final int RUN_KEPT = 4;
     private static final double NEAR_RUN = 0.7;
     private static final int MOST_STAYS = Integer.getInteger("pkc.route.chainMostStays", 3);
@@ -238,6 +244,7 @@ public final class RouteChain {
         long kickWork;
         double floor;
         boolean climbed;
+        boolean cornered;
 
         Leg(Stop from, RouteChainMap.Node to, int least, double hops) {
             this(from, to, least, hops, null);
@@ -359,6 +366,16 @@ public final class RouteChain {
             }
         }
 
+        private void corner() {
+            RouteChainClimb climb = new RouteChainClimb(timeline == null ? new FastWorld[]{world} : later(from.tick), from.player, aim);
+            long t0 = System.nanoTime();
+            boolean possible = climb.possible() && climbs.merge(way(from, to), 1, Integer::sum) <= MOST_CLIMBS;
+            boolean had = past(to);
+            int ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, under() - from.tick), () -> over() || !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
+            work += climb.work();
+            note(String.format(Locale.ROOT, "corner %s at %d to %s x %.2f to %.2f, z %.2f to %.2f: %s, %.1fM in %.1f s", map.name(from.node), from.tick, map.name(to), aim.region().min.x, aim.region().max.x, aim.region().min.z, aim.region().max.z, !possible ? "closed" : ticks < 0 ? "none" : ticks + " ticks", climb.work() / 1.0e6, (System.nanoTime() - t0) / 1.0e9));
+        }
+
         private void grab(RouteChainGrab grab) {
             if (grab != null) {
                 PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + System.nanoTime() - sliced > (from.aloft ? ALOFT : 1) * GRAB_NANOS, (player, keys, yaws) -> grabbed(this, player, keys, yaws));
@@ -464,6 +481,10 @@ public final class RouteChain {
                 open();
             }
             search(t0);
+            if (CORNERS && !cornered && !swims && !grabs && !further && landed == Integer.MAX_VALUE && !from.node.stands() && to.stands() && (done || nanos + System.nanoTime() - t0 > CORNER_WAIT)) {
+                cornered = true;
+                corner();
+            }
             done |= swims && turns.isEmpty();
             done &= !kicksOn();
             nanos += System.nanoTime() - t0;
@@ -510,6 +531,7 @@ public final class RouteChain {
     private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
     private final Map<List<Object>, Integer> failed = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> blocked = new HashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> climbs = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> joints = new HashMap<List<Object>, Integer>();
     private final long began = System.nanoTime();
     private RouteChainMap map;
@@ -716,7 +738,7 @@ public final class RouteChain {
         if (given.isEmpty() || !Boolean.getBoolean("pkc.chain.onlyGiven")) {
             root = new Stop(null, origin.copy(), new int[0], new float[0], map.start);
             stops.add(root);
-            mend = MENDS && map.start.latest < Double.POSITIVE_INFINITY ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), this::mended) : null;
+            mend = MENDS && map.start.latest < Double.POSITIVE_INFINITY ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), config.crowded, this::mended) : null;
         }
         synchronized (this) {
             mapped = true;
@@ -1091,7 +1113,7 @@ public final class RouteChain {
             if (leg == null) {
                 return null;
             }
-            if (leg.work > 0L && leg.from.player.onGround && leg.from.node.stands() && leg.to.stands() && leg.from.node.bounce == 0.0) {
+            if (leg.work > 0L && leg.from.player.onGround && leg.from.node.stands() && leg.to.stands() && leg.from.node.bounce == 0.0 && leg.least <= RUN_FLIGHT && leg.from.node.height - leg.to.height <= RUN_DROP) {
                 failed = leg;
             }
             known.add(key(leg.from, leg.to));

@@ -13,6 +13,8 @@ class ProofSet {
     private static final double WORTH = ExactSetShape.WORTH;
     private static final double ROUNDING = ExactSetShape.ROUNDING;
     private static final double HOLLOW = ExactSetShape.HOLLOW;
+    private static final double ASLANT = 1.0e-9;
+    static final double INWARD = Double.parseDouble(System.getProperty("pkc.press.inward", "0"));
     private static final double TINY = 1e-15;
     private static final boolean EXACT = Boolean.getBoolean("pkc.proofset.exact");
     private static final double MEETING = 1e-10;
@@ -543,6 +545,41 @@ class ProofSet {
     ProofSet cutPlaces(double lowX, double highX, double lowZ, double highZ) {
         ProofSet part = cutPlace(X, lowX, highX);
         return part == null ? null : part.cutPlace(Z, lowZ, highZ);
+    }
+
+    ProofSet cutPlaces(double[] place) {
+        ProofSet part = cutPlaces(place[0], place[1], place[2], place[3]);
+        if (part == null || place.length <= 4 || shape == null) return part;
+        for (int p = 0; p < shape.half && part != null; p++) {
+            double top = Double.NEGATIVE_INFINITY;
+            double bottom = Double.NEGATIVE_INFINITY;
+            for (int i = 4; i < place.length; i += 2) {
+                double at = shape.px[p] * place[i] + shape.pz[p] * place[i + 1];
+                top = Math.max(top, at);
+                bottom = Math.max(bottom, -at);
+            }
+            part = part.cutAlong(p, top + ASLANT - INWARD, bottom + ASLANT - INWARD);
+        }
+        return part;
+    }
+
+    ProofSet cutAlong(int up, double top, double bottom) {
+        return slice(up, shape.zero, top, bottom);
+    }
+
+    private ProofSet slice(int up, int column, double most, double least) {
+        int over = up * shape.width + column;
+        int under = (up + shape.half) * shape.width + column;
+        if (bound[over] <= most && bound[under] <= least) return this;
+        double top = Math.min(most, bound[over]);
+        double bottom = Math.min(least, bound[under]);
+        if (top + bottom < -HOLLOW * scale()) return null;
+        ProofSet set = new ProofSet(shape, bound.clone());
+        if (pair != null) set.pair = pair.clone();
+        if (!EXACT) return set.clip(up, column, top, bottom) ? set : null;
+        set.bound[over] = top;
+        set.bound[under] = bottom;
+        return set.tighten(1 << up, 1L << column, up, true) ? set : null;
     }
 
     ProofSet cutNext(int axis, double low, double high) {
