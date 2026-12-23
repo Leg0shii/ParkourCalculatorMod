@@ -24,6 +24,7 @@ final class PlanCandidate {
     final AtomicInteger touches = new AtomicInteger();
     final Set<PlanRoot> roots = ConcurrentHashMap.newKeySet();
     final PlanLadder beside;
+    final PlanLadder then;
     boolean rough;
     double miss = Double.MAX_VALUE;
     double[] start;
@@ -88,6 +89,7 @@ final class PlanCandidate {
         held = map.held == null ? null : draft.climbs[0];
         ladder = grab == null && held == null ? null : map.ladders[(held == null ? grab : held).ladder];
         beside = held == null || held.beside < 0 ? null : map.ladders[held.beside];
+        then = held == null || held.then < 0 ? null : map.ladders[held.then];
         enters = grab == null ? Integer.MAX_VALUE : grab.enter;
         plan.maxTicks = grab == null ? plan.maxTicks : ticks;
     }
@@ -171,6 +173,8 @@ final class PlanCandidate {
                 c.sides = map.sides(map.held.ladder);
                 c.beside = draft.climbs[0].beside < 0 ? null : map.ladders[draft.climbs[0].beside];
                 c.turn = c.beside == null ? Integer.MAX_VALUE : draft.climbs[0].turn;
+                c.then = draft.climbs[0].then < 0 ? null : map.ladders[draft.climbs[0].then];
+                c.thenTurn = c.then == null ? Integer.MAX_VALUE : draft.climbs[0].thenTurn;
             }
             if (c.climbedTo && map.ladders[map.held.ladder].wet()) {
                 c.kicked = map.ladders[map.held.ladder];

@@ -95,12 +95,16 @@ final class PlanReach {
         final int turn;
         final int slack;
         final boolean across;
+        final int then;
+        final int thenTurn;
 
         Climb(int ladder, int enter, int presses, int touch, int height, int release) {
-            this(ladder, enter, presses, touch, height, release, 0, NEVER, NEVER, 0, false);
+            this(ladder, enter, presses, touch, height, release, 0, NEVER, NEVER, 0, false, NEVER, NEVER);
         }
 
-        private Climb(int ladder, int enter, int presses, int touch, int height, int release, int kicks, int beside, int turn, int slack, boolean across) {
+        private Climb(int ladder, int enter, int presses, int touch, int height, int release, int kicks, int beside, int turn, int slack, boolean across, int then, int thenTurn) {
+            this.then = then;
+            this.thenTurn = thenTurn;
             this.across = across;
             this.beside = beside;
             this.turn = turn;
@@ -119,19 +123,23 @@ final class PlanReach {
         }
 
         Climb until(int tick, int presses, int kicks) {
-            return new Climb(ladder, enter, presses, touch, height, tick, kicks, beside, turn, slips() ? slack : 0, false);
+            return new Climb(ladder, enter, presses, touch, height, tick, kicks, beside, turn, slips() ? slack : 0, false, then, thenTurn);
         }
 
         Climb acrossAt(int tick) {
-            return new Climb(ladder, enter, presses, touch, height, tick, kicks, beside, turn, slips() ? slack : 0, true);
+            return new Climb(ladder, enter, presses, touch, height, tick, kicks, beside, turn, slips() ? slack : 0, true, then, thenTurn);
         }
 
         Climb turning(int beside, int tick) {
-            return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, slack, false);
+            return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, slack, false, NEVER, NEVER);
+        }
+
+        Climb turningAgain(int then, int tick) {
+            return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, turn, slack, false, then, tick);
         }
 
         Climb slipping(int beside, int tick, int free) {
-            return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, tick - free, false);
+            return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, tick - free, false, NEVER, NEVER);
         }
 
         boolean slips() {
@@ -139,11 +147,11 @@ final class PlanReach {
         }
 
         Climb slackAt(int tick) {
-            return new Climb(ladder, enter, presses, touch, height, tick + PlanSlack.TICKS, kicks, beside, turn, tick + 1, false);
+            return new Climb(ladder, enter, presses, touch, height, tick + PlanSlack.TICKS, kicks, beside, turn, tick + 1, false, then, thenTurn);
         }
 
         boolean same(Climb o) {
-            return ladder == o.ladder && enter == o.enter && presses == o.presses && touch == o.touch && kicks == o.kicks && beside == o.beside && turn == o.turn && slack == o.slack && across == o.across;
+            return ladder == o.ladder && enter == o.enter && presses == o.presses && touch == o.touch && kicks == o.kicks && beside == o.beside && turn == o.turn && slack == o.slack && across == o.across && then == o.then && thenTurn == o.thenTurn;
         }
     }
 
@@ -1271,6 +1279,9 @@ final class PlanReach {
                 if (SLIPS && next != null && i != face && map.ladders[i].besides(map.ladders[face])) {
                     slips = PlanMovesSlips.slip(this, leg, held, face, i, next, t + 1, y, limit, slips);
                 }
+            }
+            if (PlanMovesTwice.turns(map, held, face)) {
+                PlanMovesTwice.turn(this, leg, held, face, next, t + 1, y, limit);
             }
             if (ends) {
                 return;

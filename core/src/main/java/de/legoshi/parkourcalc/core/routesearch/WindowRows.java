@@ -294,27 +294,32 @@ final class WindowRows {
         }
         if (climbing && !end && rollout.unpressed[t - 1]) {
             FastPlayer p = rollout.states[t];
-            PlanLadder wall = flown.kicked != null ? flown.kicked : flown.beside != null && t >= flown.turn ? flown.beside : flown.grip;
+            PlanLadder wall = flown.kicked != null ? flown.kicked : flown.faceAt(t);
             double left = wall.normalX != 0 ? wall.normalX * (wall.wall - p.posX) : wall.normalZ * (wall.wall - p.posZ);
             add(t, -wall.normalX, -wall.normalZ, left + PRESSED);
         }
         if (WindowRollout.LEANS && climbing && !end && !swims && flown.climbedTo && flown.kicked != null && t <= flown.release) {
             leans(flown, t);
         }
-        if (climbing && !end && flown.beside != null && flown.climbedTo && (t == flown.turn || t == flown.release && t > flown.turn)) {
+        if (climbing && !end && flown.beside != null && flown.climbedTo && (t == flown.turn || t == flown.thenTurn || t == flown.release && t > flown.turn)) {
             FastPlayer p = rollout.states[t];
-            PlanLadder face = flown.beside;
+            PlanLadder face = flown.faceAt(t);
             double left = face.normalX != 0 ? face.normalX * (face.wall - p.posX) : face.normalZ * (face.wall - p.posZ);
             add(t, -face.normalX, -face.normalZ, left + HAIR);
         }
         if (rollout.runs() && climbing && !end && flown.climbedTo && flown.grip != null && flown.slack >= 0 && t == flown.slack + 1) {
-            backOn(flown.beside != null && t >= flown.turn ? flown.beside : flown.grip, t);
+            backOn(flown.faceAt(t), t);
         }
         if (BESIDE_CLIMB && climbing && !end && flown.climbedTo && flown.grip != null && t <= flown.release) {
             besideClimb(flown, t);
         }
         if (climbing && !end && flown.climbedTo && flown.grip != null && (flown.endsAtGrab || BESIDE_CLIMB) && t <= flown.release) {
-            stayOn(BESIDE_CLIMB && flown.beside != null && t >= flown.turn ? flown.beside : flown.grip, t, t > flown.slipAt && t <= flown.slipTo);
+            stayOn(BESIDE_CLIMB ? flown.faceAt(t) : flown.grip, t, t > flown.slipAt && t <= flown.slipTo);
+            if (t == flown.slipTo && PlanMovesSlips.rounds(flown)) {
+                FastPlayer p = rollout.states[t];
+                PlanLadder next = flown.beside;
+                add(t, next.normalX, next.normalZ, next.normalX != 0 ? next.normalX * (p.posX - next.wall) : next.normalZ * (p.posZ - next.wall));
+            }
         }
         if (swims) {
             if (end && flown.endsAtGrab) {
@@ -671,10 +676,10 @@ final class WindowRows {
 
     private void besideClimb(WindowContact flown, int t) {
         FastPlayer p = rollout.states[t];
-        PlanLadder face = flown.beside != null && t >= flown.turn ? flown.beside : flown.grip;
+        PlanLadder face = flown.faceAt(t);
         for (PlanLadder side : flown.sides) {
-            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY) && PlanMovesCorners.bars(side, face, p)) {
-                add(t, side.normalX, side.normalZ, (side.normalX != 0 ? side.normalX * (p.posX - side.wall) : side.normalZ * (p.posZ - side.wall)) - margin);
+            if ((side.normalX != 0) != (face.normalX != 0) && side.touches(p.posY) && PlanMovesCorners.bars(side, face, p) && !PlanMovesCorners.beyond(side, flown.sides, p, p.posY)) {
+                add(t, side.normalX, side.normalZ, PlanMovesCorners.into(side, p) - margin);
             }
         }
     }

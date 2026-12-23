@@ -15,7 +15,7 @@ final class WindowRollout {
     static final int MAX_TICKS = 140;
     static final int NONE = -1;
     static final boolean KEEPS_TURNS = !"false".equals(System.getProperty("pkc.route.keepsTurns"));
-    private static final boolean SLIDES_HOLD = !"false".equals(System.getProperty("pkc.plan.slidesHold"));
+    private static final boolean SLIDES_HOLD = Boolean.getBoolean("pkc.plan.slidesHold");
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     static final int RUN = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
     static final int LEAP = FastMovement.W | FastMovement.JUMP | FastMovement.SPRINT;
@@ -24,7 +24,7 @@ final class WindowRollout {
     static final byte SLANTED = 3;
     static final byte STRAIGHT = 4;
     private static final double SAME_HEIGHT = 1.0e-6;
-    private static final double INERTIA = 0.005;
+    static final double INERTIA = 0.005;
     private static final boolean GROUND_STOPS = !"false".equals(System.getProperty("pkc.plan.groundStops"));
     private static final double RUN_PUSH = 0.1274;
     private static final double LEAP_PUSH = 0.3249;
@@ -40,7 +40,7 @@ final class WindowRollout {
     private static final PlanLadder[] NO_SIDES = {};
     static final boolean LEANS = !"false".equals(System.getProperty("pkc.route.leans"));
     private static final boolean GRIPS = !"false".equals(System.getProperty("pkc.route.grips"));
-    private static final double LEAST_PRESS = 1.0e-4;
+    static final double LEAST_PRESS = 1.0e-4;
     private static final double TURN_HAIR = 1.0e-9;
     private static final double FAR_TURNED = 1.0e5;
     private static final double SLIDE = 0.15F - 1.0e-9;
@@ -549,10 +549,12 @@ final class WindowRollout {
         if (t < contact.release && t != contact.slack && (t < contact.slipAt || t >= contact.slipTo)) {
             boolean slipped = PlanMovesSlips.slipped(contact, t);
             boolean turned = slipped || t >= contact.turn - SOONER && contact.beside.within(p, push);
-            hold(turned ? contact.beside : contact.grip, turned && !slipped ? contact.grip : null, KEEPS_OFF && !contact.endsAtGrab ? contact.sides : NO_SIDES, p, push, way);
-        } else {
+            boolean again = turned && contact.then != null && t >= contact.thenTurn - SOONER && contact.then.within(p, push);
+            hold(again ? contact.then : turned ? contact.beside : contact.grip, again ? contact.beside : turned && !slipped ? contact.grip : null, KEEPS_OFF && !contact.endsAtGrab ? contact.sides : NO_SIDES, p, push, way);
+        } else if (!PlanMovesSlips.round(contact, t, p, push, way)) {
             letGo(contact.grip, p, push, way);
             letGo(contact.beside, p, push, way);
+            letGo(contact.then, p, push, way);
         }
         x = way[0];
         z = way[1];
@@ -601,7 +603,7 @@ final class WindowRollout {
         double high = (SLIDE - kept) / push;
         for (int i = left == null ? 0 : -1; i < sides.length; i++) {
             PlanLadder wall = i < 0 ? left : sides[i];
-            if (i >= 0 && ((wall.normalX != 0) != alongX || !wall.touches(p.posY + p.motionY) || !PlanMovesCorners.bars(wall, face, p))) {
+            if (i >= 0 && ((wall.normalX != 0) != alongX || !wall.touches(p.posY + p.motionY) || !PlanMovesCorners.bars(wall, face, p) || PlanMovesCorners.beyond(wall, sides, p, p.posY + p.motionY))) {
                 continue;
             }
             int side = wall.normalX + wall.normalZ;

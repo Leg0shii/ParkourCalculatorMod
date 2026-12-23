@@ -35,7 +35,7 @@ final class PlanTwins {
         PlanReach.Climb climb = c.path.get(c.path.size() - 1).leg.climb;
         out.addAll(Arrays.<Object>asList(grab.ladder, grab.touch, grab.kicks, grab.beside, grab.turn, grab.slack, c.miss, c.walls));
         if (climb != null) {
-            out.addAll(Arrays.<Object>asList(climb.ladder, climb.presses, climb.kicks, climb.beside, climb.slack, climb.across));
+            out.addAll(Arrays.<Object>asList(climb.ladder, climb.presses, climb.kicks, climb.beside, climb.slack, climb.across, climb.then, climb.thenTurn));
         }
         out.add(Arrays.hashCode(Arrays.copyOf(c.start, c.ticks)));
         return out;
