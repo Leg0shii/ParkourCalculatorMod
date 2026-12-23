@@ -228,9 +228,14 @@ public final class ProofMain {
             System.out.println("HUNT known route followed to tick " + judge.follow(path));
         };
         run.decide = decide;
+        double[] ban = numbers("pkc.gate.ban");
+        if (ban != null) {
+            run.gate = new ExactGate(goal);
+            run.gate.banned = new ProofSearch.Goal(ban[1], ban[2], ban[3], ban[4], ban[0], ExactCase.GOAL_TOLERANCE);
+        }
         double[] pin = numbers("pkc.gate.pin");
         if (pin != null) {
-            run.gate = new ExactGate(goal);
+            if (run.gate == null) run.gate = new ExactGate(goal);
             run.gate.pinTick = (int) pin[0];
             run.gate.pinned = new ProofSearch.Goal(pin[2], pin[3], pin[4], pin[5], pin[1], ExactCase.GOAL_TOLERANCE);
         }

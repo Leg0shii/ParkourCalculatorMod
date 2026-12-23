@@ -32,6 +32,8 @@ final class ExactCase {
     private Boolean enclosed;
     private static final int MOST_COLUMNS = 3000;
     private static final double ICE = 0.8918;
+    private static final int OUTSIDE = 5;
+    private static final double UNDER = 4.0;
     final String beyond;
     private static final double HEAD = 0.85;
     private final ExactBlocksEffects effects;
@@ -179,10 +181,14 @@ final class ExactCase {
     }
 
     static int above(List<FastWorld> worlds, FastPlayer start, ProofSearch.Goal goal, int most, BooleanSupplier stop) {
+        return above(worlds, start, goal, worlds.get(0).maxY() - HEAD, most, stop);
+    }
+
+    private static int above(List<FastWorld> worlds, FastPlayer start, ProofSearch.Goal goal, double level, int most, BooleanSupplier stop) {
         FastWorld any = worlds.get(0);
         double[] all = {any.minX(), any.minY(), any.minZ(), any.maxX(), any.maxY(), any.maxZ()};
         ProofMap map = new ProofMap(worlds, all, goal, start, stop);
-        return map.over(any.maxY() - HEAD, most, new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0,
+        return map.over(level, most, new ProofNode(0, start.posY, start.motionY, start.onGround, 0, 0,
                 ExactStart.set(start)));
     }
 
@@ -200,10 +206,6 @@ final class ExactCase {
     }
 
     private boolean inTime(double there, double home) {
-        return inTime(out, back, there, home);
-    }
-
-    private boolean inTime(double[] out, double[] back, double there, double home) {
         for (int n = 0; n <= horizon; n++) if (out[n] >= there && back[horizon - n] >= home) return true;
         return false;
     }
@@ -332,50 +334,65 @@ final class ExactCase {
         return out;
     }
 
-    private double[][] sharp() {
+    private boolean tooFar(List<double[]> outs, List<double[]> ins) {
+        if (outs.isEmpty() || ins.isEmpty()) return true;
         List<int[]> columns = columns();
-        if (columns == null) return null;
+        if (columns == null) return false;
         double speed = ExactStart.speed(start);
         double half = ExactStart.half();
         double[] dry = ways(over("stone", 0.6F), speed);
         double top = Math.max(speed, frozen() ? effects.iceSpeed : effects.slimeSpeed);
-        double[] slid = ways(over("stone", 0.6F), top);
-        double[] left = slid.clone();
-        for (int n = 1; n <= horizon; n++) left[n] = slid[1] + slid[n - 1];
-        double[] late = new double[horizon + 1];
-        double quick = top;
-        for (int m = 0; m <= horizon; m++) {
-            double[] own = ways(over("stone", 0.6F), Math.min(quick, Math.max(speed, effects.iceSpeed)));
-            for (int n = m + 1; n <= horizon; n++) late[n] = Math.max(late[n], own[n - m]);
-            quick = (quick + effects.jumpPush) * ICE;
-        }
+        double most = Math.max(speed, effects.iceSpeed);
+        double[] left = left(ways(over("stone", 0.6F), top));
         int many = columns.size();
+        double[] close = new double[many];
+        double[] enter = new double[many];
         int[] from = new int[many];
-        int[] home = new int[many];
-        for (int i = 0; i < many; i++) {
-            from[i] = ticks(dry, fromStart(columns.get(i)));
-            home[i] = ticks(left, toGoal(columns.get(i)));
-        }
-        spread(columns, left, from);
-        spread(columns, left, home);
-        double[] there = new double[horizon + 1];
-        double[] here = new double[horizon + 1];
-        for (int n = 0; n <= horizon; n++) {
-            there[n] = dry[n] + half;
-            here[n] = late[n];
-        }
         for (int i = 0; i < many; i++) {
             int[] at = columns.get(i);
-            double away = Math.hypot(widest(at[0], start.posX, start.posX), widest(at[1], start.posZ, start.posZ)) + half;
-            double off = Math.hypot(widest(at[0], goal.minX, goal.maxX), widest(at[1], goal.minZ, goal.maxZ));
-            for (int n = from[i]; n <= horizon; n++) there[n] = Math.max(there[n], away + left[n - from[i]]);
-            for (int n = home[i]; n <= horizon; n++) here[n] = Math.max(here[n], off + late[n - home[i]]);
+            close[i] = near(at, outs);
+            enter[i] = near(at, ins);
+            from[i] = ticks(dry, fromStart(at));
         }
-        return new double[][] {there, here};
+        spread(columns, left, from);
+        double begin = Double.POSITIVE_INFINITY;
+        double end = Double.POSITIVE_INFINITY;
+        for (double[] r : outs) begin = Math.min(begin, Math.hypot(gap(start.posX, r[0], r[1]), gap(start.posZ, r[2], r[3])) - half);
+        for (double[] r : ins) {
+            end = Math.min(end, Math.hypot(apart(r[0], r[1], goal.minX, goal.maxX), apart(r[2], r[3], goal.minZ, goal.maxZ)));
+        }
+        int there = ticks(dry, begin);
+        for (int i = 0; i < many; i++) there = Math.min(there, from[i] + ticks(left, close[i]));
+        double quick = top;
+        for (int m = 0; there + m <= horizon; m += OUTSIDE) {
+            for (int i = 0; i < OUTSIDE; i++) quick = Math.min(most, (quick + effects.jumpPush) * ICE);
+            double[] own = ways(over("stone", 0.6F), Math.max(top, quick));
+            double[] after = left(own);
+            int[] home = new int[many];
+            for (int i = 0; i < many; i++) home[i] = ticks(after, toGoal(columns.get(i)));
+            spread(columns, after, home);
+            int back = ticks(own, end);
+            for (int i = 0; i < many; i++) back = Math.min(back, ticks(own, enter[i]) + home[i]);
+            if (Boolean.getBoolean("pkc.case.edge")) System.out.println("EDGE there " + there + " outside " + m + " back " + back + " of " + horizon + " rims " + outs.size() + " " + ins.size() + " apart " + begin + " " + end);
+            if (there + m + back <= horizon) return false;
+        }
+        return true;
     }
 
-    private static double widest(int block, double low, double high) {
-        return Math.max(Math.abs(block - BESIDE - high), Math.abs(block + 1 + BESIDE - low));
+    private double near(int[] column, List<double[]> rims) {
+        double best = Double.POSITIVE_INFINITY;
+        for (double[] r : rims) best = Math.min(best, Math.hypot(beside(column[0], r[0], r[1]), beside(column[1], r[2], r[3])));
+        return best;
+    }
+
+    private double[] left(double[] way) {
+        double[] out = way.clone();
+        for (int n = 1; n <= horizon; n++) out[n] = way[1] + way[n - 1];
+        return out;
+    }
+
+    private static double apart(double a0, double a1, double b0, double b1) {
+        return Math.max(0.0, Math.max(a0 - b1, b0 - a1));
     }
 
     private boolean frozen() {
@@ -408,15 +425,16 @@ final class ExactCase {
     private boolean enclosed() {
         if (enclosed == null) {
             enclosed = false;
-            double[][] sharp = null;
+            double tall = highest;
             for (double cell : ExactWorldsEdge.CELLS) {
                 double there = ExactWorldsEdge.nearest(worlds, start, out[horizon], deepest, highest, cell);
-                enclosed = !inTime(out, back, there, 0.0);
+                enclosed = !inTime(there, 0.0);
                 if (enclosed) break;
                 double here = ExactWorldsEdge.nearest(worlds, goal, back[horizon], deepest, highest, cell);
-                enclosed = !inTime(out, back, there, here);
-                if (!enclosed && sharp == null) sharp = sharp();
-                enclosed |= sharp != null && !inTime(sharp[0], sharp[1], there, here);
+                enclosed = !inTime(there, here);
+                double level = worlds.get(0).maxY() - UNDER;
+                if (!enclosed && tall > level && horizon < above(worlds, start, goal, level, horizon, () -> false)) tall = level;
+                if (!enclosed) enclosed = tooFar(ExactWorldsEdge.rims(worlds, start, deepest, tall, cell), ExactWorldsEdge.rims(worlds, goal, deepest, highest, cell));
                 if (enclosed) break;
             }
         }
