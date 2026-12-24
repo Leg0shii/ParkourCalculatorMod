@@ -29,7 +29,7 @@ final class PlanMovesTwice {
         PlanMap map = reach.map;
         for (int i = 0; left != null && i < map.ladders.length; i++) {
             boolean corner = i != face && i != held.ladder && map.ladders[i].besides(map.ladders[face]) && map.ladders[i].spans(height);
-            PlanCells onto = corner ? reach.within(left, map.strips[i]) : null;
+            PlanCells onto = corner ? reach.on(left, map.strips[i]) : null;
             if (onto != null && reach.nears(held, i, tick)) {
                 reach.rise(leg, held.turningAgain(i, tick), i, onto, tick, height, limit);
             }

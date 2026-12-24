@@ -17,11 +17,11 @@ final class PlanRim {
     }
 
     static PlanCells standing(PlanReach reach, PlanMap map, PlanCells cells, int surface) {
-        PlanCells on = reach.within(cells, map.support[surface]);
+        PlanCells on = reach.on(cells, map.support[surface]);
         if (map.inner == null || on == null) {
             return on;
         }
-        PlanCells whole = reach.within(cells, map.inner[surface]);
+        PlanCells whole = reach.on(cells, map.inner[surface]);
         if (whole == null) {
             return null;
         }
@@ -29,17 +29,13 @@ final class PlanRim {
         for (int z = on.low; z <= on.high; z++) {
             int row = on.row(z);
             for (int w = on.west; w <= on.east; w++) {
-                long near = at(whole, z, w) | at(whole, z - 1, w) | at(whole, z + 1, w) | at(whole, z, w) << 1 | at(whole, z, w) >>> 1
-                        | at(whole, z, w - 1) >>> 63 | at(whole, z, w + 1) << 63;
+                long near = whole.at(z, w) | whole.at(z - 1, w) | whole.at(z + 1, w) | whole.at(z, w) << 1 | whole.at(z, w) >>> 1
+                        | whole.at(z, w - 1) >>> 63 | whole.at(z, w + 1) << 63;
                 on.bits[row + w] &= near;
                 any |= on.bits[row + w] != 0L;
             }
         }
         return any ? on : null;
-    }
-
-    private static long at(PlanCells cells, int z, int w) {
-        return z < cells.low || z > cells.high || w < cells.west || w > cells.east ? 0L : cells.bits[cells.row(z) + w];
     }
 
     static PlanForward ways(PlanMap map, int ticks, BooleanSupplier stopped) {
@@ -56,7 +52,7 @@ final class PlanRim {
     private static boolean used(PlanForward ways, PlanMap map, int ticks) {
         for (PlanCells[] left : ways.remaining(ticks)) {
             for (int s = 0; left != null && s < left.length; s++) {
-                if (left[s] != null && beyond(left[s], map.inner[s], map.words)) {
+                if (left[s] != null && beyond(left[s], map.inner[s])) {
                     return true;
                 }
             }
@@ -64,10 +60,10 @@ final class PlanRim {
         return false;
     }
 
-    private static boolean beyond(PlanCells cells, long[] inner, int words) {
+    private static boolean beyond(PlanCells cells, PlanCells inner) {
         for (int z = cells.low; z <= cells.high; z++) {
             for (int w = cells.west; w <= cells.east; w++) {
-                if ((cells.bits[cells.row(z) + w] & ~inner[z * words + w]) != 0L) {
+                if ((cells.bits[cells.row(z) + w] & ~inner.at(z, w)) != 0L) {
                     return true;
                 }
             }
