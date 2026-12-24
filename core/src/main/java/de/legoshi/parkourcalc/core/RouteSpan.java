@@ -409,10 +409,6 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
                 .text("Stop keeps this route.");
     }
 
-    private void length(RouteWindow.Panel panel, int ticks) {
-        if (search.turnedBefore() > 0) return;
-    }
-
     private RouteWindow.Panel found() {
         int ticks = search.foundTicks();
         int from = search.insertedAt();
@@ -420,7 +416,6 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         String header = before == 0 ? "Route found · " + count(ticks) : count(ticks) + (ticks == before ? " · same length" : saved(ticks));
         RouteWindow.Panel panel = new RouteWindow.Panel(RouteWindow.Tone.OK, header, search.elapsedSeconds());
         if (before == 0) panel.row("Ticks", String.format(Locale.ROOT, "%d to %d", from + 1, from + ticks));
-        length(panel, ticks);
         panel.row("Turns", turns(from, ticks));
         if (search.turnedBefore() > 0) panel.row("Before", count(search.turnedBefore()) + " turn differently");
         if (search.pressedAt() >= 0) panel.row("Button", clicks(search.pressedTicks()));
@@ -470,7 +465,6 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         if (before > 0 && (searched == RouteWindow.Mode.IMPROVE || search.keepsOldRows())) {
             RouteWindow.Panel panel = new RouteWindow.Panel(RouteWindow.Tone.PLAIN, "Nothing shorter found", seconds)
                     .text(String.format(Locale.ROOT, "Your %s %s unchanged.", count(before), before == 1 ? "is" : "are"));
-            length(panel, before);
             return panel;
         }
         return new RouteWindow.Panel(RouteWindow.Tone.FAILED, "No route found", seconds).text(search.startsInAir()

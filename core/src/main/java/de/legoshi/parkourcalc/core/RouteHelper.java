@@ -136,7 +136,6 @@ final class RouteHelper {
 
         private void settle() {
             RouteHelperWire.State s = state;
-            s.checks = false;
             s.calming = false;
             s.choosing = false;
         }

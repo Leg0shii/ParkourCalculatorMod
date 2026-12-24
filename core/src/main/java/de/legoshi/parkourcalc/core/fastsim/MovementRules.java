@@ -42,11 +42,6 @@ public final class MovementRules {
 
     public final String version;
     public final double speedCut;
-    public final double sneakProbe;
-    public final boolean lowSneak;
-    public final boolean bouncyBeds;
-    public final boolean hatchLadders;
-    public final boolean carriedPosition;
     public final double sneakHeight;
     public final boolean longAxisFirst;
     public final boolean fadingBounce;
@@ -57,12 +52,7 @@ public final class MovementRules {
         longAxisFirst = false;
         this.version = version;
         this.speedCut = speedCut;
-        this.sneakProbe = sneakProbe;
-        this.lowSneak = lowSneak;
-        this.bouncyBeds = bouncyBeds;
-        this.hatchLadders = hatchLadders;
         this.fadingBounce = false;
-        this.carriedPosition = false;
         this.sneakHeight = lowSneak ? LOW_HEIGHT : HEIGHT;
     }
 
@@ -71,11 +61,6 @@ public final class MovementRules {
         this.version = version;
         this.fadingBounce = yearVersioned;
         this.speedCut = SPEED_CUT_1_12;
-        this.sneakProbe = STEP_HEIGHT;
-        this.lowSneak = true;
-        this.bouncyBeds = true;
-        this.hatchLadders = true;
-        this.carriedPosition = true;
         this.sneakHeight = CROUCH_HEIGHT;
     }
 

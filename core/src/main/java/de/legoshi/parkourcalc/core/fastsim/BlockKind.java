@@ -1,9 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 public final class BlockKind {
@@ -50,7 +48,6 @@ public final class BlockKind {
     public final double[] boxes;
     public final int boxCount;
     final double[] sight;
-    final List<BlockKind> alone = Collections.singletonList(this);
     private final boolean overhangs;
 
     public BlockKind(String id, int meta, int flags, float slipperiness, double[] boxes) {

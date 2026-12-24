@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core;
 
-import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -134,8 +133,6 @@ final class RouteKeptRun implements RouteRun {
         boolean joins = RouteKeeper.joins(ask, m);
         RouteHelperWire.State end = kept.state();
         if (from > 0 || !joins && end.lead > 0) end.longer = null;
-        ExactVerdict v = end.verdict;
-        if (v != null && from > 0) end.verdict = new ExactVerdict(v.state, v.ticks - from, v.refused - from, v.why, v.seconds);
         end.failure = null;
         return end;
     }
@@ -143,7 +140,6 @@ final class RouteKeptRun implements RouteRun {
     private void over(RouteHelperWire.State end) {
         end.over = true;
         end.done = true;
-        end.checks = false;
         end.calming = false;
         end.choosing = false;
         state = end;

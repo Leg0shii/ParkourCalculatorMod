@@ -96,7 +96,7 @@ final class RouteBefore {
         RouteHelperWire.State s = r.state();
         if (sleptAt == 0L) used = Math.max(used, s.coreSeconds);
         if (!r.broken() && !s.done) {
-            if (best != told && (keeping == null || !keeping.isAlive())) keep(false, new RouteHelperWire.State());
+            if (best != told && (keeping == null || !keeping.isAlive())) keep(new RouteHelperWire.State());
             if (sleptAt != 0L) {
                 if (System.nanoTime() - sleptAt > SLEEP_NANOS) drop();
             } else if (s.coreSeconds > share || System.nanoTime() - began > MOST_NANOS) {
@@ -121,8 +121,7 @@ final class RouteBefore {
             note = "a known route bends to this start";
             return;
         }
-        boolean proven = best != null && s.verdict != null && s.verdict.shortest(best.size());
-        end(!r.broken() && proven, s);
+        end(s);
     }
 
     private void sleep(RouteHelper.Run r) {
@@ -144,7 +143,7 @@ final class RouteBefore {
         if (!handsOver()) return null;
         RouteHelper.Run r = (RouteHelper.Run) run;
         run = null;
-        if (sleptAt == 0L) end(false, new RouteHelperWire.State());
+        if (sleptAt == 0L) end(new RouteHelperWire.State());
         else System.out.println(String.format(Locale.ROOT, "[PKC-ROUTE] before the press: wakes after %.1fs, %.1f core s while it slept",
                 (System.nanoTime() - sleptAt) / 1.0e9, r.state().coreSeconds - slept));
         r.free(threads, last);
@@ -157,17 +156,17 @@ final class RouteBefore {
         run = null;
         r.forget();
         if (best == null && System.nanoTime() - began < BARELY_NANOS) asked.remove(key(ask));
-        end(false, new RouteHelperWire.State());
+        end(new RouteHelperWire.State());
     }
 
-    private void end(boolean finished, RouteHelperWire.State state) {
-        note = String.format(Locale.ROOT, "%s %d ticks in %.1fs", finished ? "finished" : "stopped", best == null ? 0 : best.size(), (System.nanoTime() - began) / 1.0e9);
+    private void end(RouteHelperWire.State state) {
+        note = String.format(Locale.ROOT, "stopped %d ticks in %.1fs", best == null ? 0 : best.size(), (System.nanoTime() - began) / 1.0e9);
         System.out.println("[PKC-ROUTE] before the press: " + note);
         spend();
-        if (finished || best != told) keep(finished, state);
+        if (best != told) keep(state);
     }
 
-    private void keep(boolean finished, RouteHelperWire.State state) {
+    private void keep(RouteHelperWire.State state) {
         List<InputRow> rows = best;
         told = rows;
         if (rows == null || rows.isEmpty()) return;
@@ -181,7 +180,7 @@ final class RouteBefore {
                 return;
             }
             RouteWay here = RouteWay.read(from, mc, most);
-            if (here != null) keeper.keep(from, here, rows, finished, false, state);
+            if (here != null) keeper.keep(from, here, rows, false, false, state);
         });
         keeping.start();
     }

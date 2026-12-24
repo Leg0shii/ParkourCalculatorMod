@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
-import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.fastsim.Sines;
@@ -99,7 +98,6 @@ final class RouteHelperWire {
         int run;
         boolean over;
         boolean done;
-        boolean checks;
         boolean calming;
         boolean choosing;
         boolean nothingToPress;
@@ -107,7 +105,6 @@ final class RouteHelperWire {
         long expanded;
         int depth;
         double coreSeconds;
-        ExactVerdict verdict;
         int lead;
         List<InputRow> longer;
         List<InputRow> longerAfter = new ArrayList<InputRow>();
@@ -248,7 +245,6 @@ final class RouteHelperWire {
         out.writeInt(s.run);
         out.writeBoolean(s.over);
         out.writeBoolean(s.done);
-        out.writeBoolean(s.checks);
         out.writeBoolean(s.calming);
         out.writeBoolean(s.choosing);
         out.writeBoolean(s.nothingToPress);
@@ -256,14 +252,6 @@ final class RouteHelperWire {
         out.writeLong(s.expanded);
         out.writeInt(s.depth);
         out.writeDouble(s.coreSeconds);
-        out.writeBoolean(s.verdict != null);
-        if (s.verdict != null) {
-            out.writeInt(s.verdict.state.ordinal());
-            out.writeInt(s.verdict.ticks);
-            out.writeInt(s.verdict.refused);
-            text(out, s.verdict.why);
-            out.writeDouble(s.verdict.seconds);
-        }
         out.writeBoolean(s.longer != null);
         if (s.longer != null) {
             out.writeInt(s.lead);
@@ -280,7 +268,6 @@ final class RouteHelperWire {
         s.run = in.readInt();
         s.over = in.readBoolean();
         s.done = in.readBoolean();
-        s.checks = in.readBoolean();
         s.calming = in.readBoolean();
         s.choosing = in.readBoolean();
         s.nothingToPress = in.readBoolean();
@@ -288,13 +275,6 @@ final class RouteHelperWire {
         s.expanded = in.readLong();
         s.depth = in.readInt();
         s.coreSeconds = in.readDouble();
-        if (in.readBoolean()) {
-            ExactVerdict.State at = ExactVerdict.State.values()[in.readInt()];
-            int ticks = in.readInt();
-            int refused = in.readInt();
-            String why = text(in);
-            s.verdict = new ExactVerdict(at, ticks, refused, why == null ? "" : why, in.readDouble());
-        }
         if (in.readBoolean()) {
             s.lead = in.readInt();
             s.longer = rows(in);

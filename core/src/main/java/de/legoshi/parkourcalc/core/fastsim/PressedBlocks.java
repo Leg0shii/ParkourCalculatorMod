@@ -51,10 +51,6 @@ public final class PressedBlocks {
         this.loose = loose;
     }
 
-    public static List<PressedBlocks> find(FastWorld world, int[] low, int[] high) {
-        return find(world, low, high, false);
-    }
-
     public static List<PressedBlocks> findSwitches(FastWorld world, int[] low, int[] high) {
         List<PressedBlocks> out = find(world, low, high, true);
         out.removeIf(press -> !isButton(kind(world, press.button)) && !isLever(kind(world, press.button)));
@@ -86,26 +82,6 @@ public final class PressedBlocks {
 
     public static List<PressedBlocks> findAll(FastWorld world, int[] low, int[] high) {
         return find(world, low, high, true);
-    }
-
-    static List<PressedBlocks> findHeld(FastWorld world, int[] low, int[] high) {
-        List<PressedBlocks> out = new ArrayList<PressedBlocks>();
-        for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
-            for (int y = Math.max(low[1], world.minY()); y <= Math.min(high[1], world.maxY()); y++) {
-                for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
-                    int[] at = {x, y, z};
-                    BlockKind k = kind(world, at);
-                    if (!isButton(k) || (k.meta & PRESSED) == 0) {
-                        continue;
-                    }
-                    List<int[]> held = reached(world, at, buttonWall(k.meta));
-                    if (held != null && !held.isEmpty()) {
-                        out.add(new PressedBlocks(at, FOREVER, 0, false, held, Collections.<int[]>emptyList()));
-                    }
-                }
-            }
-        }
-        return out;
     }
 
     private static List<PressedBlocks> find(FastWorld world, int[] low, int[] high, boolean all) {
@@ -337,11 +313,6 @@ public final class PressedBlocks {
         return moved(world, hatches, opens);
     }
 
-    static FastWorld turned(FastWorld world, int[] at) {
-        BlockKind k = kind(world, at);
-        return k == null ? world : moved(world, Collections.singletonList(at), !isOpen(k));
-    }
-
     private static FastWorld moved(FastWorld world, List<int[]> which, boolean open) {
         FastWorld out = world.copy();
         for (int[] at : which) {
@@ -445,10 +416,6 @@ public final class PressedBlocks {
 
     public FastWorld[] timeline(FastWorld[] before, int click) {
         return timeline(before, click + after, click + ticks);
-    }
-
-    public FastWorld[] openFor(FastWorld[] before, int left) {
-        return timeline(before, 0, left);
     }
 
     private FastWorld[] timeline(FastWorld[] before, int first, int end) {

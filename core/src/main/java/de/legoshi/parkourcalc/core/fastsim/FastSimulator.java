@@ -83,10 +83,6 @@ public final class FastSimulator implements Simulator {
         }
     }
 
-    int keys() {
-        return keys;
-    }
-
     @Override
     public void tick() {
         model.tick(player, keys);

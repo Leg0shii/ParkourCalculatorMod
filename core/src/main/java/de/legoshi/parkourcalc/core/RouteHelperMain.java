@@ -347,7 +347,7 @@ public final class RouteHelperMain {
             boolean found = controller.phase() == RouteSearchController.Phase.FOUND;
             int live = running ? controller.improvingTicks() : found ? controller.foundTicks() : 0;
             if (live > 0) show(live);
-            boolean waits = !running && found && (controller.checksLength() || controller.lookingForCalmer());
+            boolean waits = !running && found && controller.lookingForCalmer();
             long now = System.nanoTime();
             if ((running || waits) && now - told < STATE_NANOS) return true;
             told = now;
@@ -380,7 +380,6 @@ public final class RouteHelperMain {
             s.run = press.run;
             s.over = !running;
             s.done = !running && !waits;
-            s.checks = controller.checksLength();
             s.calming = controller.calmingAfterStop();
             s.choosing = controller.lookingForCalmer();
             s.nothingToPress = controller.nothingToPress();
@@ -389,7 +388,6 @@ public final class RouteHelperMain {
             s.depth = controller.depth();
             double spent = processSeconds() - before;
             s.coreSeconds = spent > 0.0 ? spent : controller.coreSeconds();
-            s.verdict = controller.exactVerdict();
             if (s.over) controller.tellLonger(s);
             send(s);
         }

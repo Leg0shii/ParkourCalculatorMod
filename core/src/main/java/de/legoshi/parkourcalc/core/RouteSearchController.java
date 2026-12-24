@@ -10,7 +10,6 @@ import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.fastsim.Sines;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
-import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
@@ -181,10 +180,8 @@ public final class RouteSearchController {
     private volatile RetryProbe probe;
     private volatile boolean probing;
     private final Object laneLock = new Object();
-    private final Object exactLock = new Object();
     private List<InputRow> laneBest;
     private static final long EXACT_AFTER_NANOS = 3000L * 1_000_000L;
-    private volatile String exactNote = "";
     private volatile int stagedShare;
     private final java.util.concurrent.atomic.AtomicReference<List<InputRow>> carriedRows =
             new java.util.concurrent.atomic.AtomicReference<List<InputRow>>();
@@ -968,13 +965,12 @@ public final class RouteSearchController {
         int next = ask.first + liveTicks;
         RouteKept was = remote instanceof RouteKeptRun ? ((RouteKeptRun) remote).kept() : null;
         keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, was == null ? remote instanceof RouteNearRun : was.derived, was == null ? userStopped || deadlineHit ? 0 : RouteKept.SETTLED : ((RouteKeptRun) remote).passes(),
-                () -> !checksLength() && !lookingForCalmer(), this::endState));
+                () -> !lookingForCalmer(), this::endState));
     }
 
     private RouteHelperWire.State endState() {
         if (remote != null) return remote.state();
         RouteHelperWire.State s = new RouteHelperWire.State();
-        s.verdict = exactVerdict();
         tellLonger(s);
         return s;
     }
@@ -1198,36 +1194,6 @@ public final class RouteSearchController {
         inputData.getBlockOverrides().replaceAll(live);
         pressBlocks = Collections.emptyList();
         pressedAt = -1;
-    }
-
-    private void forgetExact() {
-        synchronized (exactLock) {
-            exactNote = "";
-        }
-    }
-
-    ExactVerdict exactVerdict() {
-        if (remote != null) return remote.state().verdict;
-        if (missesPresses()) return null;
-        return null;
-    }
-
-    String exactNote() {
-        return exactNote;
-    }
-
-    boolean checksLength() {
-        if (remote != null) return remote.state().checks;
-        return false;
-    }
-
-    private boolean missesPresses() {
-        return (pressesButtons.getAsBoolean() || pressedAt >= 0);
-    }
-
-    boolean shortestPossible(int ticks) {
-        ExactVerdict v = exactVerdict();
-        return v != null && v.state == ExactVerdict.State.SETTLED && v.shortest(ticks);
     }
 
     boolean lookingForCalmer() {
@@ -1910,7 +1876,6 @@ public final class RouteSearchController {
         stage("joint [" + done.note() + "]", System.nanoTime(), 0, shortest == null ? 0 : done.lead);
         if (shortest == null || rowsSignature != joinSignature) return false;
         turnRows(done.first, done.lead, shortest.rows);
-        forgetExact();
         RouteJoint.Smooth longer = done.longer();
         if (longer != null && CalmerLength.worthATick(longer.turns, shortest.turns)) {
             offerJoint(done.first, done.lead, shortest.rows, shortest.turns, longer.rows, longer.turns);
@@ -2928,7 +2893,6 @@ public final class RouteSearchController {
     }
 
     private void startAt(int row, Checkpoint cp, long deadline, FastRoute seen) {
-        forgetExact();
         searchStart = cp;
         searchEnd = row;
         replaced = endAt - row + spanRows;
@@ -3308,9 +3272,9 @@ public final class RouteSearchController {
     String runLine() {
         String result = phase == Phase.FOUND ? "found " + foundTicks + " ticks"
                 : phase == Phase.FAILED ? "failed: " + failure : String.valueOf(phase).toLowerCase(Locale.ROOT);
-        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d%s, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | exact: %s | %s | work: %s",
+        return String.format(Locale.ROOT, "[PKC-ROUTE] %s from tick %d, end tick %d, %s, stops %d%s, %.1fs | stages: %s| first by: %s | final by: %s | front: %s | lander: %s | probe: %s | staged: %s | %s | %s | calm: %s | choice: %s | gains: %s | %s | work: %s",
                 mode == Mode.SHORTEN ? "shorten" : "route", searchEnd + 1, endAt + 1, result, stops, heapStopped ? " (memory full)" : "",
-                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), exactNote(), frames.note(), crew.ledger());
+                (System.nanoTime() - searchStartedNanos) / 1e9, stageTimeline(), firstSource.isEmpty() ? "-" : firstSource, liveSource.isEmpty() ? "-" : liveSource, liveFrontNote(), liveLanderNote(), liveProbeNote(), liveStagedNote(), warmupNote, p0Note, feed.note() + calmNote + aheadNote, choiceNote, feed.ledger(), frames.note(), crew.ledger());
     }
 
     private void pollRun() {
@@ -3643,7 +3607,6 @@ public final class RouteSearchController {
     }
 
     private void resetOffers(int ceiling) {
-        forgetExact();
         forgetRemote();
         pathChoice = null;
         longerJob = null;
@@ -3931,7 +3894,7 @@ public final class RouteSearchController {
                     new DistanceField.Costs()));
             if (!portfolioStopped && planTrim(template, human, f)) return;
             if (feed.best() != null) best = feed.best();
-            if (provenEnough(best) || trimSettled(best.size())) return;
+            if (trimSettled(best.size())) return;
             long deadline = System.nanoTime() + TRIM_NANOS;
             long left = deadline - System.nanoTime();
             if (!portfolioStopped && left > 0) {
@@ -4005,7 +3968,7 @@ public final class RouteSearchController {
     }
 
     private boolean provenEnough(List<InputRow> rows) {
-        return shortestPossible(rows.size());
+        return false;
     }
 
     private boolean planTrim(final InputRow template, final List<InputRow> old, FastRoute f) throws InterruptedException {
