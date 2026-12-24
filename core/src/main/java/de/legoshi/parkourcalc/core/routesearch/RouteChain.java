@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.concurrent.WorkClock;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -140,6 +141,10 @@ public final class RouteChain {
     private static final double SIDE = 0.3001;
     private static final double SPRING = 1.0;
     private static final long GRAB_RUN_NANOS = Long.getLong("pkc.route.grabRunMillis", 1500L) * 1_000_000L;
+    private static final boolean GRAB_HOLDS = Boolean.getBoolean("pkc.route.grabHolds");
+    private static final long LOOSE_NANOS = Long.getLong("pkc.route.grabLooseMillis", 1500L) * 1_000_000L;
+    private static final long HOLD_NANOS = Long.getLong("pkc.route.grabHoldMillis", 8000L) * 1_000_000L;
+    private static final double HOLD_WALL = 0.2;
     private static final boolean GRAB_SIBLINGS = Boolean.getBoolean("pkc.route.grabSiblings");
     private static final long GRAB_LOOK_NANOS = Long.getLong("pkc.route.grabLookMillis", 300L) * 1_000_000L;
     private static final int MOST_GRABS = 4;
@@ -445,6 +450,11 @@ public final class RouteChain {
         boolean grabs;
         long grabNanos = GRAB_NANOS;
         int regrabbed = 0;
+        private boolean held;
+        private Runnable slipped;
+        private boolean walled;
+        private boolean lasting;
+        private long slippedAt;
         RouteChainMap.Node via;
         boolean looked;
         double[] spot;
@@ -539,6 +549,7 @@ public final class RouteChain {
             turns.clear();
             names.clear();
             plates.clear();
+            held = false;
             mapped = null;
             opened = false;
             fresh = false;
@@ -559,7 +570,7 @@ public final class RouteChain {
         }
 
         private long given() {
-            return RUNGS_ALONE && regrabbed == 0 && !settled() && RouteChain.this.missed.getOrDefault(RouteChain.this.missed(from, to), 0) > 1 ? Math.min(grabNanos, GRAB_LOOK_NANOS) : grabNanos;
+            return lasting ? grabNanos : RUNGS_ALONE && regrabbed == 0 && !settled() && RouteChain.this.missed.getOrDefault(RouteChain.this.missed(from, to), 0) > 1 ? Math.min(grabNanos, GRAB_LOOK_NANOS) : grabNanos;
         }
 
         boolean hopeless() {
@@ -587,7 +598,11 @@ public final class RouteChain {
                 }
                 RouteChainDive dive = new RouteChainDive(timeline == null ? new FastWorld[]{world} : later(from.tick), from.player, ladder.x, (int) Math.floor(to.height), ladder.z);
                 if (dive.possible() && from.dived.add(Arrays.asList(ladder.x, dive.lowest(), ladder.z))) {
-                    dive.search(RouteChain.this::over, (player, keys, yaws) -> grabbed(caught(this, player), player, keys, yaws));
+                    dive.search(RouteChain.this::over, (player, keys, yaws) -> {
+                        if (!loose(player, keys, yaws)) {
+                            grabbed(caught(this, player), player, keys, yaws);
+                        }
+                    });
                     work += dive.work();
                 }
                 return;
@@ -665,10 +680,65 @@ public final class RouteChain {
 
         private void grab(RouteChainGrab grab) {
             if (grab != null) {
-                PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + WorkClock.nanos() - sliced > (from.aloft ? ALOFT_NANOS : grabNanos), (player, keys, yaws) -> grabbed(this, player, keys, yaws));
+                PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + WorkClock.nanos() - sliced > (from.aloft ? ALOFT_NANOS : grabNanos), (player, keys, yaws) -> {
+                    if (!loose(player, keys, yaws)) {
+                        grabbed(this, player, keys, yaws);
+                    }
+                });
                 plates.put(search, grab);
                 turns.add(search);
             }
+        }
+
+        private void hold() {
+            held = true;
+            if (from.node.stands() || from.aloft || spot != null || settled()) {
+                return;
+            }
+            PlanLadder there = map.map.ladders[to.ladder];
+            int[] keys = new int[RouteChainHold.MOST];
+            float[] yaws = new float[RouteChainHold.MOST];
+            FastPlayer[] states = RouteChainHold.states(timeline == null ? new FastWorld[]{world} : later(from.tick), map.map.ladders[from.node.ladder], from.player, keys, yaws);
+            int wall = 0;
+            while (wall < RouteChainHold.MOST && states[wall] != null && !states[wall].collidedHorizontally) {
+                wall++;
+            }
+            if (wall == RouteChainHold.MOST || states[wall] == null) {
+                return;
+            }
+            grabNanos = Math.max(grabNanos, HOLD_NANOS);
+            lasting = true;
+            int climbed = wall + 1;
+            turns.add(named(new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick + climbed), there.x, (int) Math.floor(to.height), there.z, floor, null).search(states[wall], least, false, () -> over() || nanos + WorkClock.nanos() - sliced > grabNanos, (player, k, y) -> {
+                int[] all = Arrays.copyOf(keys, climbed + k.length);
+                float[] turned = Arrays.copyOf(yaws, all.length);
+                System.arraycopy(k, 0, all, climbed, k.length);
+                System.arraycopy(y, 0, turned, climbed, y.length);
+                grabbed(this, player, all, turned);
+            }), "held" + climbed));
+        }
+
+        private void walled() {
+            PlanLadder ladder = map.map.ladders[to.ladder];
+            double[] beside = {0.5 + HOLD_WALL * ladder.normalX, 0.5 + HOLD_WALL * ladder.normalZ};
+            grab(new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick), ladder.x, (int) Math.floor(to.height), ladder.z, Double.NaN, beside));
+        }
+
+        private boolean loose(FastPlayer player, int[] keys, float[] yaws) {
+            if (!GRAB_HOLDS || settled() || spot != null || from.aloft || slipped != null && nanos + WorkClock.nanos() - sliced > slippedAt + LOOSE_NANOS) {
+                return false;
+            }
+            FastPlayer[] states = RouteChainHold.states(timeline == null ? new FastWorld[]{world} : later(from.tick + keys.length), map.map.ladders[to.ladder], player, new int[RouteChainHold.MOST], new float[RouteChainHold.MOST]);
+            for (FastPlayer state : states) {
+                if (state != null && state.collidedHorizontally) {
+                    return false;
+                }
+            }
+            if (slipped == null) {
+                slipped = () -> grabbed(this, player, keys, yaws);
+                slippedAt = nanos + WorkClock.nanos() - sliced;
+            }
+            return true;
         }
 
         private PlanSearch named(PlanSearch search, String name) {
@@ -1061,6 +1131,19 @@ public final class RouteChain {
                     names.remove(search);
                     RouteChainGrab grab = plates.remove(search);
                     grab(grab == null ? null : grab.after(search));
+                    if (GRAB_HOLDS && grabs && !held && turns.isEmpty() && landed == Integer.MAX_VALUE) {
+                        hold();
+                    }
+                }
+                if (slipped != null && !walled) {
+                    walled = true;
+                    walled();
+                }
+                if (slipped != null && (landed < Integer.MAX_VALUE || turns.isEmpty() || nanos + WorkClock.nanos() - t0 > slippedAt + LOOSE_NANOS)) {
+                    if (landed == Integer.MAX_VALUE) {
+                        slipped.run();
+                    }
+                    slipped = null;
                 }
                 done = turns.isEmpty() || grabs && nanos + WorkClock.nanos() - t0 > given();
             }
@@ -2428,6 +2511,10 @@ public final class RouteChain {
         if (mending != null) {
             return mending;
         }
+        Leg holding = GRAB_HOLDS && !settled() ? holder() : null;
+        if (holding != null) {
+            return holding;
+        }
         Leg again = regrab();
         if (again != null) {
             return again;
@@ -3381,6 +3468,25 @@ public final class RouteChain {
             }
         }
         return false;
+    }
+
+    private Leg holder() {
+        Leg best = null;
+        double value = Double.POSITIVE_INFINITY;
+        for (Leg leg : legs) {
+            if (!leg.grabs || leg.from.node.stands() || leg.from.aloft || leg.spot != null || leg.landed < Integer.MAX_VALUE) {
+                continue;
+            }
+            if (leg.busy) {
+                return null;
+            }
+            double cost = leg.from.tick + leg.least + leg.to.left + leg.nanos / 1.0e9;
+            if (!leg.done && !leg.waits() && !leg.hopeless() && cost < value) {
+                best = leg;
+                value = cost;
+            }
+        }
+        return best;
     }
 
     private Leg regrab() {
