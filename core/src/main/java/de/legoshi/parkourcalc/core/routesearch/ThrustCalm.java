@@ -32,7 +32,7 @@ public final class ThrustCalm implements RouteSmoother {
     private static final int REFINE = Integer.getInteger("pkc.thrust.refine", 14);
     private static final double AROUND_HOLD = Double.parseDouble(System.getProperty("pkc.thrust.around", "1000"));
     private static final double MOST_THRUST = 0.6;
-    private static final String TURNS_OF = System.getProperty("pkc.thrust.order", "q70,t30");
+    private static final String TURNS_OF = System.getProperty("pkc.thrust.order", "c30,q45,t25");
     private static final double OTHER = 12.0;
     private static final double ALIKE = 0.75;
     private static final boolean WINDOWS = Boolean.parseBoolean(System.getProperty("pkc.thrust.windows", "true"));
