@@ -24,6 +24,8 @@ public class RouteTailSpeedTest {
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind CARPET = BlockKind.of("minecraft:carpet", 0, 0.6F, new double[]{0, 0, 0, 1, 0.0625, 1});
+    private static final BlockKind PANE = BlockKind.of("minecraft:glass_pane", 0, 0.6F, new double[]{0, 0, 0.4375, 1, 1, 0.5625});
+    private static final BlockKind FAR_EDGE = BlockKind.of("minecraft:stone", 1, 0.6F, new double[]{0, 0, 0, 1, 1, 0.33});
     private static final long WORK = 4_000_000L;
 
     @Test
@@ -40,6 +42,20 @@ public class RouteTailSpeedTest {
         RouteTailSpeed run = new RouteTailSpeed(t -> world, stands(world), Arrays.asList(top(0, 0, 0), top(7, 0, 0)), 0, WORK, () -> false);
         assertTrue(landings(run).isEmpty());
         assertTrue("bound " + run.bound, run.bound > 0.1 && run.bound < Double.POSITIVE_INFINITY);
+    }
+
+    @Test
+    public void aRunUpOnAPaneEndsAtItsRealEdge() {
+        FastWorld world = world(new int[0][]);
+        world.set(0, 0, 0, PANE);
+        world.set(0, 0, -4, FAR_EDGE);
+        AABB wide = new AABB(new Vec3dCore(-0.3, 1.0, 0.1), new Vec3dCore(1.3, 1.0, 0.9));
+        AABB there = new AABB(new Vec3dCore(-0.3, 1.0, -4.3), new Vec3dCore(1.3, 1.0, -3.7 + 0.33));
+        assertEquals(0.1375, RouteTailSpeed.tight(world, wide).min.z, 1.0e-9);
+        assertEquals(0.8625, RouteTailSpeed.tight(world, wide).max.z, 1.0e-9);
+        List<RouteTailRun.Arrival> found = landings(new RouteTailSpeed(t -> world, stands(world), Arrays.asList(wide, there), 0, WORK, () -> false));
+        assertFalse(found.isEmpty());
+        assertLands(world, found.get(0), there);
     }
 
     @Test

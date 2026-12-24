@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.function.BooleanSupplier;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -20,11 +21,13 @@ public class RouteChainPiecesTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
+    private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 2, 0.6F, new double[]{0, 0, 0.875, 1, 1, 1});
     private static final double STANDING = -0.0784000015258789;
     private static final double EDGE = 0.95;
     private static final int BLOCKS = 4;
     private static final int GAP = 4;
     private static final int HOP = 12;
+    private static final int HELD = 30;
     private static final int LONG = 200;
     private static final long LONGEST_NANOS = 20_000_000_000L;
 
@@ -75,6 +78,59 @@ public class RouteChainPiecesTest {
         assertTrue(pieces.note(), shortest[0] <= ticks - HOP + 2);
         pieces.meet(keys, yaws, states(world, start, keys, yaws));
         assertFalse(pieces.due());
+    }
+
+    @Test
+    public void aPlayerWhoHangsOnALadderForTooLongLeavesItSooner() {
+        FastWorld world = new FastWorld(-6, -4, -6, 8, 12, 12);
+        for (int x = -6; x < 8; x++) {
+            for (int z = -6; z < 12; z++) {
+                for (int y = -4; y < 12; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        for (int z = -3; z <= 0; z++) {
+            world.set(0, 0, z, STONE);
+        }
+        for (int y = 1; y <= 3; y++) {
+            world.set(0, y, 3, LADDER);
+            world.set(0, y, 4, STONE);
+        }
+        FastPlayer start = new FastPlayer();
+        Movement189 movement = new Movement189(world);
+        movement.setPosition(start, 0.5, 1.0, -2.5);
+        start.onGround = true;
+        start.motionY = STANDING;
+        RouteGoal goal = new RouteChainSeams.Landing(new AABB(new Vec3dCore(-0.3, 4.0, 3.7), new Vec3dCore(1.3, 4.0, 5.3)));
+        FastPlayer player = start.copy();
+        int[] keys = new int[LONG];
+        int ticks = 0;
+        int held = 0;
+        while (!WaveRoute.reach(goal).reached(player)) {
+            boolean hangs = (player.medium & Movement189.MEDIUM_LADDER) != 0 && held < HELD;
+            held += hangs ? 1 : 0;
+            keys[ticks] = hangs ? FastMovement.SNEAK : FastMovement.W | FastMovement.SPRINT | (player.onGround && player.posZ > EDGE ? FastMovement.JUMP : 0);
+            movement.tick(player, keys[ticks++]);
+            assertTrue("fell at " + ticks + " " + player, player.posY > 0.9 && ticks < LONG);
+        }
+        assertEquals(HELD, held);
+        keys = Arrays.copyOf(keys, ticks);
+        float[] yaws = new float[ticks];
+        long began = System.nanoTime();
+        BooleanSupplier over = () -> System.nanoTime() - began > LONGEST_NANOS;
+        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal.region()), 1, over);
+        map.aim(goal.region());
+        int[] shortest = {ticks};
+        RouteChainPieces pieces = new RouteChainPieces(t -> world, goal, over, (k, y) -> {
+            assertTrue(WaveRoute.reach(goal).reached(states(world, start, k, y)[k.length]));
+            shortest[0] = Math.min(shortest[0], k.length);
+        });
+        pieces.meet(keys, yaws, states(world, start, keys, yaws));
+        while (pieces.due() && !over.getAsBoolean()) {
+            pieces.step(map);
+        }
+        assertTrue(shortest[0] + " of " + ticks + pieces.note(), shortest[0] <= ticks - HELD + 5);
     }
 
     private static FastPlayer[] states(FastWorld world, FastPlayer start, int[] keys, float[] yaws) {

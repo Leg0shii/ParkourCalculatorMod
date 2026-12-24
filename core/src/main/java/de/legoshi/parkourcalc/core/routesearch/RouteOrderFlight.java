@@ -517,6 +517,7 @@ final class RouteOrderFlight {
     private int done;
     double[][] real;
     double[][] follows;
+    boolean ties;
     boolean crosses = !"false".equals(System.getProperty("pkc.order.crosses"));
 
     RouteOrderFlight(Scene scene, int most) {
@@ -1278,7 +1279,7 @@ final class RouteOrderFlight {
             }
         }
         double miss = chained(most);
-        joined = scene.tells ? Math.sqrt(miss) + text() : "";
+        joined = "";
         if (miss > most) {
             miss = Math.min(miss, through(path, 0.0, 0.0, most));
         }
@@ -1411,10 +1412,16 @@ final class RouteOrderFlight {
     }
 
     private boolean lanes(int t) {
-        ways.walls();
         double feet = (t < n ? low[t] : y[n]) + SAME;
         double head = (t < n ? high[t] : y[n]) + BODY - SAME;
         boolean timed = !scene.changing.isEmpty() && t > 0;
+        List<double[]> on = stands.get(t);
+        on = on == null || (t == 0 ? !stays() : on.size() < 2) ? null : on;
+        boolean slides = t < n && slips[t];
+        if (!ways.asks(t, timed || slides ? offset + t : -1, feet, slides ? head + y[t] * 1024.0 : head, clear, inside, slides, on)) {
+            return ways.opens(t);
+        }
+        ways.walls();
         for (int x = (int) Math.floor(ways.lowX[t]); x <= (int) Math.floor(ways.highX[t]); x++) {
             for (int z = (int) Math.floor(ways.lowZ[t]); z <= (int) Math.floor(ways.highZ[t]); z++) {
                 List<double[]> all = timed ? scene.at(x + 0.5, z + 0.5, offset + t, Double.NaN, 0.0, Double.NaN) : scene.at(x + 0.5, z + 0.5);
@@ -1431,8 +1438,7 @@ final class RouteOrderFlight {
                 ways.wall(scene.column(map.ladders[i]), t);
             }
         }
-        List<double[]> on = stands.get(t);
-        return ways.cut(t, clear, on == null || (t == 0 ? !stays() : on.size() < 2) ? null : on, inside);
+        return ways.keeps(t, ways.cut(t, clear, on, inside));
     }
 
     private void lay() {
@@ -3722,12 +3728,22 @@ final class RouteOrderFlight {
         for (int side = 0; side < RouteOrderDual.SIDES; side++) {
             double at = follows[t][side < 2 ? 0 : 1];
             double clear = (side & 1) == 0 ? at - face(b, side) : face(b, side) - at;
-            if (clear > most && !(shuns && best != null && buried(tick, b, side))) {
-                most = clear;
+            if ((clear > most || ties && clear > most - ALIKE_CLEAR && best != null && clear > -SAME_SIDE && onward(t, b, side) > onward(t, b, best)) && !(ties && best != null && clear < most + ALIKE_CLEAR && onward(t, b, side) < onward(t, b, best)) && !(shuns && best != null && buried(tick, b, side))) {
+                most = Math.max(most, clear);
                 best = side;
             }
         }
         return best;
+    }
+
+    private static final double ALIKE_CLEAR = Double.parseDouble(System.getProperty("pkc.order.alikeClear", "0.002"));
+
+    private double onward(int t, double[] b, int side) {
+        if (t + 1 >= follows.length || follows[t + 1] == null) {
+            return 0.0;
+        }
+        double at = follows[t + 1][side < 2 ? 0 : 1];
+        return (side & 1) == 0 ? at - face(b, side) : face(b, side) - at;
     }
 
     private Integer really(int tick, double[] b) {
