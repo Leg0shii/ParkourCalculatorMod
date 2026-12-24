@@ -23,6 +23,7 @@ final class PlanRim {
         }
         PlanCells whole = reach.on(cells, map.inner[surface]);
         if (whole == null) {
+            reach.back(on);
             return null;
         }
         boolean any = false;
@@ -34,6 +35,10 @@ final class PlanRim {
                 on.bits[row + w] &= near;
                 any |= on.bits[row + w] != 0L;
             }
+        }
+        reach.back(whole);
+        if (!any) {
+            reach.back(on);
         }
         return any ? on : null;
     }

@@ -77,10 +77,14 @@ final class PlanMovesSlips {
             if (caught != null && (slips++ % PlanReach.TURN_STEP == 0 || map.ladders[face].narrow())) {
                 reach.rise(leg, held.slipping(onto, tick + free, free), onto, caught, tick + free, y, limit);
             }
+            reach.freed(caught);
             cells = reach.kept(cells, map.columns[face]);
             if (cells == null) {
                 return slips;
             }
+        }
+        if (cells != left) {
+            reach.back(cells);
         }
         return slips;
     }
