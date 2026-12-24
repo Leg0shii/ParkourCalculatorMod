@@ -305,6 +305,7 @@ final class PlanReach {
     private PlanRoom room;
     private long[] scratch;
     boolean sneaksOver;
+    boolean catchesUp;
     private final Map<PlanHangs, List<List<List<Hold>>>> holds = new IdentityHashMap<PlanHangs, List<List<List<Hold>>>>();
     private PlanQuickGrow grow;
     private final PlanCells blank = new PlanCells(0, 0, 0, 0);
@@ -1079,7 +1080,9 @@ final class PlanReach {
             if (!free(leg, i) || map.ladders[i].wet() || !map.ladders[i].spans(y)) {
                 continue;
             }
-            PlanCells inside = on(cells, map.columns[i]);
+            PlanCells caught = catchesUp && cells.spill > 0.0 ? caughtUp(cells) : null;
+            PlanCells inside = on(caught == null ? cells : caught, map.columns[i]);
+            back(caught);
             if (inside == null) {
                 continue;
             }
