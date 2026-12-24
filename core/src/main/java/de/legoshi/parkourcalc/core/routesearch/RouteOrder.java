@@ -4649,7 +4649,7 @@ final class RouteOrder {
     private static final int SETS_BLIND = Integer.getInteger("pkc.order.setsBlind", 2);
     private static final double SETS_NEARER = Double.parseDouble(System.getProperty("pkc.order.setsNearer", "0.9"));
     private static final boolean SETS_ONCE = !"false".equals(System.getProperty("pkc.order.setsOnce"));
-    private static final double SETS_MISS = Double.parseDouble(System.getProperty("pkc.order.setsMiss", "1.0e-5"));
+    private static final double SETS_MISS = Double.parseDouble(System.getProperty("pkc.order.setsMiss", "3.0e-5"));
     private static final boolean SETS_WHOLE = !"false".equals(System.getProperty("pkc.order.setsWhole"));
     private static final int SETS_ASKS = Integer.getInteger("pkc.order.setsAsks", 3);
     private final Map<List<Object>, Ways> ways = new ConcurrentHashMap<List<Object>, Ways>();
