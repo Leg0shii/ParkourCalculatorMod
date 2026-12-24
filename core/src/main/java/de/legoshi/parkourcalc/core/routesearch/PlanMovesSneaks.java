@@ -26,6 +26,7 @@ final class PlanMovesSneaks {
         PlanCells high = off == null ? null : inside(reach, reach.crept(off, middle, top, PlanReach.AIR_PUSH, PlanReach.SLIDE), face);
         reach.back(off);
         hold(reach, leg.on(held.until(tick)), face, high, tick + 2, top, limit);
+        reach.back(high);
     }
 
     static void hold(PlanReach reach, PlanReach.Leg leg, int face, PlanCells inside, int tick, double y, int limit) {
@@ -33,11 +34,20 @@ final class PlanMovesSneaks {
         PlanCells cells = inside;
         for (int n = 0; n < reach.map.sneaks - Long.bitCount(leg.sneaked) && cells != null && tick + n + 1 < limit; n++) {
             sneaked = sneaked.sneaking(face, tick + n);
-            cells = reach.crept(cells, y, y, SNEAKING, PlanReach.SLIDE);
+            PlanCells last = cells;
+            cells = reach.crept(last, y, y, SNEAKING, PlanReach.SLIDE);
+            if (last != inside) {
+                reach.back(last);
+            }
             if (cells != null) {
-                reach.drop(sneaked, cells.copy(), tick + n + 1, y, PlanReach.RESTING, limit);
+                PlanCells own = reach.copied(cells);
+                reach.drop(sneaked, own, tick + n + 1, y, PlanReach.RESTING, limit);
+                reach.freed(own);
                 cells = inside(reach, cells, face);
             }
+        }
+        if (cells != inside) {
+            reach.back(cells);
         }
     }
 
