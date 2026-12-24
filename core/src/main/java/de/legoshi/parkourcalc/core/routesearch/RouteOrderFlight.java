@@ -95,6 +95,8 @@ final class RouteOrderFlight {
     private static final boolean HELD = !"false".equals(System.getProperty("pkc.order.held"));
     private static final double PRESSES = 0.01;
     private static final double WALKED = 0.3;
+    private static final boolean KEEPS_WANTED = !"false".equals(System.getProperty("pkc.order.keepsWanted"));
+    private static final double WANTS = Double.parseDouble(System.getProperty("pkc.order.wants", "8.0"));
     private static final double LEANS = 1.0;
     private static final boolean BOTH_SIDES = !"false".equals(System.getProperty("pkc.order.bothSides"));
     private static final double STILL_ROOM = 2.0e-4;
@@ -1168,8 +1170,8 @@ final class RouteOrderFlight {
         leap();
         for (Map.Entry<Integer, double[]> e : wanted.entrySet()) {
             if (e.getKey() < n) {
-                relax.leanX[e.getKey()] = LEANS * e.getValue()[0];
-                relax.leanZ[e.getKey()] = LEANS * e.getValue()[1];
+                relax.leanX[e.getKey()] = WANTS * e.getValue()[0];
+                relax.leanZ[e.getKey()] = WANTS * e.getValue()[1];
             }
         }
         startX = anchor.hull != null ? 0.0 : known.x[from];
@@ -2604,7 +2606,7 @@ final class RouteOrderFlight {
         for (int round = 0; round < WHOLE_ROUNDS; round++) {
             part = false;
             for (int k = done; k < until; k++) {
-                if (relax.push[k] == 0.0 || halted(true, k + 1) || halted(false, k + 1)) {
+                if (relax.push[k] == 0.0 || halted(true, k + 1) || halted(false, k + 1) || KEEPS_WANTED && wanted.containsKey(k)) {
                     continue;
                 }
                 double x = relax.thrustX[k];
