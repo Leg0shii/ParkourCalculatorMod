@@ -2,9 +2,9 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 public final class RouteLong implements RouteEngine {
 
-    private static final long ALONE_NANOS = Long.getLong("pkc.route.longAloneMs", 14_000L) * 1_000_000L;
-    private static final long QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 3_000L) * 1_000_000L;
-    private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.longQuietMostMs", 12_000L) * 1_000_000L;
+    private static final long ALONE_NANOS = Long.getLong("pkc.route.longAloneMs", 0L) * 1_000_000L;
+    private static final long QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 7_000L) * 1_000_000L;
+    private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.longQuietMostMs", 16_000L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.longQuietShare", "0.4"));
     private static final long LOOK_MILLIS = 50L;
 
