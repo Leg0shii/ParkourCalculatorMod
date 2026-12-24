@@ -3339,7 +3339,8 @@ public final class RouteSearchController {
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
         WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        RouteSolo solo = new RouteSolo(base, timeline, planStart(f, template), g, (keys, yaws) -> soloLands(build, keys, yaws), () -> portfolioStopped);
+        RouteSolo solo = new RouteSolo(base, timeline, planStart(f, template), g, (keys, yaws) -> soloLands(build, keys, yaws), () -> portfolioStopped,
+                work -> soloBeside(work));
         planned = solo.search();
         RouteSolo.Outcome out;
         try {
@@ -3354,6 +3355,13 @@ public final class RouteSearchController {
         feed.finish();
         if (!portfolioStopped) calmTheSmoothest(template);
         return true;
+    }
+
+    private Thread soloBeside(Runnable work) {
+        Thread t = crew.thread("pkc-route-exact", work);
+        t.setDaemon(true);
+        t.start();
+        return t;
     }
 
     private boolean soloLands(WaveRoute build, int[] keys, float[] yaws) {
