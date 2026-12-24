@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 
 import java.util.Arrays;
@@ -39,17 +40,30 @@ final class FastWorldSnapshot {
             FastWorld out = new FastWorld(minX, minY, minZ, maxX, maxY, maxZ).play(rules());
             Map<BlockState, BlockKind> seen = new IdentityHashMap<>();
             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    for (int x = minX; x <= maxX; x++) {
-                        BlockState state = level.getBlockState(pos.set(x, y, z));
-                        if (!state.isAir()) out.set(x, y, z, kind(level, pos, state, seen));
+            for (int z = minZ; z <= maxZ; z = (z | 15) + 1) {
+                for (int x = minX; x <= maxX; x = (x | 15) + 1) {
+                    LevelChunk chunk = level.getChunk(x >> 4, z >> 4);
+                    for (int y = minY; y <= maxY; y = (y | 15) + 1) {
+                        if (level.isOutsideBuildHeight(y) || chunk.getSection(level.getSectionIndex(y)).hasOnlyAir()) continue;
+                        read(level, chunk, out, pos, seen, x, y, z);
                     }
                 }
             }
             return out;
         } finally {
             if (restore != null) restore.run();
+        }
+    }
+
+    private static void read(Level level, LevelChunk chunk, FastWorld out, BlockPos.MutableBlockPos pos, Map<BlockState, BlockKind> seen,
+            int fromX, int fromY, int fromZ) {
+        for (int y = fromY; y <= Math.min(out.maxY(), fromY | 15); y++) {
+            for (int z = fromZ; z <= Math.min(out.maxZ(), fromZ | 15); z++) {
+                for (int x = fromX; x <= Math.min(out.maxX(), fromX | 15); x++) {
+                    BlockState state = chunk.getBlockState(pos.set(x, y, z));
+                    if (!state.isAir()) out.set(x, y, z, kind(level, pos, state, seen));
+                }
+            }
         }
     }
 

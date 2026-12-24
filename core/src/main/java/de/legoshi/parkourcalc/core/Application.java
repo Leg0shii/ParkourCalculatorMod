@@ -291,6 +291,7 @@ public final class Application {
         saveController.setAngleSolver(angleSolverState);
         saveController.setDebugSource(boxController, settings);
         saveController.setEnsureSimulated(this::finishProgressiveSimulationNow);
+        saveController.setSimulating(runner::isProgressiveActive);
         AngleSolverTable angleSolverTable = new AngleSolverTable(angleSolverState, settings, selection, constraintSelection, inputData::size);
         inputOverlay.setAngleSolver(angleSolverTable);
         inputOverlay.setConstraintDeleteHandlers(this::countSelectedConstraints, this::removeSelectedConstraints);
@@ -346,6 +347,10 @@ public final class Application {
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onRouteShown);
         routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive());
+        routeSearch.setPlaceAt(row -> {
+            TickState at = boxController.getState(row);
+            return at == null ? null : at.position;
+        });
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
