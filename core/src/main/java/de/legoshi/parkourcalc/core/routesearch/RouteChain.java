@@ -1190,6 +1190,7 @@ public final class RouteChain {
         } finally {
             done(leg);
         }
+        tellFinds();
         chaining.addAndGet(System.nanoTime() - t0);
         return STEPPED;
     }

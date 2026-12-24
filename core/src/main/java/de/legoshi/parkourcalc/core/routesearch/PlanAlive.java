@@ -38,6 +38,7 @@ final class PlanAlive {
     private PlanWants wants;
     private volatile PlanClimbs.Ends ends;
     private long work;
+    private boolean settled;
 
     PlanAlive(Aim aim, PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, PlanEarlier.Late late, boolean fine, BooleanSupplier stopped) {
         this.fine = fine;
@@ -52,6 +53,15 @@ final class PlanAlive {
 
     synchronized long work() {
         return work;
+    }
+
+    synchronized boolean settled() {
+        return settled;
+    }
+
+    boolean current() {
+        PlanClimbs.Ends had = ends;
+        return had == null || climbs.fresh(had, remaining, until) == had;
     }
 
     synchronized PlanCells[][] mask() {
@@ -73,6 +83,7 @@ final class PlanAlive {
     private PlanSift sifted(PlanSift before, int ages) {
         PlanSift out = new PlanSift(map, this, mask, wants, before, target, ages).sift(stopped);
         work += out.work();
+        settled = !out.stopped;
         if (out.stopped) {
             return out;
         }

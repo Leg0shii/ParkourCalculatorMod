@@ -28,7 +28,8 @@ final class PlanSurface {
     private static final double LEAST_OVERLAP = 1.0e-3;
     private static final int COARSE_PROBES = 5;
     private static final double FINE_PROBE = 0.08;
-    private static final int LIQUID_OR_WEB = BlockKind.WATER | BlockKind.LAVA | BlockKind.WEB;
+    private static final int LAVA_OR_WEB = BlockKind.LAVA | BlockKind.WEB;
+    private static final double WATERLINE = 0.8888889F;
     private static final BitSet ALWAYS = new BitSet();
 
     final double height;
@@ -142,11 +143,15 @@ final class PlanSurface {
         for (int z = low[2]; z <= high[2]; z++) {
             for (int y = low[1]; y <= high[1]; y++) {
                 BlockKind kind = world.at(x, y, z);
-                if (kind.has(LIQUID_OR_WEB)) {
+                if (kind.boxCount == 0 || kind.has(LAVA_OR_WEB)) {
                     continue;
                 }
+                boolean wet = kind.has(BlockKind.WATER);
                 for (int q = 0; q < kind.boxCount; q++) {
                     double top = y + kind.boxes[q * 6 + 4];
+                    if (wet && top < y + WATERLINE) {
+                        continue;
+                    }
                     double[] rect = WindowScene.grown(kind.boxes, q * 6, x, z);
                     if (standable(loose, rect, top)) {
                         for (float slip : PlanGrip.around(world, x, y, top, z)) {
