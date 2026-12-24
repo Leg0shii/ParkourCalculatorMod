@@ -104,15 +104,6 @@ public final class RouteChain {
     static final int BUSY = 1;
     static final int DRY = 2;
     private static final boolean CORNERS = !"false".equals(System.getProperty("pkc.route.chainCorners"));
-    private static final int FLOODS = Integer.getInteger("pkc.route.chainFloods", 0);
-    private static final long FLOOD_SEED = 7919L;
-    private static final int FLOOD_NEAR = 3;
-    private static final int FLOOD_ALIKE = Integer.getInteger("pkc.route.chainFloodAlike", 3);
-    private static final double FLOOD_BEHIND = Double.parseDouble(System.getProperty("pkc.route.chainFloodBehind", "40"));
-    private static final boolean FLOOD_ON = Boolean.getBoolean("pkc.route.chainFloodOn");
-    private static final int FLOOD_LOOKS = 64;
-    private static final boolean FLOOD_ONLY = Boolean.getBoolean("pkc.chain.floodOnly");
-    private static final long FLOOD_NANOS = Long.getLong("pkc.chain.floodMillis", 5000L) * 1_000_000L;
     private static final boolean SURVIVES = !"false".equals(System.getProperty("pkc.route.chainSurvives"));
     private static final int MOST_CRASHES = 20;
     private static final long CORNER_WAIT = 1_500_000_000L;
@@ -168,6 +159,10 @@ public final class RouteChain {
     private static final int PIONEERS = Integer.getInteger("pkc.route.chainPioneers", 3);
     private static final boolean PIONEERS_PER_PLACE = !"false".equals(System.getProperty("pkc.route.chainPioneersPerPlace"));
     private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
+    private static final boolean REFUSES = Boolean.getBoolean("pkc.route.exactRefuses");
+    private static final int REFUSALS = 2;
+    private static final double REFUSED_FAR = 0.5;
+    private static final boolean EXACT_ENOUGH = Boolean.getBoolean("pkc.route.exactEnough");
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_NAMES = 3;
@@ -1339,6 +1334,8 @@ public final class RouteChain {
             return landed < Integer.MAX_VALUE;
         }
 
+        private boolean exacts;
+
         private void exact() {
             boolean asks = EXACT && !exacted && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && from.node.stands() && to != null && to.stands() && from.node.bounce == 0.0 && from.player.onGround;
             exacted = true;
@@ -1358,6 +1355,7 @@ public final class RouteChain {
             }
             told.append(String.format(Locale.ROOT, " exact%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : refused ? "-" : "", (WorkClock.nanos() - sliced) / 1_000_000L, landed < Integer.MAX_VALUE ? 0.0 : run.bound));
             hopeless = refused;
+            exacts = landed < Integer.MAX_VALUE;
         }
 
         private AABB inside(AABB place, AABB goal) {
@@ -1412,6 +1410,11 @@ public final class RouteChain {
             exact();
             if (hopeless) {
                 done = hopeless && !solves();
+                nanos += WorkClock.nanos() - t0;
+                return;
+            }
+            if (exacts && EXACT_ENOUGH && !settled() && to.left > 0.0 && landed < Integer.MAX_VALUE && next == 0) {
+                done = true;
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
@@ -1556,6 +1559,7 @@ public final class RouteChain {
     private final Map<List<Object>, Integer> hopTurns = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Double> misses = new ConcurrentHashMap<List<Object>, Double>();
     private long ledTurns;
+    private final Map<List<Object>, Integer> refusals = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> ledGrabs = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Long> led = new HashMap<List<Object>, Long>();
     private final List<Leg> regrabs = new ArrayList<Leg>();
@@ -1632,9 +1636,6 @@ public final class RouteChain {
     private int swam;
     private RouteChainFirst first;
     private RouteChainWater water;
-    private final AtomicInteger flooders = new AtomicInteger();
-    private volatile RouteFlood flood;
-    private int flooded;
     private final Leg help = new Leg(null, null, 0, 0.0);
     private int head;
     private boolean rested;
@@ -1851,18 +1852,8 @@ public final class RouteChain {
         if (!stops.isEmpty() && guesses()) {
             guess(stops.get(0));
         }
-        if (FLOOD_ONLY && head == 0) {
-            floods();
-            result.note = note.toString();
-            return result;
-        }
-        flood = FLOODS > 0 && head == 0 && !result.found() && !stops.isEmpty() ? flooding() : null;
         PlanLoose.together(config.threads, () -> {
             long idle = 0L;
-            int hand = flood == null ? FLOODS : flooders.getAndIncrement();
-            if (hand < FLOODS) {
-                flood.work(FLOOD_SEED + hand);
-            }
             if (first != null) {
                 first.work();
             }
@@ -1912,9 +1903,6 @@ public final class RouteChain {
         costs();
         result.work += map.work();
         note(closed + " closed, " + opened());
-        if (flood != null) {
-            note(flooded + " stops by flood, " + flood.told());
-        }
         note(seams.note());
         if (atlas != null) {
             note(atlas.note());
@@ -2687,84 +2675,8 @@ public final class RouteChain {
         node.stops.add(stop);
         stops.add(stop);
         seams.reached(p, keys, yaws, node.left);
-        if (flood != null && !dried()) {
-            flood.offer(p, node.id, keys, yaws, stop);
-        }
         note(String.format(Locale.ROOT, "swum ashore on %s at %d", map.name(node), keys.length));
         notifyAll();
-    }
-
-    private boolean dried() {
-        return FLOOD_ON ? over() : finished() || settled();
-    }
-
-    private RouteFlood flooding() {
-        long begun = System.nanoTime();
-        RouteFlood out = new RouteFlood(new RouteChainMap(map), this::worldAt, begins, timeline != null, reach, () -> dried() || System.nanoTime() - begun > FLOOD_NANOS, place -> { });
-        out.start(origin, map.start);
-        return out.tells(this::flooded, stops.get(0));
-    }
-
-    private void flooded(RouteFlood.Place place) {
-        RouteFlood.Place since = place;
-        while (since.known == null) {
-            since = since.before;
-        }
-        Stop from = (Stop) since.known;
-        RouteChainMap.Node node = map.nodes.get(place.node.id);
-        FastPlayer p = place.player;
-        int[] keys = Arrays.copyOfRange(place.allKeys(), since.tick, place.tick);
-        float[] yaws = Arrays.copyOfRange(place.allYaws(), since.tick, place.tick);
-        boolean ends = reach.reached(p);
-        synchronized (this) {
-            int alike = 0;
-            for (Stop other : node.stops) {
-                alike += other.tick <= place.tick + FLOOD_NEAR ? 1 : 0;
-            }
-            if (dried() || !ends && (alike >= FLOOD_ALIKE || node.left > least() + FLOOD_BEHIND)) {
-                return;
-            }
-            if (ends) {
-                Stop stop = new Stop(from, p.copy(), keys, yaws, node);
-                node.stops.add(stop);
-                stops.add(stop);
-                note("FLOOD ends at " + stop.tick);
-                if (stop.tick < limit) {
-                    limit = stop.tick;
-                    publish(stop);
-                }
-                walking = false;
-                notifyAll();
-                return;
-            }
-        }
-        Leg leg = new Leg(from, node, keys.length, 1.0);
-        if (node.ladder >= 0) {
-            grabbed(leg, p.copy(), keys, yaws);
-        } else {
-            harvested(leg, p, keys, yaws);
-        }
-        synchronized (this) {
-            for (int i = stops.size() - 1; i >= 0 && i > stops.size() - FLOOD_LOOKS && place.known == null; i--) {
-                Stop stop = stops.get(i);
-                place.known = stop.before == from && stop.tick == place.tick && stop.player.posX == p.posX && stop.player.posZ == p.posZ ? stop : null;
-            }
-            if (place.known != null) {
-                flooded++;
-            }
-        }
-    }
-
-    private void floods() {
-        long t0 = System.nanoTime();
-        RouteFlood[] flood = new RouteFlood[1];
-        flood[0] = new RouteFlood(map, this::worldAt, (int) begins, timeline != null, reach, () -> over() || System.nanoTime() - t0 > FLOOD_NANOS, place -> note(String.format(Locale.ROOT, "FLOOD ROUTE %d, %.1fM ticks", place.tick, flood[0].work / 1.0e6)));
-        flood[0].start(origin, map.start);
-        PlanLoose.together(Integer.getInteger("pkc.flood.threads", 1), () -> flood[0].work(System.nanoTime()));
-        note(flood[0].told());
-        if (System.getProperty("pkc.flood.trace") != null) {
-            flood[0].traces(System.getProperty("pkc.flood.trace"));
-        }
     }
 
     private Leg ashore() {
@@ -3684,9 +3596,6 @@ public final class RouteChain {
             if (first != null) {
                 first.landed(head, stop);
             }
-            if (flood != null && !dried()) {
-                flood.offer(stop.player, stop.node.id, keys(stop), yaws(stop), stop);
-            }
             String bounce = stop.node.bounce > PlanReach.BOUNCE ? String.format(Locale.ROOT, ", bounces %.3f%s", p.motionY, stop.poor ? " poor" : "") : "";
             note(String.format(Locale.ROOT, "%s at %d lands on %s at %d [%.0f, %.0f left] (%.2f %.2f, %.2f %.2f%s) after %.1f s, %.1fM", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, stop.node.latest - begins, stop.node.left, p.posX, p.posZ, p.motionX, p.motionZ, bounce, leg.nanos / 1.0e9, leg.work / 1.0e6));
             double by = by(stop.node);
@@ -3856,6 +3765,9 @@ public final class RouteChain {
             notifyAll();
             return;
         }
+        if (REFUSES && leg.hopeless && leg.landed == Integer.MAX_VALUE && leg.to != null) {
+            refused(leg);
+        }
         if (!leg.looks && leg.to != null) {
             dies(leg);
         }
@@ -4005,6 +3917,16 @@ public final class RouteChain {
 
     private static double front(RouteChainMap.Node node) {
         return Double.isNaN(node.front) ? node.bare : node.front;
+    }
+
+    private void refused(Leg leg) {
+        double bound = misses.getOrDefault(key(leg.from, leg.to), 0.0);
+        if (changes(leg) || refusals.merge(key(leg.from.node, leg.to, false), bound > REFUSED_FAR ? REFUSALS : 1, Integer::sum) != REFUSALS && bound <= REFUSED_FAR) {
+            return;
+        }
+        if (map.refuses(leg.from.node, leg.to) > 0) {
+            note(String.format(Locale.ROOT, "refused %s to %s by %.2f, start left %.0f", map.name(leg.from.node), map.name(leg.to), bound, map.start.left));
+        }
     }
 
     private void dies(Leg leg) {
@@ -4542,9 +4464,6 @@ public final class RouteChain {
         }
         if (guesses()) {
             guess(stop);
-        }
-        if (flood != null && !dried()) {
-            flood.offer(stop.player, stop.node.id, keys(stop), yaws(stop), stop);
         }
         learned(leg, stop);
         stop.node.stops.add(stop);
