@@ -17,6 +17,7 @@ final class RouteNearRun implements RouteRun {
     private static final long LONG_WORK = Long.getLong("pkc.route.nearTickWork", 20_000L);
     private static final boolean ALWAYS = Boolean.getBoolean("pkc.route.nearAlways");
     private static final boolean CALMS = !"false".equals(System.getProperty("pkc.route.nearCalms"));
+    private static final boolean QUICK = Boolean.getBoolean("pkc.route.nearQuick");
     private static final int CALM_PASSES = Integer.getInteger("pkc.route.nearPasses", 3);
 
     private final RouteKeeper.Ask ask;
@@ -103,9 +104,10 @@ final class RouteNearRun implements RouteRun {
         note = search.note();
         if (!CALMS || stopped) return;
         for (int pass = 0; pass < CALM_PASSES && !stopped; pass++) {
-            boolean calmer = offer(here.calmer(best, true));
+            boolean quick = pass == 0 || QUICK;
+            boolean calmer = offer(here.calmer(best, quick));
             note += ", " + here.note();
-            if (!calmer || here.settled()) return;
+            if ((!calmer || here.settled()) && (QUICK || !quick)) return;
         }
     }
 
