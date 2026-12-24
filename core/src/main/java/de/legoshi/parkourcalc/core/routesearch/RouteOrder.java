@@ -3989,7 +3989,7 @@ final class RouteOrder {
                 return true;
             }
             drop = key(ladder, height);
-            if (CHAINS && beside == null && !climb.slips() && leg.brushed == 0L && (real != null || like != null && like.leg.next != null && !hangs(climb, like.leg.climb))) {
+            if (CHAINS && beside == null && !climb.slips() && leg.brushed == 0L && (real != null || like != null && like.leg.next != null && !hangs(climb, like.leg.climb)) && (real == null || goesOn(ladder, at))) {
                 chains(leg, ladder, tick, height, motion);
             }
             if (like != null && like.leg.next != null) {
@@ -4016,6 +4016,20 @@ final class RouteOrder {
 
         private boolean hangs(PlanReach.Climb climb, PlanReach.Climb known) {
             return climb.touch - climb.enter > CHAIN_HANGS && climb.presses != known.presses;
+        }
+
+        private boolean goesOn(int ladder, int at) {
+            for (int t = at; t < Math.min(real.length, at + FALLS); t++) {
+                if (t > at && real[t - 1][3] > 0.0) {
+                    return false;
+                }
+                for (PlanLadder next : map.ladders) {
+                    if (!next.wet() && !next.sameColumn(map.ladders[ladder]) && next.spans(real[t][1]) && Math.hypot(outside(real[t][0], next.x), outside(real[t][2], next.z)) < SHIFT) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private void chains(PlanReach.Leg leg, int ladder, int tick, double height, double motion) {
