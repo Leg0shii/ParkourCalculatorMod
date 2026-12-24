@@ -45,6 +45,7 @@ final class PlanRoot {
     PlanLeads.Lead lead = PlanLeads.NONE;
     volatile int barrenLag;
     final AtomicLong listed = new AtomicLong();
+    volatile boolean growsPlain;
     final AtomicInteger landed = new AtomicInteger();
     PlanKicks.Kick kick;
     double turn;

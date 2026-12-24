@@ -1572,7 +1572,7 @@ public final class RouteChain {
         private boolean nearly;
 
         private void exact() {
-            boolean asks = EXACT && !exacted && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && from.node.stands() && to != null && to.stands() && !map.map.surfaces[to.surface].perch && (rush || from.node.bounce == 0.0 && from.player.onGround);
+            boolean asks = EXACT && !exacted && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && from.node.stands() && to != null && to.stands() && (rush || from.node.bounce == 0.0 && from.player.onGround);
             exacted = true;
             if (!asks) {
                 return;
@@ -1580,6 +1580,10 @@ public final class RouteChain {
             List<AABB> tops = map.together(from.node);
             AABB pad = RouteTailSpeed.grown(map.place(from.node), tops);
             AABB there = to.left == 0.0 && aim.region() != null ? inside(map.place(to), aim.region()) : map.place(to);
+            if (map.map.surfaces[to.surface].perch) {
+                held(pad, there);
+                return;
+            }
             RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(from.tick + tick), from.player, Arrays.asList(pad, there), tries, EXACT_WORK, RouteChain.this::over).slimy(to.bounce > 0.0).springs(map.least(from.node, to)).until(to.latest - begins - from.tick);
             run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
             work += run.work;
@@ -1594,6 +1598,35 @@ public final class RouteChain {
             told.append(String.format(Locale.ROOT, " exact%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : refused ? "-" : "", (WorkClock.nanos() - sliced) / 1_000_000L, landed < Integer.MAX_VALUE ? 0.0 : run.bound));
             hopeless = refused || config.exactEnough && !settled() && run.asked == 0 && there.min.y - pad.min.y > EXACT_RISE;
             exacts = landed < Integer.MAX_VALUE;
+        }
+
+        private void held(AABB pad, AABB there) {
+            double nearest = Double.POSITIVE_INFINITY;
+            for (AABB floor : floors(there)) {
+                for (int extra = 0; extra < 2 && landed == Integer.MAX_VALUE && !over(); extra++) {
+                    List<AABB> pads = new ArrayList<AABB>(Collections.nCopies(extra + 1, pad));
+                    pads.add(there);
+                    RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(from.tick + tick), from.player, pads, tries, EXACT_WORK, RouteChain.this::over).over(floor).until(to.latest - begins - from.tick);
+                    run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
+                    work += run.work;
+                    nearest = Math.min(nearest, run.bound);
+                }
+            }
+            told.append(String.format(Locale.ROOT, " held%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, landed < Integer.MAX_VALUE ? 0.0 : nearest));
+            exacts = landed < Integer.MAX_VALUE;
+        }
+
+        private List<AABB> floors(AABB there) {
+            List<AABB> out = new ArrayList<AABB>();
+            java.util.BitSet under = map.map.surfaces[to.surface].floors;
+            for (int f = under.nextSetBit(0); f >= 0; f = under.nextSetBit(f + 1)) {
+                for (double[] r : map.map.surfaces[f].rects) {
+                    if (r[0] < there.max.x + PlanReach.STEP && r[1] > there.min.x - PlanReach.STEP && r[2] < there.max.z + PlanReach.STEP && r[3] > there.min.z - PlanReach.STEP) {
+                        out.add(new AABB(new Vec3dCore(r[0], there.min.y, r[2]), new Vec3dCore(r[1], there.min.y, r[3])));
+                    }
+                }
+            }
+            return out;
         }
 
         private AABB inside(AABB place, AABB goal) {
