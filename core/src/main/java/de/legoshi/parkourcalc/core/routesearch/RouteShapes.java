@@ -5,11 +5,11 @@ import java.util.function.LongSupplier;
 public final class RouteShapes implements RouteSmoother {
 
     private static final int[] WINDOW = {40};
-    private static final double WINDOWS = Double.parseDouble(System.getProperty("pkc.shapes.windows", "0.12"));
-    private static final double WHOLE = Double.parseDouble(System.getProperty("pkc.shapes.whole", "0.08"));
-    private static final double WINDOWS_GAIN = Double.parseDouble(System.getProperty("pkc.shapes.windowsGain", "0.85"));
-    private static final double WHOLE_GAIN = Double.parseDouble(System.getProperty("pkc.shapes.wholeGain", "0.97"));
-    private static final double SHORT_TREND = Double.parseDouble(System.getProperty("pkc.shapes.trendShort", "0.19"));
+    private static final double WINDOWS = 0.12;
+    private static final double WHOLE = 0.08;
+    private static final double WINDOWS_GAIN = 0.85;
+    private static final double WHOLE_GAIN = 0.97;
+    private static final double SHORT_TREND = 0.19;
     private static final long SEEDS_APART = 77L;
 
     private Task task;
