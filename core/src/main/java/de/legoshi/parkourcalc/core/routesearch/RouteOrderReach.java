@@ -27,6 +27,7 @@ final class RouteOrderReach {
     private static final double INPUT = 0.98;
     private static final double SNEAKS = 0.3;
     private static final double SMOOTH = 1.0e-4;
+    private static final double FAINT = 1.0e-4;
     private static final double[] SOFT = {1.0e-1, 1.0e-2, 1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6};
     private static final int STEPS = 14;
     private static final int HALVES = 24;
@@ -415,12 +416,20 @@ final class RouteOrderReach {
         double[] slope = new double[size];
         double[] move = new double[size];
         double[] tried = new double[size];
-        double[][] bend = new double[size][size + 1];
+        double[] free = new double[size];
+        double[] pairs = new double[4 * length];
+        double[][] lines = new double[size][2 * length];
+        double[][] knit = new double[2 * length][2 * length];
+        double[] at = new double[2 * length];
+        int[] upto = new int[length + 1];
+        int[] ends = ends(rowsX, rowsZ, size);
         for (double soft : SOFT) {
             for (int step = 0; step < STEPS; step++) {
                 double value = value(by, soft, wishX, wishZ);
-                slopes(by, soft, wishX, wishZ, rowsX, rowsZ, slope, bend);
-                solve(bend, slope, move);
+                slopes(by, soft, wishX, wishZ, rowsX, rowsZ, slope, free);
+                int count = pairs(free, rowsX, rowsZ, pairs, upto);
+                lines(pairs, upto, rowsX, rowsZ, lines);
+                solve(free, lines, ends, upto, count, slope, knit, at, move);
                 double fall = 0.0;
                 double part = 1.0;
                 for (int k = 0; k < size; k++) {
@@ -485,20 +494,19 @@ final class RouteOrderReach {
         return out;
     }
 
-    private void slopes(double[] by, double soft, Bar wishX, Bar wishZ, double[][] rowsX, double[][] rowsZ, double[] slope, double[][] bend) {
+    private void slopes(double[] by, double soft, Bar wishX, Bar wishZ, double[][] rowsX, double[][] rowsZ, double[] slope, double[] free) {
         int size = by.length;
-        for (double[] line : bend) {
-            Arrays.fill(line, 0.0);
-        }
         slope[0] = wishZ.left - wishX.left + soft / (1.0 - by[0]) - soft / by[0];
-        bend[0][0] = soft / ((1.0 - by[0]) * (1.0 - by[0])) + soft / (by[0] * by[0]);
+        free[0] = 1.0 / (soft / ((1.0 - by[0]) * (1.0 - by[0])) + soft / (by[0] * by[0]));
         for (int k = 1; k < size; k++) {
             slope[k] = bars.get(k - 1).left - soft / by[k];
-            bend[k][k] = soft / (by[k] * by[k]);
+            free[k] = by[k] * by[k] / soft;
         }
         for (int t = 0; t < length; t++) {
             if (push[t] > 0.0) {
-                adds(t, rowsX[t], rowsZ[t], slope, bend);
+                double far = push[t] / Math.sqrt(toX[t] * toX[t] + toZ[t] * toZ[t] + SMOOTH * SMOOTH);
+                takes(slope, rowsX[t], -far * toX[t], 0, size);
+                takes(slope, rowsZ[t], -far * toZ[t], 0, size);
             }
         }
     }
@@ -513,55 +521,119 @@ final class RouteOrderReach {
         }
     }
 
-    private void adds(int t, double[] rowX, double[] rowZ, double[] slope, double[][] bend) {
-        double far = Math.sqrt(toX[t] * toX[t] + toZ[t] * toZ[t] + SMOOTH * SMOOTH);
-        double x = toX[t] / far;
-        double z = toZ[t] / far;
-        double much = push[t];
-        for (int k = 0; k < slope.length; k++) {
-            if (rowX[k] == 0.0 && rowZ[k] == 0.0) {
-                continue;
-            }
-            slope[k] += much * (x * rowX[k] + z * rowZ[k]);
-            double byX = much / far * ((1.0 - x * x) * rowX[k] - x * z * rowZ[k]);
-            double byZ = much / far * ((1.0 - z * z) * rowZ[k] - x * z * rowX[k]);
-            gives(bend[k], rowX, rowZ, byX, byZ);
-        }
-    }
-
-    private static void gives(double[] line, double[] rowX, double[] rowZ, double byX, double byZ) {
-        for (int j = 0; j < rowX.length; j++) {
-            line[j] += byX * rowX[j] + byZ * rowZ[j];
-        }
-    }
-
-    private static void solve(double[][] m, double[] slope, double[] out) {
-        int size = slope.length;
-        for (int k = 0; k < size; k++) {
-            m[k][k] *= 1.0 + 1.0e-10;
-            m[k][size] = -slope[k];
-        }
-        for (int c = 0; c < size; c++) {
-            int most = c;
-            for (int r = c + 1; r < size; r++) {
-                most = Math.abs(m[r][c]) > Math.abs(m[most][c]) ? r : most;
-            }
-            double[] line = m[most];
-            m[most] = m[c];
-            m[c] = line;
-            for (int r = c + 1; r < size; r++) {
-                double times = line[c] == 0.0 ? 0.0 : m[r][c] / line[c];
-                if (times != 0.0) {
-                    takes(m[r], line, times, c, size + 1);
+    private int pairs(double[] free, double[][] rowsX, double[][] rowsZ, double[] pairs, int[] upto) {
+        int count = 0;
+        for (int t = 0; t < length; t++) {
+            upto[t] = count;
+            if (push[t] > 0.0) {
+                double flat = Math.sqrt(toX[t] * toX[t] + toZ[t] * toZ[t]);
+                double far = Math.sqrt(toX[t] * toX[t] + toZ[t] * toZ[t] + SMOOTH * SMOOTH);
+                double x = flat == 0.0 ? 1.0 : toX[t] / flat;
+                double z = flat == 0.0 ? 0.0 : toZ[t] / flat;
+                double across = Math.sqrt(push[t] / far);
+                double along = across * SMOOTH / far;
+                pairs[2 * count] = -across * z;
+                pairs[2 * count + 1] = across * x;
+                count++;
+                if (weight(free, rowsX[t], rowsZ[t], along * x, along * z) > FAINT) {
+                    pairs[2 * count] = along * x;
+                    pairs[2 * count + 1] = along * z;
+                    count++;
                 }
             }
         }
-        for (int r = size - 1; r >= 0; r--) {
-            double left = m[r][size];
-            for (int j = r + 1; j < size; j++) {
-                left -= m[r][j] * out[j];
+        upto[length] = count;
+        return count;
+    }
+
+    private static double weight(double[] free, double[] rowX, double[] rowZ, double x, double z) {
+        double much = 0.0;
+        for (int k = 0; k < free.length; k++) {
+            double by = x * rowX[k] + z * rowZ[k];
+            much += by * by * free[k];
+        }
+        return much;
+    }
+
+    private void lines(double[] pairs, int[] upto, double[][] rowsX, double[][] rowsZ, double[][] lines) {
+        for (int t = 0; t < length; t++) {
+            for (int i = upto[t]; i < upto[t + 1]; i++) {
+                line(pairs[2 * i], pairs[2 * i + 1], rowsX[t], rowsZ[t], lines, i);
             }
-            out[r] = m[r][r] == 0.0 ? 0.0 : left / m[r][r];
+        }
+    }
+
+    private static void line(double x, double z, double[] rowX, double[] rowZ, double[][] lines, int i) {
+        for (int k = 0; k < rowX.length; k++) {
+            lines[k][i] = x * rowX[k] + z * rowZ[k];
+        }
+    }
+
+    private int[] ends(double[][] rowsX, double[][] rowsZ, int size) {
+        int[] out = new int[size];
+        for (int t = 0; t < length; t++) {
+            for (int k = 0; k < size && rowsX[t] != null; k++) {
+                out[k] = rowsX[t][k] != 0.0 || rowsZ[t][k] != 0.0 ? t + 1 : out[k];
+            }
+        }
+        return out;
+    }
+
+    private static void solve(double[] free, double[][] lines, int[] ends, int[] upto, int count, double[] slope, double[][] knit, double[] at, double[] out) {
+        for (int i = 0; i < count; i++) {
+            Arrays.fill(knit[i], 0, i + 1, 0.0);
+            knit[i][i] = 1.0;
+            at[i] = 0.0;
+        }
+        for (int k = 0; k < ends.length; k++) {
+            takes(at, lines[k], slope[k] * free[k], 0, upto[ends[k]]);
+            knits(knit, lines[k], free[k], upto[ends[k]]);
+        }
+        halves(knit, count);
+        backs(knit, count, at);
+        for (int k = 0; k < ends.length; k++) {
+            double left = -slope[k];
+            for (int i = 0; i < upto[ends[k]]; i++) {
+                left -= lines[k][i] * at[i];
+            }
+            out[k] = left * free[k];
+        }
+    }
+
+    private static void knits(double[][] knit, double[] line, double much, int end) {
+        for (int i = 0; i < end; i++) {
+            if (line[i] != 0.0) {
+                takes(knit[i], line, -much * line[i], 0, i + 1);
+            }
+        }
+    }
+
+    private static void halves(double[][] knit, int count) {
+        for (int c = count - 1; c >= 0; c--) {
+            double[] line = knit[c];
+            double root = 1.0 / Math.sqrt(line[c]);
+            for (int j = 0; j <= c; j++) {
+                line[j] *= root;
+            }
+            for (int r = 0; r < c; r++) {
+                if (line[r] != 0.0) {
+                    takes(knit[r], line, line[r], 0, r + 1);
+                }
+            }
+        }
+    }
+
+    private static void backs(double[][] knit, int count, double[] at) {
+        for (int c = count - 1; c >= 0; c--) {
+            at[c] /= knit[c][c];
+            takes(at, knit[c], at[c], 0, c);
+        }
+        for (int r = 0; r < count; r++) {
+            double left = at[r];
+            for (int j = 0; j < r; j++) {
+                left -= knit[r][j] * at[j];
+            }
+            at[r] = left / knit[r][r];
         }
     }
 }
