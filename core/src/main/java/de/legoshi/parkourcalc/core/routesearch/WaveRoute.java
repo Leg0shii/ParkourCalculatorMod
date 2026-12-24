@@ -1759,15 +1759,16 @@ public final class WaveRoute {
             RouteSmoothing round = new RouteSmoothing(RouteSmoothing.fresh(), task, this::writtenOut, this::show);
             round.below(known);
             double from = round.least();
-            told.append(round.run()).append("; ");
-            known = round.least();
-            if (otherKeys != null) {
-                keys = otherKeys;
-                yaws = otherYaws;
-                otherKeys = null;
-                continue;
+            if (otherKeys != null && !RouteSmoothing.calmEnough(known, keys.length)) {
+                told.append(round.runBeside(new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, otherKeys, otherYaws,
+                        Math.min(threads, RouteSmoothing.THREADS), core, this::wrappedUp))).append("; ");
+                spent += core;
+            } else {
+                told.append(round.run()).append("; ");
             }
-            boolean gained = known < from * (1.0 - RouteSmoothing.LAST_GAIN);
+            otherKeys = null;
+            known = round.least();
+            boolean gained = RouteSmoothing.goesOn(from, known, keys.length);
             if (!gained && !rescued && RouteSmoothing.rescues(known, keys.length) && !wrappedUp()) {
                 rescued = true;
                 if (!calmChoices.isEmpty()) {
@@ -1778,7 +1779,7 @@ public final class WaveRoute {
                 RouteSmoothing rescue = new RouteSmoothing(RouteSmoothing.rescue(), again, this::writtenOut, this::show);
                 rescue.below(known);
                 told.append("rescue ").append(rescue.run()).append("; ");
-                gained = rescue.least() < known * (1.0 - RouteSmoothing.LAST_GAIN);
+                gained = RouteSmoothing.goesOn(known, rescue.least(), keys.length);
                 known = rescue.least();
             }
             if (!gained || calmChoices.isEmpty()) {

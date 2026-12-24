@@ -498,7 +498,7 @@ final class RouteOrderDual {
         return miss;
     }
 
-    private static final double SETS_SMOOTH = Double.parseDouble(System.getProperty("pkc.order.setsSmooth", "0.004"));
+    private static final double SETS_SMOOTH = Double.parseDouble(System.getProperty("pkc.order.setsSmooth", "0.001"));
     private static final double SETS_SETTLED = Double.parseDouble(System.getProperty("pkc.order.setsSettled", "1.0e-4"));
 
     private double finest() {

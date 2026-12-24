@@ -24,9 +24,10 @@ final class RouteChainPrior {
     static final double LOOK = 0.05;
     private static final double DRY = Double.parseDouble(System.getProperty("pkc.chain.cheapestDry", "4"));
     private static final double FAILED = 3.0;
+    private static final double REFUSED = 60.0;
 
     static double work(RouteChainMap.Hop hop) {
-        return seconds(hop.from, hop.to, hop.ticks, hop.swims) + dry(hop);
+        return seconds(hop.from, hop.to, hop.ticks, hop.swims) + dry(hop) + (hop.refused ? REFUSED : 0.0);
     }
 
     static double dry(RouteChainMap.Hop hop) {

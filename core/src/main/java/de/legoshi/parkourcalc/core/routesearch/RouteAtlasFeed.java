@@ -76,6 +76,10 @@ final class RouteAtlasFeed {
         return !dry && !busy.get() && spent < FIRST * 1.0e9 + share / (1.0 - share) * others;
     }
 
+    boolean rests() {
+        return !dry && !busy.get();
+    }
+
     double nearest() {
         return nearest;
     }
