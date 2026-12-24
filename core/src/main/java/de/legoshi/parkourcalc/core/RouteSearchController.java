@@ -179,6 +179,7 @@ public final class RouteSearchController {
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
     private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.55"));
     private static final int ENGINE_JOINED_LIMIT = Integer.getInteger("pkc.route.engineJoinedLimit", 4);
+    private static final long ENGINE_EXACT_QUIET_NANOS = Long.getLong("pkc.route.engineExactQuietMs", 4000L) * 1_000_000L;
     private static final boolean ENGINE_EXACT = Boolean.parseBoolean(System.getProperty("pkc.route.engineExact", "true"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
@@ -1484,7 +1485,7 @@ public final class RouteSearchController {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
-        c.stopped = () -> feed != own || engineSettled > 0 && !ENGINE_EXACT || !c.searching.getAsBoolean();
+        c.stopped = () -> feed != own || engineSettled > 0 && (!ENGINE_EXACT || own.quietNanos() > ENGINE_EXACT_QUIET_NANOS) || !c.searching.getAsBoolean();
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
