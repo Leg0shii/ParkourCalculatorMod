@@ -36,8 +36,9 @@ final class RouteChainPieces {
     private static final double GRID = Double.parseDouble(System.getProperty("pkc.route.piecesGrid", "0"));
     private static final double FAST = 0.36;
     private static final int PLANNED = Integer.getInteger("pkc.route.piecesPlan", 0);
+    private static final int PLAN_HOPS = Integer.getInteger("pkc.route.piecesPlanHops", 4);
     private static final int PLAN_LEAST = Integer.getInteger("pkc.route.piecesPlanLeast", 20);
-    private static final double PLAN_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesPlanSeconds", "2"));
+    private static final double PLAN_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesPlanSeconds", "3"));
     private static final double PLAN_ON_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesPlanOnSeconds", "5"));
     private static final int PLAN_ON = Integer.getInteger("pkc.route.piecesPlanOn", 3);
     private static final int PLAN_LONGEST = Integer.getInteger("pkc.route.piecesPlanLongest", 70);
@@ -65,6 +66,7 @@ final class RouteChainPieces {
         boolean block;
         int until;
         int plan;
+        boolean window;
 
         private Piece(int from, int first, int last, boolean onSpot, double waste, List<Object> key) {
             this.waste = waste;
@@ -129,6 +131,7 @@ final class RouteChainPieces {
     private final List<Piece> onwards = new ArrayList<Piece>();
     private Route route;
     private int tries;
+    private int turns;
     private int sooner;
     private int joined;
     private int moved;
@@ -168,10 +171,42 @@ final class RouteChainPieces {
                 }
             }
         }
+        if (PLANNED > 0) {
+            windows();
+        }
         if (BLOCK > 0 && route.ticks() > BLOCK + BLOCK / 2) {
             blocks();
         }
         pieces.sort(Comparator.comparingInt(RouteChainPieces::rank).thenComparingDouble(piece -> -piece.waste));
+    }
+
+    private void windows() {
+        for (int first = 0; first < route.stands.size(); first++) {
+            for (int last = first + 1; last < Math.min(route.stands.size(), first + 1 + PLAN_HOPS); last++) {
+                int from = route.stands.get(first);
+                int to = route.stands.get(last);
+                if (to - from < PLAN_LEAST || to - from > PLANNED || wet(from, to)) {
+                    continue;
+                }
+                List<Object> key = new ArrayList<Object>(key(from, to));
+                key.add("window");
+                if (!asked.contains(key)) {
+                    Piece piece = new Piece(from, first, last, false, waste(from, to), key);
+                    piece.window = true;
+                    pieces.add(piece);
+                }
+            }
+        }
+    }
+
+    private int turn() {
+        boolean windows = turns++ % 2 == 1;
+        for (int i = 0; i < pieces.size(); i++) {
+            if (pieces.get(i).window == windows) {
+                return i;
+            }
+        }
+        return 0;
     }
 
     private static int rank(Piece piece) {
@@ -272,7 +307,7 @@ final class RouteChainPieces {
         boolean more = piece.begun != null;
         int last = more ? piece.last + 1 + MOST_ONWARDS - piece.left : piece.last;
         int span = on.stands.get(last) - piece.from;
-        boolean plans = !piece.block && (more ? piece.plan >= PLAN_ON && span <= PLAN_LONGEST : (last - piece.first > 1 || span >= PLAN_LEAST) && span <= PLANNED);
+        boolean plans = piece.window && (!more || piece.plan >= PLAN_ON && span <= PLAN_LONGEST);
         Sooner now = plans ? planned(on, piece.from, last, more ? PLAN_ON_SECONDS : PLAN_SECONDS) : ask(on, piece.from, last, piece.begun, map, piece.block ? BLOCK_SECONDS : more ? ONWARDS_SECONDS : SECONDS, piece.block ? BLOCK_FOLLOWS : FOLLOWS_SECONDS);
         boolean carried = CARRIES && !plans && now.states != null && !now.joins && now.on != null && carried(now, map, plans);
         synchronized (this) {
@@ -311,7 +346,7 @@ final class RouteChainPieces {
     private synchronized Piece next() {
         onwards.sort(Comparator.comparing((Piece piece) -> !piece.block).thenComparingInt(piece -> -piece.plan));
         if (!pieces.isEmpty() && (onwards.isEmpty() || onwards.get(0).plan < PLAN_ON) && (pieces.get(0).block || onwards.isEmpty() || !onwards.get(0).block)) {
-            Piece piece = pieces.remove(apart());
+            Piece piece = pieces.remove(PLANNED > 0 && !pieces.get(0).block ? turn() : apart());
             piece.until = route.stands.get(piece.last);
             running.add(piece);
             asked.add(piece.key);
