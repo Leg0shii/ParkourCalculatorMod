@@ -19,6 +19,9 @@ public final class RunProbe {
             end = node.stands() && map.name(node).contains(to) ? node : end;
         }
         System.out.println(String.format(Locale.ROOT, "RUN from %s (%.3f %.3f) v %.3f %.3f to %s", map.name(from), at.posX, at.posZ, at.motionX, at.motionZ, end == null ? "nothing" : map.name(end)));
+        if (Boolean.getBoolean("pkc.run.hops")) {
+            hops(map, from);
+        }
         for (int seed = 0; end != null && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
             long t0 = System.nanoTime();
             StringBuilder out = new StringBuilder();
@@ -26,6 +29,18 @@ public final class RunProbe {
             run.landings(8, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
             System.out.println(String.format(Locale.ROOT, "RUN seed %d %.2f s %.2fM%s", seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, out));
         }
+    }
+
+    private static void hops(RouteChainMap map, RouteChainMap.Node from) {
+        System.out.println(String.format(Locale.ROOT, "HOPS of %s left %.0f bare %.0f latest %.0f", map.name(from), from.left, from.bare, from.latest));
+        for (RouteChainMap.Hop hop : from.hops.values()) {
+            RouteChainMap.Node to = hop.to;
+            System.out.println(String.format(Locale.ROOT, "HOP %s %d left %.0f bare %.0f bounce %.2f of %.2f fall %.2f%s%s%s box %s", map.name(to), hop.ticks, to.left, to.bare, hop.bounce, to.bounce, map.fall(to, from), hop.swims ? " swims" : "", map.slow(from, to) ? " slow" : "", map.weakly(from, to) ? " weakly" : "", to.stands() ? box(map.whole(to)) : ""));
+        }
+    }
+
+    private static String box(de.legoshi.parkourcalc.core.sim.AABB box) {
+        return String.format(Locale.ROOT, "x %.2f %.2f y %.2f z %.2f %.2f", box.min.x, box.max.x, box.min.y, box.min.z, box.max.z);
     }
 
     private static String grounds(FastWorld[] worlds, FastPlayer start, int tick, RouteTailRun.Arrival a) {

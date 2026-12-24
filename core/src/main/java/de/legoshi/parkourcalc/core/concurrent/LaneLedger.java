@@ -102,6 +102,11 @@ public final class LaneLedger {
         for (Entry e : lanes.values()) e.before = e.nanos;
     }
 
+    public synchronized double sinceMark(String lane) {
+        Entry e = lanes.get(lane);
+        return e == null ? 0.0 : (e.nanos - e.before) / 1.0e9;
+    }
+
     synchronized void look(Thread own, String lane) {
         long[] id = {own.getId()};
         seen(id[0], lane).now(nanos(id[0]), allocated(id)[0]);

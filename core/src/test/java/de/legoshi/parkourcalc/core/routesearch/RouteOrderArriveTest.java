@@ -27,7 +27,7 @@ public class RouteOrderArriveTest {
     public void aLadderIsCaughtOneTickSoonerWhenTheTurnsLeaveRoom() {
         Flight flight = new Flight(25.0F);
         RouteOrderDives.Fall fall = flight.fall();
-        RouteOrderArrive arrive = new RouteOrderArrive(t -> flight.world, flight.states, flight.keys, flight.yaws, fall, () -> false);
+        RouteOrderArrive arrive = new RouteOrderArrive(t -> flight.world, flight.states, flight.keys, flight.yaws, fall, flight.states[fall.caught], () -> false);
         int tick = fall.caught - 2;
         assertNotEquals(flight.cellZ, (int) Math.floor(flight.states[tick].posZ));
         float[] turned = arrive.by(tick);
@@ -46,7 +46,7 @@ public class RouteOrderArriveTest {
     public void aStraightWayIsNotMadeSooner() {
         Flight flight = new Flight(0.0F);
         RouteOrderDives.Fall fall = flight.fall();
-        RouteOrderArrive arrive = new RouteOrderArrive(t -> flight.world, flight.states, flight.keys, flight.yaws, fall, () -> false);
+        RouteOrderArrive arrive = new RouteOrderArrive(t -> flight.world, flight.states, flight.keys, flight.yaws, fall, flight.states[fall.caught], () -> false);
         assertNull(arrive.by(fall.caught - 2));
     }
 

@@ -21,6 +21,7 @@ final class RouteFeed {
     private static final long QUICK_AFTER_NANOS = Long.getLong("pkc.route.calmQuietMs", 400L) * 1_000_000L;
     private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 1500L) * 1_000_000L;
 
+    private static final boolean QUICK_SKIPS = !"false".equals(System.getProperty("pkc.route.quickSkips"));
     private static final boolean QUICK_PASS = !"false".equals(System.getProperty("pkc.route.quickPass"));
 
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
@@ -512,6 +513,7 @@ final class RouteFeed {
         if (stops > 1 || overdue && level >= QUICK) return -1;
         if (level < FIRST) return stops > 0 ? QUICK : FIRST;
         if (level < QUICK && (QUICK_PASS || stops > 0 || overdue)) {
+            if (QUICK_SKIPS && alone && stops == 0 && !overdue) return FULL;
             long left = QUICK_AFTER_NANOS - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || stops > 0) return QUICK;
             wait(Math.max(1L, left / 1_000_000L));

@@ -170,6 +170,48 @@ public class RouteChainSwimTest {
         assertEquals(0.0, map.fall(map.under(there), pad), 0.0);
     }
 
+    @Test
+    public void aLowFallOntoSlimeCountsWhenItLeadsOnFromThere() {
+        BlockKind slime = BlockKind.of("minecraft:slime", 0, 0.8F, new double[]{0, 0, 0, 1, 1, 1});
+        BlockKind rungs = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1});
+        FastWorld world = new FastWorld(-20, -10, -20, 30, 40, 20);
+        for (int x = -20; x < 30; x++) {
+            for (int z = -20; z < 20; z++) {
+                for (int y = -10; y < 40; y++) {
+                    world.set(x, y, z, AIR);
+                }
+            }
+        }
+        world.set(0, 4, 0, STONE);
+        world.set(-1, 4, 0, STONE);
+        for (int y = 5; y < 15; y++) {
+            world.set(-2, y, 0, STONE);
+            world.set(-1, y, 0, rungs);
+        }
+        world.set(3, 0, 0, slime);
+        world.set(6, 2, 0, STONE);
+        world.set(6, 3, -3, STONE);
+        world.set(6, 4, -6, STONE);
+        world.set(9, 4, -7, STONE);
+        world.set(12, 4, -4, STONE);
+        world.set(11, 5, 0, STONE);
+        world.set(7, 5, 0, STONE);
+        world.set(8, 3, 4, STONE);
+        world.set(12, 4, 3, STONE);
+        FastPlayer start = new FastPlayer();
+        new Movement189(world).setPosition(start, 0.5, 5.0, 0.5);
+        start.onGround = true;
+        RouteChainMap map = map(world, start, 7, 5, 0);
+        FastPlayer there = start.copy();
+        new Movement189(world).setPosition(there, 3.5, 1.0, 0.5);
+        RouteChainMap.Node pad = map.under(there);
+        RouteChainMap.Node low = map.under(start);
+        assertTrue(low.hops.containsKey(pad));
+        assertTrue("best " + pad.bounce + " low " + low.hops.get(pad).bounce, pad.bounce > low.hops.get(pad).bounce + 0.2);
+        assertTrue(map.weakly(low, pad));
+        assertFalse(map.slow(low, pad));
+    }
+
     private static RouteChainMap map(FastWorld world, FastPlayer start) {
         return map(world, start, 4, 0, 0);
     }
