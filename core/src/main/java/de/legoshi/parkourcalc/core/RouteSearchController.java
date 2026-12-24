@@ -1223,7 +1223,7 @@ public final class RouteSearchController {
         boolean whole = KEEPS_STOPPED || !deadlineHit && (!userStopped || settled);
         int next = ask.first + liveTicks;
         RouteKept was = remote instanceof RouteKeptRun ? ((RouteKeptRun) remote).kept() : null;
-        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, was == null ? remote instanceof RouteNearRun : was.derived, was == null ? 0 : ((RouteKeptRun) remote).passes(),
+        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, was == null ? remote instanceof RouteNearRun : was.derived, was == null ? userStopped || deadlineHit ? 0 : RouteKept.SETTLED : ((RouteKeptRun) remote).passes(),
                 () -> !checksLength() && !lookingForCalmer(), this::endState));
     }
 
