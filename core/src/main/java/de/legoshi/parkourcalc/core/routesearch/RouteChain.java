@@ -13,6 +13,8 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayDeque;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -271,6 +273,8 @@ public final class RouteChain {
     private static final int QUICK_ALL_FROM = Integer.getInteger("pkc.route.chainQuickAllFrom", 8);
     private static final boolean QUICK_IN_TURN = !"false".equals(System.getProperty("pkc.route.chainQuickInTurn"));
     private static final int QUICK_SMALLER = Integer.getInteger("pkc.route.chainQuickSmaller", 4);
+    private static final long QUICK_CPU = Long.getLong("pkc.route.chainQuickCpuMs", 3000L) * 1_000_000L;
+    private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
     private static final long QUICK_WORK = Long.getLong("pkc.route.chainQuickWork", 1_000_000L);
     private static final double VANGUARD_AGAIN = 40.0;
     private static final long VANGUARD_NANOS = 6_000_000_000L;
@@ -862,7 +866,8 @@ public final class RouteChain {
             List<RouteTailRun.Arrival> all = new ArrayList<RouteTailRun.Arrival>();
             boolean enough = false;
             int seed = quickSeed;
-            for (; seed <= QUICK_SEEDS && !enough && !over(); seed++) {
+            long ends = QUICK_CPU > 0L ? cpu() + QUICK_CPU : Long.MAX_VALUE;
+            for (; seed <= QUICK_SEEDS && !enough && !over() && cpu() < ends; seed++) {
                 boolean tiny = seed < QUICK_SEEDS;
                 if (tiny || nearest < QUICK_NEAR) {
                     RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), again * (QUICK_SEEDS + 1) + seed, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick).quick(tiny ? QUICK_TINY : few ? QUICK_WORK / QUICK_SMALLER : QUICK_WORK, tiny);
@@ -877,7 +882,7 @@ public final class RouteChain {
                 }
             }
             boolean whole = !few || seed > QUICK_SEEDS || strayed(nearest);
-            nearest = whole && all.isEmpty() ? Math.min(nearest, stepping(nearest, again, all)) : nearest;
+            nearest = whole && all.isEmpty() ? Math.min(nearest, stepping(nearest, again, all, ends)) : nearest;
             all.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
             for (RouteTailRun.Arrival arrival : all.subList(0, Math.min(RUN_KEPT, all.size()))) {
                 harvested(this, arrival.player, arrival.keys, arrival.yaws);
@@ -892,7 +897,7 @@ public final class RouteChain {
             quickly += quicked ? 1 : 0;
             if (!lands && quicked) {
                 quicks.merge(key(from, to), 1, Integer::sum);
-                if (!MISS_KNOWN || nearest < Double.POSITIVE_INFINITY) {
+                if (!MISS_KNOWN || nearest < Double.POSITIVE_INFINITY || least >= VANGUARD_LONG) {
                     misses.merge(key(from, to), nearest, Math::min);
                 }
                 quicked = nearest >= CLOSE_CALL || quickly >= MOST_CLOSE_TRIES;
@@ -903,14 +908,18 @@ public final class RouteChain {
             return lands;
         }
 
+        private long cpu() {
+            return THREADS.isCurrentThreadCpuTimeSupported() ? THREADS.getCurrentThreadCpuTime() : 0L;
+        }
+
         private boolean strayed(double miss) {
             return miss > FAR_MISS && miss < Double.POSITIVE_INFINITY;
         }
 
-        private double stepping(double nearest, int again, List<RouteTailRun.Arrival> all) {
+        private double stepping(double nearest, int again, List<RouteTailRun.Arrival> all, long ends) {
             List<AABB> tops = STEPPING && nearest < STEPS_NEAR ? map.stepping(from.node) : Collections.<AABB>emptyList();
             double out = Double.POSITIVE_INFINITY;
-            for (int seed = 0; tops.size() > map.together(from.node).size() && seed < STEP_SEEDS && all.isEmpty() && !over(); seed++) {
+            for (int seed = 0; tops.size() > map.together(from.node).size() && seed < STEP_SEEDS && all.isEmpty() && !over() && cpu() < ends; seed++) {
                 RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, tops, map.place(to), again * STEP_SEEDS + seed, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick).quick(QUICK_WORK, false);
                 run.landings(RUN_KEPT, all::add);
                 work += run.work;
@@ -3271,7 +3280,7 @@ public final class RouteChain {
 
     private boolean leads(Leg leg) {
         boolean plain = !leg.looks && !leg.mends && !leg.runs && !leg.grabs && !leg.swims && !leg.further && !leg.joint && !leg.stays;
-        return plain && leg.landed == Integer.MAX_VALUE && leg.to != null && front(leg.to) < front(leg.from.node) + config.frontier && led.getOrDefault(key(leg.from, leg.to), 0L) < VANGUARD_NANOS * holds(leg.from, leg.to);
+        return plain && !leg.skips() && leg.landed == Integer.MAX_VALUE && leg.to != null && front(leg.to) < front(leg.from.node) + config.frontier && led.getOrDefault(key(leg.from, leg.to), 0L) < VANGUARD_NANOS * holds(leg.from, leg.to);
     }
 
     private int holds(Stop from, RouteChainMap.Node to) {
