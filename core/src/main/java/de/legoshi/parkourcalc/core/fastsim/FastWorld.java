@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,21 +9,25 @@ import java.util.Map;
 public final class FastWorld {
 
     private final int x0, y0, z0, sx, sy, sz;
-    private final char[] cells;
-    private final List<BlockKind> palette = new ArrayList<BlockKind>();
-    private final Map<BlockKind, Integer> index = new HashMap<BlockKind, Integer>();
+    private char[][] layers;
+    private volatile boolean[] owned;
+    private Map<BlockKind, Integer> index;
     private BlockKind[] lookup = new BlockKind[0];
     private final int cx, cy, cz;
-    private final long[] water;
-    private final long[] lava;
-    private final long[] waterNear;
-    private final long[] lavaNear;
-    private final byte[] chunkFlags;
-    private final byte[] nearFlags;
+    private long[] water;
+    private long[] lava;
+    private long[] waterNear;
+    private long[] lavaNear;
+    private byte[] chunkFlags;
+    private byte[] nearFlags;
     private final int fx, fy, fz;
     private final int wy;
-    private final long[] boxed;
-    private final long[] tall;
+    private long[] boxed;
+    private long[] tall;
+    private volatile boolean kindsShared;
+    private volatile boolean fluidsShared;
+    private volatile boolean flagsShared;
+    private volatile boolean boxesShared;
     private int version;
     private boolean overhanging;
     private MovementRules rules = MovementRules.V1_8_9;
@@ -38,7 +43,8 @@ public final class FastWorld {
         this.sx = maxX - minX + 1;
         this.sy = maxY - minY + 1;
         this.sz = maxZ - minZ + 1;
-        this.cells = new char[sx * sy * sz];
+        this.layers = new char[sy][];
+        Arrays.fill(layers, new char[sx * sz]);
         this.cx = (sx + 3) >> 2;
         this.cy = (sy + 3) >> 2;
         this.cz = (sz + 3) >> 2;
@@ -54,6 +60,7 @@ public final class FastWorld {
         this.wy = (sy + 63) >> 6;
         this.boxed = new long[sx * sz * wy];
         this.tall = new long[boxed.length];
+        this.index = new HashMap<BlockKind, Integer>();
         intern(BlockKind.EMPTY);
     }
 
@@ -64,27 +71,76 @@ public final class FastWorld {
         this.sx = o.sx;
         this.sy = o.sy;
         this.sz = o.sz;
-        this.cells = o.cells.clone();
+        o.share();
+        share();
+        this.layers = o.layers;
         this.cx = o.cx;
         this.cy = o.cy;
         this.cz = o.cz;
-        this.water = o.water.clone();
-        this.lava = o.lava.clone();
-        this.waterNear = o.waterNear.clone();
-        this.lavaNear = o.lavaNear.clone();
-        this.chunkFlags = o.chunkFlags.clone();
-        this.nearFlags = o.nearFlags.clone();
+        this.water = o.water;
+        this.lava = o.lava;
+        this.waterNear = o.waterNear;
+        this.lavaNear = o.lavaNear;
+        this.chunkFlags = o.chunkFlags;
+        this.nearFlags = o.nearFlags;
         this.fx = o.fx;
         this.fy = o.fy;
         this.fz = o.fz;
         this.wy = o.wy;
-        this.boxed = o.boxed.clone();
-        this.tall = o.tall.clone();
-        this.palette.addAll(o.palette);
-        this.index.putAll(o.index);
-        this.lookup = o.lookup.clone();
+        this.boxed = o.boxed;
+        this.tall = o.tall;
+        this.index = o.index;
+        this.lookup = o.lookup;
         this.rules = o.rules;
         this.overhanging = o.overhanging;
+    }
+
+    private void share() {
+        owned = null;
+        kindsShared = true;
+        fluidsShared = true;
+        flagsShared = true;
+        boxesShared = true;
+    }
+
+    private char[] own(int layer) {
+        boolean[] mine = owned;
+        if (mine == null) {
+            layers = layers.clone();
+            mine = new boolean[sy];
+            owned = mine;
+        }
+        if (!mine[layer]) {
+            layers[layer] = layers[layer].clone();
+            mine[layer] = true;
+        }
+        return layers[layer];
+    }
+
+    private void ownBoxes() {
+        if (boxesShared) {
+            boxed = boxed.clone();
+            tall = tall.clone();
+            boxesShared = false;
+        }
+    }
+
+    private void ownFlags() {
+        if (flagsShared) {
+            chunkFlags = chunkFlags.clone();
+            nearFlags = nearFlags.clone();
+            flagsShared = false;
+        }
+    }
+
+    private void ownFluids() {
+        if (fluidsShared) {
+            water = water.clone();
+            lava = lava.clone();
+            waterNear = waterNear.clone();
+            lavaNear = lavaNear.clone();
+            fluidsShared = false;
+        }
     }
 
     public MovementRules rules() {
@@ -128,52 +184,63 @@ public final class FastWorld {
     public BlockKind at(int x, int y, int z) {
         int dx = x - x0, dy = y - y0, dz = z - z0;
         if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return BlockKind.EMPTY;
-        return lookup[cells[(dy * sz + dz) * sx + dx]];
+        return lookup[layers[dy][dz * sx + dx]];
     }
 
     public void set(int x, int y, int z, BlockKind kind) {
         int dx = x - x0, dy = y - y0, dz = z - z0;
         if (dx < 0 || dy < 0 || dz < 0 || dx >= sx || dy >= sy || dz >= sz) return;
-        cells[(dy * sz + dz) * sx + dx] = (char) intern(kind);
-        version++;
-        int word = (dz * sx + dx) * wy + (dy >> 6);
-        if (kind.boxCount > 0) {
-            boxed[word] |= 1L << dy;
-        } else {
-            boxed[word] &= ~(1L << dy);
+        int cell = dz * sx + dx;
+        int id = intern(kind);
+        if (layers[dy][cell] != id) {
+            own(dy)[cell] = (char) id;
         }
+        version++;
         if (kind.overhangs()) overhanging = true;
+        boxes((dz * sx + dx) * wy + (dy >> 6), 1L << dy, kind);
+        int marks = (kind.flags & SPECIAL) | (kind.boxCount > 0 ? NEAR_BOXED : 0)
+                | (kind.has(BlockKind.HATCH) ? NEAR_HATCH : 0);
+        if (marks != 0) {
+            flag((byte) marks, dx >> 1, dy >> 2, dz >> 1);
+        }
+        boolean wet = kind.has(BlockKind.WATER);
+        boolean hot = kind.has(BlockKind.LAVA);
+        if (wet || hot) {
+            ownFluids();
+            int bit = ((dy >> 2) * cz + (dz >> 2)) * cx + (dx >> 2);
+            if (wet) {
+                water[bit >> 6] |= 1L << bit;
+                near(waterNear, dx >> 2, dy >> 2, dz >> 2);
+            }
+            if (hot) {
+                lava[bit >> 6] |= 1L << bit;
+                near(lavaNear, dx >> 2, dy >> 2, dz >> 2);
+            }
+        }
+    }
+
+    private void boxes(int word, long bit, BlockKind kind) {
         boolean high = false;
         for (int q = 0; q < kind.boxCount; q++) {
             if (!(kind.boxes[q * 6 + 4] <= 1.0D)) high = true;
         }
-        if (high) {
-            tall[word] |= 1L << dy;
-        } else {
-            tall[word] &= ~(1L << dy);
-        }
-        int marks = (kind.flags & SPECIAL) | (kind.boxCount > 0 ? NEAR_BOXED : 0)
-                | (kind.has(BlockKind.HATCH) ? NEAR_HATCH : 0);
-        if (marks != 0) {
-            int qx = dx >> 1, qy = dy >> 2, qz = dz >> 1;
-            chunkFlags[(qy * fz + qz) * fx + qx] |= (byte) marks;
-            for (int ny = Math.max(0, qy - 1); ny <= qy; ny++) {
-                for (int nz = Math.max(0, qz - 1); nz <= qz; nz++) {
-                    for (int nx = Math.max(0, qx - 1); nx <= qx; nx++) {
-                        nearFlags[(ny * fz + nz) * fx + nx] |= (byte) marks;
-                    }
+        long nowBoxed = kind.boxCount > 0 ? boxed[word] | bit : boxed[word] & ~bit;
+        long nowTall = high ? tall[word] | bit : tall[word] & ~bit;
+        if (nowBoxed == boxed[word] && nowTall == tall[word]) return;
+        ownBoxes();
+        boxed[word] = nowBoxed;
+        tall[word] = nowTall;
+    }
+
+    private void flag(byte marks, int qx, int qy, int qz) {
+        if ((chunkFlags[(qy * fz + qz) * fx + qx] & marks) == marks) return;
+        ownFlags();
+        chunkFlags[(qy * fz + qz) * fx + qx] |= marks;
+        for (int ny = Math.max(0, qy - 1); ny <= qy; ny++) {
+            for (int nz = Math.max(0, qz - 1); nz <= qz; nz++) {
+                for (int nx = Math.max(0, qx - 1); nx <= qx; nx++) {
+                    nearFlags[(ny * fz + nz) * fx + nx] |= marks;
                 }
-            }
-        }
-        if (kind.has(BlockKind.WATER) || kind.has(BlockKind.LAVA)) {
-            int bit = ((dy >> 2) * cz + (dz >> 2)) * cx + (dx >> 2);
-            if (kind.has(BlockKind.WATER)) {
-                water[bit >> 6] |= 1L << bit;
-                near(waterNear, dx >> 2, dy >> 2, dz >> 2);
-            }
-            if (kind.has(BlockKind.LAVA)) {
-                lava[bit >> 6] |= 1L << bit;
-                near(lavaNear, dx >> 2, dy >> 2, dz >> 2);
             }
         }
     }
@@ -300,17 +367,22 @@ public final class FastWorld {
     }
 
     public int paletteSize() {
-        return palette.size();
+        return lookup.length;
     }
 
     private int intern(BlockKind kind) {
         Integer i = index.get(kind);
         if (i != null) return i;
-        if (palette.size() >= Character.MAX_VALUE) throw new IllegalStateException("too many block kinds");
-        int id = palette.size();
-        palette.add(kind);
+        int id = lookup.length;
+        if (id >= Character.MAX_VALUE) throw new IllegalStateException("too many block kinds");
+        if (kindsShared) {
+            index = new HashMap<BlockKind, Integer>(index);
+            kindsShared = false;
+        }
         index.put(kind, id);
-        lookup = palette.toArray(new BlockKind[0]);
+        BlockKind[] more = Arrays.copyOf(lookup, id + 1);
+        more[id] = kind;
+        lookup = more;
         return id;
     }
 }

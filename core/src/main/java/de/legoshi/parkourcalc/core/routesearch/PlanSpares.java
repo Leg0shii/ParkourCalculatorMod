@@ -11,6 +11,7 @@ final class PlanSpares {
     private static final boolean SHARED = !"false".equals(System.getProperty("pkc.plan.sharedSpares"));
     private static final int LONGEST = 2048;
     private static final int MOST = 32;
+    private static final int LARGER = Integer.getInteger("pkc.plan.largerSpares", 8);
     private static final int MOST_WORDS = 1 << 17;
     private static final int MOST_RESTING = 16;
     private static final Map<ThreadGroup, ArrayDeque<PlanSpares>> RESTING = new WeakHashMap<ThreadGroup, ArrayDeque<PlanSpares>>();
@@ -70,7 +71,7 @@ final class PlanSpares {
     }
 
     PlanCells cells(int low, int high, int west, int east) {
-        int size = roomy((high - low + 1) * (east - west + 1));
+        int size = nearest(roomy((high - low + 1) * (east - west + 1)));
         if (size >= LONGEST || counts[size] == 0) {
             PlanCells out = new PlanCells(low, high, west, east, size);
             if (CHECKS) {
@@ -93,6 +94,23 @@ final class PlanSpares {
         out.before = null;
         out.drift = null;
         return out;
+    }
+
+    private int nearest(int size) {
+        if (size >= LONGEST || counts[size] != 0) {
+            return size;
+        }
+        int larger = size;
+        for (int i = 0; i < LARGER; i++) {
+            larger += step(larger);
+            if (larger >= LONGEST) {
+                return size;
+            }
+            if (counts[larger] != 0) {
+                return larger;
+            }
+        }
+        return size;
     }
 
     PlanCells empty(int low, int high, int west, int east) {

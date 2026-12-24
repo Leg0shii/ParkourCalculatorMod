@@ -102,6 +102,7 @@ final class RouteChainMap {
         double bounce;
         double wet;
         double wasted;
+        boolean refused;
         int bathed;
         final boolean swims;
 
@@ -1193,6 +1194,23 @@ final class RouteChainMap {
         return spread(hop -> hop.swims ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0)[start.id];
     }
 
+    int refuses(Node from, Node to) {
+        int refused = 0;
+        for (Node node : nodes) {
+            Hop hop = node == from || node.stands() && from.stands() && node.part == from.part ? node.hops.get(to) : null;
+            if (hop != null && !hop.refused && !hop.swims) {
+                hop.refused = true;
+                refused++;
+            }
+        }
+        if (refused > 0) {
+            spread();
+        }
+        return refused;
+    }
+
+    private static final double REFUSED = 200.0;
+
     void fronts(Predicate<Hop> dead) {
         double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : lengthened(hop.ticks), node -> 0.0);
         for (Node node : nodes) {
@@ -1601,7 +1619,7 @@ final class RouteChainMap {
     }
 
     double cost(Hop hop) {
-        return hop.ticks + 10.0 * hop.failures + hop.wasted;
+        return hop.ticks + 10.0 * hop.failures + hop.wasted + (hop.refused ? REFUSED : 0.0);
     }
 
     String names(List<Reached> seen) {
