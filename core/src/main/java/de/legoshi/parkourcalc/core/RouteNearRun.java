@@ -18,7 +18,7 @@ final class RouteNearRun implements RouteRun {
     private static final boolean ALWAYS = Boolean.getBoolean("pkc.route.nearAlways");
     private static final boolean CALMS = !"false".equals(System.getProperty("pkc.route.nearCalms"));
     private static final boolean QUICK = Boolean.getBoolean("pkc.route.nearQuick");
-    private static final int CALM_PASSES = Integer.getInteger("pkc.route.nearPasses", 3);
+    private static final int CALM_PASSES = Integer.getInteger("pkc.route.nearPasses", 2);
 
     private final RouteKeeper.Ask ask;
     private final List<RouteKept> near;

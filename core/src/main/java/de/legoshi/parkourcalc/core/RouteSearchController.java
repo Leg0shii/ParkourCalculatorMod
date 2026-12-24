@@ -517,7 +517,7 @@ public final class RouteSearchController {
     private int fastThreads;
     private volatile FastRoute fast;
     private RouteSearch.Patches searchPatches;
-    private Thread worker;
+    private volatile Thread worker;
     private volatile Throwable workerError;
     private volatile RouteShortener shortener;
     private volatile List<InputRow> shortened;
@@ -5153,7 +5153,7 @@ public final class RouteSearchController {
     }
 
     private void letGoOfPlan() {
-        if (!planTooBig && !planNever) return;
+        if (!planTooBig && !planNever && worker != null) return;
         planned = null;
         if (RouteAhead.ON && planTooBig) ahead.close();
     }
