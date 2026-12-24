@@ -186,6 +186,7 @@ public final class RouteChain {
     private static final double FAR_APART = Double.parseDouble(System.getProperty("pkc.route.chainFarApart", "2"));
     private static final long APART_NANOS = Long.getLong("pkc.route.chainApartMs", 8_000L) * 1_000_000L;
     private static final long JOINT_NANOS = Long.getLong("pkc.route.chainJointMs", 2_000L) * 1_000_000L;
+    private static final boolean STANDS_AT_START = !"false".equals(System.getProperty("pkc.route.chainStandsAtStart"));
     private static final int JOINT_AFTER = Integer.getInteger("pkc.route.chainJointAfter", 5);
     private static final boolean JOINT_SOON = !"false".equals(System.getProperty("pkc.route.chainJointSoon"));
     private static final int MOST_JOINT = 3;
@@ -1618,7 +1619,8 @@ public final class RouteChain {
             return result;
         }
         if (given.isEmpty() || !config.onlyGiven) {
-            root = new Stop(null, origin.copy(), new int[0], new float[0], map.start);
+            RouteChainMap.Node own = STANDS_AT_START && origin.onGround ? map.on(map.map.surfaceUnder(origin), origin.posX, origin.posZ) : null;
+            root = new Stop(null, origin.copy(), new int[0], new float[0], own != null && own.bounce == 0.0 && own.left < Double.POSITIVE_INFINITY ? own : map.start);
             stops.add(root);
             mend = MENDS && (map.start.latest < Double.POSITIVE_INFINITY || HURRIES && map.nodes.stream().anyMatch(node -> node.vanishes)) ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), config.crowded, this::mended).paired() : null;
         }
