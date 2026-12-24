@@ -124,7 +124,7 @@ public class RouteStoreTest {
         long size = -1L;
         int still = 0;
         for (int i = 0; i < 200 && still < 10; i++) {
-            long now = Files.exists(file()) ? Files.size(file()) : 0L;
+            long now = file().toFile().length();
             still = now == size && now > 12L ? still + 1 : 0;
             size = now;
             Thread.sleep(10L);
