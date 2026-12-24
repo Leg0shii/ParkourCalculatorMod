@@ -78,6 +78,19 @@ public class RouteSearchSafetyTest {
     }
 
     @Test
+    public void theShownTimeRunsWhileNoRouteIsFound() throws Exception {
+        Rig rig = new Rig(3);
+        long pressed = System.nanoTime();
+        rig.controller.search();
+        rig.poll(1.5);
+        double real = (System.nanoTime() - pressed) / 1.0e9;
+        assertTrue(rig.controller.isRunning());
+        assertEquals(real, rig.controller.elapsedSeconds(), 0.5);
+        rig.controller.cancel();
+        rig.poll(20.0);
+    }
+
+    @Test
     public void changingTheEndConstraintsStopsTheSearch() throws Exception {
         Rig rig = new Rig(3);
         rig.controller.search();
