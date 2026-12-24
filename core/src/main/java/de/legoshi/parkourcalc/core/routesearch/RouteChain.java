@@ -271,7 +271,7 @@ public final class RouteChain {
     private static final double QUICK_NEAR = 0.4;
     private static final boolean STEPPING = "true".equals(System.getProperty("pkc.route.chainStepping", "true"));
     private static final double STEPS_NEAR = 1.2;
-    private static final int STEP_SEEDS = 3;
+    private static final int STEP_SEEDS = 2;
     private static final int QUICK_ALL_FROM = Integer.getInteger("pkc.route.chainQuickAllFrom", 8);
     private static final boolean QUICK_IN_TURN = !"false".equals(System.getProperty("pkc.route.chainQuickInTurn"));
     private static final int QUICK_SMALLER = Integer.getInteger("pkc.route.chainQuickSmaller", 4);
@@ -283,6 +283,7 @@ public final class RouteChain {
     private static final double FAR_MISS = Double.parseDouble(System.getProperty("pkc.route.chainFarMiss", "3"));
     private static final boolean VANGUARD_CLIMBS = !"false".equals(System.getProperty("pkc.route.chainVanguardClimbs"));
     private static final int VANGUARD_SOONER = 2;
+    private static final boolean HOPS_SOONER = !"false".equals(System.getProperty("pkc.route.chainHopsSooner"));
     private static final boolean BEYOND = !"false".equals(System.getProperty("pkc.route.chainBeyond"));
     private static final int BEYOND_FROM = 20;
     private static final double BEYOND_LOWER = 0.5;
@@ -891,8 +892,17 @@ public final class RouteChain {
             boolean enough = false;
             int seed = quickSeed;
             long ends = QUICK_CPU > 0L ? cpu() + QUICK_CPU : Long.MAX_VALUE;
+            boolean hopped = false;
+            boolean asked = false;
             for (; seed <= QUICK_SEEDS && !enough && !over() && cpu() < ends; seed++) {
                 boolean tiny = seed < QUICK_SEEDS;
+                if (HOPS_SOONER && !tiny && all.isEmpty() && nearest < HOPS_NEAR) {
+                    asked = true;
+                    hopped = before(nearest);
+                    if (hopped) {
+                        break;
+                    }
+                }
                 if (tiny || nearest < QUICK_NEAR) {
                     RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), again * (QUICK_SEEDS + 1) + seed, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick).quick(tiny ? QUICK_TINY : few ? QUICK_WORK / QUICK_SMALLER : QUICK_WORK, tiny);
                     if (WARMS && seed == 0) {
@@ -906,6 +916,14 @@ public final class RouteChain {
                 }
             }
             boolean whole = !few || seed > QUICK_SEEDS || strayed(nearest);
+            if (hopped) {
+                quicked = true;
+                quickSeed = seed;
+                quicks.merge(key(from, to), 1, Integer::sum);
+                misses.merge(key(from, to), nearest, Math::min);
+                told.append(String.format(Locale.ROOT, " quick+:%d(%.2f)", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
+                return true;
+            }
             nearest = whole && all.isEmpty() ? Math.min(nearest, stepping(nearest, again, all, ends)) : nearest;
             all.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
             for (RouteTailRun.Arrival arrival : all.subList(0, Math.min(RUN_KEPT, all.size()))) {
@@ -927,7 +945,7 @@ public final class RouteChain {
                 }
                 quicked = nearest >= CLOSE_CALL || quickly >= MOST_CLOSE_TRIES;
                 quickSeed = 0;
-                lands = before(nearest);
+                lands = !asked && before(nearest);
             }
             told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return lands;
