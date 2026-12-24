@@ -1205,6 +1205,12 @@ final class PlanReach {
         if (cells != from) {
             back(cells);
         }
+        for (Swing swing : linked ? swings.values() : Collections.<Swing>emptyList()) {
+            if (swing.after != from) {
+                back(swing.after);
+                back(swing.held);
+            }
+        }
     }
 
     private boolean caught(Leg leg, int ladder, List<Hold> holds, PlanCells touching, Map<Integer, Swing> swings, int tick, int ticks, int limit) {
@@ -1231,7 +1237,11 @@ final class PlanReach {
             PlanCells caught = linked ? on(swung(swings, ladder, way.presses, ticks).after, map.strips[ladder]) : i == last || landings.sharesTouch() ? touching : touching.copy();
             if (caught != null) {
                 caught.height = high;
-                ends &= !climb(leg, climb, caught, tick + ticks, high, limit);
+                boolean rose = climb(leg, climb, caught, tick + ticks, high, limit);
+                ends &= !rose;
+                if (linked && landings.sharesTouch() && (!rose || aloft == null)) {
+                    back(caught);
+                }
             }
         }
         return ends;

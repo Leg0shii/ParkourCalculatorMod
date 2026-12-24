@@ -182,6 +182,9 @@ final class RouteChainOrders {
     private int running;
     private int diving;
     private int piecing;
+    private static final double BLOCK_SHARE = Double.parseDouble(System.getProperty("pkc.route.pieceBlockShare", "0.5"));
+    private static final int PIECES_UP_TO = Integer.getInteger("pkc.route.piecesUpTo", 200);
+    private static final int PIECE_SHARE = Math.max(1, Integer.getInteger("pkc.route.pieceShare", 4));
     private final RouteChainPieces pieces;
     private int silent;
     private int reading;
@@ -494,10 +497,21 @@ final class RouteChainOrders {
         return true;
     }
 
+    private int pieceThreads() {
+        return Math.max(Math.max(1, most() / PIECE_SHARE), Math.min(pieces.blocksDue() + piecing, (int) (BLOCK_SHARE * most())));
+    }
+
+    private int heldForPieces() {
+        if (!RouteChainPieces.ON || piecesWait()) {
+            return 0;
+        }
+        return pieces.due() ? Math.max(0, pieceThreads() - piecing) : piecing == 0 ? 1 : 0;
+    }
+
     private boolean pieced() {
         RouteChainMap on;
         synchronized (this) {
-            if (map == null || piecing > 0 || running >= most() || faults > FAULTS || over.getAsBoolean() || !pieces.due()) {
+            if (map == null || piecing >= pieceThreads() || running >= most() || faults > FAULTS || over.getAsBoolean() || !pieces.due()) {
                 return false;
             }
             on = map;
@@ -678,14 +692,24 @@ final class RouteChainOrders {
             return true;
         }
         boolean alone = ALONE && most() == 1;
-        return !alone && dives(widely) || searched(widely) || alone && dives(widely);
+        if (!alone && dives(widely)) {
+            return true;
+        }
+        if (RouteChainPieces.ON && !alone && !piecesWait() && pieced()) {
+            return true;
+        }
+        return ordered(widely) || alone && dives(widely) || RouteChainPieces.ON && (alone || piecesWait()) && pieced();
     }
 
     private boolean dives(boolean widely) {
-        return dived(false) || widely && idle() && dived(true) || RouteChainPieces.ON && pieced();
+        return dived(false) || widely && idle() && dived(true);
     }
 
-    private boolean searched(boolean widely) {
+    private synchronized boolean piecesWait() {
+        return shortest > PIECES_UP_TO;
+    }
+
+    private boolean ordered(boolean widely) {
         Order order;
         boolean wide = false;
         boolean rich = !RICH_LATE;
@@ -710,7 +734,7 @@ final class RouteChainOrders {
             }
             order = due.get(0);
             int split = most() < SPLITS_FROM ? 1 : Math.min(SPLITS, due.size());
-            threads = wide ? searches : Math.max(1, (most() - running - (RouteChainPieces.ON && piecing == 0 ? 1 : 0) + split - 1) / split);
+            threads = wide ? searches : Math.max(1, (most() - running - heldForPieces() + split - 1) / split);
             running += threads;
             lent += threads - 1;
             order.silent = threads;
