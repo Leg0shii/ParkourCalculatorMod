@@ -37,6 +37,7 @@ final class RouteSiblings {
         BooleanSupplier cancelled = () -> false;
     }
 
+    private static final boolean TIRES = Boolean.parseBoolean(System.getProperty("pkc.route.siblingTires", "true"));
     private static final int TOUCH_EACH = Integer.getInteger("pkc.route.touchEach", 6);
     private static final class Route {
         final int[] keys;
@@ -156,6 +157,7 @@ final class RouteSiblings {
         if (keys.length > WindowRollout.MAX_TICKS || known != null && known.cost <= CALM_ENOUGH) {
             return known;
         }
+        long start = System.nanoTime();
         ticks = keys.length;
         Route own = new Route(keys, yaws);
         play(own);
@@ -187,8 +189,11 @@ final class RouteSiblings {
             centre = best;
             around(new Route(centre.keys, centre.yaws), centre);
         }
-        if (shifts && !over() && (best == null || best.cost > SHIFT_WORTH)) {
+        if (shifts && !over() && !(TIRES && tired(start)) && (best == null || best.cost > SHIFT_WORTH)) {
             round(own, OWN_NANOS, SHIFT);
+        }
+        if (TIRES && tired(start)) {
+            return settle();
         }
         hire(config.threads / 2, null);
         gained = Math.max(gained, System.nanoTime() - quietNanos + (stretched ? STRETCH_NANOS / 2 : Math.min(LAST_NANOS, quietNanos)));

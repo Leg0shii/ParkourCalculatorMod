@@ -127,6 +127,20 @@ public class RouteFeedTest {
     }
 
     @Test
+    public void theOwnPathIsCalmedAtItsLengthAndOnlyTheCalmerOneIsHandedOut() throws Exception {
+        List<InputRow> own = route(CEILING, 100.0);
+        List<InputRow> calmer = route(CEILING, 1.0);
+        plays.add(c -> c.choose(calmer));
+        assertFalse(feed.found(own, "yours"));
+        assertTrue(feed.calms(own, "yours"));
+        await(feed::waiting);
+        RouteFeed.Candidate c = feed.take();
+        assertTrue(c.same);
+        assertSame(own, c.plain);
+        assertSame(calmer, c.choices.get(0));
+    }
+
+    @Test
     public void theCalmPassKnowsTheRouteThatWasShownOneTickLonger() throws Exception {
         plays.add(Calm::awaitCancel);
         plays.add(Calm::awaitCancel);
