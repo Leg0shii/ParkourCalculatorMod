@@ -224,6 +224,8 @@ public final class RouteChain {
     private static final long EXACT_WORK = 400_000L;
     private static final double EXACT_SURE = 0.1;
     private static final double EXACT_LEVEL = 0.01;
+    private static final boolean HEIGHTS = !"false".equals(System.getProperty("pkc.route.chainHeights"));
+    private static final double HEIGHT_SPARE = 0.15;
     private static final boolean STANDS_AT_START = !"false".equals(System.getProperty("pkc.route.chainStandsAtStart"));
     private static final int JOINT_AFTER = Integer.getInteger("pkc.route.chainJointAfter", 5);
     private static final boolean JOINT_SOON = !"false".equals(System.getProperty("pkc.route.chainJointSoon"));
@@ -1076,6 +1078,10 @@ public final class RouteChain {
             }
         }
 
+        private boolean tooHigh() {
+            return RouteChain.this.tooHigh(from.node, to);
+        }
+
         private boolean quick() {
             boolean pending = quickSeed > 0 && !quicked;
             if (!QUICK_ALWAYS && !pending && !stuck()) {
@@ -1084,7 +1090,7 @@ public final class RouteChain {
             boolean asks = QUICKS && !quicked && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && (pending || !settled()) && from.node.stands() && to.stands() && (from.node.bounce == 0.0 ? from.player.onGround : QUICK_BOUNCES && from.player.motionY > PlanReach.BOUNCE);
             boolean few = config.threads < QUICK_ALL_FROM;
             quicked = true;
-            if (asks && QUICK_LONGEST > 0 && least >= QUICK_LONGEST) {
+            if (asks && (QUICK_LONGEST > 0 && least >= QUICK_LONGEST || tooHigh())) {
                 misses.merge(key(from, to), Double.POSITIVE_INFINITY, Math::min);
                 return false;
             }
@@ -1231,7 +1237,7 @@ public final class RouteChain {
         }
 
         private boolean solves() {
-            boolean asks = SOLVES && !solved && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !settled() && to.stands() && solid(from);
+            boolean asks = SOLVES && !solved && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !settled() && to.stands() && !map.map.surfaces[to.surface].perch && solid(from);
             if (!asks) {
                 return false;
             }
@@ -1508,7 +1514,7 @@ public final class RouteChain {
         private boolean nearly;
 
         private void exact() {
-            boolean asks = EXACT && !exacted && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && from.node.stands() && to != null && to.stands() && (rush || from.node.bounce == 0.0 && from.player.onGround);
+            boolean asks = EXACT && !exacted && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && from.node.stands() && to != null && to.stands() && !map.map.surfaces[to.surface].perch && (rush || from.node.bounce == 0.0 && from.player.onGround);
             exacted = true;
             if (!asks) {
                 return;
@@ -1747,6 +1753,7 @@ public final class RouteChain {
     private final Map<List<Object>, Integer> regrabbed = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
     private final Map<List<Object>, Integer> failed = new HashMap<List<Object>, Integer>();
+    private final Set<List<Object>> stairs = new HashSet<List<Object>>();
     private final Map<List<Object>, Integer> blocked = new HashMap<List<Object>, Integer>();
     private final Map<RouteChainMap.Node, Integer> glanced = new HashMap<RouteChainMap.Node, Integer>();
     private int glanceTurn;
@@ -3559,6 +3566,9 @@ public final class RouteChain {
         if (!last && !at.swims && at.node.stands() && at.node.height > top(from) + STEP_UP) {
             return Double.POSITIVE_INFINITY;
         }
+        if (!at.swims && stairless(from.node, at.node)) {
+            return Double.POSITIVE_INFINITY;
+        }
         if (!last && !at.swims && blocked.getOrDefault(closed(from, at.node), 0) >= MOST_CLOSED) {
             return Double.POSITIVE_INFINITY;
         }
@@ -3568,6 +3578,33 @@ public final class RouteChain {
         int failures = failures(from, at.node);
         double beside = failures == 0 ? RouteChainSwim.SECOND : 0.0;
         return config.greed * (at.tick + at.node.left) + (at.beside ? beside : BLAME * failures) + hard(at.tick, at.hops) + (!at.swims && map.bounces(from.node, at.node) ? BOUNCED : 0.0) + (at.swims ? behind(from, at.node) : rare(at.tick) + around(from, at.node, at.tick));
+    }
+
+    private boolean tooHigh(RouteChainMap.Node from, RouteChainMap.Node to) {
+        return HEIGHTS && from.stands() && to.stands() && from.bounce == 0.0 && to.height - from.height > highest();
+    }
+
+    private double highest() {
+        double up = HEIGHT_SPARE;
+        for (double motion = map.map.effects.jump; motion > 0.0; motion = (motion - 0.08) * 0.98) {
+            up += motion;
+        }
+        return up;
+    }
+
+    private boolean stairless(RouteChainMap.Node from, RouteChainMap.Node to) {
+        if (!tooHigh(from, to)) {
+            return false;
+        }
+        List<Object> pair = Arrays.<Object>asList(from, to);
+        if (stairs.contains(pair)) {
+            return false;
+        }
+        boolean stair = to.back.stream().anyMatch(hop -> hop.from != from && hop.from.bounce == 0.0 && from.hops.containsKey(hop.from));
+        if (stair) {
+            stairs.add(pair);
+        }
+        return !stair;
     }
 
     private double unreached(RouteChainMap.Node to) {
