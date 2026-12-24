@@ -840,6 +840,7 @@ public final class WaveRoute {
         if (slim) {
             config.nanos = atMost(LEAN_SIBLINGS);
             config.extraNanos = atMost(LEAN_ROUGH);
+            config.loneNanos = atMost(LEAN_LONE);
             config.quietNanos = atMost(LEAN_QUIET);
             config.roundNanos = atMost(LEAN_ROUND);
             config.dryNanos = atMost(LEAN_ROUND);
@@ -1324,6 +1325,7 @@ public final class WaveRoute {
     private static final long LEAN_QUIET = Long.getLong("pkc.route.leanQuietMs", 1600L) * 1_000_000L;
 
     private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
+    private static final long LEAN_LONE = Long.getLong("pkc.route.leanLoneMs", 24_000L) * 1_000_000L;
     private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
     private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
     private static final long LEAN_HARD = Long.getLong("pkc.route.leanHardMs", 24_000L) * 1_000_000L;
@@ -1591,7 +1593,7 @@ public final class WaveRoute {
                 keySteps.add(nowKeys);
                 yawSteps.add(nowYaws);
             }
-            if (slim && LEAN_LATER_TICK > 0.0 && !quick && !windows && !looked && plan != null && even != null && !cancelled && even.score > LEAN_LATER_TICK * keys.length) {
+            if (slim && LEAN_LATER_TICK > 0.0 && !quick && !windows && !looked && plan != null && even != null && !cancelled && even.score > Math.max(LEAN_AGAIN_ROUGH, LEAN_LATER_TICK * keys.length)) {
                 RouteTrend.Result later = later(idleKeys, yaws, plan, even, reach, note);
                 step("later", later == null ? -1.0 : later.score);
                 if (later != null) {
