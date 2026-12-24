@@ -1769,7 +1769,7 @@ public final class PlanSearch {
             void run(PlanSolver solver, Replay replay) {
                 PlanRoot root = level.root;
                 int ticks = level.target - root.offset;
-                PlanOrderTree tree = new PlanOrderTree(root.map, alive(level), ticks, root.ways.catches, config.mostOrders << round, config.orderWork << 2 * round,
+                PlanOrderTree tree = new PlanOrderTree(root.map, alive(level, round), ticks, root.ways.catches, config.mostOrders << round, config.orderWork << 2 * round,
                         () -> level.target >= limit || stopped());
                 tree.grow();
                 listed = tree.work();
@@ -2088,7 +2088,7 @@ public final class PlanSearch {
         return Arrays.<Object>asList(level.aim, level.target - level.root.offset, level.all);
     }
 
-    private PlanAlive alive(PlanLevel level) {
+    private PlanAlive alive(PlanLevel level, int round) {
         PlanRoot root = level.root;
         int ticks = level.target - root.offset;
         List<Object> key = place(level);
@@ -2106,8 +2106,12 @@ public final class PlanSearch {
             }
         }
         out.mask();
-        if (fresh) {
-            work.addAndGet(out.work());
+        long before = fresh ? 0L : out.work();
+        if (round > 0) {
+            out.refine();
+        }
+        if (fresh || round > 0) {
+            work.addAndGet(out.work() - before);
         }
         return out;
     }
@@ -2116,7 +2120,7 @@ public final class PlanSearch {
         PlanRoot root = level.root;
         int ticks = level.target - root.offset;
         boolean leaps = level.lane == LEAP;
-        PlanAlive alive = !leaps && root.offer == null && config.byOrder && (root.guide != null ? config.siftsGuided : root.offset == 0 || root.listed.get() > SIFT_FROM) ? alive(level) : null;
+        PlanAlive alive = !leaps && root.offer == null && config.byOrder && (root.guide != null ? config.siftsGuided : root.offset == 0 || root.listed.get() > SIFT_FROM) ? alive(level, round) : null;
         PlanTree tree = new PlanTree(root.map, alive == null ? root.remaining(ticks) : alive.mask(), root.ways.forward.remainingWithoutLadders(ticks), ticks, root.ways.forward.climbs, root.deadEnds, root.grabs.upTo(ticks), root::refuses, leaps ? PlanLeaps.PLANS : config.mostPlans << round,
                 leaps ? PlanLeaps.WORK : root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round, () -> level.target >= limit || abandoned());
         tree.until = level.target;
