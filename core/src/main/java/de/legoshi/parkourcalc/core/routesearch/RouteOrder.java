@@ -4669,6 +4669,25 @@ final class RouteOrder {
         return Arrays.<Object>asList(label.before.surface, label.surface, label.leg.exit, label.tick - label.leaves(), Math.round(label.before.bounce * SAME_BOUNCE), climb == null ? -1 : climb.ladder, climb == null ? 0 : climb.touch, label.leg.floor, Math.min(SETS_RUNS, label.run), started(label));
     }
 
+    private static final double SETS_LONG = Double.parseDouble(System.getProperty("pkc.order.setsLong", "5"));
+
+    private long block(RouteOrderLabel from) {
+        if (from.hull == null || from.surface < 0) {
+            return 0L;
+        }
+        double lowX = Double.POSITIVE_INFINITY;
+        double highX = Double.NEGATIVE_INFINITY;
+        double lowZ = Double.POSITIVE_INFINITY;
+        double highZ = Double.NEGATIVE_INFINITY;
+        for (double[] r : map.surfaces[from.surface].rects) {
+            lowX = Math.min(lowX, r[0]);
+            highX = Math.max(highX, r[1]);
+            lowZ = Math.min(lowZ, r[2]);
+            highZ = Math.max(highZ, r[3]);
+        }
+        return Math.max(highX - lowX, highZ - lowZ) < SETS_LONG ? 0L : (long) Math.floor(from.hull[0][0]) << 32 ^ (long) Math.floor(from.hull[0][1]) & 0xffffffffL;
+    }
+
     private static long started(RouteOrderLabel label) {
         RouteOrderLabel from = label.before;
         if (from.node == null || SETS_PLACES == 0 || from.surface != label.surface) {
@@ -5062,7 +5081,7 @@ final class RouteOrder {
                 return false;
             }
             return off(box, new double[]{ladder.x - SHIFT, ladder.x + 1.0 + SHIFT, ladder.z - SHIFT, ladder.z + 1.0 + SHIFT}) <= far[Math.min(climb.touch, far.length - 1)]
-                    && !late(held, one.grip, touched) && grips.merge(Arrays.<Object>asList(from.surface, one.grip), touched, Math::min) + TOUCHES > touched;
+                    && !late(held, one.grip, touched) && grips.merge(Arrays.<Object>asList(from.surface, block(from), one.grip), touched, Math::min) + TOUCHES > touched;
         }
 
         private void offers(Listed one, double[] box, double[] far, double[][] span) {
@@ -5390,7 +5409,7 @@ final class RouteOrder {
             if (beside != null) {
                 return at < due && beside(at, map.ladders[climb.ladder], cells.height);
             }
-            return (free() || at + rest(climb.ladder, cells.height) <= config.target) && near(climb, leg) && (all || (shelf || !late(held, key(climb.ladder, cells.height), at)) && (shelf ? ownGrips : grips).merge(Arrays.<Object>asList(from.surface, key(climb.ladder, cells.height)), at, Math::min) + (shelf ? SHELF_TOUCHES : TOUCHES) > at);
+            return (free() || at + rest(climb.ladder, cells.height) <= config.target) && near(climb, leg) && (all || (shelf || !late(held, key(climb.ladder, cells.height), at)) && (shelf ? ownGrips : grips).merge(Arrays.<Object>asList(from.surface, block(from), key(climb.ladder, cells.height)), at, Math::min) + (shelf ? SHELF_TOUCHES : TOUCHES) > at);
         }
 
         @Override
