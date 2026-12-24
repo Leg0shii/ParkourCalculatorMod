@@ -39,7 +39,7 @@ final class RouteTailSpeed {
     private static final int NONE = -1;
     private static final double HIGHEST_JUMP = 1.26;
     private static final int MOST_WALLS = 8;
-    private static final int MOST_ASKED = 250;
+    private static final int MOST_ASKED = 700;
     private static final int MOST_ROUNDS = 40;
     private static final double WIDEST_ROUND = 1.6;
     private static final double COVER = 0.15;
@@ -836,7 +836,7 @@ final class RouteTailSpeed {
                     }
                 }
             }
-            int enough = asked + MOST_ASKED * (pads.length - 1) * (pads.length - 1);
+            int enough = asked + MOST_ASKED * (pads.length - 1);
             for (int tries = 0; tries < MOST_FLOWN && asked < enough && landed < count && !open.isEmpty() && !stops(); tries++) {
                 Timing timing = open.poll();
                 int had = flown;
