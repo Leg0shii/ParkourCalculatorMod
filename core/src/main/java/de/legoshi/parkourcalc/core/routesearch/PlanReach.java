@@ -1307,8 +1307,12 @@ final class PlanReach {
     }
 
     private List<Hold> near(int ladder, PlanHangs hangs, int ticks, boolean crosses) {
-        List<Hold> out = new ArrayList<Hold>(2);
-        for (int at : linked ? hangs.every(ladder, ticks, map) : hangs.spanning(ladder, ticks, map)) {
+        int[] places = linked ? hangs.every(ladder, ticks, map) : hangs.spanning(ladder, ticks, map);
+        if (places.length == 0) {
+            return NO_HOLDS;
+        }
+        List<Hold> out = new ArrayList<Hold>(places.length);
+        for (int at : places) {
             PlanHangs.Way way = hangs.raised(ticks, at);
             near(ladder, way, hangs.height + way.height, crosses, out);
         }
