@@ -175,7 +175,7 @@ public final class RouteChain {
     private static final double BOUNCED_NEAR = 0.8;
     private static final int RUSH_GRABS = Integer.getInteger("pkc.route.rushGrabs", 4);
     private static final int RUSH_REACHES = Integer.getInteger("pkc.route.rushReaches", 2);
-    private static final boolean FRESH_AIMS = !"false".equals(System.getProperty("pkc.route.rushAims"));
+    private static final boolean FRESH_AIMS = Boolean.getBoolean("pkc.route.rushAims");
     private static final double AIMED_AGAIN = Double.parseDouble(System.getProperty("pkc.route.rushAimedAgain", "10"));
     private static final boolean RUSH_LIFTS = !"false".equals(System.getProperty("pkc.route.rushLifts"));
     private static final long HELD_CPU = Long.getLong("pkc.route.rushHeldMs", 1000L) * 1_000_000L;
