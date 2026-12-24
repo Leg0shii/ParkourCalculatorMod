@@ -446,6 +446,7 @@ public final class RouteSearchController {
     private long rowsSignature;
     private boolean resultNoted;
     private long resultRows;
+    private boolean takenBack;
     private boolean noFastWorld;
     private boolean refused;
     private int gainTicks;
@@ -643,8 +644,12 @@ public final class RouteSearchController {
 
     private void noteResult() {
         boolean over = phase == Phase.FOUND || phase == Phase.FAILED;
-        if (over && !resultNoted) resultRows = inputData.rowSignatureHash();
+        if (over && !resultNoted) {
+            long rows = inputData.rowSignatureHash();
+            resultRows = takenBack ? ~rows : rows;
+        }
         resultNoted = over;
+        takenBack = false;
         if (phase == Phase.RUNNING && liveTicks != gainTicks) {
             gainTicks = liveTicks;
             gainSeconds = elapsedSeconds();
@@ -956,6 +961,7 @@ public final class RouteSearchController {
                 return;
             }
             written = null;
+            takenBack = true;
             phase = Phase.FOUND;
             failure = null;
             return;
@@ -1850,6 +1856,7 @@ public final class RouteSearchController {
         if (liveTicks > 0) {
             trimBest = liveTicks;
             if (!changed) offerCalmerPath(trimFirst);
+            takenBack = changed;
             phase = Phase.FOUND;
             failure = null;
             return;
@@ -4587,6 +4594,7 @@ public final class RouteSearchController {
             search = null;
             compressor = null;
             shortener = null;
+            takenBack = changed;
             phase = Phase.FOUND;
             failure = null;
             return;
