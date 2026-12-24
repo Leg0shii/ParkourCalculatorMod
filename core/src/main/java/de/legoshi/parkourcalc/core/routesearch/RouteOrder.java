@@ -294,7 +294,10 @@ final class RouteOrder {
     private static final int BEFORE = 5;
     private static final int AFTER = 3;
     private static final int LAST = Integer.getInteger("pkc.order.last", 2);
-    private static final int MOST_BESIDE = 60;
+    private static final int MOST_BESIDE = Integer.getInteger("pkc.order.mostBeside", 600);
+    private static final boolean SIDES_KEPT = !"false".equals(System.getProperty("pkc.order.sidesKept"));
+    private static final int FIRST_BESIDE = 60;
+    private static final double BESIDES = 3.0;
     private static final int SCREEN = Integer.getInteger("pkc.order.screen", 2);
     private static final double SCREENED = 1.0e-2;
     private static final double BESIDE = 1.0e-3;
@@ -3307,7 +3310,7 @@ final class RouteOrder {
                     if (stands && !loose && next != null && next.ends == to.ends) {
                         rest.add(to);
                     }
-                    if (!stands || !loose && asked > 0 && READS > 0.0 && System.nanoTime() - t0 - listed > READS * 1.0e9 || loose && (asked > MOST_BESIDE || next != null) || next != null && !loose && (next.ends || !to.ends)) {
+                    if (!stands || !loose && asked > 0 && READS > 0.0 && System.nanoTime() - t0 - listed > READS * 1.0e9 || loose && (asked > MOST_BESIDE || asked > FIRST_BESIDE && System.nanoTime() - t0 - listed > BESIDES * 1.0e9 || next != null) || next != null && !loose && (next.ends || !to.ends)) {
                         continue;
                     }
                     flight.laid(to, recent(to));
@@ -3358,6 +3361,10 @@ final class RouteOrder {
                 RouteOrderLabel touching = flight.touching(next, real, next.ends ? goalRects() : null, CLOSE_REAL, touches());
                 flight.hard = hard;
                 next.miss = miss;
+                if (touching == null && next.ends && SIDES_KEPT) {
+                    flight.solve(next, Integer.MAX_VALUE, 0.0, 0.0, goalRects(), config.miss);
+                    next.miss = miss;
+                }
                 next = touching == null ? next : touching;
             }
             if (next == null && !loose && MOST_BACK > 0 && near != null) {
