@@ -3,9 +3,11 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -15,6 +17,7 @@ final class RouteBefore {
     static final int THREADS = Integer.getInteger("pkc.route.beforeThreads", 1);
     static final long WAIT_NANOS = Long.getLong("pkc.route.beforeWaitMs", 500L) * 1_000_000L;
     static final double MOST_CORE = Double.parseDouble(System.getProperty("pkc.route.beforeCore", "20"));
+    private static final double LEAST_CORE = 1.0;
     private static final long BARELY_NANOS = 1_000_000_000L;
     private static final int MOST_ASKED = 256;
     private static final long MOST_NANOS = Long.getLong("pkc.route.beforeMs", 60_000L) * 1_000_000L;
@@ -24,6 +27,9 @@ final class RouteBefore {
     private final RouteKeeper keeper;
     private final int most;
     private final Set<Long> asked = new LinkedHashSet<Long>();
+    private final Map<Long, Double> spent = new LinkedHashMap<Long, Double>();
+    private double share;
+    private double used;
     private RouteKeeper.Ask ask;
     private RouteRun run;
     private Function<List<InputRow>, RouteRun> after;
@@ -46,7 +52,18 @@ final class RouteBefore {
     }
 
     boolean had(RouteKeeper.Ask ask) {
-        return asked.contains(key(ask));
+        return asked.contains(key(ask)) || left(ask) < LEAST_CORE;
+    }
+
+    private double left(RouteKeeper.Ask ask) {
+        return MOST_CORE - spent.getOrDefault(ask.goal, 0.0);
+    }
+
+    private void spend() {
+        if (used <= 0.0) return;
+        if (spent.size() >= MOST_ASKED && !spent.containsKey(ask.goal)) spent.remove(spent.keySet().iterator().next());
+        spent.merge(ask.goal, used, Double::sum);
+        used = 0.0;
     }
 
     private static long key(RouteKeeper.Ask ask) {
@@ -62,6 +79,8 @@ final class RouteBefore {
         if (asked.size() >= MOST_ASKED) asked.remove(asked.iterator().next());
         asked.add(key(ask));
         this.ask = ask;
+        share = left(ask);
+        used = 0.0;
         this.after = after;
         best = null;
         last = null;
@@ -80,9 +99,10 @@ final class RouteBefore {
             if (!(r instanceof RouteNearRun) && found.lead == 0 && found.first == ask.first && found.blocks.isEmpty() && found.clicks.length == 0) best = found.rows;
         }
         RouteHelperWire.State s = r.state();
+        used = Math.max(used, s.coreSeconds);
         if (!r.broken() && !s.done) {
             if (best != told && (keeping == null || !keeping.isAlive())) keep(false, new RouteHelperWire.State());
-            if (s.coreSeconds > MOST_CORE || System.nanoTime() - began > MOST_NANOS) {
+            if (s.coreSeconds > share || System.nanoTime() - began > MOST_NANOS) {
                 drop();
                 asked.add(key(ask));
             }
@@ -131,6 +151,7 @@ final class RouteBefore {
     private void end(boolean finished, RouteHelperWire.State state) {
         note = String.format(Locale.ROOT, "%s %d ticks in %.1fs", finished ? "finished" : "stopped", best == null ? 0 : best.size(), (System.nanoTime() - began) / 1.0e9);
         System.out.println("[PKC-ROUTE] before the press: " + note);
+        spend();
         if (finished || best != told) keep(finished, state);
     }
 
