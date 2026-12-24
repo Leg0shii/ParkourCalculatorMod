@@ -1186,7 +1186,7 @@ final class RouteChainMap {
     }
 
     void fronts(Predicate<Hop> dead) {
-        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : hop.ticks + FAR_HOPS * Math.max(0.0, hop.ticks - FAR_FROM), node -> 0.0);
+        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : lengthened(hop.ticks), node -> 0.0);
         for (Node node : nodes) {
             node.front = left[node.id];
         }
@@ -1555,6 +1555,10 @@ final class RouteChainMap {
     private static AABB around(AABB a, AABB b) {
         return new AABB(new Vec3dCore(Math.min(a.min.x, b.min.x), a.min.y, Math.min(a.min.z, b.min.z)),
                 new Vec3dCore(Math.max(a.max.x, b.max.x), a.max.y, Math.max(a.max.z, b.max.z)));
+    }
+
+    static double lengthened(double ticks) {
+        return ticks + FAR_HOPS * Math.max(0.0, ticks - FAR_FROM);
     }
 
     AABB place(Node node) {

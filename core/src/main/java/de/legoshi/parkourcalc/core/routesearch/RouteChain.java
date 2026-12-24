@@ -283,6 +283,10 @@ public final class RouteChain {
     private static final double FAR_MISS = Double.parseDouble(System.getProperty("pkc.route.chainFarMiss", "3"));
     private static final boolean VANGUARD_CLIMBS = !"false".equals(System.getProperty("pkc.route.chainVanguardClimbs"));
     private static final int VANGUARD_SOONER = 2;
+    private static final boolean BEYOND = !"false".equals(System.getProperty("pkc.route.chainBeyond"));
+    private static final int BEYOND_FROM = 20;
+    private static final double BEYOND_LOWER = 0.5;
+    private static final double BEYOND_ALONG = 0.9;
     private static final int MEND_STEP = Integer.getInteger("pkc.route.chainMendStep", 30);
     private static final boolean VANGUARD_SPRINGS = !"false".equals(System.getProperty("pkc.route.chainVanguardSprings"));
     private static final boolean MEND_BACK = !"false".equals(System.getProperty("pkc.route.chainMendBack"));
@@ -919,6 +923,7 @@ public final class RouteChain {
                 quicks.merge(key(from, to), 1, Integer::sum);
                 if (!MISS_KNOWN || nearest < Double.POSITIVE_INFINITY || least >= UNMEASURED_LONG) {
                     misses.merge(key(from, to), nearest, Math::min);
+                    beyond(nearest);
                 }
                 quicked = nearest >= CLOSE_CALL || quickly >= MOST_CLOSE_TRIES;
                 quickSeed = 0;
@@ -926,6 +931,24 @@ public final class RouteChain {
             }
             told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return lands;
+        }
+
+        private void beyond(double miss) {
+            if (!BEYOND || !strayed(miss)) {
+                return;
+            }
+            double x = to.x - from.node.x;
+            double z = to.z - from.node.z;
+            double far = Math.sqrt(x * x + z * z);
+            for (RouteChainMap.Node other : map.nodes) {
+                double alongX = other.x - from.node.x;
+                double alongZ = other.z - from.node.z;
+                double further = Math.sqrt(alongX * alongX + alongZ * alongZ);
+                boolean behind = other != to && other.stands() && further >= far && other.height >= to.height - BEYOND_LOWER && alongX * x + alongZ * z >= BEYOND_ALONG * further * far;
+                if (behind) {
+                    misses.putIfAbsent(key(from, other), miss);
+                }
+            }
         }
 
         private long cpu() {
@@ -1087,7 +1110,7 @@ public final class RouteChain {
 
         private boolean skips() {
             boolean plain = !done && !swims && !grabs && !further && !joint && to.stands() && to.bounce == 0.0;
-            return LENGTHY_SKIPS && plain && least >= LENGTHY_FROM[0] && !settled();
+            return LENGTHY_SKIPS && plain && !settled() && (least >= LENGTHY_FROM[0] || BEYOND && least >= BEYOND_FROM && from.node.stands() && strayed(misses.getOrDefault(key(from, to), 0.0)));
         }
 
         private boolean trims() {
@@ -3500,7 +3523,7 @@ public final class RouteChain {
     }
 
     private double led(Stop from, RouteChainMap.Node to, double ticks) {
-        return from.tick + ticks + front(to) + back(from.node, to, ticks) + VANGUARD_AGAIN / holds(from, to) * led.getOrDefault(key(from, to), 0L) / 1.0e9 + MISS_COST * Math.min(MOST_MISS, misses.getOrDefault(key(from, to), 0.0));
+        return from.tick + RouteChainMap.lengthened(ticks) + front(to) + back(from.node, to, ticks) + VANGUARD_AGAIN / holds(from, to) * led.getOrDefault(key(from, to), 0L) / 1.0e9 + MISS_COST * Math.min(MOST_MISS, misses.getOrDefault(key(from, to), 0.0));
     }
 
     private Leg fresh(double most, double least) {
