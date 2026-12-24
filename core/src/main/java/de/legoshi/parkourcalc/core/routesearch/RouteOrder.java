@@ -3691,6 +3691,19 @@ final class RouteOrder {
         return out;
     }
 
+    private static final double SETS_FAIR = Double.parseDouble(System.getProperty("pkc.order.setsFair", "0"));
+
+    private static void fairly(List<RouteOrderLabel> all) {
+        Map<List<Object>, Integer> before = new HashMap<List<Object>, Integer>();
+        Map<RouteOrderLabel, Double> rank = new IdentityHashMap<RouteOrderLabel, Double>();
+        all.sort(Comparator.comparingInt((RouteOrderLabel l) -> 2 * l.run + plain(l)));
+        for (RouteOrderLabel label : all) {
+            int taken = before.merge(Arrays.<Object>asList(label.before.node == null ? -1 : label.before.node.id, label.node == null ? -1 : label.node.id, Math.round(label.bounce * SAME_BOUNCE)), 1, Integer::sum) - 1;
+            rank.put(label, label.ends ? 0.0 : label.left + SETS_FAIR * taken);
+        }
+        all.sort(Comparator.comparingDouble(rank::get));
+    }
+
     private void step(ForkJoinPool crew, int tick) {
         int known = config.shortest.getAsInt();
         config.target = known > 0 ? Math.min(config.target, known - 1 + config.spare) : config.target;
@@ -3703,7 +3716,11 @@ final class RouteOrder {
         all.removeIf(label -> !label.ends && label.tick + label.left > limit);
         all = config.sets ? fresh(all) : caught(crew, all);
         if (all.size() > config.most) {
-            all.sort(Comparator.comparingDouble(l -> l.ends ? 0.0 : l.left));
+            if (config.sets && SETS_FAIR > 0.0) {
+                fairly(all);
+            } else {
+                all.sort(Comparator.comparingDouble(l -> l.ends ? 0.0 : l.left));
+            }
             cut += all.size() - config.most;
             all = all.subList(0, config.most);
         }
@@ -4256,7 +4273,7 @@ final class RouteOrder {
     private static final boolean SETS_TILES = !"false".equals(System.getProperty("pkc.order.setsTiles"));
 
     private static List<Object> towards(RouteOrderLabel label) {
-        return SETS_TILES && label.before.surface == label.surface ? Arrays.<Object>asList(label.surface, Math.round(label.bounce * SAME_BOUNCE), label.before.node == null ? -1 : label.before.node.id) : onto(label);
+        return SETS_TILES && label.before.surface == label.surface ? Arrays.<Object>asList(label.surface, Math.round(label.bounce * SAME_BOUNCE), label.before.node == null ? -1 : label.before.node.id, label.node == null ? -1 : label.node.id) : onto(label);
     }
 
     private List<RouteOrderLabel> fresh(List<RouteOrderLabel> all) {
@@ -4631,9 +4648,18 @@ final class RouteOrder {
 
     private static List<Object> way(RouteOrderLabel label) {
         PlanReach.Climb climb = label.leg.climb;
-        return Arrays.<Object>asList(label.before.surface, label.surface, label.leg.exit, label.tick - label.leaves(), Math.round(label.before.bounce * SAME_BOUNCE), climb == null ? -1 : climb.ladder, climb == null ? 0 : climb.touch, label.leg.floor, Math.min(SETS_RUNS, label.run));
+        return Arrays.<Object>asList(label.before.surface, label.surface, label.leg.exit, label.tick - label.leaves(), Math.round(label.before.bounce * SAME_BOUNCE), climb == null ? -1 : climb.ladder, climb == null ? 0 : climb.touch, label.leg.floor, Math.min(SETS_RUNS, label.run), started(label));
     }
 
+    private static long started(RouteOrderLabel label) {
+        RouteOrderLabel from = label.before;
+        if (from.node == null || SETS_PLACES == 0 || from.surface != label.surface) {
+            return -1L;
+        }
+        return SETS_PLACES == 1 || from.hull == null ? from.node.id : (long) Math.floor(from.hull[0][0]) << 32 ^ (long) Math.floor(from.hull[0][1]) & 0xffffffffL;
+    }
+
+    private static final int SETS_PLACES = Integer.getInteger("pkc.order.setsPlaces", 3);
     private static final boolean SETS_WHY = Boolean.getBoolean("pkc.order.setsWhy");
     private static final boolean SETS_RESETS = Boolean.getBoolean("pkc.order.setsResets");
     private static final int SETS_RUNS = Integer.getInteger("pkc.order.setsRuns", 2);
