@@ -6,12 +6,15 @@ import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.Assume;
 import org.junit.Test;
+
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -71,7 +74,13 @@ public class RouteOwnProcessTest {
         game.resetToStart();
         inputs.getRows().add(new InputRow());
         AngleSolverState state = new AngleSolverState();
-        RouteSearchController controller = new RouteSearchController(inputs, state, game, new ArrayWorldAccess(world, game),
+        ArrayWorldAccess blocks = new ArrayWorldAccess(world, game) {
+            @Override
+            public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
+                return super.snapshotFastWorld(x0, y0, z0, x1, y1, z1, patches).play(rules);
+            }
+        };
+        RouteSearchController controller = new RouteSearchController(inputs, state, game, blocks,
                 this::checkpointAt, () -> { }, t -> { });
         state.setFootprint(controller.addEnd(), 11.0, 12.0, -0.9, 0.9);
         long late = System.currentTimeMillis() + 60_000L;
