@@ -198,6 +198,8 @@ public final class RouteSearchController {
     private static final long PLAN_ALONE_NANOS = Long.getLong("pkc.route.planAloneMs", 2500L) * 1_000_000L;
     private static final String[] NOBODY = new String[0];
     private static final String[] WAIT_FOR_PLAN = System.getProperty("pkc.route.waitForPlan", "search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact").split(",");
+    private static final String[] WAIT_FOR_EXACT = "engine,engine-beside,plan,press,hop,staged,staged-retry,chain,search,tails,lander,probe,front-narrow,front-beam,front-retry,front-lander,swap-lane,splice-lane,window-lane,squeeze-lane".split(",");
+    private static final long JOINED_LAP_NANOS = Long.getLong("pkc.route.joinedLapMs", 3500L) * 1_000_000L;
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
     private static final int ENGINE_LONG_THREADS = Integer.getInteger("pkc.route.engineLongThreads", 1);
     private static final String ENGINE_TASK = "engine";
@@ -4862,7 +4864,7 @@ public final class RouteSearchController {
     }
 
     private void share(RunGroup own) {
-        holdOthers(own, planAlone(own, System.nanoTime()) ? WAIT_FOR_PLAN : NOBODY);
+        holdOthers(own, planAlone(own, System.nanoTime()) ? WAIT_FOR_PLAN : onlyExactIsLeft() ? WAIT_FOR_EXACT : NOBODY);
         if (feed.ticks() != markedTicks) {
             markedTicks = feed.ticks();
             if (markedTicks > 0) own.ledger().mark();
@@ -5809,10 +5811,19 @@ public final class RouteSearchController {
         return (long) (Math.max(early, Math.min(gainSeconds, EARLY_MOST_SECONDS)) * 1.0e9);
     }
 
+    private long joinedQuiet() {
+        return Math.max(JOINED_QUIET_NANOS, (long) (JOINED_QUIET_SHARE * feed.gainSeconds() * 1.0e9));
+    }
+
+    private boolean onlyExactIsLeft() {
+        int ticks = feed.ticks();
+        return engineJoined && !onlyCalm && ticks > 0 && ticks < CALM_TAKES_LONG && feed.quietNanos() > joinedQuiet() && owesLap();
+    }
+
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
-        if (engineJoined && feed.ticks() < CALM_TAKES_LONG) return quiet > Math.max(JOINED_QUIET_NANOS, (long) (JOINED_QUIET_SHARE * feed.gainSeconds() * 1.0e9));
+        if (engineJoined && feed.ticks() < CALM_TAKES_LONG) return quiet > joinedQuiet() + (owesLap() ? JOINED_LAP_NANOS : 0L);
         if (limits() && feed.ticks() >= CALM_TAKES_LONG && quiet > (owesLap() ? Math.max(SPENT_QUIET_NANOS, SPENT_LAP_NANOS) : SPENT_QUIET_NANOS) && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (EARLY_END && !pairsOpen() && !(quiet < SWAP_QUIET_NANOS && swapOwed()) && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
