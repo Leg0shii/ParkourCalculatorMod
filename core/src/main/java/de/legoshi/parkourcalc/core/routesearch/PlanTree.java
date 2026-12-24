@@ -75,6 +75,7 @@ final class PlanTree implements PlanReach.Landings {
     private final Predicate<PlanReach.Climb> known;
     private final int mostPlans;
     private final long mostWork;
+    boolean cuts;
     private final BooleanSupplier stopped;
     static final boolean HAD = !"false".equals(System.getProperty("pkc.plan.hadGrabs"));
     private static final int SLACK_GRABS = Integer.getInteger("pkc.route.slackGrabs", 64);
@@ -242,7 +243,7 @@ final class PlanTree implements PlanReach.Landings {
     }
 
     private void descend(int surface, int landed, PlanCells cells, double bounce) {
-        if (plans.size() >= mostPlans || grabs.size() >= mostPlans * GRABS_PER_PLAN || reach.work() > budget || over()) {
+        if (plans.size() >= mostPlans || grabs.size() >= mostPlans * GRABS_PER_PLAN || (cuts ? reach.work() + asked : reach.work()) > budget || over()) {
             cut = true;
             broken++;
             return;
@@ -384,7 +385,7 @@ final class PlanTree implements PlanReach.Landings {
 
     @Override
     public boolean over() {
-        if (stopped.getAsBoolean() || first && !(plans.isEmpty() && grabs.isEmpty())) {
+        if (stopped.getAsBoolean() || first && !(plans.isEmpty() && grabs.isEmpty()) || cuts && reach.work() + asked > budget) {
             cut = true;
             return true;
         }
