@@ -52,12 +52,13 @@ public final class RouteSets implements RouteEngine {
         for (int i = 0; i < PASSES.length && shortest == null && !over.getAsBoolean(); i++) {
             RouteOrderLane lane = new RouteOrderLane(worlds, task.goal, new RouteChainMap(map), task.threads, over);
             lane.config.sets = true;
-            lane.config.beam = PASSES[i][0];
-            lane.config.most = PASSES[i][1];
+            lane.config.beam = Integer.getInteger("pkc.route.setsBeam", PASSES[i][0]);
+            lane.config.most = Integer.getInteger("pkc.route.setsMost", PASSES[i][1]);
             lane.config.runs = RUNS;
             lane.config.shortest = task::bestTicks;
             lane.found = lands;
             lane.note = note;
+            lane.config.note = note;
             lane.within(origin, most);
         }
         PlanSearch.Given asked = null;

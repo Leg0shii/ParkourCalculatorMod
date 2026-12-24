@@ -59,6 +59,7 @@ final class RouteChainMap {
         final List<Integer> came = new ArrayList<Integer>();
         int part;
         double learned;
+        double work = Double.POSITIVE_INFINITY;
         volatile double dull = -1.0;
         volatile double needs = -1.0;
         final Map<Integer, Double> wants = new ConcurrentHashMap<Integer, Double>();
@@ -103,6 +104,7 @@ final class RouteChainMap {
         double wet;
         double wasted;
         boolean refused;
+        double dry;
         int bathed;
         final boolean swims;
 
@@ -125,6 +127,7 @@ final class RouteChainMap {
     private static final int LONGEST = 64;
     private static final int PERCH_ROUNDS = 3;
     private static final double RUNNING = 0.36;
+    private static final boolean LEAVES_START = !"false".equals(System.getProperty("pkc.route.leavesStart"));
     private static final double RUNG = 2.0;
     private static final double HIGHER = 0.05;
     private static final double CLOSE = 0.01;
@@ -682,6 +685,7 @@ final class RouteChainMap {
 
     private void look(Node node, Seen seen) {
         PlanReach reach = new PlanReach(map, seen, false);
+        reach.onward = LEAVES_START && node != start;
         seen.from = node == start && map.start >= 0 ? map.start : node.surface;
         if (node == start) {
             if (map.start >= 0) {
@@ -710,6 +714,7 @@ final class RouteChainMap {
     private void swim(Node node, Seen seen) {
         Swum first = new Swum(true);
         PlanReach reach = new PlanReach(wet, first, false);
+        reach.onward = LEAVES_START && node != start;
         if (node.stands()) {
             reach.leave(node.surface, 0, overEdge(reach, node), LONGEST);
         } else {
@@ -1127,6 +1132,16 @@ final class RouteChainMap {
         return false;
     }
 
+    boolean lifts(Node on, Node from, double bounce) {
+        double most = Math.max(on.bare, from.bare) + spared(on, from);
+        for (Hop hop : on.hops.values()) {
+            if (!hop.swims && hop.to.part != on.part && hop.to.part != from.part && (on == from || hop.to.surface != on.surface) && hop.to.bare < most && carries(bounce, hop)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void aim(AABB at) {
         aims = at == aimed ? aims : reachable(at);
         aimed = at;
@@ -1225,6 +1240,21 @@ final class RouteChainMap {
             }
         }
         return best;
+    }
+
+    void works() {
+        double[] left = spread(RouteChainPrior::work, node -> 0.0);
+        for (Node node : nodes) {
+            node.work = left[node.id];
+        }
+    }
+
+    void dries(Node from, Node to, double seconds) {
+        for (Hop hop : to.back) {
+            if (hop.from == from || from.stands() && to.stands() && hop.from.stands() && hop.from.part == from.part) {
+                hop.dry = seconds < 0.0 ? 0.0 : hop.dry + seconds;
+            }
+        }
     }
 
     void fronts(Predicate<Hop> dead) {
@@ -1658,8 +1688,10 @@ final class RouteChainMap {
         return 0.0;
     }
 
+    boolean prior;
+
     double cost(Hop hop) {
-        return hop.ticks + 10.0 * hop.failures + hop.wasted + (hop.refused ? REFUSED : 0.0);
+        return hop.ticks + 10.0 * hop.failures + (prior ? Math.max(hop.wasted, RouteChainPrior.ticks(hop)) : hop.wasted) + (hop.refused ? REFUSED : 0.0);
     }
 
     String names(List<Reached> seen) {
