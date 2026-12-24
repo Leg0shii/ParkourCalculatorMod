@@ -204,10 +204,11 @@ public final class RouteChain {
     private static final double CLOSE_CALL = Double.parseDouble(System.getProperty("pkc.route.chainCloseCall", "0.15"));
     private static final int MOST_CLOSE_CALLS = 12;
     private static final int MOST_CLOSE_TRIES = 4;
-    private static final double MISS_COST = Double.parseDouble(System.getProperty("pkc.route.chainMissCost", "20"));
-    private static final double MOST_MISS = 2.0;
+    private static final double MISS_COST = Double.parseDouble(System.getProperty("pkc.route.chainMissCost", "60"));
+    private static final double MOST_MISS = 1.0;
     private static final boolean DIES = !"false".equals(System.getProperty("pkc.route.chainDies"));
     private static final double DEAD_MISS = 1.0;
+    private static final double DEAD_OFTEN = 0.4;
     private static final long DEAD_NANOS = 2_500_000_000L;
     private static final long DEAD_CLOSE_NANOS = 6_000_000_000L;
     private static final int QUICK_SEEDS = Integer.getInteger("pkc.route.chainQuickSeeds", 5);
@@ -2720,7 +2721,7 @@ public final class RouteChain {
         if (leg.landed < Integer.MAX_VALUE || alive.contains(pair)) {
             alive.add(pair);
             dead.remove(pair);
-        } else if (DIES && (miss > DEAD_MISS || led.getOrDefault(pair, 0L) >= (miss < CLOSE_CALL && misses.containsKey(pair) ? DEAD_CLOSE_NANOS : DEAD_NANOS))) {
+        } else if (DIES && (miss > (quicks.getOrDefault(pair, 0) >= MOST_QUICKS ? DEAD_OFTEN : DEAD_MISS) || led.getOrDefault(pair, 0L) >= (miss < CLOSE_CALL && misses.containsKey(pair) ? DEAD_CLOSE_NANOS : DEAD_NANOS)) && !changes(leg)) {
             dead.add(pair);
         }
     }
@@ -2898,18 +2899,25 @@ public final class RouteChain {
         return !timed.changes(-1, Integer.MAX_VALUE, near).isEmpty();
     }
 
+    private static AABB around(FastPlayer p, RouteChainMap.Node to) {
+        return new AABB(new Vec3dCore(Math.min(p.posX, to.x) - WAIT_NEAR, Math.min(p.posY, to.height) - WAIT_NEAR, Math.min(p.posZ, to.z) - WAIT_NEAR),
+                new Vec3dCore(Math.max(p.posX, to.x) + WAIT_NEAR, Math.max(p.posY, to.height) + WAIT_NEAR, Math.max(p.posZ, to.z) + WAIT_NEAR));
+    }
+
+    private boolean changes(Leg leg) {
+        PlanTimed timed = map.map.timed;
+        return timed != null && !timed.changes(0, timeline.length, around(leg.from.player, leg.to)).isEmpty();
+    }
+
     private boolean waits(Leg leg) {
         PlanTimed timed = map.map.timed;
         FastPlayer p = leg.from.player;
         if (!WAITS || timed == null || !p.onGround || leg.from.node.bounce > 0.0) {
             return false;
         }
-        RouteChainMap.Node to = leg.to;
-        AABB near = new AABB(new Vec3dCore(Math.min(p.posX, to.x) - WAIT_NEAR, Math.min(p.posY, to.height) - WAIT_NEAR, Math.min(p.posZ, to.z) - WAIT_NEAR),
-                new Vec3dCore(Math.max(p.posX, to.x) + WAIT_NEAR, Math.max(p.posY, to.height) + WAIT_NEAR, Math.max(p.posZ, to.z) + WAIT_NEAR));
         int now = begins + leg.from.tick;
         boolean out = false;
-        for (int change : timed.changes(now, now + MOST_WAIT, near)) {
+        for (int change : timed.changes(now, now + MOST_WAIT, around(p, leg.to))) {
             for (int at : new int[]{change - leg.hoped - RUN_UP, change - leg.hoped, change}) {
                 out |= at - now >= LEAST_WAIT && (waited.contains(waiting(leg.from, at)) || waited(leg.from, at - now));
             }
