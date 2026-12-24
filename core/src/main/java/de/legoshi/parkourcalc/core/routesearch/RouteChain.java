@@ -921,6 +921,7 @@ public final class RouteChain {
                 boolean tiny = seed < QUICK_SEEDS;
                 if (HOPS_SOONER && !tiny && all.isEmpty() && nearest < HOPS_NEAR) {
                     asked = true;
+                    misses.merge(key(from, to), nearest, Math::min);
                     hopped = before(nearest);
                     if (hopped) {
                         break;
