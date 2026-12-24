@@ -26,6 +26,7 @@ final class RouteSiblings {
         long nanos;
         long steadyNanos = STEADY_NANOS;
         long extraNanos;
+        boolean calm;
         long quietNanos = QUIET_NANOS;
         long roughNanos;
         boolean touchesLast;
@@ -357,12 +358,12 @@ final class RouteSiblings {
 
     private boolean rough() {
         PlanCalm.Result now = best;
-        return !longer && (now == null || now.cost > config.rough);
+        return !longer && !config.calm && (now == null || now.cost > config.rough);
     }
 
     private boolean wild() {
         PlanCalm.Result now = best;
-        return !longer && (now == null || now.cost > WILD);
+        return !longer && !config.calm && (now == null || now.cost > WILD);
     }
 
     private void hire(int threads, Route own) {

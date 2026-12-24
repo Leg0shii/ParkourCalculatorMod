@@ -818,6 +818,7 @@ public final class WaveRoute {
             config.dryNanos = atMost(LEAN_ROUND);
             config.roughNanos = atMost(LEAN_ROUGH_QUIET);
             config.touchesLast = LEAN_TOUCHES_LAST;
+            config.calm = first <= LEAN_CALM;
             config.rough = RouteStyle.ON ? PlanCalm.STYLE * LEAN_ROUGH_TICK * length : config.rough;
         }
         config.cancelled = () -> cancelled;
@@ -1284,6 +1285,9 @@ public final class WaveRoute {
     private static final boolean LEAN_TOUCHES_LAST = Boolean.parseBoolean(System.getProperty("pkc.route.leanTouchesLast", "true"));
     private static final long LEAN_FLICK = Long.getLong("pkc.route.leanFlickMs", 16_000L) * 1_000_000L;
     private static final long LEAN_QUICK = Long.getLong("pkc.route.leanQuickMs", 1000L) * 1_000_000L;
+    private static final long LEAN_FIRST = Long.getLong("pkc.route.leanFirstMs", 0L) * 1_000_000L;
+    private static final double LEAN_ENOUGH = Double.parseDouble(System.getProperty("pkc.route.leanEnough", "0.0"));
+    private static final double LEAN_CALM = Double.parseDouble(System.getProperty("pkc.route.leanCalm", "0.0"));
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
     private static final double LEAN_EVEN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanEvenTick", "1.0"));
@@ -1307,6 +1311,7 @@ public final class WaveRoute {
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
     private boolean slim;
+    private double first = Double.MAX_VALUE;
     private int length;
 
     private long atMost(long coreNanos) {
@@ -1345,6 +1350,7 @@ public final class WaveRoute {
         steady = false;
         length = rows == null ? 0 : rows.size();
         slim = LEAN;
+        first = Double.MAX_VALUE;
         shelf = SHELF > 0 ? new RouteShelf(SHELF) : null;
         if (cancelled || rows == null || rows.isEmpty()) {
             calmNote = cancelled ? "cancelled" : "no rows";
@@ -1410,6 +1416,9 @@ public final class WaveRoute {
                     next = settled(next, planNanos / 2, quick ? 1 : ROUNDS, from, note);
                 }
                 plan = next != null && (plan == null || next.cost < plan.cost) ? next : plan;
+                if (!sought && !cancelled && enough(idleKeys, yaws, seen ? shown : null, note)) {
+                    sought = true;
+                }
                 if (!sought && !cancelled) {
                     sought = true;
                     PlanCalm.Result calmer = calmest(idleKeys, yaws, plan, note);
@@ -1587,6 +1596,35 @@ public final class WaveRoute {
             step("longer", choices.isEmpty() ? -1.0 : worth(choices.get(0)));
         }
         return choices.isEmpty() ? null : choices.get(0);
+    }
+
+    private boolean enough(int[] keys, float[] yaws, List<InputRow> shown, StringBuilder note) {
+        if (!slim || LEAN_FIRST <= 0L || shelf == null) {
+            return false;
+        }
+        RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
+        trend.via(viaTick, via);
+        trend.start(keys, yaws);
+        for (RouteShelf.Route route : shelf.all()) {
+            trend.start(route.keys, route.yaws);
+        }
+        if (shown != null) {
+            int[] shownKeys = new int[shown.size()];
+            float[] shownYaws = new float[shown.size()];
+            played(shown, shownKeys, shownYaws);
+            step("shown", RouteTrend.worth(world, worlds, origin(), shownKeys, shownYaws));
+            trend.start(shownKeys, shownYaws);
+        }
+        trend.quiet(LEAN_FIRST / 3, crew());
+        RouteTrend.Result even = trend.smooth(shared(LEAN_FIRST), crew());
+        step("first", even == null ? -1.0 : even.score);
+        note.append(" | first ").append(trend.note());
+        if (even == null) {
+            return false;
+        }
+        shelf.put(even.keys, even.yaws, even.score);
+        first = even.score;
+        return first <= LEAN_ENOUGH * length;
     }
 
     private static int pressed(InputRow row) {
