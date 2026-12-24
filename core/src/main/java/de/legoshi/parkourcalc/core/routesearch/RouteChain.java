@@ -257,6 +257,8 @@ public final class RouteChain {
     private static final int MOST_WAIT = 200;
     private static final int RUN_UP = 10;
     private static final double WAIT_NEAR = 2.0;
+    private static final boolean CLIMBS_ON = !"false".equals(System.getProperty("pkc.route.chainClimbsOn"));
+    private static final int CLIMB_GAIN = 25;
     private static final boolean CLIMBS_QUICKER = !"false".equals(System.getProperty("pkc.route.chainClimbsQuicker"));
     private static final double CLIMB_BESIDE = 1.5;
     private static final double ENOUGH = Double.parseDouble(System.getProperty("pkc.route.chainEnough", "1"));
@@ -548,7 +550,7 @@ public final class RouteChain {
             climb.crew = config.crew;
             config.crew.climbing(1);
             try {
-                ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, quicker ? landed - 1 : under() - from.tick), () -> over() || !quicker && !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
+                ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, quicker ? landed - 1 : under() - from.tick), () -> over() || !quicker && !had && past(to) && !gains(this), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
             } finally {
                 config.crew.climbing(-1);
                 aside.addAndGet(WorkClock.nanos() - t0);
@@ -2238,6 +2240,14 @@ public final class RouteChain {
 
     private boolean past(RouteChainMap.Node to) {
         return (passed < to.left || !AGAIN_SWIMS && passed == to.left && passed < Double.POSITIVE_INFINITY) && !result.found();
+    }
+
+    private synchronized boolean gains(Leg leg) {
+        int soonest = Integer.MAX_VALUE;
+        for (Stop stop : leg.to.stops) {
+            soonest = Math.min(soonest, stop.tick);
+        }
+        return CLIMBS_ON && soonest < Integer.MAX_VALUE && leg.from.tick + leg.least + CLIMB_GAIN <= soonest;
     }
 
     private double behind(Stop from) {
