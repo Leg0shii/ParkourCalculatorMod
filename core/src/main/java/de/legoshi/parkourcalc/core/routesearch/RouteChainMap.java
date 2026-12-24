@@ -934,7 +934,7 @@ final class RouteChainMap {
         List<Reached> out = new ArrayList<Reached>();
         Set<Node> known = new HashSet<Node>();
         for (Node node : nodes) {
-            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (EASES_BOUNCES && from.bounce > 0.0 ? leeway : 0.0)) {
+            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (from.bounce > 0.0 ? spared(from) : 0.0)) {
                 if (!wet(from, node, there)) {
                     out.add(new Reached(node, (int) there[node.id], parts(from, node, there), false));
                     known.add(node);
@@ -993,7 +993,7 @@ final class RouteChainMap {
         boolean[] stands = new boolean[map.surfaces.length];
         boolean[] holds = new boolean[map.ladders.length];
         for (Node node : nodes) {
-            if (node != start && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (EASES_BOUNCES && from.bounce > 0.0 ? leeway : 0.0)) {
+            if (node != start && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (from.bounce > 0.0 ? spared(from) : 0.0)) {
                 if (node.stands()) {
                     stands[node.surface] = true;
                 } else {
@@ -1075,10 +1075,23 @@ final class RouteChainMap {
         return parts;
     }
 
+    private double spared(Node on) {
+        return EASES_BOUNCES && leeway > 0.0 && !springsWet(on) ? leeway : 0.0;
+    }
+
+    private boolean springsWet(Node on) {
+        for (Hop hop : on.back.values()) {
+            if (hop.wet > hop.bounce + HIGHER) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     boolean nearer(Node on, Node from, List<Reached> seen) {
-        double most = Math.max(on.bare, from.bare);
+        double most = Math.max(on.bare, from.bare) + spared(on);
         for (Reached at : seen) {
-            if (at.node.part != on.part && at.node.part != from.part && (on == from || at.node.surface != on.surface) && at.node.bare < most + (EASES_BOUNCES ? leeway : 0.0)) {
+            if (at.node.part != on.part && at.node.part != from.part && (on == from || at.node.surface != on.surface) && at.node.bare < most) {
                 return true;
             }
         }

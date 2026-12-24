@@ -22,7 +22,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -97,6 +99,8 @@ public final class RouteChain {
     static final int BUSY = 1;
     static final int DRY = 2;
     private static final boolean CORNERS = !"false".equals(System.getProperty("pkc.route.chainCorners"));
+    private static final boolean SURVIVES = !"false".equals(System.getProperty("pkc.route.chainSurvives"));
+    private static final int MOST_CRASHES = 20;
     private static final long CORNER_WAIT = 1_500_000_000L;
     private static final int MOST_CLIMBS = 3;
     private static final long IDLE_NANOS = 3_000_000_000L;
@@ -912,6 +916,7 @@ public final class RouteChain {
     private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
     private final Map<List<Object>, Integer> failed = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> blocked = new HashMap<List<Object>, Integer>();
+    private final AtomicInteger crashes = new AtomicInteger();
     private final Map<List<Object>, Integer> climbs = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> missed = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, List<double[]>> spreads = new HashMap<List<Object>, List<double[]>>();
@@ -1193,11 +1198,7 @@ public final class RouteChain {
                 }
                 if (leg != null) {
                     long t0 = System.nanoTime();
-                    try {
-                        leg.slice();
-                    } finally {
-                        done(leg);
-                    }
+                    slice(leg);
                     tellFinds();
                     chaining.addAndGet(System.nanoTime() - t0);
                     swum();
@@ -1384,10 +1385,44 @@ public final class RouteChain {
         return reach.reached(p);
     }
 
+    private void slice(Leg leg) {
+        try {
+            leg.slice();
+        } catch (RuntimeException e) {
+            survives(e);
+            leg.done = true;
+        } finally {
+            done(leg);
+        }
+    }
+
+    private Leg picked() {
+        while (true) {
+            try {
+                return next();
+            } catch (RuntimeException e) {
+                survives(e);
+            }
+        }
+    }
+
+    private void survives(RuntimeException problem) {
+        for (Throwable cause = problem; cause != null; cause = cause.getCause()) {
+            if (cause instanceof CancellationException) {
+                throw problem;
+            }
+        }
+        if (!SURVIVES || over() || Thread.currentThread().isInterrupted() || crashes.incrementAndGet() > MOST_CRASHES) {
+            throw problem;
+        }
+        StackTraceElement[] at = problem.getStackTrace();
+        note("CRASH " + problem + (at.length == 0 ? "" : " in " + at[0]) + (at.length < 2 ? "" : " from " + at[1]));
+    }
+
     int step() {
         Leg leg;
         synchronized (this) {
-            leg = over() ? null : next();
+            leg = over() ? null : picked();
             if (leg == null) {
                 if (!over() && held()) {
                     return BUSY;
@@ -1405,11 +1440,7 @@ public final class RouteChain {
             leg.busy = true;
         }
         long t0 = System.nanoTime();
-        try {
-            leg.slice();
-        } finally {
-            done(leg);
-        }
+        slice(leg);
         tellFinds();
         chaining.addAndGet(System.nanoTime() - t0);
         return STEPPED;
@@ -1499,7 +1530,7 @@ public final class RouteChain {
     private synchronized Leg take() {
         while (!over()) {
             walking &= chaining.get() < walkingUntil;
-            Leg leg = next();
+            Leg leg = picked();
             if (leg != null) {
                 busy++;
                 leg.busy = true;
