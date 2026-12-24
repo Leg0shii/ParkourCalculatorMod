@@ -297,6 +297,8 @@ public final class RouteChain {
     private static final boolean MISSED_BY_PLACE = !"false".equals(System.getProperty("pkc.route.chainMissedByPlace"));
     private static final boolean COLUMN_REACHES = !"false".equals(System.getProperty("pkc.route.chainColumnReaches"));
     private static final double MOST_RUNGS = 2.0;
+    private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.route.chainCatches"));
+    private static final long CATCH_WORK = 400_000L;
     private static final boolean REACHES_TWICE = !"false".equals(System.getProperty("pkc.route.chainReachesTwice"));
     private static final double STRONG = 0.4;
     private static final int MOST_WEAK = Integer.getInteger("pkc.route.chainWeakLooks", 8);
@@ -378,7 +380,7 @@ public final class RouteChain {
     private static final double CLIMB_UP = 1.3;
     private static final double STEP_UP = 0.6;
     private static final double JUMP_BOOST = 0.1;
-    private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.route.chainCatches"));
+    private static final boolean EXACT_CATCHES = !"false".equals(System.getProperty("pkc.route.chainExactCatches"));
     private static final int MOST_CATCHES = 3;
     private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.route.chainSpreads"));
     private static final int SPREAD_TURNS = 2;
@@ -1271,6 +1273,27 @@ public final class RouteChain {
             return node.stands() || START_HOPS && node == map.start && map.map.start >= 0;
         }
 
+        private boolean caught;
+
+        private boolean catches() {
+            boolean leaps = from.node.stands() && (from.node.bounce == 0.0 ? from.player.onGround : from.player.motionY > PlanReach.BOUNCE);
+            boolean asks = EXACT_CATCHES && !caught && grabs && !swims && leaps && landed == Integer.MAX_VALUE && !map.map.ladders[to.ladder].wet();
+            caught = true;
+            if (!asks) {
+                return false;
+            }
+            RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(from.tick + tick), from.player, Arrays.asList(own(from.node), cube(to)), 0, CATCH_WORK, RouteChain.this::over).against(map.map.ladders[to.ladder]).until(to.latest - begins - from.tick);
+            boolean[] holds = new boolean[1];
+            run.landings(1, arrival -> {
+                holds[0] = true;
+                grabbed(this, arrival.player, arrival.keys, arrival.yaws);
+            });
+            work += run.work;
+            grabNanos += WorkClock.nanos() - sliced;
+            told.append(String.format(Locale.ROOT, " catch%s:%d(%.2f)", holds[0] ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, run.bound));
+            return holds[0];
+        }
+
         private boolean reaches() {
             boolean asks = REACHES && !reached && grabs && !swims && spot == null && landed == Integer.MAX_VALUE && !settled() && from.node.stands() && from.node.bounce == 0.0 && from.player.onGround && stuck() && !map.map.ladders[to.ladder].wet();
             int turn = asks ? reaches.merge(Arrays.<Object>asList(from.node, reached(to)), 1, Integer::sum) : MOST_REACHES;
@@ -1441,7 +1464,7 @@ public final class RouteChain {
                 return;
             }
             boolean plans = PLANS_FIRST && !swims && !grabs && from.node.stands() && next == 0;
-            if (echoes() || solves() || !plans && (quick() || solves() || hops() || reaches())) {
+            if (catches() || echoes() || solves() || !plans && (quick() || solves() || hops() || reaches())) {
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
