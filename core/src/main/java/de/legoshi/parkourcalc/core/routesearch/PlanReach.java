@@ -305,8 +305,10 @@ final class PlanReach {
     private PlanRoom room;
     private long[] scratch;
     boolean sneaksOver;
+    boolean catchesUp;
     private final Map<PlanHangs, List<List<List<Hold>>>> holds = new IdentityHashMap<PlanHangs, List<List<List<Hold>>>>();
     private PlanQuickGrow grow;
+    private final PlanCells blank = new PlanCells(0, 0, 0, 0);
     private final Map<List<Object>, BitSet> hung = new HashMap<List<Object>, BitSet>();
     private final PlanKeyed<PlanCells> climbed = new PlanKeyed<PlanCells>();
     private long touched;
@@ -332,6 +334,17 @@ final class PlanReach {
             wake();
             room.back(cells);
         }
+    }
+
+    void freed(PlanCells cells) {
+        if (aloft == null) {
+            back(cells);
+        }
+    }
+
+    PlanCells copied(PlanCells cells) {
+        wake();
+        return room.copy(cells);
     }
 
     PlanCells kept(PlanCells spent, long[] mask) {
@@ -567,12 +580,18 @@ final class PlanReach {
         if (out == null && cells != null && cells.drift != null && cells.spill > 0.0) {
             PlanCells caught = caughtUp(cells);
             out = caught == null ? null : PlanRim.standing(this, map, caught, surface);
+            if (out != caught) {
+                back(caught);
+            }
         }
         if (out == null || out.drift == null) {
             return out;
         }
         PlanDrift drift = out.drift.inside(map.surfaces[surface].rects);
         if (drift == null) {
+            if (out != cells) {
+                back(out);
+            }
             return null;
         }
         out.drift = drift;
@@ -587,7 +606,11 @@ final class PlanReach {
         }
         out.describe(cells);
         out.spill = Math.max(0.0, cells.spill - 1.0);
-        return clipped(out, cells.drift);
+        PlanCells left = clipped(out, cells.drift);
+        if (left != out) {
+            back(out);
+        }
+        return left;
     }
 
     static PlanCells slowed(PlanCells cells, double most) {
@@ -1005,10 +1028,10 @@ final class PlanReach {
         if (touching == null) {
             return;
         }
-        if ((linked || !landings.tells(leg, ladder, tick, rounded)) && climb(leg, new Climb(ladder, tick, 0, tick, rounded, NEVER), touching, tick, height, limit) || !landings.sharesTouch()) {
-            return;
+        boolean rose = (linked || !landings.tells(leg, ladder, tick, rounded)) && climb(leg, new Climb(ladder, tick, 0, tick, rounded, NEVER), touching, tick, height, limit);
+        if (landings.sharesTouch() && (!rose || aloft == null)) {
+            back(touching);
         }
-        back(touching);
     }
 
     private boolean crosses(Leg leg) {
@@ -1057,7 +1080,9 @@ final class PlanReach {
             if (!free(leg, i) || map.ladders[i].wet() || !map.ladders[i].spans(y)) {
                 continue;
             }
-            PlanCells inside = on(cells, map.columns[i]);
+            PlanCells caught = catchesUp && cells.spill > 0.0 ? caughtUp(cells) : null;
+            PlanCells inside = on(caught == null ? cells : caught, map.columns[i]);
+            back(caught);
             if (inside == null) {
                 continue;
             }
@@ -1089,7 +1114,12 @@ final class PlanReach {
             if (inside != null) {
                 swim(leg, i, inside, reached(i, inside), t, y, vy, limit);
                 PlanMovesPlunges.fall(this, leg, i, inside, t, y, vy, limit);
-                left = without(left, pool.inner);
+                back(inside);
+                PlanCells last = left;
+                left = without(last, pool.inner);
+                if (last != cells) {
+                    back(last);
+                }
             }
         }
         return left;
@@ -1116,6 +1146,9 @@ final class PlanReach {
         }
         while (flies(slowed)) {
             step(slowed);
+        }
+        if (slowed.own) {
+            back(slowed.cells);
         }
     }
 
@@ -1155,10 +1188,13 @@ final class PlanReach {
                 back(held);
             }
             PlanCells touching = none(wanted.get(n), limit - tick - n) || at != null && at.get(n) && by.get(n) ? null : on(cells, map.strips[ladder]);
-            if (touching != null && caught(leg, ladder, wanted.get(n), touching, swings, tick, n, limit) && at != null) {
-                at.set(n);
-                by.set(n);
-                if (landings.sharesTouch()) {
+            if (touching != null) {
+                boolean ends = caught(leg, ladder, wanted.get(n), touching, swings, tick, n, limit);
+                if (ends && at != null) {
+                    at.set(n);
+                    by.set(n);
+                }
+                if (at != null && landings.sharesTouch() && (ends || aloft == null)) {
                     back(touching);
                 }
             }
@@ -1168,6 +1204,12 @@ final class PlanReach {
         }
         if (cells != from) {
             back(cells);
+        }
+        for (Swing swing : linked ? swings.values() : Collections.<Swing>emptyList()) {
+            if (swing.after != from) {
+                back(swing.after);
+                back(swing.held);
+            }
         }
     }
 
@@ -1195,7 +1237,11 @@ final class PlanReach {
             PlanCells caught = linked ? on(swung(swings, ladder, way.presses, ticks).after, map.strips[ladder]) : i == last || landings.sharesTouch() ? touching : touching.copy();
             if (caught != null) {
                 caught.height = high;
-                ends &= !climb(leg, climb, caught, tick + ticks, high, limit);
+                boolean rose = climb(leg, climb, caught, tick + ticks, high, limit);
+                ends &= !rose;
+                if (linked && landings.sharesTouch() && (!rose || aloft == null)) {
+                    back(caught);
+                }
             }
         }
         return ends;
@@ -1386,7 +1432,7 @@ final class PlanReach {
                 if (!landings.expects(climb)) {
                     continue;
                 }
-                PlanCells cells = linked ? swum(pool, kick, from, height, motion) : new PlanCells(0, 0, 0, 0);
+                PlanCells cells = linked ? swum(pool, kick, from, height, motion) : landings.sharesTouch() ? blank : new PlanCells(0, 0, 0, 0);
                 if (cells != null) {
                     cells.height = kick.y;
                     landings.touch(leg, climb, cells);
@@ -1426,6 +1472,15 @@ final class PlanReach {
         return wall.normalX != 0 ? at.north < whole[1] && at.south > whole[0] : at.west < whole[1] && at.east > whole[0];
     }
 
+    private PlanCells blocked(PlanCells cells, PlanPool pool, double y, double v) {
+        if (cells == null || !pool.blocksKick(y, v)) {
+            return cells;
+        }
+        PlanCells out = without(cells, pool.core);
+        back(cells);
+        return out;
+    }
+
     private PlanCells swum(PlanPool pool, PlanPool.Kick kick, PlanCells from, double height, double motion) {
         PlanCells cells = from;
         double y = height;
@@ -1433,15 +1488,22 @@ final class PlanReach {
         for (int n = 0; n < kick.ticks && cells != null; n++) {
             double v = settled(vy) + (kick.presses >> n & 1) * PlanPool.LIFT;
             PlanCells before = within(cells, pool.outer);
+            if (cells != from) {
+                back(cells);
+            }
             vy = PlanPool.sinking(pool.sinks(y, v) ? v : 0.0);
             v = pool.sunk(y, v);
             cells = drifted(before, y, y + v);
             y += v;
             if (n == kick.ticks - 1) {
-                cells = on(cells, map.strips[kick.wall]);
-                cells = pool.blocksKick(y, v) ? without(cells, pool.core) : cells;
-                cells = cells != null && beside(map.ladders[kick.wall], before, cells, y) ? cells : null;
+                cells = cells == null ? null : kept(cells, map.strips[kick.wall]);
+                cells = blocked(cells, pool, y, v);
+                if (cells != null && !beside(map.ladders[kick.wall], before, cells, y)) {
+                    back(cells);
+                    cells = null;
+                }
             }
+            back(before);
         }
         return cells;
     }
@@ -1462,11 +1524,16 @@ final class PlanReach {
                     }
                     int presses = s.presses | jump << n;
                     PlanCells touching = map.ladders[held.ladder].touches(y) ? on(out, map.faces[held.ladder]) : null;
-                    touching = pool.blocksKick(y, v) ? without(touching, pool.core) : touching;
+                    touching = blocked(touching, pool, y, v);
                     if (touching != null && beside(map.ladders[held.ladder], s.cells, out, y)) {
                         add(next, new Stroke(touching, y, PlanPool.KICK, presses, s.kicks | 1 << n));
                     }
                     add(next, new Stroke(out, y, PlanPool.sinking(v), presses, s.kicks));
+                    back(touching);
+                    back(out);
+                }
+                if (s.cells != from) {
+                    back(s.cells);
                 }
             }
             now = new ArrayList<Stroke>();
@@ -1477,6 +1544,7 @@ final class PlanReach {
                 if (inside != null) {
                     now.add(new Stroke(inside, s.y, s.vy, s.presses, s.kicks));
                 }
+                freed(s.cells);
             }
         }
     }
@@ -1486,14 +1554,19 @@ final class PlanReach {
         PlanCells outside = pool.spans(s.y) ? without(s.cells, pool.inner) : s.cells;
         if (outside != null) {
             drop(leg.on(held), outside, tick, s.y, s.vy, limit);
+            if (outside != s.cells) {
+                freed(outside);
+            }
         }
     }
 
-    private static void add(Map<List<Long>, Stroke> to, Stroke s) {
+    private void add(Map<List<Long>, Stroke> to, Stroke s) {
         List<Long> key = Arrays.asList(Math.round(s.y * HEIGHTS), Math.round(s.vy * HEIGHTS));
-        Stroke known = to.putIfAbsent(key, new Stroke(s.cells.copy(), s.y, s.vy, s.presses, s.kicks));
+        Stroke known = to.get(key);
         if (known != null) {
             known.cells.add(s.cells);
+        } else {
+            to.put(key, new Stroke(copied(s.cells), s.y, s.vy, s.presses, s.kicks));
         }
     }
 
@@ -1518,6 +1591,7 @@ final class PlanReach {
             PlanCells inside = map.pools[ladder.pool].spans(height) ? within(from, map.pools[ladder.pool].outer) : null;
             if (inside != null) {
                 surge(leg, ladder.pool, held, inside, tick, height, limit);
+                back(inside);
             }
             return true;
         }
@@ -1549,6 +1623,7 @@ final class PlanReach {
                 if (corner != null && nears(held, i, t + 1) && turns++ % TURN_STEP == 0) {
                     rise(leg, held.turning(i, t + 1), i, corner, t + 1, y, limit);
                 }
+                freed(corner);
                 if (SLIPS && next != null && i != face && map.ladders[i].besides(map.ladders[face])) {
                     slips = PlanMovesSlips.slip(this, leg, held, face, i, next, t + 1, y, limit, slips);
                 }
@@ -1556,8 +1631,14 @@ final class PlanReach {
             if (PlanMovesTwice.turns(map, held, face)) {
                 PlanMovesTwice.turn(this, leg, held, face, next, t + 1, y, limit);
             }
+            if (cells != from) {
+                freed(cells);
+            }
             cells = ends ? null : on(next, map.strips[face]);
             back(next);
+        }
+        if (cells != from) {
+            freed(cells);
         }
     }
 

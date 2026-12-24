@@ -727,7 +727,7 @@ public final class WaveRoute {
         config.nanos = nanos;
         config.seed = SEEDS_APART * start;
         config.warmth = warm ? PlanCalm.WARM : config.warmth;
-        config.cancelled = () -> cancelled;
+        config.cancelled = stopped(STOP_PLAN);
         long began = System.nanoTime();
         PlanCalm.Result plan = planCalm(keys, yaws, config);
         float from = origin().yaw;
@@ -880,7 +880,7 @@ public final class WaveRoute {
             config.calm = first <= LEAN_CALM;
             config.rough = RouteStyle.ON ? PlanCalm.STYLE * LEAN_ROUGH_TICK * length : config.rough;
         }
-        config.cancelled = () -> cancelled;
+        config.cancelled = stopped(first > STOP_ROUGH_TICK * length ? STOP_ROUGH : STOP_SIBLINGS);
         config.ways = planned == null || !SHARES_WAYS ? null : planned.waysFor(world, worlds, origin(), goal, keys.length);
         RouteSiblings siblings = new RouteSiblings(world, worlds, origin(), goal, this::planCalm, config);
         long began = System.nanoTime();
@@ -1383,6 +1383,17 @@ public final class WaveRoute {
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
+    private static final boolean STOPS = Boolean.parseBoolean(System.getProperty("pkc.route.calmStop", "true"));
+    private static final long STOP_PLAN = Long.getLong("pkc.route.calmStopPlanMs", 1300L) * 1_000_000L;
+    private static final long STOP_SIBLINGS = Long.getLong("pkc.route.calmStopSiblingMs", 2000L) * 1_000_000L;
+    private static final long STOP_TREND = Long.getLong("pkc.route.calmStopTrendMs", 600L) * 1_000_000L;
+    private static final long STOP_ROUGH = Long.getLong("pkc.route.calmStopRoughMs", 4000L) * 1_000_000L;
+    private static final double STOP_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.calmStopRoughTick", "0.3"));
+    private static final int STOP_LOOSE_TRIES = Integer.getInteger("pkc.route.calmStopLooseTries", 15);
+    private static final double STOP_TICK = Double.parseDouble(System.getProperty("pkc.route.calmStopTick", "0.1"));
+    private static final int STOP_TICKS = Integer.getInteger("pkc.route.calmStopTicks", 60);
+    private static final boolean STOP_LATER = Boolean.parseBoolean(System.getProperty("pkc.route.calmStopLater", "false"));
+    private boolean stops;
     private boolean slim;
     private final StringBuilder steps = new StringBuilder();
     private long stepsFrom;
@@ -1426,6 +1437,7 @@ public final class WaveRoute {
         steady = false;
         length = rows == null ? 0 : rows.size();
         slim = LEAN;
+        stops = STOPS && slim && !quick && length <= STOP_TICKS;
         steps.setLength(0);
         stepsFrom = System.nanoTime();
         first = Double.MAX_VALUE;
@@ -1552,11 +1564,11 @@ public final class WaveRoute {
         if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
             plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, crew(), note), planNanos / 2, ROUNDS, 0, note);
         }
-        if (LONGER_BESIDE && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
+        if (LONGER_BESIDE && !stops && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
         boolean looked = false;
-        if (!quick && !windows && plan != null && (!slim || LEAN_AGAIN > 0L && shelf != null && shelf.least() > Math.max(LEAN_AGAIN_ROUGH, LEAN_AGAIN_TICK * keys.length))) {
+        if (!stops && !quick && !windows && plan != null && (!slim || LEAN_AGAIN > 0L && shelf != null && shelf.least() > Math.max(LEAN_AGAIN_ROUGH, LEAN_AGAIN_TICK * keys.length))) {
             plan = again(idleKeys, yaws, plan, note);
             step("again");
             looked = true;
@@ -1623,7 +1635,8 @@ public final class WaveRoute {
                 trend.start(shownKeys, shownYaws);
             }
             if (slim) {
-                trend.quiet(LEAN_STILL, crew());
+                trend.quiet(stops ? STOP_TREND : LEAN_STILL, crew());
+                trend.looseTries(stops ? STOP_LOOSE_TRIES : Integer.MAX_VALUE);
             }
             RouteTrend.Result even = trend.smooth(cancelled ? wraps : quick ? Math.min(TREND_NANOS, planNanos / 2) : slim ? shared(LEAN_TREND) : RouteTrend.scaled(TREND_NANOS, keys.length), crew());
             step("trend", even == null ? -1.0 : even.score);
@@ -1634,7 +1647,7 @@ public final class WaveRoute {
                 keySteps.add(nowKeys);
                 yawSteps.add(nowYaws);
             }
-            if (slim && LEAN_LATER_TICK > 0.0 && !quick && !windows && !looked && plan != null && even != null && !cancelled && even.score > Math.max(LEAN_AGAIN_ROUGH, LEAN_LATER_TICK * keys.length)) {
+            if (slim && (!stops || STOP_LATER) && LEAN_LATER_TICK > 0.0 && !quick && !windows && !looked && plan != null && even != null && !cancelled && even.score > Math.max(LEAN_AGAIN_ROUGH, LEAN_LATER_TICK * keys.length)) {
                 RouteTrend.Result later = later(idleKeys, yaws, plan, even, reach, note);
                 step("later", later == null ? -1.0 : later.score);
                 if (later != null) {
@@ -1770,7 +1783,16 @@ public final class WaveRoute {
             first = Math.min(first, score);
         }
         double seam = RouteTrend.seam(origin(), still == null ? even.yaws : still);
-        return first - seam <= (length < CalmerLength.SHORT ? LEAN_ENOUGH_SHORT * length : LEAN_ENOUGH);
+        return first - seam <= (stops ? STOP_TICK * length : 0.0) || first - seam <= (length < CalmerLength.SHORT ? LEAN_ENOUGH_SHORT * length : LEAN_ENOUGH);
+    }
+
+    private BooleanSupplier stopped(long coreNanos) {
+        RouteShelf kept = shelf;
+        if (!stops || kept == null) {
+            return () -> cancelled;
+        }
+        long began = System.nanoTime();
+        return () -> cancelled || kept.quiet(began, shared(coreNanos));
     }
 
     private static int pressed(InputRow row) {

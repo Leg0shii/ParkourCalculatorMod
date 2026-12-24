@@ -10,10 +10,20 @@ import java.util.function.IntSupplier;
 
 public interface RouteEngine {
 
-    String NAME = System.getProperty("pkc.route.engine", "");
+    String NAME = System.getProperty("pkc.route.engine", "RouteSolo");
     boolean ON = !NAME.isEmpty();
+    String LONG_NAME = System.getProperty("pkc.route.longEngine", "");
+    boolean LONG_ON = !LONG_NAME.isEmpty();
 
     boolean search(Task task, Found found);
+
+    default int firstPossibleTick() {
+        return 0;
+    }
+
+    default PlanSearch goOn(int threads, BooleanSupplier wanted) {
+        return null;
+    }
 
     interface Found {
         boolean take(int[] keys, float[] yaws);
@@ -63,5 +73,9 @@ public interface RouteEngine {
 
     static RouteEngine fresh() {
         return RouteParts.named(NAME, RouteEngine.class).get();
+    }
+
+    static RouteEngine freshLong() {
+        return RouteParts.named(LONG_NAME, RouteEngine.class).get();
     }
 }

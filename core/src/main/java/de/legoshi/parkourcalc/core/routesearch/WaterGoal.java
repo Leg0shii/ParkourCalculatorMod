@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
@@ -33,6 +34,11 @@ public final class WaterGoal implements RouteGoal {
         Vec3dCore p = probe.position;
         Vec3dCore v = probe.velocity;
         return floats(p.x, p.y, p.z, v.x, v.y, v.z);
+    }
+
+    @Override
+    public boolean mayReach(double px, double py, double pz, boolean wall, Medium medium) {
+        return inside(px, py, pz);
     }
 
     public boolean floats(double px, double py, double pz, double vx, double vy, double vz) {

@@ -393,7 +393,7 @@ public final class RouteBench {
 
     private static double[] candidateStats(RouteSearch s) {
         try {
-            return s.candidateStats(Medium.LADDER);
+            return s.ladderStats();
         } catch (RuntimeException e) {
             return new double[] {Double.NaN, Double.NaN, Double.NaN};
         }

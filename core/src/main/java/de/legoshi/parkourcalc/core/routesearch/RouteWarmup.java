@@ -13,6 +13,9 @@ import java.util.function.BooleanSupplier;
 public final class RouteWarmup {
 
     public static final long DEFAULT_NANOS = Long.getLong("pkc.route.warmupMs", 8000L) * 1_000_000L;
+    public static final long HELPER_NANOS = Long.getLong("pkc.route.helperWarmupMs", 25_000L) * 1_000_000L;
+    public static final long TRAINING_NANOS = Long.MAX_VALUE / 4;
+    private static final int TRAINING_ROUNDS = 2;
     private static final long SLICE_NANOS = 100_000_000L;
     private static final long COURSE_NANOS = 800_000_000L;
     private static final long SOLVED_COURSE_NANOS = 1_500_000_000L;
@@ -24,6 +27,9 @@ public final class RouteWarmup {
     private static final int MIX_EVERY = Integer.getInteger("pkc.route.warmMixEvery", 4);
     private static final int MIX_APART = 100;
     private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.warmChains"));
+    private static final boolean WHOLE = !"false".equals(System.getProperty("pkc.route.warmWhole"));
+    private static final long WHOLE_NANOS = Long.getLong("pkc.route.warmWholeMs", 6000L) * 1_000_000L;
+    private static final WarmCourse.Kind[] PRESSED = {WarmCourse.Kind.CORNERS, WarmCourse.Kind.LADDERS, WarmCourse.Kind.STAIRS, WarmCourse.Kind.POOL};
     private static final int CHAIN_EVERY = 4;
     private static final int CHAIN_FROM = 1;
     private static final long CHAIN_NANOS = 1_500_000_000L;
@@ -91,11 +97,17 @@ public final class RouteWarmup {
 
     private static int courses(ThreadGroup group, MovementRules rules, long budgetNanos, int threads, AtomicBoolean cancel) {
         long end = System.nanoTime() + budgetNanos;
+        AtomicBoolean over = new AtomicBoolean();
         int planners = !PLANS ? 0 : threads < 4 ? 1 : threads / 4;
         for (int i = 0; i < planners; i++) {
-            plans(new ThreadGroup(group.getParent(), "pkc-route-warmup-plans"), rules, i, end, cancel);
+            plans(new ThreadGroup(group.getParent(), "pkc-route-warmup-plans"), rules, i, end, cancel, over);
         }
         threads = Math.max(1, threads - planners);
+        if (WHOLE && budgetNanos >= PRESSED.length * WHOLE_NANOS) {
+            int landed = whole(group, rules, end, budgetNanos == TRAINING_NANOS ? TRAINING_ROUNDS : 1, threads, cancel);
+            over.set(true);
+            return landed;
+        }
         int found = 0;
         for (int round = 0; end - System.nanoTime() > SLICE_NANOS && !cancel.get(); round++) {
             Course course = round < FIRST.length ? FIRST[round] : AGAIN[(round - FIRST.length) % AGAIN.length];
@@ -109,7 +121,22 @@ public final class RouteWarmup {
         return found;
     }
 
-    private static void plans(ThreadGroup group, final MovementRules rules, final int first, final long end, final AtomicBoolean cancel) {
+    private static int whole(ThreadGroup group, MovementRules rules, long end, int rounds, int threads, AtomicBoolean cancel) {
+        int found = 0;
+        for (int round = 0; round < rounds * PRESSED.length && end - System.nanoTime() > SLICE_NANOS && !cancel.get(); round++) {
+            WarmCourse.Kind kind = PRESSED[round % PRESSED.length];
+            RouteWarmupPress press = new WarmCourse(kind, round / PRESSED.length, rules).press(group, threads);
+            if (press.run(end, WHOLE_NANOS, end, cancel)) {
+                found++;
+            }
+            if (LOG) {
+                System.out.println("WARM " + kind + " " + press.describe());
+            }
+        }
+        return found;
+    }
+
+    private static void plans(ThreadGroup group, final MovementRules rules, final int first, final long end, final AtomicBoolean cancel, final AtomicBoolean done) {
         Thread planner = new Thread(group, new Runnable() {
             @Override
             public void run() {
@@ -121,7 +148,7 @@ public final class RouteWarmup {
             }
 
             private void practise() {
-                BooleanSupplier over = () -> cancel.get() || System.nanoTime() >= end;
+                BooleanSupplier over = () -> cancel.get() || done.get() || System.nanoTime() >= end;
                 WarmCourse.Kind[] fixed = WarmCourse.Kind.values();
                 int known = fixed.length - 1;
                 for (int round = 0; !over.getAsBoolean(); round++) {

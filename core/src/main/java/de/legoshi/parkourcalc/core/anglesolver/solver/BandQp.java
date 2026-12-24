@@ -129,14 +129,19 @@ public final class BandQp {
     }
 
     public static Factor factor(double[][] band, double damping) {
+        return factor(band, damping, null);
+    }
+
+    public static Factor factor(double[][] band, double damping, Factor old) {
         int n = band.length;
+        boolean fits = old != null && old.n == n;
         double scale = 0.0;
         for (int i = 0; i < n; i++) {
             scale = Math.max(scale, band[i][0]);
         }
         double reg = damping * Math.max(scale, 1.0e-6) + 1.0e-9;
-        double[][] l = new double[n][BAND + 1];
-        double[] invDiag = new double[n];
+        double[][] l = fits ? old.l : new double[n][BAND + 1];
+        double[] invDiag = fits ? old.invDiag : new double[n];
         for (int i = 0; i < n; i++) {
             for (int k = Math.min(BAND, i); k >= 0; k--) {
                 int j = i - k;
@@ -153,7 +158,7 @@ public final class BandQp {
                 }
             }
         }
-        return new Factor(l, invDiag, n);
+        return fits ? old : new Factor(l, invDiag, n);
     }
 
     public static double[] solve(Factor factor, double[] gradient, List<double[]> rows, List<Double> rhs, double multiplierCap) {

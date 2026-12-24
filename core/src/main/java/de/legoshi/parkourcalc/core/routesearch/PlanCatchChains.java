@@ -211,7 +211,7 @@ final class PlanCatchChains {
         if (!busy.tryLock()) {
             return BUSY;
         }
-        long began = PlanCatchCorners.work(solver);
+        long began = work();
         try {
             this.lander = lander;
             this.spent = spent;
@@ -238,11 +238,15 @@ final class PlanCatchChains {
         } finally {
             busy.unlock();
         }
-        return PlanCatchCorners.work(solver) - began;
+        return work() - began;
+    }
+
+    private long work() {
+        return PlanCatchCorners.work(solver) + PlanCatchCorners.WORK_PER_LISTED * list.work + WORK_PER_TURN * turns;
     }
 
     private long clock() {
-        return counts ? PlanCatchCorners.nanos(PlanCatchCorners.work(solver) + PlanCatchCorners.WORK_PER_LISTED * list.work + WORK_PER_TURN * turns) : System.nanoTime();
+        return counts ? PlanCatchCorners.nanos(work()) : System.nanoTime();
     }
 
     boolean leads() {

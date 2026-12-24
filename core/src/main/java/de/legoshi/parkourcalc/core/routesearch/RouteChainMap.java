@@ -46,7 +46,7 @@ final class RouteChainMap {
         final Map<Node, Hop> hops = new HashMap<Node, Hop>();
         private Vec3dCore corner;
         private Vec3dCore root;
-        final Map<Node, Hop> back = new HashMap<Node, Hop>();
+        final List<Hop> back = new ArrayList<Hop>();
         boolean opened;
         double left = Double.POSITIVE_INFINITY;
         double bare = Double.POSITIVE_INFINITY;
@@ -173,6 +173,7 @@ final class RouteChainMap {
     private AABB aimed;
     List<Node> aims;
     private long work;
+    private static final boolean STARTS_SPRUNG = !"false".equals(System.getProperty("pkc.route.chainStartsSprung"));
     private static final boolean EASES_DRY = !"false".equals(System.getProperty("pkc.route.chainEasesDry"));
     private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
@@ -295,7 +296,7 @@ final class RouteChainMap {
                 own.wet = hop.wet;
                 own.bathed = hop.bathed;
                 own.from.hops.put(own.to, own);
-                own.to.back.put(own.from, own);
+                own.to.back.add(own);
             }
         }
         this.aims = o.aims.stream().map(node -> nodes.get(node.id)).collect(Collectors.toList());
@@ -610,7 +611,12 @@ final class RouteChainMap {
             hop.bounce = known == null ? 0.0 : known.bounce;
             hop.wet = known == null ? 0.0 : known.wet;
             a.hops.put(b, hop);
-            b.back.put(a, hop);
+            int place = known == null ? -1 : b.back.indexOf(known);
+            if (place < 0) {
+                b.back.add(hop);
+            } else {
+                b.back.set(place, hop);
+            }
         }
     }
 
@@ -679,6 +685,9 @@ final class RouteChainMap {
         seen.from = node == start && map.start >= 0 ? map.start : node.surface;
         if (node == start) {
             if (map.start >= 0) {
+                if (STARTS_SPRUNG && map.origin.motionY > PlanReach.BOUNCE) {
+                    reach.bounce(map.start, 0, map.origin(), map.origin.motionY, LONGEST);
+                }
                 reach.leave(map.start, 0, map.origin(), LONGEST);
                 seen.stand(on(map.start, map.origin.posX, map.origin.posZ), 0);
             } else {
@@ -963,7 +972,7 @@ final class RouteChainMap {
     private boolean wet(Node from, Node to, double[] there) {
         for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
             Hop last = null;
-            for (Hop hop : at.back.values()) {
+            for (Hop hop : at.back) {
                 if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
                     last = hop;
                     break;
@@ -1075,7 +1084,7 @@ final class RouteChainMap {
         double parts = 0.0;
         for (Node at = to; at != from && there[at.id] < Double.POSITIVE_INFINITY; ) {
             Node before = null;
-            for (Hop hop : at.back.values()) {
+            for (Hop hop : at.back) {
                 if (there[hop.from.id] + hop.ticks == there[at.id] && hop.from != at) {
                     before = hop.from;
                     break;
@@ -1100,7 +1109,7 @@ final class RouteChainMap {
     }
 
     private boolean springsWet(Node on) {
-        for (Hop hop : on.back.values()) {
+        for (Hop hop : on.back) {
             if (hop.wet > hop.bounce + HIGHER) {
                 return true;
             }
@@ -1161,7 +1170,7 @@ final class RouteChainMap {
         while (!queue.isEmpty()) {
             double[] top = queue.poll();
             Node node = nodes.get((int) top[1]);
-            for (Hop hop : top[0] < latest[node.id] ? new ArrayList<Hop>() : node.back.values()) {
+            for (Hop hop : top[0] < latest[node.id] ? new ArrayList<Hop>() : node.back) {
                 double at = Math.min(stays[hop.from.id], top[0] - hop.ticks);
                 if (at > latest[hop.from.id]) {
                     latest[hop.from.id] = at;
@@ -1222,10 +1231,10 @@ final class RouteChainMap {
             if (top[0] > left[node.id]) {
                 continue;
             }
-            for (Hop hop : node.bounce > 0.0 && top[0] > 0.0 ? new ArrayList<Hop>() : node.back.values()) {
+            for (Hop hop : node.bounce > 0.0 && top[0] > 0.0 ? new ArrayList<Hop>() : node.back) {
                 double at = Math.max(top[0] + cost.applyAsDouble(hop), learned.applyAsDouble(hop.from));
                 nearer(left, queue, hop.from, at);
-                for (Hop into : hop.from.bounce > 0.0 ? hop.from.back.values() : new ArrayList<Hop>()) {
+                for (Hop into : hop.from.bounce > 0.0 ? hop.from.back : new ArrayList<Hop>()) {
                     if (!into.swims && carries(into.bounce, hop)) {
                         nearer(left, queue, into.from, Math.max(at + cost.applyAsDouble(into), learned.applyAsDouble(into.from)));
                     } else if (into.bathed > 0 && carries(into.wet, hop)) {
@@ -1269,7 +1278,7 @@ final class RouteChainMap {
 
     Hop along(Node from, Node to) {
         Hop best = null;
-        for (Hop hop : to.back.values()) {
+        for (Hop hop : to.back) {
             boolean same = !hop.swims && (hop.from == from || from.stands() && hop.from.stands() && hop.from.part == from.part && hop.from.bounce == 0.0);
             best = same && (best == null || hop.ticks < best.ticks) ? hop : best;
         }
@@ -1437,7 +1446,7 @@ final class RouteChainMap {
             if (top[0] > out[node.id]) {
                 continue;
             }
-            for (Hop hop : ahead ? node.hops.values() : node.back.values()) {
+            for (Hop hop : ahead ? node.hops.values() : (Collection<Hop>) node.back) {
                 Node next = ahead ? hop.to : hop.from;
                 if (top[0] + hop.ticks < out[next.id]) {
                     out[next.id] = top[0] + hop.ticks;

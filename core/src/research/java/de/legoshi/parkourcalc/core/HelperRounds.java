@@ -23,8 +23,8 @@ final class HelperRounds {
         if (RouteHelper.ON) {
             long t = System.nanoTime();
             while (!RouteHelper.isReady() && System.nanoTime() - t < 5e9) Thread.sleep(10L);
-            Thread.sleep(Long.getLong("pkc.ctl.helperWaitMs", 0L));
         }
+        Thread.sleep(Long.getLong("pkc.ctl.helperWaitMs", 0L));
         for (int i = 0; i < rounds.length; i++) {
             if (i > 0) rig.undo();
             if (i > 0) Thread.sleep(Long.getLong("pkc.ctl.restMs", 0L));
@@ -77,6 +77,7 @@ final class HelperRounds {
                 acted = at;
                 if (what.equals("stop")) c.cancel();
                 if (what.equals("kill") && RouteHelper.ON) kill();
+                if (what.equals("freeze") && RouteHelper.ON) freeze();
                 if (what.equals("change")) rig.inputs.get(0).setKeyActive(InputRow.Key.values()[0], !rig.inputs.get(0).isKeyActive(InputRow.Key.values()[0]));
             }
             if (!c.isRunning() && Double.isNaN(over)) over = at;
@@ -154,6 +155,19 @@ final class HelperRounds {
         Field p = RouteHelper.class.getDeclaredField("process");
         p.setAccessible(true);
         ((Process) p.get(helper)).destroy();
+    }
+
+    private static void freeze() throws Exception {
+        Field f = RouteHelper.class.getDeclaredField("current");
+        f.setAccessible(true);
+        Object helper = f.get(null);
+        if (helper == null) return;
+        Field p = RouteHelper.class.getDeclaredField("process");
+        p.setAccessible(true);
+        Process process = (Process) p.get(helper);
+        Field pid = process.getClass().getDeclaredField("pid");
+        pid.setAccessible(true);
+        new ProcessBuilder("kill", "-STOP", String.valueOf(pid.getInt(process))).start().waitFor();
     }
 
     private static long cleaning() {

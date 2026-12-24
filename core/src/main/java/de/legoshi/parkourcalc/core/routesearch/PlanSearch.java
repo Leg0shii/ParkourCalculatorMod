@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class PlanSearch {
@@ -298,6 +299,7 @@ public final class PlanSearch {
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
     private final PlanCrew crew;
     private final boolean clocked;
+    private final boolean timely;
     private final List<Thread> joined = new ArrayList<Thread>();
     private boolean closed;
     private final long[] leapNanos = new long[2];
@@ -442,7 +444,8 @@ public final class PlanSearch {
         this.crewUntil = config.crewWork;
         this.mostWork = config.maxWork;
         Arrays.fill(heavyFrom, Integer.MAX_VALUE);
-        this.clocked = config.threads > 1 || config.solo;
+        this.clocked = config.threads > 1;
+        this.timely = clocked || config.solo;
         this.crew = new PlanCrew(config.threads > 1 ? this::call : null);
     }
 
@@ -699,13 +702,13 @@ public final class PlanSearch {
         ways = new PlanMapped(map, forward, false, this::abandoned);
         first = new PlanRoot(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
-        corners = PlanCorners.ON && config.ownOrders && !config.siblings && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, clocked) : null;
-        oddCorners = corners == null || !ODD_CORNERS ? null : new PlanCorners(scene, new WindowRows.Target(target()), origin, clocked);
+        corners = PlanCorners.ON && config.ownOrders && !config.siblings && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, timely) : null;
+        oddCorners = corners == null || !ODD_CORNERS ? null : new PlanCorners(scene, new WindowRows.Target(target()), origin, timely);
         catches = PlanCatchCorners.ON && corners != null && map.ladders.length > 0 ? new PlanCatchCorners(scene, new WindowRows.Target(target()), origin, new PlanWholeMap(map, forward, this::abandoned), timed != null, config.threads, () -> limit, this::abandoned) : null;
         settledFrom = timed == null ? 0 : timed.settled();
         WindowScene settled = timed == null || corners == null ? scene : new WindowScene(t -> worldAt(settledFrom), new FastPlayer[]{low, high});
-        offLadder = corners == null || !OFF_LADDER || !SETTLED && timeline != null ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, clocked);
-        hops = offLadder == null || !HOPS || map.ladders.length == 0 ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, clocked);
+        offLadder = corners == null || !OFF_LADDER || !SETTLED && timeline != null ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, timely);
+        hops = offLadder == null || !HOPS || map.ladders.length == 0 ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, timely);
         if (hops != null) {
             hops.hops = true;
         }
@@ -751,15 +754,15 @@ public final class PlanSearch {
             }
         }
         if (!oddOnly && config.waterBeside && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
-            besideNanos = clocked ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
+            besideNanos = timely ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             add(wading());
         }
         if (!oddOnly && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.spring < map.low[1]) {
-            besideNanos = Math.max(besideNanos, clocked ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
+            besideNanos = Math.max(besideNanos, timely ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
             add(springing());
         }
         if (odd()) {
-            oddNanos = clocked ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
+            oddNanos = timely ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             twins = new ArrayList<PlanRoot>();
             add(strange());
         }
@@ -1076,24 +1079,47 @@ public final class PlanSearch {
                 PlanForward swims = new PlanForward(wet, PlanForward.spared(limit - 1), PlanSearch.this::abandoned, crew);
                 PlanRoot root = new PlanRoot(origin, new int[0], new float[0], new PlanMapped(wet, swims, true, PlanSearch.this::abandoned), wet, null, new ArrayList<Integer>());
                 root.wades = true;
-                wading = root;
-                map = wet;
-                PlanOpening opening = origin.onGround ? null : new PlanOpening(wet, limit - 1);
-                for (int target = swims.seekGoal(); target >= 0 && target < limit && !abandoned(); target++) {
-                    PlanCells[][] remaining = root.remaining(target);
-                    PlanCells start = origin.onGround ? remaining[target][wet.start] : null;
-                    if (origin.onGround ? start != null && swims.meets(wet.origin(), start) : opening.possible(remaining, swims.climbs, target, target)) {
-                        wade(target);
-                        break;
-                    }
+                if (clocked) {
+                    soaked(root, wet, swims);
+                } else {
+                    add(soaking(root, wet, swims));
                 }
                 listed = swims.work();
-                Given known = offered;
-                if (known != null && over(known) != ways) {
-                    add(offering(known));
-                }
             }
         };
+    }
+
+    private Task soaking(final PlanRoot root, final PlanMap wet, final PlanForward swims) {
+        return new Task(Stage.MAP, opening(root), 0) {
+            @Override
+            void run(PlanSolver solver, Replay replay) {
+                long before = swims.work();
+                if (swims.seeks()) {
+                    add(soaking(root, wet, swims));
+                } else {
+                    soaked(root, wet, swims);
+                }
+                listed = swims.work() - before;
+            }
+        };
+    }
+
+    private void soaked(PlanRoot root, PlanMap wet, PlanForward swims) {
+        wading = root;
+        map = wet;
+        PlanOpening opening = origin.onGround ? null : new PlanOpening(wet, limit - 1);
+        for (int target = swims.seekGoal(); target >= 0 && target < limit && !abandoned(); target++) {
+            PlanCells[][] remaining = root.remaining(target);
+            PlanCells start = origin.onGround ? remaining[target][wet.start] : null;
+            if (origin.onGround ? start != null && swims.meets(wet.origin(), start) : opening.possible(remaining, swims.climbs, target, target)) {
+                wade(target);
+                break;
+            }
+        }
+        Given known = offered;
+        if (known != null && over(known) != ways) {
+            add(offering(known));
+        }
     }
 
     private void wade(int target) {
@@ -1117,14 +1143,9 @@ public final class PlanSearch {
         return out;
     }
 
-    void helpers(int count) {
+    void helpers(int count, Function<Runnable, Thread> crew) {
         synchronized (joined) {
-            while (!closed && joined.size() < count) {
-                Thread t = new Thread(() -> work(false), "pkc-route-plan-late-" + joined.size());
-                t.setDaemon(true);
-                t.start();
-                joined.add(t);
-            }
+            while (!closed && joined.size() < count) joined.add(crew.apply(() -> work(false)));
         }
     }
 
@@ -1473,7 +1494,7 @@ public final class PlanSearch {
         }
         PriorityQueue<Task> leap = leaping();
         boolean noLadder = byLadder.isEmpty() && leading.isEmpty() && late.isEmpty() && shallow;
-        boolean leaps = !leap.isEmpty() && PlanLeaps.after(config.threads) + leaptNanos * (noLadder ? PlanLeaps.SHARE : PlanLeaps.LADDER_SHARE) <= mainNanos && (leap != lanes.get(CLIMB_LEAP) || climbsMay());
+        boolean leaps = !leap.isEmpty() && PlanLeaps.after(clocked, timely) + leaptNanos * (noLadder ? PlanLeaps.SHARE : PlanLeaps.LADDER_SHARE) <= mainNanos && (leap != lanes.get(CLIMB_LEAP) || climbsMay());
         if (leaps && corners != null && leaptNanos <= corners.spent()) {
             return leap.poll();
         }
@@ -1541,7 +1562,7 @@ public final class PlanSearch {
     }
 
     private boolean oddMay() {
-        long late = Math.max(0L, mainNanos - (clocked ? ODD_FROM : ODD_FROM / NANOS_PER_WORK));
+        long late = Math.max(0L, mainNanos - (timely ? ODD_FROM : ODD_FROM / NANOS_PER_WORK));
         return oddNanos < (mainNanos - late) / ODD_SHARE + late / ODD_LATER;
     }
 
@@ -1762,7 +1783,7 @@ public final class PlanSearch {
                 task.corner.took(cost, took);
             }
             solver = problem == null ? solver : solver(replay, current);
-            finished(task, clocked ? took : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
+            finished(task, timely ? took : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
         }
     }
 
@@ -1838,6 +1859,7 @@ public final class PlanSearch {
 
     public static void letGo() {
         PlanSpares.drop();
+        RouteBeamRoom.drop();
     }
 
     public boolean pairsOpen() {
