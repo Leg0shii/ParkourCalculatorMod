@@ -157,6 +157,7 @@ final class RouteAtlasClimb {
     void begins() {
         RouteOrderLabel start = order.start();
         start.node = start.surface >= 0 ? chain.on(start.surface, start.x[0], start.z[0]) : chain.start;
+        start.node = start.node == null ? chain.start : start.node;
         start.left = start.node.left;
         first = start.node;
         opens(start, 0);
