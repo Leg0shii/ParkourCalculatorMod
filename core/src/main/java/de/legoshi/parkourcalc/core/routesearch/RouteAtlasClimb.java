@@ -721,6 +721,17 @@ final class RouteAtlasClimb {
 
     private static final double HASTE = Double.parseDouble(System.getProperty("pkc.atlas.haste", "1"));
 
+    boolean names;
+
+    String onward(RouteChainMap.Node node) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; names && i < 5 && node != null && left(node) < Double.POSITIVE_INFINITY && left(node) > 0.0; i++) {
+            node = next(node);
+            out.append(node == null ? "" : " > " + chain.name(node));
+        }
+        return out.toString();
+    }
+
     private double[] heads(RouteChainMap.Node node) {
         RouteChainMap.Node next = left(node) == Double.POSITIVE_INFINITY ? null : next(node);
         double far = next == null ? 0.0 : Far.of(next.x - node.x, next.z - node.z);

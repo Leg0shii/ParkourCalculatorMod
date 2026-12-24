@@ -1132,8 +1132,15 @@ final class RouteChainMap {
         return false;
     }
 
-    boolean lifts(Node on, Node from, double bounce) {
-        double most = Math.max(on.bare, from.bare) + spared(on, from);
+    double leastEased(Node from, Node to) {
+        if (!EASES_BOUNCES || leeway <= 0.0 || to.bounce <= 0.0) {
+            return least(from, to);
+        }
+        return to.wants.computeIfAbsent(-1 - from.id, key -> needed(to, Math.max(to.bare, from.bare) + leeway)) - HIGHER;
+    }
+
+    boolean lifts(Node on, Node from, double bounce, boolean eased) {
+        double most = Math.max(on.bare, from.bare) + (eased && EASES_BOUNCES ? leeway : spared(on, from));
         for (Hop hop : on.hops.values()) {
             if (!hop.swims && hop.to.part != on.part && hop.to.part != from.part && (on == from || hop.to.surface != on.surface) && hop.to.bare < most && carries(bounce, hop)) {
                 return true;
@@ -1423,7 +1430,7 @@ final class RouteChainMap {
         return out;
     }
 
-    private static boolean carries(double bounce, Hop hop) {
+    static boolean carries(double bounce, Hop hop) {
         double rise = hop.to.height - hop.from.height;
         double y = 0.0;
         int high = 0;
@@ -1649,8 +1656,32 @@ final class RouteChainMap {
         }
         long[] free = node.bounce > 0.0 ? map.free(node.height, node.height + WindowScene.BODY) : null;
         double half = 0.5 / PlanMap.PER_BLOCK;
-        return new AABB(new Vec3dCore(map.x(west) - half + ledge(free, west - 1, west - 1, cells.low, cells.high), node.height, map.z(cells.low) - half + ledge(free, west, east, cells.low - 1, cells.low - 1)),
-                new Vec3dCore(map.x(east) + half - ledge(free, east + 1, east + 1, cells.low, cells.high), node.height, map.z(cells.high) + half - ledge(free, west, east, cells.high + 1, cells.high + 1)));
+        double[] box = {map.x(west) - half + ledge(free, west - 1, west - 1, cells.low, cells.high), map.x(east) + half - ledge(free, east + 1, east + 1, cells.low, cells.high),
+                map.z(cells.low) - half + ledge(free, west, east, cells.low - 1, cells.low - 1), map.z(cells.high) + half - ledge(free, west, east, cells.high + 1, cells.high + 1)};
+        if (EDGES && node.surface >= 0) {
+            carries(map.surfaces[node.surface].rects, box);
+        }
+        return new AABB(new Vec3dCore(box[0], node.height, box[2]), new Vec3dCore(box[1], node.height, box[3]));
+    }
+
+    private static final boolean EDGES = !"false".equals(System.getProperty("pkc.route.chainEdges"));
+
+    private static void carries(List<double[]> rects, double[] box) {
+        double[] most = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (double[] r : rects) {
+            if (r[0] < box[1] && r[1] > box[0] && r[2] < box[3] && r[3] > box[2]) {
+                most[0] = Math.min(most[0], r[0]);
+                most[1] = Math.max(most[1], r[1]);
+                most[2] = Math.min(most[2], r[2]);
+                most[3] = Math.max(most[3], r[3]);
+            }
+        }
+        if (most[1] > most[0]) {
+            box[0] = Math.max(box[0], most[0]);
+            box[1] = Math.min(box[1], most[1]);
+            box[2] = Math.max(box[2], most[2]);
+            box[3] = Math.min(box[3], most[3]);
+        }
     }
 
     private double ledge(long[] free, int west, int east, int low, int high) {
