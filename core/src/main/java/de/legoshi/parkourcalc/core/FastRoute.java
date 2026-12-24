@@ -68,7 +68,7 @@ final class FastRoute {
         final float yaw;
         final StartResumeState resume;
 
-        private Start(Vec3dCore position, Vec3dCore velocity, float yaw, StartResumeState resume) {
+        Start(Vec3dCore position, Vec3dCore velocity, float yaw, StartResumeState resume) {
             this.position = position;
             this.velocity = velocity;
             this.yaw = yaw;
@@ -356,7 +356,7 @@ final class FastRoute {
         return Double.isInfinite(v) || Double.isNaN(v) ? fallback : v;
     }
 
-    private static void resume(FastPlayer p, StartResumeState r) {
+    static void resume(FastPlayer p, StartResumeState r) {
         p.onGround = r.onGround;
         p.collidedHorizontally = r.wallContact;
         p.sprinting = r.sprinting;
