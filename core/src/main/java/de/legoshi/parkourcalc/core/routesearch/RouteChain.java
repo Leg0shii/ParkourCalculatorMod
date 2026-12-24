@@ -2,7 +2,6 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.concurrent.WorkClock;
-import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -599,9 +598,7 @@ public final class RouteChain {
                 RouteChainDive dive = new RouteChainDive(timeline == null ? new FastWorld[]{world} : later(from.tick), from.player, ladder.x, (int) Math.floor(to.height), ladder.z);
                 if (dive.possible() && from.dived.add(Arrays.asList(ladder.x, dive.lowest(), ladder.z))) {
                     dive.search(RouteChain.this::over, (player, keys, yaws) -> {
-                        if (!loose(player, keys, yaws)) {
-                            grabbed(caught(this, player), player, keys, yaws);
-                        }
+                        firmly(player, keys.length, () -> grabbed(caught(this, player), player, keys, yaws));
                     });
                     work += dive.work();
                 }
@@ -681,9 +678,7 @@ public final class RouteChain {
         private void grab(RouteChainGrab grab) {
             if (grab != null) {
                 PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + WorkClock.nanos() - sliced > (from.aloft ? ALOFT_NANOS : grabNanos), (player, keys, yaws) -> {
-                    if (!loose(player, keys, yaws)) {
-                        grabbed(this, player, keys, yaws);
-                    }
+                    firmly(player, keys.length, () -> grabbed(this, player, keys, yaws));
                 });
                 plates.put(search, grab);
                 turns.add(search);
@@ -724,19 +719,24 @@ public final class RouteChain {
             grab(new RouteChainGrab(timeline == null ? new FastWorld[]{world} : later(from.tick), ladder.x, (int) Math.floor(to.height), ladder.z, Double.NaN, beside));
         }
 
-        private boolean loose(FastPlayer player, int[] keys, float[] yaws) {
+        private void firmly(FastPlayer player, int ticks, Runnable take) {
+            if (!loose(player, ticks)) {
+                take.run();
+            } else if (slipped == null) {
+                slipped = take;
+                slippedAt = nanos + WorkClock.nanos() - sliced;
+            }
+        }
+
+        private boolean loose(FastPlayer player, int ticks) {
             if (!GRAB_HOLDS || settled() || spot != null || from.aloft || slipped != null && nanos + WorkClock.nanos() - sliced > slippedAt + LOOSE_NANOS) {
                 return false;
             }
-            FastPlayer[] states = RouteChainHold.states(timeline == null ? new FastWorld[]{world} : later(from.tick + keys.length), map.map.ladders[to.ladder], player, new int[RouteChainHold.MOST], new float[RouteChainHold.MOST]);
+            FastPlayer[] states = RouteChainHold.states(timeline == null ? new FastWorld[]{world} : later(from.tick + ticks), map.map.ladders[to.ladder], player, new int[RouteChainHold.MOST], new float[RouteChainHold.MOST]);
             for (FastPlayer state : states) {
                 if (state != null && state.collidedHorizontally) {
                     return false;
                 }
-            }
-            if (slipped == null) {
-                slipped = () -> grabbed(this, player, keys, yaws);
-                slippedAt = nanos + WorkClock.nanos() - sliced;
             }
             return true;
         }
@@ -1139,13 +1139,13 @@ public final class RouteChain {
                     walled = true;
                     walled();
                 }
-                if (slipped != null && (landed < Integer.MAX_VALUE || turns.isEmpty() || nanos + WorkClock.nanos() - t0 > slippedAt + LOOSE_NANOS)) {
+                done = turns.isEmpty() || grabs && nanos + WorkClock.nanos() - t0 > given();
+                if (slipped != null && (landed < Integer.MAX_VALUE || done || nanos + WorkClock.nanos() - t0 > slippedAt + LOOSE_NANOS)) {
                     if (landed == Integer.MAX_VALUE) {
                         slipped.run();
                     }
                     slipped = null;
                 }
-                done = turns.isEmpty() || grabs && nanos + WorkClock.nanos() - t0 > given();
             }
         }
     }
