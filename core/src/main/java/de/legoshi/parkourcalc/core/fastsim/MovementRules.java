@@ -36,7 +36,9 @@ public final class MovementRules {
             false, false, false, false, false, false, false);
     public static final MovementRules V1_12_2 = new MovementRules("1.12.2", SPEED_CUT_1_12, STEP_HEIGHT, 0,
             true, true, true, true, true, true, true);
-    public static final MovementRules V26_3 = new MovementRules();
+    public static final MovementRules V1_20_4 = new MovementRules("1.20.4", false);
+    public static final MovementRules V1_21_3 = new MovementRules("1.21.3", false);
+    public static final MovementRules V26_3 = new MovementRules("26.3", true);
 
     public final String version;
     public final double speedCut;
@@ -56,6 +58,7 @@ public final class MovementRules {
     public final boolean carriedPosition;
     public final double sneakHeight;
     public final boolean longAxisFirst;
+    public final boolean fadingBounce;
 
     private MovementRules(String version, double speedCut, double sneakProbe, int sprintTicks, boolean lowSneak,
                           boolean foldedYaw, boolean bouncyBeds, boolean hatchLadders, boolean openLiquidEdge,
@@ -72,6 +75,7 @@ public final class MovementRules {
         this.openLiquidEdge = openLiquidEdge;
         this.wideGather = wideGather;
         this.facedFlow = facedFlow;
+        this.fadingBounce = false;
         this.joinedCut = false;
         this.wideTable = false;
         this.airTap = false;
@@ -80,9 +84,10 @@ public final class MovementRules {
         this.sneakHeight = lowSneak ? LOW_HEIGHT : HEIGHT;
     }
 
-    private MovementRules() {
+    private MovementRules(String version, boolean yearVersioned) {
         longAxisFirst = true;
-        this.version = "26.3";
+        this.version = version;
+        this.fadingBounce = yearVersioned;
         this.speedCut = SPEED_CUT_1_12;
         this.sneakProbe = STEP_HEIGHT;
         this.sprintTicks = 0;
@@ -93,9 +98,9 @@ public final class MovementRules {
         this.openLiquidEdge = true;
         this.wideGather = false;
         this.facedFlow = true;
-        this.joinedCut = true;
-        this.wideTable = true;
-        this.airTap = true;
+        this.joinedCut = yearVersioned;
+        this.wideTable = yearVersioned;
+        this.airTap = yearVersioned;
         this.lateSneak = true;
         this.carriedPosition = true;
         this.sneakHeight = CROUCH_HEIGHT;
@@ -104,17 +109,21 @@ public final class MovementRules {
     public static MovementRules forVersion(String mcVersion) {
         if (V1_8_9.version.equals(mcVersion)) return V1_8_9;
         if (V1_12_2.version.equals(mcVersion)) return V1_12_2;
+        if (V1_20_4.version.equals(mcVersion)) return V1_20_4;
+        if (V1_21_3.version.equals(mcVersion)) return V1_21_3;
         if (McVersion.isYearVersioned(mcVersion)) return V26_3;
         return null;
     }
 
     public double slimeSpeed(double vy, double share) {
-        double up = longAxisFirst ? (share * GRAVITY - vy) * (1.0D + share * (FALL_DRAG - 1.0D)) : -vy;
+        double up = fadingBounce ? (share * GRAVITY - vy) * (1.0D + share * (FALL_DRAG - 1.0D)) : -vy;
         return (up - GRAVITY) * FALL_DRAG;
     }
 
     public Movement189 movement(FastWorld world) {
         if (this == V26_3) return Newest.movement(world);
+        if (this == V1_21_3) return Middle.movement(world);
+        if (this == V1_20_4) return Older.movement(world);
         return this == V1_12_2 ? Later.movement(world) : new Movement189(world);
     }
 
@@ -122,6 +131,20 @@ public final class MovementRules {
 
         private static Movement189 movement(FastWorld world) {
             return new Movement1122(world);
+        }
+    }
+
+    private static final class Older {
+
+        private static Movement189 movement(FastWorld world) {
+            return new Movement1204(world);
+        }
+    }
+
+    private static final class Middle {
+
+        private static Movement189 movement(FastWorld world) {
+            return new Movement1213(world);
         }
     }
 

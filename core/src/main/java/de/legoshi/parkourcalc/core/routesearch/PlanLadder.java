@@ -38,6 +38,7 @@ final class PlanLadder {
     private boolean dry;
     private boolean floored;
     private double[] region;
+    private final double[] cell;
     private List<PlanLadder> faces;
 
     private PlanLadder(int x, int z, int low, int high, int normalX, int normalZ, double wall, int pool) {
@@ -49,6 +50,7 @@ final class PlanLadder {
         this.normalZ = normalZ;
         this.wall = wall;
         this.pool = pool;
+        this.cell = normalX != 0 ? new double[]{z, z + 1} : new double[]{x, x + 1};
     }
 
     static List<PlanLadder> collect(FastWorld world, int[] low, int[] high, boolean rare) {
@@ -285,7 +287,7 @@ final class PlanLadder {
     }
 
     double[] cell() {
-        return normalX != 0 ? new double[]{z, z + 1} : new double[]{x, x + 1};
+        return cell;
     }
 
     double[] whole() {

@@ -18,7 +18,9 @@ final class RouteStill {
     private static final double CELL = 360.0 / 65536.0;
     static final double SMALL = Double.parseDouble(System.getProperty("pkc.route.stillSmall", "4"));
     private static final double UNSEEN = 0.05;
-    private static final double PRICE = 0.5;
+    private static final double DUST = 0.02;
+    private static final double PRICE = Double.parseDouble(System.getProperty("pkc.route.stillPrice", RouteStyle.ON ? "1.5" : "0.5"));
+    private static final double GIVEN = RouteStyle.ON ? 0.0 : PRICE;
     private static final double FAINT = 0.2;
     private static final double TURN = 0.3;
     private static final double BEND = 1.0;
@@ -130,7 +132,24 @@ final class RouteStill {
     }
 
     static double price(float from, float[] yaws) {
-        return PRICE * wiggles(turnsOf(from, yaws));
+        double[] turns = turnsOf(from, yaws);
+        return RouteStyle.ON ? price(turns) : PRICE * wiggles(turns);
+    }
+
+    static double dust(float from, float[] yaws) {
+        int count = 0;
+        for (double turn : turnsOf(from, yaws)) {
+            count += turn != 0.0 && Math.abs(turn) < UNSEEN ? 1 : 0;
+        }
+        return DUST * count;
+    }
+
+    static double price(double[] turns) {
+        double[] seen = new double[turns.length];
+        for (int t = 0; t < turns.length; t++) {
+            seen[t] = Math.abs(turns[t]) < UNSEEN ? 0.0 : turns[t];
+        }
+        return PRICE * wiggles(seen);
     }
 
     private static double wiggles(double[] turns) {
@@ -314,7 +333,7 @@ final class RouteStill {
             return false;
         }
         FastPlayer[] played = play(tried);
-        return lands(played) && take(tried, played, nowScore + PRICE * (before - after));
+        return lands(played) && take(tried, played, nowScore + GIVEN * (before - after));
     }
 
     private boolean settle(int[] zone) {
@@ -414,7 +433,7 @@ final class RouteStill {
             FastPlayer[] played = rounded(tried);
             if (played != null) {
                 double after = wiggles(turns(unwrapped(tried)));
-                return after < before - 0.01 && take(tried, played, nowScore + PRICE * (before - after));
+                return after < before - 0.01 && take(tried, played, nowScore + GIVEN * (before - after));
             }
             yaw = solve(yaw);
             if (yaw == null) {
@@ -508,7 +527,7 @@ final class RouteStill {
 
     private static double soft(double v, double sharp) {
         double a = Math.abs(v);
-        return a - sharp * Math.log1p(a / sharp);
+        return a - sharp * Math.log(1.0 + a / sharp);
     }
 
     private double merit(double[] yaw, PlanCalmModel.Path along, double sharp) {
@@ -729,7 +748,7 @@ final class RouteStill {
     }
 
     private double score(float[] yaws, FastPlayer[] played) {
-        return RouteTrend.score(origin.yaw, yaws, played);
+        return RouteTrend.score(origin, yaws, keys, played);
     }
 
     private double[] unwrapped(float[] yaws) {

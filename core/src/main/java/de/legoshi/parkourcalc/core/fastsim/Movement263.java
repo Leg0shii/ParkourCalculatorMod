@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.Arrays;
 
-public final class Movement263 extends Movement189 {
+public class Movement263 extends Movement189 {
 
     public static final int OTHER_RULES = 1 << 14;
 
@@ -33,23 +33,23 @@ public final class Movement263 extends Movement189 {
     private static final float HALF_WIDTH = 0.3F;
     private static final float STAND_HEIGHT = 1.8F;
     private static final float SWIM_HEIGHT = 0.6F;
-    private static final float STEP = 0.6F;
-    private static final double EPS = 1.0E-7D;
-    private static final double SAME = 1.0E-5F;
+    static final float STEP = 0.6F;
+    static final double EPS = 1.0E-7D;
+    static final double SAME = 1.0E-5F;
     private static final double SPEED_CUT_SQ = 9.0E-6D;
     private static final double LADDER_SPEED = 0.15F;
     private static final double BELOW_LEGACY = 0.2F;
     private static final double BELOW_PUSH = 0.500001F;
     private static final double INSIDE_EPS = 1.0E-5F;
     private static final float GROUND_FACTOR = 0.21600002F;
-    private static final float DEGREES = 0.017453292F;
+    static final float DEGREES = 0.017453292F;
     private static final double SLOW_BLOCK_FACTOR = 0.4F;
-    private static final float HONEY_JUMP = 0.5F;
+    static final float HONEY_JUMP = 0.5F;
     private static final double HONEY_TOP = 0.9375D;
     private static final double HONEY_REACH = 0.4375D + (double) HALF_WIDTH;
-    private static final double SLIDE = 0.05D;
-    private static final double SLIDE_FROM = 0.08D;
-    private static final double SLIDE_BRAKES = 0.13D;
+    static final double SLIDE = 0.05D;
+    static final double SLIDE_FROM = 0.08D;
+    static final double SLIDE_BRAKES = 0.13D;
     private static final double BED_BOUNCE = 0.75F;
     private static final double FALL_DRAG = 0.98F;
     private static final double LIQUID_LIFT = 0.04F;
@@ -63,24 +63,24 @@ public final class Movement263 extends Movement189 {
     private static final float[][] INPUT = inputs();
 
     private float push = 1.0F;
-    private float spring = 1.0F;
-    private int gatherNear;
-    private int crossedNear;
+    float spring = 1.0F;
+    int gatherNear;
+    int crossedNear;
     private double[] list = new double[6 * 64];
     private int listSize;
     private int[] grains = new int[64];
     private float[] heights = new float[32];
-    private double outX, outY, outZ;
+    double outX, outY, outZ;
     private int groundX, groundY, groundZ;
     private FastWorld seenWorld;
     private int seenVersion;
     private double seenX, seenY, seenZ;
     private boolean seenStand;
     private boolean seenGround;
-    private double depth;
-    private boolean eyesWet;
-    private boolean slides;
-    private double flowX, flowY, flowZ;
+    double depth;
+    boolean eyesWet;
+    boolean slides;
+    double flowX, flowY, flowZ;
 
     public Movement263(FastWorld world) {
         super(world);
@@ -288,7 +288,7 @@ public final class Movement263 extends Movement189 {
             return;
         }
         boolean wasSneaking = p.prevSneak;
-        boolean wasForward = p.prevMoveForward > SAME;
+        boolean wasForward = pressedForward(p.prevMoveForward);
         if (!seen(p)) {
             look(p);
         }
@@ -299,17 +299,14 @@ public final class Movement263 extends Movement189 {
         sprintMachine(p, keys, forward, wasSneaking, wasForward, crouching, under);
         p.prevSneak = (keys & SNEAK) != 0;
         p.sneaking = p.prevSneak;
-        p.prevMoveForward = forward;
-        float[] input = INPUT[(crouching ? 9 : 0) + (forward + 1) * 3 + strafe + 1];
+        p.prevMoveForward = pressed(forward, crouching);
+        float[] input = keyInput()[(crouching ? 9 : 0) + (forward + 1) * 3 + strafe + 1];
         p.moveStrafe = input[0];
         p.moveForward = input[1];
 
         if (p.inWater && p.sneaking) p.motionY += -LIQUID_LIFT;
         if (p.jumpTicks > 0) p.jumpTicks--;
-        if (p.motionX * p.motionX + p.motionZ * p.motionZ < SPEED_CUT_SQ) {
-            p.motionX = 0.0D;
-            p.motionZ = 0.0D;
-        }
+        rest(p);
         if (Math.abs(p.motionY) < MovementRules.SPEED_CUT_1_12) p.motionY = 0.0D;
         boolean jumping = (keys & JUMP) != 0;
         if (jumping) {
@@ -323,22 +320,58 @@ public final class Movement263 extends Movement189 {
             p.jumpTicks = 0;
         }
         slides = false;
+        double fromX = p.posX, fromY = p.posY, fromZ = p.posZ;
         if (p.inWater) {
             swim(p);
         } else {
             travel(p, jumping, near);
         }
-        if (p.onGround && !p.sneaking && Math.abs(p.motionY) < 0.1D && below(p).has(BlockKind.SLIME)) {
-            double slow = 0.4D + Math.abs(p.motionY) * 0.2D;
-            p.motionX *= slow;
-            p.motionZ *= slow;
-        }
-        if (slides && !p.onGround) slide(p);
+        touch(p, fromX, fromY, fromZ);
         if (eyesWet) p.medium |= EYES_WET;
         pose(p, stands && !p.lowBox);
         p.jumpMovementFactor = p.sprinting ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
         if ((near(p) & BlockKind.LAVA) != 0 && touchesFluid(p, BlockKind.LAVA)) {
             p.medium |= MEDIUM_REFUSED;
+        }
+    }
+
+    boolean pressedForward(float before) {
+        return before > SAME;
+    }
+
+    float pressed(int forward, boolean crouching) {
+        return forward;
+    }
+
+    float[][] keyInput() {
+        return INPUT;
+    }
+
+    void rest(FastPlayer p) {
+        if (p.motionX * p.motionX + p.motionZ * p.motionZ < SPEED_CUT_SQ) {
+            p.motionX = 0.0D;
+            p.motionZ = 0.0D;
+        }
+    }
+
+    float sin(float rad) {
+        return McSineTable.sinStep262(rad);
+    }
+
+    float cos(float rad) {
+        return McSineTable.cosStep262(rad);
+    }
+
+    void touch(FastPlayer p, double fromX, double fromY, double fromZ) {
+        drag(p);
+        if (slides && !p.onGround) slide(p);
+    }
+
+    final void drag(FastPlayer p) {
+        if (p.onGround && !p.sneaking && Math.abs(p.motionY) < 0.1D && below(p).has(BlockKind.SLIME)) {
+            double slow = 0.4D + Math.abs(p.motionY) * 0.2D;
+            p.motionX *= slow;
+            p.motionZ *= slow;
         }
     }
 
@@ -409,7 +442,7 @@ public final class Movement263 extends Movement189 {
         return new float[] {x * reach, y * reach};
     }
 
-    private static void sprintMachine(FastPlayer p, int keys, int forward, boolean wasSneaking, boolean wasForward,
+    void sprintMachine(FastPlayer p, int keys, int forward, boolean wasSneaking, boolean wasForward,
                                       boolean crouching, boolean under) {
         boolean shallow = p.inWater && !under;
         int window = p.sprintToggleTimer > 0 ? p.sprintToggleTimer - 1 : 0;
@@ -431,15 +464,20 @@ public final class Movement263 extends Movement189 {
         p.sprintingTicksLeft = 0;
     }
 
-    private void jump(FastPlayer p) {
+    final float power(FastPlayer p) {
         float power = 0.42F * spring;
         if (sticky(p)) power *= HONEY_JUMP;
         if (p.jumpBoost > 0) power += 0.1F * (float) p.jumpBoost;
+        return power;
+    }
+
+    void jump(FastPlayer p) {
+        float power = power(p);
         p.motionY = Math.max((double) power, p.motionY);
         if (p.sprinting) {
             float rad = p.yaw * DEGREES;
-            p.motionX += (double) -McSineTable.sinStep262(rad) * 0.2D;
-            p.motionZ += (double) McSineTable.cosStep262(rad) * 0.2D;
+            p.motionX += (double) -sin(rad) * 0.2D;
+            p.motionZ += (double) cos(rad) * 0.2D;
         }
     }
 
@@ -453,7 +491,7 @@ public final class Movement263 extends Movement189 {
         return w.at(floor(p.posX), floor(p.posY - BELOW_PUSH), floor(p.posZ)).has(HONEY);
     }
 
-    private static void slide(FastPlayer p) {
+    void slide(FastPlayer p) {
         double fall = p.motionY / FALL_DRAG + SLIDE_FROM;
         if (fall >= -SLIDE_FROM) return;
         if (fall < -SLIDE_BRAKES) {
@@ -465,7 +503,19 @@ public final class Movement263 extends Movement189 {
         p.fallDistance = 0.0F;
     }
 
-    private void soak(FastPlayer p, int near) {
+    void fall(FastPlayer p, double dy) {
+        if (dy < 0.0D && !p.inWater) p.fallDistance = (float) ((double) p.fallDistance - dy);
+    }
+
+    void splash(FastPlayer p, int near) {
+        soak(p, near);
+    }
+
+    double leastLength() {
+        return SAME;
+    }
+
+    void soak(FastPlayer p, int near) {
         p.inWater = false;
         depth = 0.0D;
         eyesWet = false;
@@ -523,7 +573,7 @@ public final class Movement263 extends Movement189 {
         p.motionZ += fz;
     }
 
-    private void flow(FastWorld w, BlockKind kind, int x, int y, int z) {
+    final void flow(FastWorld w, BlockKind kind, int x, int y, int z) {
         double sumX = 0.0D, sumZ = 0.0D;
         float own = ownHeight(kind);
         for (int i = 0; i < 4; i++) {
@@ -562,7 +612,7 @@ public final class Movement263 extends Movement189 {
 
     private void unitFlow() {
         double length = Math.sqrt(flowX * flowX + flowY * flowY + flowZ * flowZ);
-        if (length < SAME) {
+        if (length < leastLength()) {
             flowX = 0.0D;
             flowY = 0.0D;
             flowZ = 0.0D;
@@ -586,8 +636,8 @@ public final class Movement263 extends Movement189 {
         sx *= (double) speed;
         sz *= (double) speed;
         float rad = p.yaw * DEGREES;
-        double sin = McSineTable.sinStep262(rad);
-        double cos = McSineTable.cosStep262(rad);
+        double sin = sin(rad);
+        double cos = cos(rad);
         p.motionX += sx * cos - sz * sin;
         p.motionZ += sz * cos + sx * sin;
     }
@@ -621,14 +671,19 @@ public final class Movement263 extends Movement189 {
         double maxX = p.maxX + dx, maxY = p.maxY + dy, maxZ = p.maxZ + dz;
         if (!clear(minX, minY, minZ, maxX, maxY, maxZ)) return false;
         FastWorld w = world();
-        for (int x = floor(minX); x <= floor(maxX); x++) {
-            for (int y = floor(minY); y <= floor(maxY); y++) {
-                for (int z = floor(minZ); z <= floor(maxZ); z++) {
+        int x1 = lastCell(maxX), y1 = lastCell(maxY), z1 = lastCell(maxZ);
+        for (int x = floor(minX); x <= x1; x++) {
+            for (int y = floor(minY); y <= y1; y++) {
+                for (int z = floor(minZ); z <= z1; z++) {
                     if (w.at(x, y, z).has(FLUID)) return false;
                 }
             }
         }
         return true;
+    }
+
+    int lastCell(double max) {
+        return floor(max);
     }
 
     private void travel(FastPlayer p, boolean jumping, int near) {
@@ -672,6 +727,30 @@ public final class Movement263 extends Movement189 {
         return kind.has(BlockKind.LADDER) || kind.climbsFrom(world().at(x, y - 1, z));
     }
 
+    void holdEdge(FastPlayer p, double x, double y, double z) {
+        outX = x;
+        outZ = z;
+        if (y > 0.0D || !(p.onGround || p.fallDistance < STEP && !falls(p, 0.0D, 0.0D, STEP - p.fallDistance))) return;
+        double stepX = Math.signum(x) * 0.05D;
+        double stepZ = Math.signum(z) * 0.05D;
+        while (x != 0.0D && falls(p, x, 0.0D, STEP)) {
+            x = Math.abs(x) <= 0.05D ? 0.0D : x - stepX;
+        }
+        while (z != 0.0D && falls(p, 0.0D, z, STEP)) {
+            z = Math.abs(z) <= 0.05D ? 0.0D : z - stepZ;
+        }
+        while (x != 0.0D && z != 0.0D && falls(p, x, z, STEP)) {
+            x = Math.abs(x) <= 0.05D ? 0.0D : x - stepX;
+            z = Math.abs(z) <= 0.05D ? 0.0D : z - stepZ;
+        }
+        outX = x;
+        outZ = z;
+    }
+
+    boolean arrives(double wanted, double moved) {
+        return moved > EPS || wanted - moved < EPS;
+    }
+
     private void move(FastPlayer p, double x, double y, double z) {
         if (p.inWeb) {
             p.inWeb = false;
@@ -682,25 +761,16 @@ public final class Movement263 extends Movement189 {
             p.motionY = 0.0D;
             p.motionZ = 0.0D;
         }
-        if (p.sneaking && !(y > 0.0D) && (p.onGround || p.fallDistance < STEP && !falls(p, 0.0D, 0.0D, STEP - p.fallDistance))) {
-            double stepX = Math.signum(x) * 0.05D;
-            double stepZ = Math.signum(z) * 0.05D;
-            while (x != 0.0D && falls(p, x, 0.0D, STEP)) {
-                x = Math.abs(x) <= 0.05D ? 0.0D : x - stepX;
-            }
-            while (z != 0.0D && falls(p, 0.0D, z, STEP)) {
-                z = Math.abs(z) <= 0.05D ? 0.0D : z - stepZ;
-            }
-            while (x != 0.0D && z != 0.0D && falls(p, x, z, STEP)) {
-                x = Math.abs(x) <= 0.05D ? 0.0D : x - stepX;
-                z = Math.abs(z) <= 0.05D ? 0.0D : z - stepZ;
-            }
+        if (p.sneaking) {
+            holdEdge(p, x, y, z);
+            x = outX;
+            z = outZ;
         }
         collide(p, x, y, z);
         double dx = outX, dy = outY, dz = outZ;
         double minX = p.minX, minY = p.minY, minZ = p.minZ, maxX = p.maxX, maxY = p.maxY, maxZ = p.maxZ;
         double moved = dx * dx + dy * dy + dz * dz;
-        if (moved > EPS || x * x + y * y + z * z - moved < EPS) {
+        if (arrives(x * x + y * y + z * z, moved)) {
             place(p, p.posX + dx, p.posY + dy, p.posZ + dz);
         }
         boolean wallX = !same(x, dx);
@@ -711,30 +781,37 @@ public final class Movement263 extends Movement189 {
         if (p.collidedHorizontally && soft(p, dx, dz)) p.medium |= MEDIUM_SOFT_WALL;
         seenGround = false;
         if (p.onGround) support(p, dx, dz);
-        if (!p.inWater && (crossedNear & BlockKind.WATER) != 0) soak(p, crossedNear);
+        if (!p.inWater && (crossedNear & BlockKind.WATER) != 0) splash(p, crossedNear);
         if ((crossedNear & BlockKind.LAVA) != 0 && touchesFluid(p, BlockKind.LAVA)) p.medium |= MEDIUM_REFUSED;
-        if (dy < 0.0D && !p.inWater) p.fallDistance = (float) ((double) p.fallDistance - dy);
+        fall(p, dy);
         if (p.onGround) p.fallDistance = 0.0F;
         if (wallX) p.motionX = -p.motionX * 0.0D;
         if (wallZ) p.motionZ = -p.motionZ * 0.0D;
-        if (p.collidedVertically) {
-            double bounce = p.onGround && !p.sneaking && -p.motionY > MovementRules.GRAVITY ? bounce(below(p)) : 0.0D;
-            if (bounce > 0.0D) {
-                double share = dy / p.motionY;
-                p.motionY = (share * MovementRules.GRAVITY - p.motionY) * (1.0D + share * (FALL_DRAG - 1.0D)) * bounce;
-            } else {
-                p.motionY = 0.0D;
-            }
-        }
+        if (p.collidedVertically) land(p, dy);
+        settle(p, dx, dy, dz, minX, minY, minZ, maxX, maxY, maxZ, Math.abs(x) < Math.abs(z));
+    }
+
+    void settle(FastPlayer p, double dx, double dy, double dz, double minX, double minY, double minZ,
+                double maxX, double maxY, double maxZ, boolean zFirst) {
         slowDown(p);
-        inside(p, minX, minY, minZ, maxX, maxY, maxZ, dx, dy, dz, Math.abs(x) < Math.abs(z));
+        inside(p, minX, minY, minZ, maxX, maxY, maxZ, dx, dy, dz, zFirst);
+    }
+
+    void land(FastPlayer p, double dy) {
+        double bounce = p.onGround && !p.sneaking && -p.motionY > MovementRules.GRAVITY ? bounce(below(p)) : 0.0D;
+        if (bounce > 0.0D) {
+            double share = dy / p.motionY;
+            p.motionY = (share * MovementRules.GRAVITY - p.motionY) * (1.0D + share * (FALL_DRAG - 1.0D)) * bounce;
+        } else {
+            p.motionY = 0.0D;
+        }
     }
 
     private static boolean same(double a, double b) {
         return Math.abs(b - a) < SAME;
     }
 
-    private void slowDown(FastPlayer p) {
+    final void slowDown(FastPlayer p) {
         BlockKind in = world().at(floor(p.posX), floor(p.posY), floor(p.posZ));
         BlockKind slow = in;
         if (!in.has(BlockKind.SOUL_SAND | HONEY | PLAIN_WATER)) {
@@ -752,10 +829,10 @@ public final class Movement263 extends Movement189 {
         }
     }
 
-    private static boolean soft(FastPlayer p, double dx, double dz) {
+    private boolean soft(FastPlayer p, double dx, double dz) {
         float rad = p.yaw * DEGREES;
-        double sin = McSineTable.sinStep262(rad);
-        double cos = McSineTable.cosStep262(rad);
+        double sin = sin(rad);
+        double cos = cos(rad);
         double gx = (double) p.moveStrafe * cos - (double) p.moveForward * sin;
         double gz = (double) p.moveForward * cos + (double) p.moveStrafe * sin;
         double a = gx * gx + gz * gz;
@@ -768,7 +845,7 @@ public final class Movement263 extends Movement189 {
         return kind.has(BlockKind.SLIME) ? 1.0D : kind.has(BlockKind.BED) ? BED_BOUNCE : 0.0D;
     }
 
-    private BlockKind below(FastPlayer p) {
+    final BlockKind below(FastPlayer p) {
         int y = floor(p.posY - BELOW_LEGACY);
         if (!p.onGround) return world().at(floor(p.posX), y, floor(p.posZ));
         BlockKind ground = world().at(groundX, groundY, groundZ);
@@ -859,7 +936,7 @@ public final class Movement263 extends Movement189 {
         return clear(p.minX + EPS, p.minY + EPS, p.minZ + EPS, p.maxX - EPS, p.posY + (double) height - EPS, p.maxZ - EPS);
     }
 
-    private boolean falls(FastPlayer p, double x, double z, float depth) {
+    boolean falls(FastPlayer p, double x, double z, float depth) {
         return clear(p.minX + EPS + x, p.minY - (double) depth - EPS, p.minZ + EPS + z,
                 p.maxX - EPS + x, p.minY, p.maxZ - EPS + z);
     }
@@ -881,7 +958,7 @@ public final class Movement263 extends Movement189 {
         return false;
     }
 
-    private static double fluidHeight(BlockKind kind, BlockKind above) {
+    static double fluidHeight(BlockKind kind, BlockKind above) {
         int liquid = kind.flags & FLUID;
         if (above.has(liquid)) return 1.0D;
         return ownHeight(kind);
@@ -926,11 +1003,16 @@ public final class Movement263 extends Movement189 {
         }
     }
 
-    private void crosses(FastPlayer p, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+    final void crosses(FastPlayer p, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        cells(p, floor(minX + INSIDE_EPS), floor(minY + INSIDE_EPS), floor(minZ + INSIDE_EPS),
+                floor(maxX - INSIDE_EPS), floor(maxY - INSIDE_EPS), floor(maxZ - INSIDE_EPS));
+    }
+
+    final void cells(FastPlayer p, int x0, int y0, int z0, int x1, int y1, int z1) {
         FastWorld w = world();
-        for (int x = floor(minX + INSIDE_EPS); x <= floor(maxX - INSIDE_EPS); x++) {
-            for (int y = floor(minY + INSIDE_EPS); y <= floor(maxY - INSIDE_EPS); y++) {
-                for (int z = floor(minZ + INSIDE_EPS); z <= floor(maxZ - INSIDE_EPS); z++) {
+        for (int x = x0; x <= x1; x++) {
+            for (int y = y0; y <= y1; y++) {
+                for (int z = z0; z <= z1; z++) {
                     BlockKind kind = w.at(x, y, z);
                     if (kind.has(OTHER_RULES)) {
                         p.medium |= MEDIUM_REFUSED;
@@ -947,7 +1029,7 @@ public final class Movement263 extends Movement189 {
         }
     }
 
-    private void collide(FastPlayer p, double x, double y, double z) {
+    void collide(FastPlayer p, double x, double y, double z) {
         outX = x;
         outY = y;
         outZ = z;
@@ -1003,7 +1085,7 @@ public final class Movement263 extends Movement189 {
         return n;
     }
 
-    private void slide(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double x, double y, double z) {
+    final void slide(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double x, double y, double z) {
         outX = x;
         outY = y;
         outZ = z;
@@ -1051,12 +1133,12 @@ public final class Movement263 extends Movement189 {
         return false;
     }
 
-    private boolean clear(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+    final boolean clear(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         gather(minX, minY, minZ, maxX, maxY, maxZ);
         return listSize == 0;
     }
 
-    private void gather(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+    final void gather(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         listSize = 0;
         int x0 = floor(minX), y0 = floor(minY), z0 = floor(minZ);
         int x1 = floor(maxX), y1 = floor(maxY), z1 = floor(maxZ);
@@ -1101,12 +1183,12 @@ public final class Movement263 extends Movement189 {
         }
     }
 
-    private static int floor(double v) {
+    static int floor(double v) {
         int i = (int) v;
         return v < (double) i ? i - 1 : i;
     }
 
-    private static int ceil(double v) {
+    static int ceil(double v) {
         int i = (int) v;
         return v > (double) i ? i + 1 : i;
     }

@@ -370,6 +370,7 @@ public final class PlanSearch {
     private volatile int goalFrom = Integer.MAX_VALUE;
     private int least;
     private volatile int reached;
+    private volatile long[] reachedAt = new long[0];
     private int longer;
     private volatile long crewUntil;
     private volatile long mostWork;
@@ -466,6 +467,10 @@ public final class PlanSearch {
 
     void rest() {
         mostWork = 0L;
+    }
+
+    void rest(long after) {
+        mostWork = Math.min(mostWork, work.get() + after);
     }
 
     private synchronized void call() {
@@ -1294,13 +1299,28 @@ public final class PlanSearch {
         return TO_GOAL;
     }
 
+    private synchronized void reaches(int target) {
+        if (target <= reached) {
+            return;
+        }
+        long[] at = Arrays.copyOf(reachedAt, Math.max(reachedAt.length, target + 1));
+        Arrays.fill(at, reached + 1, target + 1, System.nanoTime());
+        reachedAt = at;
+        reached = target;
+    }
+
+    public long nanosOn(int target) {
+        long[] at = reachedAt;
+        return target < 0 || target >= at.length ? 0L : System.nanoTime() - at[target];
+    }
+
     private Task ahead(final int target) {
         return new Task(Stage.MAP, new PlanLevel(first, target, behind(target), goalFrom < target ? TO_GOAL : BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 forward.remaining(target);
                 forward.remainingWithoutLadders(target);
-                reached = Math.max(reached, target);
+                reaches(target);
                 if (splitAt(target)) {
                     plan(target, TO_GOAL, PlanAlive.Aim.TO_GOAL, 0L);
                     plan(target, BY_LADDER, PlanAlive.Aim.TO_LADDER, 0L);

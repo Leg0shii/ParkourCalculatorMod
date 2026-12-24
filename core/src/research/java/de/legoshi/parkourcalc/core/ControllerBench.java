@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
+import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.ButtonRay;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
@@ -10,6 +11,8 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.Movement263;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.fastsim.RouteBenchSuite;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
@@ -70,12 +73,16 @@ public final class ControllerBench {
         String tasPath = System.getProperty("pkc.probe.tas");
         SaveFile tas = SaveIO.parseSafe(new String(Files.readAllBytes(Paths.get(tasPath)), StandardCharsets.UTF_8));
         FastWorld base = FastParityRun.loadWorld(Paths.get(System.getProperty("pkc.probe.world")));
+        MovementRules rules = MovementRules.forVersion(System.getProperty("pkc.ctl.rules", "1.8.9"));
+        base.play(rules);
+        if (rules.carriedPosition) rekind(base);
         List<FastParityRun.OverrideRow> overrides = FastParityRun.loadOverrides(System.getProperty("pkc.probe.overrides"));
         double seconds = Double.parseDouble(System.getProperty("pkc.suite.seconds", "60"));
         int threads = Integer.getInteger("pkc.probe.threads", 2);
         int presses = Integer.getInteger("pkc.ctl.presses", 2);
         boolean warmup = Boolean.getBoolean("pkc.ctl.warmup");
         String only = System.getProperty("pkc.suite.only", "");
+        GameLoad.start();
         for (String line : Files.readAllLines(Paths.get(System.getProperty("pkc.suite.segments")), StandardCharsets.UTF_8)) {
             if (line.trim().isEmpty()) continue;
             String[] f = line.trim().split("\\s+");
@@ -229,6 +236,7 @@ public final class ControllerBench {
             c.poll();
         }
         if (c.pathChoice() != null) swaps(rig, c);
+        System.out.println("  work: " + c.workNote());
         boolean lands = last > 0 && rig.lands(c.insertedAt(), last);
         boolean valid = lands && rig.sameAfterSaving(c.insertedAt(), last);
         System.out.println(String.format(Locale.ROOT, "CTL %s %s threads %d | first %s | final %s | total %.1f s%s, real %.1f s | %s%s", name, how, threads,
@@ -239,6 +247,10 @@ public final class ControllerBench {
                 c.retryTick() > 0 ? " | from retry tick " + c.retryTick() : ""));
         for (Map.Entry<Integer, List<InputRow>> e : kept.entrySet()) {
             Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + "." + e.getKey()), rig.absolute(keptAt, e.getValue()).getBytes(StandardCharsets.UTF_8));
+        }
+        if (last > 0 && System.getProperty("pkc.ctl.absOut") != null) {
+            int at = c.insertedAt();
+            Files.write(Paths.get(System.getProperty("pkc.ctl.absOut") + ".final"), rig.absolute(at, new ArrayList<InputRow>(rig.inputs.getRows().subList(at, at + last))).getBytes(StandardCharsets.UTF_8));
         }
         if (TAIL > 0 && last > 0) System.out.println("  " + rig.afterwards(c.insertedAt(), last));
         if (c.pressedAt() >= 0) System.out.println("  " + rig.click(c.pressedAt()));
@@ -532,7 +544,7 @@ public final class ControllerBench {
                 inputs.getBlockOverrides().add(new BlockOverride(r.startTick, r.endTick, r.x, r.y, r.z, r.block, r.before));
             }
             for (int i = 0; i < end; i++) inputs.getRows().add(RouteBenchSuite.row(tas.rows.get(i)));
-            model = new FastSimulator(new Movement189(world));
+            model = new FastSimulator(Movement189.on(world));
             model.setPatchHandler(new Patcher(world));
             parity = replay(tas, end);
             real = resuming(model);
@@ -560,8 +572,21 @@ public final class ControllerBench {
         private void end() {
             if (Boolean.getBoolean("pkc.ctl.span")) controller.addNextEnd();
             else controller.addEnd();
-            state.setFootprint(controller.endIndex(), Double.parseDouble(goal[3]), Double.parseDouble(goal[4]),
-                    Double.parseDouble(goal[5]), Double.parseDouble(goal[6]), Double.parseDouble(goal[7]));
+            double[] box = new double[4];
+            boolean open = false;
+            for (int i = 0; i < 4; i++) {
+                box[i] = Double.parseDouble(goal[3 + i]);
+                open |= Double.isInfinite(box[i]);
+            }
+            if (!open) {
+                state.setFootprint(controller.endIndex(), box[0], box[1], box[2], box[3], Double.parseDouble(goal[7]));
+                return;
+            }
+            for (int i = 0; i < 4; i++) {
+                if (Double.isInfinite(box[i])) continue;
+                state.putScalarReplacingDirection(controller.endIndex(), Constraint.scalar(i < 2 ? Constraint.Field.X : Constraint.Field.Z,
+                        i % 2 == 0 ? Constraint.Op.GE : Constraint.Op.LE, box[i]));
+            }
         }
 
         void undo() {
@@ -739,6 +764,17 @@ public final class ControllerBench {
         }
     }
 
+    private static void rekind(FastWorld world) {
+        for (int x = world.minX(); x <= world.maxX(); x++) {
+            for (int z = world.minZ(); z <= world.maxZ(); z++) {
+                for (int y = world.minY(); y <= world.maxY(); y++) {
+                    BlockKind k = world.at(x, y, z);
+                    if (k != BlockKind.EMPTY) world.set(x, y, z, Movement263.kind(k.id, k.meta, k.slipperiness, k.boxes, false));
+                }
+            }
+        }
+    }
+
     private static void patch(FastWorld world, List<BlockPatch> list) {
         for (BlockPatch p : list) {
             BlockKind kind = FastParityRun.kindOf(p.block);
@@ -819,8 +855,9 @@ public final class ControllerBench {
 
         @Override
         public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
+            if (Boolean.getBoolean("pkc.ctl.noFast")) return null;
             snapshotCells.addAndGet((long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1));
-            FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1);
+            FastWorld out = new FastWorld(x0, y0, z0, x1, y1, z1).play(base.rules());
             for (int y = Math.max(y0, base.minY()); y <= Math.min(y1, base.maxY()); y++) {
                 for (int z = Math.max(z0, base.minZ()); z <= Math.min(z1, base.maxZ()); z++) {
                     for (int x = Math.max(x0, base.minX()); x <= Math.min(x1, base.maxX()); x++) {

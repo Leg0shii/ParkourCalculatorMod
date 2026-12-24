@@ -301,6 +301,7 @@ public class RouteFeedTest {
         feed.take();
         awaitCalm(0);
         quietFor(LONG_QUIET_NANOS);
+        feed.calmEndsAfter(1_000_000_000L);
         long began = System.nanoTime();
         feed.finish();
         long millis = (System.nanoTime() - began) / 1_000_000L;

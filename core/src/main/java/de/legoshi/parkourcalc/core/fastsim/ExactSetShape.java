@@ -264,7 +264,7 @@ final class ExactSetShape {
             }
         }
 
-        int close(double[] b, int[] before, int[] after, double scale) {
+        int close(double[] b, int[] before, int[] after, int[] todo, double scale) {
             int bad = 0;
             double last = b[n - 1];
             double here = b[0];
@@ -275,7 +275,6 @@ final class ExactSetShape {
                 here = next;
             }
             if (bad == 0) return 0;
-            int[] todo = new int[bad + 2 * n];
             System.arraycopy(before, 0, todo, 0, bad);
             for (int j = 0; j < n; j++) {
                 before[j] = j - 1;

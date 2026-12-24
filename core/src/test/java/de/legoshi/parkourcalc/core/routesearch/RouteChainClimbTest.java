@@ -20,6 +20,7 @@ import static org.junit.Assert.assertTrue;
 
 public class RouteChainClimbTest {
 
+    private static final int MOST_ROUNDS = 20;
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind VINE = BlockKind.of("minecraft:vine", 1, 0.6F, new double[0]);
 
@@ -119,6 +120,10 @@ public class RouteChainClimbTest {
         crew.climbing(1);
         List<int[]> together = new ArrayList<int[]>();
         long same = keys(crew, together);
+        for (int round = 0; round < MOST_ROUNDS && crew.helped() == 0; round++) {
+            together.clear();
+            same = keys(crew, together);
+        }
         crew.climbing(-1);
         over.set(true);
         for (Thread thread : helping) {

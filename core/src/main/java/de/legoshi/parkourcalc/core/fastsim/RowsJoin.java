@@ -336,6 +336,11 @@ public final class RowsJoin {
         }
         RowsReturn.Result hit = RowsReturn.back(later, s.at.copy(), Arrays.copyOfRange(keys, to, to + most), Arrays.copyOfRange(yaws, to, to + most), Arrays.copyOfRange(states, to, to + most + 1), 1, most, Math.max(0L, until - RowsReturn.cpu()));
         out.note += (out.note.isEmpty() ? "" : " | ") + String.format(Locale.ROOT, "%d %.2f ", to, apart(s.at, states[to])) + hit.note;
+        if (hit.keys == null && hit.closeKeys != null) {
+            hit.keys = hit.closeKeys;
+            hit.yaws = hit.closeYaws;
+            hit.ticks = hit.closeKeys.length;
+        }
         if (hit.keys == null) {
             return false;
         }

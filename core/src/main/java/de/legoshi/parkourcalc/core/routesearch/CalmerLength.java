@@ -37,7 +37,8 @@ public final class CalmerLength {
     public static final boolean ON = !"false".equals(System.getProperty("pkc.route.calmerLength"));
     static final double MOST_TURN = 60.0;
     private static final int MORE = Integer.getInteger("pkc.route.calmerLengthTicks", 1);
-    private static final double CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthFrom", "2.5"));
+    private static final double CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthFrom", RouteStyle.ON ? "5" : "2.5"));
+    private static final double CALM_TICK = 0.25;
     private static final double WORTH_A_TICK = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShare", "0.75"));
     private static final double SMALLER_TURN = 6.0;
     private static final double SAME_SUM = 1.05;
@@ -65,8 +66,12 @@ public final class CalmerLength {
         this.config = config;
     }
 
-    static boolean calm(double[] turns) {
-        return turns[2] <= MOST_TURN && calm(turns[3]);
+    static boolean calm(double[] turns, int ticks) {
+        return turns[2] <= MOST_TURN && calm(turns[3], ticks);
+    }
+
+    static boolean calm(double score, int ticks) {
+        return score <= (RouteStyle.ON ? Math.max(CALM, CALM_TICK * ticks) : CALM);
     }
 
     public static boolean calm(double score) {
