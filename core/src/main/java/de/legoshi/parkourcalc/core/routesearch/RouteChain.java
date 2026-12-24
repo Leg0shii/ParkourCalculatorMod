@@ -277,6 +277,7 @@ public final class RouteChain {
     private static final double REACH_FAR = Double.parseDouble(System.getProperty("pkc.route.chainReachFar", "2.5"));
     private static final int MOST_HOPPED = 12;
     private static final int MOST_HOP_TURNS = 8;
+    private static final boolean HOPS_OVER_SLIME = !"false".equals(System.getProperty("pkc.route.chainHopsOverSlime"));
     private static final int QUICK_SEEDS = Integer.getInteger("pkc.route.chainQuickSeeds", 5);
     private static final long QUICK_TINY = 200_000L;
     private static final double QUICK_NEAR = 0.4;
@@ -919,7 +920,7 @@ public final class RouteChain {
             boolean asked = false;
             for (; seed <= QUICK_SEEDS && !enough && !over() && cpu() < ends; seed++) {
                 boolean tiny = seed < QUICK_SEEDS;
-                if (HOPS_SOONER && !tiny && all.isEmpty() && nearest < HOPS_NEAR) {
+                if (HOPS_SOONER && !tiny && all.isEmpty() && nearest < HOPS_NEAR && (stuck() || HOPS_OVER_SLIME && from.node.bounce > 0.0)) {
                     asked = true;
                     misses.merge(key(from, to), nearest, Math::min);
                     hopped = before(nearest);
@@ -1015,7 +1016,7 @@ public final class RouteChain {
         }
 
         private boolean before(double nearest) {
-            if (!HOPS || nearest >= HOPS_NEAR || from.before == null || from.before.node == from.node || !from.before.player.onGround || !from.before.node.stands()) {
+            if (!HOPS || nearest >= HOPS_NEAR || from.before == null || from.before.node == from.node || !from.before.player.onGround || !from.before.node.stands() || !stuck() && !(HOPS_OVER_SLIME && from.node.bounce > 0.0)) {
                 return false;
             }
             int turn = hopTurns.merge(Arrays.<Object>asList(from.before.node, from.node, to), 1, Integer::sum) - 1;
@@ -1063,7 +1064,7 @@ public final class RouteChain {
         }
 
         private boolean hops() {
-            boolean asks = HOPS && joint && between != null && !swims && !further && hopped < MOST_HOPPED && landed == Integer.MAX_VALUE && !settled() && from.player.onGround && from.node.stands() && between.stands() && to.stands() && stuck()
+            boolean asks = HOPS && joint && between != null && !swims && !further && hopped < MOST_HOPPED && landed == Integer.MAX_VALUE && !settled() && from.player.onGround && from.node.stands() && between.stands() && to.stands() && (stuck() || HOPS_OVER_SLIME && between.bounce > 0.0)
                     && misses.getOrDefault(key(between, to, false), Double.POSITIVE_INFINITY) < HOPS_NEAR;
             if (!asks) {
                 return false;
