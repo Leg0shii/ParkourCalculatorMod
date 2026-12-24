@@ -350,7 +350,7 @@ public final class Application {
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onRouteShown);
         keepRoutes();
-        routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive());
+        routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive() || dragController.isDragging() || yawGizmo.isEngaged());
         routeSearch.setPlaceAt(row -> {
             TickState at = boxController.getState(row);
             return at == null ? null : at.position;
