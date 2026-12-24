@@ -980,16 +980,12 @@ public final class RouteSearchController {
         }
         if (!ready || beforeAsked || now - beforeSince < RouteBefore.WAIT_NANOS || remote != null && !remote.state().done || !RouteHelper.isReady()) return;
         beforeAsked = true;
-        int e = startIndex();
+        RouteKeeper.Ask ask = endAsk();
+        if (ask == null) return;
+        int e = ask.first;
         int next = endIndex();
-        if (next < e || next >= inputData.size() || !isClosing(next) || !oldPress.isEmpty()) return;
-        FastRoute.Start from = keeper.read(e);
-        if (from == null) return;
-        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(next).getConstraints());
-        ConstraintGoal where = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), from.position.y));
-        int[] box = FastRoute.box(from.position, where.region());
-        if (box == null || !FastRoute.inReach(from.position, plain.region()) || RouteChunks.refusal(mc, from.position, plain.region()) != null) return;
-        RouteKeeper.Ask ask = new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), where, pressesButtons.getAsBoolean() ? 1 : 0, 0L, 0, 0L, frozenPatches(), rules());
+        int[] box = FastRoute.box(ask.place, ask.where.region());
+        if (box == null || RouteChunks.refusal(mc, ask.place, ask.where.region()) != null) return;
         if (keeper.knows(ask)) return;
         List<RouteKept> near = NEAR ? keeper.near(ask) : Collections.<RouteKept>emptyList();
         look.begin(ask, near.isEmpty() ? null : new RouteNearRun(ask, near, Integer.MAX_VALUE, MAX_TICKS, true, keeper.store().build()), known -> {
@@ -1004,6 +1000,18 @@ public final class RouteSearchController {
             Sines.follow(mc::sineAndCosine);
             return Sines.kind() == Sines.Kind.ASKED ? null : RouteHelper.press(p, mc);
         });
+    }
+
+    RouteKeeper.Ask endAsk() {
+        int e = startIndex();
+        int next = endIndex();
+        if (next < e || next >= inputData.size() || !isClosing(next) || !oldPress.isEmpty()) return null;
+        FastRoute.Start from = keeper.read(e);
+        if (from == null) return null;
+        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(next).getConstraints());
+        if (!FastRoute.inReach(from.position, plain.region())) return null;
+        ConstraintGoal where = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), from.position.y));
+        return new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), where, pressesButtons.getAsBoolean() ? 1 : 0, 0L, 0, 0L, frozenPatches(), rules());
     }
 
     private String rules() {

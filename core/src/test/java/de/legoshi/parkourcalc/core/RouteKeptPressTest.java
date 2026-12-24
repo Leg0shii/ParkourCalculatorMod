@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -172,5 +173,75 @@ public class RouteKeptPressTest {
         Rig rig = new Rig(other, idle(LEAD));
         rig.press();
         assertNotEquals(RouteKeptRun.SOURCE, rig.controller.liveSource());
+    }
+
+    private static final class Told implements RouteRun {
+        final List<InputRow> rows;
+        final int first;
+        final boolean proven;
+        boolean told;
+
+        Told(List<InputRow> rows, int first, boolean proven) {
+            this.rows = rows;
+            this.first = first;
+            this.proven = proven;
+        }
+
+        @Override
+        public RouteHelperWire.State state() {
+            RouteHelperWire.State s = new RouteHelperWire.State();
+            s.over = true;
+            s.done = true;
+            s.verdict = new ExactVerdict(ExactVerdict.State.SETTLED, rows.size(), proven ? rows.size() - 1 : 0, "", 0.0);
+            return s;
+        }
+
+        @Override
+        public boolean broken() {
+            return false;
+        }
+
+        @Override
+        public RouteHelperWire.Route take() {
+            if (told) return null;
+            told = true;
+            RouteHelperWire.Route r = new RouteHelperWire.Route();
+            r.first = first;
+            r.rows = rows;
+            return r;
+        }
+
+        @Override
+        public void stop() {
+        }
+
+        @Override
+        public void forget() {
+        }
+    }
+
+    private static String pressAfterLooking(boolean proven, String name) throws Exception {
+        RouteStore store = new RouteStore(null, name);
+        Rig rig = new Rig(store, idle(LEAD));
+        RouteKeeper.Ask ask = rig.controller.endAsk();
+        RouteBefore look = new RouteBefore(new ArrayWorldAccess(rig.world, rig.game), new RouteCrew(), rig.controller.keeper(), 300);
+        look.begin(ask, null, known -> new Told(first, ask.first, proven));
+        look.poll();
+        assertFalse(look.running());
+        for (int i = 0; i < 500 && store.size() == 0; i++) Thread.sleep(10L);
+        assertEquals(1, store.size());
+        assertEquals(proven, rig.controller.keeper().knows(ask));
+        assertEquals(first.size(), rig.press().size());
+        return rig.controller.liveSource();
+    }
+
+    @Test
+    public void aRouteProvenBeforeThePressIsShownAtOnce() throws Exception {
+        assertEquals(RouteKeptRun.SOURCE, pressAfterLooking(true, "c"));
+    }
+
+    @Test
+    public void anUnprovenRouteFoundBeforeThePressStartsTheSearch() throws Exception {
+        assertNotEquals(RouteKeptRun.SOURCE, pressAfterLooking(false, "d"));
     }
 }
