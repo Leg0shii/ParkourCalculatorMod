@@ -167,6 +167,9 @@ public final class RouteSearchController {
     private static final int SWAP_LATELY = Integer.getInteger("pkc.route.swapLately", 3);
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
+    private static final double PLAN_ALONE = Double.parseDouble(System.getProperty("pkc.route.planAlone", "0"));
+    private static final long PLAN_ALONE_NANOS = Long.getLong("pkc.route.planAloneMs", 2500L) * 1_000_000L;
+    private static final String[] WAIT_FOR_PLAN = System.getProperty("pkc.route.waitForPlan", "search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact").split(",");
     private static final String NARROW_FRONT = "100:";
     private static final int LIMIT = limit(Runtime.getRuntime().availableProcessors());
     private static final int SEARCH_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.searchLimit", Math.max(LIMIT, Math.min(8, Runtime.getRuntime().availableProcessors() - 1)));
@@ -4133,6 +4136,7 @@ public final class RouteSearchController {
             return;
         }
         own.takeTurns(0);
+        holdOthers(own, false);
         boolean helps = backJob != null || longerJob != null || pressJob != null || joining != null;
         if (LIMIT > 0) own.limit(!ending ? 0 : helps ? LIMIT : 1);
         if (!ending || exact != null || backJob != null || longerJob != null || pressJob != null || joining != null) return;
@@ -4154,7 +4158,19 @@ public final class RouteSearchController {
         if (now - overSince > SLOW_STOP_NANOS) tellSlowStop(own);
     }
 
+    private boolean planAlone(RunGroup own, long now) {
+        return PLAN_ALONE > 0.0 && phase == Phase.RUNNING && feed.ticks() == 0 && pressedAt < 0 && planRun != null && !farAway()
+                && now - searchStartedNanos < PLAN_ALONE_NANOS && own.ledger().sinceMark("plan") < PLAN_ALONE;
+    }
+
+    private void holdOthers(RunGroup own, boolean held) {
+        if (held == othersHeld) return;
+        othersHeld = held;
+        for (String lane : WAIT_FOR_PLAN) own.hold(lane, held);
+    }
+
     private void share(RunGroup own) {
+        holdOthers(own, planAlone(own, System.nanoTime()));
         if (feed.ticks() != markedTicks) {
             markedTicks = feed.ticks();
             if (markedTicks > 0) own.ledger().mark();
@@ -4176,6 +4192,8 @@ public final class RouteSearchController {
         shared = shares;
         swapWeight = swap;
     }
+
+    private boolean othersHeld;
 
     private boolean exactLeads() {
         return feed.quietNanos() >= EXACT_AFTER_NANOS || EXACT_LEADS && feed.lately("exact", 1);

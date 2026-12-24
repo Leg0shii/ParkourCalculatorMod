@@ -1033,9 +1033,14 @@ public final class WaveRoute {
         config.threads = crew();
         config.nanos = slim ? shared(LEAN_LONGER) : config.nanos;
         config.cancelled = () -> cancelled;
-        CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, this::planCalm, config);
+        if (RouteSmoothing.ON) {
+            config.threads = RouteSmoothing.THREADS;
+            config.nanos = RouteSmoothing.longerNanos(shown.size() + 1);
+            config.cancelled = this::wrappedUp;
+        }
+        CalmerLength longer = new CalmerLength(world, worlds, origin(), goal, RouteSmoothing.ON ? this::smootherCalm : this::planCalm, config);
         PlanCalm.Result calm = longer.seek(routes, known);
-        List<InputRow> rows = calm == null ? null : even(calm.keys, calm.yaws);
+        List<InputRow> rows = calm == null ? null : RouteSmoothing.ON ? calmRows(calm.keys, calm.yaws) : even(calm.keys, calm.yaws);
         offer(longer, rows, shown, shortest);
     }
 
@@ -1687,6 +1692,11 @@ public final class WaveRoute {
         }
         calmNote += " | steps " + steps;
         return calmChoices.isEmpty() ? null : calmChoices.get(0);
+    }
+
+    private PlanCalm.Result smootherCalm(int[] keys, float[] yaws, PlanCalm.Config config) {
+        return RouteSmoothing.calm(new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, keys, yaws,
+                RouteSmoothing.THREADS, RouteSmoothing.longerCoreNanos(keys.length), () -> wrappedUp() || config.cancelled.getAsBoolean()));
     }
 
     private void show(RouteSmoothing.Way way) {

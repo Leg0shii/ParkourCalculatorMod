@@ -9,6 +9,8 @@ public final class RouteSmoothing {
 
     private static final String CHOSEN = System.getProperty("pkc.route.smoother", "");
     private static final long CORE_NANOS = Long.getLong("pkc.route.smootherMs", 1600L) * 1_000_000L;
+    private static final long LONGER_NANOS = Long.getLong("pkc.route.smootherLongerMs", 1200L) * 1_000_000L;
+    private static final double LONGER_SHARE = 0.3;
     private static final double TICKS = 50.0;
     private static final long APART_NANOS = Long.getLong("pkc.route.smootherShowMs", 150L) * 1_000_000L;
     private static final double GAIN = 1.0e-9;
@@ -68,12 +70,34 @@ public final class RouteSmoothing {
         }
     }
 
+    static PlanCalm.Result calm(RouteSmoother.Task task) {
+        PlanCalm.Result out = new PlanCalm.Result();
+        RouteSmoothing smoothing = new RouteSmoothing(fresh(), task, () -> false, way -> {
+            out.keys = way.keys;
+            out.yaws = way.yaws;
+        });
+        out.keys = task.keys();
+        out.yaws = task.yaws();
+        out.found = task.lands(out.keys, out.yaws);
+        out.note = smoothing.run();
+        out.cost = smoothing.least;
+        return out;
+    }
+
     static RouteSmoother fresh() {
         return SMOOTHER.get();
     }
 
     static long coreNanos(int ticks) {
         return (long) (CORE_NANOS * Math.max(1.0, ticks / TICKS));
+    }
+
+    static long longerNanos(int ticks) {
+        return (long) (LONGER_NANOS * Math.max(1.0, ticks / TICKS));
+    }
+
+    static long longerCoreNanos(int ticks) {
+        return (long) (LONGER_SHARE * coreNanos(ticks));
     }
 
     String run() {
