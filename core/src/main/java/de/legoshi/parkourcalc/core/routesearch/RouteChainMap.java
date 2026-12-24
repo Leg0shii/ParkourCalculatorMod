@@ -1132,8 +1132,15 @@ final class RouteChainMap {
         return false;
     }
 
-    boolean lifts(Node on, Node from, double bounce) {
-        double most = Math.max(on.bare, from.bare) + spared(on, from);
+    double leastEased(Node from, Node to) {
+        if (!EASES_BOUNCES || leeway <= 0.0 || to.bounce <= 0.0) {
+            return least(from, to);
+        }
+        return to.wants.computeIfAbsent(-1 - from.id, key -> needed(to, Math.max(to.bare, from.bare) + leeway)) - HIGHER;
+    }
+
+    boolean lifts(Node on, Node from, double bounce, boolean eased) {
+        double most = Math.max(on.bare, from.bare) + (eased && EASES_BOUNCES ? leeway : spared(on, from));
         for (Hop hop : on.hops.values()) {
             if (!hop.swims && hop.to.part != on.part && hop.to.part != from.part && (on == from || hop.to.surface != on.surface) && hop.to.bare < most && carries(bounce, hop)) {
                 return true;
@@ -1423,7 +1430,7 @@ final class RouteChainMap {
         return out;
     }
 
-    private static boolean carries(double bounce, Hop hop) {
+    static boolean carries(double bounce, Hop hop) {
         double rise = hop.to.height - hop.from.height;
         double y = 0.0;
         int high = 0;
