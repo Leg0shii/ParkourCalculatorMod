@@ -11,9 +11,10 @@ public final class RouteSoloChain implements RouteEngine {
     private static final long MOST_NANOS = Long.getLong("pkc.route.soloChainMostMs", 90000L) * 1_000_000L;
 
     private static final long SECOND_NANOS = Long.getLong("pkc.route.soloChainSecondMs", 8000L) * 1_000_000L;
-    private static final int THREADS = Integer.getInteger("pkc.route.longChainThreads", 1);
+    private static final int THREADS = Integer.getInteger("pkc.route.longChainThreads", 2);
     private static final String SECOND = System.getProperty("pkc.route.soloChainSecond", "");
     private static final long NAP = 20L;
+    private static final int MOST_THREADS = Integer.getInteger("pkc.route.soloChainThreads", Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors() / 4)));
 
     private volatile int shortest = Integer.MAX_VALUE;
     private volatile long gainedAt;
@@ -41,8 +42,9 @@ public final class RouteSoloChain implements RouteEngine {
         };
         Found both = (keys, yaws) -> take(found, keys, yaws);
         RouteChain.Config c = new RouteChain.Config();
-        c.threads = alone ? Math.max(task.threads, THREADS) : task.threads;
-        c.aloneAfter = c.threads > task.threads;
+        c.threads = task.threads;
+        c.growsTo = alone ? Math.max(THREADS, MOST_THREADS) : MOST_THREADS;
+        c.growsSoon = alone && THREADS > 1;
         c.climbs = true;
         c.rushes = true;
         c.exactEnough = true;
