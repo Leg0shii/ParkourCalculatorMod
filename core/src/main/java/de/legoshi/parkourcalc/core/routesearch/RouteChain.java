@@ -835,7 +835,6 @@ public final class RouteChain {
             return out;
         }
 
-
         private boolean before(double nearest) {
             if (!HOPS || nearest >= HOPS_NEAR || from.before == null || from.before.node == from.node || !from.before.player.onGround || !from.before.node.stands()) {
                 return false;
