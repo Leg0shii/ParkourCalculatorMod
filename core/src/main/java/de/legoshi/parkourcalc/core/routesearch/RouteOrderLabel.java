@@ -18,6 +18,8 @@ final class RouteOrderLabel {
         }
     }
 
+    private static final int[][] NO_LOADS = new int[0][];
+
     static final class Turn {
         final int tick;
         final double[] block;
@@ -57,7 +59,7 @@ final class RouteOrderLabel {
     List<List<Turn>> sides;
     double[] jumps;
     String why = "";
-    int[][] loads = new int[0][];
+    int[][] loads = NO_LOADS;
     List<Turn> warm = Collections.emptyList();
     List<List<Turn>> rows;
     double[] worths;

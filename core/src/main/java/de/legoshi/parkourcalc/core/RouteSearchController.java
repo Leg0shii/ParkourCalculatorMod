@@ -173,6 +173,7 @@ public final class RouteSearchController {
     private static final long SIDE_OVER_NANOS = Long.getLong("pkc.route.sideOverMs", 2500L) * 1_000_000L;
     private static final int CALM_LIMIT = Integer.getInteger("pkc.route.calmLimit", 4);
     private static final int LONG_CALM_LIMIT = Integer.getInteger("pkc.route.longCalmLimit", 8);
+    private static final int LONG_LIMIT = Integer.getInteger("pkc.route.longLimit", 8);
     private static final int CALM_BESIDE = Integer.getInteger("pkc.route.calmBeside", CALM_LIMIT);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 8);
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
@@ -280,6 +281,7 @@ public final class RouteSearchController {
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = !"false".equals(System.getProperty("pkc.route.exactStops"));
+    private static final boolean EXACT_RESTS_LONG = !"false".equals(System.getProperty("pkc.route.exactRestsLong"));
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int CHECK_THREADS = Integer.getInteger("pkc.route.checkThreads", 1);
     private static final long CHECK_NANOS = Long.getLong("pkc.route.checkMs", 5_000L) * 1_000_000L;
@@ -794,7 +796,7 @@ public final class RouteSearchController {
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
-        c.rests = this::restsForChain;
+        c.rests = () -> restsForChain() || EXACT_RESTS_LONG && chainAlone();
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
             if (rows == null || feed != own || portfolioStopped || exactClosed) return false;
@@ -3764,6 +3766,7 @@ public final class RouteSearchController {
         boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
         own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
+                : chainAlone() ? Math.min(SEARCH_LIMIT, LONG_LIMIT + (feed.calming() ? CALM_BESIDE / 2 : 0))
                 : Math.min(SEARCH_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
@@ -4526,6 +4529,7 @@ public final class RouteSearchController {
     }
 
     private static final long SWAP_WAIT_NANOS = Long.getLong("pkc.route.swapWaitMs", 2000L) * 1_000_000L;
+    private static final long SWAP_AFTER_NANOS = Long.getLong("pkc.route.swapAfterMs", 5000L) * 1_000_000L;
     private static final int SWAP_SHARE = Integer.getInteger("pkc.route.swapShare", 4);
     private static final int SWAP_CREW = Integer.getInteger("pkc.route.swapCrew", 8);
 
@@ -4616,6 +4620,7 @@ public final class RouteSearchController {
         int before = laneBestTicks;
         try {
             if (laneStop || portfolioStopped) return;
+            w.swapRests(() -> SWAP_AFTER_NANOS > 0L && chainAlone() && feed.quietNanos() < SWAP_AFTER_NANOS);
             w.swapLane(() -> {
                 synchronized (laneLock) {
                     return laneBest;
