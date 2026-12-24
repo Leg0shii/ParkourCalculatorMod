@@ -187,6 +187,7 @@ public final class RouteSearchController {
     private static final boolean RETRY_PLAN_WAITS = Boolean.getBoolean("pkc.route.retryPlanWaits");
     private static final long CARRIED_NANOS = Long.getLong("pkc.route.carriedMs", 2000L) * 1_000_000L;
     private static final int RETRY_PLAN_SHARE = Integer.getInteger("pkc.route.retryPlanShare", 1);
+    private static final boolean READS_BESIDE = !"false".equals(System.getProperty("pkc.route.readsBeside"));
     private static final boolean KEEP_LATER = !"false".equals(System.getProperty("pkc.route.keepLater"));
     private static final boolean JOINS = !"false".equals(System.getProperty("pkc.route.joins"));
     private static final boolean OFFERS = !"false".equals(System.getProperty("pkc.route.offers"));
@@ -450,7 +451,7 @@ public final class RouteSearchController {
     private boolean fastModel = true;
     private int fastBeam = FAST_BEAM;
     private int fastThreads;
-    private FastRoute fast;
+    private volatile FastRoute fast;
     private RouteSearch.Patches searchPatches;
     private Thread worker;
     private volatile Throwable workerError;
@@ -512,6 +513,9 @@ public final class RouteSearchController {
     private boolean freesMiddle;
     private java.util.function.BooleanSupplier pressesButtons = () -> false;
     private IntFunction<Float> pitchAt = row -> 0f;
+    private IntFunction<Vec3dCore> placeAt = row -> null;
+    private volatile boolean noWorldRead;
+    private AfterJob afterJob;
     private RoutePress buttonPress;
     private PressJob pressJob;
     private static final int NOT_YET = 1_000_000;
@@ -637,6 +641,10 @@ public final class RouteSearchController {
         this.prefersCalmer = prefersCalmer;
     }
 
+    void setPlaceAt(IntFunction<Vec3dCore> placeAt) {
+        this.placeAt = placeAt;
+    }
+
     void setPressesButtons(java.util.function.BooleanSupplier pressesButtons, IntFunction<Float> pitchAt) {
         this.pressesButtons = pressesButtons;
         this.pitchAt = pitchAt;
@@ -687,7 +695,7 @@ public final class RouteSearchController {
         RoutePress p = buttonPress;
         if (p == null) return false;
         boolean running = p.running();
-        RoutePress.Found found = pressJob == null ? p.take() : null;
+        RoutePress.Found found = pressJob == null && afterJob == null ? p.take() : null;
         RowsBack back = rowsBack;
         if (found != null && back != null) {
             pressJob = new PressJob(back, fast, found, goal, () -> rowsBack != back);
@@ -1606,8 +1614,9 @@ public final class RouteSearchController {
         searchPatches = p;
         final AABB region = goal.region();
         boolean away = goesAway();
-        fast = away ? null : mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, first, MAX_TICKS));
-        if (fast == null && !away) {
+        final FastRoute.Start from = away || !READS_BESIDE ? null : mc.runOnServerThread(() -> FastRoute.Start.read(simulator, cp));
+        fast = away || READS_BESIDE ? null : mc.runOnServerThread(() -> FastRoute.build(mc, simulator, cp, region, p, first, MAX_TICKS));
+        if (fast == null && !away && !READS_BESIDE) {
             noFastWorld = true;
             fail("Improve does not work on this Minecraft version yet");
             return;
@@ -1634,7 +1643,7 @@ public final class RouteSearchController {
         synchronized (stages) {
             stages.setLength(0);
         }
-        if (!away) launchTrim(human, startPos);
+        if (!away) launchTrim(human, startPos, from);
         else if (!startsHelper(first, startPos)) searchesInside();
     }
 
@@ -1684,8 +1693,8 @@ public final class RouteSearchController {
         return new ConstraintGoal(own);
     }
 
-    private void launchTrim(final List<InputRow> human, final Vec3dCore startPos) {
-        final FastRoute f = fast;
+    private void launchTrim(final List<InputRow> human, final Vec3dCore startPos, final FastRoute.Start from) {
+        final FastRoute read = fast;
         final int index = searchEnd;
         final RouteSearch.Patches patches = searchPatches;
         final ConstraintGoal g = goal;
@@ -1699,8 +1708,29 @@ public final class RouteSearchController {
         wave = null;
         trimCovered = false;
         trimChained = false;
-        worker = crew.thread("pkc-route-shorten", () -> trimWorker(human, f, index, patches, g, template, startPos));
+        noWorldRead = false;
+        worker = crew.thread("pkc-route-shorten", () -> {
+            FastRoute f = read != null ? read : worldFor(from, g.region(), patches, index);
+            if (f != null) trimWorker(human, f, index, patches, g, template, startPos);
+        });
         worker.start();
+    }
+
+    private FastRoute worldFor(FastRoute.Start from, AABB region, RouteSearch.Patches patches, int row) {
+        long t0 = System.nanoTime();
+        SimTrace.enter("snapshot");
+        try {
+            FastRoute f = mc.runOnServerThread(() -> FastRoute.build(mc, from, region, patches, row, MAX_TICKS));
+            noWorldRead = f == null;
+            fast = f;
+            stage("snapshot", t0, 0, 0);
+            return f;
+        } catch (Throwable t) {
+            workerError = failure(t);
+            return null;
+        } finally {
+            SimTrace.enter(null);
+        }
     }
 
     private void pollTrim() {
@@ -1726,9 +1756,14 @@ public final class RouteSearchController {
         if (worker != null && worker.isAlive()) return;
         if ((!portfolioStopped || userStopped) && tasSignature() == rowsSignature) publishTrim();
         if (changed) backJob = null;
-        if (backJob != null || !changed && rowsBack != null && feed.waiting()) return;
+        if (backJob != null || !changed && (rowsBack != null || afterJob != null) && feed.waiting()) return;
         compressor = null;
         shortener = null;
+        if (noWorldRead) {
+            noFastWorld = true;
+            fail("Improve does not work on this Minecraft version yet");
+            return;
+        }
         if (liveTicks > 0) {
             trimBest = liveTicks;
             if (!changed) offerCalmerPath(trimFirst);
@@ -2446,7 +2481,25 @@ public final class RouteSearchController {
         }
     }
 
+    private final class AfterJob {
+        final Thread thread;
+        volatile RowsBack back;
+
+        AfterJob(Supplier<RowsBack> reads) {
+            thread = crew.urgent("pkc-route-after", () -> back = reads.get());
+            thread.start();
+        }
+    }
+
+    private void settleAfter() {
+        AfterJob job = afterJob;
+        if (job == null || job.thread.isAlive()) return;
+        afterJob = null;
+        rowsBack = job.back;
+    }
+
     private RouteFeed.Candidate taken() {
+        if (afterJob != null) return null;
         RowsBack back = rowsBack;
         if (back == null) return feed.take();
         BackJob job = backJob;
@@ -2490,6 +2543,7 @@ public final class RouteSearchController {
     }
 
     private void forgetAfter() {
+        afterJob = null;
         rowsBack = null;
         backJob = null;
         backFit = null;
@@ -2509,8 +2563,10 @@ public final class RouteSearchController {
         Checkpoint end = checkpointAt.apply(next);
         RouteSearch.Patches was = frozenPatches();
         RouteSearch.Patches stays = oldPress.isEmpty() ? was : frozenPatches(this::beforeOld);
-        RowsBack back = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches, was, stays);
-        rowsBack = back;
+        Supplier<RowsBack> reads = !READS_BESIDE ? null
+                : RowsBack.ask(mc, simulator, end, inputData.getRows(), first, next, patches, was, stays, placeAt);
+        if (reads != null) afterJob = new AfterJob(reads);
+        else rowsBack = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches, was, stays);
     }
 
     private void keepAfterSpan(int e, List<InputRow> rows, double pitchSum) {
@@ -4275,6 +4331,7 @@ public final class RouteSearchController {
     }
 
     private void pollRun() {
+        settleAfter();
         if (phase == Phase.RUNNING && remote == null) watchHeap();
         if (phase == Phase.RUNNING && mode == Mode.SHORTEN && remote == null) {
             pollTrim();
@@ -4316,7 +4373,7 @@ public final class RouteSearchController {
             return;
         }
         if (changed) backJob = null;
-        if (backJob != null || !changed && rowsBack != null && feed.waiting()) return;
+        if (backJob != null || !changed && (rowsBack != null || afterJob != null) && feed.waiting()) return;
         if (liveTicks > 0) {
             boolean joined = false;
             if (joining != null) {
@@ -6120,7 +6177,7 @@ public final class RouteSearchController {
     }
 
     private boolean calmerOwn(RouteFeed.Candidate c) {
-        return calmsOwn && liveTicks == 0 && c.same && c.plain.size() == trimFrom && (rowsBack == null || backFit != null);
+        return calmsOwn && liveTicks == 0 && c.same && c.plain.size() == trimFrom && (rowsBack == null && afterJob == null || backFit != null);
     }
 
     private static Throwable failure(Throwable t) {
