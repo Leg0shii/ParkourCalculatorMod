@@ -226,7 +226,7 @@ final class StopRounds {
         return (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20;
     }
 
-    private static final class Frames extends Thread {
+    static final class Frames extends Thread {
         private final List<Double> times = Collections.synchronizedList(new ArrayList<Double>());
         volatile double sink;
 
