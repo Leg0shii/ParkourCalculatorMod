@@ -72,6 +72,7 @@ public final class FileMenu {
     private static final long AUTO_SAVE_PATIENCE_NANOS = 2L * 1_000_000_000L;
     private long autoSaveIntervalNanos = AUTO_SAVE_INTERVAL_NANOS;
     private long autoSaveClockNanos;
+    private long autoSaveHeldNanos;
     private final FilePickerPort filePicker;
     private final Settings settings;
     private final Runnable onSettingsChanged;
@@ -309,8 +310,7 @@ public final class FileMenu {
             autoSaveClockNanos = now;
             return;
         }
-        long waited = now - autoSaveClockNanos - autoSaveIntervalNanos;
-        if (waited < 0L || waited < AUTO_SAVE_PATIENCE_NANOS && controller.isSimulating()) return;
+        if (now - autoSaveClockNanos < autoSaveIntervalNanos || waitsForSimulation(now)) return;
         Result<String> r = controller.save(controller.currentName());
         if (r.ok) {
             recordRecent(r.value);
@@ -318,6 +318,17 @@ public final class FileMenu {
         }
         else setStatus(r.error, true);
         autoSaveClockNanos = now;
+    }
+
+    private boolean waitsForSimulation(long now) {
+        if (!controller.isSimulating()) {
+            autoSaveHeldNanos = 0L;
+            return false;
+        }
+        if (autoSaveHeldNanos == 0L) autoSaveHeldNanos = now;
+        if (now - autoSaveHeldNanos < AUTO_SAVE_PATIENCE_NANOS) return true;
+        autoSaveHeldNanos = 0L;
+        return false;
     }
 
     public void setAutoSaveIntervalNanosForTests(long nanos) {
