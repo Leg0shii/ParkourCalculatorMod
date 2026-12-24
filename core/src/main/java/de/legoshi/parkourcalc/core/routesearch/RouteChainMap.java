@@ -105,6 +105,7 @@ final class RouteChainMap {
         }
     }
 
+    private static final boolean SLOW_FROM = !"false".equals(System.getProperty("pkc.route.chainSlowFrom"));
     private static final double SIDE = 14.0;
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
@@ -128,6 +129,8 @@ final class RouteChainMap {
     private static final int ROUND = 16;
     private static final double JUMP = 0.42;
     private static final int STEPS = 12;
+    private static final int BOUNCED_LATER = 2;
+    static final double LEEWAY = Double.parseDouble(System.getProperty("pkc.route.chainLeeway", "40"));
     private static final boolean SWIMS = !"false".equals(System.getProperty("pkc.route.chainSwims"));
     private static final double POOL_NEAR = 6.0;
     private static final double POOL_ABOVE = 2.65;
@@ -155,6 +158,7 @@ final class RouteChainMap {
     private AABB aimed;
     List<Node> aims;
     private long work;
+    private volatile double leeway;
     private int parts;
     private PlanMap wet;
     String times = "";
@@ -1162,15 +1166,52 @@ final class RouteChainMap {
 
     boolean slow(Node from, Node to) {
         Hop hop = from.hops.get(to);
-        return to.bounce > 0.0 && hop != null && !hop.swims && hop.bounce < Math.max(needed(to) - HIGHER, to.dull + HIGHER);
+        return to.bounce > 0.0 && hop != null && !hop.swims && hop.bounce < Math.max((SLOW_FROM ? wanted(to, from) : needed(to)) - HIGHER, to.dull + HIGHER);
+    }
+
+    boolean bounces(Node from, Node to) {
+        Hop hop = from.hops.get(to);
+        if (!SLOW_FROM || hop == null || hop.swims || from.bounce > 0.0 || to.bounce > 0.0) {
+            return false;
+        }
+        for (Hop first : from.hops.values()) {
+            Hop then = first.to.bounce > 0.0 && !first.swims && !slow(from, first.to) ? first.to.hops.get(to) : null;
+            if (then != null && first.ticks + then.ticks <= hop.ticks + BOUNCED_LATER && carries(first.bounce, then)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    Hop along(Node from, Node to) {
+        Hop best = null;
+        for (Hop hop : to.back.values()) {
+            boolean same = !hop.swims && (hop.from == from || from.stands() && hop.from.stands() && hop.from.part == from.part && hop.from.bounce == 0.0);
+            best = same && (best == null || hop.ticks < best.ticks) ? hop : best;
+        }
+        return best;
+    }
+
+    boolean weakly(Node from, Node to) {
+        Hop hop = from.hops.get(to);
+        return SLOW_FROM && to.bounce > 0.0 && hop != null && !hop.swims && hop.bounce < needed(to) - HIGHER;
     }
 
     double fall(Node on, Node from) {
         if (on.bounce == 0.0) {
             return 0.0;
         }
-        double up = on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare)));
+        double up = wanted(on, from);
         return up == 0.0 ? 0.0 : up / MovementRules.FALL_DRAG + MovementRules.GRAVITY;
+    }
+
+    private double wanted(Node on, Node from) {
+        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + leeway));
+    }
+
+    void eases(double ticks) {
+        leeway = ticks;
+        nodes.forEach(node -> node.wants.clear());
     }
 
     boolean poor(Node on, Node from, double bounce) {

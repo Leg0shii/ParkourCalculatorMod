@@ -137,6 +137,9 @@ final class RouteChainFirst {
         int workers;
         long nanos;
         long idle;
+        double reached;
+        long fresh;
+        long held;
 
         Head(RouteChain chain, RouteChainMap.Node node, FastPlayer root, int since) {
             this.chain = chain;
@@ -144,10 +147,27 @@ final class RouteChainFirst {
             this.root = root;
             this.since = since;
             this.least = node.left;
+            this.reached = node.left;
         }
 
         double load(long now) {
-            return now < idle ? Double.POSITIVE_INFINITY : workers + Math.max(0L, nanos - (chain == null ? 0L : chain.aside())) / SHARE_NANOS + (waits() ? WAITS : 0.0);
+            return now < idle ? Double.POSITIVE_INFINITY : workers + (own() + held) / SHARE_NANOS + (waits() ? WAITS : 0.0);
+        }
+
+        private long own() {
+            return Math.max(0L, nanos - (chain == null ? 0L : chain.aside()));
+        }
+
+        void worked(long spent, long ahead) {
+            long before = own();
+            nanos += spent;
+            if (least < reached - NEARER) {
+                reached = least;
+                fresh = own();
+                held = Math.max(0L, Math.min(held, ahead - own()));
+            } else if (STALE > 1 && since > 0 && own() - fresh > STALE_NANOS) {
+                held += (STALE - 1) * Math.max(0L, own() - before);
+            }
         }
 
         private boolean waits() {
@@ -170,6 +190,9 @@ final class RouteChainFirst {
     private static final double FROM = 60.0;
     private static final double SHARE_NANOS = 2.0e9;
     private static final double WAITS = 4.0;
+    private static final int STALE = Integer.getInteger("pkc.route.chainStale", 4);
+    private static final long STALE_NANOS = Long.getLong("pkc.route.chainStaleMillis", 6_000L) * 1_000_000L;
+    private static final double NEARER = 0.5;
     private static final long REST_MILLIS = 5L;
     private static final long IDLE_NANOS = 20_000_000L;
     private static final double SWAY = 0.7;
@@ -624,7 +647,7 @@ final class RouteChainFirst {
 
     private synchronized void leave(Head head, int step, long nanos) {
         head.workers--;
-        head.nanos += nanos;
+        head.worked(nanos, heads.get(0).own() + heads.get(0).held);
         head.dry |= step == RouteChain.DRY;
         head.idle = step == RouteChain.BUSY ? System.nanoTime() + IDLE_NANOS : 0L;
     }
