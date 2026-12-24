@@ -192,6 +192,8 @@ final class RouteOrder {
     private static final int FITS_TICKS = Integer.getInteger("pkc.order.fits", 90);
     private static final double CLOSE_REAL = 1.0e-7;
     private static final double READS = Double.parseDouble(System.getProperty("pkc.order.reads", "0.6"));
+    private static final boolean TOUCHES_LIGHTLY = !"false".equals(System.getProperty("pkc.order.touchesLightly"));
+    private static final double TOUCHES_FOR = 0.3;
     private static final int MOST_BACK = Integer.getInteger("pkc.order.goesBack", 60);
     private static final double JOINS = 0.25;
     private static final int SPREAD_BEFORE = Integer.getInteger("pkc.order.spreadBefore", 3);
@@ -3060,6 +3062,10 @@ final class RouteOrder {
         return start;
     }
 
+    private static long touches() {
+        return TOUCHES_LIGHTLY ? System.nanoTime() + (long) (TOUCHES_FOR * 1.0e9) : Long.MAX_VALUE;
+    }
+
     RouteOrderLabel trace(double[][] found) {
         return trace(found, start(), false);
     }
@@ -3192,12 +3198,15 @@ final class RouteOrder {
             }
             if (next != null && !loose && MOST_BACK > 0 && next.miss > CLOSE_REAL) {
                 double miss = next.miss;
-                RouteOrderLabel touching = flight.touching(next, real, next.ends ? goalRects() : null, CLOSE_REAL);
+                boolean hard = flight.hard;
+                flight.hard = hard && !TOUCHES_LIGHTLY;
+                RouteOrderLabel touching = flight.touching(next, real, next.ends ? goalRects() : null, CLOSE_REAL, touches());
+                flight.hard = hard;
                 next.miss = miss;
                 next = touching == null ? next : touching;
             }
             if (next == null && !loose && MOST_BACK > 0 && near != null) {
-                next = flight.touching(near, real, near.ends ? goalRects() : null, config.miss);
+                next = flight.touching(near, real, near.ends ? goalRects() : null, config.miss, touches());
             }
             if (next == null && !loose) {
                 furthest = furthest == null || at.tick > furthest.tick ? at : furthest;

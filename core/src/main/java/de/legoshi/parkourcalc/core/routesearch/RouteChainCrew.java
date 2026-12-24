@@ -42,6 +42,7 @@ final class RouteChainCrew {
     private final AtomicInteger helped = new AtomicInteger();
     private final AtomicInteger climbing = new AtomicInteger();
     private final AtomicInteger hands = new AtomicInteger();
+    final RouteChainClimb.Rooms rooms = new RouteChainClimb.Rooms();
     private final List<Seek> seeks = new CopyOnWriteArrayList<Seek>();
     private final ThreadLocal<Seek> own = new ThreadLocal<Seek>();
 

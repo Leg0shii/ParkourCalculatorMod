@@ -1021,7 +1021,7 @@ final class RouteJointPlan {
     }
 
     private double[][] roomy(int t, double[][] rects, double[][] walls) {
-        double[][][] had = steps[t].roomy.get(rects);
+        double[][][] had = steps[t].roomy().get(rects);
         if (had != null && had[0] == walls) {
             return had[1];
         }
@@ -1037,7 +1037,7 @@ final class RouteJointPlan {
         }
         System.arraycopy(kept, 0, box, 0, 4);
         double[][] all = out.size() == rects.length ? rects : out.toArray(new double[0][]);
-        steps[t].roomy.put(rects, new double[][][]{walls, all});
+        steps[t].roomy().put(rects, new double[][][]{walls, all});
         return all;
     }
 

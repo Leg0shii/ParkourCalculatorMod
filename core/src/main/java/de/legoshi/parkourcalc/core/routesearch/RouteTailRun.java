@@ -95,6 +95,7 @@ final class RouteTailRun {
     private static final int WARM_PARENTS = 24;
     private static final boolean SOONER = !"false".equals(System.getProperty("pkc.route.runSooner"));
     private static final int SOONER_THROWS = 32;
+    private static final long SOONER_WORK = Long.getLong("pkc.route.runSoonerWork", 1_000_000L);
     private static final int WARM_CHILDREN = 40;
     private static final int MOST_ALIKE = 8;
     private static final double DEEP = 1.0;
@@ -365,6 +366,8 @@ final class RouteTailRun {
         Flight least = flights.get(0);
         int stood = stood(least);
         ahead = AHEADS[0];
+        long before = this.most;
+        this.most = Math.min(before, work + SOONER_WORK);
         List<Flight> first = new ArrayList<Flight>();
         for (Mark mark : marks()) {
             for (int i = 0; mark.ticks < stood && i < SOONER_THROWS && !stops(); i++) {
@@ -373,6 +376,7 @@ final class RouteTailRun {
             }
         }
         tell(grown(nearest(first, WARM_PARENTS), WARM_PARENTS, WARM_CHILDREN, random), most, least.ticks, found);
+        this.most = before;
     }
 
     private int stood(Flight flight) {
