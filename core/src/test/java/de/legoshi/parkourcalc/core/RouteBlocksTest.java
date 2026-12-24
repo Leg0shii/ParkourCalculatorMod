@@ -11,7 +11,9 @@ import java.util.Arrays;
 import java.util.Collections;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
 public class RouteBlocksTest {
 
@@ -55,5 +57,19 @@ public class RouteBlocksTest {
     @Test
     public void aStoppedReadIsUnknown() {
         assertEquals(RouteBlocks.UNKNOWN, RouteBlocks.hash(new ArrayWorldAccess(world, null), box, tick -> Collections.<BlockPatch>emptyList(), 0, TICKS, () -> true));
+    }
+
+    @Test
+    public void aBlockChangedSinceTheReadIsSeen() {
+        ArrayWorldAccess mc = new ArrayWorldAccess(world, null);
+        world.set(0, -1, 0, STONE);
+        RouteBlocks.Shown shown = new RouteBlocks.Shown(Collections.<BlockPatch>emptyList(),
+                mc.snapshotFastWorld(box[0], box[1], box[2], box[3], box[4], box[5], Collections.<BlockPatch>emptyList()));
+        assertTrue(shown.stillThere(mc, () -> false));
+        world.set(6, 5, 3, STONE);
+        assertFalse(shown.stillThere(mc, () -> false));
+        assertTrue(shown.stillThere(mc, () -> true));
+        world.set(6, 5, 3, BlockKind.EMPTY);
+        assertTrue(shown.stillThere(mc, () -> false));
     }
 }
