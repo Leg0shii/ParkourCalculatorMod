@@ -67,6 +67,12 @@ final class RouteNearRun implements RouteRun {
         }).start();
     }
 
+    private boolean sameGoal(RouteKept k) {
+        if (k.goal == ask.goal) return true;
+        RouteHelperWire.Route r = k.route();
+        return ask.kind == 0 && r.clicks.length == 0 && r.blocks.isEmpty() && k.holds(RouteKept.region(ask.where.region()));
+    }
+
     private void run(MinecraftAccess mc) {
         RouteWay here = RouteWay.read(ask, mc, rows);
         if (here == null || stopped) {
@@ -84,7 +90,7 @@ final class RouteNearRun implements RouteRun {
             int[] keys = new int[known.size()];
             float[] yaws = new float[known.size()];
             new WaveRoute(base, from, ask.where, null, ask.before).timeline(timeline).played(known, keys, yaws);
-            search.add(here.player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && k.goal == ask.goal && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
+            search.add(here.player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && sameGoal(k) && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
         }
         RouteMemory.Route bent = search.bent();
         note = search.note();
