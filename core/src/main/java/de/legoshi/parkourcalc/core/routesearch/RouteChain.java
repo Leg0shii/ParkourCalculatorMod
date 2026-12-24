@@ -189,6 +189,7 @@ public final class RouteChain {
     private static final int RERUN_SCATTER = 4;
     private static final int RERUN_APART = 4;
     private static final int MOST_RERUNS = 12;
+    private static final boolean RERUN_SOONEST = !"false".equals(System.getProperty("pkc.route.chainRerunSoonest"));
     private static final boolean AFRESH = !"false".equals(System.getProperty("pkc.route.chainAfresh"));
     private static final boolean ECHOES = !"false".equals(System.getProperty("pkc.route.chainEchoes"));
     private static final int MOST_ECHOES = 6;
@@ -1073,6 +1074,7 @@ public final class RouteChain {
     private final AtomicLong opening = new AtomicLong();
     private final Map<List<Object>, Integer> pioneered = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> pioneeredAt = new HashMap<List<Object>, Integer>();
+    private final Map<String, double[]> spent = new java.util.TreeMap<String, double[]>();
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();
@@ -1358,6 +1360,7 @@ public final class RouteChain {
         for (Leg leg : legs) {
             note(leg, "left");
         }
+        costs();
         result.work += map.work();
         note(closed + " closed, " + opened());
         note(seams.note());
@@ -1972,7 +1975,8 @@ public final class RouteChain {
             leg.eager = true;
             if (leg.to != null) {
                 if (soonest(best)) {
-                    pioneered.remove(waiting(best, best.paused));
+                    boolean clearly = best.tick <= pioneeredAt.get(waiting(best, best.paused)) - PIONEERS_SOONER;
+                    pioneered.merge(waiting(best, best.paused), clearly ? 0 : PIONEERS - 1, Math::min);
                 }
                 pioneeredAt.merge(waiting(best, best.paused), best.tick, Math::min);
                 pioneered.merge(waiting(best, best.paused), 1, Integer::sum);
@@ -1982,7 +1986,7 @@ public final class RouteChain {
     }
 
     private boolean soonest(Stop stop) {
-        return PIONEERS_SOONER > 0 && stop.tick <= pioneeredAt.getOrDefault(waiting(stop, stop.paused), Integer.MIN_VALUE / 2) - PIONEERS_SOONER;
+        return PIONEERS_SOONER > 0 && stop.tick < pioneeredAt.getOrDefault(waiting(stop, stop.paused), Integer.MIN_VALUE);
     }
 
     private Leg newest() {
@@ -2222,7 +2226,7 @@ public final class RouteChain {
             if (busy >= Math.max(1, config.threads / RERUN_SHARE) || rerun.getOrDefault(way, 0) >= MOST_RERUNS || idleRuns.getOrDefault(way, 0) >= RERUNS_IDLE) {
                 continue;
             }
-            int ends = old.from.tick + old.landed - quickest.get(way) + (behindTime.on() ? RERUN_SCATTER : 0);
+            int ends = Math.min(old.from.tick + old.landed, RERUN_SOONEST ? soonest(old.to) : Integer.MAX_VALUE) - quickest.get(way) + (behindTime.on() ? RERUN_SCATTER : 0);
             Stop from = null;
             for (Stop stop : stops) {
                 boolean same = stop.node.stands() && stop.player.onGround && stop.node.part == old.from.node.part && key(stop, old.to).equals(way);
@@ -3050,6 +3054,7 @@ public final class RouteChain {
             chased.merge(key(leg.from, leg.to), WorkClock.nanos() - leg.sliced, Long::sum);
         }
         if (leg.runs) {
+            spent(leg);
             if (leg.warm) {
                 legs.remove(leg);
                 ran(leg);
@@ -3115,6 +3120,7 @@ public final class RouteChain {
                 shut(leg);
             }
             note(leg, "done");
+            spent(leg);
             legs.remove(leg);
             expired(leg);
         }
@@ -3729,6 +3735,25 @@ public final class RouteChain {
         if (hop != null && !poor(leg.from) && (work == 0L || !doors(leg))) {
             hop.wasted = config.waste * Math.sqrt((double) work / config.stretch);
             map.aim(goal.region());
+        }
+    }
+
+    private synchronized void spent(Leg leg) {
+        String kind = leg.looks ? "look" : leg.mends ? "mend" : leg.runs ? leg.warm ? "warm run" : leg.tries > MOST_RUNS ? "rerun" : "run" : leg.grabs ? "grab" : leg.swims ? "swim" : leg.further ? "further" : leg.joint ? "joint" : leg.follows ? "follow" : "plan";
+        double[] sum = spent.computeIfAbsent(kind, key -> new double[4]);
+        sum[0]++;
+        sum[1] += leg.nanos / 1.0e9;
+        sum[2] += leg.landed < Integer.MAX_VALUE ? 1.0 : 0.0;
+        sum[3] += leg.landed < Integer.MAX_VALUE ? 0.0 : leg.nanos / 1.0e9;
+    }
+
+    private void costs() {
+        for (Leg leg : legs) {
+            spent(leg);
+        }
+        for (Map.Entry<String, double[]> sum : spent.entrySet()) {
+            double[] v = sum.getValue();
+            note(String.format(Locale.ROOT, "COST %s: %.0f pieces, %.1f s, %.0f landed, %.1f s for nothing", sum.getKey(), v[0], v[1], v[2], v[3]));
         }
     }
 
