@@ -265,6 +265,7 @@ final class PlanMap implements Cloneable {
     PlanMap wet() {
         try {
             PlanMap out = (PlanMap) clone();
+            out.base = null;
             out.hold(low, true);
             out.deepen();
             out.hangs = new ConcurrentHashMap<Long, PlanHangs>();
@@ -451,6 +452,7 @@ final class PlanMap implements Cloneable {
     private PlanMap from(FastPlayer player, PlanReach.Climb grip, int surface) {
         try {
             PlanMap out = (PlanMap) clone();
+            out.base = SHARED_ROOMS ? base == null ? this : base : null;
             out.origin = player;
             out.held = grip;
             out.start = surface;
@@ -465,6 +467,7 @@ final class PlanMap implements Cloneable {
     PlanMap window(FastPlayer player, AABB goal, boolean[] stands, boolean[] holds) {
         try {
             PlanMap out = (PlanMap) clone();
+            out.base = null;
             long[] none = new long[size()];
             out.support = support.clone();
             out.columns = columns.clone();
@@ -715,7 +718,14 @@ final class PlanMap implements Cloneable {
 
     private volatile PlanRoom.Stock rooms;
 
+    private static final boolean SHARED_ROOMS = !"false".equals(System.getProperty("pkc.plan.sharedRooms"));
+    private PlanMap base;
+
     PlanRoom.Stock rooms() {
+        return base == null ? own() : base.own();
+    }
+
+    private PlanRoom.Stock own() {
         PlanRoom.Stock known = rooms;
         if (known == null || known.map != this) {
             synchronized (this) {
@@ -948,6 +958,11 @@ final class PlanMap implements Cloneable {
     }
 
     double[] nearest(PlanCells cells, long[] mask, double x, double z) {
+        double[] out = new double[3];
+        return nearest(cells, mask, x, z, out) ? out : null;
+    }
+
+    boolean nearest(PlanCells cells, long[] mask, double x, double z, double[] out) {
         double column = (x - cornerX) * PER_BLOCK - 0.5;
         double row = (z - cornerZ) * PER_BLOCK - 0.5;
         int middle = Math.max(cells.low, Math.min(cells.high, (int) Math.round(row)));
@@ -974,7 +989,13 @@ final class PlanMap implements Cloneable {
                 break;
             }
         }
-        return bestRow < 0 ? null : new double[]{cornerX + (bestColumn + 0.5) / PER_BLOCK, cornerZ + (bestRow + 0.5) / PER_BLOCK, cells.height};
+        if (bestRow < 0) {
+            return false;
+        }
+        out[0] = cornerX + (bestColumn + 0.5) / PER_BLOCK;
+        out[1] = cornerZ + (bestRow + 0.5) / PER_BLOCK;
+        out[2] = cells.height;
+        return true;
     }
 
     private int nearestColumn(PlanCells cells, long[] mask, int z, double column) {
@@ -1008,6 +1029,7 @@ final class PlanMap implements Cloneable {
     PlanMap rimmed() {
         try {
             PlanMap out = (PlanMap) clone();
+            out.base = null;
             out.inner = support;
             out.support = new long[surfaces.length][size()];
             out.anywhere = null;

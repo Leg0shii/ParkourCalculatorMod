@@ -198,6 +198,8 @@ public final class RouteTrend {
     private static final double BESIDE = 0.1;
     private static final int MOST_GAPS = 3;
     private static final double STUCK = 2.0;
+    private static final int QUIET_STARTS = 10;
+    private static final int LOOSE_TRIES = Integer.getInteger("pkc.route.trendLooseTries", 80);
     private static final int[] SNEAKS_MORE = {0, 1, -1, 2};
     private static final long LATE_PARTS = 4L;
     private static final long LATE_PARTS_MOST = Long.getLong("pkc.route.trendLate", 4L);
@@ -218,6 +220,9 @@ public final class RouteTrend {
     private long quiet;
     private boolean rough;
     private double leading;
+    private int least;
+    private boolean brief;
+    private int ripe;
     private volatile long gainedAt;
     private volatile long movedAt;
     private long latest;
@@ -258,11 +263,15 @@ public final class RouteTrend {
     }
 
     private boolean goesOn(long now) {
-        if (!rough || leading <= ROUGH || now - movedAt > whole / LATE_PARTS || now >= latest) {
+        if (!rough || leading <= ROUGH || now - movedAt > whole / LATE_PARTS && !unripe() || now >= latest) {
             return false;
         }
         until = Math.min(latest, now + whole / LATE_PARTS);
         return true;
+    }
+
+    void brief() {
+        brief = true;
     }
 
     static long scaled(long nanos, int ticks) {
@@ -466,8 +475,12 @@ public final class RouteTrend {
         gainedAt = System.nanoTime();
         double most = FAR * best.given.score + MERGE_WORTH;
         starts.removeIf(start -> start.given.score > most);
-        if (rough && BESIDES > 0) {
+        if (rough && !brief && BESIDES > 0) {
             besides();
+        }
+        least = RAMP_FIRST * Math.min(QUIET_STARTS, starts.size());
+        for (Start start : starts) {
+            ripe += start.loose ? LOOSE_TRIES : 0;
         }
         AtomicInteger seeds = new AtomicInteger();
         field = new int[starts.size()];
@@ -510,9 +523,13 @@ public final class RouteTrend {
         return out;
     }
 
+    private boolean unripe() {
+        return leading > ROUGH && tried.get() < ripe;
+    }
+
     private boolean spent() {
         long now = System.nanoTime();
-        return now >= until && !goesOn(now) || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= RAMP_FIRST * starts.size()) || cancelled.getAsBoolean();
+        return now >= until && !goesOn(now) || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= least && !unripe()) || cancelled.getAsBoolean();
     }
 
     private void work(AtomicInteger seeds) {

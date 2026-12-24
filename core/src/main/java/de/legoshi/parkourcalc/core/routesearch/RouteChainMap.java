@@ -678,6 +678,7 @@ final class RouteChainMap {
             double height = Math.min(node.height + 0.5 / RUNG, map.ladders[node.ladder].high);
             reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map), PlanReach.NEVER), height, LONGEST);
         }
+        reach.idle();
         seen.work += reach.work();
         reach.idle();
     }
@@ -690,6 +691,7 @@ final class RouteChainMap {
         } else {
             reach.start(LONGEST);
         }
+        reach.idle();
         first.work = reach.work();
         reach.idle();
         seen.work += first.work;
@@ -715,6 +717,7 @@ final class RouteChainMap {
         int height = (int) (kick % HIGHEST);
         PlanReach reach = new PlanReach(wet, out, false);
         reach.climb(new PlanReach.Climb((int) (kick / HIGHEST), 0, 0, 0, height, PlanReach.NEVER), PlanPool.edges(height)[0], LONGEST);
+        reach.idle();
         out.work = reach.work();
         reach.idle();
         return out;
