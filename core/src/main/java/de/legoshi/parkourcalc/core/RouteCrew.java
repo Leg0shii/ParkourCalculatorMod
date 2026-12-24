@@ -72,6 +72,10 @@ final class RouteCrew {
         return running().ledger().seconds();
     }
 
+    double sinceGain(String lane) {
+        return running().ledger().sinceMark(lane);
+    }
+
     String ledger() {
         return running().ledger().text();
     }

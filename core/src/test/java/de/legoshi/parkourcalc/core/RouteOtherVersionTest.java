@@ -93,7 +93,7 @@ public class RouteOtherVersionTest {
         FastWorld world = floor();
         Rig rig = new Rig(world, new FastSimulator(Movement189.on(world)), 30);
         rig.press(5.0, 7.0);
-        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
         assertTrue(rig.controller.usesFastModel());
         assertTrue(rig.end().x >= 5.0 && rig.end().x <= 7.0);
     }
@@ -103,7 +103,7 @@ public class RouteOtherVersionTest {
         FastWorld world = floor();
         Rig rig = new Rig(world, new FastSimulator(Movement189.on(floor().play(MovementRules.V26_3))), 30);
         rig.press(5.0, 7.0);
-        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
         assertFalse(rig.controller.usesFastModel());
         assertTrue(rig.end().x >= 5.0 && rig.end().x <= 7.0);
     }
@@ -116,7 +116,7 @@ public class RouteOtherVersionTest {
         }
         Rig rig = new Rig(world, new FastSimulator(Movement189.on(world)), 4);
         rig.press(6.0, 8.0);
-        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
         assertFalse(rig.controller.usesFastModel());
         assertTrue(rig.end().x >= 6.0 && rig.end().x <= 8.0);
     }

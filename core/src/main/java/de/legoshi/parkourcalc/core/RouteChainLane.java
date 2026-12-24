@@ -27,9 +27,10 @@ final class RouteChainLane {
     private static final int RESTS_BELOW = Integer.getInteger("pkc.route.chainRestsBelow", THREADS);
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainTicks", 80);
     private static final long WAIT_NANOS = Long.getLong("pkc.route.chainWaitMs", 1500L) * 1_000_000L;
-    private static final long SMALL_WAIT_NANOS = Long.getLong("pkc.route.chainSmallWaitMs", 6000L) * 1_000_000L;
+    private static final long SMALL_WAIT_NANOS = Long.getLong("pkc.route.chainSmallWaitMs", 1500L) * 1_000_000L;
     private static final int SMALL_CREW = 8;
     private static final long SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainShortWaitMs", 8000L) * 1_000_000L;
+    private static final long SMALL_SHORT_WAIT_NANOS = Long.getLong("pkc.route.chainSmallShortWaitMs", 2500L) * 1_000_000L;
     private static final long EMPTY_NANOS = Long.getLong("pkc.route.chainEmptyMs", 90000L) * 1_000_000L;
     private static final long LONG_EMPTY_NANOS = Long.getLong("pkc.route.chainLongEmptyMs", 240000L) * 1_000_000L;
     private static final long POLL_MILLIS = 20L;
@@ -64,6 +65,7 @@ final class RouteChainLane {
     private volatile long leadsSince;
     private volatile LongSupplier idled;
     private volatile boolean idles;
+    private volatile boolean farAway;
 
     RouteChainLane(FastWorld base, FastWorld[] timeline, FastPlayer start, RouteGoal goal, WaveRoute build, int workers,
                    IntSupplier known, Supplier<List<InputRow>> best, BooleanSupplier wanted, Consumer<List<InputRow>> onRoute) {
@@ -111,6 +113,7 @@ final class RouteChainLane {
         chain[0] = new RouteChain(base, timeline, start, goal, c);
         double left = clearlyLong() || straight() < LOOKS_FROM ? 0.0 : chain[0].look();
         boolean sure = clearlyLong() || left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
+        farAway = sure;
         if (!sure && !waited(t0, workers < SMALL_CREW ? SMALL_WAIT_NANOS : WAIT_NANOS)) {
             return " chain[stopped]";
         }
@@ -130,7 +133,7 @@ final class RouteChainLane {
         leadsSince = sure ? System.nanoTime() : 0L;
         try {
             r = chain[0].run();
-            if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
+            if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, workers < SMALL_CREW ? SMALL_SHORT_WAIT_NANOS : SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
                 c.leastLeft = 0.0;
                 r = chain[0].run();
             }
@@ -143,6 +146,10 @@ final class RouteChainLane {
         }
         return String.format(Locale.ROOT, " chain[about %.0f ticks, %d landings, %d lent,%s %.1fM work, %.1fs%s]", r.left, r.windows, lent, gains, r.work / 1e6,
                 (System.nanoTime() - t0) / 1e9, r.dry ? ", nothing left to try" : wanted.getAsBoolean() ? "" : ", stopped");
+    }
+
+    boolean farAway() {
+        return farAway;
     }
 
     boolean leads() {
