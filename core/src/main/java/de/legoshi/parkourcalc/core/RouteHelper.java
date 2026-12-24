@@ -60,7 +60,7 @@ final class RouteHelper {
     private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
     private static final int LATEST_COMPILED = 10;
-    private static final boolean QUICK = Boolean.parseBoolean(System.getProperty("pkc.route.helperQuick", "true"));
+    private static final boolean QUICK = Boolean.parseBoolean(System.getProperty("pkc.route.helperQuick", "false"));
     private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
