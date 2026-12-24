@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -347,6 +348,10 @@ public final class PlanCalm {
                 route.keys = routeKeys;
                 route.yaws = startYaws;
             }
+            if (route == null && PLAIN > 0 && seed % PLAIN == 1) {
+                plain(random, place);
+                again = false;
+            }
             anneal(random, again ? known : route, lead);
         }
     }
@@ -441,6 +446,49 @@ public final class PlanCalm {
     }
 
     private static final int FACE_AFTER = 8;
+    private static final int PLAIN = Integer.getInteger("pkc.route.calmPlain", 4);
+    private static final int PLAIN_LOOKS = Integer.getInteger("pkc.route.calmPlainLooks", 24);
+    private static final int PLAIN_TURNS = Integer.getInteger("pkc.route.calmPlainTurns", 4);
+    private Draft plain;
+
+    private void plain(Random random, double[][] place) {
+        plain = null;
+        double least = NONE;
+        for (int look = 0; look < PLAIN_LOOKS && !spent(); look++) {
+            Draft next = draft(routeKeys, startYaws);
+            int set = 0;
+            for (int t = 0; t < n; t++) {
+                boolean leaps = (routeKeys[t] & FastMovement.JUMP) != 0;
+                if (t == 0 || (routeKeys[t - 1] & FastMovement.JUMP) != 0) {
+                    set = Math.max(0, random.nextInt(4) - 1);
+                }
+                if (next.set[t] != PlanCalmModel.STILL) {
+                    next.yaw[t] += PlanCalmModel.SIDE[next.set[t]] - (leaps ? 0.0 : PlanCalmModel.SIDE[set]);
+                    next.set[t] = leaps ? 0 : set;
+                }
+            }
+            model.freeze(place);
+            if (look % 2 == 0) {
+                model.loosen();
+                refine(next, STIFFS, 20, NONE);
+                model.freeze(next.path.place);
+            }
+            refine(next, STIFFS, 20, NONE);
+            for (int turn = 0; turn < PLAIN_TURNS && next.path.missed >= CLOSE; turn++) {
+                model.freeze(next.path.place);
+                refine(next, STIFFS, 20, NONE);
+            }
+            if (next.worth(PRICE) < least) {
+                least = next.worth(PRICE);
+                plain = next;
+            }
+        }
+        model.freeze(plain == null ? place : plain.path.place);
+        if (plain != null) {
+            judge(plain);
+        }
+    }
+
     private boolean hinted;
 
     private boolean flicks(int seed, Result known) {
@@ -997,7 +1045,8 @@ public final class PlanCalm {
     }
 
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
-        Draft now = from == null ? draft(routeKeys, startYaws) : resume(from);
+        Draft now = from == null ? plain == null ? draft(routeKeys, startYaws) : plain : resume(from);
+        plain = null;
         if (model.held != null) {
             model.held = null;
             judge(now);
