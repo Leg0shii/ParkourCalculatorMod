@@ -9,19 +9,6 @@ public final class Sines {
     private static final int COARSE_MASK = 4095;
     private static final float COARSE_STEPS = 651.8986F;
     private static final float QUARTER = (float) Math.PI / 2.0F;
-    private static final float[] ROUNDED = new float[4096];
-    private static final float[] CENTERED = new float[4096];
-
-    static {
-        for (int i = 0; i < ROUNDED.length; i++) {
-            ROUNDED[i] = (float) (Math.round(Math.sin(i * Math.PI * 2.0D / 4096.0D) * 1.0E8D) / 1.0E8D);
-            CENTERED[i] = (float) Math.sin((i + 0.5F) / 4096.0F * ((float) Math.PI * 2.0F));
-        }
-        for (int degrees = 0; degrees < 360; degrees += 90) {
-            CENTERED[(int) (degrees * 11.377778F) & COARSE_MASK] = (float) Math.sin(degrees * 0.017453292F);
-        }
-    }
-
     private static Kind kind = Kind.EXACT;
     private static boolean coarse;
 
@@ -46,11 +33,27 @@ public final class Sines {
     }
 
     private static float coarseSin(float rad) {
-        return (kind == Kind.COARSE ? ROUNDED : CENTERED)[(int) (rad * COARSE_STEPS) & COARSE_MASK];
+        return (kind == Kind.COARSE ? Coarse.ROUNDED : Coarse.CENTERED)[(int) (rad * COARSE_STEPS) & COARSE_MASK];
     }
 
     private static float coarseCos(float rad) {
-        return kind == Kind.COARSE ? ROUNDED[(int) (rad * COARSE_STEPS + 1024.0F) & COARSE_MASK]
-                : CENTERED[(int) ((rad + QUARTER) * COARSE_STEPS) & COARSE_MASK];
+        return kind == Kind.COARSE ? Coarse.ROUNDED[(int) (rad * COARSE_STEPS + 1024.0F) & COARSE_MASK]
+                : Coarse.CENTERED[(int) ((rad + QUARTER) * COARSE_STEPS) & COARSE_MASK];
+    }
+
+    private static final class Coarse {
+
+        static final float[] ROUNDED = new float[4096];
+        static final float[] CENTERED = new float[4096];
+
+        static {
+            for (int i = 0; i < ROUNDED.length; i++) {
+                ROUNDED[i] = (float) (Math.round(Math.sin(i * Math.PI * 2.0D / 4096.0D) * 1.0E8D) / 1.0E8D);
+                CENTERED[i] = (float) Math.sin((i + 0.5F) / 4096.0F * ((float) Math.PI * 2.0F));
+            }
+            for (int degrees = 0; degrees < 360; degrees += 90) {
+                CENTERED[(int) (degrees * 11.377778F) & COARSE_MASK] = (float) Math.sin(degrees * 0.017453292F);
+            }
+        }
     }
 }

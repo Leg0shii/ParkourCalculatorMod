@@ -42,6 +42,7 @@ final class FastRoute {
     private static final long MOST_CELLS = 32_000_000L;
     private static final int MOST_SIDE = 1024;
     private static final int TRIAL_TICKS = 26;
+    private static final int SINE_TICKS = 3;
     private static final int TRIAL_JUMP_EVERY = 14;
     private static final int TRIAL_JUMP_AT = 3;
     private static final float TRIAL_TURN = 7.0F;
@@ -291,17 +292,17 @@ final class FastRoute {
         if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
         int parted = 0;
         for (InputRow.Key[] walk : TRIAL_WALKS) {
-            if (partsOnWalk(real, realStart, template, walk, patches, startRow)) parted++;
+            if (partsOnWalk(real, realStart, template, walk, TRIAL_TICKS, patches, startRow)) parted++;
         }
         return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
     }
 
     private void findSines(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
-        if (!partsOnWalk(real, realStart, template, SINE_WALK, patches, startRow)) return;
+        if (!partsOnWalk(real, realStart, template, SINE_WALK, SINE_TICKS, patches, startRow)) return;
         Sines.Kind before = Sines.kind();
         for (Sines.Kind kind : Sines.Kind.values()) {
             Sines.use(kind);
-            if (kind != before && !partsOnWalk(real, realStart, template, SINE_WALK, patches, startRow)) return;
+            if (kind != before && !partsOnWalk(real, realStart, template, SINE_WALK, TRIAL_TICKS, patches, startRow)) return;
         }
         Sines.use(Sines.Kind.EXACT);
     }
@@ -314,11 +315,11 @@ final class FastRoute {
     }
 
     private boolean partsOnWalk(Simulator real, Checkpoint realStart, InputRow template, InputRow.Key[] keys,
-                                RouteSearch.Patches patches, int startRow) {
+                                int ticks, RouteSearch.Patches patches, int startRow) {
         real.restoreCheckpoint(realStart);
         sim.restoreCheckpoint(start);
         try {
-            for (int i = 0; i < TRIAL_TICKS; i++) {
+            for (int i = 0; i < ticks; i++) {
                 InputRow row = trialRow(template, keys, i);
                 List<BlockPatch> p = patches.at(startRow + i);
                 real.setBlockPatches(p);
