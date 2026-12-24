@@ -507,6 +507,7 @@ public final class RouteSearchController {
     private volatile RouteCrew crew = new RouteCrew();
     private Map<String, Double> shared;
     private boolean swapLeads;
+    private int markedTicks;
     private volatile boolean onlyCalm;
     private final RunGroup warming = new RunGroup("pkc-route-warming");
     private final RouteFrames frames = new RouteFrames();
@@ -3728,6 +3729,10 @@ public final class RouteSearchController {
     }
 
     private void share(RunGroup own) {
+        if (feed.ticks() != markedTicks) {
+            markedTicks = feed.ticks();
+            if (markedTicks > 0) own.ledger().mark();
+        }
         boolean none = feed.ticks() == 0;
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
@@ -5015,6 +5020,7 @@ public final class RouteSearchController {
         crew.running().halt();
         crew = new RouteCrew();
         shared = null;
+        markedTicks = 0;
         onlyCalm = false;
         if (LIMIT > 0) crew.running().limit(FIRST_LIMIT);
         haltAt = Long.MAX_VALUE;
