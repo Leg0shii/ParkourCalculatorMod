@@ -62,6 +62,7 @@ final class RouteOrder {
         boolean cheap;
         int sooner = Integer.MAX_VALUE;
         boolean brief;
+        boolean hangs;
         int patience = Integer.MAX_VALUE;
         int hard = 8;
         double miss = 1.0e-5;
@@ -365,7 +366,7 @@ final class RouteOrder {
     final RouteOrderFlight.Scene scene;
     final int longest;
     final List<RouteOrderLabel> ends = new ArrayList<RouteOrderLabel>();
-    double shortfall = Double.POSITIVE_INFINITY;
+    double nearest = Double.POSITIVE_INFINITY;
     final Map<String, RouteOrderLabel> nearly = new LinkedHashMap<String, RouteOrderLabel>();
     final Map<String, RouteOrderLabel> fitted = new ConcurrentHashMap<String, RouteOrderLabel>();
     int tuned;
@@ -3091,6 +3092,7 @@ final class RouteOrder {
             tune.note = config.note;
             tune.cheap = config.cheap;
             tune.brief = config.brief;
+            tune.hangs = config.hangs;
             tune.patience = config.patience;
             tune.limit = config.once ? config.quickly : tune.limit;
             tune.others = this::others;
@@ -3107,7 +3109,7 @@ final class RouteOrder {
             tried[i] = tune.tried;
             misses[i] = tune.closest;
         });
-        shortfall = Arrays.stream(misses).min().orElse(Double.POSITIVE_INFINITY);
+        nearest = Arrays.stream(misses).min().orElse(Double.POSITIVE_INFINITY);
         ends.clear();
         for (int i = 0; i < best.length; i++) {
             tuned += tried[i];
@@ -3571,7 +3573,9 @@ final class RouteOrder {
 
     private static double[][] sooner(double[][] real, int due, int tick) {
         double[][] out = new double[real.length - due + tick][];
-        System.arraycopy(real, 0, out, 0, tick);
+        for (int t = 0; t < tick; t++) {
+            out[t] = real[Math.min(t, due - 1)];
+        }
         System.arraycopy(real, due, out, tick, real.length - due);
         return out;
     }
@@ -4229,7 +4233,7 @@ final class RouteOrder {
     private final Map<Integer, Integer> firstLands = new HashMap<Integer, Integer>();
     private final Map<Integer, Integer> asks = new HashMap<Integer, Integer>();
 
-    private final Map<Integer, String> nearest = new ConcurrentHashMap<Integer, String>();
+    private final Map<Integer, String> closest = new ConcurrentHashMap<Integer, String>();
     private final Map<Integer, Double> closeness = new ConcurrentHashMap<Integer, Double>();
 
     private static final String SETS_SHOW = System.getProperty("pkc.order.setsShow", "");
@@ -4246,7 +4250,7 @@ final class RouteOrder {
     private void misses(RouteOrderLabel label, String how, double miss, RouteOrderFlight flight) {
         if (known != null && !label.ends && miss < closeness.getOrDefault(label.surface, Double.POSITIVE_INFINITY)) {
             closeness.put(label.surface, miss);
-            nearest.put(label.surface, String.format(Locale.ROOT, "%s %.4f tick %d%s from %s %s", how, Math.sqrt(miss), label.tick, ticks(label), Arrays.toString(label.before.hull == null ? null : label.before.hull[0]), flight.text()));
+            closest.put(label.surface, String.format(Locale.ROOT, "%s %.4f tick %d%s from %s %s", how, Math.sqrt(miss), label.tick, ticks(label), Arrays.toString(label.before.hull == null ? null : label.before.hull[0]), flight.text()));
         }
     }
 
@@ -4265,7 +4269,7 @@ final class RouteOrder {
                 }
                 if (on && i != last) {
                     last = i;
-                    String near = nearest.get(i);
+                    String near = closest.get(i);
                     out.append(String.format(Locale.ROOT, "%n  REAL %d s%d %.2f %.2f %.2f bouncy %s least %.0f | %s %s %s", t, i, real[t][0], real[t][1], real[t][2], map.surfaces[i].bouncy, least[i], asks.get(i), firstLands.get(i), firsts.get(i)));
                     out.append(firstLands.get(i) == null || firstLands.get(i) > t ? "\n      " + near : "");
                     break;

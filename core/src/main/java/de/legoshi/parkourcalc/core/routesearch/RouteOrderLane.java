@@ -59,7 +59,7 @@ final class RouteOrderLane {
     private static final boolean RACES = !"false".equals(System.getProperty("pkc.order.races"));
     private static final long WAITS_NANOS = 200000000L;
     private static final double SLACK = 1.0;
-    private static final boolean RESTS = !"false".equals(System.getProperty("pkc.order.rests"));
+    private static final boolean RESTS = "true".equals(System.getProperty("pkc.order.loopsRest"));
     private static final int PATIENCE = Integer.getInteger("pkc.order.patience", 100);
     private static final boolean TUNES_FIRST = !"false".equals(System.getProperty("pkc.order.tunesFirst"));
     private static final int SWAPS = Integer.getInteger("pkc.order.swaps", 80);
@@ -165,7 +165,7 @@ final class RouteOrderLane {
                     if (note != null) {
                         note.accept("TUNED FIRST " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                     }
-                    closest = search.shortfall;
+                    closest = search.nearest;
                     land(crew, start, rects, was - 1);
                     dry = end;
                     for (RouteOrderLabel next : search.ends) {
@@ -292,6 +292,7 @@ final class RouteOrderLane {
     private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real, boolean rests) {
         RouteOrderLabel out = end;
         while (!stopped.getAsBoolean()) {
+            out = hung(start, rects, out);
             RouteOrderLabel was = out;
             boolean again = was == looped;
             if (!again) {
@@ -335,6 +336,35 @@ final class RouteOrderLane {
             }
         }
         return out;
+    }
+
+    private final Set<List<Object>> hangs = new HashSet<List<Object>>();
+
+    private RouteOrderLabel hung(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
+        List<RouteOrderLabel> chain = was.chain();
+        boolean asks = false;
+        for (int i = 0; RouteOrderTune.HANGS > 0 && i < chain.size(); i++) {
+            PlanReach.Leg leg = chain.get(i).leg;
+            if (leg != null && leg.climb != null && leg.climb.touch - leg.climb.enter >= RouteOrderTune.HANGS) {
+                List<Object> key = new ArrayList<Object>();
+                for (RouteOrderLabel to : chain.subList(Math.max(0, i - 2), Math.min(chain.size(), i + 2))) {
+                    key.addAll(Arrays.<Object>asList(to.surface, to.run, to.tick - to.leaves()));
+                }
+                asks |= hangs.add(key);
+            }
+        }
+        if (!asks || stopped.getAsBoolean()) {
+            return was;
+        }
+        steers(start, rects, was.tick - 1);
+        search.nearly.clear();
+        search.ends.clear();
+        search.ends.add(was);
+        config.hangs = true;
+        search.tune();
+        config.hangs = false;
+        search.ends.removeIf(label -> label.tick >= was.tick);
+        return landed(start, rects, was, "HANGS");
     }
 
     private static final boolean CLOSE_LATE = !"false".equals(System.getProperty("pkc.order.closeLate"));
@@ -706,12 +736,15 @@ final class RouteOrderLane {
         return RouteOrderTune.LANDS;
     }
 
+    private static final boolean ONWARDS_ONCE = !"false".equals(System.getProperty("pkc.order.onwardsOnce"));
+
     private PlanSearch.Given onwards(List<double[]> rects, List<RouteOrderLabel> chain, RouteOrderLabel end) {
         Landed known = landed;
         int same = 0;
         while (known != null && same < Math.min(chain.size(), known.chain.size()) - 1 && same(chain.get(same), known.chain.get(same))) {
             same++;
         }
+        int broke = -1;
         for (int back = ONWARDS_BACK, i = same - 1 - back; ONWARDS && i >= 0 && !stopped.getAsBoolean(); i--) {
             RouteOrderLabel at = chain.get(i);
             FastPlayer from = known.states[at.tick];
@@ -727,6 +760,10 @@ final class RouteOrderLane {
             if (way != null) {
                 return known.before(at.tick, way);
             }
+            if (ONWARDS_ONCE && broke == at.tick + exact.reached) {
+                return null;
+            }
+            broke = at.tick + exact.reached;
             i -= back;
             back *= 2;
         }
