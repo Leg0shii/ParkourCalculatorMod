@@ -176,8 +176,7 @@ final class PlanKeysNewton {
                     } else {
                         shrink *= SHORTER;
                     }
-                    advance(shrink);
-                    double now = nextSmooth + stiff * next.over;
+                    double now = advance(shrink, stiff, cost - 1.0e-9);
                     if (now < cost - 1.0e-9) {
                         drop = cost - now;
                         cost = now;
@@ -234,7 +233,7 @@ final class PlanKeysNewton {
         turn[n] = Double.isNaN(after) ? 0.0 : PlanCalm.wrap(after - before);
         rows();
         smooth = turns(turn, root);
-        walk(thrustX, thrustZ, at);
+        walk(thrustX, thrustZ, at, 1.0, Double.POSITIVE_INFINITY);
     }
 
     private void rows() {
@@ -275,7 +274,7 @@ final class PlanKeysNewton {
         smooth = nextSmooth;
     }
 
-    private void advance(double scale) {
+    private double advance(double scale, double stiff, double most) {
         RunGroup.check();
         double[] m = move;
         double[] x = thrustX;
@@ -306,8 +305,13 @@ final class PlanKeysNewton {
             }
         }
         to[size] = Double.isNaN(after) ? 0.0 : PlanCalm.wrap(from[size] - scale * m[size - 1]);
+        walk(toX, toZ, next, stiff, most);
+        double missed = stiff * next.over;
+        if (missed >= most) {
+            return missed;
+        }
         nextSmooth = turns(to, nextRoot);
-        walk(toX, toZ, next);
+        return nextSmooth + missed;
     }
 
     private double turns(double[] d, double[] r) {
@@ -364,8 +368,7 @@ final class PlanKeysNewton {
         }
     }
 
-    private void walk(double[] x, double[] z, Spots out) {
-        RunGroup.check();
+    private void walk(double[] x, double[] z, Spots out, double stiff, double most) {
         if (model.held != null || gates != null || rungs) {
             walk(x, 0, out);
             walk(z, 1, out);
@@ -389,6 +392,9 @@ final class PlanKeysNewton {
             miss[k] = m;
             if (m > 0.0) {
                 sum += m * m;
+                if (stiff * sum >= most) {
+                    break;
+                }
             }
         }
         for (int k = rows; k < all; k++) {

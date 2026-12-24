@@ -431,6 +431,7 @@ final class PlanWholeReach {
     }
 
     private boolean measure(PlanWholeChain chain, int axis, double slack) {
+        RunGroup.check();
         int n = chain.n;
         double[] carry = axis == 0 ? chain.carryX : chain.carryZ;
         double[] push = axis == 0 ? chain.pushX : chain.pushZ;
@@ -764,7 +765,6 @@ final class PlanWholeReach {
     }
 
     private void meet(double[] shape, int corners) {
-        RunGroup.check();
         if (corners < 3) {
             return;
         }
