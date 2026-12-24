@@ -3770,8 +3770,7 @@ public final class RouteSearchController {
     private void planRoute(Object run, List<InputRow> rows) {
         synchronized (frontLock) {
             if (carriedRun == run) {
-                List<InputRow> had = carriedRows.get();
-                if (had == null || rows.size() < had.size()) carriedRows.set(rows);
+                carryRoute(rows);
                 return;
             }
             if (frontRun == run && frontRows == null) {
@@ -3781,6 +3780,13 @@ public final class RouteSearchController {
             }
         }
         tailRoute(run, rows, "plan");
+    }
+
+    private void carryRoute(List<InputRow> rows) {
+        synchronized (frontLock) {
+            List<InputRow> had = carriedRows.get();
+            if (had == null || rows.size() < had.size()) carriedRows.set(rows);
+        }
     }
 
     private boolean carryPlanOver() {
@@ -3986,6 +3992,10 @@ public final class RouteSearchController {
     }
 
     private void engineShows(List<InputRow> rows) {
+        if (carriedLead != null) {
+            carryRoute(rows);
+            return;
+        }
         synchronized (laneLock) {
             boolean first = engineRows == null && !stagedOpened;
             engineRows = rows;
