@@ -49,7 +49,7 @@ public final class WindowProbe {
 
     public void run() {
         long began = System.nanoTime();
-        map = new RouteChainMap(world, at[0], Collections.singletonList(region), 1, () -> false);
+        map = RouteChainMap.withPerches(world, null, at[0], Collections.singletonList(region), 1, () -> false);
         map.aim(region);
         System.out.printf(Locale.ROOT, "MAP %s %.1f s%n", map, (System.nanoTime() - began) / 1.0e9);
         List<Integer> contacts = contacts();

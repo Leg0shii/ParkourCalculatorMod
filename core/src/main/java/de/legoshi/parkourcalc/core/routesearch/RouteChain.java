@@ -205,6 +205,9 @@ public final class RouteChain {
     private static final int QUICK_SEEDS = Integer.getInteger("pkc.route.chainQuickSeeds", 5);
     private static final long QUICK_TINY = 200_000L;
     private static final double QUICK_NEAR = 0.4;
+    private static final boolean STEPPING = "true".equals(System.getProperty("pkc.route.chainStepping", "true"));
+    private static final double STEPS_NEAR = 1.2;
+    private static final int STEP_SEEDS = 3;
     private static final int QUICK_ALL_FROM = Integer.getInteger("pkc.route.chainQuickAllFrom", 8);
     private static final long QUICK_WORK = Long.getLong("pkc.route.chainQuickWork", 1_000_000L);
     private static final double VANGUARD_AGAIN = 40.0;
@@ -717,6 +720,7 @@ public final class RouteChain {
                     enough = config.threads < QUICK_ALL_FROM && all.stream().anyMatch(arrival -> !map.poor(to, from.node, arrival.player.motionY));
                 }
             }
+            nearest = all.isEmpty() ? Math.min(nearest, steps(nearest, all)) : nearest;
             all.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
             for (RouteTailRun.Arrival arrival : all.subList(0, Math.min(RUN_KEPT, all.size()))) {
                 harvested(this, arrival.player, arrival.keys, arrival.yaws);
@@ -730,6 +734,19 @@ public final class RouteChain {
             }
             told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return lands;
+        }
+
+        private double steps(double nearest, List<RouteTailRun.Arrival> all) {
+            List<AABB> tops = STEPPING && nearest < STEPS_NEAR ? map.stepping(from.node) : Collections.<AABB>emptyList();
+            double out = Double.POSITIVE_INFINITY;
+            for (int seed = 0; tops.size() > map.together(from.node).size() && seed < STEP_SEEDS && all.isEmpty() && !over(); seed++) {
+                RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, tops, map.place(to), seed, RouteChain.this::over).quick(QUICK_WORK, false);
+                run.landings(RUN_KEPT, all::add);
+                work += run.work;
+                out = Math.min(out, run.miss);
+            }
+            told.append(String.format(Locale.ROOT, out < Double.POSITIVE_INFINITY ? " steps(%.2f)" : "", out));
+            return out;
         }
 
         private void searches(long t0) {
