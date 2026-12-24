@@ -156,6 +156,9 @@ public final class ControllerBench {
         rig.across = new int[]{first, last};
         press(rig, f[0] + "-across", "warm", seconds, threads);
         rig.across = null;
+        double[] middle = new double[5];
+        for (int i = 0; i < 5; i++) middle[i] = Double.parseDouble(f[3 + i]);
+        System.out.println("  after across: " + (rig.inputs.size() - 1 - first) + " ticks, stands in the middle goal at ticks" + rig.standsIn(first, rig.inputs.size() - 1 - first, middle));
     }
 
     private static final int TAIL = Integer.getInteger("pkc.ctl.tail", 0);
@@ -782,6 +785,24 @@ public final class ControllerBench {
                 if (t.getName().startsWith("pkc")) out.append(' ').append(t.getName());
             }
             return out + ")";
+        }
+
+        String standsIn(int at, int ticks, double[] goal) {
+            StringBuilder out = new StringBuilder();
+            synchronized (model) {
+                Checkpoint cp = checkpoint(at);
+                if (cp == null) return " unknown";
+                model.restoreCheckpoint(cp);
+                for (int i = 0; i < ticks; i++) {
+                    model.setBlockPatches(inputs.getBlockOverrides().patchesAtRow(at + i));
+                    model.applyInput(inputs.get(at + i));
+                    model.tick();
+                    FastPlayer p = model.player();
+                    boolean inside = p.posX >= goal[0] && p.posX <= goal[1] && p.posZ >= goal[2] && p.posZ <= goal[3];
+                    if (inside && p.onGround && Math.abs(p.posY - goal[4]) < 1.0e-6) out.append(' ').append(i + 1);
+                }
+            }
+            return out.length() == 0 ? " none" : out.toString();
         }
 
         boolean lands(int at, int ticks) {
