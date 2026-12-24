@@ -109,6 +109,7 @@ final class RouteAtlasFeed {
         search = new RouteOrder(own, region, config);
         search.from = own.map.origin;
         search.scene.worlds = chain::worldAt;
+        search.scene.tells = READS;
         climb = new RouteAtlasClimb(search, own);
         climb.stopped = () -> over.getAsBoolean() || WorkClock.nanos() > until;
         climb.further = label -> {
