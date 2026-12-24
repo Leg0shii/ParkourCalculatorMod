@@ -696,11 +696,22 @@ final class PlanCalmModel {
         }
     }
 
+    void loosen() {
+        for (int k = 0; k < count; k++) {
+            int t = tick[k];
+            if (kind[k] == PLACE && t > 0 && t + 2 <= n && trace[t].onGround && trace[t + 1].onGround && trace[t + 2].onGround) {
+                limit[k] -= LOOSE;
+            }
+        }
+    }
+
+    private static final double LOOSE = 1.0;
+
     private void contacts(int t, double[][] place) {
         if (trace[t + 1].collidedVertically && !floors.get(t).isEmpty()) {
             boolean steps = ground[t] && !jumps[t] && (trace[t + 1].posY > trace[t].posY + SAME || stepsBack(floors.get(t), t))
                     || !over(floors.get(t), trace[t]) && over(floors.get(t), trace[t + 1]);
-            stay(floors.get(t), steps ? t + 1 : t, place);
+            stay(floors.get(t), overGap(t, place, steps) ? t + 1 : t, place);
             if (sneaks[t] && ground[t] && trace[t + 1].onGround) {
                 stay(floors.get(t), t + 1, place);
             }
@@ -883,6 +894,22 @@ final class PlanCalmModel {
     private static double room(double[] r, double x, double z) {
         return Math.min(Math.min(x - r[0], r[1] - x), Math.min(z - r[2], r[3] - z));
     }
+
+    private boolean overGap(int t, double[][] place, boolean known) {
+        if (!GAPS || !ground[t] || jumps[t] || !trace[t + 1].onGround || Math.abs(trace[t + 1].posY - trace[t].posY) > SAME) {
+            return known;
+        }
+        double before = -FAR;
+        double after = -FAR;
+        for (double[] r : floors.get(t)) {
+            before = Math.max(before, room(r, place[0][t], place[1][t]));
+            after = Math.max(after, room(r, place[0][t + 1], place[1][t + 1]));
+        }
+        return before < -GAPPED ? after > before : before <= GAPPED && known;
+    }
+
+    private static final boolean GAPS = !"false".equals(System.getProperty("pkc.route.calmGaps"));
+    private static final double GAPPED = 0.01;
 
     private boolean stepsBack(List<double[]> rects, int t) {
         double before = -FAR;
