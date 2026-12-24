@@ -286,11 +286,20 @@ final class FastRoute {
     boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
         boolean unknown = unknownSines || hasUnknownEffect(template);
         if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
+        int parted = parted(real, realStart, template, patches, startRow);
+        return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
+    }
+
+    boolean walksLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
+        return 2 * parted(real, realStart, template, patches, startRow) <= TRIAL_WALKS.length;
+    }
+
+    private int parted(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
         int parted = 0;
         for (InputRow.Key[] walk : TRIAL_WALKS) {
             if (partsOnWalk(real, realStart, template, walk, patches, startRow)) parted++;
         }
-        return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
+        return parted;
     }
 
     private static boolean hasUnknownEffect(InputRow row) {
