@@ -4077,6 +4077,7 @@ public final class RouteSearchController {
                 System.out.println(String.format(Locale.ROOT, "[PKC-ROUTE] the last thread ended %d ms after the search", (now - overSince) / 1_000_000L));
             }
             PlanSearch.letGo();
+            feed.letGo();
             ending = false;
             stoppedAt = 0L;
             haltAt = Long.MAX_VALUE;
