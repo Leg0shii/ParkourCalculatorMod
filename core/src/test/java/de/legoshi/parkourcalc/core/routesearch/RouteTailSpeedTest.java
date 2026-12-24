@@ -176,6 +176,29 @@ public class RouteTailSpeedTest {
     }
 
     @Test
+    public void aLadderIsCaughtFromAboveItsWall() {
+        FastWorld world = new FastWorld(-10, 0, -10, 21, 30, 21);
+        for (int y = 8; y < 11; y++) {
+            world.set(3, y, -1, STONE);
+            world.set(3, y, 0, BlockKind.of("minecraft:ladder", 3, 0.6F, new double[]{0, 0, 0, 1, 1, 0.125}));
+        }
+        PlanLadder ladder = PlanLadder.collect(world, new int[]{3, 8, 0}, new int[]{3, 10, 0}, false).get(0);
+        AABB cell = new AABB(new Vec3dCore(3.0, 10.0, 0.0), new Vec3dCore(4.0, 11.0, 1.0));
+        for (double up = 0.5; up < 0.565; up += 0.01) {
+            FastPlayer start = new FastPlayer();
+            new Movement189(world).setPosition(start, 0.5, 20.0, 0.5);
+            start.motionX = -0.141;
+            start.motionY = up;
+            start.motionZ = -0.053;
+            List<RouteTailRun.Arrival> found = landings(new RouteTailSpeed(t -> world, start, Arrays.asList(top(0, 19, 0), cell), 0, WORK, () -> false).against(ladder));
+            assertFalse("nothing at " + up, found.isEmpty());
+            FastPlayer p = replayed(world, found.get(0), start);
+            assertFalse(p.onGround);
+            assertEquals(0.0, RouteChainHold.slips(t -> world, ladder, p, cell), 0.0);
+        }
+    }
+
+    @Test
     public void aLadderIsLeftOverItsTop() {
         FastWorld world = world(new int[][]{{0, 0, 0}, {4, 0, 0}, {4, 1, 0}, {4, 2, 0}});
         for (int y = 0; y < 3; y++) {
