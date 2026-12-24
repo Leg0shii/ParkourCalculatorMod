@@ -486,6 +486,7 @@ public final class RouteSearchController {
     private int trimFrom;
     private volatile int trimBest;
     private volatile boolean calmsOwn;
+    private volatile boolean calmsRest;
     private RouteProbe trimEnd;
     private long trimStarted;
     private volatile long firstFoundNanos;
@@ -959,6 +960,7 @@ public final class RouteSearchController {
         if (!over) return;
         nothingToPress = s.nothingToPress;
         if (liveTicks > 0) {
+            if (!userStopped && r.broken() && pressedAt < 0 && goesOnInside()) return;
             remoteOffers = pressedAt < 0;
             if (trims) trimBest = liveTicks;
             else rememberWritten();
@@ -988,6 +990,35 @@ public final class RouteSearchController {
         } finally {
             remoteOff = false;
         }
+    }
+
+    private boolean goesOnInside() {
+        boolean later = asked.span || asked.keepsLater;
+        Mode was = mode;
+        int ticks = liveTicks;
+        int first = searchEnd;
+        int from = trimFrom;
+        forgetRemote();
+        remoteOff = true;
+        phase = Phase.IDLE;
+        try {
+            if (later) shortenSpan(first, first + ticks - 1);
+            else shorten(first, first + ticks - 1);
+        } finally {
+            remoteOff = false;
+        }
+        if (phase == Phase.RUNNING) {
+            calmsRest = true;
+            stage("own process ended, the search goes on in the game", System.nanoTime(), ticks, ticks);
+            return true;
+        }
+        mode = was;
+        trimFrom = from;
+        liveTicks = ticks;
+        foundTicks = ticks;
+        insertedAt = first;
+        failure = null;
+        return false;
     }
 
     private void settleRemote() {
@@ -1629,6 +1660,7 @@ public final class RouteSearchController {
         trimFrom = last - first + 1;
         trimBest = 0;
         calmsOwn = false;
+        calmsRest = false;
         elapsedNanos = 0;
         expanded = 0;
         depth = 0;
@@ -1835,6 +1867,14 @@ public final class RouteSearchController {
         }
         if (tasSignature() != rowsSignature) {
             fail("Stopped: the TAS changed");
+            return;
+        }
+        if (calmsRest) {
+            liveTicks = trimFrom;
+            foundTicks = trimFrom;
+            insertedAt = trimFirst;
+            phase = Phase.FOUND;
+            failure = null;
             return;
         }
         if (workerError != null) {
@@ -6275,7 +6315,7 @@ public final class RouteSearchController {
                 workerError = failure(t);
             }
         } finally {
-            if (IMPROVE_CALMS && feed.ticks() == 0 && workerError == null && !portfolioStopped) {
+            if ((IMPROVE_CALMS || calmsRest) && feed.ticks() == 0 && workerError == null && !portfolioStopped) {
                 calmsOwn = true;
                 feed.calms(human, "yours");
             }

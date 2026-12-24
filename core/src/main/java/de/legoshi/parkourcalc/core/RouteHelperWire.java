@@ -24,7 +24,7 @@ import java.util.Map;
 
 final class RouteHelperWire {
 
-    static final int VERSION = 1;
+    static final int VERSION = 2;
     static final int READY = 1;
     static final int WARM = 2;
     static final int PRESS = 3;
@@ -35,6 +35,7 @@ final class RouteHelperWire {
     static final int ROUTE = 8;
     static final int STATE = 9;
     static final int LINE = 10;
+    static final int ALIVE = 11;
     private static final int MOST_BYTES = 1 << 28;
 
     interface Writer {
