@@ -7,7 +7,7 @@ public final class RouteSoloLong implements RouteEngine {
     private static final double LONG = Double.parseDouble(System.getProperty("pkc.route.soloLongFrom", "60"));
     private static final int THREADS = Integer.getInteger("pkc.route.soloLongThreads", 2);
     private static final long MOST_NANOS = Long.getLong("pkc.route.soloLongMostMs", 40_000L) * 1_000_000L;
-    private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.soloLongQuiet", "0.5"));
+    private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.soloLongQuiet", "0.35"));
     private static final long QUIET_NANOS = Long.getLong("pkc.route.soloLongQuietMs", 1_500L) * 1_000_000L;
     private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.soloLongQuietMostMs", 12_000L) * 1_000_000L;
 
@@ -21,6 +21,7 @@ public final class RouteSoloLong implements RouteEngine {
     public boolean search(Task task, Found found) {
         RouteChain.Config c = new RouteChain.Config();
         c.threads = THREADS;
+        c.aloneAfter = !"false".equals(System.getProperty("pkc.route.soloLongAlone"));
         c.cancelled = () -> over(task);
         c.onRoute = (keys, yaws) -> gain(found, keys, yaws);
         RouteChain chain = new RouteChain(task.world, task.worlds, task.origin(), task.goal, c);

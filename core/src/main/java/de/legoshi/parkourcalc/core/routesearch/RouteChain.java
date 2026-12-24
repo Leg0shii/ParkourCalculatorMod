@@ -73,6 +73,7 @@ public final class RouteChain {
         public double room = 0.1;
         public double closer = 0.3;
         public boolean firstOnly;
+        public boolean aloneAfter;
         public double dry = RouteChainOrders.PATIENT;
         public boolean onlyGiven = Boolean.getBoolean("pkc.chain.onlyGiven");
         public boolean guessed;
@@ -742,7 +743,7 @@ public final class RouteChain {
 
         private void hold() {
             held = true;
-            if (from.node.stands() || from.aloft || spot != null || settled()) {
+            if (from.node.stands() || from.node.ladder < 0 || from.aloft || spot != null || settled()) {
                 return;
             }
             PlanLadder there = map.map.ladders[to.ladder];
@@ -1609,12 +1610,16 @@ public final class RouteChain {
         if (!stops.isEmpty() && guesses()) {
             guess(stops.get(0));
         }
+        final Thread own = Thread.currentThread();
         PlanLoose.together(config.threads, () -> {
             long idle = 0L;
             if (first != null) {
                 first.work();
             }
             while (idle < (config.onlyGiven || tiredLegs() ? GIVEN_IDLE_NANOS : IDLE_NANOS)) {
+                if (config.aloneAfter && result.found() && Thread.currentThread() != own) {
+                    return;
+                }
                 if (first != null && !finished() && first.join()) {
                     continue;
                 }
