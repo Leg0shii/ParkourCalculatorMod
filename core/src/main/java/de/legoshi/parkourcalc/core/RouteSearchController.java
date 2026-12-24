@@ -847,6 +847,7 @@ public final class RouteSearchController {
     private long beforeSince;
     private boolean beforeAsked;
     private int mostThreads;
+    private long pausedAt;
     private boolean begunBefore;
     private RouteRun taken;
     private boolean beforePresses;
@@ -2626,7 +2627,23 @@ public final class RouteSearchController {
         return crew.coreSeconds();
     }
 
+    void pause() {
+        if (pausedAt != 0L || phase != Phase.RUNNING) return;
+        pausedAt = System.nanoTime();
+        crew.running().pause(true);
+    }
+
+    private void wake() {
+        if (pausedAt == 0L) return;
+        long slept = System.nanoTime() - pausedAt;
+        pausedAt = 0L;
+        searchStartedNanos += slept;
+        if (findDeadline != Long.MAX_VALUE) findDeadline += slept;
+        crew.running().pause(false);
+    }
+
     void free(int threads) {
+        wake();
         mostThreads = 0;
         setFastThreads(threads);
         if (!limits()) crew.running().limit(0);
@@ -4603,6 +4620,7 @@ public final class RouteSearchController {
     }
 
     public void cancel() {
+        wake();
         stopRun(false);
     }
 
@@ -4655,6 +4673,7 @@ public final class RouteSearchController {
     }
 
     public void onDocumentReplaced() {
+        wake();
         aheadRequest = null;
         aheadSignature = 0L;
         if (before != null) before.drop();
@@ -4683,6 +4702,7 @@ public final class RouteSearchController {
     }
 
     public void poll() {
+        if (pausedAt != 0L) return;
         long polled = System.nanoTime();
         frames.frame(polled, phase == Phase.RUNNING);
         endThreads();
