@@ -49,7 +49,8 @@ public final class RouteSoloChain implements RouteEngine {
         };
         c.onRoute = (keys, yaws) -> both.take(keys, FacingTurn.followed(origin.yaw, yaws));
         chain[0] = new RouteChain(task.world, task.worlds, origin, task.goal, c);
-        chain[0].run();
+        RouteChain.Result out = chain[0].run();
+        tells("CHAIN ENDS " + (System.nanoTime() - began) / 1_000_000L + " ms, " + out.note);
         if (!over.getAsBoolean()) {
             second(task, both, over);
         }
@@ -69,7 +70,16 @@ public final class RouteSoloChain implements RouteEngine {
     private synchronized void second(Task task, Found found, BooleanSupplier over) {
         if (second == null && !SECOND.isEmpty()) {
             Task own = new Task(task.world, task.worlds, task.origin(), task.goal, 1, task::bestTicks, over, Thread::new);
-            second = task.beside(() -> RouteParts.named(SECOND, RouteEngine.class).get().search(own, found));
+            second = task.beside(() -> {
+                boolean done = RouteParts.named(SECOND, RouteEngine.class).get().search(own, found);
+                tells("SECOND ENDS " + done);
+            });
+        }
+    }
+
+    private static void tells(String text) {
+        if (Boolean.getBoolean("pkc.chain.note")) {
+            System.out.println(text);
         }
     }
 
