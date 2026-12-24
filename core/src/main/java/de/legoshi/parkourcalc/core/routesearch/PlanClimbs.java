@@ -28,18 +28,20 @@ final class PlanClimbs {
         final boolean wet;
         final long key;
         double exact = Double.NaN;
-        private final Map<Node, long[]> next = new HashMap<Node, long[]>();
+        private final Map<Node, Integer> next = new HashMap<Node, Integer>();
         private final List<Node> before = new ArrayList<Node>();
-        private final List<long[]> beforeTicks = new ArrayList<long[]>();
+        private int[] beforeLinks = new int[4];
         private Node[] links = new Node[4];
-        private long[][] delays = new long[4][];
+        private int[] linked = new int[4];
+        private long[] delays = new long[4 * PlanTicks.WORDS];
+        private int furthest;
         private int count;
         private int[] fallsOn = new int[2];
         private long[][] fallTicks = new long[2][];
         private PlanCells[][] fallCells = new PlanCells[2][];
         private int falls;
 
-        private Node(int id, PlanReach.Climb climb, boolean wet) {
+        Node(int id, PlanReach.Climb climb, boolean wet) {
             this.wet = wet;
             this.id = id;
             this.ladder = climb.ladder;
@@ -47,21 +49,30 @@ final class PlanClimbs {
             this.key = key(climb);
         }
 
-        private long[] to(Node node) {
-            long[] ticks = next.get(node);
-            if (ticks == null) {
-                if (count == links.length) {
-                    links = Arrays.copyOf(links, 2 * count);
-                    delays = Arrays.copyOf(delays, 2 * count);
-                }
-                ticks = PlanTicks.none();
-                links[count] = node;
-                delays[count++] = ticks;
-                next.put(node, ticks);
-                node.before.add(this);
-                node.beforeTicks.add(ticks);
+        private int link(Node node) {
+            Integer known = next.get(node);
+            if (known != null) {
+                return known;
             }
-            return ticks;
+            if (count == links.length) {
+                links = Arrays.copyOf(links, 2 * count);
+                linked = Arrays.copyOf(linked, 2 * count);
+                delays = Arrays.copyOf(delays, 2 * count * PlanTicks.WORDS);
+            }
+            links[count] = node;
+            linked[count] = node.id;
+            furthest = Math.max(furthest, node.id);
+            next.put(node, count);
+            node.follows(this, count);
+            return count++;
+        }
+
+        private void follows(Node node, int link) {
+            if (before.size() == beforeLinks.length) {
+                beforeLinks = Arrays.copyOf(beforeLinks, 2 * beforeLinks.length);
+            }
+            beforeLinks[before.size()] = link;
+            before.add(node);
         }
 
         private int onto(int surface) {
@@ -146,38 +157,40 @@ final class PlanClimbs {
     }
 
     static final class Arrivals {
-        private long[][] ticks = new long[64][];
+        private long[] ticks = new long[64 * PlanTicks.WORDS];
 
-        private long[] at(Node node) {
-            if (node.id >= ticks.length) {
-                ticks = Arrays.copyOf(ticks, Math.max(2 * ticks.length, node.id + 1));
+        private int at(int id) {
+            int at = id * PlanTicks.WORDS;
+            if (at >= ticks.length) {
+                ticks = Arrays.copyOf(ticks, Math.max(2 * ticks.length, at + PlanTicks.WORDS));
             }
-            if (ticks[node.id] == null) {
-                ticks[node.id] = PlanTicks.none();
-            }
-            return ticks[node.id];
+            return at;
         }
 
         int first(Node node) {
-            return node.id < ticks.length && ticks[node.id] != null ? PlanTicks.first(ticks[node.id]) : -1;
+            int at = at(node.id);
+            return PlanTicks.first(ticks, at);
         }
 
         void add(Node node, int tick) {
-            PlanTicks.set(at(node), tick);
+            int at = at(node.id);
+            PlanTicks.set(ticks, at, tick);
         }
 
-        void add(Node node, long[] bits, int ticks) {
-            PlanTicks.addLater(at(node), bits, ticks);
+        void add(Node node, long[] bits, int later) {
+            int at = at(node.id);
+            PlanTicks.addLater(ticks, at, bits, later);
         }
 
         boolean has(Node node, int tick) {
-            return node.id < ticks.length && ticks[node.id] != null && PlanTicks.has(ticks[node.id], tick);
+            int at = at(node.id);
+            return PlanTicks.has(ticks, at, tick);
         }
 
         void pass(Node node, int tick) {
-            for (int i = 0; i < node.count; i++) {
-                PlanTicks.addLater(at(node.links[i]), node.delays[i], tick);
-            }
+            int count = node.count;
+            at(node.furthest);
+            PlanTicks.addLater(ticks, node.linked, node.delays, count, tick);
         }
     }
 
@@ -270,7 +283,7 @@ final class PlanClimbs {
                 for (int i = 0; i < node.before.size(); i++) {
                     Node to = node.before.get(i);
                     if (to.id < nodes.length && (whole == null || !to.wet)) {
-                        reaches(to, node.beforeTicks.get(i), more, last, fresh, open);
+                        reaches(to, node.beforeLinks[i], more, last, fresh, open);
                     }
                 }
             }
@@ -313,11 +326,11 @@ final class PlanClimbs {
             }
         }
 
-        private void reaches(Node to, long[] delays, long[] more, int last, long[][] fresh, Deque<Node> open) {
+        private void reaches(Node to, int link, long[] more, int last, long[][] fresh, Deque<Node> open) {
             long[] own = ticks[to.id];
             long[] all = own.clone();
             for (int word = 0; word < PlanTicks.WORDS; word++) {
-                for (long left = delays[word]; left != 0L; left &= left - 1L) {
+                for (long left = to.delays[link * PlanTicks.WORDS + word]; left != 0L; left &= left - 1L) {
                     int after = 64 * word + Long.numberOfTrailingZeros(left);
                     if (after > 0) {
                         PlanTicks.addLater(all, more, after);
@@ -356,7 +369,7 @@ final class PlanClimbs {
 
         private boolean links(Node node, int from, int to) {
             for (int i = from; i < to; i++) {
-                if (node.links[i].id < before.length && PlanTicks.meet(node.delays[i], before[node.links[i].id])) {
+                if (node.linked[i] < before.length && PlanTicks.meet(node.delays, i * PlanTicks.WORDS, before[node.linked[i]])) {
                     lucky[node.id] = i;
                     return true;
                 }
@@ -512,7 +525,7 @@ final class PlanClimbs {
         Node node = nodes.get(key(ladder, height));
         for (int i = 0; node != null && i < node.count; i++) {
             for (int word = 0; word < PlanTicks.WORDS; word++) {
-                for (long left = node.delays[i][word]; left != 0L; left &= left - 1L) {
+                for (long left = node.delays[i * PlanTicks.WORDS + word]; left != 0L; left &= left - 1L) {
                     int after = ticks - 64 * word - Long.numberOfTrailingZeros(left);
                     if (after > 0 && next.goesOn(node.links[i], after)) {
                         return true;
@@ -582,7 +595,8 @@ final class PlanClimbs {
     void chained(Node node, Node next, long[] ticks) {
         lock.writeLock().lock();
         try {
-            size += PlanTicks.join(node.to(next), ticks);
+            int link = node.link(next);
+            size += PlanTicks.join(node.delays, link * PlanTicks.WORDS, ticks);
         } finally {
             lock.writeLock().unlock();
         }
