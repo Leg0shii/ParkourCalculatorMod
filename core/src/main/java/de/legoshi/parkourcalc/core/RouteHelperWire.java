@@ -100,7 +100,7 @@ final class RouteHelperWire {
         ExactVerdict verdict;
         int lead;
         List<InputRow> longer;
-        List<InputRow> longerAfter;
+        List<InputRow> longerAfter = new ArrayList<InputRow>();
         int longerBack;
         double[] longerTurns;
         double[] shortTurns;

@@ -75,6 +75,10 @@ public class RouteHelperTest {
                 Constraint.range(Constraint.Field.Z, -1.3, 2.3, true, false)));
         p.constraints.add(Collections.<Constraint>emptyList());
         p.overrides.add(new BlockOverride(3, 9, -1, 64, 5, "minecraft:stone", "minecraft:air", true));
+        p.trims = true;
+        p.keepsLater = true;
+        p.goalAtEnd = true;
+        p.after = new FastRoute.Start(new Vec3dCore(5.0, 6.0, 7.0), new Vec3dCore(0.0, 0.0, 0.0), 1f, null);
         p.starts.add(null);
         p.starts.add(new FastRoute.Start(new Vec3dCore(1.0 / 3.0, 64.0, -7.7), new Vec3dCore(0.1, -0.0784000015258789, 1e-17), -179.99f, null));
         byte[] sent = RouteHelperWire.pack(b -> RouteHelperWire.press(b, p));
@@ -84,6 +88,8 @@ public class RouteHelperTest {
         assertEquals(p.lead, got.lead);
         assertEquals(p.pitches, got.pitches);
         assertNull(got.starts.get(0));
+        assertTrue(got.goalAtEnd);
+        assertEquals(7.0, got.after.position.z, 0.0);
         assertEquals(1.0 / 3.0, got.starts.get(1).position.x, 0.0);
         assertEquals(0.1 + 0.2, got.constraints.get(0).get(0).getValue(), 0.0);
         assertTrue(got.constraints.get(1).isEmpty());
@@ -97,12 +103,16 @@ public class RouteHelperTest {
         r.lead = 2;
         r.source = "plan";
         r.rows = rows();
+        r.after = rows();
+        r.back = 5;
         r.clicks = new int[] {4, 9};
         r.blocks.add(new BlockOverride(3, 9, -1, 64, 5, "minecraft:stone", "minecraft:air"));
         byte[] sent = RouteHelperWire.pack(b -> RouteHelperWire.route(b, r));
         RouteHelperWire.Route route = RouteHelperWire.route(in(sent));
         assertArrayEquals(sent, RouteHelperWire.pack(b -> RouteHelperWire.route(b, route)));
         assertSame(r.rows, route.rows);
+        assertSame(r.after, route.after);
+        assertEquals(5, route.back);
         RouteHelperWire.State s = new RouteHelperWire.State();
         s.run = 3;
         s.over = true;
@@ -110,6 +120,8 @@ public class RouteHelperTest {
         s.verdict = new ExactVerdict(ExactVerdict.State.SETTLED, 27, 26, "", 1.5);
         s.lead = 2;
         s.longer = rows();
+        s.longerAfter = rows();
+        s.longerBack = 4;
         s.longerTurns = new double[] {1, 2, 3, 4};
         s.shortTurns = new double[] {5, 6, 7, 8};
         byte[] told = RouteHelperWire.pack(b -> RouteHelperWire.state(b, s));
@@ -118,6 +130,8 @@ public class RouteHelperTest {
         assertEquals(s.failure, state.failure);
         assertTrue(state.verdict.shortest(27));
         assertEquals(2, state.lead);
+        assertSame(s.longerAfter, state.longerAfter);
+        assertEquals(4, state.longerBack);
     }
 
     @Test
