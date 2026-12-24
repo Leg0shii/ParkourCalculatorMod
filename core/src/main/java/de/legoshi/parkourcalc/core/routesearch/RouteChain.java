@@ -2922,6 +2922,8 @@ public final class RouteChain {
 
     private RouteAtlasFeed atlas;
 
+    private static final int FRONT_FIRST = Integer.getInteger("pkc.chain.frontFirst", 2);
+    private int frontTurn;
     private int fedTurn;
     private double fedFront = Double.POSITIVE_INFINITY;
     private long fedAt;
@@ -3353,11 +3355,15 @@ public final class RouteChain {
         if (lesson != null) {
             return lesson;
         }
+        boolean tired = chaining.get() - fedAt > RouteAtlasFeed.FRONT_TIRED * config.threads * 1.0e9;
+        Leg ahead = FRONT_FIRST <= 0 || !rushesOn || atlas == null || settled() || ++frontTurn % (tired ? 2 * FRONT_FIRST : FRONT_FIRST) != 0 ? null : fed();
+        if (ahead != null) {
+            return ahead;
+        }
         Leg rush = rush();
         if (rush != null) {
             return rush;
         }
-        boolean tired = chaining.get() - fedAt > RouteAtlasFeed.FRONT_TIRED * config.threads * 1.0e9;
         Leg fed = atlas == null || settled() || ++fedTurn % RouteAtlasFeed.FRONT_TURN == 0 != tired ? null : fed();
         if (fed != null) {
             return fed;
