@@ -20,7 +20,6 @@ final class RouteAheadSearch {
         this.memory = memory;
         this.place = place;
         config.slices = true;
-        config.proves = true;
         config.threads = mapThreads;
         config.maxTicks = MOST_TICKS;
         config.cancelled = () -> closed;

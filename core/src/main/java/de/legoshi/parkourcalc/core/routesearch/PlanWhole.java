@@ -62,8 +62,6 @@ public final class PlanWhole {
     public static final class Misses {
         public final List<Double> open = new ArrayList<Double>();
         public final List<String> plans = new ArrayList<String>();
-        public int unsettled;
-        public int ways;
         public boolean cut;
         public boolean finished;
     }
@@ -229,17 +227,8 @@ public final class PlanWhole {
         limit = Math.min(limit, ticks);
     }
 
-    public Misses misses(int ticks, BooleanSupplier until) {
-        return misses(ticks, false, until);
-    }
-
     Misses landing(int ticks, BooleanSupplier until) {
         return misses(ticks, true, until);
-    }
-
-    boolean lands(int ticks, BooleanSupplier until) {
-        misses(ticks, true, until);
-        return result.ticks > 0 && result.ticks <= ticks;
     }
 
     boolean covers() {
@@ -344,7 +333,7 @@ public final class PlanWhole {
             return out;
         }
         for (int touches = 1; touches <= config.mostTouches && ticks >= first; touches++) {
-            out.ways += target(ticks, touches);
+            target(ticks, touches);
             for (Way way : lastOpen) {
                 double miss = way.miss < SURE ? way.miss : slowed(way);
                 if (miss < SURE) {
@@ -354,7 +343,6 @@ public final class PlanWhole {
             }
         }
         out.cut = list.cut || map.kicks();
-        out.unsettled = unsettled;
         out.finished = !config.cancelled.getAsBoolean();
         return out;
     }

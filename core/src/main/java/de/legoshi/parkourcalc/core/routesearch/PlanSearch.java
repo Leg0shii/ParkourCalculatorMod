@@ -101,7 +101,6 @@ public final class PlanSearch {
         public int mostStarts = 200;
         public int rounds = 12;
         public int mostTouches = 12;
-        public boolean proves;
         public boolean whole = true;
         public boolean ownOrders = true;
         public boolean waterBeside = true;
@@ -252,7 +251,6 @@ public final class PlanSearch {
     private static final int RANK_PER_NEWER = 2;
     private static final int MOST_ORDERS = 4;
     private static final double WHOLE_SHARE = 4.0;
-    private static final double SECOND_LOOK = 0.01;
     private static final double BESIDE_SHARE = 10.0;
     private static final double BARREN_SHARE = 1.0;
     private static final double OPENING_SHARE = 5.0;
@@ -666,9 +664,7 @@ public final class PlanSearch {
             shorterThan(firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
             least = Math.max(firstPossibleTick, limit - 1);
         }
-        result.bound.opens(firstPossibleTick);
         for (int skipped = Math.max(1, firstPossibleTick); skipped < least; skipped++) {
-            result.bound.cut(skipped);
         }
         helping = helping();
         if (config.ownOrders) {
@@ -731,51 +727,6 @@ public final class PlanSearch {
         if (!result.found && !stopped() && PlanCarried.intoAWall(worldAt(0), origin)) {
             doubts = true;
             around(forward);
-        }
-        if (config.proves && result.bound.wasTried(limit) && !stopped()) {
-            result.bound.again(second(), limit, this::stopped);
-            if (result.bound.triedUnder(limit)) {
-                prove();
-            } else if (!stopped()) {
-                onRims();
-            }
-        }
-    }
-
-    private PlanWhole second() {
-        PlanWhole.Config c = new PlanWhole.Config();
-        c.possible = SECOND_LOOK;
-        c.onlyWithLadder = false;
-        c.onRoute = (keys, yaws) -> found(first, keys, yaws);
-        c.mapped = timed == null ? forward : null;
-        return new PlanWhole(world, timeline, origin, goal, c);
-    }
-
-    private void prove() {
-        result.bound.doubt(new PlanTrial(worldAt(0), origin, goal.region(), RouteBound.CLOSE, this::stopped).refused(limit));
-        String unseen = RouteBound.unseen(worldAt(0), timeline, origin, goal.region(), limit, config.cancelled);
-        result.bound.unseen(unseen.isEmpty() ? RouteBound.DETOURS : unseen);
-        if (unseen.isEmpty()) {
-            PlanForward wide = RouteBound.detours(worldAt(0), origin, goal.region(), limit - 1, map, config.cancelled);
-            if (wide != null) {
-                around(wide);
-                if (stopped() || !result.bound.wasTried(limit)) {
-                    return;
-                }
-                result.bound.again(second(), limit, this::stopped);
-            }
-            if (stopped() || !onRims()) {
-                return;
-            }
-            result.bound.unseen("");
-        }
-        int ticks = limit;
-        if (ticks <= forward.limit() && unseen.isEmpty() && (!result.found || result.ticks > ticks)) {
-            synchronized (limits) {
-                limit = ticks + 1;
-            }
-            add(listing(new PlanLevel(first, ticks, 0, TO_GOAL), 0));
-            crewAndLead();
         }
     }
 
@@ -844,20 +795,6 @@ public final class PlanSearch {
         add(task);
     }
 
-    private boolean onRims() {
-        PlanForward rims = PlanRim.ways(map, limit - 1, this::stopped);
-        if (rims != null) {
-            result.bound.unseen(PlanRim.UNSEEN);
-            around(rims);
-            if (stopped() || !result.bound.wasTried(limit)) {
-                return false;
-            }
-            result.bound.again(second(), limit, this::stopped);
-            result.bound.unseen("");
-        }
-        return !stopped();
-    }
-
     private void around(PlanForward wide) {
         synchronized (this) {
             map = wide.map;
@@ -900,9 +837,6 @@ public final class PlanSearch {
     }
 
     private int from(int possible) {
-        if (possible < firstPossibleTick) {
-            result.bound.opens(possible);
-        }
         return config.spare >= 0 ? Math.max(possible, least) : Math.max(config.leastTicks, Math.max(1, possible));
     }
 
@@ -925,7 +859,7 @@ public final class PlanSearch {
     }
 
     private boolean odd() {
-        return PlanMovesRare.asked(config.proves) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && (map.ladders.length > 0 || PlanMovesDucks.may(map));
+        return PlanMovesRare.asked(false) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && (map.ladders.length > 0 || PlanMovesDucks.may(map));
     }
 
     private Task strange() {
@@ -953,7 +887,6 @@ public final class PlanSearch {
                 boolean seeks = past.seeks();
                 listed = past.work() - before;
                 if (seeks && oddOnly && past.work() > ODD_ONLY_WORK) {
-                    result.bound.cut(1);
                     return;
                 }
                 if (seeks) {
@@ -1691,7 +1624,6 @@ public final class PlanSearch {
         if (problem instanceof RuntimeException && (task.stage != Stage.MAP || task.level.root != first) && lost < MOST_LOST) {
             lost++;
             firstLost = firstLost == null ? problem : firstLost;
-            result.bound.cut(1);
         } else if (problem != null && failure == null) {
             failure = problem;
         }
@@ -1779,7 +1711,6 @@ public final class PlanSearch {
                 if (tree.cut && round + 1 < config.rounds) {
                     add(ordering(level, round + 1));
                 } else if (tree.cut) {
-                    result.bound.cut(level.target);
                 }
                 if (round == 0 && !level.all) {
                     everything(level, tree.late());
@@ -2747,7 +2678,6 @@ public final class PlanSearch {
                 attempts(level, round + 1);
             }
         } else if (cut && level.root.offer == null) {
-            result.bound.cut(level.target);
         }
     }
 

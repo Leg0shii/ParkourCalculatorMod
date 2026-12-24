@@ -9,11 +9,9 @@ final class PlanEffects {
     private static final double GRIP = 0.16277136;
 
     final double jump;
-    final boolean any;
     private final double ground;
 
     PlanEffects(FastPlayer player) {
-        any = player.speed != 0 || player.slowness != 0 || player.jumpBoost != 0;
         jump = Movement189.jumpMotion(player.jumpBoost);
         ground = player.speed == 0 && player.slowness == 0 ? PLAIN : Movement189.sprintSpeed(player.speed, player.slowness);
     }

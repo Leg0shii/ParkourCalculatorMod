@@ -69,7 +69,6 @@ final class PlanMap implements Cloneable {
     PlanCells[] faces;
     private AtomicReferenceArray<PlanCells> still;
     PlanCells[] support;
-    PlanCells[] inner;
     final PlanCells[] solid;
     final PlanCells[][] parts;
     long[] goalCells;
@@ -1032,41 +1031,4 @@ final class PlanMap implements Cloneable {
         return cells.bits[cells.row(z) + w] & (mask == null ? -1L : mask.at(z, w));
     }
 
-    PlanMap rimmed() {
-        try {
-            PlanMap out = (PlanMap) clone();
-            out.base = null;
-            out.inner = support;
-            out.support = new PlanCells[surfaces.length];
-            out.anywhere = null;
-            for (int i = 0; i < surfaces.length; i++) {
-                out.support[i] = spot(surfaces[i].rects.stream().map(PlanRim::around).collect(Collectors.toList()), true);
-            }
-            return out;
-        } catch (CloneNotSupportedException e) {
-            throw new IllegalStateException(e);
-        }
-    }
-
-    boolean outside(PlanMap inner, int surface, PlanCells cells) {
-        double height = surfaces[surface].height;
-        if (height < inner.low[1] || height > inner.high[1] + 1.0) {
-            return cells.count() > 0;
-        }
-        int west = (inner.low[0] - cornerX) * PER_BLOCK;
-        int east = (inner.high[0] + 1 - cornerX) * PER_BLOCK;
-        int north = (inner.low[2] - cornerZ) * PER_BLOCK;
-        int south = (inner.high[2] + 1 - cornerZ) * PER_BLOCK;
-        for (int z = cells.low; z <= cells.high; z++) {
-            for (int w = cells.west; w <= cells.east; w++) {
-                for (long left = cells.bits[cells.row(z) + w]; left != 0L; left &= left - 1L) {
-                    int x = w * Long.SIZE + Long.numberOfTrailingZeros(left);
-                    if (z < north || z >= south || x < west || x >= east) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
 }

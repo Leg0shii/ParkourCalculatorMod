@@ -136,7 +136,6 @@ public final class RowsPlan {
         c.maxWork = config.maxWork;
         c.maxTicks = Math.min(size - 1, MOST_TICKS);
         c.extraTicks = Math.max(c.extraTicks, c.maxTicks);
-        c.proves = true;
         c.ownOrders = true;
         c.siftsGuided = false;
         c.given.add(new PlanSearch.Given(keys, yaws));
