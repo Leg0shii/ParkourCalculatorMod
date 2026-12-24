@@ -173,6 +173,7 @@ public final class RouteSearchController {
     private static final double ENGINE_ALONE = Double.parseDouble(System.getProperty("pkc.route.engineAlone", "3"));
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
     private static final String ENGINE_TASK = "engine";
+    private static final boolean ENGINE_FIRST = Boolean.parseBoolean(System.getProperty("pkc.route.engineFirst", "false"));
     private static final String[] NOBODY = new String[0];
     private static final String[] WAIT_FOR_ENGINE = "plan,loose,chain,hop,search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact".split(",");
     private static final String[] WAIT_AFTER_ENGINE = "plan,loose,chain,hop,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact,swap-lane,splice-lane,window-lane,mix-lane,squeeze-lane,compress-lane".split(",");
@@ -2995,7 +2996,7 @@ public final class RouteSearchController {
             }
             tailQueue = own;
         }
-        if (RouteEngine.ON && pressedAt < 0) {
+        if (RouteEngine.ON && !ENGINE_FIRST && pressedAt < 0) {
             engineRun = run;
             queues.add(new java.util.concurrent.ConcurrentLinkedQueue<String>(java.util.Collections.singleton(ENGINE_TASK)));
             tailLanes.incrementAndGet();
@@ -3267,6 +3268,45 @@ public final class RouteSearchController {
                 best == null ? "none" : best.size() + " ticks, " + search.how(), beam.depth(), beam.simTicks() / 1e6, search.note(),
                 (System.nanoTime() - t0) / 1e9));
         return null;
+    }
+
+    private boolean engineSettles(InputRow template, ConstraintGoal g) throws InterruptedException {
+        final FastRoute f = fast;
+        if (f == null || field == null) return false;
+        final long began = System.nanoTime();
+        final FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+        final FastWorld base = timeline != null ? timeline[0] : f.world;
+        final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
+        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped);
+        final boolean[] settled = new boolean[1];
+        Thread t = crew.thread(ENGINE_TASK, "pkc-route-engine", () -> {
+            SimTrace.enter("engine");
+            try {
+                settled[0] = RouteEngine.fresh().search(task, (keys, yaws) -> engineLands(build, keys, yaws));
+            } finally {
+                SimTrace.enter(null);
+            }
+        });
+        t.start();
+        t.join();
+        stage("engine", began, 0, feed.ticks());
+        if (!settled[0] || feed.ticks() == 0) return portfolioStopped;
+        onlyCalm = true;
+        feed.finish();
+        return true;
+    }
+
+    private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {
+        List<InputRow> rows = build.rows(keys, yaws);
+        if (rows == null || !build.lands(rows)) return false;
+        if (firstFoundNanos == 0L) {
+            firstFoundNanos = System.nanoTime();
+            firstRaw = rows;
+            openLanes(rows, "plan");
+        } else {
+            submit(rows, "plan");
+        }
+        return true;
     }
 
     private List<InputRow> frontEngine(final Object run, FastRoute f, InputRow template, ConstraintGoal g, StringBuffer note) {
@@ -5908,6 +5948,10 @@ public final class RouteSearchController {
                     hopLater = null;
                 }
                 if (portfolio && retryRow >= 0) startRetryPlan(template, g);
+            } else if (portfolio && ENGINE_FIRST && RouteEngine.ON && pressedAt < 0 && retryRow < 0 && !probing && engineSettles(template, g)) {
+                s.cancel();
+                s.run(1_000_000L);
+                return;
             } else if (portfolio) {
                 if (retryRow < 0) startStaged(index, template, g, patches);
                 if (retryRow < 0) startExact(template, null);
