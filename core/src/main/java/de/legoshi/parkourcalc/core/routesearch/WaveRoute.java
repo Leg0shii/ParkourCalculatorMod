@@ -1352,11 +1352,11 @@ public final class WaveRoute {
     private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
     private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
     private static final long LEAN_HARD = Long.getLong("pkc.route.leanHardMs", 24_000L) * 1_000_000L;
-    private static final double LEAN_LATER_TICK = Double.parseDouble(System.getProperty("pkc.route.leanLaterTick", "0.14"));
+    private static final double LEAN_LATER_TICK = Double.parseDouble(System.getProperty("pkc.route.leanLaterTick", "0.1"));
     private static final double LEAN_HARD_TICK = Double.parseDouble(System.getProperty("pkc.route.leanHardTick", "0.6"));
     private static final int LEAN_AGAIN_RUNS = Integer.getInteger("pkc.route.leanAgainRuns", 2);
     private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "5"));
-    private static final double LEAN_AGAIN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanAgainTick", "0.2"));
+    private static final double LEAN_AGAIN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanAgainTick", "0.6"));
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
     private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
     private static final double LEAN_LATE = Double.parseDouble(System.getProperty("pkc.route.leanLate", "1.25"));
