@@ -337,6 +337,8 @@ public final class RouteChain {
     private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.route.chainCatches"));
     private static final boolean EXACT_LEAVES = !"false".equals(System.getProperty("pkc.route.chainExactLeaves"));
     private static final long LEAVE_WORK = 400_000L;
+    private static final boolean EXACT_CROSSES = !"false".equals(System.getProperty("pkc.route.chainExactCrosses"));
+    private static final long CROSS_WORK = 400_000L;
     private static final boolean REACHES_TWICE = !"false".equals(System.getProperty("pkc.route.chainReachesTwice"));
     private static final double STRONG = 0.4;
     private static final int MOST_WEAK = Integer.getInteger("pkc.route.chainWeakLooks", 8);
@@ -1394,6 +1396,27 @@ public final class RouteChain {
 
         private boolean caught;
         private boolean left;
+        private boolean crossed;
+
+        private boolean crosses() {
+            boolean asks = EXACT_CROSSES && !crossed && grabs && !swims && spot == null && !from.aloft && landed == Integer.MAX_VALUE && !settled() && from.node.ladder >= 0 && to.ladder >= 0 && to.ladder != from.node.ladder
+                    && !map.map.ladders[from.node.ladder].wet() && !map.map.ladders[to.ladder].wet();
+            crossed = true;
+            if (!asks) {
+                return false;
+            }
+            long starts = cpu();
+            boolean[] caught = new boolean[1];
+            RouteTailCross run = new RouteTailCross(tick -> worldAt(from.tick + tick), from.player, map.map.ladders[from.node.ladder], map.map.ladders[to.ladder], rungs(to), CROSS_WORK, RouteChain.this::over).until(to.latest - begins - from.tick);
+            run.landings(RUN_KEPT, arrival -> {
+                caught[0] = true;
+                grabbed(caught(this, arrival.player), arrival.player, arrival.keys, arrival.yaws);
+            });
+            work += run.work;
+            solving.addAndGet(cpu() - starts);
+            told.append(String.format(Locale.ROOT, " cross%s:%d(%.2f)", caught[0] ? "+" : "", (cpu() - starts) / 1_000_000L, run.bound));
+            return caught[0];
+        }
 
         private boolean leaves() {
             boolean asks = EXACT_LEAVES && !left && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !from.node.stands() && from.node.ladder >= 0 && to != null && to.stands() && !map.map.ladders[from.node.ladder].wet();
@@ -1634,6 +1657,11 @@ public final class RouteChain {
                 return;
             }
             if (safely(this::catches)) {
+                done = config.exactEnough;
+                nanos += WorkClock.nanos() - t0;
+                return;
+            }
+            if (safely(this::crosses)) {
                 done = config.exactEnough;
                 nanos += WorkClock.nanos() - t0;
                 return;
