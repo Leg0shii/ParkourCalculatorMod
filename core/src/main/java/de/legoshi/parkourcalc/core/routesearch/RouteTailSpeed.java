@@ -78,6 +78,11 @@ final class RouteTailSpeed {
 
     private static final int GROUND = 0;
     private static final int JUMPS = 1;
+    private static final int WALKS = 2;
+    private static final double DROPS = 1.3;
+    private static final double STEPS = 0.6;
+    private static final double BESIDE = 0.35;
+    private static final boolean WALKED = !"false".equals(System.getProperty("pkc.speed.walks"));
     private static final int AIR = 2;
     private static final int ASLANT = 3;
     private static final int FIRST = 4;
@@ -102,6 +107,7 @@ final class RouteTailSpeed {
     private final double[] caps;
     private AABB rung;
     private int normalX;
+    private boolean[] leaves;
     private int normalZ;
     long work;
     double miss = Double.POSITIVE_INFINITY;
@@ -113,6 +119,7 @@ final class RouteTailSpeed {
 
     private final class Timing {
         final int[] kind;
+        final boolean[] leaves;
         final boolean slants;
         final double inside;
         final double[][] low;
@@ -144,6 +151,8 @@ final class RouteTailSpeed {
                 Arrays.fill(high[axis], Double.POSITIVE_INFINITY);
             }
             this.height = heights(grounds, flights, all);
+            this.leaves = new boolean[all + 1];
+            int[] pad = new int[grounds.length];
             int t = 0;
             for (int i = 0; i < grounds.length; i++) {
                 for (int g = 0; g < grounds[i]; g++, t++) {
@@ -151,9 +160,16 @@ final class RouteTailSpeed {
                     within(t, pads[i]);
                 }
                 int takeoff = t;
-                kind[t++] = i > 0 || !aloft ? JUMPS : origin.onGround ? GROUND : AIR;
+                boolean walks = flights[grounds.length + i] == WALKS;
+                leaves[t] = walks;
+                pad[i] = takeoff;
+                kind[t++] = walks ? GROUND : i > 0 || !aloft ? JUMPS : origin.onGround ? GROUND : AIR;
                 while (t < takeoff + flights[i]) {
                     kind[t++] = AIR;
+                }
+                if (walks) {
+                    steps(takeoff, t, i);
+                    continue;
                 }
                 if (rung == null || i < grounds.length - 1) {
                     within(t - 1, pads[i + 1]);
@@ -169,14 +185,13 @@ final class RouteTailSpeed {
             this.wz = new double[all];
             this.pushes = new double[all];
             this.drags = new double[all];
-            int pad = -1;
-            int next = 0;
+            int on = 0;
             for (int k = 0; k < all; k++) {
-                boolean lands = k == 0 || kind[k] != AIR && (kind[k - 1] == AIR || k == next);
-                pad += lands ? 1 : 0;
-                next = kind[k] == JUMPS ? k + flights[pad] : next;
-                pushes[k] = push[pad][k == 0 ? kind[k] == JUMPS ? FIRST_JUMP : FIRST : kind[k] == AIR && slants ? ASLANT : kind[k]];
-                drags[k] = drag[pad][kind[k]];
+                while (on < pad.length - 1 && k >= pad[on] + flights[on]) {
+                    on++;
+                }
+                pushes[k] = push[on][k == 0 ? kind[k] == JUMPS ? FIRST_JUMP : FIRST : kind[k] == AIR && slants ? ASLANT : kind[k]];
+                drags[k] = drag[on][kind[k]];
             }
         }
 
@@ -197,7 +212,7 @@ final class RouteTailSpeed {
                 }
                 boolean starts = i == 0 && aloft;
                 double y = starts ? origin.posY : pads[i].min.y;
-                double vy = starts ? origin.motionY : jump();
+                double vy = starts ? origin.motionY : flights[grounds.length + i] == WALKS ? -GRAVITY * DRAG : jump();
                 double cap = flights[grounds.length + i] == 1 ? caps[i] : Double.POSITIVE_INFINITY;
                 for (int f = 0; f < flights[i]; f++) {
                     boolean bumps = y + vy > cap;
@@ -319,6 +334,24 @@ final class RouteTailSpeed {
             high[0][t] = normalX == 1 ? high[0][t] : Math.min(high[0][t], rung.max.x - inside);
             low[1][t] = normalZ == -1 ? low[1][t] : Math.max(low[1][t], rung.min.z + inside);
             high[1][t] = normalZ == 1 ? high[1][t] : Math.min(high[1][t], rung.max.z - inside);
+        }
+
+        private void steps(int takeoff, int lands, int i) {
+            AABB from = pads[i];
+            AABB to = pads[i + 1];
+            boolean up = to.min.y > from.min.y;
+            within(up ? lands : lands - 1, to);
+            double[] gaps = {to.min.x - from.max.x, from.min.x - to.max.x, to.min.z - from.max.z, from.min.z - to.max.z};
+            int side = 0;
+            for (int k = 1; k < 4; k++) {
+                side = gaps[k] > gaps[side] ? k : side;
+            }
+            int axis = side / 2;
+            if (!up && side % 2 == 0) {
+                low[axis][takeoff] = Math.max(low[axis][takeoff], (axis == 0 ? from.max.x : from.max.z) + LEAST);
+            } else if (!up) {
+                high[axis][takeoff] = Math.min(high[axis][takeoff], (axis == 0 ? from.min.x : from.min.z) - LEAST);
+            }
         }
 
         private void rises(int takeoff, int i) {
@@ -743,6 +776,13 @@ final class RouteTailSpeed {
                     }
                 }
             }
+            int walk = walks(i);
+            for (int[] had : walk > 0 ? all : Collections.<int[]>emptyList()) {
+                int[] one = had.clone();
+                one[i] = walk;
+                one[leaps + i] = WALKS;
+                more.add(one);
+            }
             all = more;
         }
         return !all.isEmpty() && measures() ? all : Collections.<int[]>emptyList();
@@ -765,6 +805,25 @@ final class RouteTailSpeed {
             }
         }
         return least;
+    }
+
+    private int walks(int i) {
+        double up = pads[i + 1].min.y - pads[i].min.y;
+        if (!WALKED || i == 0 && aloft || rung != null && i == pads.length - 2 || Math.abs(up) <= SAME || up > STEPS || up < -DROPS || apart(pads[i], pads[i + 1]) > BESIDE) {
+            return 0;
+        }
+        int ticks = 1;
+        for (double y = 0.0, vy = -GRAVITY * DRAG; up < 0.0 && y + vy > up; ticks++) {
+            y += vy;
+            vy = (vy - GRAVITY) * DRAG;
+        }
+        return ticks;
+    }
+
+    private static double apart(AABB a, AABB b) {
+        double x = Math.max(0.0, Math.max(b.min.x - a.max.x, a.min.x - b.max.x));
+        double z = Math.max(0.0, Math.max(b.min.z - a.max.z, a.min.z - b.max.z));
+        return Math.sqrt(x * x + z * z);
     }
 
     private List<Integer> passes(int i, double cap) {
@@ -1128,6 +1187,7 @@ final class RouteTailSpeed {
             yaws[t] = (float) Angles.deg(Math.atan2(-timing.wx[t], timing.wz[t])) + (slants ? SLANT : 0.0F);
         }
         FastPlayer p = origin.copy();
+        leaves = timing.leaves;
         double least = again(p, keys, yaws);
         double had = least;
         miss = Math.min(miss, Math.max(LEAST, least));
@@ -1163,6 +1223,7 @@ final class RouteTailSpeed {
         ticks = 0;
         int leap = aloft ? 1 : 0;
         boolean air = aloft;
+        boolean step = false;
         double nearest = SHORT;
         double before = aloft ? away(p, pads[1]) : 0.0;
         boolean above = aloft && p.posY > pads[1].min.y + SAME;
@@ -1171,7 +1232,8 @@ final class RouteTailSpeed {
             int key = t < keys.length ? keys[t] : keys[keys.length - 1];
             float yaw = t < keys.length ? yaws[t] : yaws[keys.length - 1];
             boolean jumps = (key & FastMovement.JUMP) != 0;
-            if (jumps && (air || leap >= leaps || !p.onGround)) {
+            boolean walks = t < leaves.length && leaves[t];
+            if ((jumps || walks) && (air || leap >= leaps || !p.onGround)) {
                 return (leaps - leap) * SHORT + SHORT;
             }
             p.yaw = yaw;
@@ -1184,10 +1246,19 @@ final class RouteTailSpeed {
             if (jumps) {
                 leap++;
                 air = true;
+                step = false;
                 nearest = SHORT;
                 above = p.posY > pads[leap].min.y + SAME;
                 before = away(p, pads[leap]);
                 continue;
+            }
+            if (walks) {
+                leap++;
+                air = true;
+                step = true;
+                nearest = SHORT;
+                above = true;
+                before = away(p, pads[leap]);
             }
             if (!air) {
                 if (!p.onGround) {
@@ -1214,10 +1285,15 @@ final class RouteTailSpeed {
                 if (on && ends) {
                     return p.motionY < needed ? RouteTailRun.WEAK * (1.0 + needed - p.motionY) : 0.0;
                 }
+                if (!on && step && Math.abs(p.posY - pads[leap - 1].min.y) < SAME) {
+                    before = off;
+                    continue;
+                }
                 if (!on) {
                     return (leaps - leap) * SHORT + Math.max(LEAST, Math.min(nearest, off + Math.abs(p.posY - pad.min.y)));
                 }
                 air = false;
+                step = false;
                 continue;
             }
             nearest = over ? SHORT : Math.min(nearest, above ? before : off + pad.min.y - p.posY);
