@@ -158,6 +158,7 @@ public final class RouteChain {
     private static final boolean LEADS_CLIMB = !"false".equals(System.getProperty("pkc.route.chainLeadsClimb"));
     private static final int PIONEERS = Integer.getInteger("pkc.route.chainPioneers", 3);
     private static final boolean PIONEERS_PER_PLACE = !"false".equals(System.getProperty("pkc.route.chainPioneersPerPlace"));
+    private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_NAMES = 3;
@@ -3389,7 +3390,7 @@ public final class RouteChain {
     }
 
     private boolean guesses() {
-        return first != null && !settled() && config.threads >= GUESS_THREADS;
+        return (first != null || GUESSES_ALWAYS) && !settled() && config.threads >= GUESS_THREADS;
     }
 
     private void guess(Stop stop) {
