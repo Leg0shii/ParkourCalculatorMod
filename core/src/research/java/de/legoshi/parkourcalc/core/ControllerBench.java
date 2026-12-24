@@ -101,7 +101,12 @@ public final class ControllerBench {
                 }
                 if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 String how = i == 0 ? "cold" : "warm";
-                if (i == 0 && warmup) {
+                if (i == 0 && RouteHelper.ON) {
+                    how = "own process";
+                    rig.controller.windowShown(false);
+                    while (!RouteHelper.isReady()) Thread.sleep(20L);
+                    Thread.sleep(Long.getLong("pkc.ctl.helperWaitMs", 0L));
+                } else if (i == 0 && warmup) {
                     how = "after warm-up";
                     long t = System.nanoTime();
                     rig.controller.windowShown(false);
