@@ -116,6 +116,7 @@ final class WindowDescent {
     private boolean solving;
     private boolean polished;
     private final Slopes slopes = new Slopes();
+    private double[] right = new double[0];
 
     private final Replay replay;
     private final BooleanSupplier spent;
@@ -380,6 +381,7 @@ final class WindowDescent {
             if (!measure(plan, best)) {
                 return false;
             }
+            double[] next = new double[best.length];
             double cost = rows.cost();
             int n = rollout.length;
             Random random = new Random(7L);
@@ -404,13 +406,20 @@ final class WindowDescent {
                 if (cost == 0.0) {
                     return false;
                 }
-                double[] next = round % 3 != 2 ? newton(best, n, random) : jitter(best, n, random);
+                System.arraycopy(best, 0, next, 0, best.length);
+                if (round % 3 != 2) {
+                    newton(next, n, random);
+                } else {
+                    jitter(next, n, random);
+                }
                 if (play(plan, next) && rollout.length == n) {
                     double now = rows.collectUnder(plan, cost);
                     if (now <= cost) {
                         since = now < cost ? 0 : since;
                         cost = now;
+                        double[] was = best;
                         best = next;
+                        next = was;
                         slopes.take(n);
                         worst = Math.min(worst, slopes.miss);
                         asked = false;
@@ -427,20 +436,19 @@ final class WindowDescent {
         }
     }
 
-    private static double[] jitter(double[] headings, int n, Random random) {
-        double[] out = headings.clone();
+    private static void jitter(double[] out, int n, Random random) {
         int moves = 1 + random.nextInt(3);
         for (int i = 0; i < moves; i++) {
             out[random.nextInt(n)] += (random.nextInt(9) - 4) * SINE_CELL * (random.nextInt(3) == 0 ? 20.0 : 1.0);
         }
-        return out;
     }
 
-    private double[] newton(double[] headings, int n, Random random) {
+    private void newton(double[] out, int n, Random random) {
         double miss = slopes.miss;
         double[] leverage = slopes.leverage;
         double[][] hessian = math.square(n);
-        double[] right = new double[n];
+        right = right.length == n ? right : new double[n];
+        Arrays.fill(right, 0.0);
         double keep = random.nextDouble() * 3.0;
         double beyond = 1.0e-7 + (miss < FINE ? random.nextDouble() * FINE_STEP : 0.0);
         for (int k = 0; k < slopes.count; k++) {
@@ -467,11 +475,9 @@ final class WindowDescent {
             }
         }
         double[] step = math.cholesky(hessian, right, 1.0e-7);
-        double[] out = headings.clone();
         for (int j = 0; j < n; j++) {
             out[j] += Math.max(-3.0, Math.min(3.0, step[j] / RADIANS));
         }
-        return out;
     }
 
     private final class Slopes {
@@ -485,7 +491,8 @@ final class WindowDescent {
         void take(int n) {
             miss = rows.worst();
             count = 0;
-            leverage = new double[n];
+            leverage = leverage.length == n ? leverage : new double[n];
+            Arrays.fill(leverage, 0.0);
             rollout.linearise(rows.gates);
             for (int k = 0; k < rows.count; k++) {
                 if (rows.value[k] > 0.0) {

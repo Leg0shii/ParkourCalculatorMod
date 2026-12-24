@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.fastsim.ExactLane;
@@ -22,6 +23,7 @@ import de.legoshi.parkourcalc.core.routesearch.BlockGrid;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteCompressor;
 import de.legoshi.parkourcalc.core.routesearch.RouteFewTurns;
+import de.legoshi.parkourcalc.core.routesearch.RouteEngine;
 import de.legoshi.parkourcalc.core.routesearch.RouteLander;
 import de.legoshi.parkourcalc.core.routesearch.RouteMemory;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
@@ -37,6 +39,7 @@ import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteAhead;
 import de.legoshi.parkourcalc.core.routesearch.RouteBound;
 import de.legoshi.parkourcalc.core.routesearch.TailSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteSmoothing;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
@@ -67,6 +70,8 @@ public final class RouteSearchController {
 
     public enum Mode { ROUTE, SHORTEN }
 
+    private static final double KEPT_QUIET_SECONDS = 4.0;
+    private static final double KEPT_QUIET_SHARE = 2.0;
     private static final long REFUSED_NANOS = 3_000_000_000L;
     private static final int FIELD_MARGIN = 16;
     private static final int FIELD_BELOW = 24;
@@ -166,6 +171,17 @@ public final class RouteSearchController {
     private static final int SWAP_LATELY = Integer.getInteger("pkc.route.swapLately", 3);
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
+    private static final double FEW_PLAN_ALONE = 16.0;
+    private static final long FEW_PLAN_ALONE_NANOS = 10_000_000_000L;
+    private static final double PLAN_ALONE = Double.parseDouble(System.getProperty("pkc.route.planAlone", "0"));
+    private static final long PLAN_ALONE_NANOS = Long.getLong("pkc.route.planAloneMs", 2500L) * 1_000_000L;
+    private static final double ENGINE_ALONE = Double.parseDouble(System.getProperty("pkc.route.engineAlone", "3"));
+    private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
+    private static final String ENGINE_TASK = "engine";
+    private static final String[] NOBODY = new String[0];
+    private static final String[] WAIT_FOR_ENGINE = "plan,loose,chain,hop,search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact".split(",");
+    private static final String[] WAIT_AFTER_ENGINE = "plan,loose,chain,hop,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact,swap-lane,splice-lane,window-lane,mix-lane,squeeze-lane,compress-lane".split(",");
+    private static final String[] WAIT_FOR_PLAN = System.getProperty("pkc.route.waitForPlan", "search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact").split(",");
     private static final String NARROW_FRONT = "100:";
     private static final int LIMIT = limit(Runtime.getRuntime().availableProcessors());
     private static final int SEARCH_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.searchLimit", Math.max(LIMIT, Math.min(8, Runtime.getRuntime().availableProcessors() - 1)));
@@ -297,7 +313,7 @@ public final class RouteSearchController {
     private static final long EXACT_AFTER_NANOS = Long.getLong("pkc.route.exactAfterMs", 3000L) * 1_000_000L;
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int CHECK_THREADS = Integer.getInteger("pkc.route.checkThreads", 1);
-    private static final long CHECK_NANOS = Long.getLong("pkc.route.checkMs", 5_000L) * 1_000_000L;
+    private static final long CHECK_NANOS = Long.getLong("pkc.route.checkMs", RouteEngine.ON ? 1_000L : 5_000L) * 1_000_000L;
     private static final int EXACT_LONGEST = Integer.getInteger("pkc.route.exactLongest", 70);
     private static final long EXACT_NEAR_NANOS = Long.getLong("pkc.route.exactNearMs", 8_000L) * 1_000_000L;
     private static final long EXACT_THIN_NANOS = Long.getLong("pkc.route.exactThinMs", 24_000L) * 1_000_000L;
@@ -402,6 +418,8 @@ public final class RouteSearchController {
     private boolean raceWidths = !"false".equals(System.getProperty("pkc.route.race"));
     private final java.util.concurrent.atomic.AtomicBoolean warmupCancel = new java.util.concurrent.atomic.AtomicBoolean();
     private long refusedSince;
+    private boolean walkedAfterRefusal;
+    private boolean refusalNoted;
     private boolean warmupStarted;
     private volatile String warmupNote = "no warm-up";
     private volatile String p0Note = "";
@@ -433,6 +451,7 @@ public final class RouteSearchController {
     private long rowsSignature;
     private boolean resultNoted;
     private long resultRows;
+    private boolean takenBack;
     private boolean noFastWorld;
     private boolean refused;
     private int gainTicks;
@@ -486,6 +505,7 @@ public final class RouteSearchController {
     private int trimFrom;
     private volatile int trimBest;
     private volatile boolean calmsOwn;
+    private volatile boolean calmsRest;
     private RouteProbe trimEnd;
     private long trimStarted;
     private volatile long firstFoundNanos;
@@ -576,6 +596,8 @@ public final class RouteSearchController {
     private static final long LAST_RUN_WAIT_MILLIS = 500L;
     private static final long STOP_GRACE_NANOS = 100_000_000L;
     private static final long CALM_GRACE_NANOS = 600_000_000L;
+    private static final long LONG_CALM_GRACE_NANOS = Long.getLong("pkc.route.longCalmGraceMs", 1000L) * 1_000_000L;
+    private static final int LONG_CALM_TICKS = 100;
     private static final long MEMORY_GRACE_NANOS = 3_000_000_000L;
     private static final long SLOW_STOP_NANOS = 2_000_000_000L;
     private List<Integer> retries;
@@ -628,8 +650,12 @@ public final class RouteSearchController {
 
     private void noteResult() {
         boolean over = phase == Phase.FOUND || phase == Phase.FAILED;
-        if (over && !resultNoted) resultRows = inputData.rowSignatureHash();
+        if (over && !resultNoted) {
+            long rows = inputData.rowSignatureHash();
+            resultRows = takenBack ? ~rows : rows;
+        }
         resultNoted = over;
+        takenBack = false;
         if (phase == Phase.RUNNING && liveTicks != gainTicks) {
             gainTicks = liveTicks;
             gainSeconds = elapsedSeconds();
@@ -804,7 +830,27 @@ public final class RouteSearchController {
         joinLead = lead;
     }
 
-    private volatile RouteHelper.Run remote;
+    private volatile RouteRun remote;
+    private RouteBefore before;
+    private long beforeSignature;
+    private long beforeSince;
+    private boolean beforeAsked;
+    private int mostThreads;
+    private boolean begunBefore;
+    private RouteRun taken;
+    private boolean beforePresses;
+    private RouteKeeper keeper;
+    private RouteKeeper.Ask keptAsk;
+    private static final boolean NEAR = !"false".equals(System.getProperty("pkc.route.near"));
+    private static final boolean KEEPS_STOPPED = Boolean.getBoolean("pkc.route.keptStopped");
+    private static final int KEPT_NEAR = 1;
+    private static final int KEPT_NONE = 2;
+    private int keptFrom;
+    private long servedAsk;
+    private List<InputRow> hint;
+    private volatile List<InputRow> planHint;
+    private String keptRules;
+    private List<InputRow> beforeJoint;
     private boolean remoteOff;
     private boolean remoteRefused;
     private boolean remoteOffers;
@@ -823,7 +869,7 @@ public final class RouteSearchController {
     }
 
     private boolean checksRemoteInSteps(RouteHelperWire.Route r) {
-        return CHECK_STEP_NANOS > 0L && r.rows.size() >= CHECK_STEPS_FROM && r.lead == 0 && r.first == searchEnd && r.blocks.isEmpty();
+        return CHECK_STEP_NANOS > 0L && r.lead == 0 && r.first == searchEnd && r.blocks.isEmpty();
     }
 
     private final class RemoteCheck {
@@ -864,7 +910,7 @@ public final class RouteSearchController {
     }
 
     private void forgetRemote() {
-        RouteHelper.Run r = remote;
+        RouteRun r = remote;
         remote = null;
         remoteCheck = null;
         remoteRefused = false;
@@ -890,13 +936,27 @@ public final class RouteSearchController {
         if (box == null) return false;
         endAt = e;
         p.lead = trims ? 0 : joinLead;
-        p.first = Math.max(0, e - Math.max(RETRY_ROWS, p.lead) - 1);
         p.spanRows = trims ? trimFrom : spanRows;
-        p.goalAtEnd = endRowId >= 0 && endIndex() == next;
+        if (hint != null) p.hint.addAll(hint);
         p.threads = fastThreads;
-        p.presses = pressesButtons.getAsBoolean();
         p.box = box;
-        int all = span || trims ? Math.min(inputData.size(), next + MOST_AFTER) : next + 1;
+        tellRows(p, span || trims ? Math.min(inputData.size(), next + MOST_AFTER) : next + 1);
+        long began = System.nanoTime();
+        Sines.follow(mc::sineAndCosine);
+        if (Sines.kind() == Sines.Kind.ASKED) return false;
+        boolean goesOn = taken != null && p.lead == 0;
+        remote = goesOn ? taken : RouteHelper.press(p, mc);
+        taken = null;
+        stage(remote == null ? "own process not ready" : goesOn ? "own process, begun before the press" : "own process", began, 0, 0);
+        return remote != null;
+    }
+
+    private void tellRows(RouteHelperWire.Press p, int all) {
+        int e = p.start;
+        int next = p.end;
+        p.first = Math.max(0, e - Math.max(RETRY_ROWS, p.lead) - 1);
+        p.goalAtEnd = endRowId >= 0 && endIndex() == next;
+        p.presses = pressesButtons.getAsBoolean();
         for (int i = p.first; i < all; i++) {
             p.rows.add(inputData.get(i));
         }
@@ -917,15 +977,76 @@ public final class RouteSearchController {
             if (after != null) p.after = FastRoute.Start.read(simulator, after);
             return null;
         });
-        long began = System.nanoTime();
-        remote = RouteHelper.press(p, mc);
-        stage(remote == null ? "own process not ready" : "own process", began, 0, 0);
-        return remote != null;
+    }
+
+    private void lookBefore() {
+        RouteBefore look = before;
+        if (look == null || !fastModel) return;
+        look.poll();
+        boolean ready = phase == Phase.IDLE && canSearch() && !busy.getAsBoolean();
+        long now = System.nanoTime();
+        long signature = ready ? aheadSignature() : 0L;
+        if (signature != beforeSignature) {
+            beforeSignature = signature;
+            beforeSince = now;
+            beforeAsked = false;
+            look.drop();
+            return;
+        }
+        if (!ready || beforeAsked || now - beforeSince < RouteBefore.WAIT_NANOS || remote != null && !remote.state().done || !RouteHelper.isReady()) return;
+        beforeAsked = true;
+        beforePresses = pressesButtons.getAsBoolean();
+        RouteKeeper.Ask ask = endAsk();
+        if (ask == null) return;
+        int e = ask.first;
+        int next = endIndex();
+        int[] box = FastRoute.box(ask.place, ask.where.region());
+        if (box == null || RouteChunks.refusal(mc, ask.place, ask.where.region()) != null) return;
+        if (keeper.knows(ask)) return;
+        List<RouteKept> near = NEAR ? keeper.near(ask) : Collections.<RouteKept>emptyList();
+        look.begin(ask, near.isEmpty() ? null : new RouteNearRun(ask, near, Integer.MAX_VALUE, MAX_TICKS, true, keeper.store().build()), known -> {
+            RouteHelperWire.Press p = new RouteHelperWire.Press();
+            p.start = e;
+            p.end = next;
+            p.threads = fastThreads;
+            p.most = RouteBefore.THREADS;
+            p.box = box;
+            if (known != null) p.hint.addAll(known);
+            tellRows(p, next + 1);
+            Sines.follow(mc::sineAndCosine);
+            return Sines.kind() == Sines.Kind.ASKED ? null : RouteHelper.press(p, mc);
+        });
+    }
+
+    RouteKeeper.Ask endAsk() {
+        int e = startIndex();
+        int next = endIndex();
+        if (next < e || next >= inputData.size() || !isClosing(next) || !oldPress.isEmpty()) return null;
+        FastRoute.Start from = keeper.read(e);
+        if (from == null) return null;
+        ConstraintGoal plain = new ConstraintGoal(solverState.tickConstraintsOrNull(next).getConstraints());
+        if (!FastRoute.inReach(from.position, plain.region())) return null;
+        ConstraintGoal where = new ConstraintGoal(plain.constraints(), surfaceHint(plain.region(), from.position.y));
+        return new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), where, pressesButtons.getAsBoolean() ? 1 : 0, 0L, 0, 0L, frozenPatches(), rules());
+    }
+
+    private String rules() {
+        if (keptRules == null || keptRules.isEmpty()) keptRules = rulesVersion();
+        return keptRules;
+    }
+
+    void setMost(int threads) {
+        mostThreads = threads;
+        begunBefore = threads > 0;
+    }
+
+    private void limit(RunGroup own, int threads) {
+        own.limit(mostThreads > 0 && (threads <= 0 || threads > mostThreads) ? mostThreads : threads);
     }
 
     private void pollRemote() {
         if (phase != Phase.RUNNING) return;
-        RouteHelper.Run r = remote;
+        RouteRun r = remote;
         boolean trims = mode == Mode.SHORTEN;
         boolean changed = tasSignature() != rowsSignature || !trims && liveTicks == 0 && startIndex() != endAt;
         RouteHelperWire.State s = r.state();
@@ -940,6 +1061,7 @@ public final class RouteSearchController {
                 return;
             }
             written = null;
+            takenBack = true;
             phase = Phase.FOUND;
             failure = null;
             return;
@@ -956,9 +1078,17 @@ public final class RouteSearchController {
             }
             return;
         }
-        if (!over) return;
+        if (remoteRefused && liveTicks == 0 && !userStopped) {
+            searchesAfter(r);
+            return;
+        }
+        if (!over || !remoteRefused && r.waiting()) return;
         nothingToPress = s.nothingToPress;
         if (liveTicks > 0) {
+            if (r.known() && joinsKnown()) return;
+            if (!r.known() && !userStopped && r.broken() && pressedAt < 0 && goesOnInside()) return;
+            if (r instanceof RouteKeptRun && !((RouteKeptRun) r).note().isEmpty()) stage("kept [" + ((RouteKeptRun) r).note() + "]", searchStartedNanos, liveTicks, liveTicks);
+            if (r instanceof RouteNearRun) stage("near routes [" + ((RouteNearRun) r).note() + "]", searchStartedNanos, 0, liveTicks);
             remoteOffers = pressedAt < 0;
             if (trims) trimBest = liveTicks;
             else rememberWritten();
@@ -966,32 +1096,203 @@ public final class RouteSearchController {
             failure = null;
             return;
         }
-        if (!userStopped && (r.broken() || remoteRefused || s.failure == null)) {
-            stage(remoteRefused ? "own process: the game refused its route" : "own process ended", System.nanoTime(), 0, 0);
-            searchesInside();
+        if (!userStopped && (r.broken() || s.failure == null)) {
+            searchesAfter(r);
             return;
         }
         if (!trims && !userStopped && RouteChunks.gapOnTheWay(mc, startPosition(searchStart), goal.region())) fail(RouteChunks.BETWEEN);
         else fail(s.failure == null ? "Stopped" : s.failure);
     }
 
-    private void searchesInside() {
-        RouteHelperWire.Press p = asked;
-        remoteOff = true;
-        phase = Phase.IDLE;
+    void setKept(RouteStore store) {
+        keeper = store == null ? null : new RouteKeeper(mc, simulator, checkpointAt, store, crew);
+        before = keeper == null || !RouteBefore.ON ? null : new RouteBefore(mc, crew, keeper, MAX_TICKS);
+        if (store != null) store.open();
+    }
+
+    void hint(List<InputRow> rows) {
+        hint = rows.isEmpty() ? null : rows;
+    }
+
+    RouteKeeper keeper() {
+        return keeper;
+    }
+
+    private boolean startsKept(int e) {
+        keptAsk = null;
+        beforeJoint = null;
+        if (keeper == null || quiet || !fastModel || mode != Mode.ROUTE || openingRoute != null) return false;
+        long began = System.nanoTime();
+        boolean span = spanFirst >= 0;
+        int next = span ? spanFirst + spanRows : endIndex();
+        FastRoute.Start from = keeper.read(e);
+        if (from == null || next < e) return false;
+        long after = 0L;
+        if (next < inputData.size() && !isClosing(next)) {
+            FastRoute.Start end = keeper.read(next);
+            if (end == null) return false;
+            after = RouteKept.mixed(RouteKept.startHash(end, null), RouteKept.rowsHash(inputData.getRows().subList(next, Math.min(inputData.size(), next + MOST_AFTER))));
+            for (BlockOverride o : searchOverrides) after = RouteKept.mixed(RouteKept.mixed(after, BlockPatch.posKey(o.x, o.y, o.z)), 31L * o.startTick + o.endTick);
+        }
+        FastRoute.Start joined = joinLead > 0 ? keeper.read(e - joinLead) : null;
+        keptAsk = new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), goal, pressesButtons.getAsBoolean() ? 1 : 0, after,
+                joinLead, joined == null ? 0L : RouteKept.startHash(joined, null), searchPatches, rules());
+        if (taken != null) return false;
+        List<RouteKeeper.Match> known = keptFrom > 0 ? Collections.<RouteKeeper.Match>emptyList() : keeper.find(keptAsk, spanCap, span ? copies(inputData.getRows().subList(e, next)) : Collections.<InputRow>emptyList());
+        boolean shown = false;
+        for (RouteKeeper.Match m : known) shown |= m.shown;
+        boolean trusts = keptAsk.after == 0L && !shown;
+        long asks = RouteKept.mixed(RouteKept.mixed(keptAsk.start, keptAsk.goal), keptAsk.after);
+        if (servedAsk != asks) servedAsk = 0L;
+        if (servedAsk != 0L && !known.isEmpty()) {
+            RouteKeeper.Match best = known.get(0);
+            List<InputRow> rows = best.kept.route().rows;
+            hint = copies(rows.subList(best.from, rows.size()));
+            stage("known route served before, searching on from it", began, 0, best.ticks());
+            return false;
+        }
+        if (shown) known = Collections.<RouteKeeper.Match>emptyList();
+        List<RouteKept> near = !known.isEmpty() || !NEAR || fewer || keptFrom >= KEPT_NONE ? Collections.<RouteKept>emptyList() : keeper.near(keptAsk);
+        if (known.isEmpty() && near.isEmpty()) return false;
+        RouteHelperWire.Press p = new RouteHelperWire.Press();
+        p.start = e;
+        p.end = next;
+        p.span = span;
+        p.fewer = fewer;
+        asked = p;
+        endAt = e;
+        if (known.isEmpty()) {
+            RouteNearRun bends = new RouteNearRun(keptAsk, near, spanCap, MAX_TICKS, trusts, keeper.store().build());
+            remote = bends;
+            bends.begin(crew, mc);
+            stage("near routes, " + near.size() + " known", began, 0, 0);
+            return true;
+        }
+        servedAsk = asks;
+        RouteKeptRun run = new RouteKeptRun(keptAsk, known, MAX_TICKS, keeper.store());
+        remote = run;
+        run.begin(crew, mc);
+        stage("kept route from tick " + known.get(0).from, began, 0, known.get(0).ticks());
+        return true;
+    }
+
+    private void keepRoute() {
+        if (keeper == null) return;
+        RouteKeeper.Ask ask = keptAsk;
+        if (ask != null && phase != Phase.RUNNING) {
+            keptAsk = null;
+            if (phase == Phase.FOUND && (!(remote instanceof RouteKeptRun) || ((RouteKeptRun) remote).fresh()) && pressedAt < 0 && liveTicks > 0 && insertedAt == ask.first
+                    && searchEnd == ask.first && tasSignature() == rowsSignature && ask.first + liveTicks <= inputData.size()) keep(ask);
+        }
+        if (keeper.busy()) keeper.poll(() -> phase == Phase.FOUND && tasSignature() == rowsSignature);
+    }
+
+    private void keep(RouteKeeper.Ask ask) {
+        int lead = beforeJoint == null ? 0 : turnedBefore;
+        if (lead > 0 && lead != ask.lead) return;
+        List<InputRow> shown = copies(inputData.getRows().subList(ask.first - lead, ask.first + liveTicks));
+        List<InputRow> plain = lead > 0 ? beforeJoint : shown;
+        if (plain.size() != liveTicks) return;
+        boolean settled = secondsSinceGain() >= Math.max(KEPT_QUIET_SECONDS, KEPT_QUIET_SHARE * gainSeconds);
+        boolean whole = KEEPS_STOPPED || !deadlineHit && (!userStopped || settled);
+        int next = ask.first + liveTicks;
+        RouteKept was = remote instanceof RouteKeptRun ? ((RouteKeptRun) remote).kept() : null;
+        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, was == null ? remote instanceof RouteNearRun : was.derived, was == null ? 0 : ((RouteKeptRun) remote).passes(),
+                () -> !checksLength() && !lookingForCalmer(), this::endState));
+    }
+
+    private RouteHelperWire.State endState() {
+        if (remote != null) return remote.state();
+        RouteHelperWire.State s = new RouteHelperWire.State();
+        s.verdict = exactVerdict();
+        tellLonger(s);
+        return s;
+    }
+
+    private boolean joinsKnown() {
+        if (joining == null) return smoothsJoint();
+        if (joining.running()) return true;
+        RouteJoint done = joining;
+        joining = null;
+        showJoint(done);
+        return false;
+    }
+
+    private void searchesAfter(RouteRun r) {
+        boolean refused = remoteRefused;
+        if (!r.known()) {
+            stage(refused ? "own process: the game refused its route" : "own process ended", System.nanoTime(), 0, 0);
+            searchesInside();
+            return;
+        }
+        boolean exact = r instanceof RouteKeptRun;
+        String why = refused ? "known route refused by the game" : exact ? "kept route: the blocks have changed" : "near routes [" + ((RouteNearRun) r).note() + "]";
+        if (!exact) hint = ((RouteNearRun) r).hint();
+        if (refused && exact) keeper.drop(((RouteKeptRun) r).kept());
+        searchesAnew(exact ? KEPT_NEAR : KEPT_NONE);
+        stage(why, System.nanoTime(), 0, 0);
+    }
+
+    private void searchesAnew(int from) {
+        keptFrom = from;
         try {
-            if (p.trims && p.keepsLater) shortenSpan(p.start, p.end - 1);
-            else if (p.trims) shorten(p.start, p.end - 1);
-            else if (p.fewer) improvePress(p.start, p.end - 1);
-            else if (p.span) searchSpan(p.start, p.end - 1);
-            else press();
+            searchesAgain();
+        } finally {
+            keptFrom = 0;
+            hint = null;
+        }
+    }
+
+    private void searchesInside() {
+        remoteOff = true;
+        try {
+            searchesAgain();
         } finally {
             remoteOff = false;
         }
     }
 
+    private void searchesAgain() {
+        RouteHelperWire.Press p = asked;
+        phase = Phase.IDLE;
+        if (p.trims && p.keepsLater) shortenSpan(p.start, p.end - 1);
+        else if (p.trims) shorten(p.start, p.end - 1);
+        else if (p.fewer) improvePress(p.start, p.end - 1);
+        else if (p.span) searchSpan(p.start, p.end - 1);
+        else press();
+    }
+
+    private boolean goesOnInside() {
+        boolean later = asked.span || asked.keepsLater;
+        Mode was = mode;
+        int ticks = liveTicks;
+        int first = searchEnd;
+        int from = trimFrom;
+        forgetRemote();
+        remoteOff = true;
+        phase = Phase.IDLE;
+        try {
+            if (later) shortenSpan(first, first + ticks - 1);
+            else shorten(first, first + ticks - 1);
+        } finally {
+            remoteOff = false;
+        }
+        if (phase == Phase.RUNNING) {
+            calmsRest = true;
+            stage("own process ended, the search goes on in the game", System.nanoTime(), ticks, ticks);
+            return true;
+        }
+        mode = was;
+        trimFrom = from;
+        liveTicks = ticks;
+        foundTicks = ticks;
+        insertedAt = first;
+        failure = null;
+        return false;
+    }
+
     private void settleRemote() {
-        RouteHelper.Run r = remote;
+        RouteRun r = remote;
         if (r == null || phase == Phase.RUNNING) return;
         if (resultIsOld()) {
             forgetRemote();
@@ -1171,7 +1472,7 @@ public final class RouteSearchController {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
-        c.stopped = () -> feed != own || !c.searching.getAsBoolean();
+        c.stopped = () -> feed != own || engineSettled > 0 || !c.searching.getAsBoolean();
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
@@ -1629,6 +1930,7 @@ public final class RouteSearchController {
         trimFrom = last - first + 1;
         trimBest = 0;
         calmsOwn = false;
+        calmsRest = false;
         elapsedNanos = 0;
         expanded = 0;
         depth = 0;
@@ -1829,12 +2131,21 @@ public final class RouteSearchController {
         if (liveTicks > 0) {
             trimBest = liveTicks;
             if (!changed) offerCalmerPath(trimFirst);
+            takenBack = changed;
             phase = Phase.FOUND;
             failure = null;
             return;
         }
         if (tasSignature() != rowsSignature) {
             fail("Stopped: the TAS changed");
+            return;
+        }
+        if (calmsRest) {
+            liveTicks = trimFrom;
+            foundTicks = trimFrom;
+            insertedAt = trimFirst;
+            phase = Phase.FOUND;
+            failure = null;
             return;
         }
         if (workerError != null) {
@@ -1990,7 +2301,7 @@ public final class RouteSearchController {
     }
 
     private boolean smoothsJoint() {
-        if (joinLead == 0 || stops > 1 || pressedAt >= 0 || fast == null) return false;
+        if (joinLead == 0 || stops > 1 || pressedAt >= 0 || fast == null && (remote == null || !remote.known())) return false;
         int next = searchEnd + liveTicks;
         if (next < inputData.size() && !isClosing(next)) return false;
         List<InputRow> all = inputData.getRows();
@@ -2028,6 +2339,7 @@ public final class RouteSearchController {
 
     private void turnRows(int first, int lead, List<InputRow> rows) {
         List<InputRow> all = inputData.getRows();
+        beforeJoint = copies(all.subList(first + lead, first + rows.size()));
         List<InputRow> fresh = copies(rows);
         for (int i = 0; i < fresh.size(); i++) all.set(first + i, fresh.get(i));
         liveRows = rows.subList(lead, rows.size());
@@ -2161,7 +2473,7 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion)) return;
+        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning())) return;
         if (warmupStarted || !RouteWarmup.enabled() || isRunning() || solving || !mc.isReady()) return;
         warmupStarted = true;
         Thread t = warming.thread("warmup", "pkc-route-warmup", () -> {
@@ -2265,6 +2577,7 @@ public final class RouteSearchController {
     }
 
     private void press() {
+        taken = takesOver() ? before.handOver(fastThreads) : null;
         endWarmup();
         mode = Mode.ROUTE;
         searchStartedNanos = System.nanoTime();
@@ -2273,10 +2586,25 @@ public final class RouteSearchController {
             begin();
         } finally {
             SimTrace.enter(was);
+            if (taken != null) taken.forget();
+            taken = null;
         }
     }
 
+    private boolean takesOver() {
+        return before != null && before.handsOver() && !fewer && hint == null && openingRoute == null && goesAway()
+                && (spanFirst < 0 || spanRows == 0 && spanFirst == startIndex()) && aheadSignature() == beforeSignature
+                && pressesButtons.getAsBoolean() == beforePresses;
+    }
+
+    void free(int threads) {
+        mostThreads = 0;
+        setFastThreads(threads);
+        if (!limits()) crew.running().limit(0);
+    }
+
     private void endWarmup() {
+        if (before != null) before.drop();
         warmupCancel.set(true);
         if (warming.alive() > 0) warming.halt();
     }
@@ -2401,11 +2729,18 @@ public final class RouteSearchController {
         search = null;
         fast = null;
         refusedSince = 0L;
+        walkedAfterRefusal = false;
+        refusalNoted = false;
         phase = Phase.RUNNING;
         resultNoted = false;
         gainTicks = 0;
         gainSeconds = 0.0;
-        if (startsHelper(e, startPos)) return;
+        planHint = null;
+        boolean started = startsKept(e) || startsHelper(e, startPos);
+        List<InputRow> first = hint;
+        hint = null;
+        if (started) return;
+        planHint = fewer || mode != Mode.ROUTE ? null : first;
         final long fieldStart = System.nanoTime();
         final Vec3dCore from0 = startPos;
         final AABB region = goal.region();
@@ -3046,6 +3381,7 @@ public final class RouteSearchController {
         final Object run = new Object();
         routeBound = null;
         planCovers = false;
+        engineSettled = 0;
         frontRun = run;
         frontRows = null;
         frontSource = "";
@@ -3085,6 +3421,11 @@ public final class RouteSearchController {
             }
             tailQueue = own;
         }
+        if (RouteEngine.ON && pressedAt < 0) {
+            engineRun = run;
+            queues.add(new java.util.concurrent.ConcurrentLinkedQueue<String>(java.util.Collections.singleton(ENGINE_TASK)));
+            tailLanes.incrementAndGet();
+        }
         if (plans) {
             java.util.Queue<String> own = new java.util.concurrent.ConcurrentLinkedQueue<String>();
             own.add(PLAN_TASK);
@@ -3116,7 +3457,7 @@ public final class RouteSearchController {
         for (int i = 0; i < queues.size(); i++) {
             final java.util.Queue<String> queue = queues.get(i);
             final boolean chaining = CHAIN_TASK.equals(queue.peek());
-            final boolean tailing = queue == tailQueue || PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek()) || chaining;
+            final boolean tailing = queue == tailQueue || ENGINE_TASK.equals(queue.peek()) || PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek()) || chaining;
             final boolean waits = queue == tailQueue && i > 0 && queues.get(i - 1) == queue;
             boolean leads = PLAN_TASK.equals(queue.peek()) || LOOSE_TASK.equals(queue.peek()) || chaining;
             Thread t = crew.thread("front", "pkc-route-front-" + i, () -> {
@@ -3125,7 +3466,8 @@ public final class RouteSearchController {
                     for (String next; (next = nextFront(run, queue)) != null; ) {
                         final String task = next;
                         if (startsLate(task) && !awaitLate(run, t0)) continue;
-                        List<InputRow> rows = crew.make(frontLane(task), () -> PLAN_TASK.equals(task) ? frontPlan(run, f, template, g, note)
+                        List<InputRow> rows = crew.make(frontLane(task), () -> ENGINE_TASK.equals(task) ? frontEngine(run, f, template, g, note)
+                                : PLAN_TASK.equals(task) ? frontPlan(run, f, template, g, note)
                                 : LOOSE_TASK.equals(task) ? frontLoose(run, f, template, g, note)
                                 : CHAIN_TASK.equals(task) ? frontChain(run, f, template, g, note)
                                 : task.startsWith("tails:") ? frontTails(run, f, task, index, template, g, patches, note)
@@ -3180,7 +3522,7 @@ public final class RouteSearchController {
     }
 
     private static String frontLane(String task) {
-        return PLAN_TASK.equals(task) ? "plan" : LOOSE_TASK.equals(task) ? "loose" : CHAIN_TASK.equals(task) ? "chain"
+        return ENGINE_TASK.equals(task) ? ENGINE_TASK : PLAN_TASK.equals(task) ? "plan" : LOOSE_TASK.equals(task) ? "loose" : CHAIN_TASK.equals(task) ? "chain"
                 : task.startsWith("tails:") ? "tails" : "hop".equals(task) ? "hop" : "retry".equals(task) ? "front-retry" : task.startsWith(NARROW_FRONT) ? "front-narrow" : "front-beam";
     }
 
@@ -3236,7 +3578,7 @@ public final class RouteSearchController {
     }
 
     private static boolean outlastsFirst(String task) {
-        return PLAN_TASK.equals(task) || LOOSE_TASK.equals(task) || CHAIN_TASK.equals(task) || task.startsWith("tails:");
+        return ENGINE_TASK.equals(task) || PLAN_TASK.equals(task) || LOOSE_TASK.equals(task) || CHAIN_TASK.equals(task) || task.startsWith("tails:");
     }
 
     private void awaitTails(Object run) throws InterruptedException {
@@ -3353,6 +3695,35 @@ public final class RouteSearchController {
         return null;
     }
 
+    private List<InputRow> frontEngine(final Object run, FastRoute f, InputRow template, ConstraintGoal g, StringBuffer note) {
+        SimTrace.enter("front engine");
+        long t0 = System.nanoTime();
+        try {
+            FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+            FastWorld base = timeline != null ? timeline[0] : f.world;
+            WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
+            StringBuffer gains = new StringBuffer();
+            int[] least = {Integer.MAX_VALUE};
+            RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> !planWanted(run));
+            boolean settled = RouteEngine.fresh().search(task, (keys, yaws) -> {
+                List<InputRow> rows = build.rows(keys, yaws);
+                boolean lands = rows != null && build.lands(rows);
+                gains.append(String.format(Locale.ROOT, " %d%s at %.2fs", keys.length, lands ? "" : " replay failed", (System.nanoTime() - t0) / 1e9));
+                if (!lands) return false;
+                planRoute(run, rows);
+                synchronized (least) {
+                    least[0] = Math.min(least[0], rows.size());
+                }
+                return true;
+            });
+            if (settled && least[0] < Integer.MAX_VALUE) engineSettled = least[0];
+            note.append(String.format(Locale.ROOT, " engine[%s,%s %.1fs]", settled ? "settled" : "open", gains, (System.nanoTime() - t0) / 1e9));
+        } finally {
+            if (engineRun == run) engineRun = null;
+        }
+        return null;
+    }
+
     private List<InputRow> frontPlan(final Object run, FastRoute f, InputRow template, ConstraintGoal g, StringBuffer note) {
         SimTrace.enter("front plan");
         long t0 = System.nanoTime();
@@ -3391,6 +3762,9 @@ public final class RouteSearchController {
         c.onRoute = landing::lands;
         c.proves = STOP_PROVEN;
         planRun = run;
+        List<InputRow> near = planHint;
+        planHint = null;
+        if (near != null && carriedRun == null && build.lands(near)) planRoute(run, near);
         PlanSearch.Result r;
         try {
             if (RouteAhead.ON) {
@@ -3540,7 +3914,7 @@ public final class RouteSearchController {
         }
     }
 
-    private static void affect(FastPlayer player, InputRow row) {
+    static void affect(FastPlayer player, InputRow row) {
         if (row != null) {
             player.speed = row.getSpeedAmplifier();
             player.jumpBoost = row.getJumpBoostAmplifier();
@@ -4128,7 +4502,7 @@ public final class RouteSearchController {
         if (phase == Phase.RUNNING) {
             stops++;
             long now = System.nanoTime();
-            haltAt = calmGoesOn ? now + MEMORY_GRACE_NANOS : stops > 1 ? now : now + (feed.ticks() > 0 ? CALM_GRACE_NANOS : STOP_GRACE_NANOS);
+            haltAt = calmGoesOn ? now + MEMORY_GRACE_NANOS : stops > 1 ? now : now + (feed.ticks() >= LONG_CALM_TICKS ? LONG_CALM_GRACE_NANOS : feed.ticks() > 0 ? CALM_GRACE_NANOS : STOP_GRACE_NANOS);
             if (stoppedAt == 0L) stoppedAt = now;
             if (!quiet) System.out.println(String.format(Locale.ROOT, "[PKC-ROUTE] stop %d %s at %.1fs, %d threads, %d of them working", stops,
                     calmGoesOn ? "for memory" : "pressed", (now - searchStartedNanos) / 1e9, crew.running().alive(), crew.running().working()));
@@ -4175,6 +4549,7 @@ public final class RouteSearchController {
     public void onDocumentReplaced() {
         aheadRequest = null;
         aheadSignature = 0L;
+        if (before != null) before.drop();
         ahead.pause();
         stopPortfolio();
         if (search != null) search.cancel();
@@ -4210,7 +4585,9 @@ public final class RouteSearchController {
         noteResult();
         if (exact != null && phase != Phase.RUNNING && resultIsOld()) stopExact();
         settleRemote();
+        keepRoute();
         lookAhead();
+        lookBefore();
         if (runLogPending && phase != Phase.RUNNING) {
             runLogPending = false;
             if (!quiet) System.out.println(runLine());
@@ -4227,13 +4604,15 @@ public final class RouteSearchController {
             overSince = 0L;
             if (limits()) share(own);
             else own.takeTurns(TURNS > 1 && gainsGrowRare() ? TURNS : 0);
+            if (mostThreads > 0 && !limits()) own.limit(mostThreads);
             if (now >= haltAt) own.halt();
             if (stoppedAt != 0L && own.halted() && now - haltAt > SLOW_STOP_NANOS) tellSlowStop(own);
             return;
         }
         own.takeTurns(0);
+        holdOthers(own, NOBODY);
         boolean helps = backJob != null || longerJob != null || pressJob != null || joining != null;
-        if (LIMIT > 0) own.limit(!ending ? 0 : helps ? LIMIT : 1);
+        if (LIMIT > 0) limit(own, !ending ? 0 : helps ? LIMIT : 1);
         if (!ending || exact != null || backJob != null || longerJob != null || pressJob != null || joining != null) return;
         if (overSince == 0L) overSince = now;
         if (own.alive() == 0) {
@@ -4253,7 +4632,33 @@ public final class RouteSearchController {
         if (now - overSince > SLOW_STOP_NANOS) tellSlowStop(own);
     }
 
+    private boolean planAlone(RunGroup own, long now) {
+        double alone = begunBefore ? Math.max(PLAN_ALONE, FEW_PLAN_ALONE) : PLAN_ALONE;
+        return alone > 0.0 && phase == Phase.RUNNING && !routeStands() && pressedAt < 0 && planRun != null && !farAway()
+                && now - searchStartedNanos < (begunBefore ? FEW_PLAN_ALONE_NANOS : PLAN_ALONE_NANOS) && own.ledger().sinceMark("plan") < alone;
+    }
+
+    private boolean routeStands() {
+        return feed.ticks() > 0 || frontRows != null;
+    }
+
+    private String[] waiting(RunGroup own, long now) {
+        if (engineRun != null) {
+            if (routeStands()) return WAIT_AFTER_ENGINE;
+            if (own.ledger().sinceMark(ENGINE_TASK) < ENGINE_ALONE && now - searchStartedNanos < 2.0e9 * ENGINE_ALONE) return WAIT_FOR_ENGINE;
+        }
+        return planAlone(own, now) ? WAIT_FOR_PLAN : NOBODY;
+    }
+
+    private void holdOthers(RunGroup own, String[] lanes) {
+        if (lanes == held) return;
+        for (String lane : held) own.hold(lane, false);
+        for (String lane : lanes) own.hold(lane, true);
+        held = lanes;
+    }
+
     private void share(RunGroup own) {
+        holdOthers(own, waiting(own, System.nanoTime()));
         if (feed.ticks() != markedTicks) {
             markedTicks = feed.ticks();
             if (markedTicks > 0) own.ledger().mark();
@@ -4263,9 +4668,9 @@ public final class RouteSearchController {
         boolean far = none && farAway();
         boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
-        own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
-                : chainAlone() && limits() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, LONG_LIMIT + (feed.calming() ? CALM_BESIDE / 2 : 0))
-                : Math.min(SEARCH_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
+        limit(own, onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
+                : chainAlone() && limits() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, LONG_LIMIT + calmBeside(true))
+                : Math.min(SEARCH_LIMIT, working(rare) + calmBeside(rare)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? EXACT_LEADS && exactLeads() ? SHARES_LONG_QUIET : SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
         Double plain = shares.get(SWAP_LANE);
@@ -4274,6 +4679,14 @@ public final class RouteSearchController {
         if (plain != null && (shares != shared || swap != swapWeight)) own.weigh(SWAP_LANE, swap);
         shared = shares;
         swapWeight = swap;
+    }
+
+    private String[] held = NOBODY;
+    private volatile Object engineRun;
+    private volatile int engineSettled;
+
+    private int calmBeside(boolean rare) {
+        return !feed.calming() ? 0 : RouteSmoothing.ON ? RouteSmoothing.THREADS : rare ? CALM_LIMIT / 2 : CALM_BESIDE;
     }
 
     private boolean exactLeads() {
@@ -4495,6 +4908,7 @@ public final class RouteSearchController {
             search = null;
             compressor = null;
             shortener = null;
+            takenBack = changed;
             phase = Phase.FOUND;
             failure = null;
             return;
@@ -4981,6 +5395,10 @@ public final class RouteSearchController {
                 RouteBound proven = routeBound;
                 if (STOP_PROVEN && proven != null && proven.shortest(rows.size())) {
                     stage("shortest for the known moves", System.nanoTime(), rows.size(), rows.size());
+                    break;
+                }
+                if (engineSettled > 0 && rows.size() <= engineSettled) {
+                    stage("settled by the engine", System.nanoTime(), rows.size(), rows.size());
                     break;
                 }
                 if (EXACT_STOPS && shortestPossible(rows.size())) {
@@ -5521,7 +5939,7 @@ public final class RouteSearchController {
             }
             if (rival == null || portfolioStopped) return;
             feed.offerFewer(best.choices, rival.rows, rival.source);
-            if (!RIVAL_FULL) return;
+            if (!RIVAL_FULL || RouteSmoothing.ON) return;
             Calmed full = calmed(template, rival.rows, 0L, false);
             note.append(" | full ").append(full);
             if (full != null) feed.offerFewer(full.choices, rival.rows, rival.source);
@@ -5587,7 +6005,7 @@ public final class RouteSearchController {
         shared = null;
         markedTicks = 0;
         onlyCalm = false;
-        if (LIMIT > 0) crew.running().limit(FIRST_LIMIT);
+        if (LIMIT > 0 || mostThreads > 0) limit(crew.running(), FIRST_LIMIT);
         haltAt = Long.MAX_VALUE;
         overSince = 0L;
         stoppedAt = 0L;
@@ -6269,7 +6687,7 @@ public final class RouteSearchController {
                 workerError = failure(t);
             }
         } finally {
-            if (IMPROVE_CALMS && feed.ticks() == 0 && workerError == null && !portfolioStopped) {
+            if ((IMPROVE_CALMS || calmsRest) && feed.ticks() == 0 && workerError == null && !portfolioStopped) {
                 calmsOwn = true;
                 feed.calms(human, "yours");
             }
@@ -6624,7 +7042,8 @@ public final class RouteSearchController {
     }
 
     private boolean searchesInTheGame() {
-        if (fast.world.rules() == MovementRules.V1_8_9 || userStopped || liveTicks > 0 || spanCap < Integer.MAX_VALUE) return false;
+        if (userStopped || liveTicks > 0 || spanCap < Integer.MAX_VALUE) return false;
+        if (fast.world.rules() == MovementRules.V1_8_9 && !walksApart()) return false;
         stopPortfolio();
         search.cancel();
         crew.running().halt();
@@ -6635,8 +7054,28 @@ public final class RouteSearchController {
         return true;
     }
 
+    private boolean walksApart() {
+        if (walkedAfterRefusal) return false;
+        walkedAfterRefusal = true;
+        final FastRoute f = fast;
+        final Checkpoint cp = searchStart;
+        final int index = searchEnd;
+        final RouteSearch.Patches p = searchPatches;
+        final InputRow template = templateAt(index);
+        long started = System.nanoTime();
+        boolean apart = mc.runOnServerThread(() -> !f.walksLikeTheGame(simulator, cp, template, p, index));
+        stage(apart ? "the game moves differently" : "the game walks like the model", started, 0, 0);
+        return apart;
+    }
+
     private boolean gameRefuses() {
         return fast != null && refusedSince != 0L && liveTicks == 0 && System.nanoTime() - refusedSince > REFUSED_NANOS;
+    }
+
+    private String refusal(String why) {
+        if (refusalNoted) return "verify-failed";
+        refusalNoted = true;
+        return "verify-failed [" + why + "]";
     }
 
     private String verify(List<InputRow> rows) {
@@ -6644,7 +7083,7 @@ public final class RouteSearchController {
         if (job != null && job.check.rows == rows) {
             checked = null;
             String failed = job.check.failed();
-            stage(failed == null ? "verify in steps" : "verify-failed", job.began, rows.size(), failed == null ? rows.size() : 0);
+            stage(failed == null ? "verify in steps" : refusal(failed), job.began, rows.size(), failed == null ? rows.size() : 0);
             return failed;
         }
         final FastRoute f = fast;
@@ -6656,7 +7095,7 @@ public final class RouteSearchController {
         String was = SimTrace.enter("verify");
         String failed = mc.runOnServerThread(() -> f.verify(simulator, cp, rows, p, index, g));
         SimTrace.enter(was);
-        stage(failed == null ? "verify" : "verify-failed", tv, rows.size(), failed == null ? rows.size() : 0);
+        stage(failed == null ? "verify" : refusal(failed), tv, rows.size(), failed == null ? rows.size() : 0);
         return failed;
     }
 

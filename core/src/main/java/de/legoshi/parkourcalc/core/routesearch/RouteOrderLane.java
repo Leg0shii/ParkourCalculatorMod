@@ -564,10 +564,15 @@ final class RouteOrderLane {
         config.tuned = tuned;
     }
 
+    private static final boolean HOLDS = !"false".equals(System.getProperty("pkc.order.holds"));
+
     private RouteOrderLabel landed(FastPlayer start, List<double[]> rects, RouteOrderLabel was, String name) {
         RouteOrderLabel out = was;
         List<RouteOrderLabel> shorter = new ArrayList<RouteOrderLabel>(search.ends);
         shorter.sort(Comparator.comparingInt((RouteOrderLabel l) -> l.tick).thenComparingDouble(l -> l.miss));
+        if (HOLDS && !shorter.isEmpty() && shorter.get(0).tick < was.tick) {
+            planned.accept(shorter.get(0).tick);
+        }
         for (int i = 0; i < Math.min(LANDED_EACH, shorter.size()) && out == was && !stopped.getAsBoolean(); i++) {
             out = land(start, rects, shorter.get(i), was.tick - 1) == RouteOrderTune.LANDS ? shorter.get(i) : was;
         }

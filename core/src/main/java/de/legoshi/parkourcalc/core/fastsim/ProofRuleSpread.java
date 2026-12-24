@@ -73,12 +73,20 @@ final class ProofRuleSpread {
         return new double[][] {places, moves};
     }
 
+    private static boolean within(double[] shape, double dx, double dz, double limit) {
+        for (int k = 0; k < shape.length; k += 2) {
+            if (!(dx * shape[k] + dz * shape[k + 1] - limit <= 0)) return false;
+        }
+        return true;
+    }
+
     private static double[] clip(double[] shape, double[] bound) {
         for (int i = 0; i < SIDES; i++) {
+            double limit = bound[i] + GROWTH;
+            if (within(shape, DX[i], DZ[i], limit)) continue;
             int n = shape.length / 2;
             double[] next = new double[shape.length + 4];
             int m = 0;
-            double limit = bound[i] + GROWTH;
             for (int k = 0; k < n; k++) {
                 double x0 = shape[2 * k];
                 double z0 = shape[2 * k + 1];

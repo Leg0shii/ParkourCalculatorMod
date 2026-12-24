@@ -49,6 +49,7 @@ public final class RouteHelperMain {
     private static final long STATE_NANOS = 40_000_000L;
     private static final long REST_MILLIS = 5000L;
     private static final long WORLD_SECONDS = 20L;
+    private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperAloneS", 60);
 
     private final DataOutputStream out;
     private final LinkedBlockingQueue<RouteHelperWire.Message> waiting = new LinkedBlockingQueue<RouteHelperWire.Message>();
@@ -58,6 +59,7 @@ public final class RouteHelperMain {
     private final RunGroup warming = new RunGroup("pkc-route-warming");
     private Rig rig;
     private boolean used;
+    private volatile int silent;
 
     private RouteHelperMain(DataOutputStream out) {
         this.out = out;
@@ -72,6 +74,9 @@ public final class RouteHelperMain {
         Thread reader = new Thread(helper::read, "pkc-route-helper-in");
         reader.setDaemon(true);
         reader.start();
+        Thread alone = new Thread(helper::endAlone, "pkc-route-helper-alone");
+        alone.setDaemon(true);
+        alone.start();
         RouteHelperWire.send(out, RouteHelperWire.READY, RouteHelperWire.pack(b -> b.writeInt(RouteHelperWire.VERSION)));
         helper.run();
     }
@@ -81,6 +86,8 @@ public final class RouteHelperMain {
             DataInputStream in = new DataInputStream(new BufferedInputStream(System.in, 1 << 16));
             while (true) {
                 RouteHelperWire.Message m = RouteHelperWire.receive(in);
+                silent = 0;
+                if (m.type == RouteHelperWire.ALIVE) continue;
                 if (m.type == RouteHelperWire.WORLD) {
                     CompletableFuture<FastWorld> f = asked.remove(m.in.readInt());
                     if (f != null) f.complete(RouteHelperWire.world(m.in));
@@ -95,6 +102,18 @@ public final class RouteHelperMain {
         } catch (Throwable gone) {
             Runtime.getRuntime().halt(0);
         }
+    }
+
+    private void endAlone() {
+        try {
+            while (silent < MOST_SILENT) {
+                Thread.sleep(1000L);
+                silent++;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        Runtime.getRuntime().halt(0);
     }
 
     private void run() throws Exception {
@@ -127,6 +146,8 @@ public final class RouteHelperMain {
             }
         } else if (m.type == RouteHelperWire.STOP) {
             if (rig != null) rig.controller.cancel();
+        } else if (m.type == RouteHelperWire.FREE) {
+            if (rig != null) rig.controller.free(m.in.readInt());
         } else if (m.type == RouteHelperWire.FORGET) {
             forget();
         }
@@ -151,7 +172,7 @@ public final class RouteHelperMain {
         final MovementRules rules = MovementRules.forVersion(version);
         if (rules == null || !RouteWarmup.enabled()) return;
         warming.thread("warmup", "pkc-route-warmup", () -> {
-            if (!warmupOver.get()) RouteWarmup.run(rules, RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupOver);
+            if (!warmupOver.get()) RouteWarmup.run(rules, RouteWarmup.HELPER_NANOS, RouteWarmup.threads(), warmupOver);
         }).start();
     }
 
@@ -239,7 +260,9 @@ public final class RouteHelperMain {
             controller = new RouteSearchController(inputs, state, model, blocks, this::reached, () -> { }, row -> checkpoints.tailMap(row, false).clear());
             controller.setPressesButtons(() -> p.presses, row -> row >= p.first && row - p.first < p.pitches.size() ? p.pitches.get(row - p.first) : null);
             if (p.threads > 0) controller.setFastThreads(p.threads);
+            controller.setMost(p.most);
             if (p.goalAtEnd) controller.endsAt(p.end);
+            controller.hint(p.hint);
             if (p.trims && p.keepsLater) controller.shortenSpan(p.start, p.end - 1);
             else if (p.trims) controller.shorten(p.start, p.end - 1);
             else if (p.fewer) controller.improvePress(p.start, p.end - 1);
