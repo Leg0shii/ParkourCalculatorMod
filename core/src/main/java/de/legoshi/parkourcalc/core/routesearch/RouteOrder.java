@@ -3675,6 +3675,22 @@ final class RouteOrder {
         }
     }
 
+    private static final class Onward {
+        final PlanReach.Leg leg;
+        final int surface;
+        final int ticks;
+        final PlanCells cells;
+        final double bounce;
+
+        Onward(PlanReach.Leg leg, int surface, int ticks, PlanCells cells, double bounce) {
+            this.leg = leg;
+            this.surface = surface;
+            this.ticks = ticks;
+            this.cells = cells;
+            this.bounce = bounce;
+        }
+    }
+
     private static final class Fall {
         final PlanReach.Leg leg;
         final int surface;
@@ -3911,6 +3927,7 @@ final class RouteOrder {
         final RouteOrderLabel from;
         final List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         final Map<String, Integer> odd = new HashMap<String, Integer>();
+        private final Map<List<Object>, List<Onward>> onwards = new HashMap<List<Object>, List<Onward>>();
         private int run;
         private boolean all;
         private double[][] real;
@@ -4077,7 +4094,7 @@ final class RouteOrder {
                 return true;
             }
             drop = key(ladder, height);
-            if (CHAINS && (config.rich || real != null || beside != null) && (beside == null || CLIMBS_EARLIER > 0) && !climb.slips() && leg.brushed == 0L && (real != null || beside != null && hangsPlainly(climb) && drops(from.tick + run + climb.enter, at, height, motion, DROPS_SOONER) || like != null && like.leg.next != null && !hangs(climb, like.leg.climb))) {
+            if (CHAINS && (config.rich || real != null || beside != null) && (beside == null || CLIMBS_EARLIER > 0) && !climb.slips() && leg.brushed == 0L && (real != null || beside != null && hangsPlainly(climb) && drops(from.tick + run + climb.enter, at, height, motion, DROPS_SOONER) || like != null && like.leg.next != null && !hangs(climb, like.leg.climb)) && goesOn(ladder, at)) {
                 chains(leg, ladder, tick, height, motion);
             }
             if (like != null && like.leg.next != null) {
@@ -4106,12 +4123,41 @@ final class RouteOrder {
             return climb.touch - climb.enter > CHAIN_HANGS && climb.presses != known.presses;
         }
 
+        private boolean goesOn(int ladder, int at) {
+            double[][] path = real != null ? real : beside;
+            if (path == null) {
+                return true;
+            }
+            double room = real != null ? SHIFT : 2.0 * SHIFT;
+            double high = real != null ? 0.0 : 1.0;
+            int until = Math.min(path.length, real != null ? at + FALLS : due + 1);
+            for (int t = Math.max(from.tick, real != null ? at : at - DROPS_SOONER); t < until; t++) {
+                if (real != null && t > at && real[t - 1][3] > 0.0) {
+                    return false;
+                }
+                for (PlanLadder next : map.ladders) {
+                    if (!next.wet() && !next.sameColumn(map.ladders[ladder]) && (next.spans(path[t][1]) || high > 0.0 && (next.spans(path[t][1] - high) || next.spans(path[t][1] + high)))
+                            && Math.hypot(outside(path[t][0], next.x), outside(path[t][2], next.z)) < room) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         private boolean hangsPlainly(PlanReach.Climb climb) {
             int hangs = climb.touch - climb.enter;
             return hangs <= CHAIN_HANGS || Integer.bitCount(climb.presses) >= hangs - 1;
         }
 
         private void chains(PlanReach.Leg leg, int ladder, int tick, double height, double motion) {
+            for (Onward to : onwards.computeIfAbsent(Arrays.<Object>asList(ladder, run + tick, run + last(), height, motion, like), k -> onwards(ladder, tick, height, motion))) {
+                land(leg.then(to.leg, tick - leg.leave), to.surface, tick + to.ticks, to.cells, to.bounce);
+            }
+        }
+
+        private List<Onward> onwards(int ladder, int tick, double height, double motion) {
+            List<Onward> out = new ArrayList<Onward>();
             PlanReach within = new PlanReach(map, new PlanReach.Landings() {
                 @Override
                 public boolean wants(int contact, int later) {
@@ -4145,7 +4191,7 @@ final class RouteOrder {
                         if (at + fall.ticks > last()) {
                             continue;
                         }
-                        Leaving.this.land(leg.then(to, tick - leg.leave), fall.surface, at + fall.ticks, fall.cells, fall.bounce);
+                        out.add(new Onward(to, fall.surface, later + fall.ticks, fall.cells, fall.bounce));
                     }
                     return true;
                 }
@@ -4156,6 +4202,7 @@ final class RouteOrder {
             }, false);
             within.fly(new PlanReach.Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), map.strip(ladder, height), 0, height, motion, 0.0, Math.min(FALLS, last() - tick));
             within.idle();
+            return out;
         }
 
         private boolean drops(int touched, int at, double height, double motion, int sooner) {

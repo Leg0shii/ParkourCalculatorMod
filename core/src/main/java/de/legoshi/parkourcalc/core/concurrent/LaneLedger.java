@@ -56,7 +56,7 @@ public final class LaneLedger {
                 entry.nanos += nanos - this.nanos;
                 this.nanos = nanos;
             }
-            if (bytes > this.bytes) {
+            if (bytes > this.bytes && bytes - this.bytes < 1L << 40) {
                 entry.bytes += bytes - this.bytes;
                 this.bytes = bytes;
             }

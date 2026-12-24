@@ -30,6 +30,7 @@ final class PlanLevel {
     final List<PlanDraft> far = new ArrayList<PlanDraft>();
     final List<PlanDraft> slow = new ArrayList<PlanDraft>();
     final List<PlanDraft> beyond = new ArrayList<PlanDraft>();
+    final List<PlanDraft> behind = new ArrayList<PlanDraft>();
     boolean again;
     final PlanWays ways = new PlanWays();
     final List<PlanCandidate> passed = new ArrayList<PlanCandidate>();

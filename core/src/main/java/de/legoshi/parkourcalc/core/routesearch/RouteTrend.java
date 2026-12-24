@@ -179,6 +179,7 @@ public final class RouteTrend {
         final AtomicInteger seeds = new AtomicInteger();
         final boolean loose;
         volatile boolean covered = true;
+        volatile double landed = NONE;
 
         Start(Result given, FastPlayer[] trace, boolean loose) {
             this.given = given;
@@ -191,9 +192,14 @@ public final class RouteTrend {
     private static final double QUIET_TICKS = 30.0;
     private static final double STILL_GAINS = 0.995;
     private static final double GOES_ON = 0.97;
-    private static final int SLIDES = Integer.getInteger("pkc.route.trendSlides", 4);
+    private static final int BESIDES = Integer.getInteger("pkc.route.trendBesides", 12);
+    private static final int[] SHIFTS = {1, -1, 0, 2, -2};
+    private static final int[] NO_SNEAKS = {};
     private static final double BESIDE = 0.1;
     private static final int MOST_GAPS = 3;
+    private static final double STUCK = 2.0;
+    private static final int QUIET_STARTS = 10;
+    private static final int LOOSE_TRIES = Integer.getInteger("pkc.route.trendLooseTries", 80);
     private static final int[] SNEAKS_MORE = {0, 1, -1, 2};
     private static final long LATE_PARTS = 4L;
     private static final long LATE_PARTS_MOST = Long.getLong("pkc.route.trendLate", 4L);
@@ -214,6 +220,9 @@ public final class RouteTrend {
     private long quiet;
     private boolean rough;
     private double leading;
+    private int least;
+    private boolean brief;
+    private int ripe;
     private volatile long gainedAt;
     private volatile long movedAt;
     private long latest;
@@ -254,11 +263,15 @@ public final class RouteTrend {
     }
 
     private boolean goesOn(long now) {
-        if (!rough || leading <= ROUGH || now - movedAt > whole / LATE_PARTS || now >= latest) {
+        if (!rough || leading <= ROUGH || now - movedAt > whole / LATE_PARTS && !unripe() || now >= latest) {
             return false;
         }
         until = Math.min(latest, now + whole / LATE_PARTS);
         return true;
+    }
+
+    void brief() {
+        brief = true;
     }
 
     static long scaled(long nanos, int ticks) {
@@ -295,44 +308,68 @@ public final class RouteTrend {
         starts.add(new Start(given, trace, false));
     }
 
-    private void slides() {
+    private void besides() {
         List<Start> known = new ArrayList<Start>(starts);
+        known.removeIf(start -> start.given.keys.length > WHOLE);
         known.sort((a, b) -> Double.compare(a.given.score, b.given.score));
-        for (Start start : known) {
-            if (start.given.keys.length > WHOLE) {
-                return;
+        int most = known.size() + BESIDES;
+        for (int i = 0; i < known.size() && starts.size() < most; i++) {
+            Start slid = slid(known.get(i));
+            if (slid != null) {
+                starts.add(slid);
+                known.set(i, slid);
             }
-            List<Integer> gaps = gaps(start.trace);
-            int all = 1 << gaps.size();
-            int[] sizes = new int[all];
-            Integer[] order = new Integer[all];
-            for (int mask = 0; mask < all; mask++) {
-                order[mask] = mask;
-                sizes[mask] = Integer.bitCount(mask);
-            }
-            Arrays.sort(order, (a, b) -> sizes[b] - sizes[a]);
-            boolean found = false;
-            for (int kind = 0; kind < SNEAKS_MORE.length * all && !found && starts.size() < known.size() + SLIDES; kind++) {
-                int[] keys = slidesFirst(start.given.keys, start.trace, SNEAKS_MORE[kind % SNEAKS_MORE.length]);
-                int mask = order[kind / SNEAKS_MORE.length];
-                if (mask != 0 || !Arrays.equals(keys, start.given.keys)) {
-                    found = beside(start, keys, gaps, mask);
+        }
+        for (int shift : SHIFTS) {
+            for (int i = 0; i < known.size() && starts.size() < most; i++) {
+                FastPlayer[] trace = LadderHandover.moved(known.get(i).trace, shift);
+                if (trace != null && fresh(trace)) {
+                    starts.add(new Start(known.get(i).given, trace, true));
                 }
             }
         }
     }
 
+    private boolean fresh(FastPlayer[] trace) {
+        for (Start other : starts) {
+            if (alike(other.trace, trace)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private Start slid(Start start) {
+        List<Integer> gaps = gaps(start.trace);
+        if (gaps.isEmpty() && Arrays.equals(slidesFirst(start.given.keys, start.trace, 0), start.given.keys)) {
+            return null;
+        }
+        int all = 1 << gaps.size();
+        for (int filled = gaps.size(); filled >= 0; filled--) {
+            for (int mask = 0; mask < all; mask++) {
+                for (int more : Integer.bitCount(mask) == filled ? SNEAKS_MORE : NO_SNEAKS) {
+                    int[] keys = slidesFirst(start.given.keys, start.trace, more);
+                    Start out = mask == 0 && Arrays.equals(keys, start.given.keys) ? null : beside(start, keys, gaps, mask);
+                    if (out != null) {
+                        return out;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     private static List<Integer> gaps(FastPlayer[] trace) {
         List<Integer> out = new ArrayList<Integer>();
         for (int t = 1; t + 2 < trace.length && out.size() < MOST_GAPS; t++) {
-            if (climbs(trace[t]) && !trace[t + 1].collidedHorizontally && (trace[t + 1].medium & Movement189.MEDIUM_LADDER) != 0) {
+            if (climbs(trace[t]) && !trace[t + 1].collidedHorizontally && (trace[t + 1].medium & Movement189.MEDIUM_LADDER) != 0 && climbs(trace[t + 2])) {
                 out.add(t);
             }
         }
         return out;
     }
 
-    private static boolean climbs(FastPlayer p) {
+    static boolean climbs(FastPlayer p) {
         return (p.medium & Movement189.MEDIUM_LADDER) != 0 && p.collidedHorizontally;
     }
 
@@ -356,7 +393,7 @@ public final class RouteTrend {
         return (p.medium & Movement189.MEDIUM_LADDER) != 0 && !p.onGround && !before.onGround && !before.collidedHorizontally;
     }
 
-    private boolean beside(Start start, int[] keys, List<Integer> gaps, int mask) {
+    private Start beside(Start start, int[] keys, List<Integer> gaps, int mask) {
         Movement189 movement = Movement189.on(world);
         FastPlayer p = origin.copy();
         FastPlayer[] out = new FastPlayer[keys.length + 1];
@@ -376,27 +413,21 @@ public final class RouteTrend {
             double x = known.posX - p.posX;
             double z = known.posZ - p.posZ;
             if (p.onGround != known.onGround || fills && !p.collidedHorizontally || Math.abs(x) > BESIDE || Math.abs(z) > BESIDE) {
-                return false;
+                return null;
             }
             if (!fills) {
                 pin(p, known, x, z);
             }
             out[i + 1] = p.copy();
             if (goal.reached(p) != (i + 1 == keys.length)) {
-                return false;
-            }
-        }
-        for (Start other : starts) {
-            if (alike(other.trace, out)) {
-                return false;
+                return null;
             }
         }
         Result given = new Result();
         given.keys = keys;
         given.yaws = yaws;
         given.score = start.given.score;
-        starts.add(new Start(given, out, true));
-        return true;
+        return fresh(out) ? new Start(given, out, true) : null;
     }
 
     private static void pin(FastPlayer p, FastPlayer known, double x, double z) {
@@ -416,7 +447,8 @@ public final class RouteTrend {
 
     private static boolean alike(FastPlayer[] a, FastPlayer[] b) {
         for (int t = 0; t < a.length; t++) {
-            if (Math.abs(a[t].posX - b[t].posX) > BESIDE || Math.abs(a[t].posZ - b[t].posZ) > BESIDE || Math.abs(a[t].posY - b[t].posY) > SAME) {
+            if (Math.abs(a[t].posX - b[t].posX) > BESIDE || Math.abs(a[t].posZ - b[t].posZ) > BESIDE || Math.abs(a[t].posY - b[t].posY) > SAME
+                    || climbs(a[t]) && ((a[t].motionX == 0.0) != (b[t].motionX == 0.0) || (a[t].motionZ == 0.0) != (b[t].motionZ == 0.0))) {
                 return false;
             }
         }
@@ -443,8 +475,12 @@ public final class RouteTrend {
         gainedAt = System.nanoTime();
         double most = FAR * best.given.score + MERGE_WORTH;
         starts.removeIf(start -> start.given.score > most);
-        if (rough && SLIDES > 0) {
-            slides();
+        if (rough && !brief && BESIDES > 0) {
+            besides();
+        }
+        least = RAMP_FIRST * Math.min(QUIET_STARTS, starts.size());
+        for (Start start : starts) {
+            ripe += start.loose ? LOOSE_TRIES : 0;
         }
         AtomicInteger seeds = new AtomicInteger();
         field = new int[starts.size()];
@@ -480,16 +516,20 @@ public final class RouteTrend {
         StringBuilder told = new StringBuilder(note);
         for (Start start : starts) {
             Result lead = start.lead.get();
-            told.append(start.loose ? "slid " : "").append(String.format(Locale.ROOT, "score %.2f to %.2f, ", start.given.score, lead.score == NONE ? -1.0 : lead.score));
+            told.append(start.loose ? "beside " : "").append(String.format(Locale.ROOT, "score %.2f to %.2f, ", start.given.score, lead.score == NONE ? -1.0 : lead.score));
             out = out == null || lead.score < out.score ? lead : out;
         }
         note = told.append(String.format(Locale.ROOT, "tries %d, close %d, landed %d", tried.get(), close.get(), landed.get())).toString();
         return out;
     }
 
+    private boolean unripe() {
+        return leading > ROUGH && tried.get() < ripe;
+    }
+
     private boolean spent() {
         long now = System.nanoTime();
-        return now >= until && !goesOn(now) || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= RAMP_FIRST * starts.size()) || cancelled.getAsBoolean();
+        return now >= until && !goesOn(now) || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= least && !unripe()) || cancelled.getAsBoolean();
     }
 
     private void work(AtomicInteger seeds) {
@@ -540,7 +580,8 @@ public final class RouteTrend {
 
     private static double hope(Start start) {
         double lead = start.lead.get().score;
-        return !start.covered ? NONE : lead == NONE ? start.given.score : lead * lead / start.given.score;
+        double first = start.loose ? start.landed : start.given.score;
+        return !start.covered || lead == NONE ? NONE : lead * lead / first * (!start.loose && lead > GOES_ON * first ? STUCK : 1.0);
     }
 
     static double worth(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws) {
@@ -696,6 +737,8 @@ public final class RouteTrend {
         final List<double[]> lines = new ArrayList<double[]>();
         final List<Double> bounds = new ArrayList<Double>();
 
+        private final Start home;
+
         Worker(PlanCalmModel model, Start from) {
             this.model = model;
             n = model.n;
@@ -709,6 +752,7 @@ public final class RouteTrend {
                 start[1][t] = from.trace[t].posZ;
             }
             lead = from.lead;
+            home = from;
             Result own = new Result();
             own.keys = from.given.keys;
             own.score = from.given.score;
@@ -933,7 +977,7 @@ public final class RouteTrend {
             for (int look = 0; look < RAMP_LOOKS && !spent(); look++) {
                 yaw = known.clone();
                 set = pressed.clone();
-                if (!ramp.lay(PlanKeysRamp.roughest(origin.yaw, led, known, open, shut, random), open, shut, yaw, set, thrust, random)) {
+                if (!ramp.lay(origin.yaw, PlanKeysRamp.roughest(origin.yaw, led, known, open, shut, random), open, shut, yaw, set, thrust, random)) {
                     continue;
                 }
                 model.run(yaw, set, path);
@@ -1123,6 +1167,7 @@ public final class RouteTrend {
                     out.played = played;
                     for (Result known = lead.get(); out.score < known.score; known = lead.get()) {
                         if (lead.compareAndSet(known, out)) {
+                            home.landed = home.landed == NONE ? out.score : home.landed;
                             gained(out.score);
                             moved(out.score / known.score);
                             WaveRoute.lead(out.score, w == TASTED ? "T" : w == TASTED_LOOK ? "L" : "e");
