@@ -187,8 +187,11 @@ public final class RouteChain {
     private static final boolean NEEDS = !"false".equals(System.getProperty("pkc.route.chainNeeds"));
     private static final int NEEDS_WITHIN = 45;
     private static final boolean REGRABS = !"false".equals(System.getProperty("pkc.route.chainRegrabs"));
+    private static final boolean UNTRIED = !"false".equals(System.getProperty("pkc.route.chainUntried"));
+    private static final int UNTRIED_SHARE = 4;
     private static final int MOST_REGRABS = 3;
     private static final int REGRAB_SHARE = 4;
+    private static final double REGRAB_AGAIN = 100.0;
     private static final double REGRAB_STALLED = 2.0;
     private static final double LEEWAY_AFTER = Double.parseDouble(System.getProperty("pkc.route.chainLeewayAfter", "4"));
     private static final int RUNS_FROM = Integer.getInteger("pkc.route.chainRunsFrom", 2);
@@ -1401,12 +1404,17 @@ public final class RouteChain {
         return !settled() && chaining.get() - moved >= config.stalled * config.threads * 1.0e9;
     }
 
-    private Leg front() {
+    private double moves() {
         double least = least();
         if (least < furthest) {
             furthest = least;
             moved = chaining.get();
         }
+        return least;
+    }
+
+    private Leg front() {
+        double least = moves();
         if (!stuck()) {
             leave(true);
             return null;
@@ -1981,6 +1989,10 @@ public final class RouteChain {
         Leg newest = settled() || ++turn % config.newest != 0 ? null : newest();
         if (newest != null) {
             return newest;
+        }
+        Leg untried = untried();
+        if (untried != null) {
+            return untried;
         }
         Leg early = settled() || RUNS_FROM <= 0 ? null : early();
         if (early != null) {
@@ -2590,6 +2602,37 @@ public final class RouteChain {
         }
     }
 
+    private List<Object> column(RouteChainMap.Node rung) {
+        PlanLadder ladder = map.map.ladders[rung.ladder];
+        return Arrays.<Object>asList(ladder.x, ladder.z);
+    }
+
+    private Leg untried() {
+        if (!UNTRIED || !stuck()) {
+            return null;
+        }
+        double near = least() + config.frontier;
+        Leg best = null;
+        int running = 0;
+        for (Leg leg : legs) {
+            boolean fresh = leg.nanos == 0L && !leg.looks && !leg.mends && !leg.runs && !leg.grabs && !leg.swims && !leg.further && !leg.joint && !leg.stays && leg.landed == Integer.MAX_VALUE && leg.to != null && leg.to.stands();
+            running += fresh && leg.busy ? 1 : 0;
+            if (fresh && !leg.busy && !leg.done && leg.from.node.left <= near && leg.from.node.stands() && !leg.waits() && !leg.hopeless() && (best == null || leg.from.tick + leg.hoped + leg.to.left < best.from.tick + best.hoped + best.to.left)) {
+                best = leg;
+            }
+        }
+        return running >= Math.max(1, config.threads / UNTRIED_SHARE) ? null : best;
+    }
+
+    private boolean caught(Leg leg) {
+        for (Stop stop : stops) {
+            if (!stop.node.stands() && stop.before != null && stop.before.node == leg.from.node && column(stop.node).equals(column(leg.to))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Leg regrab() {
         if (expired.isEmpty() && regrabs.isEmpty() || settled()) {
             return null;
@@ -2601,9 +2644,11 @@ public final class RouteChain {
         if (running >= Math.max(1, config.threads / REGRAB_SHARE)) {
             return null;
         }
+        moves();
+        expired.removeIf(this::caught);
         regrabs.removeIf(leg -> !leg.busy && !legs.contains(leg));
         for (Leg leg : regrabs) {
-            if (!leg.busy && !leg.done && leg.landed == Integer.MAX_VALUE && !leg.hopeless()) {
+            if (!leg.busy && !caught(leg) && !leg.done && leg.landed == Integer.MAX_VALUE && !leg.hopeless()) {
                 return leg;
             }
         }
@@ -2613,8 +2658,13 @@ public final class RouteChain {
         Leg best = null;
         double value = Double.POSITIVE_INFINITY;
         for (Leg leg : expired) {
-            double cost = leg.from.tick + leg.hoped + leg.to.left + config.deeper * (leg.regrabbed + regrabbed.getOrDefault(key(leg.from, leg.to), 0));
-            if (cost < value && !leg.hopeless()) {
+            int asked = regrabbed.getOrDefault(key(leg.from, leg.to), 0);
+            double cost = leg.from.tick + leg.hoped + leg.to.left + REGRAB_AGAIN * asked;
+            boolean waits = asked >= MOST_REGRABS;
+            for (Leg other : regrabs) {
+                waits |= other.busy && other.from.node == leg.from.node && cell(other.to).equals(cell(leg.to));
+            }
+            if (!waits && cost < value && !leg.hopeless()) {
                 best = leg;
                 value = cost;
             }
