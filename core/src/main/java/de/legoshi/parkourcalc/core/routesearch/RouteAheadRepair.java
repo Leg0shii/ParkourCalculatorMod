@@ -28,8 +28,10 @@ final class RouteAheadRepair {
         final int from;
         final double apart;
         final FastPlayer[] states;
+        final boolean trusted;
 
-        Rest(RouteMemory.Route route, FastPlayer[] states, int from, double apart) {
+        Rest(RouteMemory.Route route, FastPlayer[] states, int from, double apart, boolean trusted) {
+            this.trusted = trusted;
             this.route = route;
             this.states = states;
             this.from = from;
@@ -54,6 +56,10 @@ final class RouteAheadRepair {
     }
 
     void add(RouteMemory.Request old, RouteMemory.Route route) {
+        add(old, route, true);
+    }
+
+    void add(RouteMemory.Request old, RouteMemory.Route route, boolean trusted) {
         List<Rest> near = new ArrayList<Rest>();
         FastPlayer p = old.start.copy();
         FastPlayer[] states = new FastPlayer[route.keys.length + 1];
@@ -64,7 +70,7 @@ final class RouteAheadRepair {
             double apart = Math.abs(p.posX - start.posX) + Math.abs(p.posY - start.posY) + Math.abs(p.posZ - start.posZ)
                     + SPEED_WEIGHT * (Math.abs(p.motionX - start.motionX) + Math.abs(p.motionY - start.motionY) + Math.abs(p.motionZ - start.motionZ));
             if (p.onGround == start.onGround && apart < FAR) {
-                near.add(new Rest(route, states, i, apart));
+                near.add(new Rest(route, states, i, apart, trusted));
             }
             p.yaw = route.yaws[i];
             movement.world(old.at(i));
@@ -78,7 +84,7 @@ final class RouteAheadRepair {
     private Rest nearest() {
         Rest near = null;
         for (Rest r : rests) {
-            near = near == null || r.apart < near.apart ? r : near;
+            near = r.trusted && (near == null || r.apart < near.apart) ? r : near;
         }
         return near;
     }

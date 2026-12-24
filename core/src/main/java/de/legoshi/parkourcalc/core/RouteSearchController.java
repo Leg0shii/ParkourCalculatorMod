@@ -811,6 +811,8 @@ public final class RouteSearchController {
     private static final int KEPT_NEAR = 1;
     private static final int KEPT_NONE = 2;
     private int keptFrom;
+    private List<InputRow> hint;
+    private volatile List<InputRow> planHint;
     private String keptRules;
     private List<InputRow> beforeJoint;
     private boolean remoteOff;
@@ -900,6 +902,7 @@ public final class RouteSearchController {
         p.lead = trims ? 0 : joinLead;
         p.first = Math.max(0, e - Math.max(RETRY_ROWS, p.lead) - 1);
         p.spanRows = trims ? trimFrom : spanRows;
+        if (hint != null) p.hint.addAll(hint);
         p.goalAtEnd = endRowId >= 0 && endIndex() == next;
         p.threads = fastThreads;
         p.presses = pressesButtons.getAsBoolean();
@@ -981,6 +984,7 @@ public final class RouteSearchController {
                 boolean exact = r instanceof RouteKeptRun;
                 stage(remoteRefused ? "known route refused by the game" : exact ? "kept route: the blocks have changed" : "near routes [" + ((RouteNearRun) r).note() + "]",
                         System.nanoTime(), 0, 0);
+                if (!exact) hint = ((RouteNearRun) r).hint();
                 if (remoteRefused && exact) keeper.drop(((RouteKeptRun) r).kept);
                 searchesAnew(exact ? KEPT_NEAR : KEPT_NONE);
                 return;
@@ -996,6 +1000,10 @@ public final class RouteSearchController {
     void setKept(RouteStore store) {
         keeper = store == null ? null : new RouteKeeper(mc, simulator, checkpointAt, store, crew);
         if (store != null) store.open();
+    }
+
+    void hint(List<InputRow> rows) {
+        hint = rows.isEmpty() ? null : rows;
     }
 
     RouteKeeper keeper() {
@@ -1023,6 +1031,8 @@ public final class RouteSearchController {
         keptAsk = new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), goal, pressesButtons.getAsBoolean() ? 1 : 0, after,
                 joinLead, joined == null ? 0L : RouteKept.startHash(joined, null), searchPatches, keptRules);
         RouteKeeper.Match known = keptFrom > 0 ? null : keeper.find(keptAsk, spanCap, span ? copies(inputData.getRows().subList(e, next)) : Collections.<InputRow>emptyList());
+        boolean trusts = keptAsk.after == 0L && (known == null || !known.shown);
+        if (known != null && known.shown) known = null;
         List<RouteKept> near = known != null || !NEAR || keptFrom >= KEPT_NONE ? Collections.<RouteKept>emptyList() : keeper.near(keptAsk);
         if (known == null && near.isEmpty()) return false;
         RouteHelperWire.Press p = new RouteHelperWire.Press();
@@ -1032,7 +1042,7 @@ public final class RouteSearchController {
         asked = p;
         endAt = e;
         if (known == null) {
-            RouteNearRun bends = new RouteNearRun(keptAsk, near, spanCap, MAX_TICKS);
+            RouteNearRun bends = new RouteNearRun(keptAsk, near, spanCap, MAX_TICKS, trusts);
             remote = bends;
             bends.begin(crew, mc);
             stage("near routes, " + near.size() + " known", began, 0, 0);
@@ -1091,6 +1101,7 @@ public final class RouteSearchController {
             searchesAgain();
         } finally {
             keptFrom = 0;
+            hint = null;
         }
     }
 
@@ -2529,7 +2540,9 @@ public final class RouteSearchController {
         resultNoted = false;
         gainTicks = 0;
         gainSeconds = 0.0;
+        planHint = null;
         if (startsKept(e) || startsHelper(e, startPos)) return;
+        planHint = fewer || mode != Mode.ROUTE ? null : hint;
         final long fieldStart = System.nanoTime();
         final Vec3dCore from0 = startPos;
         final AABB region = goal.region();
@@ -3515,6 +3528,9 @@ public final class RouteSearchController {
         c.onRoute = landing::lands;
         c.proves = STOP_PROVEN;
         planRun = run;
+        List<InputRow> near = planHint;
+        planHint = null;
+        if (near != null && carriedRun == null && build.lands(near)) planRoute(run, near);
         PlanSearch.Result r;
         try {
             if (RouteAhead.ON) {

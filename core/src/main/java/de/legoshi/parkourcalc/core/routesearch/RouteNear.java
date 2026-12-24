@@ -27,8 +27,8 @@ public final class RouteNear {
         repair = new RouteAheadRepair(new RouteMemory.Request(world, timeline, start, goal));
     }
 
-    public void add(FastPlayer from, int[] keys, float[] yaws) {
-        repair.add(new RouteMemory.Request(world, timeline, from, goal), new RouteMemory.Route(keys, yaws));
+    public void add(FastPlayer from, int[] keys, float[] yaws, boolean trusted) {
+        repair.add(new RouteMemory.Request(world, timeline, from, goal), new RouteMemory.Route(keys, yaws), trusted);
     }
 
     public int expected() {

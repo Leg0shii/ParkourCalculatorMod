@@ -72,6 +72,7 @@ final class RouteHelperWire {
         List<BlockOverride> overrides = new ArrayList<BlockOverride>();
         List<FastRoute.Start> starts = new ArrayList<FastRoute.Start>();
         FastRoute.Start after;
+        List<InputRow> hint = new ArrayList<InputRow>();
     }
 
     static final class Route {
@@ -166,6 +167,7 @@ final class RouteHelperWire {
         for (FastRoute.Start s : p.starts) start(out, s);
         start(out, p.after);
         out.writeBoolean(p.goalAtEnd);
+        rows(out, p.hint);
     }
 
     static Press press(DataInputStream in) throws IOException {
@@ -199,6 +201,7 @@ final class RouteHelperWire {
         for (int i = 0; i < starts; i++) p.starts.add(start(in));
         p.after = start(in);
         p.goalAtEnd = in.readBoolean();
+        p.hint = rows(in);
         return p;
     }
 

@@ -78,6 +78,7 @@ public class RouteHelperTest {
         p.trims = true;
         p.keepsLater = true;
         p.goalAtEnd = true;
+        p.hint = rows();
         p.after = new FastRoute.Start(new Vec3dCore(5.0, 6.0, 7.0), new Vec3dCore(0.0, 0.0, 0.0), 1f, null);
         p.starts.add(null);
         p.starts.add(new FastRoute.Start(new Vec3dCore(1.0 / 3.0, 64.0, -7.7), new Vec3dCore(0.1, -0.0784000015258789, 1e-17), -179.99f, null));
@@ -89,6 +90,7 @@ public class RouteHelperTest {
         assertEquals(p.pitches, got.pitches);
         assertNull(got.starts.get(0));
         assertTrue(got.goalAtEnd);
+        assertSame(p.hint, got.hint);
         assertEquals(7.0, got.after.position.z, 0.0);
         assertEquals(1.0 / 3.0, got.starts.get(1).position.x, 0.0);
         assertEquals(0.1 + 0.2, got.constraints.get(0).get(0).getValue(), 0.0);

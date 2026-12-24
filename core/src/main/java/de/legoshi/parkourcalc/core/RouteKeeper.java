@@ -61,6 +61,7 @@ final class RouteKeeper {
     static final class Match {
         final RouteKept kept;
         final int from;
+        boolean shown;
 
         Match(RouteKept kept, int from) {
             this.kept = kept;
@@ -163,7 +164,9 @@ final class RouteKeeper {
         if (best == null) return null;
         RouteKept k = best.kept;
         boolean usable = k.finished && k.build.equals(store.build());
-        return usable && !same(present, k, best.from) ? best : null;
+        if (!usable) return null;
+        best.shown = same(present, k, best.from);
+        return best;
     }
 
     static boolean joins(Ask ask, Match known) {
@@ -171,8 +174,7 @@ final class RouteKeeper {
     }
 
     List<RouteKept> near(Ask ask) {
-        return ask.after != 0L ? Collections.<RouteKept>emptyList()
-                : store.near(ask.place, RouteKept.region(ask.where.region()), ask.rules, NEAR_GOAL, MOST_NEAR);
+        return store.near(ask.place, RouteKept.region(ask.where.region()), ask.rules, NEAR_GOAL, MOST_NEAR);
     }
 
     private boolean leads(Match a, Match b) {

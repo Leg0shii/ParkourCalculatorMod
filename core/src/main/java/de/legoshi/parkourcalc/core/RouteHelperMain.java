@@ -240,6 +240,7 @@ public final class RouteHelperMain {
             controller.setPressesButtons(() -> p.presses, row -> row >= p.first && row - p.first < p.pitches.size() ? p.pitches.get(row - p.first) : null);
             if (p.threads > 0) controller.setFastThreads(p.threads);
             if (p.goalAtEnd) controller.endsAt(p.end);
+            controller.hint(p.hint);
             if (p.trims && p.keepsLater) controller.shortenSpan(p.start, p.end - 1);
             else if (p.trims) controller.shorten(p.start, p.end - 1);
             else if (p.fewer) controller.improvePress(p.start, p.end - 1);

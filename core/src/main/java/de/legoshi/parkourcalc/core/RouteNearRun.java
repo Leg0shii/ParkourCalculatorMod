@@ -26,6 +26,7 @@ final class RouteNearRun implements RouteRun {
     private final List<RouteKept> near;
     private final int cap;
     private final int rows;
+    private final boolean trusts;
     private volatile RouteHelperWire.State state = new RouteHelperWire.State();
     private volatile boolean broken;
     private volatile boolean stopped;
@@ -34,12 +35,14 @@ final class RouteNearRun implements RouteRun {
     private RouteHelperWire.Route next;
     private WaveRoute build;
     private List<InputRow> best;
+    private volatile List<InputRow> hint;
 
-    RouteNearRun(RouteKeeper.Ask ask, List<RouteKept> near, int cap, int rows) {
+    RouteNearRun(RouteKeeper.Ask ask, List<RouteKept> near, int cap, int rows, boolean trusts) {
         this.ask = ask;
         this.near = near;
         this.cap = cap;
         this.rows = rows;
+        this.trusts = trusts;
     }
 
     void begin(RouteCrew crew, MinecraftAccess mc) {
@@ -75,11 +78,13 @@ final class RouteNearRun implements RouteRun {
             int[] keys = new int[known.size()];
             float[] yaws = new float[known.size()];
             new WaveRoute(base, from, ask.where, null, ask.before).timeline(timeline).played(known, keys, yaws);
-            search.add(player(from), keys, yaws);
+            search.add(player(from), keys, yaws, trusts && k.finished && !k.derived && k.after == 0L && k.goal == ask.goal && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
         }
         RouteMemory.Route bent = search.bent();
         note = search.note();
-        if (bent == null || bent.keys.length > Math.min(cap, search.expected()) || !offer(build.rows(bent.keys, bent.yaws))) {
+        List<InputRow> first = bent == null || bent.keys.length > cap ? null : build.rows(bent.keys, bent.yaws);
+        if (first == null || first.size() > search.expected() || !offer(first)) {
+            hint = first;
             broken = true;
             return;
         }
@@ -123,6 +128,10 @@ final class RouteNearRun implements RouteRun {
             next = r;
         }
         return true;
+    }
+
+    List<InputRow> hint() {
+        return hint;
     }
 
     String note() {

@@ -87,7 +87,7 @@ final class RouteStore {
         java.util.Iterator<RouteKept> last = order.descendingIterator();
         while (last.hasNext() && out.size() < most) {
             RouteKept k = last.next();
-            if (k.finished && !k.derived && k.after == 0L && k.start.length > 0 && k.rules.equals(rules) && k.around(from, goal, reach)) out.add(k);
+            if (k.start.length > 0 && k.rules.equals(rules) && k.around(from, goal, reach)) out.add(k);
         }
         return out;
     }
