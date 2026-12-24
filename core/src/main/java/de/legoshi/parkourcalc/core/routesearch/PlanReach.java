@@ -1260,6 +1260,8 @@ final class PlanReach {
         return hung.computeIfAbsent(Arrays.<Object>asList(climbs, ladder, hangs, flown, tick, from), k -> new BitSet());
     }
 
+    private static final List<Hold> NO_HOLDS = new ArrayList<Hold>(0);
+
     private static final class Hold {
         final PlanHangs.Way way;
         final double height;
@@ -1301,7 +1303,7 @@ final class PlanReach {
                 out.add(new Hold(way, way.height, null));
             }
         }
-        return out;
+        return out.isEmpty() ? NO_HOLDS : out;
     }
 
     private List<Hold> near(int ladder, PlanHangs hangs, int ticks, boolean crosses) {
@@ -1310,7 +1312,7 @@ final class PlanReach {
             PlanHangs.Way way = hangs.raised(ticks, at);
             near(ladder, way, hangs.height + way.height, crosses, out);
         }
-        return out;
+        return out.isEmpty() ? NO_HOLDS : out;
     }
 
     private void near(int ladder, PlanHangs.Way way, double height, boolean crosses, List<Hold> out) {
