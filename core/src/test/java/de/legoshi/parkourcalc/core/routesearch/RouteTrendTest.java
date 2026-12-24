@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -53,6 +54,22 @@ public class RouteTrendTest {
             out[t] = PlanCalm.wrap(yaws[t] - (t == 0 ? from.yaw : yaws[t - 1]));
         }
         return out;
+    }
+
+    @Test
+    public void aLadderIsSlidBeforeItIsHeld() {
+        int hold = FastMovement.W | FastMovement.SNEAK;
+        int[] keys = {FastMovement.W, FastMovement.W, hold, FastMovement.W, hold, hold, FastMovement.W};
+        FastPlayer[] trace = new FastPlayer[keys.length + 1];
+        for (int t = 0; t < trace.length; t++) {
+            trace[t] = new FastPlayer();
+            trace[t].medium = t > 1 ? Movement189.MEDIUM_LADDER : 0;
+            trace[t].collidedHorizontally = t > 5;
+        }
+        assertArrayEquals(new int[]{FastMovement.W, FastMovement.W, FastMovement.W, hold, hold, hold, FastMovement.W},
+                RouteTrend.slidesFirst(keys, trace, 0));
+        assertArrayEquals(new int[]{FastMovement.W, hold, hold, hold, hold, hold, FastMovement.W},
+                RouteTrend.slidesFirst(keys, trace, 2));
     }
 
     @Test

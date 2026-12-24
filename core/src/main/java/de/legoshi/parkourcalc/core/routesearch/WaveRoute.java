@@ -75,7 +75,8 @@ public final class WaveRoute {
     private static final long AGAIN_TICK_NANOS = 30_000_000L;
     private static final boolean LONGER_BESIDE = Boolean.parseBoolean(System.getProperty("pkc.route.longerBeside", "true"));
     private static final long BESIDE_STEADY_NANOS = 1_500_000_000L;
-    private static final int SHELF = Integer.getInteger("pkc.route.shelf", 4);
+    private static final int LONGER_FROM = 4;
+    private static final int SHELF = Integer.getInteger("pkc.route.shelf", 5);
     private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
@@ -771,7 +772,7 @@ public final class WaveRoute {
             if (route.keys.length != ticks || !WaveYaw.replay(world, worlds, origin, route.keys, route.yaws, reach())) {
                 continue;
             }
-            shelf.put(route.keys, route.yaws, route.score, route.way);
+            shelf.put(route.keys, route.yaws, route.score, route.other, route.way);
             PlanCalm.Result next = new PlanCalm.Result();
             next.keys = route.keys.clone();
             next.yaws = route.yaws.clone();
@@ -843,7 +844,8 @@ public final class WaveRoute {
             if (plan != null) {
                 routes.add(new PlanSearch.Given(plan.keys, plan.yaws));
             }
-            for (RouteShelf.Route route : shelf.best()) {
+            List<RouteShelf.Route> calmest = shelf.best();
+            for (RouteShelf.Route route : calmest.subList(0, Math.min(LONGER_FROM, calmest.size()))) {
                 routes.add(new PlanSearch.Given(route.keys, route.yaws));
             }
             routes.add(new PlanSearch.Given(keys, yaws));
@@ -1513,11 +1515,11 @@ public final class WaveRoute {
             trend.via(viaTick, via);
             trend.start(nowKeys, nowYaws);
             if (shelf != null) {
-                for (RouteShelf.Route route : shelf.best()) {
+                for (RouteShelf.Route route : shelf.all()) {
                     trend.start(route.keys, route.yaws);
                 }
             }
-            calmedNow = shelf == null ? calmedNow : shelf.best();
+            calmedNow = shelf == null ? calmedNow : shelf.all();
             shelf = null;
             trend.start(idleKeys, yaws);
             if (seen) {
