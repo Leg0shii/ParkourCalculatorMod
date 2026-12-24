@@ -69,6 +69,8 @@ final class RouteTailSpeed {
     private static final double ROUNDEST = Double.parseDouble(System.getProperty("pkc.speed.roundest", "0.03"));
     private static final double ROUNDER = Double.parseDouble(System.getProperty("pkc.speed.rounder", "0.15"));
     private static final double ROUGHER = 25.0;
+    private static final boolean TIGHT = !"false".equals(System.getProperty("pkc.speed.tight"));
+    private static final double SLIVER = 0.02;
     private static final double FITS = Double.parseDouble(System.getProperty("pkc.speed.fits", "0.004"));
     private static final double SLANT_NEAR = 0.25;
     private static final double[] BENT = {6.0, 2.0, 0.7, 0.2};
@@ -794,7 +796,10 @@ final class RouteTailSpeed {
     RouteTailSpeed(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> places, int seed, long most, BooleanSupplier stopped) {
         this.worlds = worlds;
         this.origin = origin;
-        this.pads = places.toArray(new AABB[0]);
+        this.pads = new AABB[places.size()];
+        for (int i = 0; i < pads.length; i++) {
+            pads[i] = TIGHT ? tight(worlds.apply(0), places.get(i)) : places.get(i);
+        }
         this.push = new double[pads.length][6];
         this.drag = new double[pads.length][3];
         this.caps = new double[pads.length - 1];
@@ -817,6 +822,41 @@ final class RouteTailSpeed {
         this.normalX = ladder.normalX;
         this.normalZ = ladder.normalZ;
         return this;
+    }
+
+    static AABB tight(FastWorld world, AABB pad) {
+        double[] edges = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        if (pad.max.y > pad.min.y || pad.max.x - pad.min.x < WIDTH || pad.max.z - pad.min.z < WIDTH) {
+            return pad;
+        }
+        int under = (int) Math.ceil(pad.min.y) - 1;
+        for (int by = under - 1; by <= under; by++) {
+            for (int bx = (int) Math.floor(pad.min.x - WIDTH); bx <= Math.floor(pad.max.x + WIDTH); bx++) {
+                for (int bz = (int) Math.floor(pad.min.z - WIDTH); bz <= Math.floor(pad.max.z + WIDTH); bz++) {
+                    carries(world.at(bx, by, bz), bx, by, bz, pad, edges);
+                }
+            }
+        }
+        if (edges[2] < edges[0]) {
+            return pad;
+        }
+        return new AABB(new Vec3dCore(Math.max(pad.min.x, edges[0]), pad.min.y, Math.max(pad.min.z, edges[1])), new Vec3dCore(Math.min(pad.max.x, edges[2]), pad.max.y, Math.min(pad.max.z, edges[3])));
+    }
+
+    private static void carries(BlockKind kind, int bx, int by, int bz, AABB pad, double[] edges) {
+        for (int b = 0; b < kind.boxCount * 6; b += 6) {
+            double west = bx + kind.boxes[b] - WIDTH;
+            double north = bz + kind.boxes[b + 2] - WIDTH;
+            double east = bx + kind.boxes[b + 3] + WIDTH;
+            double south = bz + kind.boxes[b + 5] + WIDTH;
+            boolean meets = Math.min(east, pad.max.x) - Math.max(west, pad.min.x) > SLIVER && Math.min(south, pad.max.z) - Math.max(north, pad.min.z) > SLIVER;
+            if (meets && Math.abs(by + kind.boxes[b + 4] - pad.min.y) < SAME) {
+                edges[0] = Math.min(edges[0], west);
+                edges[1] = Math.min(edges[1], north);
+                edges[2] = Math.max(edges[2], east);
+                edges[3] = Math.max(edges[3], south);
+            }
+        }
     }
 
     private static AABB overlapping(AABB pad) {
