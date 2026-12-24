@@ -102,6 +102,7 @@ public final class RouteSearchController {
     private static final int MEMBER_LANE_THREADS = 10;
     private static final long LANE_POLL_MILLIS = 50L;
     private static final long FEED_POLL_MILLIS = 15L;
+    private static final double PROBE_WAITS = Double.parseDouble(System.getProperty("pkc.route.probeWaits", "0.4"));
     private static final long PROBE_GRACE_NANOS = Long.getLong("pkc.route.probeGraceMs", 250L) * 1_000_000L;
     private static final long FRONT_HOP_SIMS = Long.getLong("pkc.route.frontHopSims", 1_000_000L);
     private static final String FRONT_BEAMS = System.getProperty("pkc.route.frontBeams", "100:1000000:10,300:4500000:10,1000:10000000:1000,8000:90000000:1000");
@@ -3283,6 +3284,12 @@ public final class RouteSearchController {
         return p != null && p.foundAt != 0L;
     }
 
+    private boolean probeWins(long began) {
+        RetryProbe p = probe;
+        long at = p == null ? 0L : p.foundAt;
+        return at != 0L && (p.source.endsWith(KNOWN) || System.nanoTime() - at > PROBE_WAITS * Math.max(0L, at - began));
+    }
+
     private boolean switchReady() {
         RetryProbe p = probe;
         if (p == null || feed.ticks() > 0) return false;
@@ -3881,7 +3888,7 @@ public final class RouteSearchController {
         t.start();
         boolean stages = far && !ENGINE_FAR_STAGES || staged != null;
         long stagedPast = 0L;
-        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began, stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
+        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began, stagedPast)) && !probeWins(began) && (far || own.firstPossibleTick() < ENGINE_FAR)
                 && engineWaits(System.nanoTime() - began, far ? longAlone : probing ? ENGINE_STAGED_NANOS : middling(own) ? ENGINE_PATIENT_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (stagedPast == 0L && stagedRows != null) {
@@ -3893,7 +3900,7 @@ public final class RouteSearchController {
             stages = true;
             startStaged(index, template, g, patches);
         }
-        if (!far && RouteEngine.LONG_ON && engineRows == known && stagedRows == null && !probeLands() && own.firstPossibleTick() >= ENGINE_LATER) {
+        if (!far && RouteEngine.LONG_ON && engineRows == known && stagedRows == null && !probeWins(began) && own.firstPossibleTick() >= ENGINE_LATER) {
             longAlone = own.firstPossibleTick() >= ENGINE_FAR ? ENGINE_LONG_NANOS : ENGINE_MIDDLE_NANOS;
             engineTooFar = true;
             t.join();
