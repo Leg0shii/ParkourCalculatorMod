@@ -264,6 +264,7 @@ public final class PlanSearch {
     private static final int LENGTHS_PER_RANK = 4;
     private static final int RANK_PER_NEWER = 2;
     private static final int MOST_ORDERS = 4;
+    private static final boolean WHOLE_SOON = !"false".equals(System.getProperty("pkc.route.wholeSoon"));
     private static final double WHOLE_SHARE = Double.parseDouble(System.getProperty("pkc.route.wholeShare", "4"));
     private static final double SECOND_LOOK = 0.01;
     private static final boolean SLOW_LOOKS = !"false".equals(System.getProperty("pkc.route.slowLooks"));
@@ -728,7 +729,7 @@ public final class PlanSearch {
             }
         }
         if (config.whole && !config.siblings && config.near == null && config.threads > 1 && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0 && (WHOLE_SWIMS || map.pools.length == 0)) {
-            wholeNanos = nanos.get(Stage.MAP.ordinal());
+            wholeNanos = nanos.get(Stage.MAP.ordinal()) / (WHOLE_SOON ? config.threads : 1);
             final AtomicInteger lengths = new AtomicInteger(least);
             if (map.pools.length > 0) {
                 add(swims(swum()));
