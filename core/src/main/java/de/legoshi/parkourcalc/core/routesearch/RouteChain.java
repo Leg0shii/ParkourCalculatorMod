@@ -232,6 +232,7 @@ public final class RouteChain {
     private static final int UNTRIED_SHARE = 4;
     private static final double STRAYS = Double.parseDouble(System.getProperty("pkc.route.chainStrays", "0.05"));
     private static final int MOST_REGRABS = 3;
+    private static final int STRAYED_REGRABS = Integer.getInteger("pkc.route.chainStrayedRegrabs", 1);
     private static final boolean VANGUARD = !"false".equals(System.getProperty("pkc.route.chainVanguard"));
     private static final int VANGUARD_SHARE = Integer.getInteger("pkc.route.chainVanguardShare", 4);
     private static final double VANGUARD_NEAR = 6.0;
@@ -3388,7 +3389,7 @@ public final class RouteChain {
     }
 
     private void expired(Leg leg) {
-        if (REGRABS && leg.grabs && leg.landed == Integer.MAX_VALUE && !leg.from.aloft && leg.nanos > Math.min(GRAB_LOOK_NANOS, leg.grabNanos) && !settled() && leg.regrabbed < (leg.strays ? 0 : MOST_REGRABS)) {
+        if (REGRABS && leg.grabs && leg.landed == Integer.MAX_VALUE && !leg.from.aloft && leg.nanos > Math.min(GRAB_LOOK_NANOS, leg.grabNanos) && !settled() && leg.regrabbed < (leg.strays ? STRAYED_REGRABS : MOST_REGRABS)) {
             leg.close();
             expired.add(leg);
         }
