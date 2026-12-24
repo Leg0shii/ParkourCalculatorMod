@@ -53,6 +53,7 @@ final class RouteTailSpeed {
     private static final int LONGEST_STRIDE = 6;
     private static final int ROUNDS = Integer.getInteger("pkc.speed.rounds", 80);
     private static final double STOPS = 0.005;
+    private static final boolean TOPS = !"false".equals(System.getProperty("pkc.speed.tops"));
     private static final double FULL = 0.995;
     private static final int MENDS = 60;
     private static final double SPARE = 5.0e-4;
@@ -271,7 +272,7 @@ final class RouteTailSpeed {
                 double next = axis == 0 ? rung.min.z : rung.min.x;
                 for (int t = Math.max(1, last - MOST_PRESSED); t <= last && wall == wall; t++) {
                     double across = at[1 - axis][t];
-                    boolean along = at[axis][t - 1] > from && at[axis][t - 1] < from + 1.0 && across > next - WIDTH && across < next + 1.0 + WIDTH && height[t] >= rung.min.y - BESIDE_LOW;
+                    boolean along = at[axis][t - 1] > from && at[axis][t - 1] < from + 1.0 && across > next - WIDTH && across < next + 1.0 + WIDTH && height[t] >= rung.min.y - BESIDE_LOW && (!TOPS || height[t] < rung.max.y || hit(worlds.apply(t), at[0][t], height[t], at[1][t]) != null);
                     at[axis][t] = !along ? at[axis][t] : side % 2 == 0 ? Math.min(at[axis][t], wall) : Math.max(at[axis][t], wall);
                 }
             }
@@ -288,7 +289,7 @@ final class RouteTailSpeed {
             for (int t = 1; t <= last; t++) {
                 boxes[t] = corner(t, at);
                 if (boxes[t] != null) {
-                    return new int[]{t, t, 1};
+                    return rung != null && t >= last - 1 ? new int[]{t, t, 1, 1} : new int[]{t, t, 1};
                 }
             }
             return null;
@@ -305,7 +306,14 @@ final class RouteTailSpeed {
 
         private double[] corner(int t, double[][] at) {
             boolean lands = kind[t - 1] == AIR && (t == kind.length || kind[t] != AIR);
-            if (lands || height[t] == height[t - 1] || rung != null && t >= kind.length - 1) {
+            if (height[t] == height[t - 1] || rung == null && lands) {
+                return null;
+            }
+            if (rung != null && t >= kind.length - 1) {
+                double[] top = TOPS && height[t] < height[t - 1] ? hit(worlds.apply(t), at[0][t - 1], height[t], at[1][t - 1]) : null;
+                return top != null && top[4] <= height[t - 1] ? top : null;
+            }
+            if (lands) {
                 return null;
             }
             double[] over = hit(worlds.apply(t), at[0][t - 1], height[t], at[1][t - 1]);
@@ -331,9 +339,10 @@ final class RouteTailSpeed {
 
         private List<Way> ways(int[] run, double[][] at, double[][] boxes) {
             List<Way> out = new ArrayList<Way>();
-            boolean[] opens = sides(run[0], boxes, at);
-            boolean[] ends = sides(run[1], boxes, at);
             boolean turns = run.length > 2;
+            boolean falls = run.length > 3;
+            boolean[] opens = sides(run[0], falls ? run[0] - 1 : run[0], boxes, at);
+            boolean[] ends = falls ? opens : sides(run[1], run[1], boxes, at);
             int stride = rung != null ? 1 : Math.max(1, (run[1] - run[0] + 3) / 4);
             for (int a = 0; a < 4; a++) {
                 for (int b = 0; b < 4; b++) {
@@ -344,7 +353,7 @@ final class RouteTailSpeed {
                         Way way = new Way(this);
                         boolean open = true;
                         for (int t = run[0]; t <= run[1]; t++) {
-                            open &= past(turns && a > 1 ? t - 1 : t, boxes[t], t < k ? a : b);
+                            open &= past(falls || turns && a > 1 ? t - 1 : t, boxes[t], t < k ? a : b);
                         }
                         asked += open ? 1 : 0;
                         if (open && solve() <= FITS) {
@@ -359,21 +368,26 @@ final class RouteTailSpeed {
             return out;
         }
 
-        private boolean[] sides(int t, double[][] boxes, double[][] at) {
+        private boolean[] sides(int t, int where, double[][] boxes, double[][] at) {
             double[] box = boxes[t];
-            double x = at[0][t];
-            double z = at[1][t];
+            double x = at[0][where];
+            double z = at[1][where];
             FastWorld world = worlds.apply(t);
             boolean[] out = new boolean[4];
             boolean any = false;
             for (int k = 0; k < 4; k++) {
-                double nx = k == 0 ? box[0] - WIDTH - CLEAR : k == 1 ? box[3] + WIDTH + CLEAR : x;
-                double nz = k == 2 ? box[2] - WIDTH - CLEAR : k == 3 ? box[5] + WIDTH + CLEAR : z;
-                out[k] = Math.abs(nx - x) + Math.abs(nz - z) < WIDEST_ROUND && hit(world, nx, height[t], nz) == null;
+                double[] next = box;
+                for (int through = 0; next != null && through < (TOPS ? 3 : 1); through++) {
+                    double nx = k == 0 ? next[0] - WIDTH - CLEAR : k == 1 ? next[3] + WIDTH + CLEAR : x;
+                    double nz = k == 2 ? next[2] - WIDTH - CLEAR : k == 3 ? next[5] + WIDTH + CLEAR : z;
+                    boolean near = Math.abs(nx - x) + Math.abs(nz - z) < WIDEST_ROUND;
+                    next = near ? hit(world, nx, height[t], nz) : null;
+                    out[k] = near && next == null;
+                }
                 any |= out[k];
             }
             if (!any) {
-                out[side(t, boxes, at)] = true;
+                out[side(t, boxes[t], x, z)] = true;
             }
             return out;
         }
