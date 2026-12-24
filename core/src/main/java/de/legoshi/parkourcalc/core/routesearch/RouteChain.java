@@ -238,6 +238,8 @@ public final class RouteChain {
     private static final boolean EXACT = !"false".equals(System.getProperty("pkc.route.chainExact"));
     private static final long EXACT_WORK = 400_000L;
     private static final double EXACT_SURE = 0.1;
+    private static final boolean CATCH_REFUSES = !"false".equals(System.getProperty("pkc.route.catchRefuses"));
+    private static final double CATCH_FAR = 0.12;
     private static final double EXACT_LEVEL = 0.01;
     private static final boolean HEIGHTS = !"false".equals(System.getProperty("pkc.route.chainHeights"));
     private static final double HEIGHT_SPARE = 0.15;
@@ -1488,6 +1490,7 @@ public final class RouteChain {
         }
 
         private long catchEnds;
+        private double catchBound = Double.POSITIVE_INFINITY;
 
         private boolean catches() {
             return catches(CATCH_NANOS);
@@ -1507,6 +1510,7 @@ public final class RouteChain {
             for (int extra = 0; extra < CATCH_LEAPS && landed == Integer.MAX_VALUE && !over() && (extra == 0 || stands && room >= extra * LEAP_ROOM); extra++) {
                 catches(this, from, Collections.nCopies(extra + 1, own));
             }
+            boolean refused = CATCH_REFUSES && !joint && landed == Integer.MAX_VALUE && needBy == Integer.MAX_VALUE && !over() && cpu() < catchEnds && beyondCatch(own, stands);
             Stop before = from.before;
             boolean lands = landed < Integer.MAX_VALUE;
             if (!lands && stands && before != null && before.node != from.node && before.node.stands() && before.player.onGround && before.node.bounce == 0.0 && !over()) {
@@ -1526,9 +1530,32 @@ public final class RouteChain {
             if (!lands && !from.aloft && !over()) {
                 lasts(world -> new RouteTailSpeed(tick -> world, from.player, Arrays.asList(own, cube(to)), tries, CATCH_WORK, RouteChain.this::over).against(map.map.ladders[to.ladder]));
             }
-            told.append(String.format(Locale.ROOT, " catch%s:%d", landed < Integer.MAX_VALUE ? "+" : lands ? "++" : "", (cpu() - starts) / 1_000_000L));
+            if (refused && !lands && landed == Integer.MAX_VALUE) {
+                if (!from.aloft && from.node.bounce == 0.0) {
+                    misses.merge(key(from, to), catchBound, Math::min);
+                }
+                measured = true;
+                hopeless = true;
+            }
+            told.append(String.format(Locale.ROOT, " catch%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : lands ? "++" : hopeless ? "-" : "", (cpu() - starts) / 1_000_000L, catchBound));
             solving.addAndGet(cpu() - starts);
             return lands;
+        }
+
+        private boolean beyondCatch(AABB own, boolean stands) {
+            boolean sure = catchBound > EXACT_SURE && catchBound < Double.POSITIVE_INFINITY && (from.aloft || stands && whole(own, map.together(from.node)));
+            AABB all = rungs(to);
+            for (double low = all.min.y; sure && low < all.max.y; low++) {
+                if (low == cube(to).min.y) {
+                    continue;
+                }
+                AABB cell = new AABB(new Vec3dCore(all.min.x, low, all.min.z), new Vec3dCore(all.max.x, low + 1.0, all.max.z));
+                RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(from.tick + tick), from.player, Arrays.asList(own, cell), tries, CATCH_WORK, () -> over() || cpu() > catchEnds).against(map.map.ladders[to.ladder]).until(to.latest - begins - from.tick);
+                catchBound = Math.min(catchBound, run.apart(CATCH_FAR));
+                work += run.work;
+                sure = catchBound > EXACT_SURE && !over() && cpu() < catchEnds;
+            }
+            return sure;
         }
 
         private void catches(Leg leg, Stop at, List<AABB> over) {
@@ -1537,6 +1564,7 @@ public final class RouteChain {
             RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(at.tick + tick), at.player, pads, tries, CATCH_WORK, () -> over() || cpu() > catchEnds).against(map.map.ladders[to.ladder]).until(to.latest - begins - at.tick);
             run.landings(RUN_KEPT, arrival -> leg.firmly(arrival.player, arrival.keys.length, () -> grabbed(leg, arrival.player, arrival.keys, arrival.yaws)));
             work += run.work;
+            catchBound = leg == this ? Math.min(catchBound, run.bound) : catchBound;
         }
 
         private boolean reaches() {
@@ -1749,8 +1777,9 @@ public final class RouteChain {
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
-            if (safely(this::catches)) {
-                done = config.exactEnough;
+            boolean caughtNow = safely(this::catches);
+            if (caughtNow || hopeless) {
+                done = !caughtNow || config.exactEnough;
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
