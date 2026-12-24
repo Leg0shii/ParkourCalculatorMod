@@ -971,9 +971,9 @@ final class RouteOrderTune {
         grabbedOf = best;
         Map<Integer, Integer> each = new HashMap<Integer, Integer>();
         grabs.stream().filter(grab -> grab.miss < NEARLY).sorted(Comparator.comparingDouble(grab -> time(grab.hop, grab.leg) + grab.before - time(grab.hop, best.legs[grab.hop]) + PER_BLOCK * Math.sqrt(grab.miss))).filter(grab -> each.merge(grab.hop, 1, Integer::sum) <= GRABS).forEach(grab -> {
-            Set<Integer> releases = new HashSet<Integer>();
+            Set<List<Integer>> releases = new HashSet<List<Integer>>();
             for (int leg : grab.legs) {
-                if (releases.size() < RELEASES_EACH && releases.add(ways.get(grab.hop).get(leg).leg.climb.release) && time(grab.hop, leg) + grab.before < time(grab.hop, best.legs[grab.hop]) - 1) {
+                if (releases.size() < RELEASES_EACH && releases.add(released(ways.get(grab.hop).get(leg).leg)) && time(grab.hop, leg) + grab.before < time(grab.hop, best.legs[grab.hop]) - 1) {
                     out.add(best.later(grab.hop, grab.free ? freed(grab.hop, leg) : leg, grab.before));
                 }
             }
@@ -1074,13 +1074,13 @@ final class RouteOrderTune {
         });
         List<Plan> out = new ArrayList<Plan>();
         all.stream().filter(earned -> earned.miss < NEARLY).sorted(Comparator.comparingDouble(earned -> total(earned.plan) + PER_BLOCK * Math.sqrt(earned.miss))).limit(FITS).forEach(earned -> {
-            Set<Integer> releases = new HashSet<Integer>();
+            Set<List<Integer>> releases = new HashSet<List<Integer>>();
             int hop = earned.hop;
             if (earned.legs.isEmpty()) {
                 out.add(earned.plan);
             }
             for (int leg : earned.legs) {
-                if (out.size() < FITS && releases.size() < RELEASES_EACH && releases.add(ways.get(hop).get(leg).leg.climb.release)) {
+                if (out.size() < FITS && releases.size() < RELEASES_EACH && releases.add(released(ways.get(hop).get(leg).leg))) {
                     int[] legs = earned.plan.legs.clone();
                     legs[hop] = leg;
                     if (earned.free && spent.contains(around(new Plan(earned.plan.runs, legs), hop))) {
@@ -1260,6 +1260,11 @@ final class RouteOrderTune {
         return new ArrayList<Plan>(out.values()).subList(0, Math.min(NEAR_BY, out.size()));
     }
 
+    private static List<Integer> released(PlanReach.Leg leg) {
+        PlanReach.Climb next = leg.next == null ? null : leg.next.climb;
+        return next == null ? Collections.singletonList(leg.climb.release) : Arrays.asList(leg.climb.release, next.enter, next.presses, next.touch, next.release);
+    }
+
     private int catches(int hop, int leg) {
         PlanReach.Leg way = ways.get(hop).get(leg).leg;
         return way == null || way.climb == null ? time(hop, leg) : way.climb.touch;
@@ -1267,7 +1272,7 @@ final class RouteOrderTune {
 
     private int touch(int hop, Plan plan) {
         PlanReach.Leg leg = ways.get(hop).get(plan.legs[hop]).leg;
-        return leg == null || leg.climb == null ? 0 : leg.climb.touch * TOUCHES + leg.climb.release;
+        return leg == null || leg.climb == null ? 0 : (leg.climb.touch * TOUCHES + leg.climb.release) * (leg.next == null ? 1 : TOUCHES) + (leg.next == null ? 0 : leg.next.climb.touch);
     }
 
     private String told(Plan plan) {

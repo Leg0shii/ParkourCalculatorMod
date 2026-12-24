@@ -1296,7 +1296,7 @@ public final class WaveRoute {
     private static final int LEAN_LONG_CREW = Integer.getInteger("pkc.route.leanLongCrew", 8);
     private static final long LEAN_LONG_NANOS = Long.getLong("pkc.route.leanLongMs", 26000L) * 1_000_000L;
     private static final double LEAN_LONG_TRIES = Double.parseDouble(System.getProperty("pkc.route.leanLongTries", "0.45"));
-    private static final int LEAN_LONG_QUIET = Integer.getInteger("pkc.route.leanLongQuiet", 20);
+    private static final int LEAN_LONG_QUIET = Integer.getInteger("pkc.route.leanLongQuiet", 36);
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
