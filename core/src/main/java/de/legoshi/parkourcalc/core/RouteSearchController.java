@@ -188,6 +188,7 @@ public final class RouteSearchController {
     private static final double ENGINE_TIRED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.engineTiredWeight", "2"));
     private static final long EXACT_SETTLED_NANOS = Long.getLong("pkc.route.exactSettledMs", 10000L) * 1_000_000L;
     private static final long ENGINE_PATIENT_NANOS = Long.getLong("pkc.route.enginePatientMs", 8000L) * 1_000_000L;
+    private static final long ENGINE_LADDER_NANOS = Long.getLong("pkc.route.engineLadderMs", 4000L) * 1_000_000L;
     private static final long ENGINE_MIDDLE_NANOS = Long.getLong("pkc.route.engineMiddleMs", 8000L) * 1_000_000L;
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
     private static final double ENGINE_CATCH_UP = Double.parseDouble(System.getProperty("pkc.route.engineCatchUp", "1.3"));
@@ -3870,8 +3871,8 @@ public final class RouteSearchController {
         t.start();
         boolean stages = far && !ENGINE_FAR_STAGES || staged != null;
         long stagedPast = 0L;
-        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began, stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
-                && engineWaits(System.nanoTime() - began, far ? longAlone : probing ? ENGINE_STAGED_NANOS : middling(own) ? ENGINE_PATIENT_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
+        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began - onLadders(own), stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
+                && engineWaits(System.nanoTime() - began - onLadders(own), far ? longAlone : probing ? ENGINE_STAGED_NANOS : middling(own) ? ENGINE_PATIENT_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (stagedPast == 0L && stagedRows != null) {
                 stagedPast = System.nanoTime() - began;
@@ -3911,6 +3912,10 @@ public final class RouteSearchController {
         onlyCalm = true;
         feed.finish();
         return true;
+    }
+
+    private static long onLadders(RouteEngine own) {
+        return own.onLadders() ? ENGINE_LADDER_NANOS : 0L;
     }
 
     private static boolean middling(RouteEngine own) {

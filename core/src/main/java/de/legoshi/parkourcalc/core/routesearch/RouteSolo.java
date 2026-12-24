@@ -54,6 +54,12 @@ public final class RouteSolo implements RouteEngine {
     }
 
     @Override
+    public boolean onLadders() {
+        PlanSearch running = search;
+        return running != null && running.onLadders();
+    }
+
+    @Override
     public synchronized PlanSearch goOn(int threads, BooleanSupplier wanted) {
         PlanSearch running = search;
         if (running == null || over) return null;
