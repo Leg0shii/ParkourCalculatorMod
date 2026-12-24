@@ -170,12 +170,15 @@ public final class RouteChain {
     private static final int REFUSALS = 2;
     private static final double SOLVE_CLOSE = 0.01;
     private static final double BOUNCED_NEAR = 0.8;
+    private static final double RUSH_KNOWN = Double.parseDouble(System.getProperty("pkc.route.rushKnown", "40"));
+    private static final boolean MEND_ORDERS = !"false".equals(System.getProperty("pkc.route.chainMendOrders"));
     private static final long SOLVE_LONGER = Long.getLong("pkc.route.solveLongerMs", 500L) * 1_000_000L;
     private static final long RUSH_CPU = Long.getLong("pkc.route.rushMs", 120L) * 1_000_000L;
     private static final double RUSH_GREED = Double.parseDouble(System.getProperty("pkc.route.rushGreed", "1.5"));
     private static final double RUSH_AGAIN = Double.parseDouble(System.getProperty("pkc.route.rushAgain", "8"));
     private static final double RUSH_SPEED = 0.28;
-    private static final long RUSH_AFTER = Long.getLong("pkc.route.rushAfterMs", 1000L) * 1_000_000L;
+    private static final long RUSH_AFTER = Long.getLong("pkc.route.rushAfterMs", 2500L) * 1_000_000L;
+    private static final long RUSH_AGAIN_AFTER = 300_000_000L;
     private static final double RUSH_HOPELESS = 100_000.0;
     private static final long RUSH_FREE = Long.getLong("pkc.route.rushFreeMs", 3000L) * 1_000_000L;
     private static final double RUSH_SHARE = Double.parseDouble(System.getProperty("pkc.route.rushShare", "0.5"));
@@ -1999,7 +2002,7 @@ public final class RouteChain {
             RouteChainMap.Node own = STANDS_AT_START && origin.onGround ? map.on(map.map.surfaceUnder(origin), origin.posX, origin.posZ) : null;
             root = new Stop(null, origin.copy(), new int[0], new float[0], own != null && own.bounce == 0.0 && own.left < Double.POSITIVE_INFINITY ? own : map.start);
             stops.add(root);
-            mend = MENDS && (map.start.latest < Double.POSITIVE_INFINITY || HURRIES && map.nodes.stream().anyMatch(node -> node.vanishes)) ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), config.crowded, this::mended).paired() : null;
+            mend = MENDS && (map.start.latest < Double.POSITIVE_INFINITY || HURRIES && map.nodes.stream().anyMatch(node -> node.vanishes)) ? new RouteTailMend(world, timeline, origin, map, config.threads, () -> over() || settled(), config.crowded, this::mended).paired().orders(config.rushes && MEND_ORDERS) : null;
         }
         synchronized (this) {
             mapped = true;
@@ -2688,7 +2691,16 @@ public final class RouteChain {
     private boolean rushesOn;
 
     private double rank(Rush rush) {
-        return rush.from.tick + rush.ticks + RUSH_GREED * rush.to.left + RUSH_AGAIN * rushedTo.getOrDefault(key(rush.from, rush.to), 0) + rush.from.crowd;
+        return rush.from.tick + rush.ticks + RUSH_GREED * rush.to.left + RUSH_AGAIN * rushedTo.getOrDefault(key(rush.from, rush.to), 0) + rush.from.crowd + (known(rush) ? RUSH_KNOWN : 0.0);
+    }
+
+    private static boolean known(Rush rush) {
+        for (Stop stop : rush.to.stops) {
+            if (stop.tick <= rush.from.tick + rush.ticks && rush.to.bounce <= 0.0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void rushes(Stop stop) {
@@ -2723,12 +2735,21 @@ public final class RouteChain {
         }
     }
 
+    private void eases() {
+        eased = true;
+        map.eases(RouteChainMap.LEEWAY);
+        note("eases");
+    }
+
     private Leg rush() {
-        if (!config.rushes || settled() || chaining.get() - moved < RUSH_AFTER * config.threads || rushed.get() > RUSH_FREE * config.threads + RUSH_SHARE * chaining.get()) {
+        if (!config.rushes || settled() || chaining.get() - moved < (rushesOn ? RUSH_AGAIN_AFTER : RUSH_AFTER) * config.threads || rushed.get() > RUSH_FREE * config.threads + RUSH_SHARE * chaining.get()) {
             return null;
         }
         if (!rushesOn) {
             rushesOn = true;
+            if (!eased) {
+                eases();
+            }
             stops.forEach(this::rushes);
         }
         while (!rushes.isEmpty()) {
@@ -3299,9 +3320,7 @@ public final class RouteChain {
             return again;
         }
         if (!eased && LEEWAY_AFTER > 0.0 && !settled() && chaining.get() - moved >= LEEWAY_AFTER * config.threads * 1.0e9) {
-            eased = true;
-            map.eases(RouteChainMap.LEEWAY);
-            note("eases");
+            eases();
         }
         Leg ashore = ashore();
         if (ashore != null) {
