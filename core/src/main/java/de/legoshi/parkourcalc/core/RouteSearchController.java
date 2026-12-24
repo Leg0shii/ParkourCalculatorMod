@@ -381,6 +381,7 @@ public final class RouteSearchController {
     private volatile WaveRoute windowing;
     private volatile WaveRoute swapping;
     private volatile boolean trimCovered;
+    private volatile boolean trimChained;
     volatile boolean rowsPlan = !"false".equals(System.getProperty("pkc.route.rowsPlan"));
     volatile boolean swapLane = !"false".equals(System.getProperty("pkc.route.swapLane"));
     private List<InputRow> plainBest;
@@ -1691,6 +1692,7 @@ public final class RouteSearchController {
         compressor = null;
         wave = null;
         trimCovered = false;
+        trimChained = false;
         worker = crew.thread("pkc-route-shorten", () -> trimWorker(human, f, index, patches, g, template, startPos));
         worker.start();
     }
@@ -6109,7 +6111,7 @@ public final class RouteSearchController {
     }
 
     private boolean trimSettled(int ticks) {
-        return TRIM_LEAN && trimCovered && ticks < CALM_TAKES_LONG;
+        return TRIM_LEAN && (trimChained || trimCovered && ticks < CALM_TAKES_LONG);
     }
 
     private boolean trimGainsAreOver() {
@@ -6162,6 +6164,7 @@ public final class RouteSearchController {
             SimTrace.enter(null);
         }
         trimCovered = plan.covered();
+        trimChained = plan.chained();
         stage("shorten plan [" + plan.note() + "] swap [" + swaps.swapNote() + "]", began, old.size(), bound(old.size()));
         return plan.shortest();
     }
