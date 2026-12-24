@@ -921,6 +921,7 @@ public final class RouteSearchController {
         });
         long began = System.nanoTime();
         Sines.follow(mc::sineAndCosine);
+        if (Sines.kind() == Sines.Kind.ASKED) return false;
         remote = RouteHelper.press(p, mc);
         stage(remote == null ? "own process not ready" : "own process", began, 0, 0);
         return remote != null;
