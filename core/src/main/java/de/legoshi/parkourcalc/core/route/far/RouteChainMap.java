@@ -77,7 +77,6 @@ final class RouteChainMap {
         volatile double needs = -1.0;
         final Map<Integer, Double> wants = new ConcurrentHashMap<Integer, Double>();
         Node swum;
-        final List<RouteChain.Stop> stops = new ArrayList<RouteChain.Stop>();
         final Map<List<Object>, Integer> further = new HashMap<List<Object>, Integer>();
 
         Node(int id, int surface, int ladder, double height, PlanCells cells, double x, double z) {
@@ -135,6 +134,8 @@ final class RouteChainMap {
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final int LONGEST = 64;
+    private static final int TURN = 8;
+    private static final int SWIM_TICKS = 72;
     private static final int PERCH_ROUNDS = 3;
     private static final double RUNNING = 0.36;
     private static final double RUNG = 2.0;
@@ -1308,7 +1309,7 @@ final class RouteChainMap {
         double[] turns = new double[nodes.size()];
         for (Node node : nodes) {
             stays[node.id] = stays(timed, node);
-            turns[node.id] = stays[node.id] - RouteTailMend.TURN;
+            turns[node.id] = stays[node.id] - TURN;
             node.vanishes = stays[node.id] < Double.POSITIVE_INFINITY;
         }
         double[] latest = latest(stays);
@@ -1629,7 +1630,7 @@ final class RouteChainMap {
         }
         while (!open.isEmpty()) {
             Map.Entry<Node, Integer> top = open.poll();
-            if (top.getValue() > RouteChainSwim.MOST_TICKS || out.putIfAbsent(top.getKey(), top.getValue()) != null || top.getKey().stands()) {
+            if (top.getValue() > SWIM_TICKS || out.putIfAbsent(top.getKey(), top.getValue()) != null || top.getKey().stands()) {
                 continue;
             }
             for (Hop hop : top.getKey().hops.values()) {
@@ -1640,14 +1641,14 @@ final class RouteChainMap {
     }
 
     PlanForward swimmable(FastPlayer player, Node from, Node to, AABB goal, BooleanSupplier stopped) {
-        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, map.timed, player, goal, true, PlanStop.NEVER).atAnyTick(), RouteChainSwim.MOST_TICKS));
+        PlanForward.Fallen near = around.computeIfAbsent(Arrays.asList(from.id, to.surface), k -> new PlanForward.Fallen(new PlanMap(world, map.timed, player, goal, true, PlanStop.NEVER).atAnyTick(), SWIM_TICKS));
         boolean[] stands = new boolean[near.map.surfaces.length];
         boolean[] holds = new boolean[near.map.ladders.length];
         Arrays.fill(stands, true);
         Arrays.fill(holds, true);
         PlanMap window = near.map.window(player, goal, stands, holds);
         window.lowest = near.map.lowest;
-        return new PlanForward(window, RouteChainSwim.MOST_TICKS, stopped, new PlanCrew(null), near, stands, holds);
+        return new PlanForward(window, SWIM_TICKS, stopped, new PlanCrew(null), near, stands, holds);
     }
 
     Vec3dCore corner(Node node) {
