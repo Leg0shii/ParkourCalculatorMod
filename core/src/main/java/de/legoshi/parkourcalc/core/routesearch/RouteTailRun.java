@@ -39,6 +39,7 @@ final class RouteTailRun {
     private static final int MOST_LEAP = "false".equals(System.getProperty("pkc.route.runLeaps")) ? -1 : 4;
     private static final int LEAP_GAIN = 3;
     private static final double[] BRAKES = {0.3, 0.6, 0.9};
+    private static final double[] NONE = {};
     private static final double SPEED = 0.15;
     private static final double TICK = 0.02;
     private static final double APART = 0.4;
@@ -81,6 +82,8 @@ final class RouteTailRun {
     private static final int AFTER = 12;
     private static final int QUICK_AFTER = 3;
     private static final boolean THINS = !"false".equals(System.getProperty("pkc.route.runThins"));
+    private static final boolean NEARS = !"false".equals(System.getProperty("pkc.route.runNears"));
+    private static final int MOST_DIRECT = 80;
     private static final int QUICK_TURNS = 24;
     private static final int QUICK_EDGES = 6;
     private static final int QUICK_ROUNDS = Integer.getInteger("pkc.route.quickRounds", 2);
@@ -578,7 +581,11 @@ final class RouteTailRun {
             marks = standing(turns());
         }
         if (thin) {
-            List<double[]> direct = new ArrayList<double[]>(points(EDGE_GRID));
+            List<double[]> direct = points(EDGE_GRID);
+            if (NEARS && direct.size() > MOST_DIRECT) {
+                direct.sort((a, b) -> Double.compare(away(a), away(b)));
+                direct = new ArrayList<double[]>(direct.subList(0, MOST_DIRECT));
+            }
             direct.add(new double[]{origin.posX, origin.posZ});
             marks.addAll(standing(direct));
         }
@@ -606,7 +613,7 @@ final class RouteTailRun {
     private List<Mark> standing(List<double[]> turns) {
         List<Mark> marks = new ArrayList<Mark>();
         for (double[] turn : turns) {
-            for (double brake : BRAKES) {
+            for (double brake : NEARS && stops() ? NONE : BRAKES) {
                 FastPlayer p = origin.copy();
                 Way way = new Way(turn, brake, turn, 0, false, NEVER, -1);
                 int ticks = walk(p, way);

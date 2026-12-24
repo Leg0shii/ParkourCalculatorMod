@@ -166,6 +166,7 @@ final class RouteChainMap {
     private AABB aimed;
     List<Node> aims;
     private long work;
+    private static final boolean EASES_DRY = !"false".equals(System.getProperty("pkc.route.chainEasesDry"));
     private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
     private int parts;
@@ -1086,6 +1087,11 @@ final class RouteChainMap {
         return EASES_BOUNCES && leeway > 0.0 && !springsWet(on) ? leeway : 0.0;
     }
 
+    private double spared(Node on, Node from) {
+        Hop hop = EASES_DRY ? from.hops.get(on) : null;
+        return hop == null || hop.swims || hop.wet > hop.bounce + HIGHER ? spared(on) : EASES_BOUNCES ? leeway : 0.0;
+    }
+
     private boolean springsWet(Node on) {
         for (Hop hop : on.back.values()) {
             if (hop.wet > hop.bounce + HIGHER) {
@@ -1096,7 +1102,7 @@ final class RouteChainMap {
     }
 
     boolean nearer(Node on, Node from, List<Reached> seen) {
-        double most = Math.max(on.bare, from.bare) + spared(on);
+        double most = Math.max(on.bare, from.bare) + spared(on, from);
         for (Reached at : seen) {
             if (at.node.part != on.part && at.node.part != from.part && (on == from || at.node.surface != on.surface) && at.node.bare < most) {
                 return true;
@@ -1262,7 +1268,7 @@ final class RouteChainMap {
     }
 
     private double wanted(Node on, Node from) {
-        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (EASES_BOUNCES ? spared(on) : leeway)));
+        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (EASES_BOUNCES ? spared(on, from) : leeway)));
     }
 
     void eases(double ticks) {
