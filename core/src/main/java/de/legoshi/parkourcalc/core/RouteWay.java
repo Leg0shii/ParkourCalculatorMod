@@ -65,13 +65,13 @@ final class RouteWay {
 
     List<InputRow> calmer(List<InputRow> known, boolean quick) {
         long began = System.nanoTime();
-        double before = build.worth(known);
+        double before = build.rank(known);
         build.threads(THREADS);
         calming = true;
         List<InputRow> calm = stopped ? null : build.calm(known, quick);
         calming = false;
         boolean same = calm != null && calm.size() == known.size() && build.lands(calm);
-        double after = same ? build.worth(calm) : before;
+        double after = same ? build.rank(calm) : before;
         settled = after > SETTLED_FROM * before;
         note = String.format(Locale.ROOT, "calm %.2f to %.2f in %.2fs", before, Math.min(before, after), (System.nanoTime() - began) / 1.0e9);
         return after < before ? calm : null;
