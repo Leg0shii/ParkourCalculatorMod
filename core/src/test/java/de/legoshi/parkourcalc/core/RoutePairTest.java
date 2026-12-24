@@ -27,9 +27,12 @@ public class RoutePairTest {
     private final FastWorld world = new FastWorld(-22, -10, -22, 30, 20, 22);
     private FastSimulator game;
     private RouteSearchController controller;
+    private long usualNanos;
 
     @Before
     public void aBlockBetweenTwoFloors() {
+        usualNanos = RouteJoint.fewerNanos;
+        RouteJoint.fewerNanos = 20_000_000_000L;
         for (int x = -6; x <= 4; x++) for (int z = -1; z <= 1; z++) world.set(x, -1, z, STONE);
         for (int x = 8; x <= 10; x++) for (int z = -1; z <= 1; z++) world.set(x, -1, z, STONE);
         for (int x = 9; x <= 14; x++) for (int z = 6; z <= 18; z++) world.set(x, -1, z, STONE);
@@ -46,6 +49,7 @@ public class RoutePairTest {
     @After
     public void switchBack() {
         RouteJoint.fewer = Boolean.getBoolean("pkc.route.jointFewer");
+        RouteJoint.fewerNanos = usualNanos;
     }
 
     private Checkpoint checkpointAt(int index) {

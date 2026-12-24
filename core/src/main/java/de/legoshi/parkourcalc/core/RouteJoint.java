@@ -34,7 +34,7 @@ final class RouteJoint {
     static final int MOST_TICKS = Integer.getInteger("pkc.route.jointTicks", 120);
     private static final long NANOS = Long.getLong("pkc.route.jointMs", 6000L) * 1_000_000L;
     static boolean fewer = Boolean.getBoolean("pkc.route.jointFewer");
-    private static final long FEWER_NANOS = Long.getLong("pkc.route.jointFewerMs", 2500L) * 1_000_000L;
+    static long fewerNanos = Long.getLong("pkc.route.jointFewerMs", 2500L) * 1_000_000L;
     private static final long FEWER_QUIET_NANOS = Long.getLong("pkc.route.jointFewerQuietMs", 700L) * 1_000_000L;
     private static final int ROUGH_TICKS = 3;
     private static final double WORTH_IT = 0.8;
@@ -213,7 +213,7 @@ final class RouteJoint {
         c.threads = threads;
         c.thread = crew::thread;
         c.cancelled = () -> {
-            long most = best.get() == null ? FEWER_NANOS : Math.min(FEWER_NANOS, FEWER_QUIET_NANOS + (long) (1.5e9 * foundAt.get()));
+            long most = best.get() == null ? fewerNanos : Math.min(fewerNanos, FEWER_QUIET_NANOS + (long) (1.5e9 * foundAt.get()));
             return cancelled || System.nanoTime() - began > most;
         };
         c.shortest = () -> {
