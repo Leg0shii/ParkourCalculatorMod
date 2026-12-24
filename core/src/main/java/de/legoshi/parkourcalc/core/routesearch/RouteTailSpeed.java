@@ -49,6 +49,7 @@ final class RouteTailSpeed {
     private static final int LONGEST_FLIGHT = 60;
     private static final int LONGEST_RUN = 20;
     private static final int LONGEST_STAY = 2;
+    private static final int LONGEST_STRIDE = 6;
     private static final int ROUNDS = Integer.getInteger("pkc.speed.rounds", 80);
     private static final double STOPS = 0.005;
     private static final double FULL = 0.995;
@@ -79,6 +80,7 @@ final class RouteTailSpeed {
     private static final int GROUND = 0;
     private static final int JUMPS = 1;
     private static final int WALKS = 2;
+    private static final double PAST = 0.05;
     private static final double DROPS = 1.3;
     private static final double STEPS = 0.6;
     private static final double BESIDE = 0.35;
@@ -160,7 +162,7 @@ final class RouteTailSpeed {
                     within(t, pads[i]);
                 }
                 int takeoff = t;
-                boolean walks = flights[grounds.length + i] == WALKS;
+                boolean walks = flights[grounds.length + i] >= WALKS;
                 leaves[t] = walks;
                 pad[i] = takeoff;
                 kind[t++] = walks ? GROUND : i > 0 || !aloft ? JUMPS : origin.onGround ? GROUND : AIR;
@@ -168,7 +170,7 @@ final class RouteTailSpeed {
                     kind[t++] = AIR;
                 }
                 if (walks) {
-                    steps(takeoff, t, i);
+                    steps(takeoff, t, i, flights[grounds.length + i] - WALKS);
                     continue;
                 }
                 if (rung == null || i < grounds.length - 1) {
@@ -212,7 +214,7 @@ final class RouteTailSpeed {
                 }
                 boolean starts = i == 0 && aloft;
                 double y = starts ? origin.posY : pads[i].min.y;
-                double vy = starts ? origin.motionY : flights[grounds.length + i] == WALKS ? -GRAVITY * DRAG : jump();
+                double vy = starts ? origin.motionY : flights[grounds.length + i] >= WALKS ? -GRAVITY * DRAG : jump();
                 double cap = flights[grounds.length + i] == 1 ? caps[i] : Double.POSITIVE_INFINITY;
                 for (int f = 0; f < flights[i]; f++) {
                     boolean bumps = y + vy > cap;
@@ -336,16 +338,11 @@ final class RouteTailSpeed {
             high[1][t] = normalZ == 1 ? high[1][t] : Math.min(high[1][t], rung.max.z - inside);
         }
 
-        private void steps(int takeoff, int lands, int i) {
+        private void steps(int takeoff, int lands, int i, int side) {
             AABB from = pads[i];
             AABB to = pads[i + 1];
             boolean up = to.min.y > from.min.y;
             within(up ? lands : lands - 1, to);
-            double[] gaps = {to.min.x - from.max.x, from.min.x - to.max.x, to.min.z - from.max.z, from.min.z - to.max.z};
-            int side = 0;
-            for (int k = 1; k < 4; k++) {
-                side = gaps[k] > gaps[side] ? k : side;
-            }
             int axis = side / 2;
             if (!up && side % 2 == 0) {
                 low[axis][takeoff] = Math.max(low[axis][takeoff], (axis == 0 ? from.max.x : from.max.z) + LEAST);
@@ -745,7 +742,7 @@ final class RouteTailSpeed {
         clearly = far;
         List<int[]> all = flights();
         for (int[] flights : all) {
-            for (int[] group : grounds(pads.length - 1)) {
+            for (int[] group : grounds(flights)) {
                 if (!stops() && bound > FITS) {
                     soonest(group, flights, false);
                 }
@@ -777,11 +774,15 @@ final class RouteTailSpeed {
                 }
             }
             int walk = walks(i);
-            for (int[] had : walk > 0 ? all : Collections.<int[]>emptyList()) {
-                int[] one = had.clone();
-                one[i] = walk;
-                one[leaps + i] = WALKS;
-                more.add(one);
+            double[] past = {pads[i + 1].max.x - pads[i].max.x, pads[i].min.x - pads[i + 1].min.x, pads[i + 1].max.z - pads[i].max.z, pads[i].min.z - pads[i + 1].min.z};
+            boolean up = pads[i + 1].min.y > pads[i].min.y;
+            for (int side = 0; walk > 0 && side < (up ? 1 : 4); side++) {
+                for (int[] had : up || past[side] > PAST ? all : Collections.<int[]>emptyList()) {
+                    int[] one = had.clone();
+                    one[i] = walk;
+                    one[leaps + i] = WALKS + side;
+                    more.add(one);
+                }
             }
             all = more;
         }
@@ -859,7 +860,7 @@ final class RouteTailSpeed {
             }
             PriorityQueue<Timing> open = new PriorityQueue<Timing>((a, b) -> Integer.compare(a.kind.length, b.kind.length));
             for (int[] flights : all) {
-                for (int[] ground : grounds(pads.length - 1)) {
+                for (int[] ground : grounds(flights)) {
                     Timing soonest = stops() ? null : soonest(ground, flights, pass == 1);
                     if (soonest != null) {
                         soonest.flights = flights;
@@ -969,20 +970,25 @@ final class RouteTailSpeed {
         return work > most || stopped.getAsBoolean();
     }
 
-    private List<int[]> grounds(int leaps) {
+    private List<int[]> grounds(int[] flights) {
+        int leaps = pads.length - 1;
+        int[] stays = new int[leaps];
+        for (int i = 0; i < leaps; i++) {
+            stays[i] = 1 + (i > 0 && flights[leaps + i - 1] >= WALKS ? LONGEST_STRIDE : LONGEST_STAY);
+        }
         List<int[]> out = new ArrayList<int[]>();
         for (int runs = NONE; runs < leaps; runs++) {
             int codes = 1;
             for (int i = 0; i < leaps; i++) {
-                codes *= i == runs ? 1 : LONGEST_STAY + 1;
+                codes *= i == runs ? 1 : stays[i];
             }
             for (int code = 0; code < codes; code++) {
                 int[] one = new int[leaps + 1];
                 int rest = code;
                 for (int i = 0; i < leaps; i++) {
                     if (i != runs) {
-                        one[i] = rest % (LONGEST_STAY + 1);
-                        rest /= LONGEST_STAY + 1;
+                        one[i] = rest % stays[i];
+                        rest /= stays[i];
                     }
                 }
                 one[leaps] = runs;

@@ -166,6 +166,9 @@ public final class RouteChain {
     private static final boolean PIONEERS_PER_PLACE = !"false".equals(System.getProperty("pkc.route.chainPioneersPerPlace"));
     private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
     private static final int REFUSALS = 2;
+    private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.exactWalks"));
+    private static final double BESIDE = 0.35;
+    private static final double CLOSER_BY = 0.2;
     private static final long CATCH_NANOS = Long.getLong("pkc.route.catchMs", 150L) * 1_000_000L;
     private static final long TRUTH_NANOS = Long.getLong("pkc.route.truthMs", 1500L) * 1_000_000L;
     private static final boolean EXACT_CATCHES = !"false".equals(System.getProperty("pkc.route.exactCatches"));
@@ -1207,7 +1210,7 @@ public final class RouteChain {
             }
             solved = true;
             starts = cpu();
-            boolean lands = solves(from, Collections.<RouteChainMap.Node>emptyList(), starts + SOLVE_CPU);
+            boolean lands = strides(starts + SOLVE_CPU) || solves(from, Collections.<RouteChainMap.Node>emptyList(), starts + SOLVE_CPU);
             List<RouteChainMap.Node> over = new ArrayList<RouteChainMap.Node>();
             Stop at = from;
             for (int back = 1; back < MOST_LEAPS && !lands && solid(at.before) && cpu() < starts + SOLVE_CPU && !over(); back++) {
@@ -1221,6 +1224,30 @@ public final class RouteChain {
             }
             solving.addAndGet(cpu() - starts);
             return lands;
+        }
+
+        private boolean strides(long ends) {
+            AABB own = own(from.node);
+            AABB there = map.place(to);
+            double far = away(own, there);
+            for (RouteChainMap.Hop hop : from.node.hops.values()) {
+                RouteChainMap.Node beside = hop.to;
+                double up = beside.height - from.node.height;
+                if (!WALKS || hop.swims || beside == to || !beside.stands() || beside.bounce > 0.0 || Math.abs(up) < 0.01 || Math.abs(up) > MovementRules.STEP_HEIGHT) {
+                    continue;
+                }
+                AABB plate = own(beside);
+                if (away(own, plate) < BESIDE && away(plate, there) < far - CLOSER_BY && cpu() < ends && !over() && solves(from, Collections.singletonList(beside), ends)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private double away(AABB a, AABB b) {
+            double x = Math.max(0.0, Math.max(b.min.x - a.max.x, a.min.x - b.max.x));
+            double z = Math.max(0.0, Math.max(b.min.z - a.max.z, a.min.z - b.max.z));
+            return Math.sqrt(x * x + z * z);
         }
 
         private AABB own(RouteChainMap.Node node) {
