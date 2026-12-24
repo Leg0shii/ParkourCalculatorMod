@@ -63,15 +63,32 @@ public final class RouteSolo implements RouteEngine {
         if (over) return true;
         long now = System.nanoTime();
         if (now - lookedAt < LOOK_NANOS) return false;
-        return look(task, now);
+        int known = look(task, now);
+        if (known > 0) search.shorterThan(known);
+        return over;
     }
 
-    private synchronized boolean look(Task task, long now) {
-        if (over || now - lookedAt < LOOK_NANOS) return over;
+    private synchronized int look(Task task, long now) {
+        if (over || now - lookedAt < LOOK_NANOS) return 0;
         lookedAt = now;
-        if (task.over()) return over = stopped = true;
+        if (task.over()) {
+            over = stopped = true;
+            return 0;
+        }
         long spent = spent();
-        if (ticks == 0 && spent > HELP_AFTER_NANOS && HELPERS > 0) search.helpers(HELPERS);
-        return over = ticks == 0 ? stopped = spent > MOST_NANOS : spent - gainedAt > Math.min(QUIET_MOST_NANOS, QUIET_NANOS + (long) (QUIET_SHARE * gainedAt));
+        int known = task.bestTicks();
+        boolean others = known > 0 && (ticks == 0 || known < ticks);
+        if (others) {
+            ticks = known;
+            gainedAt = spent;
+        }
+        if (ticks > 0) {
+            over = spent - gainedAt > Math.min(QUIET_MOST_NANOS, QUIET_NANOS + (long) (QUIET_SHARE * gainedAt));
+        } else if (spent > MOST_NANOS) {
+            over = stopped = true;
+        } else if (spent > HELP_AFTER_NANOS && HELPERS > 0) {
+            search.helpers(HELPERS);
+        }
+        return others ? known : 0;
     }
 }
