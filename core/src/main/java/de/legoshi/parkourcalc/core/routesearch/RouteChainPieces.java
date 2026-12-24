@@ -94,6 +94,9 @@ final class RouteChainPieces {
                     stands.add(t);
                 }
             }
+            if (stands.get(stands.size() - 1) < states.length - 1) {
+                stands.add(states.length - 1);
+            }
         }
 
         int ticks() {
@@ -307,9 +310,9 @@ final class RouteChainPieces {
         boolean more = piece.begun != null;
         int last = more ? piece.last + 1 + MOST_ONWARDS - piece.left : piece.last;
         int span = on.stands.get(last) - piece.from;
-        boolean plans = piece.window && (!more || piece.plan >= PLAN_ON && span <= PLAN_LONGEST);
+        boolean plans = piece.window;
         Sooner now = plans ? planned(on, piece.from, last, more ? PLAN_ON_SECONDS : PLAN_SECONDS) : ask(on, piece.from, last, piece.begun, map, piece.block ? BLOCK_SECONDS : more ? ONWARDS_SECONDS : SECONDS, piece.block ? BLOCK_FOLLOWS : FOLLOWS_SECONDS);
-        boolean carried = CARRIES && !plans && now.states != null && !now.joins && now.on != null && carried(now, map, plans);
+        boolean carried = CARRIES && (!plans || span - now.ticks >= PLAN_ON) && now.states != null && !now.joins && now.on != null && carried(now, map, plans);
         synchronized (this) {
             carries += carried ? 1 : 0;
             sooner += !more && now.states != null ? 1 : 0;
@@ -357,7 +360,7 @@ final class RouteChainPieces {
         while (!onwards.isEmpty()) {
             Piece piece = onwards.remove(0);
             int last = piece.last + 1 + MOST_ONWARDS - piece.left;
-            if (piece.left > 0 && last < piece.on.stands.size() && !wets(piece.on, piece.from, piece.on.stands.get(last)) && !passed(piece.on)) {
+            if (piece.left > 0 && last < piece.on.stands.size() && (!piece.window || piece.plan >= PLAN_ON && piece.on.stands.get(last) - piece.from <= PLAN_LONGEST) && !wets(piece.on, piece.from, piece.on.stands.get(last)) && !passed(piece.on)) {
                 piece.until = piece.on.stands.get(last);
                 running.add(piece);
                 return piece;
