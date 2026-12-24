@@ -78,12 +78,18 @@ final class RouteTailSpeed {
     private static final double BEND_NEAR = 0.01;
     private static final int MOST_FLOWN = 12;
     private static final int[] MORE = {0, 0, 0, 1, 1, 2, 3, 5, 8, 12};
+    private static final double DRIFTS = Double.parseDouble(System.getProperty("pkc.speed.drifts", "0.12"));
+    private static final boolean NARROWS = !"false".equals(System.getProperty("pkc.speed.narrows"));
+    private static final double[] NARROW = {0.001, 0.004, 0.015, 0.001, 0.015, 0.001, 0.001, 0.001, 0.001, 0.001};
     private static final double[] MARGINS = {0.001, 0.004, 0.015, 0.004, 0.015, 0.015, 0.015, 0.015, 0.015, 0.015};
     private static final int MOST_LONGER = MORE.length - 1;
 
     private static final int GROUND = 0;
     private static final int JUMPS = 1;
     private static final int WALKS = 2;
+    private static final int MOST_CEILINGS = Integer.getInteger("pkc.speed.ceilings", 3);
+    private static final int MOST_COLUMNS = 300;
+    private static final int LOWERED_SHARE = Integer.getInteger("pkc.speed.loweredShare", 4);
     private static final double PAST = 0.05;
     private static final double OVERLAPS = Double.parseDouble(System.getProperty("pkc.speed.overlaps", "0.298"));
     private static final double DROPS = 1.3;
@@ -114,6 +120,8 @@ final class RouteTailSpeed {
     private final int[] flownKeys = new int[LONGEST + 1];
     private final float[] flownYaws = new float[LONGEST + 1];
     private final double[] caps;
+    private boolean lowered;
+    private final List<List<AABB>> ceilings = new ArrayList<List<AABB>>();
     private AABB rung;
     private static final boolean SIDES = !"false".equals(System.getProperty("pkc.speed.sides"));
     private static final int MOST_PRESSED = 6;
@@ -238,9 +246,12 @@ final class RouteTailSpeed {
                 boolean starts = i == 0 && aloft;
                 double y = starts ? origin.posY : pads[i].min.y;
                 double vy = rise(i, flights);
-                double cap = flights[grounds.length + i] == 1 ? caps[i] : Double.POSITIVE_INFINITY;
+                double cap = cap(i, flights[grounds.length + i]);
                 for (int f = 0; f < flights[i]; f++) {
                     boolean bumps = y + vy > cap;
+                    if (bumps && flights[grounds.length + i] < 0) {
+                        within(t, ceilings.get(i).get(-1 - flights[grounds.length + i]));
+                    }
                     y = bumps ? cap : y + vy;
                     vy = falls(bumps ? 0.0 : vy);
                     out[++t] = f == flights[i] - 1 ? Math.max(y, pads[i + 1].min.y) : y;
@@ -407,10 +418,11 @@ final class RouteTailSpeed {
                 besides(t);
             }
             double[] walls = {pressed(0), pressed(1), pressed(2), pressed(3)};
-            low[0][t] = Math.max(low[0][t], walls[1] == walls[1] ? walls[1] - DEEPEST_PRESS : rung.min.x + inside);
-            high[0][t] = Math.min(high[0][t], walls[0] == walls[0] ? walls[0] + DEEPEST_PRESS : rung.max.x - inside);
-            low[1][t] = Math.max(low[1][t], walls[3] == walls[3] ? walls[3] - DEEPEST_PRESS : rung.min.z + inside);
-            high[1][t] = Math.min(high[1][t], walls[2] == walls[2] ? walls[2] + DEEPEST_PRESS : rung.max.z - inside);
+            AABB off = pads[pads.length - 2];
+            low[0][t] = Math.max(low[0][t], walls[1] == walls[1] ? walls[1] - DEEPEST_PRESS : rung.min.x + Math.max(inside, off.min.x > rung.max.x ? DRIFTS : 0.0));
+            high[0][t] = Math.min(high[0][t], walls[0] == walls[0] ? walls[0] + DEEPEST_PRESS : rung.max.x - Math.max(inside, off.max.x < rung.min.x ? DRIFTS : 0.0));
+            low[1][t] = Math.max(low[1][t], walls[3] == walls[3] ? walls[3] - DEEPEST_PRESS : rung.min.z + Math.max(inside, off.min.z > rung.max.z ? DRIFTS : 0.0));
+            high[1][t] = Math.min(high[1][t], walls[2] == walls[2] ? walls[2] + DEEPEST_PRESS : rung.max.z - Math.max(inside, off.max.z < rung.min.z ? DRIFTS : 0.0));
             if (press >= 0) {
                 double wall = pressed(press);
                 int axis = press / 2;
@@ -808,7 +820,7 @@ final class RouteTailSpeed {
 
     static AABB tight(FastWorld world, AABB pad) {
         double[] edges = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
-        if (pad.max.y > pad.min.y || pad.max.x - pad.min.x < WIDTH || pad.max.z - pad.min.z < WIDTH) {
+        if (pad.max.y > pad.min.y) {
             return pad;
         }
         int under = (int) Math.ceil(pad.min.y) - 1;
@@ -894,7 +906,7 @@ final class RouteTailSpeed {
         }
         double y = i == 1 && aloft ? origin.posY : pads[i - 1].min.y;
         double vy = rise(i - 1, flights);
-        double cap = flights[leaps + i - 1] == 1 ? caps[i - 1] : Double.POSITIVE_INFINITY;
+        double cap = cap(i - 1, flights[leaps + i - 1]);
         for (int f = 1; f < flights[i - 1]; f++) {
             boolean bumps = y + vy > cap;
             y = bumps ? cap : y + vy;
@@ -911,12 +923,18 @@ final class RouteTailSpeed {
         int leaps = pads.length - 1;
         List<int[]> all = new ArrayList<int[]>();
         all.add(new int[2 * leaps]);
+        if (!lowered) {
+            ceilings.clear();
+        }
         for (int i = 0; i < leaps; i++) {
             List<int[]> more = new ArrayList<int[]>();
             caps[i] = i == 0 && aloft || bounces[i] ? Double.POSITIVE_INFINITY : cap(i);
-            for (int capped = 0; capped < (caps[i] < Double.POSITIVE_INFINITY ? 2 : 1); capped++) {
+            if (!lowered) {
+                ceilings.add(i == 0 && aloft || bounces[i] ? Collections.<AABB>emptyList() : ceilings(i));
+            }
+            for (int capped = lowered ? -ceilings.get(i).size() : 0; capped < (caps[i] < Double.POSITIVE_INFINITY ? 2 : 1); capped++) {
                 for (int[] had : all) {
-                    for (int t : passes(i, capped == 1 ? caps[i] : Double.POSITIVE_INFINITY, bounces[i] ? rise(i, had) : jump())) {
+                    for (int t : passes(i, cap(i, capped), bounces[i] ? rise(i, had) : jump())) {
                         int[] one = had.clone();
                         one[i] = t;
                         one[leaps + i] = capped;
@@ -937,7 +955,68 @@ final class RouteTailSpeed {
             }
             all = more;
         }
+        if (lowered) {
+            all.removeIf(one -> {
+                boolean under = false;
+                for (int i = 0; i < leaps; i++) {
+                    under |= one[leaps + i] < 0;
+                }
+                return !under;
+            });
+        }
         return !all.isEmpty() && measures() ? all : Collections.<int[]>emptyList();
+    }
+
+    private double cap(int i, int code) {
+        return code < 0 ? ceilings.get(i).get(-1 - code).min.y - TALL : code == 1 ? caps[i] : Double.POSITIVE_INFINITY;
+    }
+
+    private List<AABB> ceilings(int i) {
+        AABB from = pads[i];
+        AABB to = pads[i + 1];
+        double west = Math.min(from.min.x, to.min.x) - WIDTH;
+        double east = Math.max(from.max.x, to.max.x) + WIDTH;
+        double north = Math.min(from.min.z, to.min.z) - WIDTH;
+        double south = Math.max(from.max.z, to.max.z) + WIDTH;
+        double lowest = from.min.y + TALL;
+        List<AABB> out = new ArrayList<AABB>();
+        if (MOST_CEILINGS == 0 || (east - west) * (south - north) > MOST_COLUMNS) {
+            return out;
+        }
+        FastWorld world = worlds.apply(0);
+        List<AABB> all = new ArrayList<AABB>();
+        for (int x = (int) Math.floor(west); x <= Math.floor(east); x++) {
+            for (int z = (int) Math.floor(north); z <= Math.floor(south); z++) {
+                for (int y = (int) Math.floor(lowest); y <= Math.floor(lowest + HIGHEST_JUMP); y++) {
+                    BlockKind kind = world.at(x, y, z);
+                    for (int b = 0; b < kind.boxCount; b++) {
+                        double bottom = y + kind.boxes[b * 6 + 1];
+                        if (bottom >= lowest - SOFTEST && bottom < lowest + HIGHEST_JUMP) {
+                            all.add(new AABB(new Vec3dCore(x + kind.boxes[b * 6], bottom, z + kind.boxes[b * 6 + 2]), new Vec3dCore(x + kind.boxes[b * 6 + 3], bottom, z + kind.boxes[b * 6 + 5])));
+                        }
+                    }
+                }
+            }
+        }
+        all.sort((a, b) -> Double.compare(apart(a, from), apart(b, from)));
+        List<AABB> done = new ArrayList<AABB>();
+        for (AABB one : all) {
+            boolean had = false;
+            for (AABB other : done) {
+                had |= Math.abs(other.min.y - one.min.y) < LEAST && one.min.x >= other.min.x - LEAST && one.max.x <= other.max.x + LEAST && one.min.z >= other.min.z - LEAST && one.max.z <= other.max.z + LEAST;
+            }
+            if (had || out.size() == MOST_CEILINGS) {
+                continue;
+            }
+            AABB wide = grown(one, all);
+            done.add(wide);
+            AABB under = new AABB(new Vec3dCore(wide.min.x - WIDTH + LEAST, wide.min.y, wide.min.z - WIDTH + LEAST), new Vec3dCore(wide.max.x + WIDTH - LEAST, wide.min.y, wide.max.z + WIDTH - LEAST));
+            boolean partly = under.min.x > from.min.x || under.max.x < from.max.x || under.min.z > from.min.z || under.max.z < from.max.z;
+            if (partly || Math.abs(under.min.y - TALL - caps[i]) > LEAST) {
+                out.add(under);
+            }
+        }
+        return out;
     }
 
     private double cap(int i) {
@@ -1007,6 +1086,35 @@ final class RouteTailSpeed {
     }
 
     void landings(int count, Consumer<RouteTailRun.Arrival> found) {
+        int[] soonest = {Integer.MAX_VALUE};
+        landed(count, arrival -> {
+            soonest[0] = Math.min(soonest[0], arrival.keys.length);
+            found.accept(arrival);
+        });
+        lowered = !stops() && lowers();
+        if (lowered) {
+            double had = until;
+            until = Math.min(until, soonest[0] - 1.0);
+            landed(count, arrival -> {
+                if (arrival.keys.length < soonest[0]) {
+                    soonest[0] = arrival.keys.length;
+                    found.accept(arrival);
+                }
+            });
+            until = had;
+            lowered = false;
+        }
+    }
+
+    private boolean lowers() {
+        boolean any = false;
+        for (List<AABB> over : ceilings) {
+            any |= !over.isEmpty();
+        }
+        return any;
+    }
+
+    private void landed(int count, Consumer<RouteTailRun.Arrival> found) {
         List<int[]> all = flights();
         if (rung == null || !SIDES || all.isEmpty()) {
             landings(count, all, found);
@@ -1041,7 +1149,7 @@ final class RouteTailSpeed {
                     }
                 }
             }
-            int enough = asked + (rung != null ? RUNG_ASKED : MOST_ASKED * (pads.length - 1));
+            int enough = asked + (rung != null ? RUNG_ASKED : MOST_ASKED * (pads.length - 1)) / (lowered ? LOWERED_SHARE : 1);
             for (int tries = 0; tries < MOST_FLOWN && asked < enough && landed < count && !open.isEmpty() && !stops(); tries++) {
                 Timing timing = open.poll();
                 int had = flown;
@@ -1074,7 +1182,7 @@ final class RouteTailSpeed {
         }
         for (int longer = timing.longer + 1; longer <= MOST_LONGER; longer++) {
             int more = MORE[longer] - MORE[timing.longer];
-            Timing next = timing(longer(timing.ground, runs, timing.ground[runs] + more), runs, flights, timing.slants, MARGINS[longer]);
+            Timing next = timing(longer(timing.ground, runs, timing.ground[runs] + more), runs, flights, timing.slants, rung != null && NARROWS ? NARROW[longer] : MARGINS[longer]);
             next.longer = longer;
             if (next.kind.length > Math.min(until, LONGEST) || stops()) {
                 return null;
@@ -1285,8 +1393,8 @@ final class RouteTailSpeed {
     private boolean measure(FastPlayer p, int key, float yaw, int pad, int kind, int slows) {
         double x = p.posX;
         double z = p.posZ;
-        double vx = p.motionX;
-        double vz = p.motionZ;
+        double vx = Math.abs(p.motionX) < STOPS ? 0.0 : p.motionX;
+        double vz = Math.abs(p.motionZ) < STOPS ? 0.0 : p.motionZ;
         p.yaw = yaw;
         movement.world(ground == null ? worlds.apply(0) : ground);
         movement.tick(p, key);

@@ -230,6 +230,10 @@ final class RouteHelper {
         return far ? compiledFor != null : isJavaByChoice;
     }
 
+    static synchronized boolean changes(boolean far) {
+        return current != null && current.ready && !current.over && current.isOther(far);
+    }
+
     static synchronized boolean isCompiled() {
         return current != null && current.compiledFor != null;
     }
@@ -238,7 +242,7 @@ final class RouteHelper {
         wantedAt = System.nanoTime();
         long now = System.nanoTime();
         javaOnly = far;
-        if (mayStart && current != null && current.ready && !current.over && current.isIdle() && current.isOther(far)) {
+        if (mayStart && changes(far) && current.isIdle()) {
             current.close();
             starts--;
             startedAt = now - START_AGAIN_NANOS;

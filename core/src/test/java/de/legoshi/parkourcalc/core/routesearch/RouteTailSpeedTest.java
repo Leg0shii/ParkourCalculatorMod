@@ -59,6 +59,37 @@ public class RouteTailSpeedTest {
     }
 
     @Test
+    public void theTopOfALadderEndsAtItsRealEdge() {
+        FastWorld world = world(new int[][]{{0, 0, 0}, {0, 1, 0}});
+        world.set(1, 0, 0, BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1}));
+        AABB wide = new AABB(new Vec3dCore(1.3, 1.0, -0.3), new Vec3dCore(1.5, 1.0, 1.3));
+        assertEquals(1.425, RouteTailSpeed.tight(world, wide).max.x, 1.0e-9);
+        assertEquals(1.3, RouteTailSpeed.tight(world, wide).min.x, 1.0e-9);
+    }
+
+    @Test
+    public void aCeilingBesideTheWayMakesTheHopShorter() {
+        FastWorld open = world(new int[0][]);
+        for (int x = 0; x < 7; x++) {
+            for (int z = 0; z < 3; z++) {
+                open.set(x, 0, z, STONE);
+            }
+        }
+        FastWorld low = open.copy();
+        for (int x = 0; x < 7; x++) {
+            low.set(x, 3, 2, STONE);
+        }
+        AABB floor = new AABB(new Vec3dCore(-0.3, 1.0, -0.3), new Vec3dCore(7.3, 1.0, 3.3));
+        AABB there = new AABB(new Vec3dCore(2.7, 1.0, -0.3), new Vec3dCore(4.3, 1.0, 3.3));
+        List<RouteTailRun.Arrival> far = landings(new RouteTailSpeed(t -> open, stands(open), Arrays.asList(floor, there), 0, WORK, () -> false));
+        List<RouteTailRun.Arrival> near = landings(new RouteTailSpeed(t -> low, stands(low), Arrays.asList(floor, there), 0, WORK, () -> false));
+        assertFalse(far.isEmpty());
+        RouteTailRun.Arrival last = near.get(near.size() - 1);
+        assertTrue(last.keys.length + " and " + far.get(0).keys.length, last.keys.length < far.get(0).keys.length);
+        assertLands(low, last, there);
+    }
+
+    @Test
     public void twoJumpsInARowLand() {
         FastWorld world = world(new int[][]{{0, 0, 0}, {4, 0, 0}, {8, 0, 1}});
         List<RouteTailRun.Arrival> found = landings(new RouteTailSpeed(t -> world, stands(world), Arrays.asList(top(0, 0, 0), top(4, 0, 0), top(8, 0, 1)), 0, WORK, () -> false));
@@ -109,6 +140,21 @@ public class RouteTailSpeedTest {
             height = p.posY;
         }
         throw new AssertionError("the jump never came down");
+    }
+
+    @Test
+    public void aStartThatHardlyMovesOnOneAxisKeepsItsFullPush() {
+        FastWorld world = world(new int[0][]);
+        for (double slow = -0.02; slow <= 0.0; slow += 0.001) {
+            FastPlayer start = new FastPlayer();
+            new Movement189(world).setPosition(start, 0.5, 20.0, 0.5);
+            start.motionX = -0.113;
+            start.motionY = 0.604;
+            start.motionZ = slow;
+            AABB there = new AABB(new Vec3dCore(0.0, 18.0, -3.0), new Vec3dCore(1.0, 18.0, -2.1));
+            double bound = new RouteTailSpeed(t -> world, start, Arrays.asList(top(0, 19, 0), there), 0, WORK, () -> false).apart(0.5);
+            assertTrue("at " + slow + " bound " + bound, bound < 0.004);
+        }
     }
 
     @Test

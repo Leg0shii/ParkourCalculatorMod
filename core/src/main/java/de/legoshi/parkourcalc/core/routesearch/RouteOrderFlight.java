@@ -1242,18 +1242,9 @@ final class RouteOrderFlight {
     private RouteOrderLanes ways;
     private double[] rests = new double[0];
     private static final int LANE_ROUNDS = Integer.getInteger("pkc.order.laneRounds", 8);
-    long lays;
     long refusals;
 
     boolean opens(RouteOrderLabel label, int hops, List<double[]> goal) {
-        long t0 = System.nanoTime();
-        boolean out = opened(label, hops, goal);
-        RouteOrderDual.SPENT[11] += System.nanoTime() - t0;
-        RouteOrderDual.SPENT[12]++;
-        return out;
-    }
-
-    private boolean opened(RouteOrderLabel label, int hops, List<double[]> goal) {
         if (!ready(label, hops, goal)) {
             return false;
         }
@@ -1456,16 +1447,9 @@ final class RouteOrderFlight {
         return ways.keeps(t, ways.cut(t, clear, on, inside));
     }
 
-    private void lay() {
-        long t0 = System.nanoTime();
-        laying();
-        RouteOrderDual.SPENT[6] += System.nanoTime() - t0;
-    }
-
     private static final int OPEN = RouteOrderLanes.CORNERS ? 4 : 0;
 
-    private void laying() {
-        lays++;
+    private void lay() {
         for (int t = 0; t <= n; t++) {
             double[] r = ways.lane(t);
             double x0 = -rests[4 * t];
@@ -1585,15 +1569,6 @@ final class RouteOrderFlight {
     }
 
     private double slowly(double wishX, double wishZ, double most) {
-        long t0 = System.nanoTime();
-        double out = slowed(wishX, wishZ, most);
-        RouteOrderDual.SPENT[8] += System.nanoTime() - t0;
-        RouteOrderDual.SPENT[10] += n;
-        RouteOrderDual.SPENT[9]++;
-        return out;
-    }
-
-    private double slowed(double wishX, double wishZ, double most) {
         double miss = 0.0;
         for (int round = 0; round < 6; round++) {
             solved++;
@@ -1626,9 +1601,7 @@ final class RouteOrderFlight {
         Set<Long> seen = new HashSet<Long>();
         double least = Double.POSITIVE_INFINITY;
         for (int round = 0; round < rounds; round++) {
-            long t0 = System.nanoTime();
             double cost = ways.choose(0, n, relax.placeX, relax.placeZ);
-            RouteOrderDual.SPENT[7] += System.nanoTime() - t0;
             if (cost == Double.POSITIVE_INFINITY) {
                 return least;
             }
