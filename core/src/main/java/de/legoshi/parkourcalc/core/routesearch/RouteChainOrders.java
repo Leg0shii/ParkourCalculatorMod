@@ -749,6 +749,10 @@ final class RouteChainOrders {
         }
         RowsJoin.Result back = RowsJoin.join(worlds, from.states, from.keys, from.yaws, at, keys.length, from.until, from.ticks());
         if (back.keys == null) {
+            if (TRACE) {
+                FastPlayer was = from.states[from.until];
+                trace(String.format(Locale.ROOT, "JOIN of %d onto %d %s: at %.3f %.3f %.3f going %.3f %.3f ground %s, was %.3f %.3f %.3f going %.3f %.3f ground %s", keys.length, from.until, back.note, at.posX, at.posY, at.posZ, at.motionX, at.motionZ, at.onGround, was.posX, was.posY, was.posZ, was.motionX, was.motionZ, was.onGround));
+            }
             return null;
         }
         int[] all = Arrays.copyOf(keys, keys.length + back.keys.length);

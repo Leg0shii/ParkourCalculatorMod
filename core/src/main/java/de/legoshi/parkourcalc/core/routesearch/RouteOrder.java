@@ -32,6 +32,7 @@ import java.util.function.Predicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.ToIntBiFunction;
+import java.util.function.ToIntFunction;
 import java.util.stream.IntStream;
 import java.util.stream.Collectors;
 
@@ -72,6 +73,9 @@ final class RouteOrder {
     private static final String TOWARDS = System.getProperty("pkc.order.towards");
     private static final int LONGEST = 120;
     private static final int RUNS_ON = 2;
+    static final boolean LEDGES = Boolean.getBoolean("pkc.route.orderLedges");
+    private static final boolean GAPS = Boolean.parseBoolean(System.getProperty("pkc.order.climbGaps", String.valueOf(LEDGES)));
+    private static final int SIBLINGS_LATER = Integer.getInteger("pkc.order.siblings", 3);
     private static final int FALLS = 40;
     private static final int MOST_RUN = 64;
     private static final double HARD_FROM = 1.0;
@@ -3010,6 +3014,8 @@ final class RouteOrder {
             tune.patience = config.patience;
             tune.limit = config.once ? config.quickly : tune.limit;
             tune.others = this::others;
+            tune.siblings = this::siblings;
+            tune.breaks = breaks;
             tune.steers = (label, must) -> {
                 int tick = steers.applyAsInt(label, must);
                 if (tick == RouteOrderTune.LANDS && label.tick <= config.sooner) {
@@ -3029,6 +3035,42 @@ final class RouteOrder {
         }
         ends.addAll(more);
         ends.sort(Comparator.comparingInt(l -> l.tick));
+    }
+
+    ToIntFunction<RouteOrderLabel> breaks = label -> 0;
+
+    List<RouteOrderLabel> siblings(RouteOrderLabel to) {
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
+        if (to.leg == null || to.leg.climb == null) {
+            return out;
+        }
+        Leaving leaving = new Leaving(to.before);
+        leaving.all = true;
+        leaving.run = to.run;
+        leaving.like = to;
+        leaving.more = SIBLINGS_LATER;
+        leaving.freely = true;
+        leaving.fly(leaving.after(to.run + RUNS_ON));
+        for (RouteOrderLabel way : leaving.out) {
+            if (way.surface == to.surface && way.ends == to.ends && way.bounce == to.bounce && way.run == to.run && sibling(way.leg, to.leg)) {
+                out.add(way);
+            }
+        }
+        return out;
+    }
+
+    private static boolean sibling(PlanReach.Leg a, PlanReach.Leg b) {
+        if (a == null || a.climb == null || a.exit != b.exit || a.leave != b.leave || (a.next == null) != (b.next == null)) {
+            return false;
+        }
+        if (a.next == null) {
+            return caughtAs(a.climb, b.climb) && !a.climb.same(b.climb);
+        }
+        return a.climb.same(b.climb) && a.turns == b.turns && caughtAs(a.next.climb, b.next.climb) && !a.next.climb.same(b.next.climb);
+    }
+
+    private static boolean caughtAs(PlanReach.Climb a, PlanReach.Climb b) {
+        return a.ladder == b.ladder && Math.abs(a.enter - b.enter) <= 1 && Math.abs(a.touch - b.touch) <= 1 && a.height == b.height;
     }
 
     List<RouteOrderLabel> others(RouteOrderLabel to) {
@@ -3974,7 +4016,9 @@ final class RouteOrder {
         private int aim = PlanMap.NONE;
         private int over = PlanMap.NONE;
         private int within;
+        private boolean freely;
         private int later;
+        private int more;
 
         private Leaving(RouteOrderLabel from) {
             this.from = from;
@@ -3999,7 +4043,7 @@ final class RouteOrder {
                 return due + LATER - leaves + 1;
             }
             if (like != null) {
-                return like.tick - like.leaves() + 1;
+                return like.tick - like.leaves() + 1 + more;
             }
             if (aim >= 0) {
                 return within;
@@ -4136,7 +4180,7 @@ final class RouteOrder {
                 return true;
             }
             drop = key(ladder, height);
-            if (CHAINS && (config.rich || real != null || beside != null) && (beside == null || CLIMBS_EARLIER > 0) && !climb.slips() && leg.brushed == 0L && (real != null || beside != null && hangsPlainly(climb) && drops(from.tick + run + climb.enter, at, height, motion, DROPS_SOONER) || like != null && like.leg.next != null && !hangs(climb, like.leg.climb)) && goesOn(ladder, at)) {
+            if (CHAINS && (config.rich || freely || real != null || beside != null) && (beside == null || CLIMBS_EARLIER > 0) && !climb.slips() && leg.brushed == 0L && (real != null || beside != null && hangsPlainly(climb) && drops(from.tick + run + climb.enter, at, height, motion, DROPS_SOONER) || like != null && like.leg.next != null && !hangs(climb, like.leg.climb)) && goesOn(ladder, at)) {
                 chains(leg, ladder, tick, height, motion);
             }
             if (like != null && like.leg.next != null) {
@@ -4377,7 +4421,7 @@ final class RouteOrder {
         }
 
         private boolean free() {
-            return LIKE_FREE && config.rich && like != null;
+            return LIKE_FREE && (config.rich || freely) && like != null;
         }
 
         private boolean climbsOut(PlanLadder ladder, double height) {
@@ -4388,14 +4432,19 @@ final class RouteOrder {
             return top + 1 - height <= PlanReach.STEP;
         }
 
+        private double letsGo(PlanReach.Climb climb) {
+            double gap = GAPS && climb.slack > 0 && !climb.slips() ? PlanReach.CLIMB - PlanReach.falling(PlanReach.CLIMB) : 0.0;
+            return PlanReach.height(climb.height, map) + PlanReach.CLIMB * (climb.release - climb.touch) - gap;
+        }
+
         private void add(RouteOrderLabel label, RouteChainMap.Node node) {
             PlanReach.Climb climb = label.leg.climb;
-            if (climb != null && !map.ladders[climb.ladder].wet() && climb.release != PlanReach.NEVER && !scene.backs(map.ladders[RouteOrderFlight.on(climb, climb.release)], PlanReach.height(climb.height, map) + PlanReach.CLIMB * (climb.release - climb.touch))) {
+            if (climb != null && !map.ladders[climb.ladder].wet() && climb.release != PlanReach.NEVER && !scene.backs(map.ladders[RouteOrderFlight.on(climb, climb.release)], letsGo(climb))) {
                 odd("wall ends", true);
                 return;
             }
             PlanReach.Climb next = label.leg.next == null ? null : label.leg.next.climb;
-            if (next != null && !scene.backs(map.ladders[RouteOrderFlight.on(next, next.release)], PlanReach.height(next.height, map) + PlanReach.CLIMB * (next.release - next.touch))) {
+            if (next != null && !scene.backs(map.ladders[RouteOrderFlight.on(next, next.release)], letsGo(next))) {
                 odd("wall ends", true);
                 return;
             }
