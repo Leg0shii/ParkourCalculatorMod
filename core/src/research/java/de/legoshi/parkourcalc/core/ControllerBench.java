@@ -153,6 +153,7 @@ public final class ControllerBench {
         }
         System.out.println("  ticks without keys:" + empty);
         System.out.println("  both " + turns(rig.inputs.getRows(), first, last - first + 1) + " | End row turns " + rig.inputs.get(last + 1).getYaw());
+        if ("false".equals(System.getProperty("pkc.ctl.across"))) return;
         rig.across = new int[]{first, last};
         press(rig, f[0] + "-across", "warm", seconds, threads);
         rig.across = null;

@@ -204,7 +204,8 @@ final class RouteJoint {
         final long began = System.nanoTime();
         final AtomicReference<List<InputRow>> best = new AtomicReference<List<InputRow>>();
         final AtomicInteger offered = new AtomicInteger();
-        final AtomicInteger shortest = new AtomicInteger(rows.size());
+        final AtomicReference<List<InputRow>> shortest = new AtomicReference<List<InputRow>>(rows);
+        final AtomicReference<Double> foundAt = new AtomicReference<Double>(0.0);
         FastWorld[] timeline = fast.timeline(patches, first, rows.size());
         FastWorld world = timeline != null ? timeline[0] : fast.world;
         RowsPlan.Config c = new RowsPlan.Config();
@@ -217,9 +218,9 @@ final class RouteJoint {
         };
         c.onRoute = found -> {
             offered.incrementAndGet();
-            shortest.accumulateAndGet(found.size(), Math::min);
-            if (found.size() <= lead || found.size() >= rows.size() || !standsBetween(found, world, timeline)) return;
-            best.accumulateAndGet(found, (old, now) -> old == null || now.size() < old.size() ? now : old);
+            shortest.accumulateAndGet(found, RouteJoint::shorter);
+            if (found.size() <= lead || found.size() >= rows.size() || !standsBetween(found, world, timeline).contains(lead)) return;
+            if (best.accumulateAndGet(found, RouteJoint::shorter) == found) foundAt.set((System.nanoTime() - began) / 1e9);
         };
         FastPlayer from = ((FastSimulator.State) fast.start).player.copy();
         from.speed = rows.get(0).getSpeedAmplifier();
@@ -228,21 +229,27 @@ final class RouteJoint {
         new RowsPlan(world, timeline, from, goal, new WaveRoute(world, fast.start, goal, null, rows.get(0)).timeline(timeline), c).run(rows);
         List<InputRow> found = best.get();
         boolean holds = found != null && mc.runOnServerThread(() -> holds(found));
-        tell(String.format(Locale.ROOT, "fewer: %d to %d, %d offered, shortest %d, %.1f s; ", rows.size(),
-                holds ? found.size() : rows.size(), offered.get(), shortest.get(), (System.nanoTime() - began) / 1e9));
+        tell(String.format(Locale.ROOT, "fewer: %d to %d at %.1f s, %d offered, shortest %d between at %s, %.1f s; ", rows.size(),
+                holds ? found.size() : rows.size(), foundAt.get(), offered.get(), shortest.get().size(), standsBetween(shortest.get(), world, timeline), (System.nanoTime() - began) / 1e9));
         return holds && !cancelled ? found : null;
     }
 
-    private boolean standsBetween(List<InputRow> found, FastWorld world, FastWorld[] timeline) {
+    private static List<InputRow> shorter(List<InputRow> old, List<InputRow> now) {
+        return old == null || now.size() < old.size() ? now : old;
+    }
+
+    private List<Integer> standsBetween(List<InputRow> found, FastWorld world, FastWorld[] timeline) {
         Movement189 movement = Movement189.on(world);
         FastSimulator sim = new FastSimulator(movement);
         sim.restoreCheckpoint(fast.start);
-        for (int i = 0; i < lead; i++) {
+        List<Integer> out = new ArrayList<Integer>();
+        for (int i = 0; i < found.size(); i++) {
             sim.applyInput(found.get(i));
             movement.world(timeline == null ? world : timeline[Math.min(i, timeline.length - 1)]);
             sim.tick();
+            if (between.reached(RouteProbe.read(sim))) out.add(i + 1);
         }
-        return between.reached(RouteProbe.read(sim));
+        return out;
     }
 
     private synchronized void tell(String more) {
