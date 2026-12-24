@@ -169,6 +169,7 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 2500L) * 1_000_000L;
+    private static final int ENGINE_SETTLES = Integer.getInteger("pkc.route.engineSettles", 90);
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
     private static final String ENGINE_TASK = "engine";
     private static final String NARROW_FRONT = "100:";
@@ -3379,7 +3380,7 @@ public final class RouteSearchController {
             SimTrace.enter("engine");
             try {
                 boolean settled = RouteEngine.fresh().search(task, (keys, yaws) -> engineLands(build, keys, yaws));
-                if (settled && !portfolioStopped) engineSettled = feed.ticks();
+                if (settled && !portfolioStopped && (engineAlone || feed.ticks() <= ENGINE_SETTLES)) engineSettled = feed.ticks();
                 stage(settled ? "engine settled" : "engine", began, 0, feed.ticks());
             } finally {
                 SimTrace.enter(null);
