@@ -201,6 +201,7 @@ public final class RouteChain {
     private static final long TRUTH_NANOS = Long.getLong("pkc.route.truthMs", 1500L) * 1_000_000L;
     private static final boolean EXACT_CATCHES = !"false".equals(System.getProperty("pkc.route.exactCatches"));
     private static final int CATCH_LEAPS = 3;
+    private static final int CATCH_BACK = Integer.getInteger("pkc.route.catchBack", 4);
     private static final long CATCH_WORK = Long.getLong("pkc.route.catchWork", 400_000L);
     private static final double EXACT_RISE = 1.2523;
     private static final double REFUSED_FAR = 0.5;
@@ -1513,6 +1514,7 @@ public final class RouteChain {
                 leg.joint = true;
                 leg.between = from.node;
                 leg.sliced = WorkClock.nanos();
+                catchEnds = cpu() + most * (stuck() ? CATCH_BACK : 1);
                 for (int extra = 0; extra < 2 && leg.landed == Integer.MAX_VALUE && !over(); extra++) {
                     List<AABB> pads = new ArrayList<AABB>();
                     pads.add(own(before.node));
@@ -2392,9 +2394,13 @@ public final class RouteChain {
         return states;
     }
 
+    private static boolean exactly(FastPlayer a, FastPlayer b) {
+        return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionY == b.motionY && a.motionZ == b.motionZ && a.onGround == b.onGround;
+    }
+
     private static boolean same(FastPlayer a, FastPlayer b) {
         if (!TAKES_CLOSE) {
-            return a.posX == b.posX && a.posY == b.posY && a.posZ == b.posZ && a.motionX == b.motionX && a.motionY == b.motionY && a.motionZ == b.motionZ && a.onGround == b.onGround;
+            return exactly(a, b);
         }
         return a.onGround == b.onGround && a.inWater == b.inWater && Math.abs(a.posY - b.posY) < (a.onGround ? SAME_HEIGHT : CLOSE_END) && Math.abs(a.motionY - b.motionY) < CLOSE_END
                 && Far.of(a.posX - b.posX, a.posZ - b.posZ) < CLOSE_END && Far.of(a.motionX - b.motionX, a.motionZ - b.motionZ) < CLOSE_END;
@@ -3179,6 +3185,7 @@ public final class RouteChain {
 
     private RouteAtlasFeed atlas;
 
+    private static final boolean LINKED = !"false".equals(System.getProperty("pkc.chain.linked"));
     private static final int FRONT_FIRST = Integer.getInteger("pkc.chain.frontFirst", 2);
     private int frontTurn;
     private int fedTurn;
@@ -3243,7 +3250,7 @@ public final class RouteChain {
         tellFinds();
     }
 
-    private void hung(FastPlayer p, int[] keys, float[] yaws) {
+    private RouteChainMap.Node rung(FastPlayer p) {
         RouteChainMap.Node node = null;
         for (RouteChainMap.Node rung : map.nodes) {
             PlanLadder ladder = rung.stands() || rung.ladder < 0 || rung.left == Double.POSITIVE_INFINITY ? null : map.map.ladders[rung.ladder];
@@ -3251,6 +3258,36 @@ public final class RouteChain {
                 node = rung;
             }
         }
+        return node;
+    }
+
+    synchronized Stop linked(FastPlayer p, int[] keys, float[] yaws, RouteChainMap.Node node) {
+        Stop last = stops.get(0);
+        FastPlayer[] states = LINKED ? states(last, keys, yaws) : new FastPlayer[0];
+        for (int t = 1; t < states.length - 1; t++) {
+            FastPlayer now = states[t];
+            FastPlayer had = states[t - 1];
+            boolean lands = now.onGround && !had.onGround;
+            boolean hangs = !now.onGround && !had.onGround && ((int) Math.floor(now.posX) != (int) Math.floor(had.posX) || (int) Math.floor(now.posZ) != (int) Math.floor(had.posZ));
+            RouteChainMap.Node over = lands ? map.on(map.map.surfaceUnder(now), now.posX, now.posZ) : hangs ? rung(now) : null;
+            if (over != null && over != last.node && over != node) {
+                last = known(last, over, now, Arrays.copyOfRange(keys, last.tick, t), Arrays.copyOfRange(yaws, last.tick, t));
+            }
+        }
+        return new Stop(last, p, Arrays.copyOfRange(keys, last.tick, keys.length), Arrays.copyOfRange(yaws, last.tick, keys.length), node);
+    }
+
+    private Stop known(Stop last, RouteChainMap.Node over, FastPlayer now, int[] keys, float[] yaws) {
+        for (Stop stop : over.stops) {
+            if (stop.tick == last.tick + keys.length && exactly(now, stop.player)) {
+                return stop;
+            }
+        }
+        return new Stop(last, now, keys, yaws, over);
+    }
+
+    private void hung(FastPlayer p, int[] keys, float[] yaws) {
+        RouteChainMap.Node node = rung(p);
         if (stops.isEmpty() || node == null || keys.length + node.bare >= under()) {
             return;
         }
@@ -3259,7 +3296,7 @@ public final class RouteChain {
                 return;
             }
         }
-        Stop stop = new Stop(stops.get(0), p, keys, yaws, node);
+        Stop stop = linked(p, keys, yaws, node);
         stop.rest = Double.POSITIVE_INFINITY;
         stop.early = true;
         node.stops.add(stop);
@@ -3279,7 +3316,7 @@ public final class RouteChain {
                 return;
             }
         }
-        Stop stop = new Stop(stops.get(0), p, keys, yaws, node);
+        Stop stop = linked(p, keys, yaws, node);
         stop.rest = Double.POSITIVE_INFINITY;
         stop.swam = true;
         stop.early = true;
