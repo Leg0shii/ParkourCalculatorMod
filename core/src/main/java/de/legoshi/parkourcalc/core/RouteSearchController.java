@@ -297,7 +297,9 @@ public final class RouteSearchController {
     private static final boolean EXACT_STOPS = !"false".equals(System.getProperty("pkc.route.exactStops"));
     private static final long EXACT_WHOLE_NANOS = Long.getLong("pkc.route.exactWholeMs", 0L) * 1_000_000L;
     private static final int EXACT_WHOLE_THREADS = Integer.getInteger("pkc.route.exactWholeThreads", 1);
-    private static final Collection<String> DECIDING_LANES = Arrays.asList(System.getProperty("pkc.route.decidingLanes", "exact,calm,search,watch").split(","));
+    private static final int DECIDING_BESIDE = Integer.getInteger("pkc.route.decidingBeside", 3);
+    private static final Map<String, Double> SHARES_DECIDING = shares("pkc.route.sharesDeciding", "exact:10,plan:1,calm:1");
+    private static final Collection<String> DECIDING_LANES = Arrays.asList(System.getProperty("pkc.route.decidingLanes", "exact,plan,calm,search,watch").split(","));
     private static final long EXACT_AFTER_NANOS = Long.getLong("pkc.route.exactAfterMs", 3000L) * 1_000_000L;
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int CHECK_THREADS = Integer.getInteger("pkc.route.checkThreads", 1);
@@ -4136,7 +4138,7 @@ public final class RouteSearchController {
             overSince = 0L;
             boolean deciding = decides();
             own.only(deciding ? DECIDING_LANES : null);
-            if (deciding) own.limit(EXACT_WHOLE_THREADS + (feed.calming() ? CALM_LIMIT : 0));
+            if (deciding) decide(own);
             else if (limits()) share(own);
             else if (LIMIT == 0 && own.limited()) own.limit(0);
             else own.takeTurns(TURNS > 1 && gainsGrowRare() ? TURNS : 0);
@@ -4165,6 +4167,13 @@ public final class RouteSearchController {
         }
         if (now - overSince > (userStopped ? 0L : STOP_GRACE_NANOS)) own.halt();
         if (now - overSince > SLOW_STOP_NANOS) tellSlowStop(own);
+    }
+
+    private void decide(RunGroup own) {
+        own.limit(EXACT_WHOLE_THREADS + DECIDING_BESIDE + (feed.calming() ? CALM_LIMIT : 0));
+        if (shared == SHARES_DECIDING) return;
+        for (Map.Entry<String, Double> e : SHARES_DECIDING.entrySet()) own.weigh(e.getKey(), e.getValue());
+        shared = SHARES_DECIDING;
     }
 
     private boolean decides() {
