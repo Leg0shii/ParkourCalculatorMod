@@ -20,6 +20,9 @@ final class StopRounds {
     static void run(ControllerBench.Rig rig, String name, int threads) throws Exception {
         String[] seconds = System.getProperty("pkc.ctl.stops").split(",");
         double window = Double.parseDouble(System.getProperty("pkc.ctl.after", "1.0"));
+        long twice = Long.getLong("pkc.ctl.twiceMs", 0L);
+        long again = Long.getLong("pkc.ctl.againMs", 0L);
+        double anew = Double.parseDouble(System.getProperty("pkc.ctl.againFor", "4"));
         RouteSearchController c = rig.controller;
         Frames frames = new Frames();
         frames.start();
@@ -56,6 +59,17 @@ final class StopRounds {
             long s0 = System.nanoTime();
             c.cancel();
             long cancel = System.nanoTime() - s0;
+            if (twice > 0L) {
+                polls(c, twice, false);
+                c.cancel();
+            }
+            if (again > 0L) {
+                polls(c, again, false);
+                String second = searchedAgain(c, s0, anew);
+                s0 = System.nanoTime();
+                c.cancel();
+                System.out.println(second);
+            }
             double off = Double.NaN;
             double quiet = Double.NaN;
             Map<Long, Long> was = cpu();
@@ -99,10 +113,33 @@ final class StopRounds {
             System.out.println(String.format(Locale.ROOT, "ROUND %d %s ran %.1f s%s ticks %d | press %.0f ms, poll max %.0f ms, cores %.2f, threads %d, gc %d ms | %s | frames %s", i + 1, name, ran,
                     own ? " (ended itself)" : "", ticks, press / 1e6, pollMax / 1e6, busy, most, gc, mem, while_));
             System.out.println(String.format(Locale.ROOT, "   STOP call %.0f ms, controller off %.2f s, threads quiet %.2f s, live %d %s, heap %d MB | frames %s", cancel / 1e6, off, quiet, alive().size(), names(), heap, after));
+            if (ticks > 0) System.out.println("   TURNS " + ControllerBench.turns(rig.inputs.getRows(), c.insertedAt(), ticks).replaceAll("each .*\\| SCORE", "| SCORE"));
             if (!late.isEmpty()) System.out.println("   busy after stop " + late);
             for (Map.Entry<String, Integer> e : hot.entrySet()) System.out.println("   HOT " + e.getValue() + " " + e.getKey());
         }
         if (System.getProperty("pkc.ctl.dump") != null) dump(System.getProperty("pkc.ctl.dump"));
+    }
+
+    private static int polls(RouteSearchController c, long millis, boolean untilOver) throws Exception {
+        long end = System.nanoTime() + millis * 1_000_000L;
+        int most = 0;
+        while (System.nanoTime() < end && !(untilOver && !c.isRunning())) {
+            c.poll();
+            most = Math.max(most, alive().size());
+            Thread.sleep(16L);
+        }
+        return most;
+    }
+
+    private static String searchedAgain(RouteSearchController c, long stopped, double seconds) throws Exception {
+        polls(c, 5000L, true);
+        double free = (System.nanoTime() - stopped) / 1e9;
+        long t0 = System.nanoTime();
+        c.search();
+        double press = (System.nanoTime() - t0) / 1e6;
+        boolean runs = c.isRunning();
+        int most = polls(c, (long) (1000.0 * seconds), true);
+        return String.format(Locale.ROOT, "   AGAIN free %.2f s after the stop, press %.0f ms, started %s, ran %.1f s, ticks %d, at most %d threads", free, press, runs, (System.nanoTime() - t0) / 1e9, c.improvingTicks(), most);
     }
 
     private static void dump(String path) throws Exception {

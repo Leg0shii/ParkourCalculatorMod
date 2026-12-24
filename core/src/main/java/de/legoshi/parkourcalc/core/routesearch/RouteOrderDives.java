@@ -22,6 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 final class RouteOrderDives {
 
@@ -196,6 +198,95 @@ final class RouteOrderDives {
         }
     }
 
+    static final boolean ONWARDS = Boolean.parseBoolean(System.getProperty("pkc.route.orderOnwards", String.valueOf(RouteOrder.LEDGES)));
+    private static final int DROPS = 3;
+    private static final double ONWARDS_SECONDS = Double.parseDouble(System.getProperty("pkc.route.orderOnwardsSeconds", "20"));
+    private boolean quick;
+    private List<Long> ended = new ArrayList<Long>();
+    private boolean fresh;
+
+    static int[] onwards(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, int[] head, float[] turned, FastPlayer at, BooleanSupplier over, StringBuilder note, BiConsumer<int[], float[]> found) {
+        long began = System.nanoTime();
+        BooleanSupplier stops = () -> over.getAsBoolean() || System.nanoTime() - began > ONWARDS_SECONDS * 1.0e9;
+        int landed = states.length;
+        int[] best = {keys.length};
+        for (Fall fall : falls(states, true)) {
+            landed = fall.from >= head.length && fall.from < landed && states[fall.from].posY == at.posY ? fall.from : landed;
+        }
+        for (Fall fall : falls(states, true)) {
+            if (fall.from != landed) {
+                continue;
+            }
+            int leaves = fall.from;
+            while (leaves < fall.caught && states[leaves].onGround) {
+                leaves++;
+            }
+            int sooner = fall.from - head.length;
+            for (int pass = 0; pass < 2; pass++) {
+                for (int drop = Math.min(DROPS, leaves - 1 - fall.from); drop > -sooner && best[0] == keys.length && !stops.getAsBoolean(); drop--) {
+                    List<RouteOrderArrive> ways = new ArrayList<RouteOrderArrive>();
+                    List<RouteOrderDives> all = new ArrayList<RouteOrderDives>();
+                    Fall now = new Fall(head.length, fall.caught - sooner - drop, fall.until - sooner - drop, at, states[fall.caught], fall.wet);
+                    for (int way = 0; way < 2 * WAYS; way++) {
+                        RouteOrderDives next = behind(worlds, goal, keys, yaws, states, head, turned, at, stops, fall, now, leaves, way);
+                        if (next != null) {
+                            next.quick = pass == 0;
+                            all.add(next);
+                            ways.add(new RouteOrderArrive(worlds, next.states, next.keys, next.yaws, now, states[fall.caught], stops));
+                        }
+                    }
+                    List<Integer> turns = IntStream.range(0, ways.size()).boxed().sorted(Comparator.comparingDouble(i -> ways.get(i).misses())).limit(pass == 0 ? WAYS : HIGHER_TRIES).collect(Collectors.toList());
+                    note.append(String.format(Locale.ROOT, " %.2f %d dropped: %d ways", (System.nanoTime() - began) / 1.0e9, drop, ways.size()));
+                    Set<List<Long>> ended = new HashSet<List<Long>>();
+                    boolean same = false;
+                    for (int i : turns) {
+                        if (!same && best[0] == keys.length && !stops.getAsBoolean()) {
+                            RouteOrderDives next = all.get(i);
+                            next.arrives(now, (pressed, faced) -> {
+                                best[0] = Math.min(best[0], pressed.length);
+                                found.accept(pressed, faced);
+                            });
+                            same = !ended.add(next.ended);
+                            note.append(String.format(Locale.ROOT, " [miss %.3f%s]", ways.get(i).misses(), next.held()));
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static RouteOrderDives behind(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, int[] head, float[] turned, FastPlayer at, BooleanSupplier over, Fall was, Fall now, int leaves, int way) {
+        int less = was.caught - now.caught;
+        int[] nextKeys = Arrays.copyOf(head, keys.length - less);
+        float[] nextYaws = Arrays.copyOf(turned, nextKeys.length);
+        FastPlayer[] walks = new FastPlayer[nextKeys.length + 1];
+        FastPlayer p = states[0].copy();
+        Movement189 movement = Movement189.on(worlds.apply(0));
+        walks[0] = p.copy();
+        int jumps = leaves - 1 - less;
+        for (int t = 0; t < now.caught; t++) {
+            int row = t < jumps ? Math.max(was.from, Math.min(leaves - 2, t + less)) : t + less;
+            if (t >= head.length) {
+                nextKeys[t] = keys[row];
+                nextYaws[t] = yaws[row] + (t < jumps ? (way < WAYS ? 1.0F : (jumps - t) / (float) (jumps - head.length)) * (float) Math.IEEEremainder(way * 360.0 / WAYS, 360.0) : 0.0F);
+            }
+            movement.world(worlds.apply(t));
+            p.yaw = nextYaws[t];
+            movement.tick(p, nextKeys[t]);
+            walks[t + 1] = p.copy();
+            if (t >= head.length && p.onGround != t + 1 <= jumps) {
+                return null;
+            }
+        }
+        System.arraycopy(keys, was.caught, nextKeys, now.caught, keys.length - was.caught);
+        System.arraycopy(yaws, was.caught, nextYaws, now.caught, keys.length - was.caught);
+        System.arraycopy(states, was.caught, walks, now.caught, keys.length - was.caught + 1);
+        RouteOrderDives out = new RouteOrderDives(worlds, goal, nextKeys, nextYaws, walks, over);
+        out.fresh = true;
+        return out;
+    }
+
     private static List<Object> place(FastPlayer p, int from, FastPlayer ladder) {
         return Arrays.<Object>asList(from, p.toString(), p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, p.sprinting, (int) Math.floor(ladder.posX), (int) Math.floor(ladder.posY), (int) Math.floor(ladder.posZ));
     }
@@ -203,12 +294,14 @@ final class RouteOrderDives {
     private boolean arrives(Fall fall, BiConsumer<int[], float[]> found) {
         FastPlayer ladder = states[fall.caught];
         RouteOrderArrive arrive = new RouteOrderArrive(worlds, states, keys, yaws, fall, ladder, over);
-        boolean some = arrives(fall, arrive, fall.caught - 1);
+        arrive.quick = quick;
+        boolean some = arrives(fall, arrive, fall.caught - (fresh ? 0 : 1));
+        ended = Arrays.asList((long) held.size(), Math.round(arrive.solved * 1.0e2), Math.round(arrive.room * 1.0e2));
         arrived = String.format(Locale.ROOT, ", %d catches, was %.3f off, next %.3f off, solved %.3f, room %.3f", held.size(), arrive.first, arrive.left, arrive.solved, arrive.room);
         FastPlayer[] now = states;
         int[] pressed = keys;
         float[] turned = yaws;
-        for (int more = 0; HIGHER && rich && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
+        for (int more = 0; HIGHER && rich && !quick && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
             RouteOrderArrive higher = null;
             for (RouteOrderArrive tried : higher(fall, now, pressed, turned, ladder)) {
                 if (higher == null && !over.getAsBoolean()) {
@@ -330,7 +423,7 @@ final class RouteOrderDives {
     }
 
     private int best() {
-        return bestKeys == null ? keys.length : bestKeys.length;
+        return bestKeys == null ? keys.length + (fresh ? 1 : 0) : bestKeys.length;
     }
 
     private void finish(Fall fall, Catch at, int most, BiConsumer<int[], float[]> found) {
