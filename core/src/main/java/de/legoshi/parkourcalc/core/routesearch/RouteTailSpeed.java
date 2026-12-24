@@ -123,6 +123,7 @@ final class RouteTailSpeed {
     private int normalX;
     private boolean slimy;
     private final boolean[] bounces;
+    private AABB floor;
     private boolean[] leaves;
     private int normalZ;
     long work;
@@ -191,7 +192,8 @@ final class RouteTailSpeed {
                     continue;
                 }
                 if (rung == null || i < grounds.length - 1) {
-                    within(t - 1, slimy && i == grounds.length - 1 || bounces[i + 1] ? overlapping(pads[i + 1]) : pads[i + 1]);
+                    boolean held = floor != null && i == grounds.length - 1;
+                    within(t - 1, held ? floor : slimy && i == grounds.length - 1 || bounces[i + 1] ? overlapping(pads[i + 1]) : pads[i + 1]);
                 }
                 rises(takeoff, i);
             }
@@ -813,6 +815,11 @@ final class RouteTailSpeed {
         return new AABB(new Vec3dCore(pad.min.x - OVERLAPS, pad.min.y, pad.min.z - OVERLAPS), new Vec3dCore(pad.max.x + OVERLAPS, pad.max.y, pad.max.z + OVERLAPS));
     }
 
+    RouteTailSpeed over(AABB floor) {
+        this.floor = floor;
+        return this;
+    }
+
     RouteTailSpeed slimy(boolean slimy) {
         this.slimy = slimy && OVERLAPS > 0.0;
         return this;
@@ -887,7 +894,7 @@ final class RouteTailSpeed {
                     }
                 }
             }
-            int walk = walks(i);
+            int walk = floor != null && i == leaps - 1 ? 0 : walks(i);
             double[] past = {pads[i + 1].max.x - pads[i].max.x, pads[i].min.x - pads[i + 1].min.x, pads[i + 1].max.z - pads[i].max.z, pads[i].min.z - pads[i + 1].min.z};
             boolean up = pads[i + 1].min.y > pads[i].min.y;
             for (int side = 0; walk > 0 && side < (up ? 1 : 4); side++) {
@@ -948,7 +955,11 @@ final class RouteTailSpeed {
         double vy = starts ? origin.motionY : rise;
         List<Integer> out = new ArrayList<Integer>();
         for (int t = 1; t < LONGEST_FLIGHT; t++) {
-            boolean lands = !grabs && vy < 0.0 && y + vy <= pads[i + 1].min.y;
+            boolean held = floor != null && i == pads.length - 2;
+            boolean lands = !grabs && vy < 0.0 && y + vy <= pads[i + 1].min.y + (held ? LEAST : 0.0);
+            if (lands && held) {
+                return Math.abs(y + vy - pads[i + 1].min.y) < LEAST ? Collections.singletonList(t + 1) : Collections.<Integer>emptyList();
+            }
             if (lands) {
                 return y >= pads[i + 1].min.y ? Collections.singletonList(t) : Collections.<Integer>emptyList();
             }

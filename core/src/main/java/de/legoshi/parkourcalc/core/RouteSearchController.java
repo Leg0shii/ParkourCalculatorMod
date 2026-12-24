@@ -4847,6 +4847,15 @@ public final class RouteSearchController {
         engineRows = null;
     }
 
+    private void engineLandedFirst() {
+        List<InputRow> had = engineRows;
+        synchronized (frontLock) {
+            if (had == null || frontRun == null || frontRows != null) return;
+            frontSource = "plan";
+            frontRows = had;
+        }
+    }
+
     private boolean engineGoesOn(Object run, int threads, WaveRoute build, StringBuffer note) throws InterruptedException {
         RouteEngine on = engine;
         Thread runs = engineRuns;
@@ -6575,6 +6584,7 @@ public final class RouteSearchController {
                 if (retryRow < 0) startExact(template, null);
                 if (retryRow < 0) {
                     startFront(index, template, g, patches);
+                    engineLandedFirst();
                     if (frontShare > 0) s.setWorkers(fast.workers(mainWorkers()));
                 }
                 if (probeEarly && !probing && fastModel && probe == null && retryRow < 0 && !retryRange().isEmpty()) {

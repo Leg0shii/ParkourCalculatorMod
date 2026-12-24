@@ -43,8 +43,8 @@ final class PlanMovesFloorWalls {
         return ON && !c.alongWalls && !c.walls && c.side == null && c.start != null && c.held == null && c.grab == null && odds.worth(c.miss);
     }
 
-    void tell(double miss, boolean landed) {
-        odds.tell(miss, landed);
+    void tell(double miss, boolean landed, double price) {
+        odds.pay(miss, landed, price);
     }
 
     List<Start> starts(PlanCandidate c) {
