@@ -56,6 +56,10 @@ public interface RouteSmoother {
             meter.get();
         }
 
+        Task part(int[] from, float[] turned, long nanos) {
+            return new Task(world, worlds, origin, goal, rect, viaTick, via, from, turned, threads, nanos, this::over);
+        }
+
         public int ticks() {
             return keys.length;
         }

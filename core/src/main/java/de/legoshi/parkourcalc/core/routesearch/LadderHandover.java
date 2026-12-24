@@ -61,15 +61,15 @@ final class LadderHandover {
         return RouteTrend.climbs(p) && speed(p, axis) == 0.0;
     }
 
-    private static double at(FastPlayer p, int axis) {
+    static double at(FastPlayer p, int axis) {
         return axis == 0 ? p.posX : p.posZ;
     }
 
-    private static double speed(FastPlayer p, int axis) {
+    static double speed(FastPlayer p, int axis) {
         return axis == 0 ? p.motionX : p.motionZ;
     }
 
-    private static void put(FastPlayer p, int axis, double at, double speed) {
+    static void put(FastPlayer p, int axis, double at, double speed) {
         if (axis == 0) {
             p.minX += at - p.posX;
             p.maxX += at - p.posX;
