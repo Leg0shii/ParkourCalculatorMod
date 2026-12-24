@@ -127,6 +127,7 @@ final class RouteOrderFlight {
     private static final double SAME_SIDE = 0.05;
     private static final double SNEAKING = 0.3 * 0.98 * Math.sqrt(2.0);
     private static final double WISH = 0.05;
+    double wishes = WISH;
     private static final double STRAIGHT = 0.98;
 
     static final class Tiles {
@@ -1075,13 +1076,14 @@ final class RouteOrderFlight {
         return true;
     }
 
-    private boolean once(RouteOrderLabel label, int hops, double wishX, double wishZ, List<double[]> goal, double most) {
+    private boolean ready(RouteOrderLabel label, int hops, List<double[]> goal) {
         RunGroup.check();
+        laned = false;
         if (!laid(label, hops)) {
             return false;
         }
         RouteOrderLabel anchor = chain.get(0).before;
-        RouteOrderLabel known = label.before.x == null ? anchor : label.before;
+        RouteOrderLabel known = label.before.x == null || anchor.hull != null || label.before.hull != null ? anchor : label.before;
         int from = anchor.tick;
         if (goal != null) {
             RouteOrderLabel last = chain.get(chain.size() - 1);
@@ -1166,11 +1168,24 @@ final class RouteOrderFlight {
                 relax.leanZ[e.getKey()] = LEANS * e.getValue()[1];
             }
         }
-        startX = known.x[from];
-        startZ = known.z[from];
-        startMoveX = anchor.before == null ? moving(anchor.moveX) : anchor.moves(known, 0);
-        startMoveZ = anchor.before == null ? moving(anchor.moveZ) : anchor.moves(known, 1);
+        startX = anchor.hull != null ? 0.0 : known.x[from];
+        startZ = anchor.hull != null ? 0.0 : known.z[from];
+        startMoveX = anchor.before == null ? moving(anchor.moveX) : anchor.hull != null ? 0.0 : anchor.moves(known, 0);
+        startMoveZ = anchor.before == null ? moving(anchor.moveZ) : anchor.hull != null ? 0.0 : anchor.moves(known, 1);
+        if (anchor.hull != null) {
+            starts(anchor.hull);
+        }
         glide();
+        return true;
+    }
+
+    private boolean once(RouteOrderLabel label, int hops, double wishX, double wishZ, List<double[]> goal, double most) {
+        if (!ready(label, hops, goal)) {
+            return false;
+        }
+        RouteOrderLabel anchor = chain.get(0).before;
+        RouteOrderLabel known = label.before.x == null || anchor.hull != null || label.before.hull != null ? anchor : label.before;
+        int from = anchor.tick;
         label.miss = settle(wishX, wishZ, most);
         label.miss = label.miss > most || !firms ? label.miss : firm(label.miss, wishX, wishZ, most);
         label.leaps = leaps();
@@ -1203,6 +1218,627 @@ final class RouteOrderFlight {
     private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.order.beside", "0.15"));
     private static final int GROWS = 1;
     private static final double GROWS_OFF = 0.09;
+
+    private static final double SETS_HOPELESS = Double.parseDouble(System.getProperty("pkc.order.setsHopeless", "0.0025"));
+    private RouteOrderLanes ways;
+    private double[] rests = new double[0];
+    private static final int LANE_ROUNDS = Integer.getInteger("pkc.order.laneRounds", 8);
+    long lays;
+    long refusals;
+
+    boolean opens(RouteOrderLabel label, int hops, List<double[]> goal) {
+        long t0 = System.nanoTime();
+        boolean out = opened(label, hops, goal);
+        RouteOrderDual.SPENT[11] += System.nanoTime() - t0;
+        RouteOrderDual.SPENT[12]++;
+        return out;
+    }
+
+    private boolean opened(RouteOrderLabel label, int hops, List<double[]> goal) {
+        if (!ready(label, hops, goal)) {
+            return false;
+        }
+        ways = ways == null ? new RouteOrderLanes(most) : ways;
+        if (!boxes()) {
+            label.miss = UNSTOOD;
+            refusals++;
+            return false;
+        }
+        for (int t = 0; t <= n; t++) {
+            if (!lanes(t)) {
+                label.miss = UNSTOOD;
+                refusals++;
+                return false;
+            }
+        }
+        rests = rests.length < 4 * (n + 1) ? new double[4 * (n + 9)] : rests;
+        for (int t = 0; t <= n; t++) {
+            for (int side = 0; side < 4; side++) {
+                rests[4 * t + side] = relax.bound(t, side);
+            }
+        }
+        laned = true;
+        relax.hopeless = presses && hops == 1 ? SETS_HOPELESS : relax.hopeless;
+        return true;
+    }
+
+    boolean along(RouteOrderLabel label, int hops, List<double[]> goal, double most) {
+        if (!opens(label, hops, goal)) {
+            return false;
+        }
+        double[][] path = new double[n + 1][];
+        for (RouteOrderLabel to : chain) {
+            int at = to.before.tick - offset;
+            double[][] own = to.path;
+            for (int t = at; t <= to.tick - offset; t++) {
+                path[t] = own == null ? path[at] == null ? new double[]{startX, startZ} : path[at] : own[t - at];
+            }
+        }
+        double miss = chained(most);
+        joined = "";
+        if (miss > most) {
+            miss = Math.min(miss, through(path, 0.0, 0.0, most));
+        }
+        if (miss <= most) {
+            miss = firm(miss, 0.0, 0.0, most);
+        }
+        label.miss = miss;
+        label.leaps = leaps();
+        label.sides = every();
+        label.loads = loads();
+        label.rows = heavy();
+        label.worths = worths();
+        label.prices = paid();
+        keep(label, chain.get(0).before, offset);
+        return miss <= most;
+    }
+
+    private boolean stays() {
+        return runs[0] && chain.get(0).before.hull != null;
+    }
+
+    private boolean boxes() {
+        double x0 = startX;
+        double x1 = startX;
+        double z0 = startZ;
+        double z1 = startZ;
+        double u0 = startMoveX;
+        double u1 = startMoveX;
+        double w0 = startMoveZ;
+        double w1 = startMoveZ;
+        for (double[] at : chain.get(0).before.hull == null ? new double[0][] : chain.get(0).before.hull) {
+            x0 = Math.min(x0, at[0]);
+            x1 = Math.max(x1, at[0]);
+            z0 = Math.min(z0, at[1]);
+            z1 = Math.max(z1, at[1]);
+            u0 = Math.min(u0, at[2]);
+            u1 = Math.max(u1, at[2]);
+            w0 = Math.min(w0, at[3]);
+            w1 = Math.max(w1, at[3]);
+        }
+        double[] least = new double[2 * (n + 1)];
+        double[] most = new double[2 * (n + 1)];
+        for (int t = 0; t <= n; t++) {
+            if (halted(true, t) && t > 0) {
+                x0 = relax.halt(true, t);
+                x1 = x0;
+                u0 = 0.0;
+                u1 = 0.0;
+            }
+            if (halted(false, t) && t > 0) {
+                z0 = relax.halt(false, t);
+                z1 = z0;
+                w0 = 0.0;
+                w1 = 0.0;
+            }
+            List<double[]> on = stands.get(t);
+            if (on != null && !on.isEmpty() && (t > 0 || stays())) {
+                double[] all = {Double.MAX_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE};
+                for (double[] r : on) {
+                    all[0] = Math.min(all[0], r[0]);
+                    all[1] = Math.max(all[1], r[1]);
+                    all[2] = Math.min(all[2], r[2]);
+                    all[3] = Math.max(all[3], r[3]);
+                }
+                if (!halted(true, t)) {
+                    x0 = Math.max(x0, all[0]);
+                    x1 = Math.min(x1, all[1]);
+                }
+                if (!halted(false, t)) {
+                    z0 = Math.max(z0, all[2]);
+                    z1 = Math.min(z1, all[3]);
+                }
+                if (x0 > x1 + SAME || z0 > z1 + SAME) {
+                    return false;
+                }
+            }
+            ways.lowX[t] = x0;
+            ways.highX[t] = x1;
+            ways.lowZ[t] = z0;
+            ways.highZ[t] = z1;
+            if (t == n) {
+                break;
+            }
+            double push = relax.push[t];
+            double drag = relax.drag[t];
+            boolean slow = bars[t] && t > 0;
+            least[2 * t] = slow ? -PlanReach.SLIDE : u0 - push;
+            most[2 * t] = slow ? PlanReach.SLIDE : u1 + push;
+            least[2 * t + 1] = slow ? -PlanReach.SLIDE : w0 - push;
+            most[2 * t + 1] = slow ? PlanReach.SLIDE : w1 + push;
+            x0 += least[2 * t];
+            x1 += most[2 * t];
+            z0 += least[2 * t + 1];
+            z1 += most[2 * t + 1];
+            u0 = drag * least[2 * t];
+            u1 = drag * most[2 * t];
+            w0 = drag * least[2 * t + 1];
+            w1 = drag * most[2 * t + 1];
+        }
+        for (int t = n - 1; t >= 0; t--) {
+            if (!halted(true, t)) {
+                ways.lowX[t] = Math.max(ways.lowX[t], ways.lowX[t + 1] - most[2 * t]);
+                ways.highX[t] = Math.min(ways.highX[t], ways.highX[t + 1] - least[2 * t]);
+            }
+            if (!halted(false, t)) {
+                ways.lowZ[t] = Math.max(ways.lowZ[t], ways.lowZ[t + 1] - most[2 * t + 1]);
+                ways.highZ[t] = Math.min(ways.highZ[t], ways.highZ[t + 1] - least[2 * t + 1]);
+            }
+            if (ways.lowX[t] > ways.highX[t] + SAME || ways.lowZ[t] > ways.highZ[t] + SAME) {
+                return false;
+            }
+        }
+        double before0 = ways.lowZ[0];
+        double before1 = ways.highZ[0];
+        for (int t = 0; t <= n; t++) {
+            double own0 = ways.lowZ[t];
+            double own1 = ways.highZ[t];
+            if (!halted(false, t) && t > 0) {
+                ways.lowZ[t] = Math.min(own0, before0);
+                ways.highZ[t] = Math.max(own1, before1);
+            }
+            before0 = own0;
+            before1 = own1;
+            if (!halted(true, t) && t < n) {
+                ways.lowX[t] = Math.min(ways.lowX[t], ways.lowX[t + 1]);
+                ways.highX[t] = Math.max(ways.highX[t], ways.highX[t + 1]);
+            }
+        }
+        return true;
+    }
+
+    private boolean lanes(int t) {
+        double feet = (t < n ? low[t] : y[n]) + SAME;
+        double head = (t < n ? high[t] : y[n]) + BODY - SAME;
+        boolean timed = !scene.changing.isEmpty() && t > 0;
+        List<double[]> on = stands.get(t);
+        on = on == null || (t == 0 ? !stays() : on.size() < 2) ? null : on;
+        boolean slides = t < n && slips[t];
+        if (!ways.asks(t, timed || slides ? offset + t : -1, feet, slides ? head + y[t] * 1024.0 : head, clear, inside, slides, on)) {
+            return ways.opens(t);
+        }
+        ways.walls();
+        for (int x = (int) Math.floor(ways.lowX[t]); x <= (int) Math.floor(ways.highX[t]); x++) {
+            for (int z = (int) Math.floor(ways.lowZ[t]); z <= (int) Math.floor(ways.highZ[t]); z++) {
+                List<double[]> all = timed ? scene.at(x + 0.5, z + 0.5, offset + t, Double.NaN, 0.0, Double.NaN) : scene.at(x + 0.5, z + 0.5);
+                for (int i = 0; i < all.size(); i++) {
+                    double[] b = all.get(i);
+                    if (b[4] < head && b[5] > feet) {
+                        ways.wall(b, t);
+                    }
+                }
+            }
+        }
+        for (int i = 0; t < n && slips[t] && i < map.ladders.length; i++) {
+            if (!map.ladders[i].wet() && map.ladders[i].spans(y[t])) {
+                ways.wall(scene.column(map.ladders[i]), t);
+            }
+        }
+        return ways.keeps(t, ways.cut(t, clear, on, inside));
+    }
+
+    private void lay() {
+        long t0 = System.nanoTime();
+        laying();
+        RouteOrderDual.SPENT[6] += System.nanoTime() - t0;
+    }
+
+    private static final int OPEN = RouteOrderLanes.CORNERS ? 4 : 0;
+
+    private void laying() {
+        lays++;
+        for (int t = 0; t <= n; t++) {
+            double[] r = ways.lane(t);
+            double x0 = -rests[4 * t];
+            double x1 = rests[4 * t + 1];
+            double z0 = -rests[4 * t + 2];
+            double z1 = rests[4 * t + 3];
+            if (r != null) {
+                x0 = Math.max(x0, r[0]);
+                x1 = Math.min(x1, r[1]);
+                z0 = Math.max(z0, r[2]);
+                z1 = Math.min(z1, r[3]);
+                double[] was = t == 0 ? null : ways.lane(t - 1);
+                if (was != null && was != r && !halted(true, t) && !halted(false, t - 1) && (RouteOrderLanes.CORNERS ? ways.late(t, relax.placeX) : ways.crossesByX(t, relax.placeX, relax.placeZ))) {
+                    x0 = Math.max(x0, was[OPEN]);
+                    x1 = Math.min(x1, was[OPEN + 1]);
+                }
+                double[] next = t == n ? null : ways.lane(t + 1);
+                if (RouteOrderLanes.CORNERS && next != null && next != r && !halted(true, t) && !halted(true, t + 1) && !halted(false, t) && !ways.late(t + 1, relax.placeX)) {
+                    x0 = Math.max(x0, next[OPEN]);
+                    x1 = Math.min(x1, next[OPEN + 1]);
+                }
+                if (next != null && next != r && !halted(true, t + 1) && !halted(false, t) && (RouteOrderLanes.CORNERS || !ways.crossesByX(t + 1, relax.placeX, relax.placeZ))) {
+                    z0 = Math.max(z0, next[OPEN + 2]);
+                    z1 = Math.min(z1, next[OPEN + 3]);
+                }
+            }
+            if (!halted(true, t)) {
+                put(t, 0, -x0);
+                put(t, 1, x1);
+            }
+            if (!halted(false, t)) {
+                put(t, 2, -z0);
+                put(t, 3, z1);
+            }
+        }
+    }
+
+    double[] laid() {
+        double[] out = new double[4 * (n + 1)];
+        for (int t = 0; t <= n; t++) {
+            for (int side = 0; side < 4; side++) {
+                out[4 * t + side] = relax.bound(t, side);
+            }
+        }
+        return out;
+    }
+
+    String joined = "";
+
+    private double chained(double most) {
+        double[] all = Arrays.copyOf(rests, 4 * (n + 1));
+        for (RouteOrderLabel to : chain) {
+            int at = to.before.tick - offset;
+            for (int i = 0; to.lanes != null && i < to.lanes.length; i++) {
+                all[4 * at + i] = Math.min(all[4 * at + i], to.lanes[i]);
+            }
+        }
+        for (int t = 0; t <= n; t++) {
+            for (int side = 0; side < 4; side++) {
+                if (!halted(side < 2, t)) {
+                    put(t, side, all[4 * t + side]);
+                }
+            }
+        }
+        return slowly(0.0, 0.0, most);
+    }
+
+    private void put(int t, int side, double limit) {
+        if (limit < RouteOrderLanes.FAR) {
+            relax.row(t, side, limit);
+        } else if (relax.bound(t, side) < RouteOrderLanes.FAR) {
+            relax.clear(t, side);
+        }
+    }
+
+    double loosely(double wishX, double wishZ, double most) {
+        for (int t = 0; t <= n; t++) {
+            for (int side = 0; side < 4; side++) {
+                put(t, side, rests[4 * t + side]);
+            }
+        }
+        return slowly(wishX, wishZ, most);
+    }
+
+    private double[] aims;
+
+    double[] furthest(RouteOrderLabel label, double[] towards, double most) {
+        if (!ready(label, 1, null)) {
+            return null;
+        }
+        laned = true;
+        for (int t = 0; t <= n; t++) {
+            relax.placeX[t] = label.path[t][0];
+            relax.placeZ[t] = label.path[t][1];
+            for (int side = 0; side < 4; side++) {
+                if (!halted(side < 2, t)) {
+                    put(t, side, Math.min(relax.bound(t, side), label.lanes[4 * t + side]));
+                }
+            }
+        }
+        double much = Far.of(Far.of(towards[0], towards[1]), Far.of(towards[2], towards[3]) / AHEAD);
+        if (!(much > 0.0)) {
+            return null;
+        }
+        aims = new double[4];
+        for (int i = 0; i < 4; i++) {
+            aims[i] = WISH * towards[i] / much;
+        }
+        double miss = slowly(0.0, 0.0, most);
+        aims = null;
+        return miss <= most ? last() : null;
+    }
+
+    double restarted(double wishX, double wishZ, double most) {
+        relax.starts(chain.get(0).before.hull, startX, startZ, startMoveX, startMoveZ);
+        return slowly(wishX, wishZ, most);
+    }
+
+    private double slowly(double wishX, double wishZ, double most) {
+        long t0 = System.nanoTime();
+        double out = slowed(wishX, wishZ, most);
+        RouteOrderDual.SPENT[8] += System.nanoTime() - t0;
+        RouteOrderDual.SPENT[10] += n;
+        RouteOrderDual.SPENT[9]++;
+        return out;
+    }
+
+    private double slowed(double wishX, double wishZ, double most) {
+        double miss = 0.0;
+        for (int round = 0; round < 6; round++) {
+            solved++;
+            miss = aims == null ? relax.solve(WISH * wishX, WISH * wishZ, AHEAD) : relax.solve(aims);
+            if (miss > Math.max(GIVE_UP, 9.0 * most)) {
+                return miss;
+            }
+            boolean more = false;
+            for (int t = done + 1; t < n; t++) {
+                more |= free(t);
+                more |= holds[t] && hangs(t) && slowed(t);
+            }
+            if (!more) {
+                return miss;
+            }
+        }
+        return miss;
+    }
+
+    double through(double[][] path, double wishX, double wishZ, double most) {
+        return through(path, wishX, wishZ, LANE_ROUNDS, most);
+    }
+
+    double through(double[][] path, double wishX, double wishZ, int rounds, double most) {
+        for (int t = 0; path != null && t <= n; t++) {
+            relax.placeX[t] = path[t][0];
+            relax.placeZ[t] = path[t][1];
+        }
+        ways.allow(n);
+        Set<Long> seen = new HashSet<Long>();
+        double least = Double.POSITIVE_INFINITY;
+        for (int round = 0; round < rounds; round++) {
+            long t0 = System.nanoTime();
+            double cost = ways.choose(0, n, relax.placeX, relax.placeZ);
+            RouteOrderDual.SPENT[7] += System.nanoTime() - t0;
+            if (cost == Double.POSITIVE_INFINITY) {
+                return least;
+            }
+            if (!seen.add(ways.mark(n))) {
+                int heavy = heavy(most);
+                if (heavy < 0) {
+                    return least;
+                }
+                ways.ban(heavy);
+                continue;
+            }
+            lay();
+            double miss = slowly(wishX, wishZ, most);
+            if (miss <= most) {
+                return miss;
+            }
+            least = Math.min(least, miss);
+        }
+        return least;
+    }
+
+    private static final int EASES = Integer.getInteger("pkc.order.setsEases", 4);
+    private static final int EASED = Integer.getInteger("pkc.order.setsEased", 4);
+    private static final double PUSHED = Double.parseDouble(System.getProperty("pkc.order.setsPushed", "0.5"));
+    private static final double GAINS = 0.004;
+    int eased;
+
+    void eases(double wishX, double wishZ, double enough, double most) {
+        Set<Long> seen = new HashSet<Long>();
+        seen.add(ways.mark(n));
+        double best = wished(wishX, wishZ);
+        double[][] path = path(0);
+        int[] lanes = Arrays.copyOf(ways.chosen, n + 1);
+        boolean moved = true;
+        boolean stands = true;
+        for (int round = 0; round < EASES && moved && best < enough; round++) {
+            moved = false;
+            for (int[] at : tight()) {
+                guided(path);
+                System.arraycopy(lanes, 0, ways.chosen, 0, n + 1);
+                ways.allow(n);
+                ways.ban(at[0]);
+                double off = ways.choose(0, n, relax.placeX, relax.placeZ);
+                ways.allow(n);
+                if (off > PUSHED * PUSHED || !seen.add(ways.mark(n))) {
+                    continue;
+                }
+                guided(path);
+                lay();
+                stands = false;
+                eased++;
+                if (slowly(wishX, wishZ, most) <= most && wished(wishX, wishZ) > best + GAINS) {
+                    best = wished(wishX, wishZ);
+                    path = path(0);
+                    lanes = Arrays.copyOf(ways.chosen, n + 1);
+                    stands = true;
+                    moved = true;
+                    break;
+                }
+            }
+        }
+        if (!stands) {
+            guided(path);
+            System.arraycopy(lanes, 0, ways.chosen, 0, n + 1);
+            lay();
+            slowly(wishX, wishZ, most);
+        }
+    }
+
+    private double wished(double wishX, double wishZ) {
+        double[] at = last();
+        return wishX * (at[0] + AHEAD * at[2]) + wishZ * (at[1] + AHEAD * at[3]);
+    }
+
+    private void guided(double[][] path) {
+        for (int t = 0; t <= n; t++) {
+            relax.placeX[t] = path[t][0];
+            relax.placeZ[t] = path[t][1];
+        }
+    }
+
+    private int holds(int t, int side) {
+        double limit = relax.bound(t, side);
+        for (int by : new int[]{t, side < 2 ? t - 1 : t + 1, t + 1}) {
+            double[] r = by < 0 || by > n || ways.lanes(by) < 2 ? null : ways.lane(by);
+            int at = by == t ? side : OPEN + side;
+            if (r != null && Math.abs(((side & 1) == 0 ? -r[at] : r[at]) - limit) < SAME) {
+                return by;
+            }
+        }
+        return -1;
+    }
+
+    private List<int[]> tight() {
+        List<int[]> out = new ArrayList<int[]>();
+        List<Double> prices = new ArrayList<Double>();
+        for (int t = 0; t <= n; t++) {
+            for (int side = 0; side < 4; side++) {
+                double price = relax.bound(t, side) < RouteOrderLanes.FAR ? relax.price(t, side) : 0.0;
+                int by = price > 1.0e-6 ? holds(t, side) : -1;
+                if (by >= 0) {
+                    int i = 0;
+                    while (i < out.size() && prices.get(i) >= price) {
+                        i++;
+                    }
+                    if (i < EASED) {
+                        out.add(i, new int[]{by, side});
+                        prices.add(i, price);
+                    }
+                }
+            }
+        }
+        return out.size() > EASED ? out.subList(0, EASED) : out;
+    }
+
+    private int heavy(double most) {
+        int out = -1;
+        double heaviest = 0.0;
+        for (int t = 0; t <= n; t++) {
+            double[] r = ways.lane(t);
+            if (r == null || ways.lanes(t) < 2) {
+                continue;
+            }
+            for (int side = 0; side < 4; side++) {
+                double limit = (side & 1) == 0 ? -r[side] : r[side];
+                double price = relax.bound(t, side) >= limit - SAME ? relax.price(t, side) : 0.0;
+                if (price > heaviest) {
+                    heaviest = price;
+                    out = t;
+                }
+            }
+        }
+        return out;
+    }
+
+    double onward(double wishX, double wishZ, double most) {
+        return slowly(wishX, wishZ, most);
+    }
+
+    void keeps(RouteOrderLabel label) {
+        keep(label, chain.get(0).before, offset);
+    }
+
+    double[][] guess(RouteOrderLabel label, double[][] flown) {
+        double[][] hull = label.before.hull;
+        double x = hull == null ? startX : 0.0;
+        double z = hull == null ? startZ : 0.0;
+        for (int i = 0; hull != null && i < hull.length; i++) {
+            x += hull[i][0] / hull.length;
+            z += hull[i][1] / hull.length;
+        }
+        double[][] out = new double[n + 1][];
+        int run = n + 1 - flown.length;
+        for (int t = 0; t <= n; t++) {
+            double much = run == 0 ? 1.0 : Math.min(1.0, (double) t / run);
+            out[t] = t >= run ? flown[t - run] : new double[]{x + much * (flown[0][0] - x), z + much * (flown[0][1] - z)};
+        }
+        return out;
+    }
+
+    long way() {
+        return ways.mark(n);
+    }
+
+    double[][] path(int hopsBack) {
+        int from = hopsBack == 0 ? 0 : chain.get(chain.size() - hopsBack).before.tick - offset;
+        double[][] out = new double[n - from + 1][];
+        for (int t = from; t <= n; t++) {
+            out[t - from] = new double[]{relax.placeX[t], relax.placeZ[t]};
+        }
+        return out;
+    }
+
+    private void starts(double[][] hull) {
+        for (double[] one : hull) {
+            startX += one[0] / hull.length;
+            startZ += one[1] / hull.length;
+            startMoveX += one[2] / hull.length;
+            startMoveZ += one[3] / hull.length;
+        }
+        relax.starts(hull, startX, startZ, startMoveX, startMoveZ);
+    }
+
+    double[] lands(int k) {
+        double drag = relax.drag[k - 1];
+        double fromX = halted(true, k - 1) ? relax.halt(true, k - 1) : relax.placeX[k - 1];
+        double fromZ = halted(false, k - 1) ? relax.halt(false, k - 1) : relax.placeZ[k - 1];
+        return new double[]{relax.placeX[k], relax.placeZ[k], moving(drag * (relax.placeX[k] - fromX)), moving(drag * (relax.placeZ[k] - fromZ))};
+    }
+
+    double[] startPull() {
+        return relax.startPull();
+    }
+
+    double leans(double wishX, double wishZ, double most) {
+        return settle(wishX, wishZ, most);
+    }
+
+    String told() {
+        StringBuilder out = new StringBuilder();
+        for (int t = 0; t <= n; t++) {
+            if (t < n && hop[t] < chain.size() && t < n) {
+                continue;
+            }
+            out.append(String.format(Locale.ROOT, " | %d y %.2f at %.3f %.3f", t + offset, y[t], relax.placeX[t], relax.placeZ[t]));
+            for (int side = 0; side < RouteOrderDual.SIDES; side++) {
+                double limit = relax.bound(t, side);
+                out.append(limit < 1.0e8 ? String.format(Locale.ROOT, " %s %.3f%s", new String[]{"x>", "x<", "z>", "z<"}[side], (side & 1) == 0 ? -limit : limit, walls[side][t] == null ? "" : "w") : "");
+            }
+        }
+        return out.toString();
+    }
+
+    double[] before() {
+        return lands(chain.get(chain.size() - 1).before.tick - offset);
+    }
+
+    double[] last() {
+        return lands(n);
+    }
+
+    void teaches(double apart, int most) {
+        for (int i = 0; i + 1 < chain.size(); i++) {
+            RouteOrderLabel to = chain.get(i);
+            if (to.hull != null) {
+                to.teach(lands(to.tick - offset), apart, most);
+            }
+        }
+    }
 
     private double[][] leaps() {
         double[][] out = new double[chain.size()][];
@@ -1457,7 +2093,12 @@ final class RouteOrderFlight {
         }
     }
 
+    private boolean laned;
+
     private double settle(double wishX, double wishZ, double most) {
+        if (laned) {
+            return slowly(wishX, wishZ, most);
+        }
         double miss = 0.0;
         boolean open = true;
         boolean rough = ROUGH > 0.0 && !relax.patient;
@@ -1466,7 +2107,7 @@ final class RouteOrderFlight {
         for (int round = 0; round < ROUNDS && open; round++) {
             solved++;
             relax.roughly = rough ? ROUGH : 0.0;
-            miss = relax.solve(WISH * wishX, WISH * wishZ, AHEAD);
+            miss = relax.solve(wishes * wishX, wishes * wishZ, AHEAD);
             relax.roughly = 0.0;
             if (real == null && (miss > Math.max(GIVE_UP, 9.0 * most) || miss > 2.0 * enough)) {
                 break;
@@ -1811,6 +2452,21 @@ final class RouteOrderFlight {
     String lacking = "";
     private double enough = Double.POSITIVE_INFINITY;
 
+    int heaviest() {
+        int out = -1;
+        double most = 0.0;
+        for (int t = 0; t <= n; t++) {
+            for (int which = 0; which < 2 * RouteOrderDual.STEP; which++) {
+                double price = relax.price(t, which);
+                if (price > most) {
+                    most = price;
+                    out = offset + t;
+                }
+            }
+        }
+        return out;
+    }
+
     String prices() {
         StringBuilder out = new StringBuilder();
         List<int[]> all = new ArrayList<int[]>();
@@ -2080,11 +2736,52 @@ final class RouteOrderFlight {
         relax.bears = miss;
     }
 
+    boolean flies(RouteOrderLabel label, double[][] path, double wishX, double wishZ, List<double[]> goal, double most) {
+        if (!opens(label, Integer.MAX_VALUE, goal)) {
+            return false;
+        }
+        double miss = through(path, wishX, wishZ, fits);
+        if (miss > fits) {
+            guided(path);
+            ways.allow(n);
+            ways.choose(0, n, relax.placeX, relax.placeZ);
+            lay();
+            miss = slowly(wishX, wishZ, fits);
+        }
+        miss = firm(miss, wishX, wishZ, most);
+        label.miss = miss;
+        keep(label, chain.get(0).before, offset);
+        return miss <= most;
+    }
+
+    private double shifts(double miss, double wishX, double wishZ, double most) {
+        int[] lanes = Arrays.copyOf(ways.chosen, n + 1);
+        long mark = ways.mark(n);
+        double[][] path = path(0);
+        ways.allow(n);
+        ways.choose(0, n, relax.placeX, relax.placeZ);
+        if (ways.mark(n) == mark) {
+            return miss;
+        }
+        lay();
+        double anew = firm(slowly(wishX, wishZ, most), wishX, wishZ, most);
+        if (anew < miss) {
+            return anew;
+        }
+        guided(path);
+        System.arraycopy(lanes, 0, ways.chosen, 0, n + 1);
+        lay();
+        return firm(slowly(wishX, wishZ, most), wishX, wishZ, most);
+    }
+
     double again(double wishX, double wishZ, double most) {
         Object[] before = relax.saved(7);
         double miss = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
         if (miss <= Math.max(fits, relax.bears)) {
             return miss;
+        }
+        if (laned) {
+            return shifts(miss, wishX, wishZ, most);
         }
         boolean lost = relax.lost;
         Object[] known = relax.saved(8);
@@ -2131,8 +2828,8 @@ final class RouteOrderFlight {
     }
 
     private void keep(RouteOrderLabel label, RouteOrderLabel known, int from) {
-        double[] x = Arrays.copyOf(known.x, label.tick + 1);
-        double[] z = Arrays.copyOf(known.z, label.tick + 1);
+        double[] x = known.x == null ? new double[label.tick + 1] : Arrays.copyOf(known.x, label.tick + 1);
+        double[] z = known.z == null ? new double[label.tick + 1] : Arrays.copyOf(known.z, label.tick + 1);
         System.arraycopy(relax.placeX, 0, x, from, n + 1);
         System.arraycopy(relax.placeZ, 0, z, from, n + 1);
         label.drag = relax.drag[n - 1];
@@ -2278,7 +2975,7 @@ final class RouteOrderFlight {
         }
         double fromX = halted(true, t - 1) ? relax.halt(true, t - 1) : relax.placeX[t - 1];
         double fromZ = halted(false, t - 1) ? relax.halt(false, t - 1) : relax.placeZ[t - 1];
-        return scene.at(x, z, offset + t, fromX, y[t - 1], fromZ);
+        return scene.at(x, z, since + offset + t, fromX, y[t - 1], fromZ);
     }
 
     private boolean beside(int t) {
@@ -2504,6 +3201,8 @@ final class RouteOrderFlight {
         }
         if (known == null && real == null && follows != null && offset + t < follows.length && follows[offset + t] != null) {
             known = home(stands.get(t), follows[offset + t][0], follows[offset + t][1]);
+            double[] before = shuns && known == null && lands[t] && offset + t > 0 ? follows[offset + t - 1] : null;
+            known = before == null ? known : home(stands.get(t), before[0], before[1]);
         }
         return known == null || REACHES && !holds(stands.get(t), known) ? nearest : known;
     }
@@ -2641,6 +3340,93 @@ final class RouteOrderFlight {
         return side == 0 ? b[1] : side == 1 ? b[0] : side == 2 ? b[3] : b[2];
     }
 
+    double[][] led(RouteOrderLabel label) {
+        if (n < 1 || label.before.x == null) {
+            return null;
+        }
+        int leg = chain.size() - 1;
+        int from = label.before.tick - offset;
+        int until = label.tick - offset;
+        boolean was = shortly;
+        shortly = true;
+        double[] start = {label.before.x[label.before.tick], label.before.z[label.before.tick]};
+        double[][] found = trail(chain.get(leg), from, until, start, start);
+        shortly = was;
+        if (found == null) {
+            return null;
+        }
+        double[][] out = new double[label.tick + 1][];
+        for (int t = label.before.tick + 1; t <= label.tick; t++) {
+            out[t] = found[t - label.before.tick];
+        }
+        return out;
+    }
+
+    int since;
+    double swept;
+
+    private static final int SWEEP_TICKS = Integer.getInteger("pkc.atlas.sweepTicks", 28);
+
+    double[][] swept(RouteOrderLabel label, double wishX, double wishZ) {
+        swept = Double.POSITIVE_INFINITY;
+        if (n < 1 || label.before.x == null) {
+            return null;
+        }
+        RouteOrderLabel at = label.before;
+        while (label.tick - at.tick < SWEEP_TICKS && at.before != null && at.before.x != null && at.before.tick >= offset) {
+            at = at.before;
+        }
+        return new RouteAtlasSweep(this, at.tick - offset, label.tick - offset).run(at.x[at.tick], at.z[at.tick], at.moveX, at.moveZ, wishX, wishZ, offset, label.tick);
+    }
+
+    String costs(RouteOrderLabel label, double[][] real) {
+        return new RouteAtlasSweep(this, 0, label.tick - offset).costs(real, offset);
+    }
+
+    String near(int tick, double x, double z) {
+        int t = tick - offset;
+        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, " y %.2f body %.2f %.2f%s", y[t], low(t), high(t), runs[t] ? " runs" : lands[t] ? " lands" : ""));
+        for (double[] r : stands.get(t) == null ? Collections.<double[]>emptyList() : stands.get(t)) {
+            out.append(gap(r, new double[]{x, x, z, z}) < 1.0 ? String.format(Locale.ROOT, " on[%.2f %.2f %.2f %.2f]", r[0], r[1], r[2], r[3]) : "");
+        }
+        for (double[] b : scene.at(x, z)) {
+            out.append(b[4] < high(t) - SAME && b[5] > low(t) + SAME ? String.format(Locale.ROOT, " %s[%.2f %.2f %.2f %.2f, %.1f %.1f]", inside(b, x, z) ? "IN" : "", b[0], b[1], b[2], b[3], b[4], b[5]) : "");
+        }
+        return out.toString();
+    }
+
+    double push(int t) {
+        return relax.push[t];
+    }
+
+    double drag(int t) {
+        return relax.drag[t];
+    }
+
+    double halt(boolean alongX, int t) {
+        return relax.halt(alongX, t);
+    }
+
+    boolean slows(int t) {
+        return holds[t] || grips[t] >= 0;
+    }
+
+    List<double[]> stands(int t) {
+        return stands.get(t);
+    }
+
+    double low(int t) {
+        return t < n ? low[t] : y[n];
+    }
+
+    double high(int t) {
+        return (t < n ? high[t] : y[n]) + BODY;
+    }
+
+    List<double[]> blocks(double x, double z) {
+        return scene.at(x, z);
+    }
+
     private double[][] trail(int leg) {
         RouteOrderLabel to = chain.get(leg);
         if (trails[leg] == null) {
@@ -2681,7 +3467,8 @@ final class RouteOrderFlight {
                 cells = made(made, reach.within(cells, map.support[to.before.surface]), cells);
             }
             if (grips[k] >= 0) {
-                cells = cells == null ? null : made(made, reach.within(cells, map.strips[grips[k]]), cells);
+                PlanCells held = cells == null ? null : made(made, reach.within(cells, map.strips[grips[k]]), cells);
+                cells = held == null && shuns && cells != null && k > from && grips[k - 1] >= 0 ? map.strip(grips[k], y[k]) : held;
             }
             for (int i = 0; slips[k] && i < map.ladders.length; i++) {
                 cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : made(made, reach.off(cells, map.columns[i]), cells);
@@ -2701,6 +3488,8 @@ final class RouteOrderFlight {
         if (cells == null) {
             return null;
         }
+        double[] via = to.via;
+        int bend = via == null ? 0 : bend(layers, via, start, end);
         double[][] out = new double[until - from + 1][];
         end = shortly ? map.nearest(cells, null, start[0], start[1]) : end;
         double[] at = end;
@@ -2708,6 +3497,11 @@ final class RouteOrderFlight {
             double part = 1.0 / (k + 1);
             double aimX = k == until - from ? end[0] : at[0] + part * (start[0] - at[0]);
             double aimZ = k == until - from ? end[1] : at[1] + part * (start[1] - at[1]);
+            if (via != null && k >= bend && k < until - from) {
+                double much = 1.0 / (k - bend + 1);
+                aimX = at[0] + much * (via[0] - at[0]);
+                aimZ = at[1] + much * (via[1] - at[1]);
+            }
             PlanCells around = k == until - from ? null : reach.moved(map.only(at[0], at[1]), STRIDE, 0.0, 0.0);
             PlanCells near = around == null ? null : reach.within(around, layers[k]);
             at = map.nearest(near == null ? layers[k] : near, null, aimX, aimZ);
@@ -2738,6 +3532,67 @@ final class RouteOrderFlight {
         return out;
     }
 
+    private int bend(PlanCells[] layers, double[] via, double[] start, double[] end) {
+        double before = Far.of(via[0] - start[0], via[1] - start[1]);
+        double after = Far.of(via[0] - end[0], via[1] - end[1]);
+        int wished = (int) Math.round((layers.length - 1) * before / Math.max(1.0e-9, before + after));
+        double[] cell = new double[3];
+        int best = wished;
+        double least = Double.POSITIVE_INFINITY;
+        for (int k = 1; k + 1 < layers.length; k++) {
+            map.nearest(layers[k], null, via[0], via[1], cell);
+            double off = Far.of(cell[0] - via[0], cell[1] - via[1]) + 0.02 * Math.abs(k - wished);
+            best = off < least ? k : best;
+            least = Math.min(least, off);
+        }
+        return best;
+    }
+
+    List<double[]> vias() {
+        Map<List<Double>, double[]> out = new LinkedHashMap<List<Double>, double[]>();
+        for (int t = 1; t < n; t++) {
+            for (int side = 0; side < RouteOrderDual.SIDES && hop[t] == chain.size(); side++) {
+                double[] b = walls[side][t];
+                for (int corner = 0; corner < 4 && b != null; corner++) {
+                    double x = (corner & 1) == 0 ? b[0] - VIA : b[1] + VIA;
+                    double z = (corner & 2) == 0 ? b[2] - VIA : b[3] + VIA;
+                    out.put(Arrays.asList(x, z), new double[]{x, z});
+                }
+            }
+        }
+        return new ArrayList<double[]>(out.values());
+    }
+
+    private static final double VIA = 0.1;
+
+    String around(double[] via, Set<List<Double>> blocks) {
+        int leg = chain.size() - 1;
+        RouteOrderLabel to = chain.get(leg);
+        to.via = via;
+        double[][] known = trails[leg];
+        trails[leg] = null;
+        double[][] now = trail(leg);
+        trails[leg] = known;
+        StringBuilder out = new StringBuilder();
+        for (List<Double> one : blocks) {
+            out.append(Arrays.toString(around(now, new double[]{one.get(0), one.get(1), one.get(2), one.get(3)}))).append(' ');
+        }
+        return now.length == 0 ? null : out.toString();
+    }
+
+    Set<List<Double>> hits() {
+        Set<List<Double>> out = new java.util.LinkedHashSet<List<Double>>();
+        for (int t = 1; t < n; t++) {
+            for (int side = 0; side < RouteOrderDual.SIDES && hop[t] == chain.size(); side++) {
+                double[] b = walls[side][t];
+                if (b != null) {
+                    out.add(Arrays.asList(b[0], b[1], b[2], b[3]));
+                }
+            }
+        }
+        return out;
+    }
+
     private int along(int tick, double[] b, boolean anew) {
         int leg = hop[Math.min(tick, n - 1)] - 1;
         int[] order = around(trail(leg), b);
@@ -2763,7 +3618,7 @@ final class RouteOrderFlight {
                 double off = Math.max(0.0, ((order[i] & 1) == 0 ? 1.0 : -1.0) * (face(b, order[i]) - (order[i] < 2 ? relax.placeX[t] : relax.placeZ[t])));
                 int best = t > first && i > 0 && cost[t - first - 1][i - 1] <= cost[t - first - 1][i] ? i - 1 : i;
                 from[t - first][i] = best;
-                cost[t - first][i] = (t > first ? cost[t - first - 1][best] : 0.0) + off * off + (known >= 0 && known != order[i] ? BURIED : 0.0);
+                cost[t - first][i] = (t > first ? cost[t - first - 1][best] : 0.0) + off * off + (known >= 0 && known != order[i] ? BURIED : 0.0) + (shuns && buried(t, b, order[i]) ? BURIED : 0.0);
             }
         }
         int at = 0;
@@ -2774,6 +3629,15 @@ final class RouteOrderFlight {
             at = from[t - first][at];
         }
         return order[at];
+    }
+
+    boolean shuns;
+
+    private boolean buried(int t, double[] b, int side) {
+        double face = face(b, side) + ((side & 1) == 0 ? DEEP : -DEEP) * 0.1;
+        double x = relax.placeX[t];
+        double z = relax.placeZ[t];
+        return scene.solid(side < 2 ? face : x, side < 2 ? z : face, t < n ? low[t] : y[n], (t < n ? high[t] : y[n]) + BODY);
     }
 
     private static Corner corner(double[] b, int tick) {
@@ -2846,7 +3710,7 @@ final class RouteOrderFlight {
         for (int side = 0; side < RouteOrderDual.SIDES; side++) {
             double at = follows[t][side < 2 ? 0 : 1];
             double clear = (side & 1) == 0 ? at - face(b, side) : face(b, side) - at;
-            if (clear > most) {
+            if (clear > most && !(shuns && best != null && buried(tick, b, side))) {
                 most = clear;
                 best = side;
             }

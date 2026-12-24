@@ -51,6 +51,7 @@ final class RouteOrderLane {
     private static final int LEVEL_NEAR = Integer.getInteger("pkc.order.levelNear", 6);
     private static final double LEVEL_MISS = Double.parseDouble(System.getProperty("pkc.order.levelMiss", "0.1"));
     private static final int LEVELS = Integer.getInteger("pkc.order.levels", 4);
+    private static final double REREAD_MISS = Double.parseDouble(System.getProperty("pkc.order.rereadMiss", "0.005"));
     private static final int LONGER = Integer.getInteger("pkc.order.longer", 1);
     private final Set<String> levels = new HashSet<String>();
     private final List<RouteOrderLabel> others = new ArrayList<RouteOrderLabel>();
@@ -84,6 +85,8 @@ final class RouteOrderLane {
     private List<RouteOrderLabel> traced = Collections.<RouteOrderLabel>emptyList();
     boolean wide;
     boolean fresh;
+    BooleanSupplier rereads = () -> false;
+    boolean again;
     RouteOrderWindows windows;
     private PlanSearch.Given best;
     private long steered;
@@ -129,11 +132,16 @@ final class RouteOrderLane {
             }
             RouteOrderLabel dry = null;
             boolean rests = false;
+            double closest = Double.POSITIVE_INFINITY;
             if (fresh) {
                 land(start, rects, end, end.tick);
             }
             end = LOOPS_LEAD && CUTS ? straight(start, rects, end) : end;
             while (end != null && !stopped.getAsBoolean()) {
+                if (end == dry && closest < REREAD_MISS * REREAD_MISS && rereads.getAsBoolean()) {
+                    again = true;
+                    break;
+                }
                 boolean tunes = TUNES_FIRST && end != dry;
                 end = tunes ? end : without(start, rects, end, real, rests);
                 tunes |= TUNES_FIRST && (end != dry || rests);
@@ -157,6 +165,7 @@ final class RouteOrderLane {
                     if (note != null) {
                         note.accept("TUNED FIRST " + was + " to " + search.shortest() + " with " + search.tuned + " solves");
                     }
+                    closest = search.shortfall;
                     land(crew, start, rects, was - 1);
                     dry = end;
                     for (RouteOrderLabel next : search.ends) {
@@ -729,6 +738,10 @@ final class RouteOrderLane {
     }
 
     private FastPlayer[] states(FastPlayer start, PlanSearch.Given way) {
+        return states(worlds, start, way);
+    }
+
+    static FastPlayer[] states(IntFunction<FastWorld> worlds, FastPlayer start, PlanSearch.Given way) {
         FastPlayer[] out = new FastPlayer[way.keys.length + 1];
         Movement189 movement = Movement189.on(worlds.apply(0));
         out[0] = start.copy();

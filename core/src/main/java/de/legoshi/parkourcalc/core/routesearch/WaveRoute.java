@@ -41,7 +41,6 @@ public final class WaveRoute {
 
     public static final int NO_BOUND = Integer.MAX_VALUE;
 
-    private static final boolean LAST_ENDS = !"false".equals(System.getProperty("pkc.route.smootherLastEnds"));
     private static final int HOLD = 0;
     private static final int TURN = 1;
     private static final int LOCKED = 2;
@@ -1744,7 +1743,7 @@ public final class WaveRoute {
         if (before != null && before.size() == rows.size() && lands(before)) {
             calmChoices = new ArrayList<List<InputRow>>(Collections.singletonList(before));
             known = rank(before);
-            if (known < rank(rows) && !RouteChainCalm.covers(keys.length)) {
+            if (known < rank(rows) && keys.length <= RouteSmoothing.LAST_FROM_QUICK) {
                 otherKeys = keys.clone();
                 otherYaws = yaws.clone();
                 played(before, keys, yaws);
@@ -1759,17 +1758,16 @@ public final class WaveRoute {
             RouteSmoothing round = new RouteSmoothing(RouteSmoothing.fresh(), task, this::writtenOut, this::show);
             round.below(known);
             double from = round.least();
-            told.append(round.run()).append("; ");
-            known = round.least();
-            if (!round.gained() && LAST_ENDS) break;
-            if (otherKeys != null) {
-                keys = otherKeys;
-                yaws = otherYaws;
-                otherKeys = null;
-                core = (long) (core * RouteSmoothing.SECOND_START);
-                continue;
+            if (otherKeys != null && !RouteSmoothing.calmEnough(known, keys.length)) {
+                told.append(round.runBeside(new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, otherKeys, otherYaws,
+                        Math.min(threads, RouteSmoothing.THREADS), (long) (RouteSmoothing.SECOND_START * core), this::wrappedUp))).append("; ");
+                spent += core;
+            } else {
+                told.append(round.run()).append("; ");
             }
-            if (!(known < from * (1.0 - RouteSmoothing.LAST_GAIN)) || calmChoices.isEmpty()) {
+            otherKeys = null;
+            known = round.least();
+            if (!RouteSmoothing.goesOn(from, known, keys.length) || calmChoices.isEmpty()) {
                 break;
             }
             played(calmChoices.get(0), keys, yaws);

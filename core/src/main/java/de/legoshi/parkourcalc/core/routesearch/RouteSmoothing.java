@@ -24,7 +24,10 @@ public final class RouteSmoothing {
     private static final long LAST_MOST_NANOS = Long.getLong("pkc.route.smootherLastMostMs", 8000L) * 1_000_000L;
     private static final double LAST_FLOOR = Double.parseDouble(System.getProperty("pkc.route.smootherLastFloor", "0.8"));
     static final double SECOND_START = Double.parseDouble(System.getProperty("pkc.route.smootherSecondStart", "0.5"));
-    static final double LAST_GAIN = Double.parseDouble(System.getProperty("pkc.route.smootherLastGain", "0.04"));
+    static final int LAST_FROM_QUICK = Integer.getInteger("pkc.route.smootherLastFromQuick", 100);
+    private static final double LAST_POINT = Double.parseDouble(System.getProperty("pkc.route.smootherLastPoint", "1"));
+    private static final double LAST_CALM = Double.parseDouble(System.getProperty("pkc.route.smootherLastCalm", "5"));
+    private static final double LAST_GAIN = Double.parseDouble(System.getProperty("pkc.route.smootherLastGain", "0.04"));
 
     static final class Way {
         final int[] keys;
@@ -45,10 +48,9 @@ public final class RouteSmoothing {
     private double least;
     private Way waiting;
     private long shownAt;
-    private long gainedNanos;
     private int offers;
     private int wrong;
-    private String failed = "";
+    private volatile String failed = "";
 
     RouteSmoothing(RouteSmoother smoother, RouteSmoother.Task task, BooleanSupplier dropped, Consumer<Way> shown) {
         this.smoother = smoother;
@@ -89,16 +91,24 @@ public final class RouteSmoothing {
         return (long) (LAST_MOST_NANOS * Math.max(1.0, ticks / TICKS));
     }
 
-    boolean gained() {
-        return gainedNanos > 0L;
-    }
-
-    double least() {
+    synchronized double least() {
         return least;
     }
 
     void below(double known) {
         least = Math.min(least, known);
+    }
+
+    static double points(int ticks) {
+        return Math.max(1.0, ticks / TICKS);
+    }
+
+    static boolean calmEnough(double worth, int ticks) {
+        return worth < LAST_CALM * points(ticks);
+    }
+
+    static boolean goesOn(double before, double after, int ticks) {
+        return after < before * (1.0 - LAST_GAIN) && after < before - LAST_POINT * points(ticks) && !calmEnough(after, ticks);
     }
 
     static long coreNanos(int ticks) {
@@ -116,14 +126,14 @@ public final class RouteSmoothing {
     String run() {
         double before = least;
         try {
-            smoother.smooth(task, this::take);
+            smoother.smooth(task, (keys, yaws) -> take(task, keys, yaws));
         } catch (java.util.concurrent.CancellationException e) {
             throw e;
         } catch (RuntimeException e) {
             failed = " threw " + e;
         }
         show(true);
-        return String.format(Locale.ROOT, "smoother %.2f to %.2f in %.2f core s, last gain at %.2f, %d offers, %d wrong%s", before, least, task.spentNanos() / 1.0e9, gainedNanos / 1.0e9, offers, wrong, failed);
+        return String.format(Locale.ROOT, "smoother %.2f to %.2f in %.2f core s, %d offers, %d wrong%s", before, least, task.spentNanos() / 1.0e9, offers, wrong, failed);
     }
 
     private double rank(int[] keys, float[] yaws) {
@@ -135,7 +145,36 @@ public final class RouteSmoothing {
         return true;
     }
 
-    private void take(int[] keys, float[] yaws) {
+    String runBeside(RouteSmoother.Task other) {
+        Thread worker = new Thread(() -> {
+            try {
+                fresh().smooth(other, (keys, yaws) -> take(other, keys, yaws));
+            } catch (java.util.concurrent.CancellationException e) {
+                return;
+            } catch (RuntimeException e) {
+                failed = " beside threw " + e;
+            }
+        }, "route-smoother-beside");
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            String told = run();
+            return told + String.format(Locale.ROOT, ", beside %.2f core s", other.spentNanos() / 1.0e9);
+        } finally {
+            boolean interrupted = false;
+            while (worker.isAlive()) {
+                try {
+                    worker.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            show(true);
+            if (interrupted) Thread.currentThread().interrupt();
+        }
+    }
+
+    private void take(RouteSmoother.Task task, int[] keys, float[] yaws) {
         synchronized (this) {
             offers++;
         }
@@ -149,7 +188,6 @@ public final class RouteSmoothing {
         synchronized (this) {
             if (!(way.worth < least - GAIN)) return;
             least = way.worth;
-            gainedNanos = task.spentNanos();
             waiting = way;
         }
         show(false);
