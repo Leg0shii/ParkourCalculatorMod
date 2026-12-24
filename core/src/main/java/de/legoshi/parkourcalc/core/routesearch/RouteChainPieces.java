@@ -43,6 +43,8 @@ final class RouteChainPieces {
     private static final boolean HANG_WET = !"false".equals(System.getProperty("pkc.route.piecesHangWet"));
     private static final double HANG_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangSeconds", "8"));
     private static final double HANG_CARRY_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesHangCarrySeconds", "2"));
+    private static final int HANG_SPARE = Integer.getInteger("pkc.route.piecesHangSpare", 5);
+    private static final double HANG_WORTH = Double.parseDouble(System.getProperty("pkc.route.piecesHangWorth", "0.3"));
     private static final double HANG_FOLLOWS = Double.parseDouble(System.getProperty("pkc.route.piecesHangFollows", "1"));
     private static final int WIDE_HOPS = Integer.getInteger("pkc.route.piecesWideHops", 0);
     private static final int WIDE_LONGEST = Integer.getInteger("pkc.route.piecesWideLongest", 100);
@@ -260,7 +262,7 @@ final class RouteChainPieces {
         boolean more = piece.begun != null;
         int last = more ? piece.last + 1 + MOST_ONWARDS - piece.left : piece.last;
         Sooner now = piece.hangs ? planned(on, piece.from, last) : ask(on, piece.from, last, piece.begun, map, more ? ONWARDS_SECONDS : piece.wide ? WIDE_SECONDS : SECONDS);
-        boolean carried = CARRIES && now.states != null && !now.joins && now.on != null && carried(now, map, piece.hangs);
+        boolean carried = CARRIES && now.states != null && !now.joins && now.on != null && (carried(now, map, false) || piece.hangs && carried(now, map, true));
         synchronized (this) {
             carries += carried ? 1 : 0;
             sooner += !more && now.states != null ? 1 : 0;
@@ -387,7 +389,8 @@ final class RouteChainPieces {
             if (to - from > LONGEST || !(plans && HANG_WET) && wets(on, from, to)) {
                 return false;
             }
-            Sooner next = new Sooner(to - keys.length, plans ? HANG_CARRY_SECONDS : CARRY_SECONDS, plans ? FOLLOWS_SECONDS : CARRY_SECONDS);
+            int gained = from - keys.length;
+            Sooner next = new Sooner(plans ? to - from + Math.min(gained, HANG_SPARE) : to - keys.length, plans ? Math.min(HANG_SECONDS, HANG_CARRY_SECONDS + HANG_WORTH * gained) : CARRY_SECONDS, plans ? FOLLOWS_SECONDS : CARRY_SECONDS);
             FastPlayer begins = at;
             int[] before = keys;
             float[] turns = yaws;
