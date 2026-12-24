@@ -270,7 +270,7 @@ final class RouteAtlasFeed {
         RouteOrderLabel from = at;
         List<AABB> pads = new ArrayList<AABB>();
         RouteOrderLabel quick = HASTENS ? climb.hastens(at, ladder.x + 0.5, ladder.z + 0.5) : null;
-        Landed there = quick == null ? null : lands(quick);
+        Landed there = quick == null || quick.node == null ? null : lands(quick);
         if (there != null) {
             hangs = catches(there, Collections.singletonList(holding(RouteTailSpeed.grown(climb.chain.place(quick.node), climb.chain.together(quick.node)), there.player)), ladder, height);
             hastened += hangs ? 1 : 0;
@@ -278,7 +278,7 @@ final class RouteAtlasFeed {
                 note.accept(String.format(Locale.ROOT, "hastened %d v %.3f %.3f %s", at.tick, there.player.motionX, there.player.motionZ, hangs));
             }
         }
-        for (int back = 0; back < BACK && !hangs && from != null && from.surface >= 0 && from.bounce <= 0.0 && !over.getAsBoolean(); back++) {
+        for (int back = 0; back < BACK && !hangs && from != null && from.node != null && from.surface >= 0 && from.bounce <= 0.0 && !over.getAsBoolean(); back++) {
             there = from.before == null ? starts(from) : landed(from);
             pads.add(0, RouteTailSpeed.grown(climb.chain.place(from.node), climb.chain.together(from.node)));
             if (there != null) {
