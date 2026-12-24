@@ -107,6 +107,7 @@ public final class WaveRoute {
     private volatile int wide;
     private float came;
     private volatile boolean cancelled;
+    private volatile long wrapUntil;
     private volatile int depth;
     private volatile WaveSearch.Result last;
 
@@ -148,6 +149,12 @@ public final class WaveRoute {
     }
 
     public void cancel() {
+        wrapUp(0L);
+    }
+
+    public void wrapUp(long nanos) {
+        long until = System.nanoTime() + nanos;
+        wrapUntil = cancelled ? Math.min(wrapUntil, until) : until;
         cancelled = true;
         WaveSearch s = search;
         if (s != null) {
@@ -753,7 +760,7 @@ public final class WaveRoute {
             if (route.keys.length != ticks || !WaveYaw.replay(world, worlds, origin, route.keys, route.yaws, reach())) {
                 continue;
             }
-            shelf.put(route.keys, route.yaws, route.score);
+            shelf.put(route.keys, route.yaws, route.score, route.way);
             PlanCalm.Result next = new PlanCalm.Result();
             next.keys = route.keys.clone();
             next.yaws = route.yaws.clone();
@@ -766,7 +773,7 @@ public final class WaveRoute {
 
     private PlanCalm.Result again(int[] keys, float[] yaws, PlanCalm.Result known, StringBuilder note) {
         PlanCalm.Result best = known;
-        long end = System.nanoTime() + (slim ? shared(LEAN_AGAIN) : AGAIN_NANOS);
+        long end = System.nanoTime() + (slim ? atMost(LEAN_AGAIN) : AGAIN_NANOS);
         long look = Math.min(PLAN_CALM_NANOS, AGAIN_TICK_NANOS * keys.length);
         int still = 0;
         for (int run = AGAIN_FROM; shelf != null && still < (shelf.least() > AGAIN_ROUGH ? 2 : 1) && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
@@ -1476,8 +1483,9 @@ public final class WaveRoute {
                 yawSteps.add(nowYaws);
             }
         }
-        if (TREND_NANOS > 0L && !cancelled) {
-            RouteTrend trend = new RouteTrend(world, worlds, origin, reach, calmRect(), () -> cancelled);
+        long wraps = quick || !cancelled ? 0L : wrapUntil - System.nanoTime();
+        if (TREND_NANOS > 0L && (!cancelled || wraps > 0L)) {
+            RouteTrend trend = new RouteTrend(world, worlds, origin, reach, calmRect(), () -> cancelled && (quick || System.nanoTime() > wrapUntil));
             trend.via(viaTick, via);
             trend.start(nowKeys, nowYaws);
             if (shelf != null) {
@@ -1497,7 +1505,7 @@ public final class WaveRoute {
             if (slim) {
                 trend.quiet(LEAN_STILL, crew());
             }
-            RouteTrend.Result even = trend.smooth(quick ? Math.min(TREND_NANOS, planNanos / 2) : slim ? shared(LEAN_TREND) : RouteTrend.scaled(TREND_NANOS, keys.length), crew());
+            RouteTrend.Result even = trend.smooth(cancelled ? wraps : quick ? Math.min(TREND_NANOS, planNanos / 2) : slim ? shared(LEAN_TREND) : RouteTrend.scaled(TREND_NANOS, keys.length), crew());
             step("trend", even == null ? -1.0 : even.score);
             note.append(" | trend ").append(trend.note());
             if (even != null) {

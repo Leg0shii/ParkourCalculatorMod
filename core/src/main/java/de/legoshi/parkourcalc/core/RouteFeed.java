@@ -32,6 +32,7 @@ final class RouteFeed {
 
     private static final long CUT_AGAIN_MILLIS = 100L;
     private static final long LAST_LOOK_NANOS = Long.getLong("pkc.route.lastLookMs", 200L) * 1_000_000L;
+    private static final long WRAP_NANOS = Long.getLong("pkc.route.wrapMs", 800L) * 1_000_000L;
     private static final long LAST_WAIT_MILLIS = 400L;
     static final int RAW = 0;
     static final int FIRST = 1;
@@ -336,10 +337,14 @@ final class RouteFeed {
     }
 
     private void cut() {
+        cut(0L);
+    }
+
+    private void cut(long wrapNanos) {
         WaveRoute w = running;
         if (w == null) return;
         cut = true;
-        w.cancel();
+        w.wrapUp(wrapNanos);
     }
 
     synchronized boolean waiting() {
@@ -409,7 +414,7 @@ final class RouteFeed {
 
     synchronized void stop(boolean keepBest) {
         stops = keepBest ? stops + 1 : 2;
-        cut();
+        cut(stops > 1 ? 0L : LAST_LOOK_NANOS);
         notifyAll();
     }
 
@@ -444,7 +449,7 @@ final class RouteFeed {
                 if (late) {
                     synchronized (this) {
                         overdue = true;
-                        cut();
+                        cut(stops > 1 ? 0L : WRAP_NANOS);
                     }
                 }
                 w.join(late ? LAST_WAIT_MILLIS : CUT_AGAIN_MILLIS);
