@@ -924,10 +924,10 @@ final class RouteOrder {
             apart += to.surface == to.before.surface && to.tick - to.leaves() <= DUCKED ? 0 : 1;
             now.add(to.surface);
             if (to.surface >= 0 && (to.bounce <= 0.0 || to.ends) && known.subList(i + 1, j).stream().noneMatch(other -> other.surface == to.surface)) {
-                swaps(from, to, new ArrayList<Integer>(now), new ArrayList<Step>(), from.node, again(from), 0, Math.min(DEEP, j - i + 1), all);
+                swaps(from, to, new ArrayList<Integer>(now), new ArrayList<Step>(), from.node, again(from), 0, Math.min(DEEP, j - i + 1), new ArrayList<Object>(), all);
                 for (RouteOrderLabel later : laters) {
                     if (later.tick < to.tick) {
-                        swaps(later, to, new ArrayList<Integer>(now), new ArrayList<Step>(), later.node, again(later), 0, Math.min(DEEP, j - i + 1), all);
+                        swaps(later, to, new ArrayList<Integer>(now), new ArrayList<Step>(), later.node, again(later), 0, Math.min(DEEP, j - i + 1), new ArrayList<Object>(), all);
                     }
                 }
             }
@@ -1154,7 +1154,15 @@ final class RouteOrder {
         return false;
     }
 
-    private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, int again, double ticks, int left, Map<List<Object>, Swap> all) {
+    private static boolean stands(List<Step> way, List<Integer> now) {
+        boolean out = way.size() == now.size();
+        for (int i = 0; out && i < now.size(); i++) {
+            out = way.get(i).to.surface == now.get(i);
+        }
+        return out;
+    }
+
+    private void swaps(RouteOrderLabel from, RouteOrderLabel to, List<Integer> now, List<Step> way, RouteChainMap.Node at, int again, double ticks, int left, List<Object> key, Map<List<Object>, Swap> all) {
         double spare = to.tick - from.tick - ticks - slack * (way.size() + 1) + extra();
         for (Step step : steps(at)) {
             if (spare <= step.ticks + (step.to.surface == to.surface ? 0.0 : onwards(step.to, to.surface))) {
@@ -1167,21 +1175,21 @@ final class RouteOrder {
             }
             way.add(step);
             if (step.to.surface == to.surface) {
-                List<Object> key = new ArrayList<Object>();
-                key.add(from.tick);
-                key.add(to.ends);
-                List<Integer> blocks = new ArrayList<Integer>();
-                way.forEach(other -> {
-                    blocks.add(other.to.surface);
-                    key.add(other.to.surface);
-                    key.add(other.ladder);
-                });
-                Swap other = all.get(key);
-                if (!blocks.equals(now) && (other == null || other.gain < gain)) {
-                    all.put(key, new Swap(from, to, new ArrayList<Step>(way), gain));
+                if (!stands(way, now)) {
+                    key.clear();
+                    key.add(from.tick);
+                    key.add(to.ends);
+                    for (int i = 0; i < way.size(); i++) {
+                        key.add(way.get(i).to.surface);
+                        key.add(way.get(i).ladder);
+                    }
+                    Swap other = all.get(key);
+                    if (other == null || other.gain < gain) {
+                        all.put(new ArrayList<Object>(key), new Swap(from, to, new ArrayList<Step>(way), gain));
+                    }
                 }
             } else if (left > 1) {
-                swaps(from, to, now, way, step.to, again(at, again, step), then, left - 1, all);
+                swaps(from, to, now, way, step.to, again(at, again, step), then, left - 1, key, all);
             }
             way.remove(way.size() - 1);
         }

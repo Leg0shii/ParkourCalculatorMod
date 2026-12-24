@@ -2655,28 +2655,46 @@ final class RouteOrderFlight {
     }
 
     private double[][] trail(RouteOrderLabel to, int from, int until, double[] start, double[] end) {
+        List<PlanCells> made = new ArrayList<PlanCells>();
+        try {
+            return trail(to, from, until, start, end, made);
+        } finally {
+            for (PlanCells cells : made) {
+                reach.back(cells);
+            }
+        }
+    }
+
+    private static PlanCells made(List<PlanCells> made, PlanCells next, PlanCells from) {
+        if (next != null && next != from) {
+            made.add(next);
+        }
+        return next;
+    }
+
+    private double[][] trail(RouteOrderLabel to, int from, int until, double[] start, double[] end, List<PlanCells> made) {
         PlanCells[] layers = new PlanCells[until - from + 1];
         PlanCells cells = to.before.cells;
         for (int k = from; k < until && cells != null; k++) {
             if (k < from + to.run) {
-                cells = reach.within(cells, map.support[to.before.surface]);
+                cells = made(made, reach.within(cells, map.support[to.before.surface]), cells);
             }
             if (grips[k] >= 0) {
-                cells = cells == null ? null : reach.within(cells, map.strips[grips[k]]);
+                cells = cells == null ? null : made(made, reach.within(cells, map.strips[grips[k]]), cells);
             }
             for (int i = 0; slips[k] && i < map.ladders.length; i++) {
-                cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : reach.off(cells, map.columns[i]);
+                cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : made(made, reach.off(cells, map.columns[i]), cells);
             }
             if (k == until - 1 && !to.hangs && to.leg.floor < 0 && to.leg.exit != WindowContact.Exit.STEP) {
-                cells = cells == null ? null : reach.within(cells, map.support[to.surface]);
+                cells = cells == null ? null : made(made, reach.within(cells, map.support[to.surface]), cells);
             }
-            PlanCells open = cells == null ? null : reach.within(cells, map.free(low[k], high[k] + BODY));
+            PlanCells open = cells == null ? null : made(made, reach.within(cells, map.free(low[k], high[k] + BODY)), cells);
             layers[k - from] = open;
             if (open == null) {
                 return null;
             }
             double distance = (grips[k] >= 0 ? 0.0 : cells.speed) + relax.push[k];
-            cells = reach.travelled(open, distance, distance * relax.drag[k], y[k + 1], y[k + 1], y[k + 1] + BODY);
+            cells = made(made, reach.travelled(open, distance, distance * relax.drag[k], y[k + 1], y[k + 1], y[k + 1] + BODY), open);
         }
         layers[until - from] = cells;
         if (cells == null) {
@@ -2689,12 +2707,19 @@ final class RouteOrderFlight {
             double part = 1.0 / (k + 1);
             double aimX = k == until - from ? end[0] : at[0] + part * (start[0] - at[0]);
             double aimZ = k == until - from ? end[1] : at[1] + part * (start[1] - at[1]);
-            PlanCells near = k == until - from ? null : reach.within(reach.moved(map.only(at[0], at[1]), STRIDE, 0.0, 0.0), layers[k]);
+            PlanCells around = k == until - from ? null : reach.moved(map.only(at[0], at[1]), STRIDE, 0.0, 0.0);
+            PlanCells near = around == null ? null : reach.within(around, layers[k]);
             at = map.nearest(near == null ? layers[k] : near, null, aimX, aimZ);
             if (at == null) {
                 return null;
             }
             out[k] = at;
+            if (near != around && near != null) {
+                reach.back(near);
+            }
+            if (around != null) {
+                reach.back(around);
+            }
         }
         double[] cell = new double[3];
         for (int sweep = 0; sweep < SWEEPS; sweep++) {
