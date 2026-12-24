@@ -42,6 +42,7 @@ final class RouteChainLane {
     private static final double AT_ONCE = 60.0;
     private static final double LOOKS_FROM = 25.0;
     private static final double SURELY_LONG = 80.0;
+    private static final boolean LOOKS_LATER = !"false".equals(System.getProperty("pkc.route.chainLooksLater"));
     private static final int LOOKERS = 3;
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainFirst"));
     private static final long FIRST_NANOS = Long.getLong("pkc.route.chainFirstMs", 45000L) * 1_000_000L;
@@ -112,13 +113,18 @@ final class RouteChainLane {
         };
         chain[0] = new RouteChain(base, timeline, start, goal, c);
         double left = clearlyLong() || straight() < LOOKS_FROM ? 0.0 : chain[0].look();
-        boolean sure = clearlyLong() || left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
+        boolean sure = clearlyLong() || surely(left);
         farAway = sure;
         if (!sure && !waited(t0, workers < SMALL_CREW ? SMALL_WAIT_NANOS : WAIT_NANOS)) {
             return " chain[stopped]";
         }
         if (enough()) {
             return " chain[not needed]";
+        }
+        if (!sure && LOOKS_LATER && known.getAsInt() == 0) {
+            c.threads = Math.max(1, Math.min(THREADS, workers / 2));
+            sure = surely(chain[0].look());
+            farAway = sure && known.getAsInt() == 0;
         }
         c.threads = Math.max(1, Math.min(THREADS, sure ? workers : workers / 2));
         patience = sure ? Math.max(EMPTY_NANOS, LONG_EMPTY_NANOS) : EMPTY_NANOS;
@@ -196,6 +202,10 @@ final class RouteChainLane {
     private boolean enough() {
         int best = known.getAsInt();
         return !wanted.getAsBoolean() || best > 0 && best <= LONG_TICKS;
+    }
+
+    private static boolean surely(double left) {
+        return left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
     }
 
     private boolean clearlyLong() {
