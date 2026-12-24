@@ -11,10 +11,9 @@ public final class RouteSolo implements RouteEngine {
     private static final long MOST_NANOS = Long.getLong("pkc.route.soloMostMs", 12000L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.soloQuiet", "1.2"));
     private static final long QUIET_NANOS = Long.getLong("pkc.route.soloQuietMs", 300L) * 1_000_000L;
-    private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.soloQuietMostMs", 3300L) * 1_000_000L;
+    private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.soloQuietMostMs", 4500L) * 1_000_000L;
     private static final long HELP_AFTER_NANOS = Long.getLong("pkc.route.soloHelpMs", 1000L) * 1_000_000L;
     private static final int HELPERS = Integer.getInteger("pkc.route.soloHelpers", Math.max(0, Math.min(3, Runtime.getRuntime().availableProcessors() / 2 - 1)));
-    private static final long SWAP_NANOS = Long.getLong("pkc.route.soloSwapMs", 0L) * 1_000_000L;
     private static final long LOOK_NANOS = 1_000_000L;
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
 
@@ -25,8 +24,6 @@ public final class RouteSolo implements RouteEngine {
     private volatile boolean over;
     private long gainedAt;
     private int ticks;
-    private int[] keys;
-    private float[] yaws;
     private PlanSearch search;
 
     @Override
@@ -38,22 +35,7 @@ public final class RouteSolo implements RouteEngine {
         spent();
         search = new PlanSearch(task.world, task.worlds, task.origin(), task.goal, c);
         search.run();
-        if (SWAP_NANOS > 0L && keys != null && keys.length == ticks && !stopped) swap(task, found);
         return ticks > 0 && !stopped;
-    }
-
-    private void swap(Task task, Found found) {
-        note.append(String.format(Locale.ROOT, " swap from %.2f", spent() / 1.0e9));
-        gainedAt = spent();
-        ContactSwap.Config c = new ContactSwap.Config();
-        c.maxWork = Long.MAX_VALUE;
-        c.onRoute = (shorter, turns) -> gain(found, shorter, turns);
-        c.cancelled = () -> {
-            stopped |= task.over();
-            return stopped || spent() - gainedAt > SWAP_NANOS;
-        };
-        new ContactSwap(task.world, task.worlds, task.origin(), task.goal, c).improve(keys, yaws);
-        note.append(String.format(Locale.ROOT, " end %.2f", spent() / 1.0e9));
     }
 
     public String note() {
@@ -74,8 +56,6 @@ public final class RouteSolo implements RouteEngine {
     private synchronized void gain(Found found, int[] keys, float[] yaws) {
         if (ticks > 0 && keys.length >= ticks || !found.take(keys, yaws)) return;
         ticks = keys.length;
-        this.keys = keys;
-        this.yaws = yaws;
         gainedAt = spent();
         note.append(String.format(Locale.ROOT, " %d at %.2f", ticks, gainedAt / 1.0e9));
     }
