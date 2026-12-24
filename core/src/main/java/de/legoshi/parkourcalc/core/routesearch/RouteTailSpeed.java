@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -10,6 +11,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Random;
@@ -25,10 +27,22 @@ final class RouteTailSpeed {
     private static final float SLANT = 45.0F;
     private static final double SAME = 0.01;
     private static final double LEAST = 1.0e-6;
-    private static final double INSIDE = 0.004;
+    private static final double INSIDE = 0.001;
     private static final double DEEP = 1.0;
     private static final double SHORT = 10.0;
     private static final double JUMP = 0.42;
+    private static final double BOOST = 0.1;
+    private static final int GRIPS = 8;
+    private static final double WIDTH = 0.3;
+    private static final double TALL = 1.8;
+    private static final double CLEAR = 0.001;
+    private static final int CAPS = 8;
+    private static final int NONE = -1;
+    private static final int EACH = 0;
+    private static final int ALL_FIRST = 1;
+    private static final int ALL_LAST = 2;
+    private static final double HIGHEST_JUMP = 1.26;
+    private static final int MOST_WALLS = 12;
     private static final double COVER = 0.15;
     private static final double GRAVITY = 0.08;
     private static final double DRAG = 0.98;
@@ -59,8 +73,9 @@ final class RouteTailSpeed {
     private static final int BENDS = 700;
     private static final double BEND_NEAR = 0.01;
     private static final int MOST_FLOWN = 12;
-    private static final int MOST_LONGER = 5;
-    private static final double WIDE = 0.02;
+    private static final int[] MORE = {0, 0, 0, 1, 1, 2, 3, 5};
+    private static final double[] MARGINS = {0.001, 0.004, 0.015, 0.004, 0.015, 0.015, 0.015, 0.015};
+    private static final int MOST_LONGER = MORE.length - 1;
 
     private static final int GROUND = 0;
     private static final int JUMPS = 1;
@@ -82,6 +97,13 @@ final class RouteTailSpeed {
     private double until = Double.POSITIVE_INFINITY;
     private int ticks;
     private double clearly = CLEARLY;
+    private final boolean aloft;
+    private final int[] flownKeys = new int[LONGEST + 1];
+    private final float[] flownYaws = new float[LONGEST + 1];
+    private final double[] caps;
+    private AABB rung;
+    private int normalX;
+    private int normalZ;
     long work;
     double miss = Double.POSITIVE_INFINITY;
     double bound = Double.POSITIVE_INFINITY;
@@ -96,11 +118,13 @@ final class RouteTailSpeed {
         final double[][] high;
         double[] wx;
         double[] wz;
+        final double[] height;
         final double[] pushes;
         final double[] drags;
         double off = SHORT;
         double rounding = ROUNDEST;
         int[] ground;
+        int[] flights;
         int runs;
         int longer;
 
@@ -118,6 +142,7 @@ final class RouteTailSpeed {
                 Arrays.fill(low[axis], Double.NEGATIVE_INFINITY);
                 Arrays.fill(high[axis], Double.POSITIVE_INFINITY);
             }
+            this.height = heights(grounds, flights, all);
             int t = 0;
             for (int i = 0; i < grounds.length; i++) {
                 for (int g = 0; g < grounds[i]; g++, t++) {
@@ -125,14 +150,20 @@ final class RouteTailSpeed {
                     within(t, pads[i]);
                 }
                 int takeoff = t;
-                kind[t++] = JUMPS;
+                kind[t++] = i > 0 || !aloft ? JUMPS : origin.onGround ? GROUND : AIR;
                 while (t < takeoff + flights[i]) {
                     kind[t++] = AIR;
                 }
-                within(t - 1, pads[i + 1]);
+                if (rung == null || i < grounds.length - 1) {
+                    within(t - 1, pads[i + 1]);
+                }
                 rises(takeoff, i);
             }
-            within(all, pads[pads.length - 1]);
+            if (rung == null) {
+                within(all, pads[pads.length - 1]);
+            } else {
+                grabs(all);
+            }
             this.wx = new double[all];
             this.wz = new double[all];
             this.pushes = new double[all];
@@ -155,21 +186,112 @@ final class RouteTailSpeed {
             high[1][t] = Math.min(high[1][t], pad.max.z - inside);
         }
 
+        private double[] heights(int[] grounds, int[] flights, int all) {
+            double[] out = new double[all + 1];
+            out[0] = origin.posY;
+            int t = 0;
+            for (int i = 0; i < grounds.length; i++) {
+                for (int g = 0; g < grounds[i]; g++) {
+                    out[++t] = pads[i].min.y;
+                }
+                boolean starts = i == 0 && aloft;
+                double y = starts ? origin.posY : pads[i].min.y;
+                double vy = starts ? origin.motionY : jump();
+                double cap = flights[grounds.length + i] == 1 ? caps[i] : Double.POSITIVE_INFINITY;
+                for (int f = 0; f < flights[i]; f++) {
+                    boolean bumps = y + vy > cap;
+                    y = bumps ? cap : y + vy;
+                    vy = ((bumps ? 0.0 : vy) - GRAVITY) * DRAG;
+                    out[++t] = f == flights[i] - 1 ? Math.max(y, pads[i + 1].min.y) : y;
+                }
+            }
+            return out;
+        }
+
+        boolean walls(int choice) {
+            double[] turn = new double[kind.length];
+            for (int t = 0; t < turn.length; t++) {
+                turn[t] = StrictMath.atan2(wz[t], wx[t]);
+            }
+            double[][] at = new double[2][kind.length + 1];
+            walks(turn, at);
+            int last = rung == null ? kind.length : kind.length - 2;
+            boolean bumped = false;
+            double[][] boxes = new double[last + 2][];
+            for (int t = 1; t <= last; t++) {
+                bumped &= height[t] < height[t - 1] || kind[t - 1] == AIR;
+                boxes[t] = bumped ? null : hit(worlds.apply(t), at[0][t], height[t], at[1][t]);
+                bumped |= boxes[t] != null && height[t] > height[t - 1] && boxes[t][1] >= height[t - 1] + TALL - SOFTEST;
+                boxes[t] = bumped ? null : boxes[t];
+            }
+            boolean more = false;
+            for (int t = 1; t <= last; t++) {
+                int first = t;
+                while (boxes[t] != null && boxes[t + 1] != null) {
+                    t++;
+                }
+                if (boxes[t] == null) {
+                    continue;
+                }
+                more = true;
+                int chosen = choice == EACH ? -1 : side(choice == ALL_FIRST ? first : t, boxes, at);
+                for (int k = first; k <= t; k++) {
+                    past(k, boxes[k], chosen < 0 ? side(k, boxes, at) : chosen);
+                }
+            }
+            return more;
+        }
+
+        private int side(int t, double[][] boxes, double[][] at) {
+            return side(t, boxes[t], at[0][t], at[1][t]);
+        }
+
+        private int side(int t, double[] box, double x, double z) {
+            FastWorld world = worlds.apply(t);
+            double[] past = {x - (box[0] - WIDTH), box[3] + WIDTH - x, z - (box[2] - WIDTH), box[5] + WIDTH - z};
+            int side = -1;
+            for (int pass = 0; pass < 2 && side < 0; pass++) {
+                for (int k = 0; k < 4; k++) {
+                    double nx = k == 0 ? box[0] - WIDTH - CLEAR : k == 1 ? box[3] + WIDTH + CLEAR : x;
+                    double nz = k == 2 ? box[2] - WIDTH - CLEAR : k == 3 ? box[5] + WIDTH + CLEAR : z;
+                    if ((side < 0 || past[k] < past[side]) && (pass == 1 || hit(world, nx, height[t], nz) == null)) {
+                        side = k;
+                    }
+                }
+            }
+            return side;
+        }
+
+        private void past(int t, double[] box, int side) {
+            int axis = side / 2;
+            if (side % 2 == 0) {
+                high[axis][t] = Math.min(high[axis][t], box[axis * 2] - WIDTH - CLEAR);
+            } else {
+                low[axis][t] = Math.max(low[axis][t], box[axis * 2 + 3] + WIDTH + CLEAR);
+            }
+        }
+
+        private void grabs(int t) {
+            low[0][t] = normalX == 1 ? low[0][t] : Math.max(low[0][t], rung.min.x + inside);
+            high[0][t] = normalX == -1 ? high[0][t] : Math.min(high[0][t], rung.max.x - inside);
+            low[1][t] = normalZ == 1 ? low[1][t] : Math.max(low[1][t], rung.min.z + inside);
+            high[1][t] = normalZ == -1 ? high[1][t] : Math.min(high[1][t], rung.max.z - inside);
+        }
+
         private void rises(int takeoff, int i) {
-            double up = pads[i + 1].min.y - pads[i].min.y;
-            if (up <= SAME) {
+            boolean starts = i == 0 && aloft;
+            double up = pads[i + 1].min.y - (starts ? origin.posY : pads[i].min.y);
+            if (up <= SAME || rung != null && i == pads.length - 2) {
                 return;
             }
-            double[] gaps = {pads[i + 1].min.x - pads[i].max.x, pads[i].min.x - pads[i + 1].max.x, pads[i + 1].min.z - pads[i].max.z, pads[i].min.z - pads[i + 1].max.z};
+            Vec3dCore here = new Vec3dCore(origin.posX, origin.posY, origin.posZ);
+            AABB from = starts ? new AABB(here, here) : pads[i];
+            double[] gaps = {pads[i + 1].min.x - from.max.x, from.min.x - pads[i + 1].max.x, pads[i + 1].min.z - from.max.z, from.min.z - pads[i + 1].max.z};
             int side = 0;
             for (int k = 1; k < 4; k++) {
                 side = gaps[k] > gaps[side] ? k : side;
             }
-            double y = 0.0;
-            double vy = JUMP;
-            for (int t = takeoff; t < kind.length && y + vy < up; t++) {
-                y += vy;
-                vy = (vy - GRAVITY) * DRAG;
+            for (int t = takeoff; t < kind.length && height[t + 1] < pads[i + 1].min.y && t < takeoff + LONGEST_FLIGHT; t++) {
                 int axis = side / 2;
                 if (side % 2 == 0) {
                     high[axis][t + 1] = Math.min(high[axis][t + 1], (axis == 0 ? pads[i + 1].min.x : pads[i + 1].min.z) - LEAST);
@@ -277,9 +399,6 @@ final class RouteTailSpeed {
                     better = now >= value;
                     value = better ? now : value;
                     size *= 0.4;
-                }
-                if (Boolean.getBoolean("pkc.speed.rounds.told") && (round % 5 == 4 || !better)) {
-                    System.out.println(String.format("ROUND %d of %s value %.3g rounding %.2g steepest %.3g moving %d size %.3g %s", round, Arrays.toString(ground), value, rounding, steepest, moving, size, better));
                 }
                 if (!better) {
                     System.arraycopy(had, 0, pull, 0, bounds);
@@ -520,14 +639,23 @@ final class RouteTailSpeed {
         this.pads = places.toArray(new AABB[0]);
         this.push = new double[pads.length][6];
         this.drag = new double[pads.length][3];
+        this.caps = new double[pads.length - 1];
         this.most = most;
         this.stopped = stopped;
         this.movement = Movement189.on(worlds.apply(0));
         this.random = new Random(seed);
+        this.aloft = !origin.onGround || origin.motionY > PlanReach.BOUNCE;
     }
 
     RouteTailSpeed until(double until) {
         this.until = until;
+        return this;
+    }
+
+    RouteTailSpeed against(PlanLadder ladder) {
+        this.rung = pads[pads.length - 1];
+        this.normalX = ladder.normalX;
+        this.normalZ = ladder.normalZ;
         return this;
     }
 
@@ -538,9 +666,9 @@ final class RouteTailSpeed {
 
     double apart(double far) {
         clearly = far;
-        int[] flights = flights();
-        if (flights != null) {
-            for (int[] group : grounds(flights.length)) {
+        List<int[]> all = flights();
+        for (int[] flights : all) {
+            for (int[] group : grounds(pads.length - 1)) {
                 if (!stops() && bound > FITS) {
                     soonest(group, flights, false);
                 }
@@ -550,32 +678,90 @@ final class RouteTailSpeed {
         return bound;
     }
 
-    private int[] flights() {
-        int[] flights = new int[pads.length - 1];
-        for (int i = 0; i < flights.length; i++) {
-            flights[i] = flight(pads[i + 1].min.y - pads[i].min.y);
-            if (flights[i] < 0) {
-                return null;
+    private double jump() {
+        return JUMP + BOOST * origin.jumpBoost;
+    }
+
+    private List<int[]> flights() {
+        int leaps = pads.length - 1;
+        List<int[]> all = new ArrayList<int[]>();
+        all.add(new int[2 * leaps]);
+        for (int i = 0; i < leaps; i++) {
+            List<int[]> more = new ArrayList<int[]>();
+            caps[i] = i == 0 && aloft ? Double.POSITIVE_INFINITY : cap(i);
+            for (int capped = 0; capped < (caps[i] < Double.POSITIVE_INFINITY ? 2 : 1); capped++) {
+                for (int t : passes(i, capped == 1 ? caps[i] : Double.POSITIVE_INFINITY)) {
+                    for (int[] had : all) {
+                        int[] one = had.clone();
+                        one[i] = t;
+                        one[leaps + i] = capped;
+                        more.add(one);
+                    }
+                }
+            }
+            all = more;
+        }
+        return !all.isEmpty() && measures() ? all : Collections.<int[]>emptyList();
+    }
+
+    private double cap(int i) {
+        double floor = pads[i].min.y;
+        double least = Double.POSITIVE_INFINITY;
+        FastWorld world = worlds.apply(0);
+        for (int k = 0; k <= CAPS; k++) {
+            double along = (double) k / CAPS;
+            double x = (1.0 - along) * (pads[i].min.x + pads[i].max.x) / 2.0 + along * (pads[i + 1].min.x + pads[i + 1].max.x) / 2.0;
+            double z = (1.0 - along) * (pads[i].min.z + pads[i].max.z) / 2.0 + along * (pads[i + 1].min.z + pads[i + 1].max.z) / 2.0;
+            for (int by = (int) Math.floor(floor + TALL); by <= Math.floor(floor + TALL + HIGHEST_JUMP); by++) {
+                BlockKind kind = world.at((int) Math.floor(x), by, (int) Math.floor(z));
+                for (int b = 0; b < kind.boxCount; b++) {
+                    double bottom = by + kind.boxes[b * 6 + 1];
+                    least = bottom >= floor + TALL - SOFTEST && bottom < floor + TALL + HIGHEST_JUMP ? Math.min(least, bottom - TALL) : least;
+                }
             }
         }
-        return origin.onGround && measures() ? flights : null;
+        return least;
+    }
+
+    private List<Integer> passes(int i, double cap) {
+        boolean starts = i == 0 && aloft;
+        boolean grabs = rung != null && i == pads.length - 2;
+        double y = starts ? origin.posY : pads[i].min.y;
+        double vy = starts ? origin.motionY : jump();
+        List<Integer> out = new ArrayList<Integer>();
+        for (int t = 1; t < LONGEST_FLIGHT; t++) {
+            boolean lands = !grabs && vy < 0.0 && y + vy <= pads[i + 1].min.y;
+            if (lands) {
+                return y >= pads[i + 1].min.y ? Collections.singletonList(t) : Collections.<Integer>emptyList();
+            }
+            boolean bumps = y + vy > cap;
+            y = bumps ? cap : y + vy;
+            vy = ((bumps ? 0.0 : vy) - GRAVITY) * DRAG;
+            if (grabs && t > 1 && y >= rung.min.y && y < rung.max.y) {
+                out.add(t);
+            }
+            if (grabs && vy < 0.0 && y < rung.min.y) {
+                break;
+            }
+        }
+        return out;
     }
 
     void landings(int count, Consumer<RouteTailRun.Arrival> found) {
-        int[] flights = flights();
-        if (flights == null) {
-            return;
-        }
+        List<int[]> all = flights();
         int landed = 0;
-        for (int pass = 0; pass < 2 && landed == 0; pass++) {
+        for (int pass = 0; pass < 2 && landed == 0 && !all.isEmpty(); pass++) {
             if (pass == 1 && bound > SLANT_NEAR) {
                 break;
             }
             PriorityQueue<Timing> open = new PriorityQueue<Timing>((a, b) -> Integer.compare(a.kind.length, b.kind.length));
-            for (int[] ground : grounds(flights.length)) {
-                Timing soonest = stops() ? null : soonest(ground, flights, pass == 1);
-                if (soonest != null) {
-                    open.add(soonest);
+            for (int[] flights : all) {
+                for (int[] ground : grounds(pads.length - 1)) {
+                    Timing soonest = stops() ? null : soonest(ground, flights, pass == 1);
+                    if (soonest != null) {
+                        soonest.flights = flights;
+                        open.add(soonest);
+                    }
                 }
             }
             for (int tries = 0; tries < MOST_FLOWN && landed < count && !open.isEmpty() && !stops(); tries++) {
@@ -589,8 +775,9 @@ final class RouteTailSpeed {
                     miss = 0.0;
                     found.accept(arrival);
                 } else {
-                    Timing next = timing.longer < MOST_LONGER ? longer(timing, flights) : null;
+                    Timing next = timing.longer < MOST_LONGER ? longer(timing, timing.flights) : null;
                     if (next != null) {
+                        next.flights = timing.flights;
                         open.add(next);
                     }
                 }
@@ -600,8 +787,13 @@ final class RouteTailSpeed {
     }
 
     private Timing longer(Timing timing, int[] flights) {
+        int runs = timing.runs != NONE ? timing.runs : aloft ? timing.ground.length - 1 : 0;
+        if (aloft && runs == 0) {
+            return null;
+        }
         for (int longer = timing.longer + 1; longer <= MOST_LONGER; longer++) {
-            Timing next = timing(longer(timing.ground, timing.runs, timing.ground[timing.runs] + longer - timing.longer - (timing.longer == 0 ? 1 : 0)), timing.runs, flights, timing.slants, WIDE);
+            int more = MORE[longer] - MORE[timing.longer];
+            Timing next = timing(longer(timing.ground, runs, timing.ground[runs] + more), runs, flights, timing.slants, MARGINS[longer]);
             next.longer = longer;
             if (next.kind.length > Math.min(until, LONGEST) || stops()) {
                 return null;
@@ -620,8 +812,13 @@ final class RouteTailSpeed {
         for (int i = 0; i < ground.length; i++) {
             least += ground[i] + flights[i];
         }
-        int low = runs > 0 ? LONGEST_STAY + 1 : 0;
-        int high = (int) Math.min(LONGEST_RUN, Math.min(until, LONGEST) - least);
+        int longest = (int) Math.min(until, LONGEST) - least;
+        if (runs == NONE) {
+            Timing only = longest < 0 ? null : timing(ground, runs, flights, slants, INSIDE);
+            return only != null && off(only) <= FITS ? only : null;
+        }
+        int low = LONGEST_STAY + 1;
+        int high = Math.min(LONGEST_RUN, longest);
         if (high < low) {
             return null;
         }
@@ -666,12 +863,12 @@ final class RouteTailSpeed {
         return work > most || stopped.getAsBoolean();
     }
 
-    private static List<int[]> grounds(int leaps) {
+    private List<int[]> grounds(int leaps) {
         List<int[]> out = new ArrayList<int[]>();
-        for (int runs = 0; runs < leaps; runs++) {
+        for (int runs = NONE; runs < leaps; runs++) {
             int codes = 1;
-            for (int i = 1; i < leaps; i++) {
-                codes *= LONGEST_STAY + 1;
+            for (int i = 0; i < leaps; i++) {
+                codes *= i == runs ? 1 : LONGEST_STAY + 1;
             }
             for (int code = 0; code < codes; code++) {
                 int[] one = new int[leaps + 1];
@@ -683,28 +880,17 @@ final class RouteTailSpeed {
                     }
                 }
                 one[leaps] = runs;
-                out.add(one);
+                if (!aloft || runs != 0 && one[0] == 0) {
+                    out.add(one);
+                }
             }
         }
         return out;
     }
 
-    private static int flight(double up) {
-        double y = 0.0;
-        double vy = JUMP;
-        for (int t = 1; t < LONGEST_FLIGHT; t++) {
-            if (vy < 0.0 && y + vy <= up) {
-                return y >= up ? t : -1;
-            }
-            y += vy;
-            vy = (vy - GRAVITY) * DRAG;
-        }
-        return -1;
-    }
-
     private boolean measures() {
         for (int pad = 0; pad < pads.length - 1; pad++) {
-            boolean known = pad == 0 && measures(pad, origin.copy()) || measures(pad, centred(pads[pad]));
+            boolean known = pad == 0 && (aloft ? floats() : measures(pad, origin.copy())) || !(aloft && pad == 0) && measures(pad, centred(pads[pad]));
             if (!known && pad == 0) {
                 return false;
             }
@@ -714,6 +900,19 @@ final class RouteTailSpeed {
             }
         }
         return true;
+    }
+
+    private boolean floats() {
+        for (int side = 0; side < 4; side++) {
+            float yaw = 90.0F * side;
+            FastPlayer p = origin.copy();
+            boolean clear = measure(p, RUN, yaw, 0, FIRST, origin.onGround ? GROUND : AIR) && !p.onGround;
+            FastPlayer q = p.copy();
+            if (clear && measure(p, RUN, yaw, 0, AIR, AIR) && measure(q, SLANTED, yaw + SLANT, 0, ASLANT, AIR)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private FastPlayer centred(AABB pad) {
@@ -766,9 +965,70 @@ final class RouteTailSpeed {
         return !p.collidedHorizontally;
     }
 
+    private double[] hit(FastWorld world, double x, double y, double z) {
+        double[] deepest = null;
+        double most = SOFTEST;
+        for (int bx = (int) Math.floor(x - WIDTH); bx <= Math.floor(x + WIDTH); bx++) {
+            for (int bz = (int) Math.floor(z - WIDTH); bz <= Math.floor(z + WIDTH); bz++) {
+                for (int by = (int) Math.floor(y) - 1; by <= Math.floor(y + TALL); by++) {
+                    BlockKind kind = world.at(bx, by, bz);
+                    for (int b = 0; b < kind.boxCount; b++) {
+                        double[] q = Arrays.copyOfRange(kind.boxes, b * 6, b * 6 + 6);
+                        double deep = Math.min(Math.min(x + WIDTH - bx - q[0], bx + q[3] - x + WIDTH), Math.min(z + WIDTH - bz - q[2], bz + q[5] - z + WIDTH));
+                        boolean beside = by + q[1] < y + TALL - SOFTEST && by + q[4] > y + SOFTEST;
+                        if (beside && deep > most) {
+                            most = deep;
+                            deepest = new double[]{bx + q[0], by + q[1], bz + q[2], bx + q[3], by + q[4], bz + q[5]};
+                        }
+                    }
+                }
+            }
+        }
+        return deepest;
+    }
+
+    private boolean turned(Timing timing) {
+        boolean clear = clears(timing);
+        return clear;
+    }
+
+    private boolean clears(Timing timing) {
+        double[][] low = {timing.low[0].clone(), timing.low[1].clone()};
+        double[][] high = {timing.high[0].clone(), timing.high[1].clone()};
+        double[] wx = timing.wx.clone();
+        double[] wz = timing.wz.clone();
+        for (int choice = EACH; choice <= ALL_LAST && !stops(); choice++) {
+            for (int axis = 0; axis < 2; axis++) {
+                System.arraycopy(low[axis], 0, timing.low[axis], 0, low[axis].length);
+                System.arraycopy(high[axis], 0, timing.high[axis], 0, high[axis].length);
+            }
+            timing.wx = wx.clone();
+            timing.wz = wz.clone();
+            timing.turns();
+            boolean clear = !timing.walls(choice);
+            if (clear && choice > EACH) {
+                return false;
+            }
+            for (int i = 0; i < MOST_WALLS && !clear && !stops(); i++) {
+                asked++;
+                if (timing.solve() > FITS) {
+                    break;
+                }
+                timing.turns();
+                clear = !timing.walls(choice);
+            }
+            if (clear) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private RouteTailRun.Arrival lands(Timing timing) {
         flown++;
-        timing.turns();
+        if (!turned(timing)) {
+            return null;
+        }
         int[] keys = new int[timing.kind.length];
         float[] yaws = new float[keys.length];
         for (int t = 0; t < keys.length; t++) {
@@ -776,20 +1036,14 @@ final class RouteTailSpeed {
             keys[t] = timing.kind[t] == JUMPS ? LEAP : slants ? SLANTED : RUN;
             yaws[t] = (float) Angles.deg(Math.atan2(-timing.wx[t], timing.wz[t])) + (slants ? SLANT : 0.0F);
         }
-        if (Boolean.getBoolean("pkc.speed.told")) {
-            told(timing, keys, yaws);
-        }
         FastPlayer p = origin.copy();
         double least = again(p, keys, yaws);
         double had = least;
         miss = Math.min(miss, Math.max(LEAST, least));
         if (least == 0.0) {
-            return new RouteTailRun.Arrival(Arrays.copyOf(keys, ticks), Arrays.copyOf(yaws, ticks), p);
+            return new RouteTailRun.Arrival(Arrays.copyOf(flownKeys, ticks), Arrays.copyOf(flownYaws, ticks), p);
         }
         if (timing.off > timing.inside + BEND_NEAR) {
-            if (Boolean.getBoolean("pkc.speed.told")) {
-                System.out.println("FLOWN off " + timing.off + " all " + keys.length + " longer " + timing.longer + " no bends");
-            }
             return null;
         }
         for (int i = 0; i < BENDS && least < SHORT / 2.0 && !stops(); i++) {
@@ -803,7 +1057,7 @@ final class RouteTailSpeed {
             p = origin.copy();
             double now = again(p, keys, next);
             if (now == 0.0) {
-                return new RouteTailRun.Arrival(Arrays.copyOf(keys, ticks), Arrays.copyOf(next, ticks), p);
+                return new RouteTailRun.Arrival(Arrays.copyOf(flownKeys, ticks), Arrays.copyOf(flownYaws, ticks), p);
             }
             if (now <= least) {
                 least = now;
@@ -811,46 +1065,16 @@ final class RouteTailSpeed {
             }
         }
         miss = Math.min(miss, Math.max(LEAST, least));
-        if (Boolean.getBoolean("pkc.speed.told")) {
-            System.out.println("FLOWN off " + timing.off + " all " + keys.length + " longer " + timing.longer + " first " + had + " then " + least);
-        }
         return null;
-    }
-
-    private void told(Timing timing, int[] keys, float[] yaws) {
-        FastPlayer p = origin.copy();
-        double x = p.posX;
-        double z = p.posZ;
-        double vx = p.motionX;
-        double vz = p.motionZ;
-        for (int t = 0; t < keys.length; t++) {
-            vx += timing.pushes[t] * timing.wx[t];
-            vz += timing.pushes[t] * timing.wz[t];
-            x += vx;
-            z += vz;
-            double bx = p.motionX;
-            double bz = p.motionZ;
-            boolean ground = p.onGround;
-            p.yaw = yaws[t];
-            movement.world(worlds.apply(t));
-            movement.tick(p, keys[t]);
-            if (Math.abs(p.posX - x) > 0.003 || Math.abs(p.posZ - z) > 0.003) {
-                System.out.println(String.format("OFF at %d of %d kind %d w %.3f yaw %.1f model %.4f %.4f sim %.4f %.4f before v %.4f %.4f ground %b wall %b", t, keys.length, timing.kind[t], Math.sqrt(timing.wx[t] * timing.wx[t] + timing.wz[t] * timing.wz[t]), yaws[t], x, z, p.posX, p.posZ, bx, bz, ground, p.collidedHorizontally));
-                return;
-            }
-            vx *= timing.drags[t];
-            vz *= timing.drags[t];
-        }
-        System.out.println("SAME");
     }
 
     private double again(FastPlayer p, int[] keys, float[] yaws) {
         ticks = 0;
-        int leap = 0;
-        boolean air = false;
+        int leap = aloft ? 1 : 0;
+        boolean air = aloft;
         double nearest = SHORT;
-        double before = 0.0;
-        boolean above = false;
+        double before = aloft ? away(p, pads[1]) : 0.0;
+        boolean above = aloft && p.posY > pads[1].min.y + SAME;
         int leaps = pads.length - 1;
         for (int t = 0; t < LONGEST; t++) {
             int key = t < keys.length ? keys[t] : keys[keys.length - 1];
@@ -862,6 +1086,8 @@ final class RouteTailSpeed {
             p.yaw = yaw;
             movement.world(worlds.apply(t));
             movement.tick(p, key);
+            flownKeys[ticks] = key;
+            flownYaws[ticks] = yaw;
             ticks++;
             work++;
             if (jumps) {
@@ -880,6 +1106,16 @@ final class RouteTailSpeed {
             }
             AABB pad = pads[leap];
             double off = away(p, pad);
+            if (rung != null && leap == leaps) {
+                if (inside(p) && (climbs(p) || holds(p, yaw))) {
+                    return 0.0;
+                }
+                nearest = p.posY >= rung.min.y ? Math.min(nearest, off + Math.max(0.0, p.posY - rung.max.y)) : nearest;
+                if (p.onGround || p.posY < rung.min.y && p.motionY < 0.0) {
+                    return Math.max(LEAST, nearest);
+                }
+                continue;
+            }
             boolean over = p.posY > pad.min.y + SAME;
             boolean ends = leap == leaps;
             if (p.onGround) {
@@ -901,6 +1137,33 @@ final class RouteTailSpeed {
             before = off;
         }
         return (leaps + 1) * SHORT;
+    }
+
+    private boolean inside(FastPlayer p) {
+        return p.posY >= rung.min.y && p.posY < rung.max.y && away(p, rung) == 0.0;
+    }
+
+    private static boolean climbs(FastPlayer p) {
+        return (p.medium & Movement189.MEDIUM_LADDER) != 0 || p.collidedHorizontally && p.motionY > 0.0;
+    }
+
+    private boolean holds(FastPlayer p, float yaw) {
+        for (int i = 0; i < GRIPS && ticks < LONGEST; i++) {
+            float turned = yaw + 360.0F * i / GRIPS;
+            FastPlayer q = p.copy();
+            q.yaw = turned;
+            movement.world(worlds.apply(ticks));
+            movement.tick(q, RUN);
+            work++;
+            if (inside(q)) {
+                p.copyFrom(q);
+                flownKeys[ticks] = RUN;
+                flownYaws[ticks] = turned;
+                ticks++;
+                return true;
+            }
+        }
+        return false;
     }
 
     static AABB grown(AABB first, List<AABB> tops) {
