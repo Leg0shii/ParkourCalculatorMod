@@ -600,7 +600,7 @@ public final class RouteChain {
         private boolean kicks() {
             boolean waited = tier == 0 || kickWork > 0L && landed == Integer.MAX_VALUE && (work - kickWork > RouteChainSwim.AFTER[Math.min(tier, RouteChainSwim.WIDE)] || tier == RouteChainSwim.FULL && opened && turns.isEmpty());
             if (kick == null && tier <= (config.guessed ? 0 : RouteChainSwim.WIDE) && waited) {
-                kick = RouteChainSwim.kick(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : springy(from.node, to), tier);
+                kick = RouteChainSwim.kick(worldAt(from.tick), later(from.tick), from.player, to.left == 0.0 ? goal : springy(from.node, to), tier, kicksKnown);
                 if (kick != null) {
                     kick.twice = !config.guessed || from.before != null;
                     kick.crew = config.crew;
@@ -829,6 +829,7 @@ public final class RouteChain {
     private boolean eased;
     private final List<Leg> expired = new ArrayList<Leg>();
     private final Map<List<Object>, Integer> ledRuns = new HashMap<List<Object>, Integer>();
+    private final Map<List<Object>, RouteChainKick> kicksKnown = new ConcurrentHashMap<List<Object>, RouteChainKick>();
     private final Map<List<Object>, Integer> quicks = new ConcurrentHashMap<List<Object>, Integer>();
     private long ledTurns;
     private final Map<List<Object>, Long> led = new HashMap<List<Object>, Long>();
@@ -1368,6 +1369,10 @@ public final class RouteChain {
 
     private boolean over() {
         return config.cancelled.getAsBoolean() || config.firstOnly && result.found();
+    }
+
+    Map<List<Object>, RouteChainKick> kicksKnown() {
+        return kicksKnown;
     }
 
     RouteChainCrew crew() {

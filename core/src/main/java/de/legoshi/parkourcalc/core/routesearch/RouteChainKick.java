@@ -18,7 +18,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +26,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.BooleanSupplier;
 import java.util.function.DoubleBinaryOperator;
 import java.util.function.IntFunction;
@@ -97,6 +97,7 @@ final class RouteChainKick {
     private static final double QUICKER = 5.0;
     private static final int SEEN = 8;
     private static final int MOST_POOLS = 3;
+    private static final int MOST_KNOWN = 8;
     private static final int ALIKE = 8;
     private static final int LATER = 4;
     private static final double SPRING_PUSH = 0.0548;
@@ -150,18 +151,18 @@ final class RouteChainKick {
     private final double fall;
     private final List<double[]> beyond;
     private final double rim;
-    private final List<double[]> pools = new ArrayList<double[]>();
-    private final List<Spot> kicks = new ArrayList<Spot>();
-    private final List<double[]> posts = new ArrayList<double[]>();
-    private final Map<List<Object>, float[]> tables = new HashMap<List<Object>, float[]>();
-    private final List<Way> ways = new ArrayList<Way>();
-    private final Map<double[], Way> shores = new IdentityHashMap<double[], Way>();
-    private final Map<Integer, Spot[]> bands = new HashMap<Integer, Spot[]>();
+    private List<double[]> pools = new ArrayList<double[]>();
+    private List<Spot> kicks = new ArrayList<Spot>();
+    private List<double[]> posts = new ArrayList<double[]>();
+    private Map<List<Object>, float[]> tables = new ConcurrentHashMap<List<Object>, float[]>();
+    private List<Way> ways = new ArrayList<Way>();
+    private Map<double[], Way> shores = new ConcurrentHashMap<double[], Way>();
+    private Map<Integer, Spot[]> bands = new HashMap<Integer, Spot[]>();
     private Shelf[] shelves = new Shelf[0];
     private Shelf shelf;
     private Spot[] walls = NONE;
     private int lowest;
-    private final List<double[]> ladders = new ArrayList<double[]>();
+    private List<double[]> ladders = new ArrayList<double[]>();
     private final Movement189 movement;
     private final double[] aimed = new double[2];
     private final double[] after = new double[2];
@@ -192,16 +193,21 @@ final class RouteChainKick {
     private int[] clearFrom;
     private int[] clearSize;
     private boolean[] clear;
-    private double[][] solid;
+    private AtomicReferenceArray<double[]> solid;
     private Map<Long, double[]> takeoffs = new ConcurrentHashMap<Long, double[]>();
     private Map<Long, double[]> estimates = new ConcurrentHashMap<Long, double[]>();
     private double[] only;
+    private final Map<List<Object>, RouteChainKick> known;
     private double wetLow;
     private double wetHigh;
     private double latest = NEVER;
     private double[] limits = {NEVER, NEVER, NEVER, NEVER};
 
     RouteChainKick(FastWorld[] worlds, FastPlayer from, RouteGoal goal, int cap, int turns) {
+        this(worlds, from, goal, cap, turns, new ConcurrentHashMap<List<Object>, RouteChainKick>());
+    }
+
+    RouteChainKick(FastWorld[] worlds, FastPlayer from, RouteGoal goal, int cap, int turns, Map<List<Object>, RouteChainKick> known) {
         this.worlds = worlds;
         this.from = from;
         this.goal = goal;
@@ -214,7 +220,83 @@ final class RouteChainKick {
         this.place = new double[]{region.min.x + EDGE, region.max.x - EDGE, region.min.y, region.max.y, region.min.z + EDGE, region.max.z - EDGE};
         this.movement = Movement189.on(worlds[0]);
         this.exact = fall > 0.0;
+        this.known = known;
+        looks();
+    }
+
+    private RouteChainKick(RouteChainKick by) {
+        this.worlds = new FastWorld[]{by.worlds[0]};
+        this.from = by.from;
+        this.goal = by.goal;
+        this.region = by.region;
+        this.fall = by.fall;
+        this.rim = by.rim;
+        this.beyond = by.beyond;
+        this.cap = by.cap;
+        this.turns = by.turns;
+        this.place = by.place;
+        this.movement = Movement189.on(worlds[0]);
+        this.exact = by.exact;
+        this.known = null;
         look();
+    }
+
+    private void looks() {
+        List<Object> spot = spot();
+        RouteChainKick seen = known.get(spot);
+        if (seen == null) {
+            seen = new RouteChainKick(this);
+            if (known.size() >= MOST_KNOWN) {
+                known.clear();
+            }
+            known.put(spot, seen);
+        }
+        sees(seen);
+        work += seen.work;
+    }
+
+    private List<Object> spot() {
+        List<Object> out = new ArrayList<Object>(Arrays.<Object>asList(worlds[0], exact, fall, rim, region.min.x, region.min.y, region.min.z, region.max.x, region.max.y, region.max.z));
+        for (int side : around()) {
+            out.add(side);
+        }
+        for (double[] to : beyond) {
+            for (double edge : to) {
+                out.add(edge);
+            }
+        }
+        return out;
+    }
+
+    private int[] around() {
+        FastWorld world = worlds[0];
+        return new int[]{(int) Math.floor(Math.max(world.minX(), Math.min(from.posX, region.min.x) - MARGIN)), (int) Math.floor(Math.min(world.maxX(), Math.max(from.posX, region.max.x) + MARGIN)),
+                (int) Math.floor(Math.max(world.minY(), Math.min(from.posY, region.min.y) - MARGIN)), (int) Math.floor(Math.min(world.maxY(), Math.max(from.posY, region.max.y) + MARGIN)),
+                (int) Math.floor(Math.max(world.minZ(), Math.min(from.posZ, region.min.z) - MARGIN)), (int) Math.floor(Math.min(world.maxZ(), Math.max(from.posZ, region.max.z) + MARGIN))};
+    }
+
+    private void sees(RouteChainKick seen) {
+        pools = seen.pools;
+        kicks = seen.kicks;
+        posts = seen.posts;
+        tables = seen.tables;
+        ways = seen.ways;
+        shores = seen.shores;
+        bands = seen.bands;
+        shelves = seen.shelves;
+        shelf = seen.shelf;
+        walls = seen.walls;
+        lowest = seen.lowest;
+        ladders = seen.ladders;
+        first = seen.first;
+        bottom = seen.bottom;
+        clearFrom = seen.clearFrom;
+        clearSize = seen.clearSize;
+        clear = seen.clear;
+        solid = seen.solid;
+        wetLow = seen.wetLow;
+        wetHigh = seen.wetHigh;
+        takeoffs = seen.takeoffs;
     }
 
     boolean possible() {
@@ -249,12 +331,13 @@ final class RouteChainKick {
 
     private void look() {
         FastWorld world = worlds[0];
-        int west = (int) Math.floor(Math.max(world.minX(), Math.min(from.posX, region.min.x) - MARGIN));
-        int east = (int) Math.floor(Math.min(world.maxX(), Math.max(from.posX, region.max.x) + MARGIN));
-        int low = (int) Math.floor(Math.max(world.minY(), Math.min(from.posY, region.min.y) - MARGIN));
-        int high = (int) Math.floor(Math.min(world.maxY(), Math.max(from.posY, region.max.y) + MARGIN));
-        int north = (int) Math.floor(Math.max(world.minZ(), Math.min(from.posZ, region.min.z) - MARGIN));
-        int south = (int) Math.floor(Math.min(world.maxZ(), Math.max(from.posZ, region.max.z) + MARGIN));
+        int[] around = around();
+        int west = around[0];
+        int east = around[1];
+        int low = around[2];
+        int high = around[3];
+        int north = around[4];
+        int south = around[5];
         clear(west, low, north, east, high, south);
         Map<Long, TreeSet<Double>> touched = new HashMap<Long, TreeSet<Double>>();
         for (int x = west; x <= east; x++) {
@@ -550,8 +633,8 @@ final class RouteChainKick {
         IntFunction<float[]> flown;
         final int[] flights = new int[PACES];
         double open;
-        final float[][] paced = new float[AHEAD][];
-        private int[] lost;
+        final AtomicReferenceArray<float[]> paced = new AtomicReferenceArray<float[]>(AHEAD);
+        private volatile int[] lost;
         double[] pool;
         double crossX;
         double crossZ;
@@ -605,22 +688,30 @@ final class RouteChainKick {
             if (ticks >= AHEAD) {
                 return NEVER;
             }
-            if (paced[ticks] == null) {
-                paced[ticks] = flown.apply(ticks);
-            }
-            double rest = read(paced[ticks], low, y, vy);
+            double rest = read(paced(ticks), low, y, vy);
             if (rest >= NEVER && late > ticks && pace >= 0.0 && row >= 0 && row < LEVELS) {
                 lost[row] = Math.min(late, ticks);
             }
             return rest + uneven;
         }
 
-        private int lost(int row) {
-            if (lost == null) {
-                lost = new int[LEVELS];
-                Arrays.fill(lost, AHEAD);
+        private float[] paced(int ticks) {
+            float[] table = paced.get(ticks);
+            if (table == null) {
+                table = flown.apply(ticks);
+                paced.set(ticks, table);
             }
-            return lost[row];
+            return table;
+        }
+
+        private int lost(int row) {
+            int[] rows = lost;
+            if (rows == null) {
+                rows = new int[LEVELS];
+                Arrays.fill(rows, AHEAD);
+                lost = rows;
+            }
+            return rows[row];
         }
 
         private double run(double way, double lastX, double lastZ, double last) {
@@ -637,10 +728,7 @@ final class RouteChainKick {
             if (ticks >= AHEAD) {
                 return NEVER;
             }
-            if (paced[ticks] == null) {
-                paced[ticks] = flown.apply(ticks);
-            }
-            return read(paced[ticks], low, y, vy) + EVEN * Math.max(0.0, CROSSING - pace);
+            return read(paced(ticks), low, y, vy) + EVEN * Math.max(0.0, CROSSING - pace);
         }
 
         double waded(double y, double vy, double wading) {
@@ -739,7 +827,7 @@ final class RouteChainKick {
         clearFrom = new int[]{west, low, north};
         clearSize = new int[]{east - west + 1, high - low + 1, south - north + 1};
         clear = new boolean[clearSize[0] * clearSize[1] * clearSize[2]];
-        solid = new double[clear.length][];
+        solid = new AtomicReferenceArray<double[]>(clear.length);
         for (int y = low; y <= high; y++) {
             for (int z = north; z <= south; z++) {
                 for (int x = west; x <= east; x++) {
@@ -778,10 +866,10 @@ final class RouteChainKick {
             return free(worlds[0], px, py, pz);
         }
         int at = (y * clearSize[2] + north) * clearSize[0] + west;
-        double[] boxes = solid[at];
+        double[] boxes = solid.get(at);
         if (boxes == null) {
             boxes = boxes(west + clearFrom[0], y + clearFrom[1], north + clearFrom[2]);
-            solid[at] = boxes;
+            solid.set(at, boxes);
         }
         for (int o = 0; o < boxes.length; o += 6) {
             if (px + half > boxes[o] && px - half < boxes[o + 3] && py + MovementRules.HEIGHT > boxes[o + 1] && py < boxes[o + 4] && pz + half > boxes[o + 2] && pz - half < boxes[o + 5]) {
@@ -1830,18 +1918,8 @@ final class RouteChainKick {
     }
 
     private void again() {
-        pools.clear();
-        kicks.clear();
-        posts.clear();
-        tables.clear();
-        ways.clear();
-        bands.clear();
-        shores.clear();
-        ladders.clear();
-        takeoffs.clear();
         estimates.clear();
-        walls = NONE;
-        look();
+        looks();
     }
 
     private boolean exactly(int most) {
@@ -1902,8 +1980,8 @@ final class RouteChainKick {
             helper = helpers.pollLast();
         }
         if (helper == null || helper.exact != exact) {
-            helper = new RouteChainKick(worlds, from, goal, cap, turns);
-            if (exact) {
+            helper = new RouteChainKick(worlds, from, goal, cap, turns, known);
+            if (exact && !helper.exact) {
                 helper.exact = true;
                 helper.again();
             }

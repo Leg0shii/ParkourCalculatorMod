@@ -89,7 +89,7 @@ public final class SwimProbe {
     private static void leg(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteChainMap map, RouteChainMap.Node from, RouteChainMap.Node to, double seconds) {
         for (int tier = 0; tier <= Integer.getInteger("pkc.swim.tier", 0); tier++) {
             long t0 = System.nanoTime();
-            RouteChainKick kick = RouteChainSwim.kick(world, timeline, start, RouteChain.springy(map, from, to), tier);
+            RouteChainKick kick = RouteChainSwim.kick(world, timeline, start, RouteChain.springy(map, from, to), tier, new java.util.concurrent.ConcurrentHashMap<java.util.List<Object>, RouteChainKick>());
             StringBuilder out = new StringBuilder();
             if (kick != null && System.getProperty("pkc.swim.watch") != null) {
                 kick.trace = new StringBuilder();
