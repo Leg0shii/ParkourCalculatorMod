@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -18,11 +20,15 @@ final class RouteTailMend {
     private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 12_000L) * 1_000_000L;
     private static final long AHEAD_NANOS = Long.getLong("pkc.route.chainAheadMs", 3_000L) * 1_000_000L;
     static final int TURN = 8;
-    private static final double SHARE = 0.75;
+    private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.chainPasses"));
+    private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainMendShare", "0.5"));
+    private static final int NEARLY = Integer.getInteger("pkc.route.chainMendNearly", 4);
     private static final double REST = 0.25;
     private static final double MOST_LATE = 0.15;
     private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
     private static final int LEAST_AHEAD = 30;
+    private static final boolean NARROW = !"false".equals(System.getProperty("pkc.route.chainMendsNarrow"));
+    private static final double BESIDE = 1.5;
 
     private final FastWorld world;
     private final FastWorld[] timeline;
@@ -58,14 +64,18 @@ final class RouteTailMend {
     }
 
     synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
+        return late(at, by, keys, yaws, MOST_LATE);
+    }
+
+    synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws, double most) {
         boolean further = lateAt == null || at.left < lateAt.left || at == lateAt && keys.length < lateKeys.length;
-        if (further && keys.length > by && keys.length - by <= MOST_LATE * keys.length) {
+        if (further && keys.length > by && keys.length - by <= most * keys.length) {
             lateAt = at;
             lateBy = by;
             lateKeys = keys;
             lateYaws = yaws;
         }
-        if (keys.length <= by || keys.length - by > MOST_LATE * keys.length || keys.length >= tired.getOrDefault(at, Integer.MAX_VALUE)) {
+        if (keys.length <= by || keys.length - by > most * keys.length || keys.length >= tired.getOrDefault(at, Integer.MAX_VALUE)) {
             return false;
         }
         if (at == node) {
@@ -96,12 +106,15 @@ final class RouteTailMend {
     }
 
     private boolean begins(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
+        if (!at.stands()) {
+            return false;
+        }
         RouteChainSeams.Config config = new RouteChainSeams.Config();
         config.threads = threads;
         config.cancelled = () -> over.getAsBoolean() || node != at || System.nanoTime() > until;
         config.full = full;
         config.onRoute = (k, y) -> sooner(at, k, y);
-        RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(map.whole(at)), config);
+        RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(NARROW ? asFar(at) : map.whole(at)), config);
         next.map(map.map, map.fallen, map);
         node = at;
         ticks = keys.length;
@@ -117,10 +130,35 @@ final class RouteTailMend {
         return true;
     }
 
+    private AABB asFar(RouteChainMap.Node at) {
+        AABB out = map.place(at);
+        for (RouteChainMap.Node other : map.nodes) {
+            if (other != at && other.stands() && other.cells != null && other.surface == at.surface && other.left <= at.left && Math.hypot(other.x - at.x, other.z - at.z) < BESIDE) {
+                AABB top = map.place(other);
+                out = new AABB(new Vec3dCore(Math.min(out.min.x, top.min.x), out.min.y, Math.min(out.min.z, top.min.z)), new Vec3dCore(Math.max(out.max.x, top.max.x), out.max.y, Math.max(out.max.z, top.max.z)));
+            }
+        }
+        return out;
+    }
+
     synchronized void reached(RouteChain.Stop stop) {
+        if (PASSES && node != null && ticks > latest && stop.node != node && stop.node.bare < node.bare && through(stop)) {
+            tired.put(node, 0);
+            rests += ", passed " + map.name(node) + " after " + spent / 1_000_000L + " ms";
+            leave();
+        }
         if (node != null && stop.tick > 0 && stop.node != node && stop.node.left > node.left) {
             seams.reached(stop.player, RouteChain.keys(stop), RouteChain.yaws(stop), stop.node.left - node.left);
         }
+    }
+
+    private boolean through(RouteChain.Stop stop) {
+        for (RouteChain.Stop at = stop.before; at != null; at = at.before) {
+            if (at.node == node) {
+                return true;
+            }
+        }
+        return false;
     }
 
     synchronized boolean asks() {
@@ -173,7 +211,7 @@ final class RouteTailMend {
                 lateKeys = keys;
                 lateYaws = yaws;
             }
-            if (ticks > latest) {
+            if (ticks > latest + NEARLY) {
                 return;
             }
         }

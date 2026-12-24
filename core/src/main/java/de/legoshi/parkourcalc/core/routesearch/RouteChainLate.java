@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 import java.util.ArrayList;
@@ -140,7 +141,7 @@ final class RouteChainLate {
         if (landed < Integer.MAX_VALUE) {
             return Math.min(landed - least, end.tick - from.tick - least) * AGAIN;
         }
-        double aside = to == end.at.node ? 0.0 : Math.hypot(to.x - end.at.player.posX, to.z - end.at.player.posZ) / RUN;
+        double aside = to == end.at.node ? 0.0 : Far.of(to.x - end.at.player.posX, to.z - end.at.player.posZ) / RUN;
         if (start != null && start.then != null && place(start.then.node).equals(end.place)) {
             return end.tick - Math.max(from.tick + least, rest(from, start.then) + start.spans) - aside;
         }
@@ -150,7 +151,7 @@ final class RouteChainLate {
     private static double rest(RouteChain.Stop stop, RouteChain.Stop then) {
         FastPlayer p = stop.player;
         FastPlayer o = then.player;
-        double away = Math.hypot(o.posX - p.posX - WindowRows.AHEAD * p.motionX, o.posZ - p.posZ - WindowRows.AHEAD * p.motionZ) / RUN;
+        double away = Far.of(o.posX - p.posX - WindowRows.AHEAD * p.motionX, o.posZ - p.posZ - WindowRows.AHEAD * p.motionZ) / RUN;
         return stop.tick + away + (stop.node.stands() ? 0.0 : Math.max(0.0, o.posY - p.posY) / CLIMB);
     }
 

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -81,8 +82,8 @@ public final class RouteBound {
             for (int z = Math.max(low[2], world.minZ()); z <= Math.min(high[2], world.maxZ()); z++) {
                 for (int x = Math.max(low[0], world.minX()); x <= Math.min(high[0], world.maxX()); x++) {
                     if ((world.at(x, y, z).flags & BlockKind.WATER) != 0) {
-                        double to = Math.hypot(gap(origin.posX, origin.posX, x), gap(origin.posZ, origin.posZ, z)) / fastest;
-                        double on = Math.hypot(gap(goal.min.x, goal.max.x, x), gap(goal.min.z, goal.max.z, z)) / fastest;
+                        double to = Far.of(gap(origin.posX, origin.posX, x), gap(origin.posZ, origin.posZ, z)) / fastest;
+                        double on = Far.of(gap(goal.min.x, goal.max.x, x), gap(goal.min.z, goal.max.z, z)) / fastest;
                         least = Math.min(least, Math.max(to, falling(origin.posY - y - 1.0)) + Math.max(on, (goal.min.y - y - 1.0) / RISING));
                     }
                 }
@@ -122,7 +123,7 @@ public final class RouteBound {
         int[] high = map.high;
         for (int z = Math.max(low[2] - AROUND, world.minZ()); z <= Math.min(high[2] + AROUND, world.maxZ()); z++) {
             for (int x = Math.max(low[0] - AROUND, world.minX()); x <= Math.min(high[0] + AROUND, world.maxX()); x++) {
-                double way = Math.hypot(gap(origin.posX, origin.posX, x), gap(origin.posZ, origin.posZ, z)) + Math.hypot(gap(goal.min.x, goal.max.x, x), gap(goal.min.z, goal.max.z, z));
+                double way = Far.of(gap(origin.posX, origin.posX, x), gap(origin.posZ, origin.posZ, z)) + Far.of(gap(goal.min.x, goal.max.x, x), gap(goal.min.z, goal.max.z, z));
                 if (way / running >= least) {
                     continue;
                 }
@@ -143,13 +144,13 @@ public final class RouteBound {
         double x = Math.max(0.0, Math.max(goal.min.x - from.posX, from.posX - goal.max.x));
         double z = Math.max(0.0, Math.max(goal.min.z - from.posZ, from.posZ - goal.max.z));
         double height = goal.min.y - from.posY;
-        return Math.max(Math.hypot(x, z) / new PlanEffects(from).fastest(RUNNING), height > 0.0 ? height / RISING : falling(-height));
+        return Math.max(Far.of(x, z) / new PlanEffects(from).fastest(RUNNING), height > 0.0 ? height / RISING : falling(-height));
     }
 
     static boolean outOfReach(FastPlayer origin, AABB goal, int ticks) {
         double x = Math.max(0.0, Math.max(goal.min.x - origin.posX, origin.posX - goal.max.x));
         double z = Math.max(0.0, Math.max(goal.min.z - origin.posZ, origin.posZ - goal.max.z));
-        return Math.max(Math.hypot(x, z), goal.min.y - origin.posY) > ticks * MOST_PER_TICK;
+        return Math.max(Far.of(x, z), goal.min.y - origin.posY) > ticks * MOST_PER_TICK;
     }
 
     private static double gap(double from, double to, int block) {

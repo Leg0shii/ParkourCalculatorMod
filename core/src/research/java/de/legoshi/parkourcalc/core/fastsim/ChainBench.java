@@ -40,7 +40,7 @@ final class ChainBench {
                 at.motionX = Double.parseDouble(q[3]);
                 at.motionY = -0.0784000015258789;
                 at.motionZ = Double.parseDouble(q[4]);
-                at.onGround = true;
+                at.onGround = q.length < 7;
                 de.legoshi.parkourcalc.core.routesearch.RunProbe.run(p.world, p.timeline, at, Integer.parseInt(q[5]), p.goal, System.getProperty("pkc.chain.runTo", ""));
             }
         }

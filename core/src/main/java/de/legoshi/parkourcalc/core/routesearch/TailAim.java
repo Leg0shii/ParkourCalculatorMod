@@ -383,8 +383,8 @@ public final class TailAim {
                 if (miss > CORRECTABLE) break;
                 double errorX = target.insideX(crossedX) - crossedX;
                 double errorZ = target.insideZ(crossedZ) - crossedZ;
-                double alongX = -Math.sin(Angles.rad(heading));
-                double alongZ = Math.cos(Angles.rad(heading));
+                double alongX = -StrictMath.sin(Angles.rad(heading));
+                double alongZ = StrictMath.cos(Angles.rad(heading));
                 heading += Angles.deg((errorZ * alongX - errorX * alongZ) / Math.max(0.5, reach));
             }
         }

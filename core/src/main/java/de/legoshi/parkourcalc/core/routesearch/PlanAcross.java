@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -113,7 +114,7 @@ final class PlanAcross {
     static {
         for (int x = 0; x <= MOST; x++) {
             for (int z = 0; z <= MOST; z++) {
-                TICKS[x][z] = over(Math.hypot(Math.max(0, x - 1), Math.max(0, z - 1)) - SPARE);
+                TICKS[x][z] = over(Far.of(Math.max(0, x - 1), Math.max(0, z - 1)) - SPARE);
             }
         }
         double motion = PlanReach.CLIMB;

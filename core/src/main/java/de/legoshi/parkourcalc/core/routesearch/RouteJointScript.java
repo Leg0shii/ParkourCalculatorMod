@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -29,6 +30,7 @@ final class RouteJointScript {
     private static final boolean KICKS = !"false".equals(System.getProperty("pkc.route.jointKicks"));
     private static final double WATER_KICK = 0.30000001192092896;
     private static final int CLOSED_WITHIN = 40;
+    private static final int SLOTS = 8;
     private static final double SIDEWAYS = Math.sqrt(0.5);
 
     static final class Step {
@@ -78,7 +80,7 @@ final class RouteJointScript {
         Step skewed() {
             Step s = copy();
             double push = SIDEWAYS * ground();
-            s.radius = Math.hypot(MovementRules.SPRINT_JUMP_PUSH + push, push);
+            s.radius = Far.of(MovementRules.SPRINT_JUMP_PUSH + push, push);
             s.skewed = true;
             return s;
         }
@@ -163,15 +165,27 @@ final class RouteJointScript {
             }
         }
 
-        final Map<Long, double[][]> sweep = new HashMap<Long, double[][]>();
-        final Map<double[][], double[][][]> roomy = new HashMap<double[][], double[][][]>();
-        final Map<Long, double[][]> edges = new HashMap<Long, double[][]>();
-        final Map<Long, double[][]> still = new HashMap<Long, double[][]>();
-        final Map<Long, double[][]> tops = new HashMap<Long, double[][]>();
-        final Map<Long, double[][]> ends = new HashMap<Long, double[][]>();
-        final Map<Long, double[][]> lids = new HashMap<Long, double[][]>();
-        final Map<Long, double[][]> trips = new HashMap<Long, double[][]>();
-        final Map<Long, double[][]> pools = new HashMap<Long, double[][]>();
+        private Map<Long, double[][]>[] known;
+        private Map<double[][], double[][][]> roomy;
+
+        @SuppressWarnings("unchecked")
+        private Map<Long, double[][]> known(int slot) {
+            if (known == null) {
+                known = new Map[SLOTS];
+            }
+            Map<Long, double[][]>[] all = known;
+            if (all[slot] == null) {
+                all[slot] = new HashMap<Long, double[][]>();
+            }
+            return all[slot];
+        }
+
+        Map<double[][], double[][][]> roomy() {
+            if (roomy == null) {
+                roomy = new HashMap<double[][], double[][][]>();
+            }
+            return roomy;
+        }
     }
 
     static final class Stay {
@@ -318,7 +332,7 @@ final class RouteJointScript {
                     }
                     double part = lean == 1 ? 0.0 : lean == 2 ? 1.0 : (double) j / (count - 1);
                     path[t] = new double[]{a[0] + part * (b[0] - a[0]), a[1] + part * (b[1] - a[1])};
-                    double far = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                    double far = Far.of(b[0] - a[0], b[1] - a[1]);
                     double push = far > 1.0e-9 ? stay.run.radius / far : 0.0;
                     thrust[t] = new double[]{push * (b[0] - a[0]), push * (b[1] - a[1])};
                     stayOf[t] = k - 1;
@@ -628,35 +642,35 @@ final class RouteJointScript {
     }
 
     double[][] sweep(Step s, double x, double z, int tick) {
-        return around(s, s.sweep, 0, x, z, tick);
+        return around(s, 0, 0, x, z, tick);
     }
 
     double[][] still(Step s, double x, double z, int tick) {
-        return around(s, s.still, 1, x, z, tick);
+        return around(s, 1, 1, x, z, tick);
     }
 
     double[][] tops(Step s, double x, double z, int tick) {
-        return around(s, s.tops, 2, x, z, tick);
+        return around(s, 2, 2, x, z, tick);
     }
 
     double[][] lids(Step s, double x, double z, int tick) {
-        return around(s, s.lids, 3, x, z, tick);
+        return around(s, 3, 3, x, z, tick);
     }
 
     double[][] ends(Step s, double x, double z, int tick) {
-        return around(s, s.ends, 4, x, z, tick);
+        return around(s, 4, 4, x, z, tick);
     }
 
     double[][] edges(Step s, double x, double z, int tick) {
-        return around(s, s.edges, s.to > s.from + SAME ? 4 : 5, x, z, tick);
+        return around(s, 5, s.to > s.from + SAME ? 4 : 5, x, z, tick);
     }
 
     double[][] trips(Step s, double x, double z, int tick) {
-        return around(s, s.trips, 7, x, z, tick);
+        return around(s, 6, 7, x, z, tick);
     }
 
     double[][] pools(Step s, double x, double z, int tick) {
-        return around(s, s.pools, 6, x, z, tick);
+        return around(s, 7, 6, x, z, tick);
     }
 
     double[][] kicked(Step s, double x, double z, int tick) {
@@ -683,7 +697,7 @@ final class RouteJointScript {
         return widest(out).toArray(new double[0][]);
     }
 
-    private double[][] around(Step s, Map<Long, double[][]> known, int what, double x, double z, int tick) {
+    private double[][] around(Step s, int slot, int what, double x, double z, int tick) {
         int cx = floor(x);
         int cz = floor(z);
         List<double[]> through = what < 2 && passing != null && tick >= 0 && tick < passing.length && passing[tick] != null ? passing[tick] : NONE;
@@ -692,6 +706,7 @@ final class RouteJointScript {
         }
         List<double[]> free = what < 2 && tick + offset <= MOST_INSIDE ? inside() : NONE;
         long key = ((long) era(tick) << 48) ^ ((long) (cx & 0xffffff) << 24) ^ (cz & 0xffffff) ^ (free.isEmpty() ? 0L : 1L << 62);
+        Map<Long, double[][]> known = s.known(slot);
         double[][] out = known.get(key);
         if (out == null) {
             out = gather(s, what, cx, cz, at(tick), free);

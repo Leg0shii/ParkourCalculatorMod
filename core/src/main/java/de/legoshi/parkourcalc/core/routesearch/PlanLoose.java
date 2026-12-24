@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -224,8 +225,12 @@ public final class PlanLoose {
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
-        if (failure.get() != null) {
-            throw new IllegalStateException("loose plan search failed", failure.get());
+        Throwable problem = failure.get();
+        if (problem instanceof CancellationException) {
+            throw (CancellationException) problem;
+        }
+        if (problem != null) {
+            throw new IllegalStateException("loose plan search failed: " + problem, problem);
         }
     }
 

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -104,7 +105,7 @@ final class RouteOrderExact {
         double[] r = goalRects.get(0);
         double wishX = 0.5 * (r[0] + r[1]) - from.posX;
         double wishZ = 0.5 * (r[2] + r[3]) - from.posZ;
-        double far = Math.max(1.0e-9, Math.hypot(wishX, wishZ));
+        double far = Math.max(1.0e-9, Far.of(wishX, wishZ));
         int due = last.tick;
         StringBuilder text = new StringBuilder();
         int same = 0;
@@ -177,7 +178,7 @@ final class RouteOrderExact {
             }
             double x = flight.thrustX(k);
             double z = flight.thrustZ(k);
-            double much = Math.hypot(x, z);
+            double much = Far.of(x, z);
             boolean must = flight.jumps(k);
             double bears = BEARS > 0.0 ? Math.min(BEARS_MOST, Math.max(BEARS_FROM, BEARS * known)) : 0.0;
             flight.bears(BEARS > 0.0 ? BEARS_MOST : 0.0);
@@ -214,8 +215,8 @@ final class RouteOrderExact {
                     flight.back(first);
                 }
                 double turn = WAYS[way] * Math.acos(Math.min(1.0, strolls ? much * flight.pushes(k) / STROLL_PUSH : much));
-                double toX = x * Math.cos(turn) - z * Math.sin(turn);
-                double toZ = x * Math.sin(turn) + z * Math.cos(turn);
+                double toX = x * StrictMath.cos(turn) - z * StrictMath.sin(turn);
+                double toZ = x * StrictMath.sin(turn) + z * StrictMath.cos(turn);
                 int press = strolls ? FastMovement.JUMP | FastMovement.A : must ? FastMovement.JUMP | (goes ? FastMovement.W | FastMovement.SPRINT : 0) : goes ? FastMovement.W | FastMovement.SPRINT | (slim ? 0 : FastMovement.A) : 0;
                 press |= flight.sneaks(k) ? FastMovement.SNEAK : 0;
                 float yaw = goes ? (float) (Angles.deg(Math.atan2(-toX, toZ)) + WindowRollout.turn(press)) : at.yaw;
@@ -246,7 +247,7 @@ final class RouteOrderExact {
                     continue;
                 }
                 asked++;
-                double drift = Math.hypot(p.posX - flight.placeX(k + 1), p.posZ - flight.placeZ(k + 1));
+                double drift = Far.of(p.posX - flight.placeX(k + 1), p.posZ - flight.placeZ(k + 1));
                 if (tells && next == 0 && drift > DRIFTS) {
                     text.append(String.format(Locale.ROOT, " | tick %d much %.3f drifts %.4f hits %s halts %s at %.4f %.4f %.4f planned %.4f %.4f from %.4f %.4f keys %d factor %.3f medium %d", k + 1, much, drift, p.collidedHorizontally, halts, p.posX, p.posY, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), at.posX, at.posZ, press, at.jumpMovementFactor, p.medium));
                 }
@@ -310,7 +311,7 @@ final class RouteOrderExact {
 
     private boolean part(int from, int until) {
         for (int k = from; k < until; k++) {
-            if (Math.hypot(flight.thrustX(k), flight.thrustZ(k)) < WHOLE) {
+            if (Far.of(flight.thrustX(k), flight.thrustZ(k)) < WHOLE) {
                 return true;
             }
         }

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -375,7 +376,7 @@ final class RouteTailWindows {
             this.yaws = yaws;
             this.arrived = arrived;
             this.lead = arrived ? from.tick - keys.length + (from.holds ? Math.min(MOST_HIGHER, (at.posY - from.at.posY) / CLIMBED) : 0.0) : 0.0;
-            this.least = to.catches ? (int) Math.ceil(Math.hypot(to.at.posX - at.posX, to.at.posZ - at.posZ) / FASTEST) : (int) Math.ceil(RouteBound.least(at, to.goal.region()));
+            this.least = to.catches ? (int) Math.ceil(Far.of(to.at.posX - at.posX, to.at.posZ - at.posZ) / FASTEST) : (int) Math.ceil(RouteBound.least(at, to.goal.region()));
         }
 
         int allowed() {
@@ -446,7 +447,7 @@ final class RouteTailWindows {
             FastPlayer p = way.from;
             double x = Math.max(to.min.x - p.posX, 0.0) + Math.min(to.max.x - p.posX, 0.0);
             double z = Math.max(to.min.z - p.posZ, 0.0) + Math.min(to.max.z - p.posZ, 0.0);
-            double far = Math.hypot(x, z);
+            double far = Far.of(x, z);
             double toward = far < NEAR ? 0.0 : (p.motionX * x + p.motionZ * z) / far;
             return way.keys.length + (far - GLIDE * toward) / FAST;
         }

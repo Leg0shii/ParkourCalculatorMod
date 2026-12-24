@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -113,7 +114,7 @@ final class WindowSearch {
         double dz = b.posZ - a.posZ;
         double x = dx - (Math.abs(a.motionX) < 0.005 ? 0.0 : a.motionX);
         double z = dz - (Math.abs(a.motionZ) < 0.005 ? 0.0 : a.motionZ);
-        return Math.hypot(x, z) < 1.0e-3 ? Angles.deg(Math.atan2(-dx, dz)) : Angles.deg(Math.atan2(-x, z));
+        return Far.of(x, z) < 1.0e-3 ? Angles.deg(Math.atan2(-dx, dz)) : Angles.deg(Math.atan2(-x, z));
     }
 
     private static double[] circle() {
@@ -307,7 +308,7 @@ final class WindowSearch {
             WindowContact c = p.contact(Math.min(next, p.size() - 1));
             double tx = last ? targetCenter[0] : c.x;
             double tz = last ? targetCenter[1] : c.z;
-            if (Math.hypot(tx - x, tz - z) > 0.05) {
+            if (Far.of(tx - x, tz - z) > 0.05) {
                 heading = Angles.deg(Math.atan2(x - tx, tz - z));
             }
             Arrays.fill(out, phase.from, phase.to, heading);

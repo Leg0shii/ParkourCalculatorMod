@@ -246,8 +246,8 @@ final class RouteJointLand {
                 vz = Math.max(-RouteJointChain.CLAMP, Math.min(RouteJointChain.CLAMP, vz));
             }
             double arm = idle[t] ? 0.0 : strolls[t] ? s.stroll : slims[t] && !plan.slim(t) ? RouteJointPlan.SLIM_PART * c.radius[t] : c.radius[t];
-            dirX[t] = -arm * Math.cos(heading[t]);
-            dirZ[t] = -arm * Math.sin(heading[t]);
+            dirX[t] = -arm * StrictMath.cos(heading[t]);
+            dirZ[t] = -arm * StrictMath.sin(heading[t]);
             x += vx;
             z += vz;
             int k = 2 * (t + 1);

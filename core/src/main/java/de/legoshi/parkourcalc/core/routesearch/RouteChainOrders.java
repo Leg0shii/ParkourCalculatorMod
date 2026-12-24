@@ -45,6 +45,7 @@ final class RouteChainOrders {
     private static final boolean PLANS_COUNT = !"false".equals(System.getProperty("pkc.route.ordersPlans"));
     private static final int FRUITLESS = Integer.getInteger("pkc.route.ordersFruitless", 3);
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.ordersTrace");
+    private static final boolean PARTS_FREE = !"false".equals(System.getProperty("pkc.route.ordersPartsFree"));
     private static final boolean WINDOWS = !"false".equals(System.getProperty("pkc.route.ordersWindows"));
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.ordersShare", "0.5"));
     private static final double EARLY_SHARE = Double.parseDouble(System.getProperty("pkc.route.ordersEarly", "0.75"));
@@ -121,6 +122,7 @@ final class RouteChainOrders {
     private static final class Order {
         Way way;
         int asked = Integer.MAX_VALUE;
+        boolean parted;
         int widely = Integer.MAX_VALUE;
         int richly = Integer.MAX_VALUE;
         boolean runs;
@@ -559,6 +561,7 @@ final class RouteChainOrders {
             order.doubled = false;
             order.told = false;
             order.latest = null;
+            order.parted = false;
             granted = System.nanoTime();
             way = order.way;
             calls++;
@@ -583,7 +586,7 @@ final class RouteChainOrders {
                 lent -= threads - 1;
                 notifyAll();
                 boolean gained = now[0] < way.ticks();
-                fruitless = gained || yielded[0] ? 0 : rich && RICH_LATE ? fruitless : fruitless + 1;
+                fruitless = gained || yielded[0] ? 0 : rich && RICH_LATE || order.parted ? fruitless : fruitless + 1;
                 fruitlessAt = shortest;
                 order.runs = false;
                 int length = way.length() - way.ticks() + now[0];
@@ -671,11 +674,12 @@ final class RouteChainOrders {
         lane.states = Arrays.copyOfRange(from.states, from.begins, from.until + 1);
         lane.better(from.begins == 0 ? origin.copy() : from.states[from.begins].copy(), from.places());
         if (BETWEEN && lane.search != null && lane.search.lost >= 0) {
-            parted(from, from.begins + lane.search.lost);
+            order.parted = parted(from, from.begins + lane.search.lost) && PARTS_FREE;
         }
     }
 
-    private synchronized void parted(Way way, int lost) {
+    private synchronized boolean parted(Way way, int lost) {
+        int before = orders.size();
         int next = lost + 1;
         while (next < way.until && !(way.states[next].onGround && !way.states[next - 1].onGround)) {
             next++;
@@ -686,6 +690,7 @@ final class RouteChainOrders {
         if (lost - way.begins >= LEAST) {
             add(new Way(way.keys, way.yaws, way.states, way.begins, lost));
         }
+        return orders.size() > before;
     }
 
     private static final int ALOFT = Integer.getInteger("pkc.route.ordersAloft", 30);

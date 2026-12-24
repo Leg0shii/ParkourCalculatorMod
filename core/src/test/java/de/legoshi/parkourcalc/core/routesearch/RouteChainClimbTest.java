@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -70,7 +71,7 @@ public class RouteChainClimbTest {
             lengths.add(keys.length);
         });
         assertFalse(lengths.isEmpty());
-        assertEquals(lengths.get(0).intValue(), first);
+        assertEquals(Collections.min(lengths).intValue(), first);
         assertTrue("" + first, first <= 70);
     }
 
@@ -98,7 +99,7 @@ public class RouteChainClimbTest {
             assertEquals(player.posZ, p.posZ, 0.0);
             lengths.add(keys.length);
         });
-        assertEquals(lengths.get(0).intValue(), first);
+        assertEquals(Collections.min(lengths).intValue(), first);
         assertTrue("" + first, first <= 20);
     }
 
