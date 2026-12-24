@@ -42,6 +42,7 @@ public final class RowsPlan {
     private volatile PlanSearch search;
     private String note = "";
     private volatile boolean shortest;
+    private volatile boolean covered;
     private volatile int own = Integer.MAX_VALUE;
     private volatile int byPlan = Integer.MAX_VALUE;
     private boolean planned;
@@ -155,6 +156,7 @@ public final class RowsPlan {
         };
         search = new PlanSearch(world, timeline, start, goal, c);
         PlanSearch.Result result = search.run();
+        covered = result.covered;
         shortest = result.covered && result.bound.shortest(least(size));
         note = String.format(Locale.ROOT, "%s, first possible %d,%s %.1fM work, %.1fs%s", result.note, result.firstPossibleTick, gains,
                 result.work / 1e6, (System.nanoTime() - began) / 1e9, shortest ? ", proven" : "");
@@ -197,6 +199,10 @@ public final class RowsPlan {
 
     public boolean shortest() {
         return shortest;
+    }
+
+    public boolean covered() {
+        return covered;
     }
 
     public String note() {
