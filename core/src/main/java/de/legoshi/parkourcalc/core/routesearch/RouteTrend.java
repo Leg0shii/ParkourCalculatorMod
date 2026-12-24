@@ -896,13 +896,20 @@ public final class RouteTrend {
             }
             model.known(base.yaws, 0, 0);
             model.run(base.yaw, base.set, next);
+            allow(next.miss);
+        }
+
+        private void allow(double[] miss) {
             model.known(base.yaws, open, shut);
+            if (miss != next.miss) {
+                model.run(base.yaw, base.set, next);
+            }
             double[] spare = new double[model.count];
             for (int k = 0; k < model.count; k++) {
-                if (next.miss[k] <= 0.0 || next.miss[k] >= HAIR) {
+                if (miss[k] <= 0.0 || miss[k] >= HAIR) {
                     continue;
                 }
-                double asked = next.miss[k] + SETTLED;
+                double asked = miss[k] + SETTLED;
                 double most = model.margin(k) - PlanCalmModel.HAIR;
                 spare[k] = asked <= most || !movable(k) ? asked : most;
             }
@@ -1065,6 +1072,25 @@ public final class RouteTrend {
         }
 
         private double[] flicked;
+        private Result settled;
+        private PlanCalmModel.Rows frozen;
+        private double[] misses;
+
+        private void settle(Result basis, double[][] around) {
+            model.forget();
+            if (settled != basis) {
+                model.freeze(around);
+                frozen = model.rows();
+                model.known(basis.yaws, 0, 0);
+                model.run(basis.yaw, basis.set, next);
+                misses = Arrays.copyOf(next.miss, model.count);
+                settled = basis;
+            } else {
+                model.rows(frozen);
+            }
+            base = basis;
+            allow(misses);
+        }
 
         double lay(double[] turned, int[] pressed, double[] flicks, int from, int to) {
             Result basis = lead.get().set == null ? given : lead.get();
@@ -1078,10 +1104,7 @@ public final class RouteTrend {
                 boolean shaped = WINDOW_TURNS[i] > 0;
                 yaw = basis.yaw.clone();
                 set = basis.set.clone();
-                model.forget();
-                model.freeze(around);
-                model.run(yaw, set, path);
-                follow(basis);
+                settle(basis, around);
                 yaw = turned.clone();
                 set = pressed.clone();
                 model.run(yaw, set, path);
