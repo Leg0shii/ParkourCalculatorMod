@@ -87,6 +87,10 @@ public final class ControllerBench {
             if (line.trim().isEmpty()) continue;
             String[] f = line.trim().split("\\s+");
             if (!only.isEmpty() && !only.equals(f[0])) continue;
+            if (System.getProperty("pkc.ctl.rounds") != null) {
+                HelperRounds.run(new Rig(tas, base, overrides, f, threads), f[0]);
+                continue;
+            }
             if (System.getProperty("pkc.ctl.stops") != null) {
                 StopRounds.run(new Rig(tas, base, overrides, f, threads), f[0], threads);
                 continue;
@@ -101,7 +105,12 @@ public final class ControllerBench {
                 }
                 if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 String how = i == 0 ? "cold" : "warm";
-                if (i == 0 && warmup) {
+                if (i == 0 && RouteHelper.ON) {
+                    how = "own process";
+                    rig.controller.windowShown(false);
+                    while (!RouteHelper.isReady()) Thread.sleep(20L);
+                    Thread.sleep(Long.getLong("pkc.ctl.helperWaitMs", 0L));
+                } else if (i == 0 && warmup) {
                     how = "after warm-up";
                     long t = System.nanoTime();
                     rig.controller.windowShown(false);
@@ -593,7 +602,7 @@ public final class ControllerBench {
             state.clearConstraintsInRange(0, inputs.size());
             inputs.getRows().clear();
             for (InputRow row : before) inputs.getRows().add(row.copy());
-            end();
+            if (SHORTEN == 0) end();
         }
 
         void wait(double seconds) throws InterruptedException {

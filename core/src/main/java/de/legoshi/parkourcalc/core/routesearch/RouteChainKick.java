@@ -551,6 +551,7 @@ final class RouteChainKick {
         final int[] flights = new int[PACES];
         double open;
         final float[][] paced = new float[AHEAD][];
+        private int[] lost;
         double[] pool;
         double crossX;
         double crossZ;
@@ -594,14 +595,32 @@ final class RouteChainKick {
             double pace = way == 0.0 ? CROSSING : gained * (runs ? run(way, lastX, lastZ, last) : 1.0 - 2.0 * back) + (vx * crossX + vz * crossZ) / way;
             double past = way == 0.0 ? 0.0 : Math.min((crossX * (x - rect[0]) + crossZ * (z - rect[4])) / way + reach, (crossX * (x - lastX) + crossZ * (z - lastZ)) / way + reach - last);
             double uneven = EVEN * Math.max(0.0, CROSSING - pace);
-            int ticks = crosses(open - Math.max(0.0, past), pace);
+            double gap = open - Math.max(0.0, past);
+            int row = vy == KICK ? (int) Math.round((y - low) / FINE) : -1;
+            int late = row < 0 || row >= LEVELS || pace < 0.0 ? AHEAD : lost(row);
+            if (late < 2 ? late == 0 || gap > 0.0 : pace >= 0.0 && pace * COASTED[late - 1] + PUSHED[late - 1] < gap) {
+                return NEVER;
+            }
+            int ticks = crosses(gap, pace);
             if (ticks >= AHEAD) {
                 return NEVER;
             }
             if (paced[ticks] == null) {
                 paced[ticks] = flown.apply(ticks);
             }
-            return read(paced[ticks], low, y, vy) + uneven;
+            double rest = read(paced[ticks], low, y, vy);
+            if (rest >= NEVER && late > ticks && pace >= 0.0 && row >= 0 && row < LEVELS) {
+                lost[row] = Math.min(late, ticks);
+            }
+            return rest + uneven;
+        }
+
+        private int lost(int row) {
+            if (lost == null) {
+                lost = new int[LEVELS];
+                Arrays.fill(lost, AHEAD);
+            }
+            return lost[row];
         }
 
         private double run(double way, double lastX, double lastZ, double last) {
@@ -1375,6 +1394,9 @@ final class RouteChainKick {
                     double miss = off(kick.rect, toX, toZ);
                     if (miss <= wide && n - spare - SOONEST + 1.0 - part(wide, miss, speed) + kick.least < best && (!exact && fall == 0.0 || kick.pool == null || off(kick.pool, lastX, lastZ) <= last)) {
                         double after = exact ? kick.after(crest - down, KICK, vx, vz, speed, x, z, reach, lastX, lastZ, last) : kick.after(y - down, KICK, vx, vz, speed);
+                        if (n - spare - part(wide, miss, speed) + after - SPARE * CROSSING - 1.0 >= best) {
+                            continue;
+                        }
                         double ticks = n - spare - part(wide, miss, speed) + after + kick.behind(x, z, reach) - Math.max(0.0, Math.min(1.0, HASTE * (kick.outX * vx + kick.outZ * vz)));
                         ticks += ticks < best ? leap(kick, x, y - down, z, vx, vz, reach, speed) : 0.0;
                         if (ticks < best) {
