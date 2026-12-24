@@ -958,6 +958,11 @@ final class PlanMap implements Cloneable {
     }
 
     double[] nearest(PlanCells cells, long[] mask, double x, double z) {
+        double[] out = new double[3];
+        return nearest(cells, mask, x, z, out) ? out : null;
+    }
+
+    boolean nearest(PlanCells cells, long[] mask, double x, double z, double[] out) {
         double column = (x - cornerX) * PER_BLOCK - 0.5;
         double row = (z - cornerZ) * PER_BLOCK - 0.5;
         int middle = Math.max(cells.low, Math.min(cells.high, (int) Math.round(row)));
@@ -984,7 +989,13 @@ final class PlanMap implements Cloneable {
                 break;
             }
         }
-        return bestRow < 0 ? null : new double[]{cornerX + (bestColumn + 0.5) / PER_BLOCK, cornerZ + (bestRow + 0.5) / PER_BLOCK, cells.height};
+        if (bestRow < 0) {
+            return false;
+        }
+        out[0] = cornerX + (bestColumn + 0.5) / PER_BLOCK;
+        out[1] = cornerZ + (bestRow + 0.5) / PER_BLOCK;
+        out[2] = cells.height;
+        return true;
     }
 
     private int nearestColumn(PlanCells cells, long[] mask, int z, double column) {

@@ -90,7 +90,6 @@ final class RouteOrderDual {
     private double[] sign = new double[16];
     private double[] costs = new double[16];
     private double[] slopes = new double[16];
-    private final double[] pulled = new double[4];
     private static final int MARKED = 16;
     private static final int MARKS = 14;
     private final double[] marks;
@@ -788,13 +787,15 @@ final class RouteOrderDual {
     private boolean back(boolean single) {
         wrong = 0;
         double loose = 1.0 / (2.0 * stiff);
-        double[] pull = pulled;
-        Arrays.fill(pull, 0.0);
+        double x = 0.0;
+        double u = 0.0;
+        double z = 0.0;
+        double w = 0.0;
         int last = -1;
         for (int j = n - 1; j >= lead; j--) {
             for (int a = first[j + 2] - 1; a >= first[j + 1]; a--) {
                 int at = 5 * a;
-                double sum = gain[at + 1] * pull[0] + gain[at + 2] * pull[1] + gain[at + 3] * pull[2] + gain[at + 4] * pull[3];
+                double sum = gain[at + 1] * x + gain[at + 2] * u + gain[at + 3] * z + gain[at + 4] * w;
                 boolean before = solid[a];
                 boolean now;
                 double much;
@@ -807,7 +808,20 @@ final class RouteOrderDual {
                     step[after[a]] = sign[a] * much;
                     now = costs[a] + sign[a] * much < -TINY;
                 }
-                pull[kind[a]] += much;
+                switch (kind[a]) {
+                    case 0:
+                        x += much;
+                        break;
+                    case 1:
+                        u += much;
+                        break;
+                    case 2:
+                        z += much;
+                        break;
+                    default:
+                        w += much;
+                        break;
+                }
                 if (before != now) {
                     wrong++;
                     last = last < 0 || after[a] > after[last] ? a : last;
@@ -815,12 +829,10 @@ final class RouteOrderDual {
                     solid[a] = single ? before : now;
                 }
             }
-            double x = pull[0];
-            double z = pull[2];
-            pull[1] = j == lead ? 0.0 : slowsX[j - 1] * (x + pull[1]);
-            pull[3] = j == lead ? 0.0 : slowsZ[j - 1] * (z + pull[3]);
-            pull[0] = j == lead ? 0.0 : goesX[j - 1] * x;
-            pull[2] = j == lead ? 0.0 : goesZ[j - 1] * z;
+            u = j == lead ? 0.0 : slowsX[j - 1] * (x + u);
+            w = j == lead ? 0.0 : slowsZ[j - 1] * (z + w);
+            x = j == lead ? 0.0 : goesX[j - 1] * x;
+            z = j == lead ? 0.0 : goesZ[j - 1] * z;
         }
         if (single && last >= 0) {
             solid[last] = !solid[last];
