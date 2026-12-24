@@ -3184,12 +3184,17 @@ public final class RouteSearchController {
         }
     }
 
+    private boolean probeLands() {
+        RetryProbe p = probe;
+        return p != null && p.foundAt != 0L;
+    }
+
     private boolean switchReady() {
         RetryProbe p = probe;
         if (p == null || feed.ticks() > 0) return false;
         long at = p.foundAt;
         if (at != 0L && p.source.endsWith(KNOWN)) return true;
-        if (at != 0L && p.source.startsWith("retry") && frontCheapLeft > 0) return false;
+        if (at != 0L && p.source.startsWith("retry") && frontCheapLeft > 0 && !engineJoined) return false;
         return at != 0L && System.nanoTime() - at > PROBE_GRACE_NANOS;
     }
 
@@ -3766,7 +3771,7 @@ public final class RouteSearchController {
         });
         t.start();
         boolean stages = staged != null;
-        while (t.isAlive() && engineRows == known && stagedRows == null && (far || own.firstPossibleTick() < ENGINE_FAR)
+        while (t.isAlive() && engineRows == known && stagedRows == null && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
                 && engineWaits(System.nanoTime() - began, far ? ENGINE_LONG_NANOS : probing ? ENGINE_STAGED_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (engineRows != known || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
