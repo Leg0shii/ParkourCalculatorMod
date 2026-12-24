@@ -29,6 +29,7 @@ final class RouteHelper {
 
     static final boolean ON = Boolean.getBoolean("pkc.route.helper");
     private static final String SWITCH = "pkc.route.helper";
+    private static final String CLEANER = System.getProperty("pkc.route.helperGc", "Parallel");
     private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
     private static final long LEAST_MEMORY = 768L;
     private static final long MOST_MEMORY = 3072L;
@@ -183,7 +184,7 @@ final class RouteHelper {
         long most = MEMORY > 0 ? MEMORY : Math.max(LEAST_MEMORY, Math.min(MOST_MEMORY, physicalMegabytes() / MEMORY_SHARE));
         all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
-        all.add("-XX:+UseParallelGC");
+        all.add("-XX:+Use" + CLEANER + "GC");
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
         all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
