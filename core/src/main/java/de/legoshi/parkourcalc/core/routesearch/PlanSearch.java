@@ -298,6 +298,8 @@ public final class PlanSearch {
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
     private final PlanCrew crew;
     private final boolean clocked;
+    private final List<Thread> joined = new ArrayList<Thread>();
+    private boolean closed;
     private final long[] leapNanos = new long[2];
     private long leaptNanos;
     private long climbNanos;
@@ -1115,10 +1117,26 @@ public final class PlanSearch {
         return out;
     }
 
+    void helpers(int count) {
+        synchronized (joined) {
+            while (!closed && joined.size() < count) {
+                Thread t = new Thread(() -> work(false), "pkc-route-plan-late-" + joined.size());
+                t.setDaemon(true);
+                t.start();
+                joined.add(t);
+            }
+        }
+    }
+
     private void lead(List<Thread> crew) {
         work(true);
+        List<Thread> all = new ArrayList<Thread>(crew);
+        synchronized (joined) {
+            closed = true;
+            all.addAll(joined);
+        }
         boolean interrupted = false;
-        for (Thread t : crew) {
+        for (Thread t : all) {
             while (t.isAlive()) {
                 try {
                     t.join();
