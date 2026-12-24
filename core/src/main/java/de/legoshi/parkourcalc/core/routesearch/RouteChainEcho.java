@@ -81,7 +81,7 @@ final class RouteChainEcho {
             double y = p.posY;
             tick(p, t, key, turned[t]);
             rises = Math.abs(p.posY - y - RISE) < SAME ? rises + 1 : 0;
-            if (rises >= 2 && Math.hypot(p.posX - there.posX, p.posZ - there.posZ) < NEAR) {
+            if (rises >= 2 && Far.of(p.posX - there.posX, p.posZ - there.posZ) < NEAR) {
                 return onward(keys, yaws, steady, (int) Math.round((p.posY - there.posY) / RISE), Arrays.copyOf(pressed, t + 1), Arrays.copyOf(turned, t + 1), random);
             }
         }
