@@ -96,7 +96,6 @@ public final class ContactSwap {
     private long keptNanos;
     private int keptBusy;
     private final AtomicLong nanosUsed = new AtomicLong();
-    private volatile boolean resting;
     private final List<Thread> crew = new ArrayList<Thread>();
     private ThreadGroup home;
     private int most = 1;
@@ -177,7 +176,6 @@ public final class ContactSwap {
         }
         lines.add(fresh);
         gainedAt = work.get();
-        resting = false;
         if (route.ticks() < best.ticks()) {
             best = route;
         }
@@ -197,10 +195,6 @@ public final class ContactSwap {
             }
         }
         lines.remove(longest == null ? lines.get(0) : longest);
-    }
-
-    public boolean resting() {
-        return resting;
     }
 
     public long worked() {
@@ -297,14 +291,12 @@ public final class ContactSwap {
             }
             next = next == null ? early : inTurn(next, anew);
             if (next != null) {
-                resting = false;
                 next.busy = true;
                 busy++;
                 keptBusy += next.kept == null || next.shifts ? 0 : 1;
                 return next;
             }
             if (busy == 0) {
-                resting = true;
                 if (config.stay == null || !config.stay.getAsBoolean()) {
                     return null;
                 }

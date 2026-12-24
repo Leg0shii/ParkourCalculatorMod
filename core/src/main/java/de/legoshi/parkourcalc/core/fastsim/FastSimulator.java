@@ -73,16 +73,6 @@ public final class FastSimulator implements Simulator {
         }
     }
 
-    public void applyKeys(int mask, float yawDelta, int speed, int jumpBoost, int slowness) {
-        keys = mask;
-        player.speed = speed;
-        player.jumpBoost = jumpBoost;
-        player.slowness = slowness;
-        if (yawDelta != 0f) {
-            player.yaw += yawDelta;
-        }
-    }
-
     @Override
     public void tick() {
         model.tick(player, keys);

@@ -70,7 +70,6 @@ public final class ModelLander {
     private final double[] cutBound = new double[CUT_ROWS];
     private boolean[] walls;
     private final FastPlayer[] at = new FastPlayer[MAX + 1];
-    private long ticks;
     private int startTick;
     private int count;
 
@@ -89,7 +88,6 @@ public final class ModelLander {
     private int[] bestKeys;
     private float[] bestYaws;
     private String note = "";
-    private long contacts;
 
     private final Map<FastWorld, StandPatch> stands = new IdentityHashMap<FastWorld, StandPatch>();
 
@@ -168,7 +166,6 @@ public final class ModelLander {
         landedKeys = null;
         landedYaws = null;
         restError = Double.NaN;
-        contacts = 0L;
         missBefore = Double.POSITIVE_INFINITY;
         missAfter = Double.POSITIVE_INFINITY;
         bestKeys = null;
@@ -197,7 +194,7 @@ public final class ModelLander {
         }
         missBefore = crossingMiss;
         missAfter = crossingMiss;
-        contacts = contactsUpTo(crossing);
+        contactsUpTo(crossing);
         int goalTick = crossing;
         int open = windowStart(true);
         int[] strafed = keys.clone();
@@ -258,34 +255,6 @@ public final class ModelLander {
 
     public float[] landedYaws() {
         return landedYaws;
-    }
-
-    public double restError() {
-        return restError;
-    }
-
-    public double missAfter() {
-        return missAfter;
-    }
-
-    public int[] bestKeys() {
-        return bestKeys;
-    }
-
-    public float[] bestYaws() {
-        return bestYaws;
-    }
-
-    public long ticks() {
-        return ticks;
-    }
-
-    public String note() {
-        return note;
-    }
-
-    public long contacts() {
-        return contacts;
     }
 
     private long contactsUpTo(int last) {
@@ -506,7 +475,6 @@ public final class ModelLander {
         probe.motionZ += shareZ * (to.motionZ - from.motionZ + pushZ);
         probe.yaw = yaw;
         movement.tick(probe, keys);
-        ticks++;
         return !sameContact(at[tick + 1], probe);
     }
 
@@ -605,7 +573,6 @@ public final class ModelLander {
                 for (int k = 0; k < 2 * CATCH_TICKS && !walls[side] && inColumn(catcher); k++) {
                     catcher.yaw = toward[side];
                     movement.tick(catcher, FastMovement.W | FastMovement.SNEAK);
-                    ticks++;
                     walls[side] = catcher.collidedHorizontally;
                 }
             }
@@ -660,7 +627,6 @@ public final class ModelLander {
             q.yaw = yaws[i];
             movement.world(worldAt(i));
             movement.tick(q, keys[i]);
-            ticks++;
             at[i + 1].copyFrom(q);
             rolledTo = i + 1;
             if (goal != null) {
@@ -744,7 +710,6 @@ public final class ModelLander {
                     catcher.yaw = yaw;
                     movement.world(worldAt(tick + k));
                     movement.tick(catcher, k < sneak ? FastMovement.W | FastMovement.SNEAK : FastMovement.W);
-                    ticks++;
                     if (goal.reached(catcher)) {
                         best = k + 1;
                         bestSneak = sneak;
@@ -789,7 +754,6 @@ public final class ModelLander {
         probe.motionY = RESTING_FALL;
         movement.world(worldAt(tick));
         movement.tick(probe, 0);
-        ticks++;
         return probe.onGround;
     }
 

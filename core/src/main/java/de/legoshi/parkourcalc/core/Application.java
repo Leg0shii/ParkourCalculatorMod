@@ -138,7 +138,6 @@ public final class Application {
     private NoTurnSearchController noTurnSearch;
     private SenseSearchController senseSearch;
     private RouteSearchController routeSearch;
-    private RouteBench routeBench;
     private RouteSpan routeSpan;
     private java.util.function.Supplier<String> constraintKeyName = () -> null;
     private final BlockOverrideWorld blockOverrideWorld;
@@ -365,8 +364,6 @@ public final class Application {
         inputOverlay.setRouteSpanMenu(routeSpan);
         constraintKeyController.setGoalRow(routeSpan);
         constraintKeyController.setHeightRow(row -> routeSpan.isGoal(row));
-        routeBench = RouteBench.fromSystemProperty(saveController, inputData, angleSolverState, routeSearch,
-                this::onUserChange, mc);
         de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow stratfinderWindow =
                 new de.legoshi.parkourcalc.core.ui.anglesolver.StratfinderWindow(noTurnSearch);
         turnProfile = new TurnProfileController(angleSolverEngine, angleSolverState, inputData,
@@ -526,10 +523,6 @@ public final class Application {
 
     public void setBlockPicker(BlockPicker blockPicker) {
         this.blockPicker = blockPicker;
-    }
-
-    public RouteBench getRouteBench() {
-        return routeBench;
     }
 
     public AngleSolverState getAngleSolverState() {
@@ -957,7 +950,6 @@ public final class Application {
         if (noTurnSearch != null) noTurnSearch.poll();
         if (senseSearch != null) senseSearch.poll();
         if (routeSearch != null) routeSearch.poll();
-        if (routeBench != null && !routeBench.isFinished()) routeBench.tick();
         boolean pathInert = isControlPanelOpen() || !settings.showPath;
         if (pathInert && !dragController.isDragging() && !yawGizmo.isEngaged()) {
             dragController.tick(Vec3dCore.ZERO, Vec3dCore.ZERO, false, 0.0, 0.0, true, false);

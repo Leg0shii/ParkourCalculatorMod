@@ -50,11 +50,6 @@ public final class WaveYaw {
     }
 
     public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
-                                WaveSearch.Goal goal) {
-        return smooth(world, worlds, start, keys, yaws, goal, () -> false);
-    }
-
-    public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                 WaveSearch.Goal goal, BooleanSupplier stop) {
         return new WaveYaw(world, worlds, start, keys.clone(), yaws.clone(), goal).run(stop);
     }

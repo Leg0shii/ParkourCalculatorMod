@@ -7,8 +7,6 @@ import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
-import de.legoshi.parkourcalc.core.fastsim.LandRepair;
-import de.legoshi.parkourcalc.core.fastsim.StandPatch;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.TurnSmooth;
 import de.legoshi.parkourcalc.core.fastsim.TurnTrack;
@@ -25,11 +23,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -52,11 +46,6 @@ public final class WaveRoute {
     private static final double EDGE = 1.0e-6;
     private static final double HEIGHT_SLACK = 0.01;
     private static final double UNRANKED = 1.0e6;
-    private static final double[][] GUIDES = {
-            {0.75, 8, 40_000, 1.0 / 64.0, 1.0 / 128.0},
-            {1.0, 10, 80_000, 1.0 / 256.0, 1.0 / 512.0},
-            {3.0, 16, 80_000, 1.0 / 64.0, 1.0 / 128.0}};
-    private static final double GUIDE_CELL = 1.0 / 16.0;
     private static final long EVEN_NANOS = 2000L * 1_000_000L;
     private static final int EVEN_STEPS = 5;
     private static final double EVEN_WORTH = 0.98;
@@ -74,24 +63,13 @@ public final class WaveRoute {
     private static final long TRACK_QUICK_NANOS = 1500L * 1_000_000L;
     private static final long QUICK_NANOS = 2_000_000_000L;
     private static final int QUICK_CAP = 4000;
-    private static final double GUIDE_SPECIAL_CELL = 1.0 / 32.0;
-    private static final int LOOP_GAP = 4;
-    private static final double LOOP_RADIUS = 0.5;
-    private static final double LOOP_SPEED = 0.15;
-    private static final int LOOP_TRIES = 48;
-    private static final int LOOP_ROUNDS = 4;
-    private static final long LOOP_TRY_NANOS = 2_000_000_000L;
-    private static final long LOOP_NANOS = 6_000_000_000L;
-    private static final double LOOP_SHARE = 0.3;
 
     private final FastWorld world;
     private final Checkpoint start;
     private final RouteGoal goal;
     private final InputRow template;
     private FastWorld[] worlds;
-    private volatile WaveSearch search;
     private volatile TurnTrack.Config tracking;
-    private double[][] guides = GUIDES;
     private int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
     private int started = threads;
     private volatile int wide;
@@ -100,7 +78,6 @@ public final class WaveRoute {
     private volatile long wrapUntil;
     private volatile long writeUntil;
     private static final long LAST_WRITE_NANOS = 400L * 1_000_000L;
-    private volatile int depth;
 
     public WaveRoute(FastWorld world, Checkpoint start, RouteGoal goal, DistanceField field, InputRow template) {
         this.world = world;
@@ -117,7 +94,6 @@ public final class WaveRoute {
 
     public WaveRoute timeline(FastWorld[] worlds) {
         this.worlds = worlds;
-        standKnown = false;
         return this;
     }
 
@@ -151,10 +127,6 @@ public final class WaveRoute {
         writeUntil = cancelled ? Math.min(writeUntil, written) : written;
         wrapUntil = cancelled ? Math.min(wrapUntil, until) : until;
         cancelled = true;
-        WaveSearch s = search;
-        if (s != null) {
-            s.cancel();
-        }
         TurnTrack.Config t = tracking;
         if (t != null) {
             t.stop = true;
@@ -171,316 +143,8 @@ public final class WaveRoute {
         return this;
     }
 
-    public int depth() {
-        return depth;
-    }
-
-    public List<InputRow> guided(List<InputRow> incumbent, int threads, long budgetNanos) throws Exception {
-        if (cancelled || budgetNanos <= 0L || incumbent == null || incumbent.size() <= 1) {
-            return null;
-        }
-        long end = System.nanoTime() + budgetNanos;
-        FastPlayer origin = origin();
-        List<InputRow> cut = unloop(incumbent, threads, Math.min(LOOP_NANOS, (long) (budgetNanos * LOOP_SHARE)));
-        if (cut != null) {
-            incumbent = cut;
-        }
-        double[][] tube = trace(incumbent);
-        int bound = incumbent.size();
-        int[] keys = null;
-        float[] yaws = null;
-        int guide = 0;
-        StringBuilder note = new StringBuilder(cut != null ? loopNote : "");
-        guideNote = note.toString();
-        guideProfile = "";
-        List<InputRow> settledRows = null;
-        while (guide < guides.length && !cancelled) {
-            long left = end - System.nanoTime();
-            if (left <= 0L) {
-                break;
-            }
-            WaveSearch.Config config = new WaveSearch.Config();
-            config.threads = Math.max(1, threads);
-            config.bound = bound;
-            config.records = true;
-            config.recordCell = GUIDE_CELL;
-            config.recordSpecialCell = GUIDE_SPECIAL_CELL;
-            config.recordPositionGain = guides[guide][3];
-            config.recordVelocityGain = guides[guide][4];
-            config.tube = tube;
-            config.tubeRadius = guides[guide][0];
-            config.tubeAhead = (int) guides[guide][1];
-            config.layerCap = (int) guides[guide][2];
-            config.listener = new WaveSearch.Listener() {
-                @Override
-                public void layer(int layerDepth, int size) {
-                    depth = layerDepth;
-                }
-            };
-            config.worlds = worlds;
-            WaveSearch s = new WaveSearch(world, origin, reach(), box(origin), config);
-            search = s;
-            if (cancelled) {
-                break;
-            }
-            long began = System.nanoTime();
-            WaveSearch.Result result = s.run(left);
-            note.append(String.format(Locale.ROOT, "%sg%d %d to %s in %.1fs %.0fM", note.length() == 0 ? "" : ", ", guide,
-                    bound, result.found ? String.valueOf(result.ticks) : "none", (System.nanoTime() - began) / 1e9,
-                    result.sims / 1e6));
-            guideNote = note.toString();
-            guideProfile = guideProfile + (guideProfile.isEmpty() ? "" : " | ") + "g" + guide + " " + result.profile();
-            if (!result.found) {
-                guide++;
-                continue;
-            }
-            keys = result.keys;
-            yaws = result.yaws;
-            bound = result.ticks;
-            settledRows = null;
-            tube = trace(origin, keys, yaws);
-        }
-        if (keys == null) {
-            return cut;
-        }
-        return settledRows != null ? settledRows : settle(origin, keys, yaws);
-    }
-
-    private List<InputRow> settle(FastPlayer origin, int[] keys, float[] yaws) throws Exception {
-        WaveYaw.Result smooth = WaveYaw.smooth(world, worlds, origin, keys, yaws, reach());
-        if (smooth.reached) {
-            TurnSmooth.Result settled = TurnSmooth.smooth(world, worlds, origin, smooth.keys, smooth.yaws, reach(),
-                    SETTLE_NANOS);
-            if (settled.watchAfter < settled.watchBefore) {
-                List<InputRow> rows = rows(settled.keys, settled.yaws);
-                if (rows != null) {
-                    return rows;
-                }
-            }
-            List<InputRow> rows = rows(smooth.keys, smooth.yaws);
-            if (rows != null) {
-                return rows;
-            }
-        }
-        return rows(keys, yaws);
-    }
-
-    public final java.util.concurrent.atomic.AtomicLong repairTicks = new java.util.concurrent.atomic.AtomicLong();
-    public volatile String loopNote = "";
-
-    public ModelLander modelLander() {
-        AABB r = goal.region();
-        boolean covered = goal.needsGround() && !Double.isInfinite(r.min.y) && r.min.x <= r.max.x && r.min.z <= r.max.z;
-        if (goal instanceof ColumnGoal) return new ModelLander(world, worlds, (ColumnGoal) goal, reach());
-        if (goal instanceof WaterGoal) return new ModelLander(world, worlds, (WaterGoal) goal, reach());
-        return covered ? new ModelLander(world, worlds, r.min.x, r.max.x, r.min.z, r.max.z, r.min.y) : null;
-    }
-
-    public boolean landsOnGround() {
-        return goal.needsGround();
-    }
-
-    public FastPlayer startPlayer() {
-        return origin();
-    }
-
-    LandRepair.Result repairRound(int[] keys, float[] yaws, long budgetNanos, long maxReplays, final BooleanSupplier stop) {
-        if (cancelled || keys == null || keys.length == 0 || budgetNanos <= 0L || maxReplays <= 0L) {
-            return null;
-        }
-        LandRepair.Config config = landing(budgetNanos);
-        config.maxReplays = maxReplays;
-        if (stop != null) {
-            config.cancelled = new BooleanSupplier() {
-                @Override
-                public boolean getAsBoolean() {
-                    return cancelled || stop.getAsBoolean();
-                }
-            };
-        }
-        LandRepair.Result fixed = LandRepair.repair(world, worlds, origin(), keys, yaws, reach(), config);
-        repairTicks.addAndGet(fixed.ticksRun);
-        String.format(Locale.ROOT, "miss %.4f to %.4f, %d replays", fixed.missBefore, fixed.missAfter, fixed.replays);
-        return fixed;
-    }
 
 
-    public List<InputRow> unloop(List<InputRow> rows, int threads, long budgetNanos) throws Exception {
-        loopNote = "";
-        if (cancelled || rows == null || rows.size() <= LOOP_GAP || budgetNanos <= 0L
-                || Double.isInfinite(goal.region().min.y)) {
-            return null;
-        }
-        long began = System.nanoTime();
-        long end = began + budgetNanos;
-        List<InputRow> best = null;
-        List<InputRow> current = rows;
-        StringBuilder note = new StringBuilder();
-        for (int round = 0; round < LOOP_ROUNDS && !cancelled && System.nanoTime() < end; round++) {
-            List<InputRow> shorter = cutOnce(current, threads, end);
-            if (shorter == null) {
-                break;
-            }
-            note.append(String.format(Locale.ROOT, "%scut %d to %d", note.length() == 0 ? "" : ", ", current.size(),
-                    shorter.size()));
-            best = shorter;
-            current = shorter;
-        }
-        if (best != null) {
-            note.append(String.format(Locale.ROOT, " in %.1fs", (System.nanoTime() - began) / 1e9));
-        }
-        loopNote = note.toString();
-        return best;
-    }
-
-    private List<InputRow> cutOnce(List<InputRow> rows, int threads, final long end) throws Exception {
-        return cutOnce(rows, threads, end, false);
-    }
-
-    private List<InputRow> cutOnce(List<InputRow> rows, int threads, final long end, boolean single) throws Exception {
-        final int n = rows.size();
-        final int[] keys = new int[n];
-        final float[] yaws = new float[n];
-        played(rows, keys, yaws);
-        final FastPlayer origin = origin();
-        FastPlayer[] states = new FastPlayer[n + 1];
-        FastPlayer p = origin.copy();
-        Movement189 movement = Movement189.on(world);
-        states[0] = p.copy();
-        for (int i = 0; i < n; i++) {
-            p.yaw = yaws[i];
-            movement.world(worldAt(i));
-            movement.tick(p, keys[i]);
-            states[i + 1] = p.copy();
-        }
-        final List<double[]> joins = new ArrayList<double[]>();
-        for (int i = 0; i < n; i++) {
-            if (single) {
-                joins.add(new double[]{i, i + 1, i});
-                continue;
-            }
-            for (int j = i + LOOP_GAP; j < n; j++) {
-                double apart = mismatch(states[i], states[j]);
-                if (!Double.isInfinite(apart)) {
-                    joins.add(new double[]{i, j, apart});
-                }
-            }
-        }
-        if (joins.isEmpty()) {
-            return null;
-        }
-        Collections.sort(joins, new Comparator<double[]>() {
-            @Override
-            public int compare(double[] a, double[] b) {
-                int saved = Double.compare(b[1] - b[0], a[1] - a[0]);
-                return saved != 0 ? saved : Double.compare(a[2], b[2]);
-            }
-        });
-        final int tries = single ? joins.size() : Math.min(LOOP_TRIES, joins.size());
-        final WaveSearch.Goal reach = reach();
-        final AtomicInteger cursor = new AtomicInteger();
-        final AtomicInteger shortest = new AtomicInteger(n);
-        final LandRepair.Result[] landed = new LandRepair.Result[tries];
-        int workers = Math.max(1, Math.min(threads, tries));
-        ExecutorService pool = Executors.newFixedThreadPool(workers);
-        try {
-            List<Future<?>> running = new ArrayList<Future<?>>();
-            for (int t = 0; t < workers; t++) {
-                running.add(pool.submit(new Runnable() {
-                    @Override
-                    public void run() {
-                        for (int c = cursor.getAndIncrement(); c < tries; c = cursor.getAndIncrement()) {
-                            long left = end - System.nanoTime();
-                            int from = (int) joins.get(c)[0];
-                            int to = (int) joins.get(c)[1];
-                            int length = n - (to - from);
-                            if (cancelled || left <= 0L || length >= shortest.get()) {
-                                continue;
-                            }
-                            int[] k = new int[length];
-                            float[] y = new float[length];
-                            System.arraycopy(keys, 0, k, 0, from);
-                            System.arraycopy(yaws, 0, y, 0, from);
-                            System.arraycopy(keys, to, k, from, n - to);
-                            System.arraycopy(yaws, to, y, from, n - to);
-                            LandRepair.Result fixed = LandRepair.repair(world, worlds, origin, k, y, reach,
-                                    landing(Math.min(left, LOOP_TRY_NANOS)));
-                            if (!fixed.landed) {
-                                continue;
-                            }
-                            landed[c] = fixed;
-                            int seen = shortest.get();
-                            while (fixed.ticks < seen && !shortest.compareAndSet(seen, fixed.ticks)) {
-                                seen = shortest.get();
-                            }
-                        }
-                    }
-                }));
-            }
-            for (Future<?> f : running) {
-                f.get();
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-        LandRepair.Result best = null;
-        for (LandRepair.Result r : landed) {
-            if (r != null && r.ticks < n && (best == null || r.ticks < best.ticks)) {
-                best = r;
-            }
-        }
-        return best == null ? null : rows(best.keys, best.yaws);
-    }
-
-    private static double mismatch(FastPlayer a, FastPlayer b) {
-        if (a.onGround != b.onGround || a.medium != b.medium || a.inWater != b.inWater) {
-            return Double.POSITIVE_INFINITY;
-        }
-        double dx = a.posX - b.posX;
-        double dy = a.posY - b.posY;
-        double dz = a.posZ - b.posZ;
-        double apart = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        double vx = a.motionX - b.motionX;
-        double vy = a.motionY - b.motionY;
-        double vz = a.motionZ - b.motionZ;
-        double speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
-        if (apart > LOOP_RADIUS || speed > LOOP_SPEED) {
-            return Double.POSITIVE_INFINITY;
-        }
-        return apart + speed;
-    }
-
-    private volatile StandPatch stand;
-    private volatile boolean standKnown;
-
-    private StandPatch standPatch() {
-        if (!standKnown) {
-            AABB r = goal.region();
-            stand = goal.needsGround() && r.max.y - r.min.y <= 1.0e-6
-                    ? StandPatch.of(world, worlds, r.min.x, r.max.x, r.min.z, r.max.z, r.min.y) : null;
-            standKnown = true;
-        }
-        return stand;
-    }
-
-    private LandRepair.Config landing(long budgetNanos) {
-        AABB r = goal.region();
-        LandRepair.Config config = new LandRepair.Config();
-        config.x0 = r.min.x - EDGE;
-        config.x1 = r.max.x + EDGE;
-        config.z0 = r.min.z - EDGE;
-        config.z1 = r.max.z + EDGE;
-        config.height = r.min.y;
-        config.stand = standPatch();
-        config.budgetNanos = budgetNanos;
-        config.cancelled = new java.util.function.BooleanSupplier() {
-            @Override
-            public boolean getAsBoolean() {
-                return cancelled;
-            }
-        };
-        return config;
-    }
 
     public volatile int quickCap = QUICK_CAP;
     public volatile long quickNanos = QUICK_NANOS;
@@ -508,8 +172,6 @@ public final class WaveRoute {
     public volatile Runnable onCalmed = () -> {};
     private PlanForward lately;
     private PlanSearch planned;
-    public volatile String guideNote = "";
-    public volatile String guideProfile = "";
 
     public List<InputRow> calm(List<InputRow> rows) {
         return calm(rows, false);
@@ -1672,35 +1334,6 @@ public final class WaveRoute {
         return k;
     }
 
-    private double[][] trace(List<InputRow> rows) {
-        Movement189 tracer = Movement189.on(world);
-        FastSimulator sim = new FastSimulator(tracer);
-        sim.restoreCheckpoint(start);
-        double[][] out = new double[rows.size() + 1][];
-        out[0] = new double[]{sim.player().posX, sim.player().posY, sim.player().posZ};
-        for (int i = 0; i < rows.size(); i++) {
-            sim.applyInput(rows.get(i));
-            tracer.world(worldAt(i));
-            sim.tick();
-            out[i + 1] = new double[]{sim.player().posX, sim.player().posY, sim.player().posZ};
-        }
-        return out;
-    }
-
-    private double[][] trace(FastPlayer origin, int[] keys, float[] yaws) {
-        FastPlayer p = origin.copy();
-        Movement189 movement = Movement189.on(world);
-        double[][] out = new double[keys.length + 1][];
-        out[0] = new double[]{p.posX, p.posY, p.posZ};
-        for (int i = 0; i < keys.length; i++) {
-            p.yaw = yaws[i];
-            movement.world(worldAt(i));
-            movement.tick(p, keys[i]);
-            out[i + 1] = new double[]{p.posX, p.posY, p.posZ};
-        }
-        return out;
-    }
-
     public List<InputRow> rows(int[] keys, float[] yaws) {
         float startYaw = origin().yaw;
         for (int mode = HOLD; mode <= TURN; mode++) {
@@ -1844,12 +1477,6 @@ public final class WaveRoute {
         };
     }
 
-    private double[] box(FastPlayer origin) {
-        AABB r = PlanArea.closed(goal.region(), origin);
-        double y = Math.max(r.min.y, Math.min(r.max.y, origin.posY));
-        return new double[]{r.min.x, r.max.x, r.min.z, r.max.z, y};
-    }
-
     private static double finite(double v, double fallback) {
         return Double.isInfinite(v) || Double.isNaN(v) ? fallback : v;
     }
@@ -1904,11 +1531,6 @@ public final class WaveRoute {
     private volatile ContactSwap swapLane;
     private volatile java.util.function.BooleanSupplier swapRests = () -> false;
     private volatile List<InputRow> swapSeen;
-
-    public boolean swapRests() {
-        ContactSwap swap = swapLane;
-        return swap == null || swap.resting();
-    }
 
     public String swapNote() {
         ContactSwap swap = swapLane;

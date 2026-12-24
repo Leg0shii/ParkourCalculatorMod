@@ -1,9 +1,7 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 public final class FastWorld {
@@ -150,24 +148,6 @@ public final class FastWorld {
     public FastWorld play(MovementRules game) {
         rules = game;
         return this;
-    }
-
-    public List<String> dump(int ax, int ay, int az, int bx, int by, int bz) {
-        List<String> out = new ArrayList<String>();
-        for (int y = ay; y <= by; y++) {
-            for (int z = az; z <= bz; z++) {
-                for (int x = ax; x <= bx; x++) {
-                    if (!contains(x, y, z)) {
-                        out.add(x + " " + y + " " + z + " outside");
-                        continue;
-                    }
-                    BlockKind k = at(x, y, z);
-                    out.add(x + " " + y + " " + z + " " + (k == null ? "null" : k.id + ":" + k.meta + ":" + k.flags + ":" + k.slipperiness + ":"
-                            + java.util.Arrays.toString(java.util.Arrays.copyOf(k.boxes, k.boxCount * 6))));
-                }
-            }
-        }
-        return out;
     }
 
     public FastWorld copy() {

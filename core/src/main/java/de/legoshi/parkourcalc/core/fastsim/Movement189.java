@@ -23,8 +23,6 @@ public class Movement189 implements FastMovement {
     private double[] list = new double[6 * 4];
     private int listSize;
 
-    private float boost = 1.0F;
-    private float lift = 1.0F;
 
     public Movement189(FastWorld world) {
         this.world = world;
@@ -80,16 +78,6 @@ public class Movement189 implements FastMovement {
 
     int climbNear() {
         return BlockKind.LADDER;
-    }
-
-    public Movement189 boost(float value) {
-        this.boost = value;
-        return this;
-    }
-
-    public Movement189 lift(float value) {
-        this.lift = value;
-        return this;
     }
 
     public Movement189 world(FastWorld value) {
@@ -255,9 +243,6 @@ public class Movement189 implements FastMovement {
 
     private void jump(FastPlayer p) {
         p.motionY = MovementRules.JUMP_SPEED;
-        if (lift != 1.0F) {
-            p.motionY *= lift;
-        }
         if (p.jumpBoost > 0) {
             p.motionY += (double) ((float) p.jumpBoost * 0.1F);
         }
@@ -300,7 +285,6 @@ public class Movement189 implements FastMovement {
                 }
                 float f = MovementRules.GROUND_PUSH / (f4 * f4 * f4);
                 float f5 = p.onGround ? aiMoveSpeed(p) * f : p.jumpMovementFactor;
-                if (boost != 1.0F) f5 *= boost;
                 moveFlying(p, strafe, forward, f5);
                 if (ladder) {
                     p.motionX = clamp(p.motionX, -MovementRules.LADDER_SPEED, MovementRules.LADDER_SPEED);

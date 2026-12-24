@@ -228,18 +228,6 @@ public class Movement263 extends Movement189 {
     }
 
     @Override
-    public Movement189 boost(float value) {
-        push = value;
-        return super.boost(value);
-    }
-
-    @Override
-    public Movement189 lift(float value) {
-        spring = value;
-        return super.lift(value);
-    }
-
-    @Override
     public void setPosition(FastPlayer p, double x, double y, double z) {
         place(p, x, y, z);
         p.medium &= MEDIUM_SOFT_WALL | MEDIUM_REFUSED;
@@ -704,7 +692,6 @@ public class Movement263 extends Movement189 {
             drag = 0.91F;
             speed = p.sprinting ? Constants.AIR_SPEED_F : Constants.AIR_SPEED_NO_SPRINT_F;
         }
-        if (push != 1.0F) speed *= push;
         push(p, speed);
         if ((near & climbNear()) != 0 && climbs(p)) {
             medium |= MEDIUM_LADDER;

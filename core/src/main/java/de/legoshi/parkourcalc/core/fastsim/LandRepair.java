@@ -18,14 +18,6 @@ public final class LandRepair {
     private static final int RETIME_JUMPS = 2;
     private static final ThreadLocal<Boolean> RETIME = new ThreadLocal<Boolean>();
 
-    public static void retime(boolean on) {
-        if (on) {
-            RETIME.set(Boolean.TRUE);
-        } else {
-            RETIME.remove();
-        }
-    }
-
     public static final class Config {
         public double x0;
         public double x1;
@@ -45,7 +37,6 @@ public final class LandRepair {
         public int ticks = -1;
         public int[] keys = new int[0];
         public float[] yaws = new float[0];
-        public double missBefore;
         public double missAfter;
         public long replays;
         public long ticksRun;
@@ -87,7 +78,6 @@ public final class LandRepair {
                                 WaveSearch.Goal goal, Config config) {
         Result result = new Result();
         if (keys.length == 0) {
-            result.missBefore = Double.POSITIVE_INFINITY;
             result.missAfter = Double.POSITIVE_INFINITY;
             return result;
         }
@@ -103,7 +93,6 @@ public final class LandRepair {
     private void retimed(Result result, FastPlayer start) {
         long end = System.nanoTime() + config.budgetNanos;
         double miss = settle(0);
-        result.missBefore = miss;
         result.missAfter = miss;
         result.keys = keys.clone();
         result.yaws = yaws.clone();
@@ -177,7 +166,6 @@ public final class LandRepair {
     private void run(Result result) {
         long end = System.nanoTime() + config.budgetNanos;
         double miss = settle(0);
-        result.missBefore = miss;
         int[] pass = {0};
         miss = descend(miss, end, pass);
         for (int restart = 0; restart < SHAKE_RESTARTS && miss > 0.0 && miss <= SHAKE_REACH && !stopped(end); restart++) {

@@ -223,17 +223,6 @@ final class FastRoute {
         return out;
     }
 
-    List<Simulator> workers(int count) {
-        List<Simulator> out = new ArrayList<Simulator>();
-        for (int i = 0; i < count; i++) {
-            FastWorld w = overlays.isEmpty() ? world : world.copy();
-            FastSimulator worker = new FastSimulator(Movement189.on(w));
-            worker.setPatchHandler(applier(w));
-            out.add(worker);
-        }
-        return out;
-    }
-
     private Consumer<List<BlockPatch>> applier(final FastWorld target) {
         return new Consumer<List<BlockPatch>>() {
             private final Map<List<BlockPatch>, FastWorld> byIdentity = new IdentityHashMap<List<BlockPatch>, FastWorld>();
@@ -339,10 +328,6 @@ final class FastRoute {
         if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
         int parted = parted(real, realStart, template, patches, startRow);
         return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
-    }
-
-    boolean walksLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
-        return 2 * parted(real, realStart, template, patches, startRow) <= TRIAL_WALKS.length;
     }
 
     private int parted(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {

@@ -93,11 +93,6 @@ public final class TurnSmooth {
     private BooleanSupplier stop = () -> false;
 
     public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
-                                WaveSearch.Goal goal, long budgetNanos) {
-        return smooth(world, worlds, start, keys, yaws, goal, budgetNanos, () -> false);
-    }
-
-    public static Result smooth(FastWorld world, FastWorld[] worlds, FastPlayer start, int[] keys, float[] yaws,
                                 WaveSearch.Goal goal, long budgetNanos, BooleanSupplier stop) {
         TurnSmooth smooth = new TurnSmooth(world, worlds, start, keys.clone(), yaws, goal);
         smooth.stop = stop;
