@@ -136,6 +136,7 @@ final class RouteChainPieces {
     private final List<Piece> pieces = new ArrayList<Piece>();
     private final List<Piece> running = new ArrayList<Piece>();
     private final List<Piece> onwards = new ArrayList<Piece>();
+    volatile boolean plain;
     private Route route;
     private int tries;
     private int sooner;
@@ -179,7 +180,7 @@ final class RouteChainPieces {
                 }
             }
         }
-        if (HANGS) {
+        if (HANGS && !plain) {
             for (int first = 0; first < route.stands.size() - 1; first++) {
                 for (int last = first + 1; last < Math.min(route.stands.size(), first + 1 + HANG_HOPS); last++) {
                     hangs(first, last);
@@ -526,9 +527,9 @@ final class RouteChainPieces {
         return out;
     }
 
-    private static RouteGoal place(FastPlayer p) {
+    private RouteGoal place(FastPlayer p) {
         RouteGoal lands = new RouteChainSeams.Landing(new AABB(new Vec3dCore(p.posX - SIDE, p.posY, p.posZ - SIDE), new Vec3dCore(p.posX + SIDE, p.posY, p.posZ + SIDE)));
-        return SPRUNG && p.motionY > LOWER ? new Sprung(lands, p.motionY - LOWER) : lands;
+        return SPRUNG && !plain && p.motionY > LOWER ? new Sprung(lands, p.motionY - LOWER) : lands;
     }
 
     private static final class Sprung implements RouteGoal {
