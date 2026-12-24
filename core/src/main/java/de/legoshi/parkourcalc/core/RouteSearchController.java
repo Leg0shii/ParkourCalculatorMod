@@ -587,7 +587,7 @@ public final class RouteSearchController {
     private java.util.function.BooleanSupplier pressesButtons = () -> false;
     private IntFunction<Float> pitchAt = row -> 0f;
     private IntFunction<Vec3dCore> placeAt = row -> null;
-    private static final double FAR = Double.parseDouble(System.getProperty("pkc.route.helperFarBlocks", "30"));
+    private static final double FAR = Double.parseDouble(System.getProperty("pkc.route.helperFarBlocks", "11"));
     private volatile boolean noWorldRead;
     private AfterJob afterJob;
     private RoutePress buttonPress;
