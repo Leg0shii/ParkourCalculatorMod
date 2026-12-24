@@ -469,7 +469,7 @@ final class RouteChainMap {
         List<List<Node>> out = new ArrayList<List<Node>>();
         PlanCells left = whole(surface);
         PlanCells part = left == null ? null : new PlanCells(left.low, left.high, left.west, left.east);
-        for (int i = 0; left != null && i < left.bits.length; i++) {
+        for (int i = 0; left != null && i < left.size(); i++) {
             while (left.bits[i] != 0L) {
                 out.add(part(surface, part, flood(left, part, i)));
             }
@@ -502,7 +502,7 @@ final class RouteChainMap {
                 from = Arrays.copyOf(from, at.length);
             }
             for (int k = 0; k < 4; k++) {
-                boolean inside = k == 0 ? row > 0 : k == 1 ? i + wide < left.bits.length : k == 2 ? word > 0 : word + 1 < wide;
+                boolean inside = k == 0 ? row > 0 : k == 1 ? i + wide < left.size() : k == 2 ? word > 0 : word + 1 < wide;
                 at[n] = i + (k == 0 ? -wide : k == 1 ? wide : k == 2 ? -1 : 1);
                 from[n] = !inside ? 0L : left.bits[at[n]] & (k < 2 ? found : k == 2 ? found << 63 : found >>> 63);
                 n += from[n] != 0L ? 1 : 0;
