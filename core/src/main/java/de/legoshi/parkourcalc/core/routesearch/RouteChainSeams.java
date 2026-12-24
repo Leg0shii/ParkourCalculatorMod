@@ -145,11 +145,6 @@ public final class RouteChainSeams {
     private final AtomicLong beamed = new AtomicLong();
     private final AtomicLong sliced = new AtomicLong();
     private final RouteCross cross;
-    private final AtomicInteger solving = new AtomicInteger();
-    private final AtomicLong wholed = new AtomicLong();
-    private volatile int wholeFrom = Integer.MAX_VALUE;
-    private final RouteChainPool whole;
-    private final double wholeShare;
     private final RouteChainOrders orders;
     private final boolean ordered;
     private final RouteChainLedger ledger = new RouteChainLedger();
@@ -163,12 +158,10 @@ public final class RouteChainSeams {
         this.reach = WaveRoute.reach(goal);
         this.config = config;
         cross = new RouteCross(this::worldAt, origin, way -> reach.reached(way.end()), config.cancelled);
-        this.wholeShare = RouteChainPool.share(config.threads);
         this.lean = new RouteChainLean(config.threads, config.patience, ledger);
         this.ordered = config.threads >= ORDERS_THREADS || lean != null;
         this.orders = new RouteChainOrders(this::worldAt, this.origin, goal, config.threads, () -> config.cancelled.getAsBoolean(), (keys, yaws) -> ledger.as(RouteChainLedger.Part.ORDERS, () -> tell(keys, yaws)));
         this.orders.patience = config.patience;
-        this.whole = new RouteChainPool(config.threads, () -> new RouteJointRows(world, worlds, origin, goal, () -> config.cancelled.getAsBoolean()));
     }
 
     private static final class Route {
@@ -204,7 +197,6 @@ public final class RouteChainSeams {
             note("stride " + s);
         }
         note("cross " + cross.note());
-        note(whole.note());
         note(orders.note());
         note(ledger.note());
         note(String.format(Locale.ROOT, "strides %.1f s, windows %.1f s", strode.get() / 1.0e9, hunted.get() / 1.0e9));
@@ -222,9 +214,6 @@ public final class RouteChainSeams {
     }
 
     private synchronized boolean add(Route route) {
-        if (route.ticks() >= config.leastWalk) {
-            whole.add(route.keys, route.yaws, true);
-        }
         if (ordered && route.ticks() >= config.leastWalk) {
             orders.meet(route.keys, route.yaws, route.states);
         }
@@ -315,25 +304,18 @@ public final class RouteChainSeams {
         if (orders.leads() && !orders.stuck()) {
             return lean.waits();
         }
-        if (lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {
-            return true;
-        }
         if (lean.may(RouteChainLedger.Part.BEAM)) {
             RouteChainBeam wide = beam();
             if (wide != null && ledger.run(RouteChainLedger.Part.BEAM, wide::slice)) {
                 return true;
             }
         }
-        return lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
-                || orders.busy() && lean.waits()
+        return orders.busy() && lean.waits()
                 || (lean.may(RouteChainLedger.Part.ORDERS) || orders.owes()) && ledger.run(RouteChainLedger.Part.ORDERS, () -> orders.step(true));
     }
 
     private boolean anyPart() {
         if (ordered && ledger.run(RouteChainLedger.Part.ORDERS, orders::step)) {
-            return true;
-        }
-        if (solveWhole(false)) {
             return true;
         }
         long began = System.nanoTime();
@@ -349,28 +331,9 @@ public final class RouteChainSeams {
         }
         boolean more = ledger.run(RouteChainLedger.Part.NARROW, this::narrow);
         sliced.addAndGet(System.nanoTime() - began);
-        return more || solveWhole(true);
+        return more;
     }
 
-    private boolean solveWhole(boolean idle) {
-        int now = ticks();
-        if (!idle && now >= wholeFrom && wholed.get() > wholeShare * sliced.get()) {
-            return false;
-        }
-        long began = System.nanoTime();
-        solving.incrementAndGet();
-        try {
-            boolean ran = ledger.run(RouteChainLedger.Part.WHOLE, () -> whole.slice((keys, yaws) -> ledger.as(RouteChainLedger.Part.WHOLE, () -> tell(keys, yaws))));
-            wholeFrom = ran ? now : wholeFrom;
-            return ran;
-        } catch (RuntimeException e) {
-            note("whole route stopped by " + e);
-            return false;
-        } finally {
-            solving.decrementAndGet();
-            wholed.addAndGet(System.nanoTime() - began);
-        }
-    }
 
     private RouteChainBeam beam() {
         RouteChainBeam now;
@@ -403,7 +366,6 @@ public final class RouteChainSeams {
         if (other != null) {
             now.given(new PlanSearch.Given(other.keys, other.yaws));
         }
-        now.wish(whole.wishes(now.ticks()));
         return now;
     }
 
@@ -446,7 +408,6 @@ public final class RouteChainSeams {
 
         @Override
         public void hop(int[] keys, float[] yaws) {
-            whole.add(keys, yaws, false);
             if (ordered) {
                 orders.window(walked(keys, yaws));
             }
@@ -455,9 +416,6 @@ public final class RouteChainSeams {
         @Override
         public boolean beside(int[] keys, float[] yaws) {
             Route route = play(keys, yaws);
-            if (route != null) {
-                whole.add(keys, yaws, true);
-            }
             if (ordered && route != null && route.ticks() >= config.leastWalk) {
                 orders.meet(route.keys, route.yaws, route.states);
             }
@@ -476,7 +434,7 @@ public final class RouteChainSeams {
     };
 
     synchronized boolean working() {
-        return orders.busy() || (lean == null || solving.get() > 0 || lean.may(RouteChainLedger.Part.WHOLE)) && whole.busy() || beam != null && !beam.idle();
+        return orders.busy() || beam != null && !beam.idle();
     }
 
     private PlanSearch.Given joining(Route route, FastPlayer at, int[] keys, float[] yaws, int onto, int under) {
@@ -1361,9 +1319,6 @@ public final class RouteChainSeams {
     }
 
     synchronized void reached(FastPlayer player, int[] keys, float[] yaws, double left) {
-        if (keys.length > 0) {
-            whole.add(keys, yaws, false);
-        }
         if (best != null && keys.length > 0 && keys.length + left < best.ticks()) {
             Stand stand = new Stand(player, keys, yaws);
             stand.left = left;

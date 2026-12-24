@@ -8,7 +8,7 @@ public final class RouteLong implements RouteEngine {
     private static final double QUIET_SHARE = 1.0;
     private static final long BEHIND_NANOS = 3_000L * 1_000_000L;
     private static final double BEHIND_SHARE = 0.5;
-    private static final long SETS_NANOS = 22_000L * 1_000_000L;
+    private static final long PLAIN_NANOS = 22_000L * 1_000_000L;
     private static final long LOOK_MILLIS = 50L;
 
     private final class Part {
@@ -17,17 +17,17 @@ public final class RouteLong implements RouteEngine {
         boolean behind() {
             long first = foundAt;
             long wait = BEHIND_NANOS + (long) (BEHIND_SHARE * (first - began));
-            return first != 0L && leader != this && (this != sets || setsHadTheirTurn()) && System.nanoTime() - Math.max(at, first) > wait;
+            return first != 0L && leader != this && (this != plain || plainHadItsTurn()) && System.nanoTime() - Math.max(at, first) > wait;
         }
     }
 
     private final long began = System.nanoTime();
-    private final Part sets = new Part();
+    private final Part plain = new Part();
     private final Part climb = new Part();
     private volatile Part leader;
     private volatile long foundAt;
     private volatile long gainedAt;
-    private volatile boolean setsEnded;
+    private volatile boolean plainEnded;
     private int shortest = Integer.MAX_VALUE;
 
     @Override
@@ -35,13 +35,13 @@ public final class RouteLong implements RouteEngine {
         Task forClimb = task.until(() -> quiet() || climb.behind());
         Thread beside = task.beside(() -> {
             if (waits(forClimb)) {
-                new RouteSoloChain(true).search(forClimb, (keys, yaws) -> gains(climb, found, keys, yaws));
+                new RouteSoloChain(true, false).search(forClimb, (keys, yaws) -> gains(climb, found, keys, yaws));
             }
         });
         try {
-            new RouteSets().search(task.until(() -> quiet() || sets.behind()), (keys, yaws) -> gains(sets, found, keys, yaws));
+            new RouteSoloChain(true, true).search(task.until(() -> quiet() || plain.behind()), (keys, yaws) -> gains(plain, found, keys, yaws));
         } finally {
-            setsEnded = true;
+            plainEnded = true;
             joins(beside);
         }
         return gainedAt != 0L && !task.over();
@@ -49,7 +49,7 @@ public final class RouteLong implements RouteEngine {
 
     private boolean waits(Task own) {
         try {
-            while (!own.over() && !setsEnded && gainedAt == 0L && System.nanoTime() - began < ALONE_NANOS) {
+            while (!own.over() && !plainEnded && gainedAt == 0L && System.nanoTime() - began < ALONE_NANOS) {
                 Thread.sleep(LOOK_MILLIS);
             }
         } catch (InterruptedException e) {
@@ -79,12 +79,12 @@ public final class RouteLong implements RouteEngine {
         return true;
     }
 
-    private boolean setsHadTheirTurn() {
-        return setsEnded || sets.at != 0L || System.nanoTime() - began > SETS_NANOS;
+    private boolean plainHadItsTurn() {
+        return plainEnded || plain.at != 0L || System.nanoTime() - began > PLAIN_NANOS;
     }
 
     private boolean quiet() {
         long at = gainedAt;
-        return at != 0L && setsHadTheirTurn() && System.nanoTime() - at > Math.min(QUIET_MOST_NANOS, QUIET_NANOS + (long) (QUIET_SHARE * (at - began)));
+        return at != 0L && plainHadItsTurn() && System.nanoTime() - at > Math.min(QUIET_MOST_NANOS, QUIET_NANOS + (long) (QUIET_SHARE * (at - began)));
     }
 }

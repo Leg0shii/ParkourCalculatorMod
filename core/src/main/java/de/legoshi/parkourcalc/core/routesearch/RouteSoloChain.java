@@ -17,13 +17,15 @@ public final class RouteSoloChain implements RouteEngine {
     private volatile int shortest = Integer.MAX_VALUE;
     private volatile long gainedAt;
     private final boolean alone;
+    private final boolean plain;
 
     public RouteSoloChain() {
-        this(false);
+        this(false, false);
     }
 
-    RouteSoloChain(boolean alone) {
+    RouteSoloChain(boolean alone, boolean plain) {
         this.alone = alone;
+        this.plain = plain;
     }
 
     @Override
@@ -42,11 +44,11 @@ public final class RouteSoloChain implements RouteEngine {
         c.threads = task.threads;
         c.growsTo = alone ? Math.max(THREADS, MOST_THREADS) : MOST_THREADS;
         c.growsSoon = alone;
-        c.climbs = true;
-        c.rushes = true;
-        c.exactEnough = true;
-        c.exactRefuses = true;
-        c.drySwims = true;
+        c.climbs = !plain;
+        c.rushes = !plain;
+        c.exactEnough = !plain;
+        c.exactRefuses = !plain;
+        c.drySwims = !plain;
         c.cancelled = () -> {
             int best = task.bestTicks();
             if (best > 0 && chain[0] != null) {

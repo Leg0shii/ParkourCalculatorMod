@@ -8,7 +8,7 @@ import java.util.function.Supplier;
 
 final class RouteChainLedger {
 
-    enum Part {CUT, ORDERS, WHOLE, CROSS, BEAM, NARROW}
+    enum Part {CUT, ORDERS, CROSS, BEAM, NARROW}
 
     private static final double SECOND = 1.0e9;
 
