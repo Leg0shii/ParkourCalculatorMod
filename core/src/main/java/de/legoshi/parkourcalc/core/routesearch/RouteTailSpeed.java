@@ -81,6 +81,7 @@ final class RouteTailSpeed {
     private static final int JUMPS = 1;
     private static final int WALKS = 2;
     private static final double PAST = 0.05;
+    private static final double OVERLAPS = Double.parseDouble(System.getProperty("pkc.speed.overlaps", "0.298"));
     private static final double DROPS = 1.3;
     private static final double STEPS = 0.6;
     private static final double BESIDE = 0.35;
@@ -109,6 +110,7 @@ final class RouteTailSpeed {
     private final double[] caps;
     private AABB rung;
     private int normalX;
+    private boolean slimy;
     private boolean[] leaves;
     private int normalZ;
     long work;
@@ -174,7 +176,7 @@ final class RouteTailSpeed {
                     continue;
                 }
                 if (rung == null || i < grounds.length - 1) {
-                    within(t - 1, pads[i + 1]);
+                    within(t - 1, slimy && i == grounds.length - 1 ? overlapping(pads[i + 1]) : pads[i + 1]);
                 }
                 rises(takeoff, i);
             }
@@ -761,6 +763,15 @@ final class RouteTailSpeed {
         return this;
     }
 
+    private static AABB overlapping(AABB pad) {
+        return new AABB(new Vec3dCore(pad.min.x - OVERLAPS, pad.min.y, pad.min.z - OVERLAPS), new Vec3dCore(pad.max.x + OVERLAPS, pad.max.y, pad.max.z + OVERLAPS));
+    }
+
+    RouteTailSpeed slimy(boolean slimy) {
+        this.slimy = slimy && OVERLAPS > 0.0;
+        return this;
+    }
+
     RouteTailSpeed springs(double bounce) {
         this.needed = bounce;
         return this;
@@ -952,7 +963,7 @@ final class RouteTailSpeed {
             Timing only = longest < 0 ? null : timing(ground, runs, flights, slants, INSIDE);
             return only != null && off(only) <= FITS ? only : null;
         }
-        int low = LONGEST_STAY + 1;
+        int low = flights[flights.length / 2] >= WALKS ? 0 : LONGEST_STAY + 1;
         int high = Math.min(LONGEST_RUN, longest);
         if (high < low) {
             return null;
@@ -1005,7 +1016,8 @@ final class RouteTailSpeed {
             stays[i] = 1 + (i > 0 && flights[leaps + i - 1] >= WALKS ? LONGEST_STRIDE : LONGEST_STAY);
         }
         List<int[]> out = new ArrayList<int[]>();
-        for (int runs = NONE; runs < leaps; runs++) {
+        boolean strides = flights[leaps] >= WALKS;
+        for (int runs = strides ? 0 : NONE; runs < (strides ? 1 : leaps); runs++) {
             int codes = 1;
             for (int i = 0; i < leaps; i++) {
                 codes *= i == runs ? 1 : stays[i];

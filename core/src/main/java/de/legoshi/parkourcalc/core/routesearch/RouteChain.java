@@ -168,10 +168,11 @@ public final class RouteChain {
     private static final boolean PIONEERS_PER_PLACE = !"false".equals(System.getProperty("pkc.route.chainPioneersPerPlace"));
     private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
     private static final int REFUSALS = 2;
-    private static final long RUSH_CPU = Long.getLong("pkc.route.rushMs", 40L) * 1_000_000L;
+    private static final long RUSH_CPU = Long.getLong("pkc.route.rushMs", 120L) * 1_000_000L;
     private static final double RUSH_GREED = Double.parseDouble(System.getProperty("pkc.route.rushGreed", "1.5"));
     private static final double RUSH_AGAIN = Double.parseDouble(System.getProperty("pkc.route.rushAgain", "8"));
     private static final double RUSH_SPEED = 0.28;
+    private static final long RUSH_AFTER = Long.getLong("pkc.route.rushAfterMs", 1000L) * 1_000_000L;
     private static final double RUSH_HOPELESS = 100_000.0;
     private static final long RUSH_FREE = Long.getLong("pkc.route.rushFreeMs", 3000L) * 1_000_000L;
     private static final double RUSH_SHARE = Double.parseDouble(System.getProperty("pkc.route.rushShare", "0.5"));
@@ -1297,7 +1298,7 @@ public final class RouteChain {
                 }
                 pads.add(map.place(to));
                 long t0 = cpu();
-                RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(at.tick + tick), at.player, pads, unsolved.getOrDefault(way, 0), SOLVE_WORK, () -> over() || cpu() > ends).springs(map.least(last, to)).until(to.latest - begins - at.tick);
+                RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(at.tick + tick), at.player, pads, unsolved.getOrDefault(way, 0), SOLVE_WORK, () -> over() || cpu() > ends).slimy(to.bounce > 0.0).springs(map.least(last, to)).until(to.latest - begins - at.tick);
                 run.landings(1, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
                 work += run.work;
                 if (landed < Integer.MAX_VALUE) {
@@ -1480,7 +1481,7 @@ public final class RouteChain {
             List<AABB> tops = map.together(from.node);
             AABB pad = RouteTailSpeed.grown(map.place(from.node), tops);
             AABB there = to.left == 0.0 && aim.region() != null ? inside(map.place(to), aim.region()) : map.place(to);
-            RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(from.tick + tick), from.player, Arrays.asList(pad, there), tries, EXACT_WORK, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick);
+            RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(from.tick + tick), from.player, Arrays.asList(pad, there), tries, EXACT_WORK, RouteChain.this::over).slimy(to.bounce > 0.0).springs(map.least(from.node, to)).until(to.latest - begins - from.tick);
             run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
             work += run.work;
             boolean refused = landed == Integer.MAX_VALUE && run.asked > 0 && run.bound > EXACT_SURE && run.bound < Double.POSITIVE_INFINITY && whole(pad, tops) && (there.min.y <= pad.min.y || apart(pad, there));
@@ -2707,7 +2708,7 @@ public final class RouteChain {
     }
 
     private Leg rush() {
-        if (!config.rushes || settled() || rushed.get() > RUSH_FREE * config.threads + RUSH_SHARE * chaining.get()) {
+        if (!config.rushes || settled() || chaining.get() - moved < RUSH_AFTER * config.threads || rushed.get() > RUSH_FREE * config.threads + RUSH_SHARE * chaining.get()) {
             return null;
         }
         if (!rushesOn) {
