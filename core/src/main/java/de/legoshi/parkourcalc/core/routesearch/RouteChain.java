@@ -73,6 +73,10 @@ public final class RouteChain {
         public double room = 0.1;
         public double closer = 0.3;
         public boolean firstOnly;
+        public boolean exactEnough = Boolean.getBoolean("pkc.route.exactEnough");
+        public boolean exactRefuses = Boolean.getBoolean("pkc.route.exactRefuses");
+        public boolean drySwims = "true".equals(System.getProperty("pkc.route.chainDrySwims"));
+        public boolean climbs = RouteAtlasFeed.ON;
         public double dry = RouteChainOrders.PATIENT;
         public boolean onlyGiven = Boolean.getBoolean("pkc.chain.onlyGiven");
         public boolean guessed;
@@ -161,7 +165,6 @@ public final class RouteChain {
     private static final int PIONEERS = Integer.getInteger("pkc.route.chainPioneers", 3);
     private static final boolean PIONEERS_PER_PLACE = !"false".equals(System.getProperty("pkc.route.chainPioneersPerPlace"));
     private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
-    private static final boolean REFUSES = Boolean.getBoolean("pkc.route.exactRefuses");
     private static final int REFUSALS = 2;
     private static final long CATCH_NANOS = Long.getLong("pkc.route.catchMs", 150L) * 1_000_000L;
     private static final long TRUTH_NANOS = Long.getLong("pkc.route.truthMs", 1500L) * 1_000_000L;
@@ -170,7 +173,6 @@ public final class RouteChain {
     private static final long CATCH_WORK = Long.getLong("pkc.route.catchWork", 400_000L);
     private static final double EXACT_RISE = 1.2523;
     private static final double REFUSED_FAR = 0.5;
-    private static final boolean EXACT_ENOUGH = Boolean.getBoolean("pkc.route.exactEnough");
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_NAMES = 3;
@@ -430,7 +432,6 @@ public final class RouteChain {
     private static final boolean FOLLOWS_FIRST = !"false".equals(System.getProperty("pkc.route.chainFollowsFirst"));
     private static final boolean DOOR_BLAME = !"false".equals(System.getProperty("pkc.route.chainDoorBlame"));
     private static final double DOOR_NEAR = 1.0;
-    private static final boolean DRY_SWIMS = "true".equals(System.getProperty("pkc.route.chainDrySwims"));
     private static final double DRY_SWIM = 50.0;
     private static final int MOST_DRY = 3;
     private static final double ELSEWHERE_DRY = 0.5;
@@ -660,7 +661,7 @@ public final class RouteChain {
             if (!swims || settled()) {
                 return false;
             }
-            int level = !joint || DRY_SWIMS && kickEnded >= 0 ? 2 : config.guessed && from.before == null ? 1 : 0;
+            int level = !joint || config.drySwims && kickEnded >= 0 ? 2 : config.guessed && from.before == null ? 1 : 0;
             if (kickWork > 0L && kick == null) {
                 return !opened && (config.crew.needs(config.threads) || config.crew.behind(to.surface, level));
             }
@@ -939,7 +940,7 @@ public final class RouteChain {
         }
 
         private void ended(int tick) {
-            if (!DRY_SWIMS || landed < Integer.MAX_VALUE || settled() || over()) {
+            if (!config.drySwims || landed < Integer.MAX_VALUE || settled() || over()) {
                 return;
             }
             if (kickEnded < 0) {
@@ -1429,7 +1430,7 @@ public final class RouteChain {
                 measured = true;
             }
             told.append(String.format(Locale.ROOT, " exact%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : refused ? "-" : "", (WorkClock.nanos() - sliced) / 1_000_000L, landed < Integer.MAX_VALUE ? 0.0 : run.bound));
-            hopeless = refused || EXACT_ENOUGH && !settled() && run.asked == 0 && there.min.y - pad.min.y > EXACT_RISE;
+            hopeless = refused || config.exactEnough && !settled() && run.asked == 0 && there.min.y - pad.min.y > EXACT_RISE;
             exacts = landed < Integer.MAX_VALUE;
         }
 
@@ -1488,13 +1489,13 @@ public final class RouteChain {
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
-            if (exacts && EXACT_ENOUGH && !settled() && to.left > 0.0 && landed < Integer.MAX_VALUE && next == 0) {
+            if (exacts && config.exactEnough && !settled() && to.left > 0.0 && landed < Integer.MAX_VALUE && next == 0) {
                 done = true;
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
             if (catches()) {
-                done = EXACT_ENOUGH;
+                done = config.exactEnough;
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
@@ -1930,7 +1931,7 @@ public final class RouteChain {
                 shorten(route.keys, route.yaws);
             }
         }
-        atlas = RouteAtlasFeed.ON && begins == 0 && head == 0 && root != null ? new RouteAtlasFeed(this, origin, goal, () -> over() || result.found(), this::climbed, this::note) : null;
+        atlas = config.climbs && begins == 0 && head == 0 && root != null ? new RouteAtlasFeed(this, origin, goal, () -> over() || result.found(), this::climbed, this::note) : null;
         int ahead = !result.found() ? RouteChainFirst.heads(config, map.start.left) : 0;
         first = ahead > 0 ? new RouteChainFirst(this, map, origin, goal, config, ahead) : null;
         lessons = first == null ? lessons : first.lessons;
@@ -3354,12 +3355,12 @@ public final class RouteChain {
     }
 
     private double unreached(RouteChainMap.Node to) {
-        return DRY_SWIMS ? DRY_SWIM * Math.min(MOST_DRY, parched.getOrDefault(to.surface, 0)) : 0.0;
+        return config.drySwims ? DRY_SWIM * Math.min(MOST_DRY, parched.getOrDefault(to.surface, 0)) : 0.0;
     }
 
     private double behind(Stop from, RouteChainMap.Node to) {
         RouteChainMap.Node swum = from.node.swum;
-        double dry = DRY_SWIMS && !settled() ? DRY_SWIM * Math.min(MOST_DRY, dried.getOrDefault(key(from, to), 0)) + ELSEWHERE_DRY * unreached(to) : 0.0;
+        double dry = config.drySwims && !settled() ? DRY_SWIM * Math.min(MOST_DRY, dried.getOrDefault(key(from, to), 0)) + ELSEWHERE_DRY * unreached(to) : 0.0;
         return behind(from) + dry + (past(to) ? RouteChainSwim.ELSEWHERE : 0.0) + (swum == to ? 0.0 : swum != null ? RouteChainSwim.ELSEWHERE : later(from, to) ? RouteChainSwim.SECOND : 0.0);
     }
 
@@ -3850,7 +3851,7 @@ public final class RouteChain {
             notifyAll();
             return;
         }
-        if (REFUSES && leg.hopeless && leg.landed == Integer.MAX_VALUE && leg.to != null && misses.containsKey(key(leg.from, leg.to))) {
+        if (config.exactRefuses && leg.hopeless && leg.landed == Integer.MAX_VALUE && leg.to != null && misses.containsKey(key(leg.from, leg.to))) {
             refused(leg);
         }
         if (!leg.looks && leg.to != null) {
