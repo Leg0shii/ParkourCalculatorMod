@@ -195,7 +195,7 @@ final class PlanDraft {
                 contact--;
                 landed = contact == 0 ? 0 : path.get(contact - surfaces.length + path.size()).tick;
             }
-            long[][] parts = part < 0 || contact == surfaces.length - 1 ? null : map.parts[surfaces[contact]];
+            PlanCells[] parts = part < 0 || contact == surfaces.length - 1 ? null : map.parts[surfaces[contact]];
             boolean within = parts != null && part < parts.length && t < landed + ground[contact];
             double[] inside = within ? map.nearest(cells, parts[part], at[0], at[1]) : null;
             at = inside == null ? map.nearest(cells, null, at[0], at[1]) : inside;

@@ -40,6 +40,6 @@ final class PlanMovesSneaks {
     }
 
     private static PlanCells inside(PlanReach reach, PlanCells cells, int face) {
-        return cells == null ? null : reach.within(cells, reach.map.columns[face]);
+        return cells == null ? null : reach.on(cells, reach.map.columns[face]);
     }
 }

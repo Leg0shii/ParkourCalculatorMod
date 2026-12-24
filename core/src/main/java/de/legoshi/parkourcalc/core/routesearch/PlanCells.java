@@ -35,6 +35,10 @@ final class PlanCells {
         describe(of);
     }
 
+    long at(int z, int w) {
+        return z < low || z > high || w < west || w > east ? 0L : bits[row(z) + w];
+    }
+
     int width() {
         return east - west + 1;
     }
