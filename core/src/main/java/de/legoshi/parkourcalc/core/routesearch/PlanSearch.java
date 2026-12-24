@@ -196,7 +196,7 @@ public final class PlanSearch {
     private static final int MOST_AGAIN = 24;
     private static final int WAIT_FROM = Integer.getInteger("pkc.route.waitFrom", 60000);
     private static final int WAIT_GROWTH = 4;
-    private static final int MOST_PLAIN_CUTS = Integer.getInteger("pkc.plan.plainCuts", 2);
+    private static final int DEAR_SIFT = Integer.getInteger("pkc.plan.dearSift", 4);
     private static final long PLAIN_WORK = Long.getLong("pkc.plan.plainWork", 20_000L);
     private static final long SIFT_FROM = Long.getLong("pkc.route.siftFrom", 1_000L);
     private static final int VARIANT_RANK = 1;
@@ -2177,19 +2177,24 @@ public final class PlanSearch {
         long most = level.lane == LEAP ? PlanLeaps.WORK : root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round;
         boolean sifts = sifts(level);
         PlanTree tree = null;
-        if (sifts && round == 0 && root.plainCuts.get() < MOST_PLAIN_CUTS && !sifted(level)) {
+        boolean fresh = sifts && round == 0 && !sifted(level);
+        if (fresh && root.growsPlain) {
             PlanAlive all = living(level);
             all.sifts = false;
             tree = grown(level, round, all, Math.min(most, PLAIN_WORK));
             if (tree.cut) {
-                root.plainCuts.incrementAndGet();
+                root.growsPlain = false;
                 work.addAndGet(tree.work());
                 dropped(level, tree);
                 tree = null;
             }
         }
         if (tree == null) {
-            tree = grown(level, round, sifts ? alive(level, round) : null, most);
+            PlanAlive alive = sifts ? alive(level, round) : null;
+            tree = grown(level, round, alive, most);
+            if (fresh && DEAR_SIFT > 0 && !tree.cut) {
+                root.growsPlain = alive.work() > DEAR_SIFT * tree.work();
+            }
         }
         if (root.springs) {
             tree.plans.removeIf(d -> PlanSprings.misses(root.map, d.path));
