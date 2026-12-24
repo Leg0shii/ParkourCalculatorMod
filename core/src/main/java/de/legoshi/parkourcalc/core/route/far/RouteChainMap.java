@@ -189,6 +189,10 @@ final class RouteChainMap {
     private final FastWorld world;
     private final Map<List<Integer>, PlanForward.Fallen> around = new ConcurrentHashMap<List<Integer>, PlanForward.Fallen>();
     private final Map<Long, Swum> kicked = new ConcurrentHashMap<Long, Swum>();
+    private final Map<Long, Integer> kickNumbers = new HashMap<Long, Integer>();
+    private final Map<Long, Integer> landNumbers = new HashMap<Long, Integer>();
+    private final List<Long> kickKeys = new ArrayList<Long>();
+    private final List<Long> landKeys = new ArrayList<Long>();
 
     RouteChainMap(FastWorld world, FastPlayer origin, List<AABB> places, int threads, BooleanSupplier stopped) {
         this(world, null, origin, places, threads, stopped);
@@ -725,21 +729,9 @@ final class RouteChainMap {
         first.work = reach.work();
         reach.idle();
         seen.work += first.work;
-        Map<Long, Integer> least = new HashMap<Long, Integer>();
-        PriorityQueue<long[]> open = new PriorityQueue<long[]>((a, b) -> Long.compare(a[0], b[0]));
-        first.kicks.forEach((key, tick) -> open.add(new long[]{tick, key}));
-        while (!open.isEmpty()) {
-            long[] top = open.poll();
-            int tick = (int) top[0];
-            if (tick >= LONGEST || least.getOrDefault(top[1], Integer.MAX_VALUE) <= tick) {
-                continue;
-            }
-            least.put(top[1], tick);
-            Swum fall = kicked.computeIfAbsent(top[1], this::fall);
-            fall.kicks.forEach((key, later) -> open.add(new long[]{tick + later, key}));
-            fall.ticks.forEach((key, later) -> seen.at(key, tick + later));
-            fall.bounces.forEach((on, bounce) -> seen.bounces.merge(on, bounce, Math::max));
-        }
+        Falls falls = new Falls(seen);
+        first.kicks.forEach(falls::reach);
+        falls.run();
     }
 
     private Swum fall(long kick) {
@@ -750,7 +742,91 @@ final class RouteChainMap {
         reach.idle();
         out.work = reach.work();
         reach.idle();
+        out.settle();
         return out;
+    }
+
+    private static int number(Map<Long, Integer> numbers, List<Long> keys, long key) {
+        synchronized (keys) {
+            Integer known = numbers.get(key);
+            if (known == null) {
+                known = keys.size();
+                numbers.put(key, known);
+                keys.add(key);
+            }
+            return known;
+        }
+    }
+
+    private final class Falls {
+        private final Seen seen;
+        private int[] least = new int[0];
+        private int[] landed = new int[0];
+        private final int[][] due = new int[LONGEST][16];
+        private final int[] count = new int[LONGEST];
+
+        private Falls(Seen seen) {
+            this.seen = seen;
+        }
+
+        private int[] room(int[] known, int at) {
+            if (at < known.length) {
+                return known;
+            }
+            int[] out = Arrays.copyOf(known, Math.max(2 * known.length, at + 256));
+            Arrays.fill(out, known.length, out.length, Integer.MAX_VALUE);
+            return out;
+        }
+
+        private void reach(long key, int tick) {
+            reach(number(kickNumbers, kickKeys, key), tick);
+        }
+
+        private void reach(int kick, int tick) {
+            least = room(least, kick);
+            if (tick >= LONGEST || least[kick] <= tick) {
+                return;
+            }
+            least[kick] = tick;
+            if (count[tick] == due[tick].length) {
+                due[tick] = Arrays.copyOf(due[tick], 2 * count[tick]);
+            }
+            due[tick][count[tick]++] = kick;
+        }
+
+        private void run() {
+            for (int tick = 0; tick < LONGEST; tick++) {
+                for (int i = 0; i < count[tick]; i++) {
+                    int kick = due[tick][i];
+                    if (least[kick] < tick) {
+                        continue;
+                    }
+                    long key;
+                    synchronized (kickKeys) {
+                        key = kickKeys.get(kick);
+                    }
+                    Swum fall = kicked.computeIfAbsent(key, RouteChainMap.this::fall);
+                    for (int k = 0; k < fall.kickAt.length; k++) {
+                        reach(fall.kickAt[k], tick + fall.kickTicks[k]);
+                    }
+                    for (int k = 0; k < fall.landAt.length; k++) {
+                        int at = fall.landAt[k];
+                        landed = room(landed, at);
+                        landed[at] = Math.min(landed[at], tick + fall.landTicks[k]);
+                    }
+                    fall.bounces.forEach((on, bounce) -> seen.bounces.merge(on, bounce, Math::max));
+                }
+            }
+            for (int at = 0; at < landed.length; at++) {
+                if (landed[at] < Integer.MAX_VALUE) {
+                    long key;
+                    synchronized (landKeys) {
+                        key = landKeys.get(at);
+                    }
+                    seen.at(key, landed[at]);
+                }
+            }
+        }
     }
 
     private final class Swum implements PlanReach.Landings {
@@ -760,7 +836,21 @@ final class RouteChainMap {
         final Map<Node, Double> bounces = new HashMap<Node, Double>();
         final int[] stood = new int[nodes.size()];
         final boolean dry;
+        int[] kickAt;
+        int[] kickTicks;
+        int[] landAt;
+        int[] landTicks;
         long work;
+
+        private void settle() {
+            kickAt = kicks.keySet().stream().mapToInt(key -> number(kickNumbers, kickKeys, key)).toArray();
+            kickTicks = kicks.values().stream().mapToInt(Integer::intValue).toArray();
+            landAt = ticks.keySet().stream().mapToInt(key -> number(landNumbers, landKeys, key)).toArray();
+            landTicks = ticks.values().stream().mapToInt(Integer::intValue).toArray();
+            kicks.clear();
+            ticks.clear();
+            flown.clear();
+        }
 
         private Swum(boolean dry) {
             this.dry = dry;
