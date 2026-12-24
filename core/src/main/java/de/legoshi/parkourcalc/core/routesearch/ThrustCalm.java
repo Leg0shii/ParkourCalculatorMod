@@ -13,43 +13,94 @@ import java.util.Set;
 public final class ThrustCalm implements RouteSmoother {
 
     private static final double NONE = 1.0e18;
-    private static final double[] WORTHS = {1.0, 1.0, 1.0};
-    private static final int STEPS = Integer.getInteger("pkc.thrust.steps", 30);
-    private static final double[] HOLDS = {300.0, 5000.0};
-    private static final double REACH = Double.parseDouble(System.getProperty("pkc.thrust.reach", "3000"));
-    private static final double[] NEARS = {1000.0, 100.0, 10000.0};
-    private static final double DUAL_MISS = 0.35;
-    private static final int EVERY = Integer.getInteger("pkc.thrust.every", 4);
-    private static final boolean SPLIT = !"false".equals(System.getProperty("pkc.thrust.split"));
     private static final double[] TIGHTS = numbers("pkc.thrust.tights", "300,3000,60");
     private static final int TURNS = Integer.getInteger("pkc.thrust.turns", 10);
     private static final double TIRED = Double.parseDouble(System.getProperty("pkc.thrust.tired", "2"));
     private static final double GROW = Double.parseDouble(System.getProperty("pkc.thrust.grow", "1"));
-    private static final double RAY = Double.parseDouble(System.getProperty("pkc.thrust.ray", "600"));
+    private static final double RAY = Double.parseDouble(System.getProperty("pkc.thrust.ray", "200"));
     private static final double RAY_GROWS = Double.parseDouble(System.getProperty("pkc.thrust.rayGrows", "2"));
+    private static final double RAY_FADES = Double.parseDouble(System.getProperty("pkc.thrust.rayFades", "0.8"));
+    private static final double RAY_MOST = Double.parseDouble(System.getProperty("pkc.thrust.rayMost", "3000"));
     private static final double RAY_MISS = 0.3;
-    private static final double LEANS = Double.parseDouble(System.getProperty("pkc.thrust.leans", "0.5"));
+    private static final double MOST_PULL = Double.parseDouble(System.getProperty("pkc.thrust.mostPull", "2500"));
+    private static final double[] FREES = numbers("pkc.thrust.frees", "0");
+    private static final int FREE_TURNS = Integer.getInteger("pkc.thrust.freeTurns", 15);
+    private static final int TAIL = Integer.getInteger("pkc.thrust.tail", 0);
+    private static final double SHARP_HOLD = Double.parseDouble(System.getProperty("pkc.thrust.sharpHold", "2000"));
+    private static final double SHARP_GROW = Double.parseDouble(System.getProperty("pkc.thrust.sharpGrow", "1.5"));
+    private static final boolean HOLD = Boolean.parseBoolean(System.getProperty("pkc.thrust.hold", "false"));
+    private static final int REFINE = Integer.getInteger("pkc.thrust.refine", 14);
+    private static final double AROUND_HOLD = Double.parseDouble(System.getProperty("pkc.thrust.around", "1000"));
+    private static final double MOST_THRUST = 0.6;
+    private static final String TURNS_OF = System.getProperty("pkc.thrust.order", "q70,t30");
+    private static final double OTHER = 12.0;
+    private static final double ALIKE = 0.75;
+    private static final boolean WINDOWS = Boolean.parseBoolean(System.getProperty("pkc.thrust.windows", "true"));
+    private static final int SPOT_LEAST = Integer.getInteger("pkc.thrust.spotLeast", 8);
+    private static final int SPOT_MOST = Integer.getInteger("pkc.thrust.spotMost", 20);
+    private static final int SPOT_TURNS = Integer.getInteger("pkc.thrust.spotTurns", 6);
+    private static final double SPOT_GROW = Double.parseDouble(System.getProperty("pkc.thrust.spotGrow", "2"));
+    private static final double SPOT_FIRM = Double.parseDouble(System.getProperty("pkc.thrust.spotFirm", "30"));
+    private static final double CROSS = Double.parseDouble(System.getProperty("pkc.thrust.cross", "0.4"));
+    private static final double CROSS_TIRED = 0.1;
+    private static final int CROSS_LOOKS = 20;
+    private static final int CROSS_KEEPS = Integer.getInteger("pkc.thrust.crossKeeps", 3);
+    private static final int CROSS_TURNS = Integer.getInteger("pkc.thrust.crossTurns", 8);
+    private static final double CROSS_HOLD = Double.parseDouble(System.getProperty("pkc.thrust.crossHold", "150"));
+    private static final double CHANCE_WON = 2.0;
+    private static final double CHANCE_LOST = 0.85;
+    private static final double CHANCE_LEAST = 0.1;
+    private static final double CHANCE_MOST = 4.0;
+    private static final double[] SPOT_HOLDS = numbers("pkc.thrust.spotHolds", "60,300,20,1000,3000");
+    private static final int PATIENT = Integer.getInteger("pkc.thrust.patient", 2);
+    private static final double FRESH = Double.parseDouble(System.getProperty("pkc.thrust.fresh", "0.9"));
     private static final double SPLIT_MISS = Double.parseDouble(System.getProperty("pkc.thrust.splitMiss", "5"));
     private static final boolean NOTES = Boolean.getBoolean("pkc.thrust.notes");
 
+    double[] motion;
+    double after = Double.NaN;
+    Judge judge;
+    double[][] rooms;
+    double[] chances = chances();
+    String order = TURNS_OF;
+    int level;
     private Task task;
     private Better better;
     private int n;
     private int[] keys;
     private float[] yaws;
     private double worth;
+    final java.util.Random random = new java.util.Random(7L);
+    private long until;
     private FastPlayer origin;
     private PlanCalmModel model;
     private PlanCalmModel.Path path;
-    private ThrustFlow flow;
     private ThrustFlow near;
     private ThrustCamera camera;
+    private ThrustCamera wide;
+    private ThrustCamera sharp;
     private ThrustStep fine;
-    private ThrustPrices prices;
-    private double[] excess;
+    private final List<Way> bank = new ArrayList<Way>();
     private final List<Plan> plans = new ArrayList<Plan>();
-    private final List<double[][]> thrusts = new ArrayList<double[][]>();
+    private final Set<String> sides = new HashSet<String>();
+    private double[][] crossed;
     private final Set<String> seen = new HashSet<String>();
+
+    interface Judge {
+        double worth(int[] keys, float[] yaws);
+    }
+
+    private static final class Way {
+        final int[] keys;
+        final float[] yaws;
+        final double worth;
+
+        Way(int[] keys, float[] yaws, double worth) {
+            this.keys = keys;
+            this.yaws = yaws;
+            this.worth = worth;
+        }
+    }
 
     private static final class Plan {
         double[] yaw;
@@ -59,7 +110,10 @@ public final class ThrustCalm implements RouteSmoother {
         double before;
         String parts;
         double[] prices;
+        double[][] place;
+        double[] miss;
         int tried;
+        int crossed;
         boolean landed;
     }
 
@@ -73,9 +127,111 @@ public final class ThrustCalm implements RouteSmoother {
         if (n == 0) {
             return;
         }
-        worth = task.worth(keys, yaws);
-        for (int round = 0; round < WORTHS.length && !task.over(); round++) {
-            round(WORTHS[round]);
+        if (judge == null && n > ThrustLong.WHOLE) {
+            new ThrustLong().smooth(task, better);
+            return;
+        }
+        worth = judge(keys, yaws);
+        double end = 0.0;
+        for (String part : order.split(",")) {
+            end += Double.parseDouble(part.substring(1)) / 100.0;
+            long stop = (long) (task.coreNanos * end);
+            if (part.charAt(0) == 'm') {
+                rounds(stop);
+            } else if (part.charAt(0) == 'q') {
+                quick(stop, part.length());
+            } else {
+                trend(stop, part.charAt(0) - 't');
+            }
+        }
+    }
+
+    private boolean over() {
+        return task.over() || task.spentNanos() >= until;
+    }
+
+    private void keep(int[] keys, float[] yaws, double now) {
+        for (int k = 0; k < bank.size(); k++) {
+            Way way = bank.get(k);
+            int same = 0;
+            for (int t = 0; t < n; t++) {
+                same += Math.abs(PlanCalm.wrap(way.yaws[t] - yaws[t])) < OTHER ? 1 : 0;
+            }
+            if (same > ALIKE * n) {
+                if (way.worth <= now) {
+                    return;
+                }
+                bank.remove(k--);
+            }
+        }
+        int at = 0;
+        while (at < bank.size() && bank.get(at).worth <= now) {
+            at++;
+        }
+        bank.add(at, new Way(keys, yaws, now));
+    }
+
+    private void quick(long end, int seed) {
+        long left = end - task.spentNanos();
+        if (left <= 0L || task.over()) {
+            return;
+        }
+        PlanCalm.Config config = new PlanCalm.Config();
+        config.nanos = left;
+        config.threads = 1;
+        config.seed = seed;
+        config.cancelled = () -> task.over() || task.spentNanos() >= end;
+        config.motion = motion;
+        config.after = after;
+        config.viaTick = task.viaTick;
+        config.via = task.via;
+        PlanCalm.Result out = PlanCalm.solve(task.world, task.worlds, task.origin(), keys, yaws, task.goal, task.rect, config);
+        note(String.format(java.util.Locale.ROOT, "quick from %.2f found %b to %.2f at %.2fs", worth, out.found, out.found ? judge(out.keys, out.yaws) : -1.0, task.spentNanos() / 1.0e9));
+        if (out.found) {
+            offer(out.keys, out.yaws);
+        }
+    }
+
+    private void trend(long end, int rank) {
+        long left = end - task.spentNanos();
+        if (left <= 0L || task.over()) {
+            return;
+        }
+        RouteTrend trend = new RouteTrend(task.world, task.worlds, task.origin(), task.goal, task.rect, task::over);
+        trend.via(task.viaTick, task.via);
+        Way way = rank < bank.size() ? bank.get(rank) : null;
+        trend.start(way == null ? keys : way.keys, way == null ? yaws : way.yaws);
+        RouteTrend.Result out = trend.smooth(left, task.threads);
+        note(String.format(java.util.Locale.ROOT, "trend %d of %d from %.2f best %.2f to %.2f at %.2fs", rank, bank.size(), way == null ? worth : way.worth, worth, out == null ? -1.0 : task.worth(out.keys, out.yaws), task.spentNanos() / 1.0e9));
+        if (out != null) {
+            offer(out.keys, out.yaws);
+        }
+    }
+
+    private double judge(int[] keys, float[] yaws) {
+        return judge == null ? task.worth(keys, yaws) : judge.worth(keys, yaws);
+    }
+
+    private void offer(int[] keys, float[] yaws) {
+        double now = judge(keys, yaws);
+        if (now < NONE && task.lands(keys, yaws)) {
+            keep(keys, yaws, now);
+        }
+        if (now < worth && task.lands(keys, yaws)) {
+            worth = now;
+            this.keys = keys;
+            this.yaws = yaws;
+            better.take(keys, yaws);
+        }
+    }
+
+    private void rounds(long until) {
+        this.until = until;
+        int idle = 0;
+        while (idle < 3 && !over()) {
+            double before = worth;
+            round(1.0);
+            idle = worth < before ? 0 : idle + 1;
         }
     }
 
@@ -87,6 +243,7 @@ public final class ThrustCalm implements RouteSmoother {
             note("gap " + model.gap);
             return;
         }
+        model.motion = motion;
         model.viaTick = task.viaTick;
         model.via = task.via;
         double[][] place = new double[2][n + 1];
@@ -107,32 +264,40 @@ public final class ThrustCalm implements RouteSmoother {
         model.run(yaw, set, path);
         model.learn(trace, path);
         model.run(yaw, set, path);
-        flow = new ThrustFlow(model, path, true);
         near = new ThrustFlow(model, path, true);
-        camera = new ThrustCamera(model, origin.yaw, place, keyWorth);
+        wide = new ThrustCamera(model, ThrustCamera.WIDE, origin.yaw, place, keyWorth);
+        sharp = new ThrustCamera(model, ThrustCamera.FINE, origin.yaw, place, keyWorth);
+        camera = wide;
         fine = new ThrustStep(model, origin.yaw, origin.turnRate);
+        wide.after = after;
+        sharp.after = after;
+        fine.after = after;
         plans.clear();
         seen.clear();
-        thrusts.clear();
-        prices = new ThrustPrices(flow.size(), REACH);
-        excess = new double[flow.size()];
+        sides.clear();
         Plan raw = plan(yaw, set);
         note(String.format(java.util.Locale.ROOT, "raw keys style %.2f missed %.5f", raw.style, raw.missed));
-        if (SPLIT) {
-            split();
-        } else {
-            walk();
-        }
+        split();
     }
 
     private void split() {
-        double[][] none = new double[2][n];
-        double[][] off = new double[2][n];
-        double[][] aim = new double[2][n];
-        double[][] want = new double[2][n];
-        double[][] inside = new double[2][n];
-        int dry = 0;
-        while (!task.over()) {
+        for (int k = 0; k + 1 < FREES.length && !over(); k += 2) {
+            alternate(plans.get(0), FREES[k], FREES[k + 1], FREE_TURNS, true, null);
+        }
+        double began = worth;
+        double last = worth;
+        int since = 0;
+        int spots = 0;
+        while (!over()) {
+            since = worth < last ? 0 : since + 1;
+            last = worth;
+            if (WINDOWS && (since > PATIENT || spots > 0)) {
+                spot(spots++);
+                continue;
+            }
+            if (since > PATIENT && worth < FRESH * began) {
+                return;
+            }
             Plan from = null;
             for (Plan plan : plans) {
                 if (plan.tried < TIGHTS.length && (from == null || rank(plan) + TIRED * plan.tried < rank(from) + TIRED * from.tried)) {
@@ -140,162 +305,219 @@ public final class ThrustCalm implements RouteSmoother {
                 }
             }
             if (from == null) {
-                int had = plans.size();
-                for (int more = 0; more < 6 && plans.size() == had && !task.over(); more++) {
-                    wander(dry++);
-                }
-                if (plans.size() == had) {
-                    return;
-                }
-                continue;
+                return;
             }
-            double hold = TIGHTS[from.tried++];
-            model.run(from.yaw, from.set, path);
-            near.lean(model, path);
-            if (from.missed > 1.0e-3) {
-                Arrays.fill(off[0], 0.0);
-                Arrays.fill(off[1], 0.0);
-            } else {
-                near.pullOf(from.prices, off);
-            }
-            double best = from.style;
-            for (int i = 0; i < 2; i++) {
-                for (int t = 0; t < n; t++) {
-                    inside[i][t] = path.thrust[i][t];
-                    off[i][t] /= 2.0 * hold * near.weight[i][t];
-                }
-            }
-            double ray = RAY;
-            for (int turn = 0; turn < TURNS && !task.over(); turn++) {
-                RunGroup.check();
-                for (int i = 0; i < 2; i++) {
-                    for (int t = 0; t < n; t++) {
-                        aim[i][t] = inside[i][t] - off[i][t];
-                    }
-                }
-                if (!camera.plan(none, aim, near.weight, hold)) {
-                    break;
-                }
-                for (int i = 0; i < 2; i++) {
-                    for (int t = 0; t < n; t++) {
-                        want[i][t] = camera.thrust[i][t] + off[i][t];
-                    }
-                }
-                model.run(camera.yaw, camera.keys, path);
-                if (path.missed < LEANS && !near.leans(path)) {
-                    near.lean(model, path);
-                }
-                near.forget();
-                near.nearest(want, inside);
-                double far = 0.0;
-                for (int i = 0; i < 2; i++) {
-                    for (int t = 0; t < n; t++) {
-                        off[i][t] = (want[i][t] - inside[i][t]) / GROW;
-                        double gap = camera.thrust[i][t] - inside[i][t];
-                        far += near.weight[i][t] * gap * gap;
-                    }
-                }
-                Plan next = tryCamera(SPLIT_MISS);
-                double held = hold;
-                hold *= GROW;
-                say(String.format(java.util.Locale.ROOT, "split %.2f/%.5f hold %.0f turn %d cost %.2f far %.4f", from.style, from.missed, held, turn, camera.cost, Math.sqrt(far)), next);
-                if (next != null && next.missed < 5.0e-4 && next.style < best - 0.5) {
-                    break;
-                }
-                if (next != null && next.missed > 1.0e-3 && next.missed < RAY_MISS && RAY > 0.0) {
-                    double sum = 0.0;
-                    for (int k = 0; k < model.count; k++) {
-                        sum += next.prices[k];
-                    }
-                    if (sum > 0.0) {
-                        near.pullOf(next.prices, none);
-                        for (int i = 0; i < 2; i++) {
-                            for (int t = 0; t < n; t++) {
-                                off[i][t] += ray * none[i][t] / sum / (2.0 * hold * near.weight[i][t]);
-                                none[i][t] = 0.0;
-                            }
-                        }
-                        ray *= RAY_GROWS;
-                    }
-                }
-            }
+            alternate(from, TIGHTS[from.tried++], GROW, TURNS, false, null);
         }
     }
 
-    private boolean wander(int step) {
-        double[][] pull = new double[2][n];
-        double[][] mixed = new double[2][n];
-        flow.pull(prices.price, pull);
-        if (!camera.plan(pull, null, null, 0.0)) {
-            return false;
-        }
-        double worth = camera.style(pull, null, null, 0.0);
-        flow.excess(camera.thrust, excess);
-        thrusts.add(new double[][]{camera.thrust[0].clone(), camera.thrust[1].clone()});
-        boolean better = prices.add(excess, worth);
-        Plan dual = tryCamera(DUAL_MISS);
-        say("dual " + step + (better ? " up" : " --") + String.format(java.util.Locale.ROOT, " cost %.2f value %.3f hoped %.3f reach %.0f", worth, prices.value(), prices.hoped, prices.reach), dual);
-        for (int i = 0; i < 2; i++) {
-            Arrays.fill(mixed[i], 0.0);
-            for (int k = 0; k < thrusts.size(); k++) {
-                double share = prices.share(k);
-                if (share == 0.0) {
-                    continue;
-                }
-                double[] from = thrusts.get(k)[i];
-                for (int t = 0; t < n; t++) {
-                    mixed[i][t] += share * from[t];
-                }
-            }
-        }
-        flow.pull(prices.price, pull);
-        double hold = HOLDS[step % HOLDS.length];
-        if (!task.over() && camera.plan(pull, mixed, flow.weight, hold)) {
-            worth = camera.style(pull, mixed, flow.weight, hold);
-            flow.excess(camera.thrust, excess);
-            if (prices.column(excess, worth)) {
-                thrusts.add(new double[][]{camera.thrust[0].clone(), camera.thrust[1].clone()});
-            }
-            say("mix  " + step + String.format(java.util.Locale.ROOT, " hold %.0f cost %.2f", hold, worth), tryCamera(NONE));
-        }
-        return true;
+    static double[] chances() {
+        double[] out = new double[SPOT_HOLDS.length];
+        Arrays.fill(out, 1.0);
+        return out;
     }
 
-    private void walk() {
-        double[][] pull = new double[2][n];
-        int leant = 0;
-        for (int step = 0; step < STEPS && !task.over(); step++) {
-            if (!wander(step)) {
-                break;
-            }
-            descend(pull);
-            if (step % EVERY == EVERY - 1) {
-                Plan lead = null;
-                for (int k = leant; k < plans.size(); k++) {
-                    lead = lead == null || rank(plans.get(k)) < rank(lead) ? plans.get(k) : lead;
-                }
-                leant = plans.size();
-                if (lead != null) {
-                    lean(lead);
-                }
-            }
-        }
-        while (!task.over() && descend(pull)) {
-            RunGroup.check();
-        }
-    }
-
-    private void lean(Plan lead) {
-        model.run(lead.yaw, lead.set, path);
-        if (flow.leans(path)) {
+    private void spot(int turn) {
+        if (random.nextDouble() < CROSS && cross()) {
             return;
         }
-        flow.lean(model, path);
-        for (int k = 0; k < thrusts.size(); k++) {
-            flow.excess(thrusts.get(k), excess);
-            prices.again(k, excess);
+        Plan from = null;
+        for (Plan plan : plans) {
+            if (plan.missed < 5.0e-4 && (from == null || plan.style < from.style)) {
+                from = plan;
+            }
         }
-        prices.settle();
+        if (from == null) {
+            from = plans.get(0);
+        }
+        double[] rough = new double[n];
+        double sum = 0.0;
+        double was = 0.0;
+        double before = origin.yaw;
+        for (int t = 0; t < n; t++) {
+            double d = from.yaw[t] - before;
+            before = from.yaw[t];
+            rough[t] = 0.05 + RouteStyle.CHANGE * Math.abs(d - was) + RouteStyle.JERK * (d - was) * (d - was) + RouteStyle.SQUARE * d * d
+                    + (t > 0 && from.set[t] != from.set[t - 1] ? 0.3 : 0.0);
+            was = d;
+            sum += rough[t];
+        }
+        double at = random.nextDouble() * sum;
+        int middle = 0;
+        while (middle < n - 1 && at > rough[middle]) {
+            at -= rough[middle++];
+        }
+        int size = SPOT_LEAST + random.nextInt(SPOT_MOST - SPOT_LEAST + 1);
+        int first = Math.max(0, middle - random.nextInt(size));
+        double[] firm = new double[n];
+        for (int t = 0; t < n; t++) {
+            firm[t] = t >= first && t < first + size ? 1.0 : SPOT_FIRM;
+        }
+        double all = 0.0;
+        for (double c : chances) {
+            all += c;
+        }
+        double pick = random.nextDouble() * all;
+        int arm = 0;
+        while (arm < chances.length - 1 && pick > chances[arm]) {
+            pick -= chances[arm++];
+        }
+        double stood = worth;
+        alternate(from, SPOT_HOLDS[arm], SPOT_GROW, SPOT_TURNS, false, firm);
+        chances[arm] = worth < stood ? Math.min(CHANCE_MOST, CHANCE_WON * chances[arm]) : Math.max(CHANCE_LEAST, CHANCE_LOST * chances[arm]);
+    }
+
+    private boolean cross() {
+        Plan from = null;
+        for (Plan plan : plans) {
+            if (plan.missed < 5.0e-4 && (from == null || plan.style * (1.0 + CROSS_TIRED * plan.crossed) < from.style * (1.0 + CROSS_TIRED * from.crossed))) {
+                from = plan;
+            }
+        }
+        if (from == null) {
+            from = plans.get(0);
+        }
+        from.crossed++;
+        for (int look = 0; look < CROSS_LOOKS; look++) {
+            model.freeze(from.place);
+            PlanCalmModel.Rows rows = model.rows();
+            double[][] place = PlanCalmCorner.across(model, from.place, random);
+            if (place == null) {
+                return false;
+            }
+            model.freeze(place);
+            if (!model.same(rows) && sides.add(side(from))) {
+                crossed = place;
+                alternate(from, CROSS_HOLD, SPOT_GROW, CROSS_TURNS, false, null);
+                crossed = null;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String side(Plan from) {
+        long sum = 1125899906842597L;
+        for (int k = 0; k < model.count; k++) {
+            sum = 31L * sum + model.tick[k];
+            sum = 31L * sum + model.kind[k];
+            sum = 31L * sum + model.axis[k];
+            sum = 31L * sum + (long) model.sign[k];
+            sum = 31L * sum + Math.round(1000.0 * model.limit[k]);
+        }
+        return Arrays.hashCode(from.set) + " " + sum;
+    }
+
+    private void alternate(Plan from, double first, double grow, int turns, boolean free, double[] firm) {
+        double[][] kick = new double[2][n];
+        double[][] off = new double[2][n];
+        double[][] aim = new double[2][n];
+        double[][] want = new double[2][n];
+        double[][] inside = new double[2][n];
+        double hold = first;
+        near.firm = firm;
+        model.freeze(crossed == null ? from.place : crossed);
+        model.run(from.yaw, from.set, path);
+        near.lean(model, path);
+        if (from.missed < 1.0e-3 && !free && crossed == null) {
+            near.pullOf(from.prices, off);
+        }
+        double best = from.style;
+        for (int i = 0; i < 2; i++) {
+            for (int t = 0; t < n; t++) {
+                inside[i][t] = path.thrust[i][t];
+                off[i][t] /= 2.0 * hold * near.weight[i][t];
+            }
+        }
+        double ray = RAY;
+        for (int turn = 0; turn < turns && !over(); turn++) {
+            RunGroup.check();
+            boolean loose = free && turn == 0;
+            if (turn == turns - TAIL) {
+                double next = Math.max(hold, SHARP_HOLD);
+                for (int i = 0; i < 2; i++) {
+                    for (int t = 0; t < n; t++) {
+                        off[i][t] *= hold / next;
+                    }
+                }
+                hold = next;
+            }
+            camera = hold >= SHARP_HOLD || firm != null ? sharp : wide;
+            grow = hold >= SHARP_HOLD && firm == null ? SHARP_GROW : grow;
+            cap(off, hold);
+            for (int i = 0; i < 2; i++) {
+                for (int t = 0; t < n; t++) {
+                    aim[i][t] = inside[i][t] - off[i][t];
+                }
+            }
+            if (!camera.plan(kick, loose ? null : aim, loose ? null : near.weight, loose ? 0.0 : hold)) {
+                return;
+            }
+            for (int i = 0; i < 2; i++) {
+                for (int t = 0; t < n; t++) {
+                    kick[i][t] *= RAY_FADES;
+                    want[i][t] = camera.thrust[i][t] + off[i][t];
+                }
+            }
+            model.run(camera.yaw, camera.keys, path);
+            if (hold < AROUND_HOLD && (crossed == null || turn >= CROSS_KEEPS)) {
+                model.freeze(path.place);
+                model.run(camera.yaw, camera.keys, path);
+            }
+            near.lean(model, path);
+            near.forget();
+            near.nearest(want, inside);
+            double far = 0.0;
+            for (int i = 0; i < 2; i++) {
+                for (int t = 0; t < n; t++) {
+                    inside[i][t] = Math.max(-MOST_THRUST, Math.min(MOST_THRUST, inside[i][t]));
+                    off[i][t] = (want[i][t] - inside[i][t]) / grow;
+                    double gap = camera.thrust[i][t] - inside[i][t];
+                    far += near.weight[i][t] * gap * gap;
+                }
+            }
+            Plan next = tryCamera(SPLIT_MISS);
+            double held = hold;
+            hold *= grow;
+            say(String.format(java.util.Locale.ROOT, "split %s %.2f/%.5f hold %.0f turn %d cost %.2f far %.4f", free ? "free" : crossed != null ? "cross" : firm != null ? "spot" : "from", from.style, from.missed, held, turn, camera.cost, Math.sqrt(far)), next);
+            if (next != null && next.missed < 5.0e-4 && next.style < best - 0.5 && !free) {
+                return;
+            }
+            if (next != null && next.missed > 1.0e-3 && next.missed < RAY_MISS && RAY > 0.0) {
+                double sum = 0.0;
+                for (int k = 0; k < model.count; k++) {
+                    sum += next.prices[k];
+                }
+                if (sum > 0.0) {
+                    model.run(next.yaw, next.set, path);
+                    near.lean(model, path);
+                    near.pullOf(next.prices, want);
+                    for (int i = 0; i < 2; i++) {
+                        for (int t = 0; t < n; t++) {
+                            kick[i][t] += ray * want[i][t] / sum;
+                        }
+                    }
+                    ray = Math.min(RAY_MOST, ray * RAY_GROWS);
+                }
+            }
+        }
+    }
+
+    private void cap(double[][] off, double hold) {
+        double sum = 0.0;
+        for (int i = 0; i < 2; i++) {
+            for (int t = 0; t < n; t++) {
+                sum += near.weight[i][t] * off[i][t] * off[i][t];
+            }
+        }
+        double size = 2.0 * hold * Math.sqrt(sum);
+        if (size > MOST_PULL) {
+            for (int i = 0; i < 2; i++) {
+                for (int t = 0; t < n; t++) {
+                    off[i][t] *= MOST_PULL / size;
+                }
+            }
+        }
     }
 
     private Plan tryCamera(double most) {
@@ -309,27 +531,6 @@ public final class ThrustCalm implements RouteSmoother {
             }
         }
         return plan(camera.yaw, camera.keys);
-    }
-
-    private boolean descend(double[][] pull) {
-        Plan from = null;
-        for (Plan plan : plans) {
-            if (plan.tried < NEARS.length && (from == null || rank(plan) + 1.5 * plan.tried < rank(from) + 1.5 * from.tried)) {
-                from = plan;
-            }
-        }
-        if (from == null || task.over()) {
-            return false;
-        }
-        double hold = NEARS[from.tried++];
-        model.run(from.yaw, from.set, path);
-        near.lean(model, path);
-        near.pullOf(from.prices, pull);
-        double[][] aim = {path.thrust[0].clone(), path.thrust[1].clone()};
-        if (camera.plan(pull, aim, near.weight, hold)) {
-            say("down from " + String.format(java.util.Locale.ROOT, "%.2f/%.5f hold %.0f", from.style, from.missed, hold), tryCamera(NONE));
-        }
-        return true;
     }
 
     private void say(String what, Plan plan) {
@@ -347,22 +548,30 @@ public final class ThrustCalm implements RouteSmoother {
         out.yaw = yaw.clone();
         out.set = set.clone();
         model.run(out.yaw, out.set, path);
+        model.freeze(path.place);
+        model.run(out.yaw, out.set, path);
         out.before = path.missed;
+        out.place = new double[][]{path.place[0].clone(), path.place[1].clone()};
         fine.shape(out.yaw, out.set);
-        fine.refine(out.yaw, out.set, 14);
+        if (HOLD && !plans.isEmpty()) {
+            fine.refine(out.yaw, out.set, REFINE, near.keeps);
+        } else {
+            fine.refine(out.yaw, out.set, REFINE);
+        }
         model.run(out.yaw, out.set, path);
         int[] pressed = new int[n];
         for (int t = 0; t < n; t++) {
             pressed[t] = model.keysOf(t, out.set[t]);
         }
         out.missed = path.missed;
+        out.miss = Arrays.copyOf(path.miss, model.count);
         out.prices = fine.prices();
         out.style = RouteStyle.whole(origin.yaw, origin.turnRate, out.yaw, pressed, path.place);
-        if (NOTES && out.missed > 1.0e-3) {
+        if (NOTES && out.missed > 2.0e-5) {
             StringBuilder b = new StringBuilder("LEFT ");
             for (int k = 0; k < model.count; k++) {
-                if (path.miss[k] > 1.0e-3) {
-                    b.append(" kind").append(model.kind[k]).append("t").append(model.tick[k]).append(model.axis[k] == 0 ? "x" : "z").append(model.sign[k] > 0 ? "+" : "-").append(String.format(java.util.Locale.ROOT, "%.3f", path.miss[k]));
+                if (path.miss[k] > 1.0e-5) {
+                    b.append(" kind").append(model.kind[k]).append("t").append(model.tick[k]).append(model.axis[k] == 0 ? "x" : "z").append(model.sign[k] > 0 ? "+" : "-").append(String.format(java.util.Locale.ROOT, "%.5f", path.miss[k]));
                 }
             }
             b.append(" | priced");
@@ -396,12 +605,6 @@ public final class ThrustCalm implements RouteSmoother {
                     RouteStyle.cost(origin.yaw, origin.turnRate, out.yaw, pressed, path.place) - keysOnly - turns - jerk);
         }
         plans.add(out);
-        if (out.missed < 1.0e-3) {
-            flow.excess(path.thrust, excess);
-            if (prices.column(excess, out.style)) {
-                thrusts.add(new double[][]{path.thrust[0].clone(), path.thrust[1].clone()});
-            }
-        }
         land(out);
         return out;
     }
@@ -435,7 +638,9 @@ public final class ThrustCalm implements RouteSmoother {
         plan.landed = true;
         PlanCalm.Config config = new PlanCalm.Config();
         config.nanos = 400_000_000L;
-        config.cancelled = task::over;
+        config.cancelled = this::over;
+        config.motion = motion;
+        config.after = after;
         config.viaTick = task.viaTick;
         config.via = task.via;
         config.draftKeys = new int[n];
@@ -444,12 +649,25 @@ public final class ThrustCalm implements RouteSmoother {
             config.draftKeys[t] = PlanCalmModel.SETS[plan.set[t]];
             config.draftYaws[t] = (float) plan.yaw[t];
         }
-        PlanCalm.Result out = PlanCalm.solve(task.world, task.worlds, task.origin(), keys, yaws, task.goal, task.rect, config);
-        double now = out.found ? task.worth(out.keys, out.yaws) : NONE;
-        if (NOTES) {
-            note(plan.parts);
-            note(words(plan));
-            note(String.format(java.util.Locale.ROOT, "land miss %.5f worth %.2f found %b now %.2f %s at %.2fs", plan.missed, plan.style, out.found, out.found ? now : -1.0, out.note, task.spentNanos() / 1.0e9));
+        PlanCalm.Result out;
+        double now;
+        while (true) {
+            if (rooms != null) {
+                config.motion = Arrays.copyOfRange(rooms[level], 4, 8);
+            }
+            out = PlanCalm.solve(task.world, task.worlds, task.origin(), keys, yaws, task.goal, rooms == null ? task.rect : Arrays.copyOf(rooms[level], 4), config);
+            now = out.found ? judge(out.keys, out.yaws) : NONE;
+            if (NOTES) {
+                note(words(plan));
+                note(String.format(java.util.Locale.ROOT, "land level %d miss %.5f worth %.2f found %b now %.2f %s at %.2fs", level, plan.missed, plan.style, out.found, now < NONE ? now : -1.0, out.note, task.spentNanos() / 1.0e9));
+            }
+            if (!out.found || now < NONE || rooms == null || level + 1 >= rooms.length || over()) {
+                break;
+            }
+            level++;
+        }
+        if (now < NONE) {
+            keep(out.keys, out.yaws, now);
         }
         if (now < worth && task.lands(out.keys, out.yaws)) {
             worth = now;

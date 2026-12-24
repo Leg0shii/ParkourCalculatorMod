@@ -6,17 +6,12 @@ import java.util.Arrays;
 
 final class ThrustCamera {
 
-    static final double GRID = 2.5;
-    static final int AROUND = 144;
-    private static final int[] LEVELS = {1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 24};
+    static final Grid WIDE = new Grid(144, new int[]{1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 20, 24});
+    static final Grid FINE = new Grid(Integer.getInteger("pkc.thrust.fine", 576), new int[]{1, 2, 3, 4, 6, 8, 11, 15, 20, 26, 34, 46, 64, 88});
     private static final int AGES = 6;
     private static final int SETS = PlanCalmModel.SETS.length;
     private static final int REST = 1;
     private static final int TURN = REST + 2 * AGES;
-    private static final int FLICK = TURN + 2 * LEVELS.length;
-    private static final int RETURN = FLICK + 2;
-    private static final int STATES = RETURN + 2;
-    private static final int FLICKED = 18;
     private static final double CALM = 15.0;
     private static final double START = 0.6;
     private static final double BACK = 1.5;
@@ -25,39 +20,94 @@ final class ThrustCamera {
     private static final float ALIVE = Float.parseFloat(System.getProperty("pkc.thrust.alive", "10"));
     private static final double OPEN = 9.0;
     private static final int MOST_ROWS = Integer.getInteger("pkc.thrust.rows", 200);
+    private static final int ALL_ROWS = 1200;
     private static final double LEAST_OPEN = Double.parseDouble(System.getProperty("pkc.thrust.open", "0.05"));
-    private final double[] sines = new double[AROUND];
-    private final double[] cosines = new double[AROUND];
-    private final boolean[] flicks;
-    private static final int[] STEP = new int[STATES];
-    private static final float[][] PASS = new float[STATES][STATES];
-    private static final int[][] GOES = new int[STATES][];
-    private static final float[][] COSTS = new float[STATES][];
 
-    static {
-        for (int s = TURN; s < STATES; s++) {
-            STEP[s] = way(s) * (s >= FLICK ? FLICKED : LEVELS[(s - TURN) / 2]);
-        }
-        for (int from = 0; from < STATES; from++) {
-            for (int to = 0; to < STATES; to++) {
-                PASS[from][to] = (float) pass(from, to);
+    static final class Grid {
+        final int around;
+        final double size;
+        final int flick;
+        final int back;
+        final int states;
+        final int[] step;
+        final float[][] pass;
+        final int[][] goes;
+        final float[][] costs;
+
+        Grid(int around, int[] levels) {
+            this.around = around;
+            size = 360.0 / around;
+            flick = TURN + 2 * levels.length;
+            back = flick + 2;
+            states = back + 2;
+            step = new int[states];
+            pass = new float[states][states];
+            goes = new int[states][];
+            costs = new float[states][];
+            for (int s = TURN; s < states; s++) {
+                step[s] = way(s) * (s >= flick ? around / 8 : levels[(s - TURN) / 2]);
             }
-        }
-        for (int from = 0; from < STATES; from++) {
-            int[] kept = new int[STATES];
-            float[] costs = new float[STATES];
-            int count = 0;
-            for (int to = 0; to < STATES; to++) {
-                if (PASS[from][to] < FAR) {
-                    costs[count] = PASS[from][to];
-                    kept[count++] = to;
+            for (int from = 0; from < states; from++) {
+                int[] kept = new int[states];
+                float[] worth = new float[states];
+                int count = 0;
+                for (int to = 0; to < states; to++) {
+                    pass[from][to] = (float) pass(from, to);
+                    if (pass[from][to] < FAR) {
+                        worth[count] = pass[from][to];
+                        kept[count++] = to;
+                    }
                 }
+                goes[from] = Arrays.copyOf(kept, count);
+                costs[from] = Arrays.copyOf(worth, count);
             }
-            GOES[from] = Arrays.copyOf(kept, count);
-            COSTS[from] = Arrays.copyOf(costs, count);
+        }
+
+        private int way(int s) {
+            return s < TURN ? s == 0 ? 0 : s - REST < AGES ? 1 : -1 : (s - TURN) % 2 == 0 ? 1 : -1;
+        }
+
+        private double pass(int from, int to) {
+            boolean out = to >= flick && to < back;
+            double was = from >= flick ? 0.0 : step[from] * size;
+            double now = to >= flick ? 0.0 : step[to] * size;
+            if (from >= flick && from < back) {
+                return to >= back && way(to) != way(from) ? 0.0 : FAR;
+            }
+            if (to >= back) {
+                return FAR;
+            }
+            if (out) {
+                return Math.abs(was) <= CALM ? 0.4 : FAR;
+            }
+            if (from >= back && Math.abs(now) > CALM) {
+                return FAR;
+            }
+            double change = from >= back ? 0.0 : Math.abs(now - was);
+            double cost = RouteStyle.JERK * change * change + RouteStyle.CHANGE * change;
+            boolean free = from == 0 || from >= back;
+            if (to == 0) {
+                return free ? cost : FAR;
+            }
+            int age = from >= REST && from < TURN ? (from - REST) % AGES + 1 : 0;
+            if (to < TURN) {
+                return !free && way(from) == way(to) && (to - REST) % AGES == Math.min(AGES - 1, age) ? cost : FAR;
+            }
+            double turn = Math.abs(now);
+            cost += (turn < 4.0 ? 0.15 : 0.0) + RouteStyle.SQUARE * turn * turn + RouteStyle.TRAVEL * turn + RouteStyle.HEAVY_WORTH * Math.max(0.0, turn - RouteStyle.HEAVY);
+            if (free || way(from) == way(to)) {
+                return cost + (free || age >= AGES ? START : 0.0);
+            }
+            return cost + START + (age < AGES ? 1.0 : 0.4) + BACK * (1.0 - age / 12.0) * Math.min(1.0, Math.max(turn, Math.abs(was)) / BACK_FULL + 0.3);
         }
     }
 
+    private final Grid grid;
+    private final int around;
+    private final int states;
+    private final double[] sines;
+    private final double[] cosines;
+    private final boolean[] flicks;
     private final PlanCalmModel model;
     private final int n;
     private final double start;
@@ -70,20 +120,29 @@ final class ThrustCamera {
     private final int[] count;
     private final short[][] back;
     private float[] before = new float[0];
-    private float[] after = new float[0];
+    private float[] later = new float[0];
     private float[] grown = new float[0];
     private byte[] grownFrom = new byte[0];
-    private final double[] price = new double[AROUND * SETS];
-    private final float[][] rowPrice = new float[2][AROUND * SETS];
-    private final int[] first = new int[AROUND + 1];
+    private final double[] price;
+    private final float[][] rowPrice;
+    private final int[] first;
 
     final double[] yaw;
     final int[] keys;
     final double[][] thrust;
     double cost;
+    double after = Double.NaN;
     private int wide;
 
-    ThrustCamera(PlanCalmModel model, double start, double[][] place, double keyWorth) {
+    ThrustCamera(PlanCalmModel model, Grid grid, double start, double[][] place, double keyWorth) {
+        this.grid = grid;
+        around = grid.around;
+        states = grid.states;
+        sines = new double[around];
+        cosines = new double[around];
+        price = new double[around * SETS];
+        rowPrice = new float[2][around * SETS];
+        first = new int[around + 1];
         this.model = model;
         this.start = start;
         this.keyWorth = keyWorth;
@@ -98,9 +157,9 @@ final class ThrustCamera {
         thrust = new double[2][n];
         middle = new double[n];
         flicks = new boolean[n];
-        for (int a = 0; a < AROUND; a++) {
-            sines[a] = StrictMath.sin(Angles.rad(start + a * GRID));
-            cosines[a] = StrictMath.cos(Angles.rad(start + a * GRID));
+        for (int a = 0; a < around; a++) {
+            sines[a] = StrictMath.sin(Angles.rad(start + a * grid.size));
+            cosines[a] = StrictMath.cos(Angles.rad(start + a * grid.size));
         }
         double[] out = new double[2];
         for (int t = 0; t < n; t++) {
@@ -120,44 +179,6 @@ final class ThrustCamera {
         }
     }
 
-    private static int way(int s) {
-        return s < TURN ? s == 0 ? 0 : s - REST < AGES ? 1 : -1 : (s - TURN) % 2 == 0 ? 1 : -1;
-    }
-
-    private static double pass(int from, int to) {
-        boolean out = to >= FLICK && to < RETURN;
-        double was = from >= FLICK ? 0.0 : STEP[from] * GRID;
-        double now = to >= FLICK ? 0.0 : STEP[to] * GRID;
-        if (from >= FLICK && from < RETURN) {
-            return to >= RETURN && way(to) != way(from) ? 0.0 : FAR;
-        }
-        if (to >= RETURN) {
-            return FAR;
-        }
-        if (out) {
-            return Math.abs(was) <= CALM ? 0.4 : FAR;
-        }
-        if (from >= RETURN && Math.abs(now) > CALM) {
-            return FAR;
-        }
-        double change = from >= RETURN ? 0.0 : Math.abs(now - was);
-        double cost = RouteStyle.JERK * change * change + RouteStyle.CHANGE * change;
-        boolean free = from == 0 || from >= RETURN;
-        if (to == 0) {
-            return free ? cost : FAR;
-        }
-        int age = from >= REST && from < TURN ? (from - REST) % AGES + 1 : 0;
-        if (to < TURN) {
-            return !free && way(from) == way(to) && (to - REST) % AGES == Math.min(AGES - 1, age) ? cost : FAR;
-        }
-        double turn = Math.abs(now);
-        cost += (turn < 4.0 ? 0.15 : 0.0) + RouteStyle.SQUARE * turn * turn + RouteStyle.TRAVEL * turn + RouteStyle.HEAVY_WORTH * Math.max(0.0, turn - RouteStyle.HEAVY);
-        if (free || way(from) == way(to)) {
-            return cost + (free || age >= AGES ? START : 0.0);
-        }
-        return cost + START + (age < AGES ? 1.0 : 0.4) + BACK * (1.0 - age / 12.0) * Math.min(1.0, Math.max(turn, Math.abs(was)) / BACK_FULL + 0.3);
-    }
-
     private void list(int t, double[][] pull, double[][] aim, double[][] weight, double stiff) {
         double least = Double.MAX_VALUE;
         double wx = aim == null ? 0.0 : stiff * weight[0][t];
@@ -166,10 +187,10 @@ final class ThrustCamera {
         double az = aim == null ? 0.0 : aim[1][t];
         double px = pull[0][t];
         double pz = pull[1][t];
-        for (int a = 0; a < AROUND; a++) {
+        for (int a = 0; a < around; a++) {
             double sin = sines[a];
             double cos = cosines[a];
-            double off = Double.isNaN(middle[t]) ? 0.0 : Math.max(0.0, Math.abs(PlanCalm.wrap(start + a * GRID - middle[t])) - RouteStyle.AWAY) * RouteStyle.AWAY_WORTH;
+            double off = Double.isNaN(middle[t]) ? 0.0 : Math.max(0.0, Math.abs(PlanCalm.wrap(start + a * grid.size - middle[t])) - RouteStyle.AWAY) * RouteStyle.AWAY_WORTH;
             for (int k = 0; k < SETS; k++) {
                 for (int fast = 0; fast < 2; fast++) {
                     double[] p = push[t][2 * k + fast];
@@ -187,7 +208,7 @@ final class ThrustCamera {
         for (double p : price) {
             kept += p <= bar ? 1 : 0;
         }
-        while (kept > MOST_ROWS * wide && bar - least > LEAST_OPEN) {
+        for (int tries = 0; tries < 80 && (kept > ALL_ROWS || kept > MOST_ROWS * wide && bar - least > LEAST_OPEN); tries++) {
             bar = least + 0.8 * (bar - least);
             kept = 0;
             for (double p : price) {
@@ -199,7 +220,7 @@ final class ThrustCamera {
             set[t] = new int[kept + 32];
         }
         count[t] = 0;
-        for (int at = 0; at < price.length; at++) {
+        for (int at = 0; at < price.length && count[t] < ALL_ROWS; at++) {
             if (price[at] <= bar) {
                 angle[t][count[t]] = at / SETS;
                 set[t][count[t]++] = at % SETS;
@@ -220,12 +241,12 @@ final class ThrustCamera {
         float best = 0.0F;
         for (int t = 0; t < n; t++) {
             list(t, pull, aim, weight, stiff);
-            int size = count[t] * STATES;
-            if (after.length < size) {
-                after = new float[size + 64 * STATES];
+            int size = count[t] * states;
+            if (later.length < size) {
+                later = new float[size + 64 * states];
             }
             if (back[t] == null || back[t].length < size) {
-                back[t] = new short[size + 32 * STATES];
+                back[t] = new short[size + 32 * states];
             }
             if (t > 0) {
                 grow(t - 1, best);
@@ -236,22 +257,22 @@ final class ThrustCamera {
                 int k = set[t][r];
                 float slow = rowPrice[0][a * SETS + k];
                 float fast = rowPrice[1][a * SETS + k];
-                for (int s = 0; s < STATES; s++) {
-                    int was = a - STEP[s];
-                    was = was < 0 ? was + AROUND : was >= AROUND ? was - AROUND : was;
+                for (int s = 0; s < states; s++) {
+                    int was = a - grid.step[s];
+                    was = was < 0 ? was + around : was >= around ? was - around : was;
                     float low = FAR;
                     int from = 0;
-                    if (s >= FLICK && s < RETURN && !flicks[t]) {
-                        after[r * STATES + s] = FAR;
+                    if (s >= grid.flick && s < grid.back && !flicks[t]) {
+                        later[r * states + s] = FAR;
                         continue;
                     }
                     if (t == 0) {
-                        if (was == 0 && PASS[0][s] < FAR) {
-                            low = PASS[0][s] + (model.sprintsAtStart ? fast : slow);
+                        if (was == 0 && grid.pass[0][s] < FAR) {
+                            low = grid.pass[0][s] + (model.sprintsAtStart ? fast : slow);
                         }
                     } else {
                         for (int p = first[was]; p < first[was + 1]; p++) {
-                            float now = grown[p * STATES + s];
+                            float now = grown[p * states + s];
                             if (now >= FAR) {
                                 continue;
                             }
@@ -263,20 +284,23 @@ final class ThrustCamera {
                             }
                         }
                     }
-                    after[r * STATES + s] = low;
+                    later[r * states + s] = low;
                     if (low < FAR) {
-                        back[t][r * STATES + s] = (short) (t == 0 ? 0 : from * STATES + (grownFrom[from * STATES + s] & 255));
+                        back[t][r * states + s] = (short) (t == 0 ? 0 : from * states + (grownFrom[from * states + s] & 255));
                         least = Math.min(least, low);
                     }
                 }
+            }
+            if (t == n - 1 && !Double.isNaN(after)) {
+                least = seam();
             }
             if (least >= FAR) {
                 return false;
             }
             best = least;
             float[] old = before;
-            before = after;
-            after = old;
+            before = later;
+            later = old;
         }
         return trail(best);
     }
@@ -292,25 +316,44 @@ final class ThrustCamera {
         return out;
     }
 
+    private float seam() {
+        float least = FAR;
+        for (int r = 0; r < count[n - 1]; r++) {
+            double turn = PlanCalm.wrap(after - start - angle[n - 1][r] * grid.size);
+            for (int s = 0; s < states; s++) {
+                int at = r * states + s;
+                if (later[at] >= FAR) {
+                    continue;
+                }
+                double was = s >= grid.flick ? 0.0 : grid.step[s] * grid.size;
+                double change = Math.abs(turn - was);
+                double worth = RouteStyle.JERK * change * change + RouteStyle.CHANGE * change + RouteStyle.SQUARE * turn * turn + RouteStyle.TRAVEL * Math.abs(turn);
+                later[at] += (float) worth;
+                least = Math.min(least, later[at]);
+            }
+        }
+        return least;
+    }
+
     private void grow(int t, float best) {
-        int size = count[t] * STATES;
+        int size = count[t] * states;
         if (grown.length < size) {
-            grown = new float[size + 64 * STATES];
-            grownFrom = new byte[size + 64 * STATES];
+            grown = new float[size + 64 * states];
+            grownFrom = new byte[size + 64 * states];
         }
         Arrays.fill(first, 0);
         float bar = best + ALIVE * wide;
         for (int p = 0; p < count[t]; p++) {
             first[angle[t][p] + 1]++;
-            int at = p * STATES;
-            Arrays.fill(grown, at, at + STATES, FAR);
-            for (int s = 0; s < STATES; s++) {
+            int at = p * states;
+            Arrays.fill(grown, at, at + states, FAR);
+            for (int s = 0; s < states; s++) {
                 float now = before[at + s];
                 if (now > bar) {
                     continue;
                 }
-                int[] goes = GOES[s];
-                float[] costs = COSTS[s];
+                int[] goes = grid.goes[s];
+                float[] costs = grid.costs[s];
                 for (int j = 0; j < goes.length; j++) {
                     float to = now + costs[j];
                     int spot = at + goes[j];
@@ -321,7 +364,7 @@ final class ThrustCamera {
                 }
             }
         }
-        for (int a = 0; a < AROUND; a++) {
+        for (int a = 0; a < around; a++) {
             first[a + 1] += first[a];
         }
     }
@@ -329,13 +372,13 @@ final class ThrustCamera {
     private boolean trail(float best) {
         cost = best;
         int at = 0;
-        while (at < count[n - 1] * STATES && before[at] != best) {
+        while (at < count[n - 1] * states && before[at] != best) {
             at++;
         }
         double[] turn = new double[n];
         for (int t = n - 1; t >= 0; t--) {
-            keys[t] = set[t][at / STATES];
-            turn[t] = STEP[at % STATES] * GRID;
+            keys[t] = set[t][at / states];
+            turn[t] = grid.step[at % states] * grid.size;
             at = back[t][at] & 65535;
         }
         double facing = start;
@@ -343,8 +386,8 @@ final class ThrustCamera {
         for (int t = 0; t < n; t++) {
             facing += turn[t];
             yaw[t] = facing;
-            int a = (int) Math.round((facing - start) / GRID) % AROUND;
-            a = a < 0 ? a + AROUND : a;
+            int a = (int) Math.round((facing - start) / grid.size) % around;
+            a = a < 0 ? a + around : a;
             double[] p = push[t][2 * keys[t] + (fast ? 1 : 0)];
             thrust[0][t] = cosines[a] * p[0] - sines[a] * p[1];
             thrust[1][t] = cosines[a] * p[1] + sines[a] * p[0];

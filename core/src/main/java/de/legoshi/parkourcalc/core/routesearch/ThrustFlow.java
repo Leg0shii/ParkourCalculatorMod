@@ -23,6 +23,7 @@ final class ThrustFlow {
     private final int[][] model = new int[2][];
 
     private final boolean through;
+    double[] firm;
 
     ThrustFlow(PlanCalmModel model, PlanCalmModel.Path path, boolean through) {
         this.through = through;
@@ -66,6 +67,7 @@ final class ThrustFlow {
                 gain = path.clamped[i][t] ? 0.0 : model.slows[t] * (1.0 + on);
                 weight[i][t] = Math.max(IDLE_WEIGHT, gain * gain);
             }
+            weight[i][t] *= firm == null ? 1.0 : firm[t];
             later = gain;
         }
     }

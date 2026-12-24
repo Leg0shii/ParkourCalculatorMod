@@ -12,6 +12,9 @@ final class ThrustStep {
     private static final double STRICT = 4.0e4;
     private static final double FAR = 25.0;
     private static final double SIGNED = 0.04;
+    private static final double SURE = 1.0e-6;
+    private static final double CLOSE = Double.parseDouble(System.getProperty("pkc.thrust.close", "0.03"));
+    private static final double STRAY = Double.parseDouble(System.getProperty("pkc.thrust.stray", "5"));
     private static final double SOFT = 0.3;
 
     private final PlanCalmModel model;
@@ -37,12 +40,13 @@ final class ThrustStep {
     private final int[] chosen = new int[MOST];
     private final double[] wanted = new double[MOST];
     private final double[][] half = new double[MOST][MOST];
-    private final double[] known;
+    private double[] known;
     private final PlanCalmModel.Path path;
     private final PlanCalmModel.Path other;
     private ThrustFlow flow;
     private final boolean[][] guard;
     double margin;
+    double after = Double.NaN;
     double missed;
     double worst;
     int steps;
@@ -84,7 +88,7 @@ final class ThrustStep {
         for (int t = 0; t < n; t++) {
             keepWay[t] = flick[t] ? Math.signum(d[t]) : Math.abs(d[t]) < 0.1 ? 0.0 : Math.signum(d[t]);
         }
-        Arrays.fill(known, 0.0);
+        known = new double[model.count + 2 * n];
     }
 
     private void turns(double[] yaw) {
@@ -93,6 +97,7 @@ final class ThrustStep {
             d[t] = PlanCalm.wrap(yaw[t] - before);
             before = yaw[t];
         }
+        end = before;
     }
 
     private double cost(double[] yaw) {
@@ -116,6 +121,11 @@ final class ThrustStep {
             if (t > 0 || lead != 0.0) {
                 out += RouteStyle.JERK * change * change + RouteStyle.CHANGE * (Math.sqrt(change * change + SOFT * SOFT) - SOFT);
             }
+        }
+        if (!Double.isNaN(after)) {
+            double turn = PlanCalm.wrap(after - yaw[n - 1]);
+            double change = turn - d[n - 1];
+            out += RouteStyle.SQUARE * turn * turn + RouteStyle.JERK * change * change + RouteStyle.CHANGE * (Math.sqrt(change * change + SOFT * SOFT) - SOFT);
         }
         return out;
     }
@@ -168,6 +178,20 @@ final class ThrustStep {
                 second[t] += weight;
                 first[t - 1] -= 2.0 * weight;
                 slope[t - 2] += pull;
+            }
+        }
+        if (!Double.isNaN(after)) {
+            double turn = PlanCalm.wrap(after - end);
+            diagonal[n - 1] += 2.0 * RouteStyle.SQUARE;
+            slope[n - 1] -= 2.0 * RouteStyle.SQUARE * turn;
+            double change = turn - d[n - 1];
+            double weight = 2.0 * RouteStyle.JERK + RouteStyle.CHANGE / Math.sqrt(change * change + SOFT * SOFT);
+            diagonal[n - 1] += 4.0 * weight;
+            slope[n - 1] -= 2.0 * weight * change;
+            if (n > 1) {
+                diagonal[n - 2] += weight;
+                first[n - 1] -= 2.0 * weight;
+                slope[n - 2] += weight * change;
             }
         }
     }
@@ -257,6 +281,31 @@ final class ThrustStep {
         return model.drag[t - 1] * goes + model.kick[i][t - 1] + model.push[i][t];
     }
 
+    private double strays(PlanCalmModel.Path of) {
+        if (model.held == null) {
+            return 0.0;
+        }
+        double sum = 0.0;
+        for (int i = 0; i < 2; i++) {
+            for (int t = 1; t < n; t++) {
+                if (model.hit[i][t - 1] == 0) {
+                    double size = Math.abs(speed(of, i, t));
+                    sum += Math.max(0.0, model.held[i][t] ? model.inertia + SURE - size : size - model.inertia + SURE);
+                }
+            }
+        }
+        return sum;
+    }
+
+    private void near(PlanCalmModel.Path of) {
+        for (int i = 0; i < 2; i++) {
+            for (int t = 1; t < n; t++) {
+                double size = Math.abs(speed(of, i, t));
+                guard[i][t] = model.hit[i][t - 1] == 0 && (model.held[i][t] ? size < model.inertia + CLOSE : size > model.inertia - CLOSE);
+            }
+        }
+    }
+
     private int hold(int i, int t, int kept) {
         double speed = speed(path, i, t);
         boolean keeps = path.keeps[i][t];
@@ -278,7 +327,7 @@ final class ThrustStep {
         double limit = keeps ? -model.inertia : model.inertia;
         row[kept] = model.count + i * n + t;
         price[kept] = known[row[kept]];
-        over[kept] = sign * speed - limit + 1.0e-6;
+        over[kept] = sign * speed - limit + SURE;
         return kept + 1;
     }
 
@@ -430,7 +479,16 @@ final class ThrustStep {
         for (int k = 0; k < model.count; k++) {
             sum += Math.max(0.0, of.miss[k] + margin);
         }
-        return sum;
+        return sum + STRAY * strays(of);
+    }
+
+    PlanCalmModel.Path refine(double[] yaw, int[] set, int most, boolean[][] pattern) {
+        model.held = pattern;
+        refine(yaw, set, most);
+        model.held = null;
+        model.run(yaw, set, path);
+        missed = path.missed;
+        return path;
     }
 
     PlanCalmModel.Path refine(double[] yaw, int[] set, int most) {
@@ -444,6 +502,9 @@ final class ThrustStep {
             steps++;
             turns(yaw);
             Arrays.fill(plain, 0.0);
+            if (model.held != null) {
+                near(path);
+            }
             int count = gather();
             boolean gained = false;
             for (int tries = 0; tries < 6 && !gained; tries++) {
@@ -471,7 +532,7 @@ final class ThrustStep {
                 double now = STRICT * nowOff + nowStyle;
                 if (now < bar - 1.0e-7) {
                     gained = true;
-                    boolean small = bar - now < 1.0e-3 && nowOff < 1.0e-7;
+                    boolean small = bar - now < 1.0e-3 && (nowOff < 1.0e-7 || model.held != null);
                     System.arraycopy(next, 0, yaw, 0, n);
                     model.run(yaw, set, path);
                     style = nowStyle;
@@ -480,7 +541,7 @@ final class ThrustStep {
                     if (small) {
                         step = most;
                     }
-                } else if (guards()) {
+                } else if (model.held == null && guards()) {
                     Arrays.fill(plain, 0.0);
                     count = gather();
                     curved = plain.clone();
@@ -497,4 +558,5 @@ final class ThrustStep {
     }
 
     private double[] curved;
+    private double end;
 }
