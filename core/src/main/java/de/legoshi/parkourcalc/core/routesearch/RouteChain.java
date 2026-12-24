@@ -153,6 +153,7 @@ public final class RouteChain {
     private static final int MOST_CLOSED = Integer.getInteger("pkc.route.chainClosed", 2);
     private static final boolean JOINT = !"false".equals(System.getProperty("pkc.route.chainJoint"));
     private static final int JOINT_AFTER = Integer.getInteger("pkc.route.chainJointAfter", 5);
+    private static final boolean JOINT_SOON = !"false".equals(System.getProperty("pkc.route.chainJointSoon"));
     private static final int MOST_JOINT = 3;
     private static final int MOST_REPEATS = 2;
     private static final int JOINT_TICKS = 60;
@@ -1484,6 +1485,20 @@ public final class RouteChain {
         return least;
     }
 
+    private Leg joined() {
+        Leg best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Leg leg : legs) {
+            boolean fresh = leg.joint && !leg.swims && leg.next == 0 && leg.nanos == 0L && !leg.busy && !leg.done && !leg.waits() && !leg.hopeless();
+            double value = fresh ? leg.from.tick + leg.least + leg.to.left : 0.0;
+            if (fresh && value < least) {
+                least = value;
+                best = leg;
+            }
+        }
+        return best;
+    }
+
     private Leg front() {
         double least = moves();
         if (!stuck()) {
@@ -2060,6 +2075,10 @@ public final class RouteChain {
         Leg newest = settled() || ++turn % config.newest != 0 ? null : newest();
         if (newest != null) {
             return newest;
+        }
+        Leg joined = JOINT_SOON && !settled() ? joined() : null;
+        if (joined != null) {
+            return joined;
         }
         Leg vanguard = vanguard();
         if (vanguard != null) {
@@ -2676,7 +2695,7 @@ public final class RouteChain {
             leg.spread = Math.max(leg.next, 1) + SPREAD_TURNS;
             spread(leg);
         }
-        if (JOINT && leg.landed == Integer.MAX_VALUE && !leg.joined && !leg.further && !leg.grabs && (leg.done || leg.work > (leg.swims ? RouteChainSwim.JOINS : config.further)) && (leg.swims || stuck() && (leg.done || leg.next >= JOINT_AFTER))) {
+        if (JOINT && leg.landed == Integer.MAX_VALUE && !leg.joined && !leg.further && !leg.grabs && (JOINT_SOON && leg.joint && !leg.swims || (leg.done || leg.work > (leg.swims ? RouteChainSwim.JOINS : config.further)) && (leg.swims || stuck() && (leg.done || leg.next >= JOINT_AFTER)))) {
             leg.joined = true;
             joint(leg);
         }
