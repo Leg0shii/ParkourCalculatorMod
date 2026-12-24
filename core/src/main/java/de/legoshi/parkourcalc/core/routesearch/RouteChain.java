@@ -263,6 +263,7 @@ public final class RouteChain {
     private static final double HOPS_NEAR = 0.5;
     private static final long HOPS_WORK = 2_000_000L;
     private static final int HOPS_AT_ONCE = 3;
+    private static final long HOPS_CPU = Long.getLong("pkc.route.chainHopsCpuMs", 1000L) * 1_000_000L;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.route.chainReaches"));
     private static final int MOST_REACHES = 7;
     private static final double STRONG = 0.4;
@@ -1070,8 +1071,9 @@ public final class RouteChain {
                 return false;
             }
             double nearest = Double.POSITIVE_INFINITY;
-            for (int seed = 0; seed < HOPS_AT_ONCE && landed == Integer.MAX_VALUE && !over(); seed++) {
-                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(between), map.place(to), hopped++, HOPS_WORK, RouteChain.this::over).springs(map.least(between, to)).until(to.latest - begins - from.tick);
+            long ends = HOPS_CPU > 0L ? cpu() + HOPS_CPU : Long.MAX_VALUE;
+            for (int seed = 0; seed < HOPS_AT_ONCE && landed == Integer.MAX_VALUE && !over() && (HOPS_CPU <= 0L || cpu() < ends); seed++) {
+                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(between), map.place(to), hopped++, HOPS_WORK, () -> over() || HOPS_CPU > 0L && cpu() > ends).springs(map.least(between, to)).until(to.latest - begins - from.tick);
                 run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
                 work += run.work;
                 nearest = Math.min(nearest, run.miss);
