@@ -52,8 +52,9 @@ public final class RouteChainCalm {
     static final long FULL_NANOS = Long.getLong("pkc.route.chainCalmMs", 12000L) * 1_000_000L;
     private static final int LONG_TICKS = Integer.getInteger("pkc.route.chainCalmTicks", 72);
     private static final boolean NOTES = Boolean.getBoolean("pkc.route.chainCalmNote");
-    private static final double SCORE_WORTH = Double.parseDouble(System.getProperty("pkc.route.chainCalmScore", "50"));
-    private static final int LANDINGS = Integer.getInteger("pkc.route.chainCalmLandings", 6);
+    private static final double SCORE_WORTH = Double.parseDouble(System.getProperty("pkc.route.chainCalmScore", "0"));
+    private static final boolean TRACKED = Boolean.getBoolean("pkc.route.chainCalmTracked");
+    private static final int LANDINGS = Integer.getInteger("pkc.route.chainCalmLandings", 0);
     private static final double NEAR = 1.0e-3;
     private static final double TIGHT = 4.0e-5;
     private static final String GAP = "not covered";
@@ -425,6 +426,7 @@ public final class RouteChainCalm {
         c.steep = config.steep;
         c.mend = last || config.nudges == 0 ? null : r -> nudged(w, r, goal, config.nudges);
         c.joins = !last;
+        c.tracks = TRACKED;
         c.shelf = w.landed = LANDINGS > 0 ? new RouteShelf(LANDINGS) : null;
         c.after = last ? Double.NaN : on.yaws[w.to];
         return PlanCalm.solve(worldAt(w.from), later(w.from), on.states[w.from], Arrays.copyOfRange(on.keys, w.from, w.to),

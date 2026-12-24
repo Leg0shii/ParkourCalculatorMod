@@ -33,6 +33,7 @@ public final class PlanCalm {
         public long seed;
         public double warmth = 25.0;
         public boolean joins;
+        public boolean tracks = TRACKED;
         public int viaTick;
         public double[] via;
         public Predicate<Result> mend;
@@ -1275,7 +1276,7 @@ public final class PlanCalm {
             if (!landed.found && hinted && least.path.missed < SHAKEN) {
                 landed = shake(least, landed);
             }
-            if (!landed.found && TRACKED && least.path.missed < CLOSE) {
+            if (!landed.found && config.tracks && least.path.missed < CLOSE) {
                 landed = tracked(least, landed);
             }
             if (landed.found) {
