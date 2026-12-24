@@ -19,6 +19,7 @@ final class RouteNearRun implements RouteRun {
     private static final int THREADS = Integer.getInteger("pkc.route.nearThreads", 2);
     private static final long WORK = Long.getLong("pkc.route.nearWork", 1_000_000L);
     private static final long LONG_WORK = Long.getLong("pkc.route.nearTickWork", 20_000L);
+    private static final boolean ALWAYS = Boolean.getBoolean("pkc.route.nearAlways");
     private static final boolean CALMS = !"false".equals(System.getProperty("pkc.route.nearCalms"));
 
     private final RouteKeeper.Ask ask;
@@ -82,8 +83,10 @@ final class RouteNearRun implements RouteRun {
             broken = true;
             return;
         }
+        RouteMemory.Route shorter = search.bentShorter(best.size());
+        if (shorter != null) offer(build.rows(shorter.keys, shorter.yaws));
         int ticks = best.size();
-        search.shorter(ticks, THREADS, WORK + LONG_WORK * ticks, (keys, yaws) -> {
+        if (!search.beside() || ALWAYS) search.shorter(ticks, THREADS, WORK + LONG_WORK * ticks, (keys, yaws) -> {
             if (keys.length < best.size()) offer(build.rows(keys, yaws));
         }, () -> stopped);
         note = search.note();

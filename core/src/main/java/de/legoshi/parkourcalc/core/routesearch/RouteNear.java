@@ -9,6 +9,8 @@ import java.util.function.BooleanSupplier;
 
 public final class RouteNear {
 
+    private static final long SHORTER_NANOS = 200_000_000L;
+
     private final FastWorld world;
     private final FastWorld[] timeline;
     private final FastPlayer start;
@@ -39,6 +41,18 @@ public final class RouteNear {
         note = String.format(Locale.ROOT, "%s ticks bent in %.2fs, %d expected", out == null ? "no" : String.valueOf(out.keys.length),
                 (System.nanoTime() - began) / 1.0e9, expected());
         return out;
+    }
+
+    public RouteMemory.Route bentShorter(int ticks) {
+        long began = System.nanoTime();
+        RouteMemory.Route out = repair.shorter(ticks, SHORTER_NANOS);
+        note += String.format(Locale.ROOT, ", one run tick less %s in %.2fs", out == null ? "does not bend" : "bends to " + out.keys.length,
+                (System.nanoTime() - began) / 1.0e9);
+        return out;
+    }
+
+    public boolean beside() {
+        return repair.apart() <= RouteAheadRepair.BESIDE;
     }
 
     public void shorter(int ticks, int threads, long work, BiConsumer<int[], float[]> onRoute, BooleanSupplier cancelled) {

@@ -14,7 +14,7 @@ final class RouteAheadRepair {
     private static final double FAR = 3.0;
     private static final double SPEED_WEIGHT = 4.0;
     private static final int MOST_TRIES = 24;
-    private static final double BESIDE = 0.1;
+    static final double BESIDE = 0.1;
     private static final double SMALL = 1.0e-4;
     private static final int MOST_SHIFTED = 2;
     private static final int PER_ROUTE = 4;
@@ -75,12 +75,41 @@ final class RouteAheadRepair {
         rests.addAll(near.subList(0, Math.min(PER_ROUTE, near.size())));
     }
 
-    int expected() {
+    private Rest nearest() {
         Rest near = null;
         for (Rest r : rests) {
             near = near == null || r.apart < near.apart ? r : near;
         }
+        return near;
+    }
+
+    int expected() {
+        Rest near = nearest();
         return near == null ? 0 : near.ticks();
+    }
+
+    double apart() {
+        Rest near = nearest();
+        return near == null ? Double.MAX_VALUE : near.apart;
+    }
+
+    RouteMemory.Route shorter(int ticks, long nanos) {
+        long until = System.nanoTime() + nanos;
+        int least = ticks;
+        while (true) {
+            for (Rest rest : rests) {
+                RouteAheadTrail trail = rest.trail();
+                for (int less = trail.ticks() - 1; trail.ticks() == least && less > 0; less--) {
+                    if (System.nanoTime() < until && best.keys.length == least && trail.runs(less)) {
+                        bend(trail.shorter(less));
+                    }
+                }
+            }
+            if (best.keys.length == least) {
+                return least < ticks ? best : null;
+            }
+            least = best.keys.length;
+        }
     }
 
     RouteMemory.Route best() {

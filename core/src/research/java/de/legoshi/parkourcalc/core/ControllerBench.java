@@ -101,8 +101,10 @@ public final class ControllerBench {
                 if (rig == null || !same) {
                     rig = new Rig(tas, base, overrides, f, threads);
                 } else {
+                    rig.follow(Integer.getInteger("pkc.ctl.along", 0));
                     rig.undo();
                     if (System.getProperty("pkc.ctl.nudge") != null) rig.nudge(System.getProperty("pkc.ctl.nudge"));
+                    if (System.getProperty("pkc.ctl.block") != null) rig.block(System.getProperty("pkc.ctl.block"));
                 }
                 if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 String how = i == 0 ? "cold" : "warm";
@@ -610,6 +612,18 @@ public final class ControllerBench {
             inputs.getRows().clear();
             for (InputRow row : before) inputs.getRows().add(row.copy());
             if (SHORTEN == 0) end();
+        }
+
+        void follow(int ticks) {
+            int first = before.size();
+            for (int i = first; i < first + ticks; i++) before.add(inputs.get(i).copy());
+            forget(first);
+        }
+
+        void block(String how) {
+            String[] part = how.split(":", 4);
+            inputs.getBlockOverrides().add(new BlockOverride(1, BlockOverride.NO_END, Integer.parseInt(part[0]), Integer.parseInt(part[1]),
+                    Integer.parseInt(part[2]), part[3], "minecraft:air"));
         }
 
         void nudge(String how) {
