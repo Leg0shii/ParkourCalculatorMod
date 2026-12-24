@@ -153,7 +153,7 @@ final class RouteChainLane {
         leadsFrom = !sure && LATE_LEADS && chain[0].look() >= c.leastLeft ? t0 + LEADS_AFTER_NANOS : 0L;
         try {
             r = chain[0].run();
-            if (r.windows == 0 && !r.found() && r.left < c.leastLeft && known.getAsInt() == 0 && waited(t0, workers < SMALL_CREW ? SMALL_SHORT_WAIT_NANOS : SHORT_WAIT_NANOS) && known.getAsInt() == 0) {
+            if (r.windows == 0 && !r.found() && r.left < c.leastLeft && waited(t0, workers < SMALL_CREW ? SMALL_SHORT_WAIT_NANOS : SHORT_WAIT_NANOS) && !enough()) {
                 c.leastLeft = 0.0;
                 if (LATE_LEADS) {
                     spread(c, true);
@@ -247,6 +247,16 @@ final class RouteChainLane {
 
     static boolean clearlyLong(FastPlayer start, RouteGoal goal) {
         return straight(start, goal) >= AT_ONCE;
+    }
+
+    static boolean looksLong(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, BooleanSupplier stopped) {
+        if (straight(start, goal) < LOOKS_FROM) {
+            return false;
+        }
+        RouteChain.Config c = new RouteChain.Config();
+        c.cancelled = stopped;
+        double left = new RouteChain(world, timeline, start, goal, c).look();
+        return left >= AT_ONCE && left < Double.POSITIVE_INFINITY;
     }
 
     private double straight() {
