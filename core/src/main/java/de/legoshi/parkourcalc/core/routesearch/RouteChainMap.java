@@ -294,6 +294,7 @@ final class RouteChainMap {
                 own.bounce = hop.bounce;
                 own.wet = hop.wet;
                 own.bathed = hop.bathed;
+                own.refused = hop.refused;
                 own.from.hops.put(own.to, own);
                 own.to.back.put(own.from, own);
             }
@@ -1210,6 +1211,16 @@ final class RouteChainMap {
     }
 
     private static final double REFUSED = 200.0;
+
+    Hop best(Node from) {
+        Hop best = null;
+        for (Hop hop : from.hops.values()) {
+            if (hop.to != from && (best == null || cost(hop) + hop.to.left < cost(best) + best.to.left)) {
+                best = hop;
+            }
+        }
+        return best;
+    }
 
     void fronts(Predicate<Hop> dead) {
         double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : lengthened(hop.ticks), node -> 0.0);

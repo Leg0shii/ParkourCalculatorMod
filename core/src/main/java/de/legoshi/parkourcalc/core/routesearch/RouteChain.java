@@ -161,6 +161,11 @@ public final class RouteChain {
     private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
     private static final boolean REFUSES = Boolean.getBoolean("pkc.route.exactRefuses");
     private static final int REFUSALS = 2;
+    private static final long CATCH_NANOS = Long.getLong("pkc.route.catchMs", 150L) * 1_000_000L;
+    private static final long TRUTH_NANOS = Long.getLong("pkc.route.truthMs", 1500L) * 1_000_000L;
+    private static final boolean EXACT_CATCHES = !"false".equals(System.getProperty("pkc.route.exactCatches"));
+    private static final int CATCH_LEAPS = 3;
+    private static final long CATCH_WORK = Long.getLong("pkc.route.catchWork", 400_000L);
     private static final double EXACT_RISE = 1.2523;
     private static final double REFUSED_FAR = 0.5;
     private static final boolean EXACT_ENOUGH = Boolean.getBoolean("pkc.route.exactEnough");
@@ -1264,6 +1269,53 @@ public final class RouteChain {
             return node.stands() || START_HOPS && node == map.start && map.map.start >= 0;
         }
 
+        private boolean caught;
+
+        private long catchEnds;
+
+        private boolean catches() {
+            boolean asks = EXACT_CATCHES && !caught && grabs && !swims && spot == null && landed == Integer.MAX_VALUE && !settled() && to.ladder >= 0 && (from.node.stands() || from.aloft || !from.player.onGround);
+            caught = true;
+            if (!asks) {
+                return false;
+            }
+            long starts = cpu();
+            catchEnds = starts + CATCH_NANOS;
+            boolean stands = from.node.stands() && from.player.onGround;
+            AABB own = from.node.stands() ? own(from.node) : cube(from.node);
+            double room = Math.max(own.max.x - own.min.x, own.max.z - own.min.z);
+            for (int extra = 0; extra < CATCH_LEAPS && landed == Integer.MAX_VALUE && !over() && (extra == 0 || stands && room >= extra * LEAP_ROOM); extra++) {
+                catches(this, from, Collections.nCopies(extra + 1, own));
+            }
+            Stop before = from.before;
+            boolean lands = landed < Integer.MAX_VALUE;
+            if (!lands && stands && before != null && before.node != from.node && before.node.stands() && before.player.onGround && before.node.bounce == 0.0 && !over()) {
+                Leg leg = new Leg(before, to, from.keys.length + least, 1.0);
+                leg.grabs = true;
+                leg.joint = true;
+                leg.between = from.node;
+                leg.sliced = WorkClock.nanos();
+                for (int extra = 0; extra < 2 && leg.landed == Integer.MAX_VALUE && !over(); extra++) {
+                    List<AABB> pads = new ArrayList<AABB>();
+                    pads.add(own(before.node));
+                    pads.addAll(Collections.nCopies(extra + 1, own));
+                    catches(leg, before, pads);
+                }
+                lands = leg.landed < Integer.MAX_VALUE;
+            }
+            told.append(String.format(Locale.ROOT, " catch%s:%d", landed < Integer.MAX_VALUE ? "+" : lands ? "++" : "", (cpu() - starts) / 1_000_000L));
+            solving.addAndGet(cpu() - starts);
+            return lands;
+        }
+
+        private void catches(Leg leg, Stop at, List<AABB> over) {
+            List<AABB> pads = new ArrayList<AABB>(over);
+            pads.add(cube(to));
+            RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(at.tick + tick), at.player, pads, tries, CATCH_WORK, () -> over() || cpu() > catchEnds).against(map.map.ladders[to.ladder]).until(to.latest - begins - at.tick);
+            run.landings(RUN_KEPT, arrival -> leg.firmly(arrival.player, arrival.keys.length, () -> grabbed(leg, arrival.player, arrival.keys, arrival.yaws)));
+            work += run.work;
+        }
+
         private boolean reaches() {
             boolean asks = REACHES && !reached && grabs && !swims && spot == null && landed == Integer.MAX_VALUE && !settled() && from.node.stands() && from.node.bounce == 0.0 && from.player.onGround && stuck() && !map.map.ladders[to.ladder].wet();
             int turn = asks ? reaches.merge(Arrays.<Object>asList(from.node, cell(to)), 1, Integer::sum) : MOST_REACHES;
@@ -1416,6 +1468,11 @@ public final class RouteChain {
             }
             if (exacts && EXACT_ENOUGH && !settled() && to.left > 0.0 && landed < Integer.MAX_VALUE && next == 0) {
                 done = true;
+                nanos += WorkClock.nanos() - t0;
+                return;
+            }
+            if (catches()) {
+                done = EXACT_ENOUGH;
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
@@ -1809,6 +1866,11 @@ public final class RouteChain {
         if (map == null) {
             map = RouteChainMap.withPerches(world, timeline, origin, Collections.singletonList(goal.region()), config.threads, config.cancelled);
             map.aim(goal.region());
+            if (RouteChainTruth.ON) {
+                RouteChainTruth truth = new RouteChainTruth(map, world, origin, config.cancelled);
+                truth.walks(TRUTH_NANOS);
+                note(truth.note());
+            }
             seams.map(map.map, map.fallen, map);
             water = RouteChainWater.ON && head == 0 ? new RouteChainWater(this, map, goal, origin, config.threads, this::over, this::swumBetter) : null;
         }
@@ -4243,7 +4305,7 @@ public final class RouteChain {
     private boolean altered(Leg leg) {
         PlanTimed timed = map.map.timed;
         int now = begins + leg.from.tick;
-        List<Integer> changes = timed == null ? Collections.<Integer>emptyList() : timed.changes(Math.max(0, now - ALTERED), Math.min(timeline.length, now + ALTERED), around(leg.from.player, leg.to));
+        List<Integer> changes = timed == null ? Collections.<Integer>emptyList() : timed.changes(now, Math.min(timeline.length, now + ALTERED), around(leg.from.player, leg.to));
         if (!changes.isEmpty()) {
             note("altered at " + changes + " " + map.name(leg.from.node) + " to " + map.name(leg.to));
         }
