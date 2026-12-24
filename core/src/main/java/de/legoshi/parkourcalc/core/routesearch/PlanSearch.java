@@ -196,6 +196,8 @@ public final class PlanSearch {
     private static final int MOST_AGAIN = 24;
     private static final int WAIT_FROM = Integer.getInteger("pkc.route.waitFrom", 60000);
     private static final int WAIT_GROWTH = 4;
+    private static final int DEAR_SIFT = Integer.getInteger("pkc.plan.dearSift", 4);
+    private static final long PLAIN_WORK = Long.getLong("pkc.plan.plainWork", 20_000L);
     private static final long SIFT_FROM = Long.getLong("pkc.route.siftFrom", 1_000L);
     private static final int VARIANT_RANK = 1;
     private static final int MOST_VARIANT_RANK = 8;
@@ -1811,7 +1813,7 @@ public final class PlanSearch {
             void run(PlanSolver solver, Replay replay) {
                 PlanRoot root = level.root;
                 int ticks = level.target - root.offset;
-                PlanOrderTree tree = new PlanOrderTree(root.map, alive(level), ticks, root.ways.catches, config.mostOrders << round, config.orderWork << 2 * round,
+                PlanOrderTree tree = new PlanOrderTree(root.map, alive(level, round), ticks, root.ways.catches, config.mostOrders << round, config.orderWork << 2 * round,
                         () -> level.target >= limit || stopped());
                 tree.grow();
                 listed = tree.work();
@@ -2131,9 +2133,17 @@ public final class PlanSearch {
         return Arrays.<Object>asList(level.aim, level.target - level.root.offset, level.all);
     }
 
-    private PlanAlive alive(PlanLevel level) {
+    private PlanAlive living(PlanLevel level) {
         PlanRoot root = level.root;
         int ticks = level.target - root.offset;
+        PlanAlive out = new PlanAlive(level.aim, root.map, level.aim.ladders() ? root.remaining(ticks) : root.ways.forward.remainingWithoutLadders(ticks), ticks, root.ways.forward.climbs, late(level), root.offset == 0, this::abandoned);
+        out.until = level.target;
+        out.beyond = root.wades ? root.ways.forward.remaining(ticks) : null;
+        return out;
+    }
+
+    private PlanAlive alive(PlanLevel level, int round) {
+        PlanRoot root = level.root;
         List<Object> key = place(level);
         Map<Object, PlanAlive> known = root.alive;
         PlanAlive out;
@@ -2142,26 +2152,80 @@ public final class PlanSearch {
             out = known.get(key);
             fresh = out == null;
             if (fresh) {
-                out = new PlanAlive(level.aim, root.map, level.aim.ladders() ? root.remaining(ticks) : root.ways.forward.remainingWithoutLadders(ticks), ticks, root.ways.forward.climbs, late(level), root.offset == 0, this::abandoned);
-                out.until = level.target;
-                out.beyond = root.wades ? root.ways.forward.remaining(ticks) : null;
+                out = living(level);
                 known.put(key, out);
             }
         }
         out.mask();
-        if (fresh) {
-            work.addAndGet(out.work());
+        long before = fresh ? 0L : out.work();
+        if (round > 0) {
+            out.refine();
+        }
+        if (fresh || round > 0) {
+            work.addAndGet(out.work() - before);
         }
         return out;
     }
 
+    private boolean sifts(PlanLevel level) {
+        PlanRoot root = level.root;
+        return level.lane != LEAP && root.offer == null && config.byOrder && (root.guide != null ? config.siftsGuided : root.offset == 0 || root.listed.get() > SIFT_FROM);
+    }
+
     private PlanTree grown(PlanLevel level, int round) {
+        PlanRoot root = level.root;
+        long most = level.lane == LEAP ? PlanLeaps.WORK : root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round;
+        boolean sifts = sifts(level);
+        PlanTree tree = null;
+        boolean fresh = sifts && round == 0 && !sifted(level);
+        if (fresh && root.growsPlain) {
+            PlanAlive all = living(level);
+            all.sifts = false;
+            tree = grown(level, round, all, Math.min(most, PLAIN_WORK));
+            if (tree.cut) {
+                root.growsPlain = false;
+                work.addAndGet(tree.work());
+                dropped(level, tree);
+                tree = null;
+            }
+        }
+        if (tree == null) {
+            PlanAlive alive = sifts ? alive(level, round) : null;
+            tree = grown(level, round, alive, most);
+            if (fresh && DEAR_SIFT > 0 && !tree.cut) {
+                root.growsPlain = alive.work() > DEAR_SIFT * tree.work();
+            }
+        }
+        if (root.springs) {
+            tree.plans.removeIf(d -> PlanSprings.misses(root.map, d.path));
+            tree.grabs.removeIf(d -> PlanSprings.misses(root.map, d.path));
+        }
+        if (root.offset > 0 && root.guide == null && !tree.cut) {
+            synchronized (root.alive) {
+                root.alive.remove(place(level));
+            }
+        }
+        root.listed.addAndGet(tree.work());
+        AtomicLong spent = barren(root);
+        if (spent != null && tree.plans.isEmpty() && tree.grabs.isEmpty()) {
+            spent.addAndGet(tree.work());
+        }
+        work.addAndGet(tree.work());
+        return tree;
+    }
+
+    private boolean sifted(PlanLevel level) {
+        synchronized (level.root.alive) {
+            return level.root.alive.containsKey(place(level));
+        }
+    }
+
+    private PlanTree grown(PlanLevel level, int round, PlanAlive alive, long most) {
         PlanRoot root = level.root;
         int ticks = level.target - root.offset;
         boolean leaps = level.lane == LEAP;
-        PlanAlive alive = !leaps && root.offer == null && config.byOrder && (root.guide != null ? config.siftsGuided : root.offset == 0 || root.listed.get() > SIFT_FROM) ? alive(level) : null;
         PlanTree tree = new PlanTree(root.map, alive == null ? root.remaining(ticks) : alive.mask(), root.ways.forward.remainingWithoutLadders(ticks), ticks, root.ways.forward.climbs, root.deadEnds, root.grabs.upTo(ticks), root::refuses, leaps ? PlanLeaps.PLANS : config.mostPlans << round,
-                leaps ? PlanLeaps.WORK : root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round, () -> level.target >= limit || abandoned());
+                most, () -> level.target >= limit || abandoned());
         tree.until = level.target;
         tree.beyond = root.wades ? root.ways.forward.remaining(ticks) : null;
         tree.alive = alive;
@@ -2186,21 +2250,6 @@ public final class PlanSearch {
             tree.lastSpring = PlanSprings.last(root.map, root.remaining(ticks), ticks);
         }
         tree.grow();
-        if (root.springs) {
-            tree.plans.removeIf(d -> PlanSprings.misses(root.map, d.path));
-            tree.grabs.removeIf(d -> PlanSprings.misses(root.map, d.path));
-        }
-        if (root.offset > 0 && root.guide == null && !tree.cut) {
-            synchronized (root.alive) {
-                root.alive.remove(place(level));
-            }
-        }
-        root.listed.addAndGet(tree.work());
-        AtomicLong spent = barren(root);
-        if (spent != null && tree.plans.isEmpty() && tree.grabs.isEmpty()) {
-            spent.addAndGet(tree.work());
-        }
-        work.addAndGet(tree.work());
         return tree;
     }
 
@@ -2635,14 +2684,16 @@ public final class PlanSearch {
     private boolean attempt(PlanSolver solver, PlanCandidate candidate, PlanRoot root) {
         int start = candidate.nextStart();
         long until = solver.work() + NEAR_WORK;
+        long from = solver.effort();
         boolean ok = solver.attempt(candidate, start, root.twins, root.map);
-        starts.tell(candidate, start, ok);
+        starts.tell(candidate, start, ok, solver.effort() - from);
         boolean close = candidate.miss < NEAR_MISS && candidate.touches.get() == 0;
         if (start == 0 && candidate.grab != null && (candidate.nearest() < NEAR_CATCH || close)) {
             for (int more = 0; more < NEAR_STARTS && !ok && solver.work() < until && (close || starts.pays(candidate, candidate.starts())); more++) {
                 int further = candidate.nextStart();
+                from = solver.effort();
                 ok = solver.attempt(candidate, further, root.twins, root.map);
-                starts.tell(candidate, further, ok);
+                starts.tell(candidate, further, ok, solver.effort() - from);
             }
         }
         return ok;
