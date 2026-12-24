@@ -2207,10 +2207,11 @@ public final class RouteChain {
     private Leg mends() {
         if (mend != null && !settled() && mend.moves()) {
             note(mend.state());
-            stops.forEach(mend::reached);
+            stops.forEach(this::reaches);
         }
-        if (MEND_BACK && mend != null && !settled()) {
-            mendsBefore(mend.misses());
+        if (mend != null && !settled()) {
+            RouteChainMap.Node late = mend.misses();
+            mendsBefore(MEND_BACK ? late : null);
         }
         if (mend == null || settled() || ++mendTurn % 4 == 0 || !mend.asks()) {
             return null;
@@ -2233,7 +2234,7 @@ public final class RouteChain {
         }
         if (first != null && first.tick > 0 && mend.late(first.node, first.tick - mend.missedBy(), keys(first), yaws(first))) {
             note(String.format(Locale.ROOT, "steps back from %s to %s, %s", map.name(late), map.name(first.node), mend.state()));
-            stops.forEach(mend::reached);
+            stops.forEach(this::reaches);
         }
     }
 
@@ -2290,7 +2291,7 @@ public final class RouteChain {
     private void follow(Stop stop) {
         RouteChainLate.Step step = settled() || CHASE_TURN <= 0 ? null : behindTime.sooner(stop);
         if (step != null && mend != null && mend.freshens()) {
-            stops.forEach(mend::reached);
+            stops.forEach(this::reaches);
         }
         if (step == null || step.then.swam && !stop.swam) {
             return;
@@ -3072,12 +3073,12 @@ public final class RouteChain {
             follow(stop);
             if (mend != null && stop.tick > by && near && mend.late(stop.node, by, keys(stop), yaws(stop))) {
                 note(mend.state());
-                stops.forEach(mend::reached);
+                stops.forEach(this::reaches);
             } else if (mend != null && stop.node.latest < Double.POSITIVE_INFINITY && stop.node.left <= least() && mend.ahead(stop.node, by, keys(stop), yaws(stop))) {
                 note("ahead " + mend.state());
-                stops.forEach(mend::reached);
+                stops.forEach(this::reaches);
             } else if (mend != null) {
-                mend.reached(stop);
+                reaches(stop);
             }
             if (leg.to.left == 0.0 && reach.reached(p)) {
                 if (stop.tick < limit) {
@@ -3103,6 +3104,10 @@ public final class RouteChain {
         return node.left <= least || node.left <= least + config.frontier && chaining.get() - moved >= AHEAD_STALLED * config.threads * 1.0e9;
     }
 
+    private void reaches(Stop stop) {
+        mend.reached(stop, stop.tick <= by(stop.node));
+    }
+
     private double by(RouteChainMap.Node node) {
         return Math.min(node.timely - begins, needed.getOrDefault(node, Integer.MAX_VALUE));
     }
@@ -3126,7 +3131,7 @@ public final class RouteChain {
     private void mends(Stop stop) {
         if (ahead(stop.node) && mend.late(stop.node, by(stop.node), keys(stop), yaws(stop))) {
             note(mend.state());
-            stops.forEach(mend::reached);
+            stops.forEach(this::reaches);
         }
     }
 
@@ -3457,7 +3462,7 @@ public final class RouteChain {
         }
         if (best != null && mend.late(best.from.node, best.from.tick - least - HURRY_SPARE, keys(best.from), yaws(best.from), MOST_HURRY)) {
             note(String.format(Locale.ROOT, "hurries to %s at %d, %.0f too late for %s, %s", map.name(best.from.node), best.from.tick, least, map.name(best.to), mend.state()));
-            stops.forEach(mend::reached);
+            stops.forEach(this::reaches);
         }
     }
 

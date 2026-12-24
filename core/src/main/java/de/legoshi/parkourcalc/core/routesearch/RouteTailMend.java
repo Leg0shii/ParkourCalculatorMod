@@ -17,13 +17,14 @@ final class RouteTailMend {
     }
 
     private static final long SLICE_NANOS = 200_000_000L;
-    private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 12_000L) * 1_000_000L;
+    private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 7_000L) * 1_000_000L;
     private static final long AHEAD_NANOS = Long.getLong("pkc.route.chainAheadMs", 3_000L) * 1_000_000L;
     static final int TURN = 8;
     private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.chainPasses"));
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainMendShare", "0.5"));
     private static final int NEARLY = Integer.getInteger("pkc.route.chainMendNearly", 10);
     private static final double REST = 0.25;
+    private static final boolean IN_TIME = !"false".equals(System.getProperty("pkc.route.chainPassesInTime"));
     private static final double MOST_LATE = 0.15;
     private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
     private static final int LEAST_AHEAD = 30;
@@ -98,7 +99,7 @@ final class RouteTailMend {
     }
 
     private boolean holds() {
-        return HOLD_NANOS > 0L && node != null && System.nanoTime() - gained < HOLD_NANOS;
+        return node == null && missed != null || HOLD_NANOS > 0L && node != null && System.nanoTime() - gained < HOLD_NANOS;
     }
 
     synchronized boolean moves() {
@@ -186,8 +187,8 @@ final class RouteTailMend {
         return out;
     }
 
-    synchronized void reached(RouteChain.Stop stop) {
-        if (PASSES && node != null && ticks > latest && stop.node != node && stop.node.bare < node.bare && through(stop)) {
+    synchronized void reached(RouteChain.Stop stop, boolean timely) {
+        if (PASSES && (timely || !IN_TIME) && node != null && ticks > latest && stop.node != node && stop.node.bare < node.bare && through(stop)) {
             tired.put(node, 0);
             rests += ", passed " + map.name(node) + " after " + spent / 1_000_000L + " ms";
             leave();
