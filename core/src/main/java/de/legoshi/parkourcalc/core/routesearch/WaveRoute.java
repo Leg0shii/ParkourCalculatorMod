@@ -1384,8 +1384,8 @@ public final class WaveRoute {
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
     private static final boolean STOPS = Boolean.parseBoolean(System.getProperty("pkc.route.calmStop", "true"));
-    private static final long STOP_PLAN = Long.getLong("pkc.route.calmStopPlanMs", 700L) * 1_000_000L;
-    private static final long STOP_SIBLINGS = Long.getLong("pkc.route.calmStopSiblingMs", 2500L) * 1_000_000L;
+    private static final long STOP_PLAN = Long.getLong("pkc.route.calmStopPlanMs", 1300L) * 1_000_000L;
+    private static final long STOP_SIBLINGS = Long.getLong("pkc.route.calmStopSiblingMs", 2000L) * 1_000_000L;
     private static final long STOP_TREND = Long.getLong("pkc.route.calmStopTrendMs", 600L) * 1_000_000L;
     private static final long STOP_ROUGH = Long.getLong("pkc.route.calmStopRoughMs", 4000L) * 1_000_000L;
     private static final double STOP_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.calmStopRoughTick", "0.3"));
