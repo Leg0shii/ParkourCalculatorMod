@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 
 final class RouteKeeper {
 
@@ -86,10 +87,10 @@ final class RouteKeeper {
         final boolean derived;
         final int passes;
         final BooleanSupplier settled;
-        final java.util.function.Supplier<RouteHelperWire.State> state;
+        final Supplier<RouteHelperWire.State> state;
 
         Result(List<InputRow> plain, List<InputRow> shown, List<InputRow> after, int back, boolean finished, boolean derived, int passes, BooleanSupplier settled,
-               java.util.function.Supplier<RouteHelperWire.State> state) {
+               Supplier<RouteHelperWire.State> state) {
             this.plain = plain;
             this.shown = shown;
             this.after = after;

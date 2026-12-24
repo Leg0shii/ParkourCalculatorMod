@@ -16,7 +16,7 @@ final class PlanMovesRungs {
     }
 
     private static boolean listed(PlanMap map) {
-        return (map.rare);
+        return map.rare;
     }
 
     static boolean passes(PlanReach.Leg leg) {

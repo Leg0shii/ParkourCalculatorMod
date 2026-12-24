@@ -1,5 +1,8 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Random;
 import java.util.function.BooleanSupplier;
 
 public final class LandRepair {
@@ -196,7 +199,7 @@ public final class LandRepair {
 
     private double shake(double miss, long end, int restart) {
         int n = count;
-        java.util.Random random = new java.util.Random(7919L * (restart + 1));
+        Random random = new Random(7919L * (restart + 1));
         int lambda = (4 + (int) (3.0 * Math.log(n))) << Math.min(restart, 3);
         int mu = lambda / 2;
         double[] weight = new double[mu];
@@ -227,7 +230,7 @@ public final class LandRepair {
         double[] spread = new double[n];
         double[] pathSigma = new double[n];
         double[] pathSpread = new double[n];
-        java.util.Arrays.fill(spread, 1.0);
+        Arrays.fill(spread, 1.0);
         double sigma = SHAKE_SIGMA;
         double[][] z = new double[lambda][n];
         double[] value = new double[lambda];
@@ -257,7 +260,7 @@ public final class LandRepair {
             }
             stall = gained ? 0 : stall + 1;
             final double[] ranked = value;
-            java.util.Arrays.sort(order, new java.util.Comparator<Integer>() {
+            Arrays.sort(order, new Comparator<Integer>() {
                 @Override
                 public int compare(Integer a, Integer b) {
                     int c = Double.compare(ranked[a], ranked[b]);

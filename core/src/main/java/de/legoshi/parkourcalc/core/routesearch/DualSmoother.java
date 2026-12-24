@@ -1,7 +1,10 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Random;
 
 public final class DualSmoother implements RouteSmoother {
 
@@ -69,9 +72,9 @@ public final class DualSmoother implements RouteSmoother {
                 }
             }
         }
-        java.util.Random random = new java.util.Random(5);
-        java.util.Comparator<PlanCalm.Site> order = (a, b) -> Double.compare(a.hope() * (1.0 + TIRED * a.stale), b.hope() * (1.0 + TIRED * b.stale));
-        java.util.ArrayDeque<PlanCalm.Site> fresh = new java.util.ArrayDeque<PlanCalm.Site>();
+        Random random = new Random(5);
+        Comparator<PlanCalm.Site> order = (a, b) -> Double.compare(a.hope() * (1.0 + TIRED * a.stale), b.hope() * (1.0 + TIRED * b.stale));
+        ArrayDeque<PlanCalm.Site> fresh = new ArrayDeque<PlanCalm.Site>();
         for (String kind : KINDS) {
             for (PlanCalm.Site site : sites) {
                 if (site.name.startsWith(kind)) {

@@ -152,8 +152,6 @@ public final class ContactSwap {
             }
         }
         Result result = new Result();
-        work.get();
-        sims.get();
         result.note = best == null ? "does not land" : note.toString().trim();
         return result;
     }

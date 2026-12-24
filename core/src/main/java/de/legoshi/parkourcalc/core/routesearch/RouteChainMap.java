@@ -1652,7 +1652,7 @@ final class RouteChainMap {
     }
 
     double cost(Hop hop) {
-        return hop.ticks + 10.0 * hop.failures + (hop.wasted) + (hop.refused ? REFUSED : 0.0);
+        return hop.ticks + 10.0 * hop.failures + hop.wasted + (hop.refused ? REFUSED : 0.0);
     }
 
     String names(List<Reached> seen) {

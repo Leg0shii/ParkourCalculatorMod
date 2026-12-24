@@ -8,13 +8,17 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.CRC32;
@@ -77,7 +81,7 @@ final class RouteStore {
 
     synchronized List<RouteKept> near(Vec3dCore from, double[] goal, String rules, double reach, int most) {
         List<RouteKept> out = new ArrayList<RouteKept>();
-        java.util.Iterator<RouteKept> last = order.descendingIterator();
+        Iterator<RouteKept> last = order.descendingIterator();
         while (last.hasNext() && out.size() < most) {
             RouteKept k = last.next();
             if (k.start.length > 0 && k.rules.equals(rules) && k.around(from, goal, reach)) out.add(k);
@@ -107,7 +111,7 @@ final class RouteStore {
         List<RouteKept> others = new ArrayList<RouteKept>();
         for (RouteKept old : to(fresh.goal)) {
             if (!fresh.replaces(old)) continue;
-            if (fresh.blocks != old.blocks || !java.util.Arrays.equals(fresh.box, old.box)) {
+            if (fresh.blocks != old.blocks || !Arrays.equals(fresh.box, old.box)) {
                 others.add(old);
                 continue;
             }
@@ -212,10 +216,10 @@ final class RouteStore {
     private long append(List<RouteKept> fresh, long from) throws IOException {
         if (!Files.isRegularFile(file) || Files.size(file) < from) return rewriteAll();
         byte[] bytes = records(fresh);
-        try (java.nio.channels.FileChannel to = java.nio.channels.FileChannel.open(file, StandardOpenOption.WRITE)) {
+        try (FileChannel to = FileChannel.open(file, StandardOpenOption.WRITE)) {
             to.truncate(from);
             to.position(from);
-            java.nio.ByteBuffer left = java.nio.ByteBuffer.wrap(bytes);
+            ByteBuffer left = ByteBuffer.wrap(bytes);
             while (left.hasRemaining()) to.write(left);
         }
         return from + bytes.length;

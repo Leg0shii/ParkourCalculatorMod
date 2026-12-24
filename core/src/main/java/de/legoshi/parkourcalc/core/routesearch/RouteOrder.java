@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,14 +30,14 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Predicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.function.ToIntBiFunction;
 import java.util.function.ToIntFunction;
-import java.util.stream.IntStream;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 final class RouteOrder {
 
@@ -2582,7 +2583,6 @@ final class RouteOrder {
             }
             flights.add(flight);
         });
-        pairs.size();
         List<RouteOrderLabel> near = all.stream().filter(this::bends).sorted(Comparator.comparingInt(label -> label.tick)).collect(Collectors.toList());
         AtomicInteger bend = new AtomicInteger();
         run(crew, near.size(), piece -> {
@@ -2599,7 +2599,6 @@ final class RouteOrder {
             all.add(made);
             flights.add(flight);
         });
-        all.size();
         all.forEach(this::ended);
     }
 
@@ -2755,9 +2754,7 @@ final class RouteOrder {
             }
             flights.add(flight);
         });
-        all.size();
         all.removeIf(Objects::isNull);
-        all.size();
         all.forEach(this::ended);
     }
 
@@ -3378,7 +3375,6 @@ final class RouteOrder {
             flights.add(flight);
             catches.put(keys.get(i), to);
         });
-        keys.size();
         List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         Map<Integer, List<RouteOrderLabel>> shy = new LinkedHashMap<Integer, List<RouteOrderLabel>>();
         for (RouteOrderLabel label : all) {
@@ -3483,7 +3479,6 @@ final class RouteOrder {
         long t0 = System.nanoTime();
         int before = landed;
         List<RouteOrderLabel> all = waited(open.set(tick, null));
-        all.size();
         all.removeIf(this::late);
         int limit = limit(tick);
         all.removeIf(label -> !label.ends && label.tick + label.left > limit);
@@ -3563,7 +3558,6 @@ final class RouteOrder {
         for (int i = 0; i < rest.size() && next.size() < config.fill; i++) {
             next.add(rest.get(i));
         }
-        next.size();
         if (route != null) {
             join(crew, next, SPARE, false);
         }
@@ -3833,7 +3827,7 @@ final class RouteOrder {
         double last = Double.POSITIVE_INFINITY;
         int taken = 0;
         for (RouteOrderLabel label : found) {
-            if (label.ahead[way] <= before + SAME_AHEAD || taken == (config.width)) {
+            if (label.ahead[way] <= before + SAME_AHEAD || taken == config.width) {
                 break;
             }
             if (last - label.ahead[way] >= SAME_AHEAD) {
@@ -3871,7 +3865,7 @@ final class RouteOrder {
 
 
 
-    private final java.util.Queue<RouteOrderLabel> waiting = new java.util.concurrent.ConcurrentLinkedQueue<RouteOrderLabel>();
+    private final Queue<RouteOrderLabel> waiting = new ConcurrentLinkedQueue<RouteOrderLabel>();
 
 
 

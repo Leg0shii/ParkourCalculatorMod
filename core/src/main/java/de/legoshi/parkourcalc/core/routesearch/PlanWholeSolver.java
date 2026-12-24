@@ -9,9 +9,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.PriorityQueue;
-import java.util.Set;
 import java.util.Random;
+import java.util.Set;
 
 final class PlanWholeSolver {
 
@@ -2513,7 +2514,7 @@ final class PlanWholeSolver {
             Piece piece = pool.get(i);
             PlanReach.Climb held = piece.plan.held;
             out.append("piece ").append(i).append(" ticks ").append(piece.from).append(" to ").append(piece.from + piece.plan.ticks).append(": ").append(piece.plan.plan.text());
-            out.append(held == null ? "" : String.format(java.util.Locale.ROOT, ", climb until %d, turn %d, ladder %d, touched at y %.4f", held.release, held.turn, held.ladder, piece.plan.trail[0][2])).append("\n");
+            out.append(held == null ? "" : String.format(Locale.ROOT, ", climb until %d, turn %d, ladder %d, touched at y %.4f", held.release, held.turn, held.ladder, piece.plan.trail[0][2])).append("\n");
             for (int k = 0; k < piece.plan.plan.size(); k++) {
                 out.append("  contact ").append(k).append(":");
                 for (double[] r : piece.plan.plan.contact(k).rects == null ? new ArrayList<double[]>() : piece.plan.plan.contact(k).rects) {
@@ -2524,7 +2525,7 @@ final class PlanWholeSolver {
             for (int j = 0; j < piece.plan.ticks; j++) {
                 FastPlayer p = piece.rollout.states[j];
                 int t = piece.from + j;
-                out.append(String.format(java.util.Locale.ROOT, "%d x %.5f y %.5f z %.5f keys %s heading %.3f push %.4f of %.4f%n", t, p.posX, p.posY, p.posZ,
+                out.append(String.format(Locale.ROOT, "%d x %.5f y %.5f z %.5f keys %s heading %.3f push %.4f of %.4f%n", t, p.posX, p.posY, p.posZ,
                         Integer.toBinaryString(piece.rollout.keys[j]), headings[t], Far.of(chain.thrustX[t], chain.thrustZ[t]), chain.radius[t]));
             }
         }
@@ -2537,7 +2538,7 @@ final class PlanWholeSolver {
             Piece piece = pool.get(i);
             for (int k = 0; k < piece.rows.count; k++) {
                 if (piece.rows.value[k] > 1.0e-4) {
-                    out.append(String.format(java.util.Locale.ROOT, " [%d: %s%s %.4f]", piece.from + piece.rows.tick[k], piece.rows.normalX[k] != 0.0 ? "x" : "z",
+                    out.append(String.format(Locale.ROOT, " [%d: %s%s %.4f]", piece.from + piece.rows.tick[k], piece.rows.normalX[k] != 0.0 ? "x" : "z",
                             piece.rows.normalX[k] + piece.rows.normalZ[k] > 0.0 ? "<" : ">", piece.rows.value[k]));
                 }
             }

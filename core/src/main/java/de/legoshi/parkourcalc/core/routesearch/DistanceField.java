@@ -5,7 +5,9 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class DistanceField {
 
@@ -42,7 +44,7 @@ public final class DistanceField {
     private final int sz;
     private final Kind[] kinds;
     private final byte[] tops;
-    private final java.util.Map<Integer, AABB> narrow;
+    private final Map<Integer, AABB> narrow;
     private final byte[] edges;
     private final double[][] targets;
     private final float[] dist;
@@ -72,7 +74,7 @@ public final class DistanceField {
         int cells = sx * sy * sz;
         kinds = new Kind[cells];
         tops = new byte[cells];
-        narrow = new java.util.HashMap<Integer, AABB>();
+        narrow = new HashMap<Integer, AABB>();
         edges = allEdges(cells);
         targets = new double[cells][];
         for (int y = 0; y < sy; y++) {

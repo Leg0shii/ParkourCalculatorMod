@@ -20,7 +20,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class WaveRoute {
 
@@ -72,10 +74,6 @@ public final class WaveRoute {
 
     public WaveRoute timeline(FastWorld[] worlds) {
         this.worlds = worlds;
-        return this;
-    }
-
-    public WaveRoute planned(PlanSearch search) {
         return this;
     }
 
@@ -733,7 +731,7 @@ public final class WaveRoute {
     public volatile long swapWorkCap = 20_000_000L;
 
     private volatile ContactSwap swapLane;
-    private volatile java.util.function.BooleanSupplier swapRests = () -> false;
+    private volatile BooleanSupplier swapRests = () -> false;
     private volatile List<InputRow> swapSeen;
 
     public String swapNote() {
@@ -741,7 +739,7 @@ public final class WaveRoute {
         return swap == null ? "" : String.format(Locale.ROOT, "contact swap %.1fM work, %.1fM sims", swap.worked() / 1.0e6, swap.simmed() / 1.0e6);
     }
 
-    public void swapLane(java.util.function.Supplier<List<InputRow>> newest, Consumer<List<InputRow>> onBest, int threads) {
+    public void swapLane(Supplier<List<InputRow>> newest, Consumer<List<InputRow>> onBest, int threads) {
         List<InputRow> first = newest.get();
         if (cancelled || first == null || first.isEmpty() || !goal.needsGround()) {
             return;

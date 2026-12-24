@@ -6,8 +6,11 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Random;
 import java.util.Set;
 
 public final class ThrustCalm implements RouteSmoother {
@@ -75,7 +78,7 @@ public final class ThrustCalm implements RouteSmoother {
     private int[] keys;
     private float[] yaws;
     private double worth;
-    final java.util.Random random = new java.util.Random(7L);
+    final Random random = new Random(7L);
     private long until;
     private FastPlayer origin;
     private PlanCalmModel model;
@@ -191,7 +194,7 @@ public final class ThrustCalm implements RouteSmoother {
         config.viaTick = task.viaTick;
         config.via = task.via;
         PlanCalm.Result out = PlanCalm.solve(task.world, task.worlds, task.origin(), keys, yaws, task.goal, task.rect, config);
-        note(String.format(java.util.Locale.ROOT, "quick from %.2f found %b to %.2f at %.2fs", worth, out.found, out.found ? judge(out.keys, out.yaws) : -1.0, task.spentNanos() / 1.0e9));
+        note(String.format(Locale.ROOT, "quick from %.2f found %b to %.2f at %.2fs", worth, out.found, out.found ? judge(out.keys, out.yaws) : -1.0, task.spentNanos() / 1.0e9));
         if (out.found) {
             offer(out.keys, out.yaws);
         }
@@ -207,7 +210,7 @@ public final class ThrustCalm implements RouteSmoother {
         Way way = rank < bank.size() ? bank.get(rank) : null;
         trend.start(way == null ? keys : way.keys, way == null ? yaws : way.yaws);
         RouteTrend.Result out = trend.smooth(left, task.threads);
-        note(String.format(java.util.Locale.ROOT, "trend %d of %d from %.2f best %.2f to %.2f at %.2fs", rank, bank.size(), way == null ? worth : way.worth, worth, out == null ? -1.0 : task.worth(out.keys, out.yaws), task.spentNanos() / 1.0e9));
+        note(String.format(Locale.ROOT, "trend %d of %d from %.2f best %.2f to %.2f at %.2fs", rank, bank.size(), way == null ? worth : way.worth, worth, out == null ? -1.0 : task.worth(out.keys, out.yaws), task.spentNanos() / 1.0e9));
         if (out != null) {
             offer(out.keys, out.yaws);
         }
@@ -274,9 +277,9 @@ public final class ThrustCalm implements RouteSmoother {
                         way.set = plan.set;
                     }
                 }
-                note(String.format(java.util.Locale.ROOT, "catch stage %d %s value %.2f best %.2f at %.2fs", stage / 2, way.name, way.value, worth, task.spentNanos() / 1.0e9));
+                note(String.format(Locale.ROOT, "catch stage %d %s value %.2f best %.2f at %.2fs", stage / 2, way.name, way.value, worth, task.spentNanos() / 1.0e9));
             }
-            java.util.Collections.sort(ways, (x, y) -> Double.compare(x.value, y.value));
+            Collections.sort(ways, (x, y) -> Double.compare(x.value, y.value));
             if (stage > 0 && ways.get(0).value > Math.max(CATCH_CLOSE * before, CATCH_ROUGH * n)) {
                 break;
             }
@@ -642,7 +645,7 @@ public final class ThrustCalm implements RouteSmoother {
                 turned[t] = (float) yaw[t];
             }
             if (task.lands(pressed, turned)) {
-                note(String.format(java.util.Locale.ROOT, "caught %s style %.2f landed %.2f after %d at %.2fs", way.name, plan.style, judge(pressed, turned), turn, task.spentNanos() / 1.0e9));
+                note(String.format(Locale.ROOT, "caught %s style %.2f landed %.2f after %d at %.2fs", way.name, plan.style, judge(pressed, turned), turn, task.spentNanos() / 1.0e9));
                 offer(pressed.clone(), turned.clone());
                 break;
             }

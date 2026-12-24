@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.Locale;
+import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -124,7 +125,7 @@ public final class RouteSmoothing {
         double before = least;
         try {
             smoother.smooth(task, (keys, yaws) -> take(task, keys, yaws));
-        } catch (java.util.concurrent.CancellationException e) {
+        } catch (CancellationException e) {
             throw e;
         } catch (RuntimeException e) {
             failed = " threw " + e;
@@ -146,7 +147,7 @@ public final class RouteSmoothing {
         Thread worker = new Thread(() -> {
             try {
                 new SmootherChain().smooth(other, (keys, yaws) -> take(other, keys, yaws));
-            } catch (java.util.concurrent.CancellationException e) {
+            } catch (CancellationException e) {
                 return;
             } catch (RuntimeException e) {
                 failed = " beside threw " + e;

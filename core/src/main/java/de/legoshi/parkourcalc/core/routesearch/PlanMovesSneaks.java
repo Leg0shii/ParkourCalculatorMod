@@ -11,7 +11,7 @@ final class PlanMovesSneaks {
 
     static boolean over(PlanReach reach, PlanReach.Leg leg, int tick, double y) {
         PlanMap map = reach.map;
-        return (map.rare) && map.sneaks > 0 && tick + LONGEST < Long.SIZE && leg.climb == null && !PlanMovesPlunges.plunges(leg) && map.topBetween(y - NEAR, y - PlanReach.SAME);
+        return map.rare && map.sneaks > 0 && tick + LONGEST < Long.SIZE && leg.climb == null && !PlanMovesPlunges.plunges(leg) && map.topBetween(y - NEAR, y - PlanReach.SAME);
     }
 
     static void leave(PlanReach reach, PlanReach.Leg leg, PlanReach.Climb held, int face, PlanCells cells, int tick, double y, int limit) {

@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -234,7 +235,7 @@ final class RouteAtlasClimb {
         List<RouteOrderLabel> plain = new ArrayList<RouteOrderLabel>();
         while (plain.isEmpty() && ask.run < ask.runs.length) {
             lists(ask, ask.runs[ask.run++]);
-            Map<Integer, RouteOrderLabel> touches = new java.util.TreeMap<Integer, RouteOrderLabel>();
+            Map<Integer, RouteOrderLabel> touches = new TreeMap<Integer, RouteOrderLabel>();
             for (RouteOrderLabel to : ask.all) {
                 if (to.leg.climb.enter == to.leg.climb.touch && !shut(ask, to)) {
                     touches.merge(to.leg.climb.touch, to, (a, b) -> b.tick < a.tick ? b : a);

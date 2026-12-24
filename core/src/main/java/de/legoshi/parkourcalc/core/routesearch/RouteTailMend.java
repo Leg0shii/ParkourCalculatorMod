@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
@@ -334,7 +335,7 @@ final class RouteTailMend {
                 tired.put(node, ticks);
                 missed = ticks > latest ? node : null;
                 missedBy = ticks - latest;
-                rests += String.format(java.util.Locale.ROOT, ", rested %s at %d for %.0f after %.1f s", map.name(node), ticks, latest, spent / 1.0e9);
+                rests += String.format(Locale.ROOT, ", rested %s at %d for %.0f after %.1f s", map.name(node), ticks, latest, spent / 1.0e9);
                 leave();
             }
         }

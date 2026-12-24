@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 final class ConvexMix {
@@ -28,8 +29,8 @@ final class ConvexMix {
     void add(double cost, double[] value, double[][] push, double[] yaw, int[] set) {
         int j = values.size();
         if (j == costs.length) {
-            costs = java.util.Arrays.copyOf(costs, 2 * j);
-            shares = java.util.Arrays.copyOf(shares, 2 * j);
+            costs = Arrays.copyOf(costs, 2 * j);
+            shares = Arrays.copyOf(shares, 2 * j);
         }
         costs[j] = cost;
         shares[j] = j == 0 ? 1.0 : 0.0;
@@ -86,7 +87,7 @@ final class ConvexMix {
     }
 
     private void total(int count) {
-        java.util.Arrays.fill(sum, 0.0);
+        Arrays.fill(sum, 0.0);
         for (int j = 0; j < count; j++) {
             if (shares[j] > 0.0) {
                 double[] value = values.get(j);

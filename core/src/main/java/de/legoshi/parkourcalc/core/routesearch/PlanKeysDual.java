@@ -3,6 +3,9 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 
 import java.util.Arrays;
+import java.util.Locale;
+import java.util.Random;
+import java.util.stream.IntStream;
 
 final class PlanKeysDual {
 
@@ -350,11 +353,11 @@ final class PlanKeysDual {
             }
             room = Math.min(room, low);
             sure = sure == null ? new double[rows] : sure;
-            rooms.append(String.format(java.util.Locale.ROOT, " %.4f", low));
+            rooms.append(String.format(Locale.ROOT, " %.4f", low));
             for (int k = 0; k < rows; k++) {
                 sure[k] += mine[k] * 0.005 / Math.max(0.001, 0.5 * (low + high));
                 held[k] |= mine[k] > 0.01;
-                rooms.append(mine[k] > 0.01 ? String.format(java.util.Locale.ROOT, " t%d%s%+.0f", model.tick[k], model.axis[k] == 0 ? "x" : "z", model.sign[k]) : "");
+                rooms.append(mine[k] > 0.01 ? String.format(Locale.ROOT, " t%d%s%+.0f", model.tick[k], model.axis[k] == 0 ? "x" : "z", model.sign[k]) : "");
             }
         }
     }
@@ -496,7 +499,7 @@ final class PlanKeysDual {
     private double leansBy;
     private final float[][] bends = new float[2][SPAN];
 
-    void leans(java.util.Random random) {
+    void leans(Random random) {
         leansFrom = random.nextInt(n);
         leansUntil = leansFrom + 2 + random.nextInt(8);
         leansWay = random.nextInt(2);
@@ -517,7 +520,7 @@ final class PlanKeysDual {
         }
     }
 
-    void noise(java.util.Random random, double size) {
+    void noise(Random random, double size) {
         noise = new double[n * SETS];
         double[] now = new double[SETS];
         for (int t = 0; t < n; t++) {
@@ -547,7 +550,7 @@ final class PlanKeysDual {
         return Math.sqrt(x * x + z * z);
     }
 
-    private static final int[] TURNS = java.util.stream.IntStream.of(2, 4, 6, 8, 10, 12, 16, 20, 24, 30, 36, 44, 52, 60, 72).map(d -> (d + STEP / 2) / STEP).filter(d -> d > 0 && d <= FARTHEST).distinct().toArray();
+    private static final int[] TURNS = IntStream.of(2, 4, 6, 8, 10, 12, 16, 20, 24, 30, 36, 44, 52, 60, 72).map(d -> (d + STEP / 2) / STEP).filter(d -> d > 0 && d <= FARTHEST).distinct().toArray();
 
     private boolean runs(int t, int s) {
         return model.sprintsAfter(t, s, true);

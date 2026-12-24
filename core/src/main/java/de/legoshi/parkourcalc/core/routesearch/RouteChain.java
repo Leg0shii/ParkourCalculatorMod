@@ -12,11 +12,12 @@ import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
-import java.util.ArrayDeque;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -1578,7 +1580,7 @@ public final class RouteChain {
 
         private List<AABB> floors(AABB there) {
             List<AABB> out = new ArrayList<AABB>();
-            java.util.BitSet under = map.map.surfaces[to.surface].floors;
+            BitSet under = map.map.surfaces[to.surface].floors;
             for (int f = under.nextSetBit(0); f >= 0; f = under.nextSetBit(f + 1)) {
                 for (double[] r : map.map.surfaces[f].rects) {
                     if (r[0] < there.max.x + PlanReach.STEP && r[1] > there.min.x - PlanReach.STEP && r[2] < there.max.z + PlanReach.STEP && r[3] > there.min.z - PlanReach.STEP) {
@@ -1841,7 +1843,7 @@ public final class RouteChain {
     private final AtomicLong opening = new AtomicLong();
     private final Map<List<Object>, Integer> pioneered = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> pioneeredAt = new HashMap<List<Object>, Integer>();
-    private final Map<String, double[]> spent = new java.util.TreeMap<String, double[]>();
+    private final Map<String, double[]> spent = new TreeMap<String, double[]>();
     private final AtomicLong seaming = new AtomicLong();
     private final AtomicLong chaining = new AtomicLong();
     private final List<PlanSearch.Given> given = new ArrayList<PlanSearch.Given>();

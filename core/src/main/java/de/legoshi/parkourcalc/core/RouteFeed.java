@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CancellationException;
 import java.util.function.IntFunction;
 import java.util.function.UnaryOperator;
 
@@ -459,7 +460,7 @@ final class RouteFeed {
                 }
                 calm(w, rows, from, next);
             }
-        } catch (InterruptedException | java.util.concurrent.CancellationException ignored) {
+        } catch (InterruptedException | CancellationException ignored) {
         } finally {
             synchronized (this) {
                 if (worker == Thread.currentThread()) worker = null;

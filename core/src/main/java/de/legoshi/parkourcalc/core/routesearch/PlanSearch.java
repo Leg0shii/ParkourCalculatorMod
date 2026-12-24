@@ -685,7 +685,7 @@ public final class PlanSearch {
             }
         }
         if (config.whole && !config.siblings && config.near == null && clocked && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0) {
-            wholeNanos = nanos.get(Stage.MAP.ordinal()) / (config.threads);
+            wholeNanos = nanos.get(Stage.MAP.ordinal()) / config.threads;
             final AtomicInteger lengths = new AtomicInteger(least);
             if (map.pools.length > 0) {
                 add(swims(swum()));

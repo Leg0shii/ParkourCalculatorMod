@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -147,7 +148,7 @@ final class FastRoute {
             }
         }
         if (x0 > x1) return;
-        java.util.Set<Long> seen = new java.util.HashSet<Long>();
+        Set<Long> seen = new HashSet<Long>();
         List<int[]> around = new ArrayList<int[]>();
         for (List<BlockPatch> l : distinct) {
             for (BlockPatch p : l) {

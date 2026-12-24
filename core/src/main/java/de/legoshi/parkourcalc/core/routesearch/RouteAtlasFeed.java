@@ -16,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -34,7 +35,7 @@ final class RouteAtlasFeed {
     private static final int BACK = 2;
     private static final double[] UPS = {0.0, 1.0, 2.0, -1.0};
     static final double WANTED = 60.0;
-    private final Set<List<Integer>> wanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Set<List<Integer>> wanted = ConcurrentHashMap.newKeySet();
     private static final double HELD = 0.005;
     private static final long CATCH_NANOS = 1_000_000L * 160L;
     private static final long CATCH_WORK = 400000L;

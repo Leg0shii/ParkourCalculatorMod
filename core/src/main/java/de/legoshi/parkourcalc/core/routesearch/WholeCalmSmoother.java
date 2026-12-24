@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 
 import java.util.Arrays;
+import java.util.Random;
 
 final class WholeCalmSmoother implements RouteSmoother {
 
@@ -279,7 +280,7 @@ final class WholeCalmSmoother implements RouteSmoother {
 
     private void improve(Way way) {
         PlanCalmModel.Path wanted = model.new Path();
-        java.util.Random random = new java.util.Random(Long.getLong("lc.seed", 7L));
+        Random random = new Random(Long.getLong("lc.seed", 7L));
         double[] rough = new double[n];
         hard = HARD;
         if (value(way) < OUT) {
@@ -467,7 +468,7 @@ final class WholeCalmSmoother implements RouteSmoother {
 
     private static final int KINDS = Integer.getInteger("lc.kinds", 4);
 
-    private void same(Way way, int open, int shut, java.util.Random random) {
+    private void same(Way way, int open, int shut, Random random) {
         int set = random.nextInt(3);
         boolean flicks = set > 0 && random.nextBoolean();
         int wide = 3 + random.nextInt(10);
@@ -499,7 +500,7 @@ final class WholeCalmSmoother implements RouteSmoother {
     private PlanCalmModel.Rows keptRows;
     private boolean[][] keptHeld;
 
-    private int arm(java.util.Random random) {
+    private int arm(Random random) {
         double sum = 0.0;
         double[] worth = new double[KINDS];
         for (int k = 0; k < KINDS; k++) {
@@ -609,7 +610,7 @@ final class WholeCalmSmoother implements RouteSmoother {
         }
     }
 
-    private void merge(Way way, java.util.Random random, int count, int open, int shut) {
+    private void merge(Way way, Random random, int count, int open, int shut) {
         int[] sign = signs;
         for (int turn = 0; turn < count; turn++) {
             int at = -1;
@@ -632,7 +633,7 @@ final class WholeCalmSmoother implements RouteSmoother {
         }
     }
 
-    private void ease(Way way, java.util.Random random, double share) {
+    private void ease(Way way, Random random, double share) {
         int[] sign = signs;
         for (int from = 0; from < n; ) {
             int to = from + 1;
@@ -686,7 +687,7 @@ final class WholeCalmSmoother implements RouteSmoother {
 
     private double shift;
 
-    private int spot(Way way, double[] rough, java.util.Random random) {
+    private int spot(Way way, double[] rough, Random random) {
         double sum = 0.0;
         double before = origin.yaw;
         double was = 0.0;

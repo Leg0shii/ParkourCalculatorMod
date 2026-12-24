@@ -10,9 +10,12 @@ import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -388,7 +391,7 @@ public final class PlanCalm {
     private static final double UNLANDED = 1.0e6;
     private static final int LONG_POOL = 3;
     private static final int MARGIN = 8;
-    private static final double[] HELD = java.util.Arrays.stream("1e8,1e9,1e10,1e11".split(",")).mapToDouble(Double::parseDouble).toArray();
+    private static final double[] HELD = Arrays.stream("1e8,1e9,1e10,1e11".split(",")).mapToDouble(Double::parseDouble).toArray();
     private static final double[][] HARDER = {{1.0e9, 1.0e10, 1.0e11}, {1.0e11, 1.0e12}};
     private static final int LIMITED = 90;
     private static final double WIDE = 30.0;
@@ -401,7 +404,7 @@ public final class PlanCalm {
         private final double[][] place;
         private final PlanCalmModel.Rows rows;
         private final List<Draft> pool = new ArrayList<Draft>();
-        private final java.util.Set<List<Integer>> met = new java.util.HashSet<List<Integer>>();
+        private final Set<List<Integer>> met = new HashSet<List<Integer>>();
         private double[] sure;
         private boolean limited;
         private Draft calmest;
@@ -469,9 +472,9 @@ public final class PlanCalm {
 
         void wander(int rounds) {
             model.rows(rows);
-            java.util.Comparator<Draft> order = (a, b) -> Double.compare(rank(a), rank(b));
+            Comparator<Draft> order = (a, b) -> Double.compare(rank(a), rank(b));
             for (int round = 0; round < rounds && !config.cancelled.getAsBoolean(); round++) {
-                java.util.Collections.sort(pool, order);
+                Collections.sort(pool, order);
                 while (pool.size() > (n > LIMITED ? LONG_POOL : POOL)) {
                     pool.remove(pool.size() - 1);
                 }

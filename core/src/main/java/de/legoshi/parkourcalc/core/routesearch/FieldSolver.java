@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.routesearch.BlockGrid.Kind;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Arrays;
+import java.util.List;
 
 final class FieldSolver {
 
@@ -70,7 +71,7 @@ final class FieldSolver {
     private long[] heap = new long[1 << 14];
     private int size;
 
-    static byte edgesOf(java.util.List<AABB> boxes, int x, int y, int z) {
+    static byte edgesOf(List<AABB> boxes, int x, int y, int z) {
         if (boxes == null || boxes.isEmpty()) return EDGE_ALL;
         int e = 0;
         double top = Double.NEGATIVE_INFINITY;
