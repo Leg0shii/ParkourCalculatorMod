@@ -101,11 +101,16 @@ public final class RouteSmoothing {
         return task.worth(keys, yaws) + RouteStill.extra(task.origin().yaw, yaws);
     }
 
+    private static boolean finite(float[] yaws) {
+        for (float yaw : yaws) if (Float.isNaN(yaw) || Float.isInfinite(yaw)) return false;
+        return true;
+    }
+
     private void take(int[] keys, float[] yaws) {
         synchronized (this) {
             offers++;
         }
-        if (keys == null || yaws == null || keys.length != task.ticks() || yaws.length != task.ticks() || !task.lands(keys, yaws)) {
+        if (keys == null || yaws == null || keys.length != task.ticks() || yaws.length != task.ticks() || !finite(yaws) || !task.lands(keys, yaws)) {
             synchronized (this) {
                 wrong++;
             }
@@ -113,7 +118,7 @@ public final class RouteSmoothing {
         }
         Way way = new Way(keys.clone(), yaws.clone(), rank(keys, yaws));
         synchronized (this) {
-            if (way.worth >= least - GAIN) return;
+            if (!(way.worth < least - GAIN)) return;
             least = way.worth;
             waiting = way;
         }
