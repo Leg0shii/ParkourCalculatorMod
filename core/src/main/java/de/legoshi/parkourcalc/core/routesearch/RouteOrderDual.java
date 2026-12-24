@@ -34,6 +34,9 @@ final class RouteOrderDual {
     private final int[] peakRow = new int[WALLS];
     private final int[] peakTick = new int[WALLS];
     private boolean guessing;
+    private static final double PROVEN = Double.parseDouble(System.getProperty("pkc.order.proven", "0.999"));
+    private static final double PROVEN_FROM = 1.0e-5;
+    private boolean proven;
     private int wrong;
     private static final int HALVES = 20;
     private static final double SHORTER = 0.4;
@@ -376,7 +379,7 @@ final class RouteOrderDual {
         smooth = SMOOTH;
         climb(wishX, wishZ);
         double miss = miss();
-        if (patient && !lost && miss > Math.max(SURE, bears)) {
+        if (patient && !lost && !proven && miss > Math.max(SURE, bears)) {
             Arrays.fill(price, 0, rows, 0.0);
             ramp(wishX, wishZ, LONG);
             smooth = SMOOTH;
@@ -421,15 +424,22 @@ final class RouteOrderDual {
             follow();
             int free = 0;
             double worst = 0.0;
+            double miss = 0.0;
             for (int i = 0; i < rows; i++) {
                 if (tick[i] <= lead) {
                     continue;
                 }
-                slope[i] = limit[i] - at(i) + price[i] / (2.0 * stiff);
+                double spare = limit[i] - at(i);
+                miss += spare < 0.0 ? spare * spare : 0.0;
+                slope[i] = spare + price[i] / (2.0 * stiff);
                 if (price[i] > 0.0 || slope[i] < 0.0) {
                     open[free++] = i;
                     worst = Math.max(worst, Math.abs(slope[i]));
                 }
+            }
+            proven = proves(base - now, miss);
+            if (proven) {
+                return;
             }
             if (worst < (roughly > 0.0 ? roughly : patient ? FINE : SETTLED) || base - now > stiff * hopeless) {
                 lost = base - now > stiff * hopeless;
@@ -461,6 +471,10 @@ final class RouteOrderDual {
             }
         }
         trouble("long", most, 0.0, now, 0);
+    }
+
+    private boolean proves(double paid, double miss) {
+        return patient && PROVEN > 0.0 && smooth == SMOOTH && stiff > SOFT && miss > Math.max(PROVEN_FROM, bears) && paid >= PROVEN * stiff * miss;
     }
 
     private void trouble(String how, int round, double worst, double now, int free) {
