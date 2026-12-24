@@ -1573,9 +1573,10 @@ public final class RouteChain {
             if (!caught[0] && nearest >= REACH_FAR) {
                 farReaches.merge(Arrays.<Object>asList(from.node, reached(to)), 1, Integer::sum);
             }
-            grabNanos += REACH_FREE ? WorkClock.nanos() - sliced : 0L;
             told.append(String.format(Locale.ROOT, " reach%s:%d(%.2f)", caught[0] ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
-            return caught[0] || reachesFromBefore(nearest);
+            boolean lands = caught[0] || reachesFromBefore(nearest);
+            grabNanos += REACH_FREE ? WorkClock.nanos() - sliced : 0L;
+            return lands;
         }
 
         private boolean reachesFromBefore(double nearest) {
