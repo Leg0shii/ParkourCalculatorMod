@@ -534,6 +534,7 @@ public final class RouteSearchController {
     private CheckJob checkJob;
     private CheckJob checked;
     private boolean checksInSteps;
+    private RemoteCheck remoteCheck;
     private RowsBack.Fit backFit;
     private boolean backHeld;
     private int backTicks;
@@ -821,9 +822,51 @@ public final class RouteSearchController {
         return probe == null ? "" : probe.rules().version;
     }
 
+    private boolean checksRemoteInSteps(RouteHelperWire.Route r) {
+        return CHECK_STEP_NANOS > 0L && r.rows.size() >= CHECK_STEPS_FROM && r.lead == 0 && r.first == searchEnd && r.blocks.isEmpty();
+    }
+
+    private final class RemoteCheck {
+        final RouteHelperWire.Route route;
+        final long began = System.nanoTime();
+        private Checkpoint at = searchStart;
+        private int tick;
+        private boolean lands;
+
+        RemoteCheck(RouteHelperWire.Route route) {
+            this.route = route;
+        }
+
+        boolean step() {
+            return mc.runOnServerThread(this::play);
+        }
+
+        private boolean play() {
+            long until = System.nanoTime() + CHECK_STEP_NANOS;
+            simulator.restoreCheckpoint(at);
+            try {
+                while (tick < route.rows.size()) {
+                    simulator.setBlockPatches(searchPatches.at(searchEnd + tick));
+                    simulator.applyInput(route.rows.get(tick));
+                    simulator.tick();
+                    tick++;
+                    if (tick < route.rows.size() && System.nanoTime() >= until) {
+                        at = simulator.saveCheckpoint();
+                        return false;
+                    }
+                }
+            } finally {
+                simulator.setBlockPatches(Collections.<BlockPatch>emptyList());
+            }
+            lands = goal.reached(RouteProbe.read(simulator));
+            return true;
+        }
+    }
+
     private void forgetRemote() {
         RouteHelper.Run r = remote;
         remote = null;
+        remoteCheck = null;
         remoteRefused = false;
         remoteOffers = false;
         if (r != null) r.forget();
@@ -901,8 +944,18 @@ public final class RouteSearchController {
             failure = null;
             return;
         }
-        RouteHelperWire.Route route = r.take();
-        if (route != null) showRemote(route);
+        if (remoteCheck == null) {
+            RouteHelperWire.Route route = r.take();
+            if (route != null && checksRemoteInSteps(route)) remoteCheck = new RemoteCheck(route);
+            else if (route != null) showRemote(route);
+        }
+        if (remoteCheck != null) {
+            if (remoteCheck.step()) {
+                showRemote(remoteCheck.route);
+                remoteCheck = null;
+            }
+            return;
+        }
         if (!over) return;
         nothingToPress = s.nothingToPress;
         if (liveTicks > 0) {
@@ -1012,9 +1065,10 @@ public final class RouteSearchController {
         List<BlockOverride> own = new ArrayList<BlockOverride>(searchOverrides);
         own.addAll(r.blocks);
         blocks.replaceAll(own);
-        long began = System.nanoTime();
-        boolean lands = passes(0, r.rows, r.blocks.isEmpty() ? searchPatches : row -> blocks.patchesAtRow(row));
-        stage(lands ? "verify" : "verify-failed", began, r.rows.size(), lands ? r.rows.size() : 0);
+        RemoteCheck done = remoteCheck != null && remoteCheck.route == r ? remoteCheck : null;
+        long began = done != null ? done.began : System.nanoTime();
+        boolean lands = done != null ? done.lands : passes(0, r.rows, r.blocks.isEmpty() ? searchPatches : row -> blocks.patchesAtRow(row));
+        stage(!lands ? "verify-failed" : done != null ? "verify in steps" : "verify", began, r.rows.size(), lands ? r.rows.size() : 0);
         if (!lands) {
             remoteRefused = true;
             return;
