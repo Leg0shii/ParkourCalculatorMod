@@ -292,6 +292,7 @@ final class RouteOrderLane {
     private RouteOrderLabel without(FastPlayer start, List<double[]> rects, RouteOrderLabel end, double[][] real, boolean rests) {
         RouteOrderLabel out = end;
         while (!stopped.getAsBoolean()) {
+            out = hung(start, rects, out);
             RouteOrderLabel was = out;
             boolean again = was == looped;
             if (!again) {
@@ -335,6 +336,35 @@ final class RouteOrderLane {
             }
         }
         return out;
+    }
+
+    private final Set<List<Object>> hangs = new HashSet<List<Object>>();
+
+    private RouteOrderLabel hung(FastPlayer start, List<double[]> rects, RouteOrderLabel was) {
+        List<RouteOrderLabel> chain = was.chain();
+        boolean asks = false;
+        for (int i = 0; RouteOrderTune.HANGS > 0 && i < chain.size(); i++) {
+            PlanReach.Leg leg = chain.get(i).leg;
+            if (leg != null && leg.climb != null && leg.climb.touch - leg.climb.enter >= RouteOrderTune.HANGS) {
+                List<Object> key = new ArrayList<Object>();
+                for (RouteOrderLabel to : chain.subList(Math.max(0, i - 2), Math.min(chain.size(), i + 2))) {
+                    key.addAll(Arrays.<Object>asList(to.surface, to.run, to.tick - to.leaves()));
+                }
+                asks |= hangs.add(key);
+            }
+        }
+        if (!asks || stopped.getAsBoolean()) {
+            return was;
+        }
+        steers(start, rects, was.tick - 1);
+        search.nearly.clear();
+        search.ends.clear();
+        search.ends.add(was);
+        config.hangs = true;
+        search.tune();
+        config.hangs = false;
+        search.ends.removeIf(label -> label.tick >= was.tick);
+        return landed(start, rects, was, "HANGS");
     }
 
     private static final boolean CLOSE_LATE = !"false".equals(System.getProperty("pkc.order.closeLate"));

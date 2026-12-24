@@ -61,6 +61,7 @@ final class RouteOrder {
         boolean cheap;
         int sooner = Integer.MAX_VALUE;
         boolean brief;
+        boolean hangs;
         int patience = Integer.MAX_VALUE;
         int hard = 8;
         double miss = 1.0e-5;
@@ -3057,6 +3058,7 @@ final class RouteOrder {
             tune.note = config.note;
             tune.cheap = config.cheap;
             tune.brief = config.brief;
+            tune.hangs = config.hangs;
             tune.patience = config.patience;
             tune.limit = config.once ? config.quickly : tune.limit;
             tune.others = this::others;
