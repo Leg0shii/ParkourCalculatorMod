@@ -38,7 +38,12 @@ final class RouteCalmJob {
 
     static Answer outside(RouteKeeper.Ask ask, FastWorld base, List<InputRow> known, boolean quick, BooleanSupplier stopped) throws IOException {
         if (!ON || Sines.kind() == Sines.Kind.ASKED) return null;
-        DataInputStream in = RouteHelper.calm(b -> {
+        DataInputStream in = RouteHelper.calm(job(ask, base, known, quick), stopped);
+        return in == null ? null : answer(in);
+    }
+
+    static RouteHelperWire.Writer job(RouteKeeper.Ask ask, FastWorld base, List<InputRow> known, boolean quick) {
+        return b -> {
             RouteHelperWire.world(b, base);
             RouteHelperWire.start(b, ask.from);
             RouteHelperWire.rows(b, ask.before == null ? Collections.<InputRow>emptyList() : Collections.singletonList(ask.before));
@@ -49,8 +54,11 @@ final class RouteCalmJob {
             b.writeDouble(region.min.y == region.max.y ? region.min.y : Double.NaN);
             RouteHelperWire.rows(b, known);
             b.writeBoolean(quick);
-        }, stopped);
-        if (in == null || !in.readBoolean()) return null;
+        };
+    }
+
+    static Answer answer(DataInputStream in) throws IOException {
+        if (!in.readBoolean()) return null;
         Answer a = new Answer();
         a.before = in.readDouble();
         a.after = in.readDouble();
