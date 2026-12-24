@@ -12,6 +12,7 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
@@ -23,6 +24,7 @@ final class RouteKeeper {
     private static final long PATIENCE_NANOS = 20_000_000_000L;
     private static final int MOST_TICKS = 600;
     private static final double NEAR_GOAL = 3.0;
+    private static final int MOST_TRIED = 4;
     private static final int MOST_NEAR = 6;
 
     static final class Ask {
@@ -152,21 +154,18 @@ final class RouteKeeper {
         return at == null ? null : mc.runOnServerThread(() -> FastRoute.Start.read(simulator, at));
     }
 
-    Match find(Ask ask, int cap, List<InputRow> present) {
-        Match best = null;
+    List<Match> find(Ask ask, int cap, List<InputRow> present) {
+        List<Match> out = new ArrayList<Match>();
         for (RouteKept k : store.to(ask.goal)) {
             int from = k.after == ask.after && k.rules.equals(ask.rules) ? k.at(ask.start) : -1;
             if (from < 0 || from > 0 && (k.after != 0L || k.blocks == RouteBlocks.UNKNOWN)) continue;
             Match m = new Match(k, from);
-            if (m.ticks() > cap || best != null && !leads(m, best)) continue;
-            best = m;
+            if (m.ticks() > cap || !k.finished || !k.build.equals(store.build())) continue;
+            m.shown = same(present, k, from);
+            out.add(m);
         }
-        if (best == null) return null;
-        RouteKept k = best.kept;
-        boolean usable = k.finished && k.build.equals(store.build());
-        if (!usable) return null;
-        best.shown = same(present, k, best.from);
-        return best;
+        out.sort(Comparator.comparingInt(Match::ticks).thenComparingInt(m -> m.from).thenComparingDouble(m -> m.kept.rough));
+        return out.size() > MOST_TRIED ? out.subList(0, MOST_TRIED) : out;
     }
 
     static boolean joins(Ask ask, Match known) {
@@ -175,12 +174,6 @@ final class RouteKeeper {
 
     List<RouteKept> near(Ask ask) {
         return store.near(ask.place, RouteKept.region(ask.where.region()), ask.rules, NEAR_GOAL, MOST_NEAR);
-    }
-
-    private boolean leads(Match a, Match b) {
-        if (a.ticks() != b.ticks()) return a.ticks() < b.ticks();
-        if (a.kept.finished != b.kept.finished) return a.kept.finished;
-        return a.from < b.from;
     }
 
     private static boolean same(List<InputRow> present, RouteKept k, int from) {

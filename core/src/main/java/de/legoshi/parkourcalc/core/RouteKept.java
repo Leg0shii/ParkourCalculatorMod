@@ -56,8 +56,9 @@ final class RouteKept {
     boolean around(Vec3dCore from, double[] goal, double reach) {
         if (from.x < box[0] || from.y < box[1] || from.z < box[2] || from.x > box[3] + 1 || from.y > box[4] + 1 || from.z > box[5] + 1) return false;
         for (int i = 0; i < 6; i++) {
-            boolean open = Double.isNaN(region[i]) || Double.isInfinite(region[i]);
-            if (open ? i % 3 != 1 && Double.compare(region[i], goal[i]) != 0 : Math.abs(region[i] - goal[i]) > reach) return false;
+            double apart = region[i] == goal[i] ? 0.0 : Math.abs(region[i] - goal[i]);
+            boolean open = Double.isNaN(apart) || Double.isInfinite(apart);
+            if (open ? i % 3 != 1 : apart > reach) return false;
         }
         return true;
     }
@@ -100,7 +101,7 @@ final class RouteKept {
         if (finished != old.finished) return finished;
         if (derived != old.derived) return !derived;
         if (joint.length > 0) return true;
-        return rough <= old.rough || blocks != old.blocks || !build.equals(old.build);
+        return rough <= old.rough || !build.equals(old.build);
     }
 
     byte[] pack() {

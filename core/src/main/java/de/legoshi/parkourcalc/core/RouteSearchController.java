@@ -985,7 +985,7 @@ public final class RouteSearchController {
                 stage(remoteRefused ? "known route refused by the game" : exact ? "kept route: the blocks have changed" : "near routes [" + ((RouteNearRun) r).note() + "]",
                         System.nanoTime(), 0, 0);
                 if (!exact) hint = ((RouteNearRun) r).hint();
-                if (remoteRefused && exact) keeper.drop(((RouteKeptRun) r).kept);
+                if (remoteRefused && exact) keeper.drop(((RouteKeptRun) r).kept());
                 searchesAnew(exact ? KEPT_NEAR : KEPT_NONE);
                 return;
             }
@@ -1030,28 +1030,30 @@ public final class RouteSearchController {
         FastRoute.Start joined = joinLead > 0 ? keeper.read(e - joinLead) : null;
         keptAsk = new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), goal, pressesButtons.getAsBoolean() ? 1 : 0, after,
                 joinLead, joined == null ? 0L : RouteKept.startHash(joined, null), searchPatches, keptRules);
-        RouteKeeper.Match known = keptFrom > 0 ? null : keeper.find(keptAsk, spanCap, span ? copies(inputData.getRows().subList(e, next)) : Collections.<InputRow>emptyList());
-        boolean trusts = keptAsk.after == 0L && (known == null || !known.shown);
-        if (known != null && known.shown) known = null;
-        List<RouteKept> near = known != null || !NEAR || keptFrom >= KEPT_NONE ? Collections.<RouteKept>emptyList() : keeper.near(keptAsk);
-        if (known == null && near.isEmpty()) return false;
+        List<RouteKeeper.Match> known = keptFrom > 0 ? Collections.<RouteKeeper.Match>emptyList() : keeper.find(keptAsk, spanCap, span ? copies(inputData.getRows().subList(e, next)) : Collections.<InputRow>emptyList());
+        boolean shown = false;
+        for (RouteKeeper.Match m : known) shown |= m.shown;
+        boolean trusts = keptAsk.after == 0L && !shown;
+        if (shown) known = Collections.<RouteKeeper.Match>emptyList();
+        List<RouteKept> near = !known.isEmpty() || !NEAR || keptFrom >= KEPT_NONE ? Collections.<RouteKept>emptyList() : keeper.near(keptAsk);
+        if (known.isEmpty() && near.isEmpty()) return false;
         RouteHelperWire.Press p = new RouteHelperWire.Press();
         p.start = e;
         p.end = next;
         p.span = span;
         asked = p;
         endAt = e;
-        if (known == null) {
-            RouteNearRun bends = new RouteNearRun(keptAsk, near, spanCap, MAX_TICKS, trusts);
+        if (known.isEmpty()) {
+            RouteNearRun bends = new RouteNearRun(keptAsk, near, spanCap, MAX_TICKS, trusts, keeper.store().build());
             remote = bends;
             bends.begin(crew, mc);
             stage("near routes, " + near.size() + " known", began, 0, 0);
             return true;
         }
-        RouteKeptRun run = new RouteKeptRun(known.kept, known.from, e, RouteKeeper.joins(keptAsk, known));
+        RouteKeptRun run = new RouteKeptRun(keptAsk, known);
         remote = run;
-        run.begin(crew, mc, searchPatches);
-        stage("kept route from tick " + known.from, began, 0, known.ticks());
+        run.begin(crew, mc);
+        stage("kept route from tick " + known.get(0).from, began, 0, known.get(0).ticks());
         return true;
     }
 

@@ -2,38 +2,45 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
+import java.util.List;
 
 final class RouteKeptRun implements RouteRun {
 
     static final String SOURCE = "kept";
 
-    final RouteKept kept;
-    private final int from;
-    private final int first;
-    private final boolean joins;
+    private final RouteKeeper.Ask ask;
+    private final List<RouteKeeper.Match> known;
+    private volatile RouteKeeper.Match match;
     private volatile RouteHelperWire.State state = new RouteHelperWire.State();
     private volatile boolean broken;
     private volatile boolean stopped;
     private RouteHelperWire.Route next;
     private RouteHelperWire.Route joint;
 
-    RouteKeptRun(RouteKept kept, int from, int first, boolean joins) {
-        this.kept = kept;
-        this.from = from;
-        this.first = first;
-        this.joins = joins;
+    RouteKeptRun(RouteKeeper.Ask ask, List<RouteKeeper.Match> known) {
+        this.ask = ask;
+        this.known = known;
     }
 
-    void begin(RouteCrew crew, MinecraftAccess mc, RouteSearch.Patches patches) {
+    RouteKept kept() {
+        RouteKeeper.Match m = match;
+        return m == null ? null : m.kept;
+    }
+
+    void begin(RouteCrew crew, MinecraftAccess mc) {
         crew.urgent("pkc-route-kept", () -> {
             try {
-                long now = RouteBlocks.hash(mc, kept.box, patches, first - from, kept.ticks(), () -> stopped);
-                if (now == kept.blocks && !stopped) offer();
-                else broken = !stopped;
+                for (RouteKeeper.Match m : known) {
+                    long now = stopped ? RouteBlocks.UNKNOWN : RouteBlocks.hash(mc, m.kept.box, ask.patches, ask.first - m.from, m.kept.ticks(), () -> stopped);
+                    if (now != m.kept.blocks || stopped) continue;
+                    match = m;
+                    offer(m.kept, m.from);
+                    return;
+                }
+                broken = !stopped;
             } catch (RuntimeException e) {
                 broken = true;
             } finally {
@@ -42,7 +49,9 @@ final class RouteKeptRun implements RouteRun {
         }).start();
     }
 
-    private void offer() {
+    private void offer(RouteKept kept, int from) {
+        int first = ask.first;
+        boolean joins = RouteKeeper.joins(ask, match);
         RouteHelperWire.Route plain = kept.route();
         plain.first = first;
         plain.source = SOURCE;

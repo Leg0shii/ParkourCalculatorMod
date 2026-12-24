@@ -27,6 +27,7 @@ final class RouteNearRun implements RouteRun {
     private final int cap;
     private final int rows;
     private final boolean trusts;
+    private final String version;
     private volatile RouteHelperWire.State state = new RouteHelperWire.State();
     private volatile boolean broken;
     private volatile boolean stopped;
@@ -37,12 +38,13 @@ final class RouteNearRun implements RouteRun {
     private List<InputRow> best;
     private volatile List<InputRow> hint;
 
-    RouteNearRun(RouteKeeper.Ask ask, List<RouteKept> near, int cap, int rows, boolean trusts) {
+    RouteNearRun(RouteKeeper.Ask ask, List<RouteKept> near, int cap, int rows, boolean trusts, String version) {
         this.ask = ask;
         this.near = near;
         this.cap = cap;
         this.rows = rows;
         this.trusts = trusts;
+        this.version = version;
     }
 
     void begin(RouteCrew crew, MinecraftAccess mc) {
@@ -78,7 +80,7 @@ final class RouteNearRun implements RouteRun {
             int[] keys = new int[known.size()];
             float[] yaws = new float[known.size()];
             new WaveRoute(base, from, ask.where, null, ask.before).timeline(timeline).played(known, keys, yaws);
-            search.add(player(from), keys, yaws, trusts && k.finished && !k.derived && k.after == 0L && k.goal == ask.goal && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
+            search.add(player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && k.goal == ask.goal && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
         }
         RouteMemory.Route bent = search.bent();
         note = search.note();

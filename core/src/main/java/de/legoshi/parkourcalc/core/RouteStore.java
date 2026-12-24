@@ -28,6 +28,7 @@ final class RouteStore {
     private static final int VERSION = 2;
     private static final int HEAD = 8;
     private static final long MOST_BYTES = Long.getLong("pkc.route.keptBytes", 16L << 20);
+    private static final int MOST_WORLDS = 3;
     private static final int MOST_RECORD = 1 << 20;
 
     private final Path file;
@@ -111,11 +112,17 @@ final class RouteStore {
     }
 
     private boolean put(RouteKept fresh) {
+        List<RouteKept> others = new ArrayList<RouteKept>();
         for (RouteKept old : to(fresh.goal)) {
             if (!fresh.replaces(old)) continue;
+            if (fresh.blocks != old.blocks || !java.util.Arrays.equals(fresh.box, old.box)) {
+                others.add(old);
+                continue;
+            }
             if (!fresh.better(old)) return false;
             drop(old);
         }
+        while (others.size() >= MOST_WORLDS) drop(others.remove(0));
         byGoal.computeIfAbsent(fresh.goal, g -> new ArrayList<RouteKept>()).add(fresh);
         order.add(fresh);
         held += size(fresh);
