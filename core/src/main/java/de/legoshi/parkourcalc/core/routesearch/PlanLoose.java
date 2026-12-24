@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -15,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 public final class PlanLoose {
 
@@ -230,7 +232,7 @@ public final class PlanLoose {
             throw (CancellationException) problem;
         }
         if (problem != null) {
-            throw new IllegalStateException("loose plan search failed: " + problem, problem);
+            throw new IllegalStateException("loose plan search failed: " + problem + " at " + Arrays.stream(problem.getStackTrace()).limit(4).map(StackTraceElement::toString).collect(Collectors.joining(" < ")), problem);
         }
     }
 
