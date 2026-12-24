@@ -36,6 +36,11 @@ final class RouteAtlasFeed {
     private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.atlas.catches"));
     private static final int BACK = Integer.getInteger("pkc.atlas.catchBack", 2);
     private static final double[] UPS = {0.0, 1.0, 2.0, -1.0};
+    private static final boolean HOPS = Boolean.getBoolean("pkc.atlas.catchHops");
+    static final double WANTED = Double.parseDouble(System.getProperty("pkc.atlas.wanted", "60"));
+    private final Set<List<Integer>> wanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final boolean HASTENS = !"false".equals(System.getProperty("pkc.atlas.hastens"));
+    private int hastened;
     private static final double HELD = 0.005;
     private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 120L);
     private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
@@ -109,7 +114,11 @@ final class RouteAtlasFeed {
             }
             climb.end = null;
             climb.goes();
+            boolean was = dry;
             dry = climb.dry() && ahead == null;
+            if (dry && !was) {
+                note.accept(String.format(Locale.ROOT, "atlas dry after %.2f s", (spent + WorkClock.nanos() - t0) / 1.0e9));
+            }
             return true;
         } finally {
             spent += WorkClock.nanos() - t0;
@@ -229,6 +238,10 @@ final class RouteAtlasFeed {
         return known;
     }
 
+    boolean wants(PlanLadder ladder) {
+        return !wanted.isEmpty() && wanted.contains(Arrays.asList(ladder.x, ladder.z));
+    }
+
     private void catches(RouteOrderLabel at, RouteOrder.Step step) {
         PlanLadder ladder = search.scene.map.ladders[step.ladder];
         if (at.surface < 0 || at.bounce > 0.0 || !caught.add(Arrays.<Object>asList(at, ladder.x, ladder.z))) {
@@ -240,17 +253,33 @@ final class RouteAtlasFeed {
         boolean hangs = false;
         RouteOrderLabel from = at;
         List<AABB> pads = new ArrayList<AABB>();
+        RouteOrderLabel quick = HASTENS ? climb.hastens(at, ladder.x + 0.5, ladder.z + 0.5) : null;
+        Landed there = quick == null ? null : lands(quick);
+        if (there != null) {
+            hangs = catches(there, Collections.singletonList(holding(RouteTailSpeed.grown(climb.chain.place(quick.node), climb.chain.together(quick.node)), there.player)), ladder, height);
+            hastened += hangs ? 1 : 0;
+            if (READS) {
+                note.accept(String.format(Locale.ROOT, "hastened %d v %.3f %.3f %s", at.tick, there.player.motionX, there.player.motionZ, hangs));
+            }
+        }
         for (int back = 0; back < BACK && !hangs && from.before != null && from.surface >= 0 && from.bounce <= 0.0 && !over.getAsBoolean(); back++) {
-            Landed there = landed(from);
+            there = landed(from);
             pads.add(0, RouteTailSpeed.grown(climb.chain.place(from.node), climb.chain.together(from.node)));
             if (there != null) {
                 List<AABB> own = new ArrayList<AABB>(pads);
                 own.set(0, holding(pads.get(0), there.player));
                 hangs = catches(there, own, ladder, height);
+                if (HOPS && !hangs && back == 0) {
+                    own.add(0, own.get(0));
+                    hangs = catches(there, own, ladder, height);
+                }
             }
             from = from.before;
         }
         this.hangs += hangs ? 1 : 0;
+        if (!hangs) {
+            wanted.add(Arrays.asList(ladder.x, ladder.z));
+        }
         moved = hangs ? spent : moved;
         catchNanos += WorkClock.nanos() - t0;
         note.accept(String.format(Locale.ROOT, "atlas %s ladder %d %d from %d in %.2f s%s", hangs ? "hangs on" : "misses", ladder.x, ladder.z, at.tick, (WorkClock.nanos() - t0) / 1.0e9, search.ticks(at)));

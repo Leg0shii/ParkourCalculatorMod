@@ -3198,7 +3198,7 @@ public final class RouteChain {
         double least = Double.POSITIVE_INFINITY;
         for (Leg leg : legs) {
             if (leg.to != null && leg.from.node.bare <= front + RouteAtlasFeed.FRONT_WIDE && !leg.busy && !leg.done && !leg.waits() && !leg.hopeless()) {
-                double rank = leg.from.tick + leg.least + leg.to.bare + RouteAtlasFeed.FRONT_PRICE * leg.nanos / 1.0e9;
+                double rank = leg.from.tick + leg.least + leg.to.bare + RouteAtlasFeed.FRONT_PRICE * leg.nanos / 1.0e9 - (leg.grabs && atlas.wants(map.map.ladders[leg.to.ladder]) ? RouteAtlasFeed.WANTED : 0.0);
                 if (rank < least) {
                     least = rank;
                     best = leg;
