@@ -149,6 +149,8 @@ public final class RouteHelperMain {
             if (rig != null) rig.controller.cancel();
         } else if (m.type == RouteHelperWire.FREE) {
             if (rig != null) rig.controller.free(m.in.readInt());
+        } else if (m.type == RouteHelperWire.PAUSE) {
+            if (rig != null) rig.controller.pause();
         } else if (m.type == RouteHelperWire.FORGET) {
             forget();
         }

@@ -17,6 +17,7 @@ final class RouteNearRun implements RouteRun {
     private static final long LONG_WORK = Long.getLong("pkc.route.nearTickWork", 20_000L);
     private static final boolean ALWAYS = Boolean.getBoolean("pkc.route.nearAlways");
     private static final boolean CALMS = !"false".equals(System.getProperty("pkc.route.nearCalms"));
+    private static final boolean QUICK = Boolean.getBoolean("pkc.route.nearQuick");
     private static final int CALM_PASSES = Integer.getInteger("pkc.route.nearPasses", 3);
 
     private final RouteKeeper.Ask ask;
@@ -66,6 +67,12 @@ final class RouteNearRun implements RouteRun {
         }).start();
     }
 
+    private boolean sameGoal(RouteKept k) {
+        if (k.goal == ask.goal) return true;
+        RouteHelperWire.Route r = k.route();
+        return ask.kind == 0 && r.clicks.length == 0 && r.blocks.isEmpty() && k.holds(RouteKept.region(ask.where.region()));
+    }
+
     private void run(MinecraftAccess mc) {
         RouteWay here = RouteWay.read(ask, mc, rows);
         if (here == null || stopped) {
@@ -83,7 +90,7 @@ final class RouteNearRun implements RouteRun {
             int[] keys = new int[known.size()];
             float[] yaws = new float[known.size()];
             new WaveRoute(base, from, ask.where, null, ask.before).timeline(timeline).played(known, keys, yaws);
-            search.add(here.player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && k.goal == ask.goal && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
+            search.add(here.player(from), keys, yaws, trusts && k.finished && k.build.equals(version) && !k.derived && k.after == 0L && sameGoal(k) && k.blocks == RouteBlocks.hash(mc, k.box, ask.patches, ask.first, k.ticks(), () -> stopped));
         }
         RouteMemory.Route bent = search.bent();
         note = search.note();
@@ -103,9 +110,10 @@ final class RouteNearRun implements RouteRun {
         note = search.note();
         if (!CALMS || stopped) return;
         for (int pass = 0; pass < CALM_PASSES && !stopped; pass++) {
-            boolean calmer = offer(here.calmer(best, true));
+            boolean quick = pass == 0 || QUICK;
+            boolean calmer = offer(here.calmer(best, quick));
             note += ", " + here.note();
-            if (!calmer || here.settled()) return;
+            if ((!calmer || here.settled()) && (QUICK || !quick)) return;
         }
     }
 

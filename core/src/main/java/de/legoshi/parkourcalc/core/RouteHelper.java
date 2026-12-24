@@ -150,6 +150,10 @@ final class RouteHelper {
             send(RouteHelperWire.FREE, RouteHelperWire.pack(b -> b.writeInt(threads)));
         }
 
+        void pause() {
+            tell(RouteHelperWire.PAUSE);
+        }
+
         @Override
         public void stop() {
             stopped = true;
