@@ -283,6 +283,7 @@ public final class RouteChain {
     private static final double FAR_MISS = Double.parseDouble(System.getProperty("pkc.route.chainFarMiss", "3"));
     private static final boolean VANGUARD_CLIMBS = !"false".equals(System.getProperty("pkc.route.chainVanguardClimbs"));
     private static final int VANGUARD_SOONER = 2;
+    private static final boolean VANGUARD_SPRINGS = !"false".equals(System.getProperty("pkc.route.chainVanguardSprings"));
     private static final boolean MEND_BACK = !"false".equals(System.getProperty("pkc.route.chainMendBack"));
     private static final int VANGUARD_SHORT = 20;
     private static final int UNMEASURED_LONG = 40;
@@ -2766,6 +2767,10 @@ public final class RouteChain {
         return mine > best && mine < Double.POSITIVE_INFINITY;
     }
 
+    private static boolean flat(Stop stop) {
+        return VANGUARD_SPRINGS ? dull(stop) : poor(stop);
+    }
+
     private static boolean dull(Stop stop) {
         return stop.node.bounce > PlanReach.BOUNCE && stop.player.motionY <= PlanReach.BOUNCE || poor(stop);
     }
@@ -3331,7 +3336,7 @@ public final class RouteChain {
 
     private boolean leads(Leg leg) {
         boolean plain = !leg.looks && !leg.mends && !leg.runs && !leg.grabs && !leg.swims && !leg.further && !leg.joint && !leg.stays;
-        return plain && !leg.skips() && leg.landed == Integer.MAX_VALUE && leg.to != null && front(leg.to) < front(leg.from.node) + config.frontier && led.getOrDefault(key(leg.from, leg.to), 0L) < VANGUARD_NANOS * holds(leg.from, leg.to);
+        return plain && !flat(leg.from) && !leg.skips() && leg.landed == Integer.MAX_VALUE && leg.to != null && front(leg.to) < front(leg.from.node) + config.frontier && led.getOrDefault(key(leg.from, leg.to), 0L) < VANGUARD_NANOS * holds(leg.from, leg.to);
     }
 
     private int holds(Stop from, RouteChainMap.Node to) {
@@ -3392,7 +3397,7 @@ public final class RouteChain {
         }
         double nearest = Double.POSITIVE_INFINITY;
         for (Stop stop : stops) {
-            nearest = poor(stop) || begins + stop.tick > stop.node.latest ? nearest : Math.min(nearest, front(stop.node));
+            nearest = flat(stop) || begins + stop.tick > stop.node.latest ? nearest : Math.min(nearest, front(stop.node));
         }
         hurries(nearest + VANGUARD_NEAR);
         int running = 0;
@@ -3442,7 +3447,7 @@ public final class RouteChain {
 
     private boolean catches(Leg leg) {
         boolean first = leg.grabs && !leg.swims && !leg.busy && !leg.done && leg.nanos == 0L && leg.next == 0;
-        return first && front(leg.to) < front(leg.from.node) + GRAB_LOOSE && !leg.waits() && !leg.hopeless();
+        return first && !flat(leg.from) && front(leg.to) < front(leg.from.node) + GRAB_LOOSE && !leg.waits() && !leg.hopeless();
     }
 
     private void hurries(double most) {
