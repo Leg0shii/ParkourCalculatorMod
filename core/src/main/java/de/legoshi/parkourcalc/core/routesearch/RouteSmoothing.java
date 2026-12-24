@@ -43,6 +43,7 @@ public final class RouteSmoothing {
     private double least;
     private Way waiting;
     private long shownAt;
+    private long gainedNanos;
     private int offers;
     private int wrong;
     private String failed = "";
@@ -116,7 +117,7 @@ public final class RouteSmoothing {
             failed = " threw " + e;
         }
         show(true);
-        return String.format(Locale.ROOT, "smoother %.2f to %.2f in %.2f core s, %d offers, %d wrong%s", before, least, task.spentNanos() / 1.0e9, offers, wrong, failed);
+        return String.format(Locale.ROOT, "smoother %.2f to %.2f in %.2f core s, last gain at %.2f, %d offers, %d wrong%s", before, least, task.spentNanos() / 1.0e9, gainedNanos / 1.0e9, offers, wrong, failed);
     }
 
     private double rank(int[] keys, float[] yaws) {
@@ -142,6 +143,7 @@ public final class RouteSmoothing {
         synchronized (this) {
             if (!(way.worth < least - GAIN)) return;
             least = way.worth;
+            gainedNanos = task.spentNanos();
             waiting = way;
         }
         show(false);

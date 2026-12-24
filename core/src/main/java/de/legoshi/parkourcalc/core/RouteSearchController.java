@@ -178,6 +178,8 @@ public final class RouteSearchController {
     private static final double ENGINE_LEAST_SHARE = 0.6;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
+    private static final double ENGINE_CATCH_UP = Double.parseDouble(System.getProperty("pkc.route.engineCatchUp", "1.3"));
+    private static final long ENGINE_CATCH_UP_NANOS = Long.getLong("pkc.route.engineCatchUpMs", 300L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
     private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.55"));
@@ -3761,6 +3763,7 @@ public final class RouteSearchController {
         engineSettled = 0;
         engineProven = false;
         engineRows = null;
+        stagedOpened = false;
         engineAlone = true;
         final RouteEngine own = far ? RouteEngine.freshLong() : RouteEngine.fresh();
         final List<InputRow> near = planHint;
@@ -3779,9 +3782,14 @@ public final class RouteSearchController {
         });
         t.start();
         boolean stages = staged != null;
-        while (t.isAlive() && engineRows == known && stagedRows == null && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
+        long stagedPast = 0L;
+        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began, stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
                 && engineWaits(System.nanoTime() - began, far ? ENGINE_LONG_NANOS : probing ? ENGINE_STAGED_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
+            if (stagedPast == 0L && stagedRows != null) {
+                stagedPast = System.nanoTime() - began;
+                stagedShows(stagedRows);
+            }
             if (engineRows != known || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
             if (stages || known != null) continue;
             stages = true;
@@ -3817,6 +3825,20 @@ public final class RouteSearchController {
         return true;
     }
 
+    private static boolean engineCatchesUp(long past, long stagedPast) {
+        return ENGINE_CATCH_UP > 0.0 && (stagedPast == 0L || past < ENGINE_CATCH_UP_NANOS + ENGINE_CATCH_UP * stagedPast);
+    }
+
+    private void stagedShows(List<InputRow> rows) {
+        synchronized (laneLock) {
+            if (engineRows != null) return;
+            stagedOpened = true;
+            if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
+            firstRaw = rows;
+            openLanes(rows, "staged");
+        }
+    }
+
     private boolean engineWaits(long past, long most) {
         return past < most || past < 2L * most && crew.running().ledger().sinceMark(ENGINE_TASK) * 1.0e9 < ENGINE_LEAST_SHARE * most;
     }
@@ -3830,7 +3852,7 @@ public final class RouteSearchController {
 
     private void engineShows(List<InputRow> rows) {
         synchronized (laneLock) {
-            boolean first = engineRows == null;
+            boolean first = engineRows == null && !stagedOpened;
             engineRows = rows;
             if (engineAlone && first) {
                 firstFoundNanos = System.nanoTime();
@@ -4822,6 +4844,7 @@ public final class RouteSearchController {
     private volatile boolean engineProven;
     private volatile boolean engineTooFar;
     private volatile boolean engineJoined;
+    private volatile boolean stagedOpened;
     private volatile List<InputRow> engineRows;
     private volatile RouteEngine engine;
     private volatile Thread engineRuns;
