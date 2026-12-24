@@ -1,7 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
-import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -13,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -29,8 +29,7 @@ public class RouteTailHopsTest {
     private static final int LOW = -3;
     private static final int LAST = 3;
     private static final int VINES = 6;
-    private static final int STAYS = 6;
-    private static final int SEEDS = 5;
+    private static final int SEEDS = 8;
     private static final long WORK = 2_000_000L;
 
     @Test
@@ -82,27 +81,16 @@ public class RouteTailHopsTest {
         start.onGround = true;
         AABB floor = new AABB(new Vec3dCore(-SIDE, 1.0, -SIDE), new Vec3dCore(LAST + 1.0 + SIDE, 1.0, 1.0 + SIDE));
         AABB rung = new AABB(new Vec3dCore(VINES, 1.0, -1.0), new Vec3dCore(VINES + 1.0, 2.0, 0.0));
+        PlanLadder vines = PlanLadder.collect(world, new int[]{VINES, 0, -1}, new int[]{VINES, 3, -1}, true).get(0);
         int caught = 0;
         for (int seed = 0; seed < SEEDS; seed++) {
             List<RouteTailRun.Arrival> found = new ArrayList<RouteTailRun.Arrival>();
-            new RouteTailHops(tick -> world, start, Collections.singletonList(floor), rung, rung, 2, seed, WORK, () -> false).landings(1, found::add);
+            new RouteTailHops(tick -> world, start, Collections.singletonList(floor), rung, rung, 2, seed, WORK, () -> false).against(vines).landings(1, found::add);
             for (RouteTailRun.Arrival arrival : found) {
                 caught++;
-                assertTrue(stays(world, arrival.player.copy(), rung));
+                assertEquals(0.0, RouteChainHold.slips(tick -> world, vines, arrival.player, rung), 0.0);
             }
         }
         assertTrue(caught > 0);
-    }
-
-    private static boolean stays(FastWorld world, FastPlayer p, AABB rung) {
-        Movement189 movement = Movement189.on(world);
-        for (int t = 0; t < STAYS && !p.collidedHorizontally; t++) {
-            p.yaw = (float) Math.toDegrees(Math.atan2(p.posX - (rung.min.x + rung.max.x) / 2.0, (rung.min.z + rung.max.z) / 2.0 - p.posZ));
-            movement.tick(p, FastMovement.W | FastMovement.SPRINT);
-            if (p.posX < rung.min.x || p.posX > rung.max.x || p.posZ < rung.min.z || p.posZ > rung.max.z) {
-                return false;
-            }
-        }
-        return true;
     }
 }

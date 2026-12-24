@@ -349,6 +349,7 @@ public final class Application {
                 forwardModel, this::onUserChange, mc::getMouseSensitivity, mc::setMouseSensitivity);
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onRouteShown);
+        keepRoutes();
         routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive());
         routeSearch.setPlaceAt(row -> {
             TickState at = boxController.getState(row);
@@ -1331,6 +1332,12 @@ public final class Application {
 
     public void setSaveStore(FileSystemSaveStore saveStore) {
         saveController.setSaveStore(saveStore);
+        keepRoutes();
+    }
+
+    private void keepRoutes() {
+        FileSystemSaveStore at = saveController.getSaveStore();
+        if (RouteStore.ON && routeSearch != null && at != null) routeSearch.setKept(new RouteStore(at.getSaveDir(), String.valueOf(at.getModVersion())));
     }
 
     public FileSystemSaveStore getSaveStore() {
