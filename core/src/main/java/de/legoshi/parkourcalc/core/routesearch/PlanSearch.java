@@ -256,6 +256,9 @@ public final class PlanSearch {
     private static final boolean ODD_CORNERS = !"false".equals(System.getProperty("pkc.route.rareCorners"));
     private static final boolean RARE_WET = !"false".equals(System.getProperty("pkc.plan.rareWet"));
     private static final double ODD_SHARE = Double.parseDouble(System.getProperty("pkc.plan.rareShare", "10"));
+    private static final double ODD_SOONER = Double.parseDouble(System.getProperty("pkc.plan.rareSooner", "3"));
+    private static final double OPENING_FIRST = Double.parseDouble(System.getProperty("pkc.plan.openingFirst", "1"));
+    private static final int CATCH_PART = Integer.getInteger("pkc.plan.catchPart", 4);
     private static final double ODD_LATER = Double.parseDouble(System.getProperty("pkc.plan.rareLater", "2"));
     private static final long ODD_FROM = 1_000_000L * Long.getLong("pkc.plan.rareFromMs", 100_000L);
     private static final long NANOS_PER_WORK = 7_000L;
@@ -1518,7 +1521,7 @@ public final class PlanSearch {
         if (ask != null) {
             return corner(ask);
         }
-        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos / Math.max(1, config.threads) - checks.running(System.nanoTime()), waits, reached, limit, result.found);
+        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos / Math.max(lastTicks && nothingKnown() ? CATCH_PART : 1, config.threads) - checks.running(System.nanoTime()), waits, reached, limit, result.found);
         if (caught != null) {
             return corner(caught);
         }
@@ -1560,7 +1563,8 @@ public final class PlanSearch {
             double sooner = target / (double) firstPossibleTick;
             return sooner * sooner;
         }
-        return dryPasses ? BESIDE_SHARE : opens ? OPENING_SHARE : BARREN_SHARE;
+        double share = dryPasses ? BESIDE_SHARE : opens ? OPENING_SHARE : BARREN_SHARE;
+        return opens && lastTicks && nothingKnown() ? Math.min(share, OPENING_FIRST) : share;
     }
 
     private PriorityQueue<Task> leaping() {
@@ -1574,6 +1578,10 @@ public final class PlanSearch {
     }
 
     private boolean oddMay() {
+        Task task = lanes.get(ODD).peek();
+        if (lastTicks && ODD_SOONER > 0.0 && task.stage != Stage.MAP && task.level.target < firstPossibleTick) {
+            return oddNanos < ODD_SOONER * mainNanos;
+        }
         long late = Math.max(0L, mainNanos - (timely ? ODD_FROM : ODD_FROM / NANOS_PER_WORK));
         return oddNanos < (mainNanos - late) / ODD_SHARE + late / ODD_LATER;
     }
