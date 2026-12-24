@@ -55,7 +55,6 @@ final class FastRoute {
 
     final FastSimulator sim;
     final FastWorld world;
-    private boolean unknownSines;
     Checkpoint start;
     long snapshotNanos;
     private final List<List<BlockPatch>> lists = new ArrayList<List<BlockPatch>>();
@@ -101,7 +100,7 @@ final class FastRoute {
         FastWorld world = mc.snapshotFastWorld(box[0], box[1], box[2], box[3], box[4], box[5], patches.at(startRow));
         if (world == null) return null;
         FastRoute route = new FastRoute(world);
-        route.unknownSines = world.rules() != MovementRules.V26_3 && !Sines.follow(mc::sineAndCosine);
+        Sines.follow(mc::sineAndCosine);
         route.collectOverlays(mc, patches, startRow, rows);
         FastSimulator sim = route.sim;
         sim.setStartPosition(pos);
@@ -331,7 +330,7 @@ final class FastRoute {
     }
 
     boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
-        boolean unknown = unknownSines || hasUnknownEffect(template);
+        boolean unknown = hasUnknownEffect(template);
         if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
         int parted = parted(real, realStart, template, patches, startRow);
         return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
