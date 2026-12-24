@@ -166,8 +166,10 @@ public final class SaveController {
     }
 
     public void applySnapshotJson(String json) {
-        if (json == null) return;
-        SaveFile f = SaveIO.parseSafe(json);
+        if (json != null) applySnapshot(SaveIO.parseSafe(json));
+    }
+
+    public void applySnapshot(SaveFile f) {
         if (f == null || f.start == null) return;
         if (solverEngine != null) solverEngine.onProblemReplaced();
         boolean incremental = retriggerFrom != null && startMatches(f.start) && SaveIO.blockOverridesMatch(f, inputData);
