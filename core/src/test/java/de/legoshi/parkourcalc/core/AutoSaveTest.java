@@ -81,12 +81,13 @@ public class AutoSaveTest {
         rig.menu.tickAutoSave();
         assertFalse(rig.controller.isDirty());
 
-        Thread.sleep(2_050L);
+        rig.menu.setAutoSavePatienceNanosForTests(200_000_000L);
+        Thread.sleep(250L);
         simulating[0] = true;
         rig.controller.markDirty();
         rig.menu.tickAutoSave();
         assertTrue(rig.controller.isDirty());
-        Thread.sleep(2_050L);
+        Thread.sleep(250L);
         rig.menu.tickAutoSave();
         assertFalse(rig.controller.isDirty());
     }

@@ -69,10 +69,11 @@ public final class FileMenu {
     private final SaveController controller;
 
     private static final long AUTO_SAVE_INTERVAL_NANOS = 2L * 1_000_000_000L;
-    private static final long AUTO_SAVE_PATIENCE_NANOS = 2L * 1_000_000_000L;
+    private static final long AUTO_SAVE_PATIENCE_NANOS = 10L * 1_000_000_000L;
     private long autoSaveIntervalNanos = AUTO_SAVE_INTERVAL_NANOS;
     private long autoSaveClockNanos;
     private long autoSaveHeldNanos;
+    private long autoSavePatienceNanos = AUTO_SAVE_PATIENCE_NANOS;
     private final FilePickerPort filePicker;
     private final Settings settings;
     private final Runnable onSettingsChanged;
@@ -326,13 +327,17 @@ public final class FileMenu {
             return false;
         }
         if (autoSaveHeldNanos == 0L) autoSaveHeldNanos = now;
-        if (now - autoSaveHeldNanos < AUTO_SAVE_PATIENCE_NANOS) return true;
+        if (now - autoSaveHeldNanos < autoSavePatienceNanos) return true;
         autoSaveHeldNanos = 0L;
         return false;
     }
 
     public void setAutoSaveIntervalNanosForTests(long nanos) {
         this.autoSaveIntervalNanos = nanos;
+    }
+
+    public void setAutoSavePatienceNanosForTests(long nanos) {
+        this.autoSavePatienceNanos = nanos;
     }
 
     private void onSave() {
