@@ -2768,6 +2768,7 @@ public final class RouteSearchController {
         readRetryRows();
         boolean capped = startsInAir && !retryRange().isEmpty();
         probing = capped && fastModel;
+        engineFirst = RouteEngine.ON && fastModel && pressedAt < 0;
         if (probing) {
             startAt(e, cp, Long.MAX_VALUE, seen);
             if (fast != null) startProbe();
@@ -3362,7 +3363,10 @@ public final class RouteSearchController {
 
     private boolean engineSettles(InputRow template, ConstraintGoal g) throws InterruptedException {
         final FastRoute f = fast;
-        if (f == null || field == null) return false;
+        if (f == null || field == null) {
+            engineFirst = false;
+            return false;
+        }
         final long began = System.nanoTime();
         final FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final FastWorld base = timeline != null ? timeline[0] : f.world;
@@ -3386,8 +3390,11 @@ public final class RouteSearchController {
         synchronized (laneLock) {
             engineAlone = feed.ticks() > 0;
         }
+        engineFirst = engineAlone;
         while (engineAlone && t.isAlive()) t.join(LANE_POLL_MILLIS);
+        engineFirst = engineSettled > 0;
         if (engineSettled == 0) return portfolioStopped;
+        stopProbe();
         onlyCalm = true;
         feed.finish();
         return true;
@@ -3547,7 +3554,7 @@ public final class RouteSearchController {
 
     private boolean restsForChain() {
         RouteChainLane lane = chainLane;
-        return lane != null && lane.leads() && feed.ticks() == 0 && !portfolioStopped;
+        return engineFirst && !portfolioStopped || lane != null && lane.leads() && feed.ticks() == 0 && !portfolioStopped;
     }
 
     private List<InputRow> laneBest() {
@@ -4335,6 +4342,7 @@ public final class RouteSearchController {
 
     private volatile int engineSettled;
     private volatile boolean engineAlone;
+    private volatile boolean engineFirst;
 
     private int calmBeside(boolean rare) {
         return !feed.calming() ? 0 : RouteSmoothing.ON ? RouteSmoothing.THREADS : rare ? CALM_LIMIT / 2 : CALM_BESIDE;
@@ -5994,7 +6002,7 @@ public final class RouteSearchController {
                     hopLater = null;
                 }
                 if (portfolio && retryRow >= 0) startRetryPlan(template, g);
-            } else if (portfolio && RouteEngine.ON && pressedAt < 0 && retryRow < 0 && !probing && engineSettles(template, g)) {
+            } else if (portfolio && RouteEngine.ON && pressedAt < 0 && retryRow < 0 && engineSettles(template, g)) {
                 s.cancel();
                 s.run(1_000_000L);
                 return;
