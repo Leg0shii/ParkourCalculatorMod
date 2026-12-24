@@ -24,6 +24,7 @@ final class RouteFeed {
     private static final boolean QUICK_SKIPS = !"false".equals(System.getProperty("pkc.route.quickSkips"));
     private static final boolean QUICK_PASS = !"false".equals(System.getProperty("pkc.route.quickPass"));
 
+    private static final long LONG_FULL_AFTER_NANOS = Long.getLong("pkc.route.calmLongMs", 5000L) * 1_000_000L;
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
     private static final int FULL_BESIDE = Integer.getInteger("pkc.route.calmFullShare", 2);
     private static final long CALM_ENDS_NANOS = Long.getLong("pkc.route.calmEndsMs", 8000L) * 1_000_000L;
@@ -525,7 +526,7 @@ final class RouteFeed {
             return RAW;
         }
         if (level < FULL) {
-            long left = FULL_AFTER_NANOS - (System.nanoTime() - gainedAt);
+            long left = fullAfter() - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || alone) return FULL;
             wait(Math.max(1L, left / 1_000_000L));
             return RAW;
@@ -538,6 +539,10 @@ final class RouteFeed {
         if (closing) wait(CUT_AGAIN_MILLIS);
         else wait();
         return RAW;
+    }
+
+    private long fullAfter() {
+        return best != null && best.size() > LONG_ROUTE_TICKS ? Math.max(FULL_AFTER_NANOS, LONG_FULL_AFTER_NANOS) : FULL_AFTER_NANOS;
     }
 
     private static List<List<InputRow>> sized(WaveRoute w, List<InputRow> rows) {
