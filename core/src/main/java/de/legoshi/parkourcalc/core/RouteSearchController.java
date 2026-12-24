@@ -176,6 +176,7 @@ public final class RouteSearchController {
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
     private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 10000L) * 1_000_000L;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
+    private static final double ENGINE_SLOWED = Double.parseDouble(System.getProperty("pkc.route.engineSlowed", "1.6"));
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
     private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.55"));
@@ -3769,7 +3770,7 @@ public final class RouteSearchController {
         t.start();
         boolean stages = staged != null;
         while (t.isAlive() && engineRows == known && stagedRows == null && (far || own.firstPossibleTick() < ENGINE_FAR)
-                && System.nanoTime() - began < (far ? ENGINE_LONG_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
+                && (far ? System.nanoTime() - began < ENGINE_LONG_NANOS : engineWaits(began, staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS))) {
             t.join(LANE_POLL_MILLIS);
             if (engineRows != known || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
             if (stages || known != null) continue;
@@ -3804,6 +3805,11 @@ public final class RouteSearchController {
         onlyCalm = true;
         feed.finish();
         return true;
+    }
+
+    private boolean engineWaits(long began, long limit) {
+        long passed = System.nanoTime() - began;
+        return passed < limit || passed < limit * ENGINE_SLOWED && crew.sinceGain(ENGINE_TASK) * 1.0e9 < limit;
     }
 
     private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {
