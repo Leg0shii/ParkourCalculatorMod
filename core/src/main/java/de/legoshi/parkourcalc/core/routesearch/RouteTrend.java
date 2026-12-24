@@ -28,6 +28,9 @@ public final class RouteTrend {
 
     static final double DRIFT = Double.parseDouble(System.getProperty("pkc.route.drift", "0.1"));
     private static final double JERK_PER_POINT = 90.0;
+    private static final boolean SEAMS = Boolean.parseBoolean(System.getProperty("pkc.route.seams", "true"));
+    private static final double SEAM = 2.0;
+    private static final double TURNING = 0.5;
     private static final double FLICK_PER_POINT = 3.0;
     private static final Weights ENERGY = new Weights(Norm.L2, 0.0, 1.0, 1.0, 0.0);
     private static final Weights EASE = new Weights(Norm.L1, 0.0, 1.0, 1.0, 0.0);
@@ -627,7 +630,32 @@ public final class RouteTrend {
             place[0][t] = played[t].posX;
             place[1][t] = played[t].posZ;
         }
-        return score(origin.yaw, wrapped, place);
+        return score(origin.yaw, wrapped, place) + seam(origin, wrapped);
+    }
+
+    static double seam(FastPlayer origin, float[] yaws) {
+        double[] wrapped = new double[yaws.length];
+        for (int t = 0; t < yaws.length; t++) {
+            wrapped[t] = PlanCalm.wrap(yaws[t]);
+        }
+        return seam(origin, wrapped);
+    }
+
+    static double seam(FastPlayer origin, double[] yaw) {
+        double came = origin.turnRate;
+        if (!SEAMS || Math.abs(came) < TURNING || yaw.length == 0) {
+            return 0.0;
+        }
+        double before = origin.yaw;
+        double out = Math.abs(PlanCalm.wrap(yaw[0] - before) - came) / JERK_PER_POINT;
+        for (int t = 0; t < Math.min(yaw.length, WatchScore.SHORT_HOLD_TICKS); t++) {
+            double turn = PlanCalm.wrap(yaw[t] - before);
+            if (Math.abs(turn) >= TURNING) {
+                return turn * came < 0.0 ? out + SEAM : out;
+            }
+            before = yaw[t];
+        }
+        return out;
     }
 
     static double score(double from, double[] yaw, double[][] place) {
@@ -743,7 +771,7 @@ public final class RouteTrend {
             this.model = model;
             n = model.n;
             backs = new int[n][][];
-            led = RouteStyle.ON ? origin.turnRate : 0.0;
+            led = RouteStyle.ON || SEAMS ? origin.turnRate : 0.0;
             cells = new RouteCells(model);
             ramp = new PlanKeysRamp(model, false);
             start = new double[2][n + 1];
@@ -1003,7 +1031,7 @@ public final class RouteTrend {
         }
 
         private double own() {
-            return RouteStyle.ON ? RouteStyle.whole(origin.yaw, origin.turnRate, yaw, keys(), path.place) : score(origin.yaw, yaw, path.place);
+            return RouteStyle.ON ? RouteStyle.whole(origin.yaw, origin.turnRate, yaw, keys(), path.place) : score(origin.yaw, yaw, path.place) + seam(origin, yaw);
         }
 
         private double against(int t, double turn) {
@@ -1552,13 +1580,13 @@ public final class RouteTrend {
                     + Math.max(0.0, a - FLICK) + (way[t] * d < 0.0 ? 0.05 * a : 0.0);
         }
 
-        private void opens(double[] at, double[] price, double[][] worth, double[][] turn, boolean styled) {
+        private void opens(double[] at, double[] price, double[][] worth, double[][] turn, double reverse, boolean styled) {
             for (int j = 0; j < at.length; j++) {
                 double d = PlanCalm.wrap(at[j] - origin.yaw);
                 double far = Math.abs(d);
                 turn[j][0] = d;
-                worth[j][0] = styled ? price[j] + turned(0, d) + (led != 0.0 ? RouteStyle.JERK * (d - led) * (d - led) + RouteStyle.CHANGE * Math.abs(d - led) : 0.0)
-                        : price[j] + (way[0] * d < 0.0 ? WRONG : TRAVEL) * far + STEEP * Math.max(0.0, far - FLICK);
+                worth[j][0] = styled ? price[j] + turned(0, d) + (led != 0.0 ? eased(led, d, reverse) : 0.0)
+                        : price[j] + (way[0] * d < 0.0 ? WRONG : TRAVEL) * far + STEEP * Math.max(0.0, far - FLICK) + (led != 0.0 ? plain(led, d, reverse) : 0.0);
             }
         }
 
@@ -1615,7 +1643,7 @@ public final class RouteTrend {
             RunGroup.check();
             double[][] worth = room(worths, 0, at[0].length, 1);
             double[][] turn = room(turns, 0, at[0].length, 1);
-            opens(at[0], price[0], worth, turn, styled);
+            opens(at[0], price[0], worth, turn, reverse, styled);
             for (int t = 1; t < n; t++) {
                 int from = at[t - 1].length;
                 int to = at[t].length;
