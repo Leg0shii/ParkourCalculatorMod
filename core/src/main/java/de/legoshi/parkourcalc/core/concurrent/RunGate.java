@@ -15,6 +15,7 @@ final class RunGate {
 
     static final class Share {
         volatile double weight = 1.0;
+        volatile boolean held;
         private double pass;
     }
 
@@ -114,8 +115,9 @@ final class RunGate {
         int free = Math.max(1, most - others) - working.size();
         while (free-- > 0 && !waiting.isEmpty()) {
             boolean lets = marked() < Math.max(1, most / 2);
-            int pick = 0;
-            for (int i = 1; i < waiting.size(); i++) if (before(waiting.get(i), waiting.get(pick), lets)) pick = i;
+            int pick = -1;
+            for (int i = 0; i < waiting.size(); i++) if (!waiting.get(i).share.held && (pick < 0 || before(waiting.get(i), waiting.get(pick), lets))) pick = i;
+            if (pick < 0) return;
             Pace p = waiting.remove(pick);
             now = Math.max(now, p.share.pass);
             p.share.pass += 1.0 / p.share.weight;

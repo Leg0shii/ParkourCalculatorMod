@@ -12,7 +12,7 @@ final class RouteCrew {
     private RunGroup group = new RunGroup("pkc-route-run");
 
     private synchronized RunGroup group() {
-        RunGroup.check();
+        RunGroup.checkHalted();
         if (group.halted()) group = new RunGroup("pkc-route-run");
         return group;
     }

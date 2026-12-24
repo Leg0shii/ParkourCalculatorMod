@@ -127,4 +127,21 @@ public class RouteShownInSlicesTest {
         call("finishProgressiveSimulationNow");
         same();
     }
+
+    @Test
+    public void editsOfALongTasFollowInSlicesToo() throws Exception {
+        for (int i = ROWS; i < 2 * ROWS; i++) data.getRows().add(row(i));
+        application.runSimulation();
+        call("finishProgressiveSimulationNow");
+        same();
+        for (int row : new int[] {40, 900, 30}) {
+            data.getRows().get(row).setKeyActive(InputRow.Key.S, true);
+            call("onUserChange", row);
+            assertTrue(runner.isProgressiveActive());
+            assertTrue(boxes.size() > row + 100 && boxes.size() < row + 1000);
+            call("tickProgressiveSimulation");
+        }
+        for (int i = 0; i < 10_000 && runner.isProgressiveActive(); i++) call("tickProgressiveSimulation");
+        same();
+    }
 }

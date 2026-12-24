@@ -253,6 +253,11 @@ public final class ForgeMinecraftAccess implements MinecraftAccess {
     }
 
     @Override
+    public float[] sineAndCosine(float rad) {
+        return new float[] {MathHelper.sin(rad), MathHelper.cos(rad)};
+    }
+
+    @Override
     public Vec3dCore getLookVector(float yawDeg, float pitchDeg) {
         float f = MathHelper.cos(-yawDeg * 0.017453292F - (float) Math.PI);
         float f1 = MathHelper.sin(-yawDeg * 0.017453292F - (float) Math.PI);
