@@ -281,6 +281,17 @@ final class ThrustCamera {
         return trail(best);
     }
 
+    double style(double[][] pull, double[][] aim, double[][] weight, double stiff) {
+        double out = cost;
+        for (int i = 0; i < 2; i++) {
+            for (int t = 0; t < n; t++) {
+                double off = aim == null ? 0.0 : thrust[i][t] - aim[i][t];
+                out -= pull[i][t] * thrust[i][t] + (aim == null ? 0.0 : stiff * weight[i][t] * off * off);
+            }
+        }
+        return out;
+    }
+
     private void grow(int t, float best) {
         int size = count[t] * STATES;
         if (grown.length < size) {
