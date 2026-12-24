@@ -227,6 +227,7 @@ public final class RouteTrend {
     private double leading;
     private int least;
     private boolean brief;
+    private int looseTries = LOOSE_TRIES;
     private int ripe;
     private volatile long gainedAt;
     private volatile long movedAt;
@@ -273,6 +274,10 @@ public final class RouteTrend {
         }
         until = Math.min(latest, now + whole / LATE_PARTS);
         return true;
+    }
+
+    void looseTries(int tries) {
+        looseTries = Math.min(LOOSE_TRIES, tries);
     }
 
     void brief() {
@@ -485,7 +490,7 @@ public final class RouteTrend {
         }
         least = RAMP_FIRST * Math.min(QUIET_STARTS, starts.size());
         for (Start start : starts) {
-            ripe += start.loose ? LOOSE_TRIES : 0;
+            ripe += start.loose ? looseTries : 0;
         }
         AtomicInteger seeds = new AtomicInteger();
         field = new int[starts.size()];

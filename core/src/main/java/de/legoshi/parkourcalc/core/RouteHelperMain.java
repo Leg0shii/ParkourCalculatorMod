@@ -146,6 +146,8 @@ public final class RouteHelperMain {
             }
         } else if (m.type == RouteHelperWire.STOP) {
             if (rig != null) rig.controller.cancel();
+        } else if (m.type == RouteHelperWire.FREE) {
+            if (rig != null) rig.controller.free(m.in.readInt());
         } else if (m.type == RouteHelperWire.FORGET) {
             forget();
         }
@@ -258,7 +260,9 @@ public final class RouteHelperMain {
             controller = new RouteSearchController(inputs, state, model, blocks, this::reached, () -> { }, row -> checkpoints.tailMap(row, false).clear());
             controller.setPressesButtons(() -> p.presses, row -> row >= p.first && row - p.first < p.pitches.size() ? p.pitches.get(row - p.first) : null);
             if (p.threads > 0) controller.setFastThreads(p.threads);
+            controller.setMost(p.most);
             if (p.goalAtEnd) controller.endsAt(p.end);
+            controller.hint(p.hint);
             if (p.trims && p.keepsLater) controller.shortenSpan(p.start, p.end - 1);
             else if (p.trims) controller.shorten(p.start, p.end - 1);
             else if (p.fewer) controller.improvePress(p.start, p.end - 1);
@@ -387,6 +391,7 @@ public final class RouteHelperMain {
             FastWorld w = known.get(p);
             if (w == null) {
                 w = ask(new int[] {p.x, p.y - 1, p.z, p.x, p.y + 1, p.z}, all);
+                if (w == null) throw new IllegalStateException("no block snapshot");
                 known.put(p, w);
             }
             return w;
@@ -401,6 +406,7 @@ public final class RouteHelperMain {
             FastWorld part = beyond.get(key);
             if (part == null) {
                 part = ask(new int[] {cx << 4, cy << 4, cz << 4, (cx << 4) + 15, (cy << 4) + 15, (cz << 4) + 15}, Collections.<BlockPatch>emptyList());
+                if (part == null) throw new IllegalStateException("no block snapshot");
                 beyond.put(key, part);
             }
             return part.at(x, y, z);

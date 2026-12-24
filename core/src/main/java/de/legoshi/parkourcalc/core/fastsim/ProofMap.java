@@ -1548,7 +1548,7 @@ final class ProofMap {
     }
 
     private static List<double[]> bodies(List<FastWorld> worlds, double[] own, double low, double high, boolean bottom) {
-        Set<List<Double>> seen = new LinkedHashSet<List<Double>>();
+        List<double[]> seen = new ArrayList<double[]>();
         double half = ProofRuleLines.HALF;
         for (int x = floor(own[0] - 1.0); x <= floor(own[1] + 1.0); x++) {
             for (int z = floor(own[2] - 1.0); z <= floor(own[3] + 1.0); z++) {
@@ -1556,24 +1556,27 @@ final class ProofMap {
                     BlockKind last = null;
                     BlockKind first = worlds.get(0).at(x, y, z);
                     boolean always = true;
-                    for (FastWorld w : worlds) always &= w.at(x, y, z) == first;
-                    for (FastWorld w : worlds) {
-                        BlockKind kind = w.at(x, y, z);
+                    for (int w = 0; w < worlds.size() && always; w++) always = worlds.get(w).at(x, y, z) == first;
+                    for (int w = 0; w < (always ? 1 : worlds.size()); w++) {
+                        BlockKind kind = worlds.get(w).at(x, y, z);
                         if (kind == last) continue;
                         last = kind;
                         for (int i = 0; i < kind.boxCount; i++) {
                             double[] b = ProofRuleLines.box(kind, i, x, y, z);
                             if (bottom ? b[1] < low || b[1] > high : b[1] > high || b[4] < low) continue;
                             if (b[0] - half >= own[1] || b[3] + half <= own[0] || b[2] - half >= own[3] || b[5] + half <= own[2]) continue;
-                            seen.add(Arrays.asList(b[0] - half, b[3] + half, b[2] - half, b[5] + half, b[1], b[4], always ? 1.0 : 0.0));
+                            add(seen, new double[] {b[0] - half, b[3] + half, b[2] - half, b[5] + half, b[1], b[4], always ? 1.0 : 0.0});
                         }
                     }
                 }
             }
         }
-        List<double[]> out = new ArrayList<double[]>();
-        for (List<Double> one : seen) out.add(new double[] {one.get(0), one.get(1), one.get(2), one.get(3), one.get(4), one.get(5), one.get(6)});
-        return out;
+        return seen;
+    }
+
+    private static void add(List<double[]> seen, double[] body) {
+        for (int i = 0; i < seen.size(); i++) if (Arrays.equals(seen.get(i), body)) return;
+        seen.add(body);
     }
 
     private void rise() {

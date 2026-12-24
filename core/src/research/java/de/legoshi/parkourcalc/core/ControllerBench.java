@@ -88,6 +88,10 @@ public final class ControllerBench {
             if (line.trim().isEmpty()) continue;
             String[] f = line.trim().split("\\s+");
             if (!only.isEmpty() && !only.equals(f[0])) continue;
+            if (System.getProperty("pkc.ctl.survey") != null) {
+                NearSurvey.run(() -> new Rig(tas, base, overrides, f, threads), f[0]);
+                continue;
+            }
             if (System.getProperty("pkc.ctl.rounds") != null) {
                 HelperRounds.run(new Rig(tas, base, overrides, f, threads), f[0]);
                 continue;
@@ -101,10 +105,12 @@ public final class ControllerBench {
             for (int i = 0; i < presses; i++) {
                 if (rig == null || !same) {
                     rig = new Rig(tas, base, overrides, f, threads);
+                    if (Boolean.getBoolean("pkc.ctl.changedFirst")) rig.change();
                 } else {
+                    rig.follow(Integer.getInteger("pkc.ctl.along", 0));
                     rig.undo();
+                    rig.change();
                 }
-                if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 String how = i == 0 ? "cold" : "warm";
                 if (i == 0 && RouteHelper.ON) {
                     how = "own process";
@@ -119,6 +125,7 @@ public final class ControllerBench {
                     while (alive("pkc-route-warmup")) Thread.sleep(20L);
                     System.out.println(String.format(Locale.ROOT, "WARMUP %.1f s", (System.nanoTime() - t) / 1e9));
                 }
+                if (same) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait", "0")));
                 press(rig, f[0], how, seconds, threads);
                 if (f.length > 8) joint(rig, f, seconds, threads);
             }
@@ -132,6 +139,7 @@ public final class ControllerBench {
         System.out.println("  after press 1: " + rig.inputs.size() + " rows, route at row " + first);
         rig.goal = new String[]{f[0], f[1], f[2], f[8], f[9], f[10], f[11], f[12]};
         rig.end();
+        if (System.getProperty("pkc.ctl.wait") != null) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait")));
         press(rig, f[0] + "-second", "warm", seconds, threads);
         first = Math.min(first, rig.controller.insertedAt());
         rig.forget(first);
@@ -561,6 +569,12 @@ public final class ControllerBench {
             access = new WorldAccess(base, world, model);
             controller = new RouteSearchController(inputs, state, real, access, this::checkpoint, () -> { }, this::forget);
             controller.setFastThreads(threads);
+            String kept = System.getProperty("pkc.ctl.kept");
+            if (kept != null) {
+                RouteStore store = new RouteStore(Paths.get(kept), "bench");
+                store.openNow();
+                controller.setKept(store);
+            }
             if (Boolean.getBoolean("pkc.ctl.press")) controller.setPressesButtons(() -> true, row -> 10f);
             String opening = System.getProperty("pkc.ctl.from");
             if (opening != null) {
@@ -604,6 +618,39 @@ public final class ControllerBench {
             inputs.getRows().clear();
             for (InputRow row : before) inputs.getRows().add(row.copy());
             if (SHORTEN == 0) end();
+        }
+
+        void follow(int ticks) {
+            int first = before.size();
+            for (int i = first; i < first + ticks; i++) before.add(inputs.get(i).copy());
+            forget(first);
+        }
+
+        void change() {
+            if (System.getProperty("pkc.ctl.nudge") != null) nudge(System.getProperty("pkc.ctl.nudge"));
+            if (System.getProperty("pkc.ctl.block") != null) block(System.getProperty("pkc.ctl.block"));
+            String[] move = System.getProperty("pkc.ctl.goalMove", "").split(":");
+            if (move.length == 2) {
+                goal = goal.clone();
+                for (int i = 0; i < 4; i++) goal[3 + i] = String.valueOf(Double.parseDouble(goal[3 + i]) + Double.parseDouble(move[i / 2]));
+                state.clearConstraintsInRange(0, inputs.size());
+                inputs.getRows().remove(inputs.size() - 1);
+                end();
+            }
+        }
+
+        void block(String how) {
+            String[] part = how.split(":", 4);
+            inputs.getBlockOverrides().add(new BlockOverride(1, BlockOverride.NO_END, Integer.parseInt(part[0]), Integer.parseInt(part[1]),
+                    Integer.parseInt(part[2]), part[3], "minecraft:air"));
+        }
+
+        void nudge(String how) {
+            String[] part = how.split(":");
+            int row = before.size() - Integer.parseInt(part[0]);
+            InputRow r = inputs.getRows().get(row);
+            r.setYaw((r.getYaw() == null ? 0f : r.getYaw()) + Float.parseFloat(part[1]));
+            forget(row);
         }
 
         void wait(double seconds) throws InterruptedException {

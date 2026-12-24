@@ -242,10 +242,18 @@ final class RouteChainLane {
     }
 
     private boolean clearlyLong() {
-        return straight() >= AT_ONCE;
+        return clearlyLong(start, goal);
+    }
+
+    static boolean clearlyLong(FastPlayer start, RouteGoal goal) {
+        return straight(start, goal) >= AT_ONCE;
     }
 
     private double straight() {
+        return straight(start, goal);
+    }
+
+    private static double straight(FastPlayer start, RouteGoal goal) {
         AABB region = goal.region();
         double x = Math.max(0.0, Math.max(region.min.x - start.posX, start.posX - region.max.x));
         double z = Math.max(0.0, Math.max(region.min.z - start.posZ, start.posZ - region.max.z));

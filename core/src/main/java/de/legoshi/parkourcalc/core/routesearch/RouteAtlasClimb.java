@@ -119,10 +119,24 @@ final class RouteAtlasClimb {
             known[node.id] = new boolean[steps.size()];
             fails[node.id] = new int[steps.size()];
             for (int i = 0; i < steps.size(); i++) {
-                costs[node.id][i] = steps.get(i).ticks + (BOUNCES && steps.get(i).ladder < 0 && steps.get(i).to != node && chain.slow(node, steps.get(i).to) ? SLOW : 0.0);
+                RouteChainMap.Hop hop = steps.get(i).ladder >= 0 ? null : node.hops.get(steps.get(i).to);
+                costs[node.id][i] = steps.get(i).ticks + (hop != null && hop.refused ? REFUSED : 0.0);
             }
         }
         this.nodes.sort(Comparator.comparingDouble((RouteChainMap.Node node) -> node.left));
+    }
+
+    private static final double REFUSED = 200.0;
+
+    void refuses(Set<Integer> from, int to) {
+        for (int id : from) {
+            for (int i = 0; id < steps.length && steps[id] != null && i < steps[id].size(); i++) {
+                if (steps[id].get(i).to.id == to && steps[id].get(i).ladder < 0 && !known[id][i] && costs[id][i] < REFUSED) {
+                    costs[id][i] += REFUSED;
+                    stale = true;
+                }
+            }
+        }
     }
 
     RouteOrderLabel run() {
@@ -344,7 +358,6 @@ final class RouteAtlasClimb {
     }
 
     private static final boolean BOUNCES = !"false".equals(System.getProperty("pkc.atlas.bounces"));
-    private static final double SLOW = Double.parseDouble(System.getProperty("pkc.atlas.slow", "0"));
     private static final double WEAKER = 0.05;
     private static final double GRIPS = 2.0;
 

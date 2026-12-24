@@ -62,6 +62,7 @@ final class RouteChainOrders {
     private static final boolean RICH_LATE = !"false".equals(System.getProperty("pkc.route.ordersRichLate"));
     private static final double GAP = Double.parseDouble(System.getProperty("pkc.route.ordersGap", "0.02"));
     private static final int LEAST = 20;
+    private static final boolean ALONE = !"false".equals(System.getProperty("pkc.route.ordersAlone"));
     private static final double AROUND = 0.3;
     private static final int BEFORE_WATER = -1000;
     private static final int BEHIND = -1001;
@@ -181,6 +182,9 @@ final class RouteChainOrders {
     private int running;
     private int diving;
     private int piecing;
+    private static final double BLOCK_SHARE = Double.parseDouble(System.getProperty("pkc.route.pieceBlockShare", "0.5"));
+    private static final int PIECES_UP_TO = Integer.getInteger("pkc.route.piecesUpTo", 200);
+    private static final int PIECE_SHARE = Math.max(1, Integer.getInteger("pkc.route.pieceShare", 4));
     private final RouteChainPieces pieces;
     private int silent;
     private int reading;
@@ -493,10 +497,21 @@ final class RouteChainOrders {
         return true;
     }
 
+    private int pieceThreads() {
+        return Math.max(Math.max(1, most() / PIECE_SHARE), Math.min(pieces.blocksDue() + piecing, (int) (BLOCK_SHARE * most())));
+    }
+
+    private int heldForPieces() {
+        if (!RouteChainPieces.ON || piecesWait()) {
+            return 0;
+        }
+        return pieces.due() ? Math.max(0, pieceThreads() - piecing) : piecing == 0 ? 1 : 0;
+    }
+
     private boolean pieced() {
         RouteChainMap on;
         synchronized (this) {
-            if (map == null || piecing > 0 || running >= most() || faults > FAULTS || over.getAsBoolean() || !pieces.due()) {
+            if (map == null || piecing >= pieceThreads() || running >= most() || faults > FAULTS || over.getAsBoolean() || !pieces.due()) {
                 return false;
             }
             on = map;
@@ -676,12 +691,25 @@ final class RouteChainOrders {
         if (RouteOrderWater.ON && swam()) {
             return true;
         }
-        if (dived(false) || widely && idle() && dived(true)) {
+        boolean alone = ALONE && most() == 1;
+        if (!alone && dives(widely)) {
             return true;
         }
-        if (RouteChainPieces.ON && pieced()) {
+        if (RouteChainPieces.ON && !alone && !piecesWait() && pieced()) {
             return true;
         }
+        return ordered(widely) || alone && dives(widely) || RouteChainPieces.ON && (alone || piecesWait()) && pieced();
+    }
+
+    private boolean dives(boolean widely) {
+        return dived(false) || widely && idle() && dived(true);
+    }
+
+    private synchronized boolean piecesWait() {
+        return shortest > PIECES_UP_TO;
+    }
+
+    private boolean ordered(boolean widely) {
         Order order;
         boolean wide = false;
         boolean rich = !RICH_LATE;
@@ -706,7 +734,7 @@ final class RouteChainOrders {
             }
             order = due.get(0);
             int split = most() < SPLITS_FROM ? 1 : Math.min(SPLITS, due.size());
-            threads = wide ? searches : Math.max(1, (most() - running - (RouteChainPieces.ON && piecing == 0 ? 1 : 0) + split - 1) / split);
+            threads = wide ? searches : Math.max(1, (most() - running - heldForPieces() + split - 1) / split);
             running += threads;
             lent += threads - 1;
             order.silent = threads;
@@ -962,7 +990,7 @@ final class RouteChainOrders {
                 FastPlayer was = from.states[from.until];
                 trace(String.format(Locale.ROOT, "JOIN of %d onto %d %s: at %.3f %.3f %.3f going %.3f %.3f ground %s, was %.3f %.3f %.3f going %.3f %.3f ground %s", keys.length, from.until, back.note, at.posX, at.posY, at.posZ, at.motionX, at.motionZ, at.onGround, was.posX, was.posY, was.posZ, was.motionX, was.motionZ, was.onGround));
             }
-            return null;
+            return RouteOrderEnd.ON ? new RouteOrderEnd(worlds, goal).from(at, keys.length, keys, yaws, from.ticks()) : null;
         }
         int[] all = Arrays.copyOf(keys, keys.length + back.keys.length);
         float[] turns = Arrays.copyOf(yaws, all.length);
