@@ -200,6 +200,7 @@ final class RouteOrder {
     private static final int RECENT_TICKS = Integer.getInteger("pkc.order.recent", 60);
     private static final int FITS_TICKS = Integer.getInteger("pkc.order.fits", 90);
     private static final double CLOSE_REAL = 1.0e-7;
+    private static final boolean EXCESS = Boolean.getBoolean("pkc.atlas.excess");
     private static final double READS = Double.parseDouble(System.getProperty("pkc.order.reads", "0.6"));
     private static final boolean TOUCHES_LIGHTLY = !"false".equals(System.getProperty("pkc.order.touchesLightly"));
     private static final double TOUCHES_FOR = 0.3;
@@ -3153,6 +3154,25 @@ final class RouteOrder {
         return start;
     }
 
+    RouteOrderLabel stands(FastPlayer player, double[][] places) {
+        int tick = places.length - 1;
+        int under = map.surfaceUnder(player);
+        if (under < 0 || !player.onGround || player.motionY > 0.0) {
+            return null;
+        }
+        RouteOrderLabel out = new RouteOrderLabel(null, under, tick, 0, null, map.at(player), 0.0, false);
+        out.x = new double[tick + 1];
+        out.z = new double[tick + 1];
+        for (int t = 0; t <= tick; t++) {
+            out.x[t] = places[t][0];
+            out.z[t] = places[t][2];
+        }
+        out.moveX = player.motionX;
+        out.moveZ = player.motionZ;
+        out.sprints = player.jumpMovementFactor > 0.021F;
+        return out;
+    }
+
     private static long touches() {
         return TOUCHES_LIGHTLY ? System.nanoTime() + (long) (TOUCHES_FOR * 1.0e9) : Long.MAX_VALUE;
     }
@@ -3283,7 +3303,7 @@ final class RouteOrder {
                     } else if (near == null || to.miss < near.miss) {
                         near = to;
                         lacking = flight.lacking;
-                        why = config.note == null ? "" : flight.broken() + " real " + flight.against(real);
+                        why = config.note == null ? "" : flight.broken() + " real " + flight.against(real) + (EXCESS ? flight.costs(to, real) : "");
                     }
                 }
             }
@@ -4080,8 +4100,8 @@ final class RouteOrder {
         private int within;
         private boolean freely;
         private int later;
-        private int more;
         private boolean plain;
+        private int more;
 
         private Leaving(RouteOrderLabel from) {
             this.from = from;

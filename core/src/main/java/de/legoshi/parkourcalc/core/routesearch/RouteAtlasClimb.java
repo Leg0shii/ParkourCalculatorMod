@@ -75,7 +75,7 @@ final class RouteAtlasClimb {
 
     private RouteChainMap.Node first;
     private final RouteOrder order;
-    private final RouteChainMap chain;
+    final RouteChainMap chain;
     private final RouteOrderFlight flight;
     private final Set<RouteChainMap.Node> aims;
     private final List<RouteChainMap.Node> nodes;
@@ -341,7 +341,7 @@ final class RouteAtlasClimb {
         }
         Map<List<Object>, RouteOrder.Step> best = new HashMap<List<Object>, RouteOrder.Step>();
         for (RouteOrder.Step step : steps[at.node.id]) {
-            if (left(step.to) == Double.POSITIVE_INFINITY) {
+            if (left(step.to) == Double.POSITIVE_INFINITY || BOUNCES && at.bounce > 0.0 && at.node.height + peak(at.bounce) + (step.ladder >= 0 ? GRIPS : 0.0) < step.to.height) {
                 continue;
             }
             if (aims.contains(step.to)) {
@@ -355,6 +355,22 @@ final class RouteAtlasClimb {
             double late = at.surface < 0 || at.before == null ? 0.0 : Math.max(-MUCH, Math.min(MUCH, ahead(at, step.to.x, step.to.z) + Far.of(step.to.x - at.node.x, step.to.z - at.node.z) / FLIES));
             again(new Ask(at, step, false, before * BESIDE - AHEAD * late, null));
         }
+    }
+
+    private static final boolean BOUNCES = !"false".equals(System.getProperty("pkc.atlas.bounces"));
+    private static final double WEAKER = 0.05;
+    private static final double GRIPS = 2.0;
+
+    private static double peak(double bounce) {
+        double y = 0.0;
+        for (double vy = Math.max(bounce, 0.42); vy > 0.0; vy = PlanReach.falling(vy)) {
+            y += vy;
+        }
+        return y;
+    }
+
+    private boolean weak(RouteOrderLabel at) {
+        return BOUNCES && at.node.bounce > 0.0 && at.bounce < at.node.bounce - WEAKER;
     }
 
     private double rank(Ask ask) {
@@ -419,7 +435,7 @@ final class RouteAtlasClimb {
         if (lands) {
             now = known[node][i] ? Math.min(now, took) : took;
             known[node][i] = true;
-        } else if (!known[node][i]) {
+        } else if (!known[node][i] && !weak(ask.at)) {
             fails[node][i]++;
             now = to == null ? now + EMPTY : Math.max(now, Math.min(now + 10.0, took + Math.sqrt(to.miss) / RUNS_EACH) + 0.5 * fails[node][i]);
         }
@@ -495,6 +511,12 @@ final class RouteAtlasClimb {
             note.accept("lists none " + at.tick + " run " + run + " limit " + limit + " " + chain.name(at.node) + " to " + chain.name(step.to) + " ladder " + step.ladder + " held " + (order.scene.map.held != null) + " bounce " + at.bounce + " cells " + at.cells.low + ".." + at.cells.high + " " + at.cells.west + ".." + at.cells.east);
         }
         all.sort(Comparator.comparingInt((RouteOrderLabel to) -> to.tick));
+        if (BOUNCES && step.ladder < 0 && step.to.bounce > 0.0 && !self) {
+            double least = chain.least(at.node, step.to);
+            if (all.stream().anyMatch(to -> to.bounce >= least)) {
+                all.removeIf(to -> to.bounce < least);
+            }
+        }
         Map<List<Object>, Integer> alike = new HashMap<List<Object>, Integer>();
         for (RouteOrderLabel to : all) {
             PlanReach.Climb climb = to.leg.climb;
@@ -516,6 +538,8 @@ final class RouteAtlasClimb {
             note.accept(String.format(Locale.ROOT, "lists %d in %.0f ms: %d %s to %s ladder %d run %d", all.size(), took / 1.0e6, at.tick, chain.name(at.node), chain.name(step.to), step.ladder, run));
         }
     }
+
+    double[][] places;
 
     void replays(RouteOrderLabel real) {
         RouteOrderLabel at = order.start();
@@ -545,16 +569,22 @@ final class RouteAtlasClimb {
                 }
                 note.accept(walk.toString());
             }
-            if (TRIES && !hard) {
-                StringBuilder text = new StringBuilder("  path");
-                double[][] sweeps = flight.swept(to, wish(node)[0], wish(node)[1]);
-                for (int t = at.tick; t <= hop.tick; t++) {
-                    text.append(String.format(Locale.ROOT, "%n   %d real %.2f %.2f swept %.2f %.2f%s", t, hop.x[t], hop.z[t], t > at.tick ? sweeps[t][0] : at.x[t], t > at.tick ? sweeps[t][1] : at.z[t], flight.near(t, hop.x[t], hop.z[t])));
-                }
-                note.accept(text.toString());
+            if (TRIES && !hard && places != null) {
+                note.accept("  path" + flight.costs(to, places));
             }
             if (!hard) {
                 to = hop;
+                if (places != null) {
+                    to.x = new double[hop.tick + 1];
+                    to.z = new double[hop.tick + 1];
+                    for (int t = 0; t <= hop.tick; t++) {
+                        to.x[t] = places[t][0];
+                        to.z[t] = places[t][2];
+                    }
+                    double drag = hop.surface >= 0 ? 0.546 : 0.91;
+                    to.moveX = drag * (to.x[hop.tick] - to.x[hop.tick - 1]);
+                    to.moveZ = drag * (to.z[hop.tick] - to.z[hop.tick - 1]);
+                }
             }
             to.node = node;
             to.left = node.left;
@@ -669,11 +699,11 @@ final class RouteAtlasClimb {
             return;
         }
         for (RouteOrderLabel other : before) {
-            if (to.tick - ahead > other.tick - ahead(other) + LATER || other.tick <= to.tick && (other.differs(to) < 0.05 || ahead(other) >= ahead + 0.2 * (other.tick - to.tick) - 0.3 && other.tick < to.tick)) {
+            if (other.bounce >= to.bounce - WEAKER && to.tick - ahead > other.tick - ahead(other) + LATER || other.tick <= to.tick && other.bounce >= to.bounce - WEAKER && (other.differs(to) < 0.05 || ahead(other) >= ahead + 0.2 * (other.tick - to.tick) - 0.3 && other.tick < to.tick)) {
                 return;
             }
         }
-        if (before.size() >= ARRIVALS) {
+        if (before.stream().filter(other -> other.bounce >= to.bounce - WEAKER).count() >= ARRIVALS) {
             if (ASKS && note != null) {
                 note.accept("full " + chain.name(to.node) + " at " + to.tick);
             }
@@ -764,7 +794,9 @@ final class RouteAtlasClimb {
             if (led == null) {
                 return false;
             }
-            System.arraycopy(led, at.tick + 1, known, at.tick + 1, to.tick - at.tick);
+            for (int t = 0; t <= to.tick; t++) {
+                known[t] = led[t] == null ? known[t] : led[t];
+            }
             double miss = to.miss;
             List<RouteOrderLabel.Turn> turns = to.turns;
             List<RouteOrderLabel.Bump> bumps = to.bumps;

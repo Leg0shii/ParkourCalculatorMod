@@ -2294,7 +2294,7 @@ final class RouteOrderFlight {
         }
         double fromX = halted(true, t - 1) ? relax.halt(true, t - 1) : relax.placeX[t - 1];
         double fromZ = halted(false, t - 1) ? relax.halt(false, t - 1) : relax.placeZ[t - 1];
-        return scene.at(x, z, offset + t, fromX, y[t - 1], fromZ);
+        return scene.at(x, z, since + offset + t, fromX, y[t - 1], fromZ);
     }
 
     private boolean beside(int t) {
@@ -2681,7 +2681,10 @@ final class RouteOrderFlight {
         return out;
     }
 
+    int since;
     double swept;
+
+    private static final int SWEEP_TICKS = Integer.getInteger("pkc.atlas.sweepTicks", 28);
 
     double[][] swept(RouteOrderLabel label, double wishX, double wishZ) {
         swept = Double.POSITIVE_INFINITY;
@@ -2689,7 +2692,14 @@ final class RouteOrderFlight {
             return null;
         }
         RouteOrderLabel at = label.before;
+        while (label.tick - at.tick < SWEEP_TICKS && at.before != null && at.before.x != null && at.before.tick >= offset) {
+            at = at.before;
+        }
         return new RouteAtlasSweep(this, at.tick - offset, label.tick - offset).run(at.x[at.tick], at.z[at.tick], at.moveX, at.moveZ, wishX, wishZ, offset, label.tick);
+    }
+
+    String costs(RouteOrderLabel label, double[][] real) {
+        return new RouteAtlasSweep(this, 0, label.tick - offset).costs(real, offset);
     }
 
     String near(int tick, double x, double z) {
