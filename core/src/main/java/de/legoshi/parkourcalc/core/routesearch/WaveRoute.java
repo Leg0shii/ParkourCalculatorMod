@@ -1100,6 +1100,10 @@ public final class WaveRoute {
         return PlanCalm.solve(world, worlds, origin(), keys, yaws, reach(), calmRect(), config);
     }
 
+    public ConvexCalm.Result convexCalm(int[] keys, float[] yaws, long nanos) {
+        return ConvexCalm.calm(world, worlds, origin(), reach(), calmRect(), keys, yaws, nanos, () -> cancelled);
+    }
+
     public float[] trend(int[] keys, float[] yaws, long nanos) {
         RouteTrend trend = new RouteTrend(world, worlds, origin(), reach(), calmRect(), () -> cancelled);
         trend.start(keys, yaws);

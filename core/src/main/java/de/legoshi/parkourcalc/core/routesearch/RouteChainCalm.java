@@ -114,6 +114,17 @@ public final class RouteChainCalm {
         goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], r.min.y};
     }
 
+    RouteChainCalm(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal reach, double[] rect, Config config) {
+        this.world = world;
+        this.worlds = worlds;
+        this.origin = origin.copy();
+        this.reach = reach;
+        this.rect = rect;
+        this.config = config;
+        began = config.clock.getAsLong();
+        goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], Double.NaN};
+    }
+
     RouteChainCalm(RouteSmoother.Task task, Config config) {
         this(task, null, config);
     }

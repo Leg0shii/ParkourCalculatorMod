@@ -388,7 +388,7 @@ final class PlanCalmBench {
         return out.toString();
     }
 
-    private static void unround(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, int[] keys, float[] yaws) {
+    static void unround(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, int[] keys, float[] yaws) {
         float[] rounded = yaws.clone();
         java.util.Random random = new java.util.Random(1L);
         for (int tries = 0; tries < 300_000 && !lands(p, start, world, keys, yaws); tries++) {
@@ -398,7 +398,7 @@ final class PlanCalmBench {
         }
     }
 
-    private static boolean lands(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, int[] keys, float[] yaws) {
+    static boolean lands(RouteBenchSuite.Problem p, FastPlayer start, FastWorld world, int[] keys, float[] yaws) {
         Movement189 movement = new Movement189(world);
         FastPlayer q = start.copy();
         for (int i = 0; i < keys.length; i++) {

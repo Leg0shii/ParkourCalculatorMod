@@ -531,6 +531,70 @@ public final class RouteTrend {
         return out;
     }
 
+    private Worker laying;
+
+    boolean opens(long nanos) {
+        until = System.nanoTime() + nanos;
+        latest = until;
+        whole = nanos;
+        Start start = starts.get(0);
+        leading = start.given.score;
+        PlanCalmModel model = new PlanCalmModel(world, worlds, start.trace, start.given.keys, start.given.yaws, rect, null, false);
+        model.viaTick = viaTick;
+        model.via = via;
+        note = model.gap;
+        laying = model.gap.isEmpty() ? new Worker(model, start) : null;
+        return laying != null;
+    }
+
+    FastPlayer[] trace() {
+        return starts.get(0).trace;
+    }
+
+    Result lead() {
+        return starts.get(0).lead.get();
+    }
+
+    double lay(double[] yaw, int[] set) {
+        return laying.lay(yaw, set);
+    }
+
+    double lay(double[] yaw, int[] set, double[] flicks, int from, int to) {
+        return laying.lay(yaw, set, flicks, from, to);
+    }
+
+    double[] led() {
+        Result now = lead();
+        return (now.set == null ? laying.given : now).yaw.clone();
+    }
+
+    int[] keyed() {
+        Result now = lead();
+        return (now.set == null ? laying.given : now).set.clone();
+    }
+
+    FastPlayer[] played() {
+        Result now = lead();
+        return (now.set == null ? laying.given : now).played;
+    }
+
+    double[][] closest() {
+        return laying.closest;
+    }
+
+    String laid() {
+        StringBuilder out = new StringBuilder();
+        for (int k = 0; k < laying.model.count; k++) {
+            if (laying.path.miss[k] > 1.0e-3) {
+                out.append(String.format(java.util.Locale.ROOT, " k%d t%d a%d %+.0f %.4f", laying.model.kind[k], laying.model.tick[k], laying.model.axis[k], laying.model.sign[k], laying.path.miss[k]));
+            }
+        }
+        for (int t = 0; t < laying.n; t++) {
+            out.append(String.format(java.util.Locale.ROOT, " %.1f/%d", laying.yaw[t], laying.set[t]));
+        }
+        return out.toString();
+    }
+
     private boolean unripe() {
         return leading > ROUGH && tried.get() < ripe;
     }
@@ -1007,6 +1071,194 @@ public final class RouteTrend {
             }
         }
 
+        private double[] flicked;
+
+        double lay(double[] turned, int[] pressed, double[] flicks, int from, int to) {
+            Result basis = lead.get().set == null ? given : lead.get();
+            open = from;
+            shut = to;
+            flicked = flicks;
+            double[][] around = basis == given ? start : placed(basis.played);
+            double best = NONE;
+            double closest = NONE;
+            for (int i = 0; i < WINDOW_TURNS.length && best == NONE && !spent(); i++) {
+                boolean shaped = WINDOW_TURNS[i] > 0;
+                yaw = basis.yaw.clone();
+                set = basis.set.clone();
+                model.forget();
+                model.freeze(around);
+                model.run(yaw, set, path);
+                follow(basis);
+                yaw = turned.clone();
+                set = pressed.clone();
+                model.run(yaw, set, path);
+                way = new int[n];
+                rise = new int[n];
+                least = new double[n];
+                double before = 0.0;
+                for (int t = 0; shaped && t < shut; t++) {
+                    double turn = turned[t] - flicks[t] - (t == 0 ? origin.yaw : turned[t - 1] - flicks[t - 1]);
+                    if (t >= open) {
+                        way[t] = Math.abs(turn) < 0.3 ? STILL : turn > 0.0 ? 1 : -1;
+                        rise[t] = t == 0 || turn * before <= 0.0 || Math.abs(turn - before) < 0.6 ? 0 : turn > before ? 1 : -1;
+                    }
+                    before = turn;
+                }
+                Weights[] chain = CHAINS[Math.abs(WINDOW_TURNS[i]) - 1];
+                for (Weights w : chain) {
+                    solve(w, LAYS);
+                }
+                Weights last = chain[chain.length - 1];
+                for (int again = 0; again < AGAIN && path.missed >= CLOSE && path.missed < 0.2; again++) {
+                    model.freeze(path.place);
+                    model.hold(path);
+                    allow();
+                    solve(last, LAYS);
+                    model.held = null;
+                    model.run(yaw, set, path);
+                }
+                if (path.missed < closest) {
+                    closest = path.missed;
+                    this.closest = new double[][]{path.thrust[0].clone(), path.thrust[1].clone()};
+                }
+                if (path.missed >= CLOSE) {
+                    if (path.missed > HOPELESS) {
+                        break;
+                    }
+                    continue;
+                }
+                best = own();
+                if (best < lead.get().score - SAME) {
+                    land(last);
+                }
+            }
+            flicked = null;
+            return best == NONE ? -closest : best;
+        }
+
+        private double[][] placed(FastPlayer[] played) {
+            double[][] out = new double[2][n + 1];
+            for (int t = 0; t <= n; t++) {
+                out[0][t] = played[t].posX;
+                out[1][t] = played[t].posZ;
+            }
+            return out;
+        }
+
+        private double[] calmed(double[] u) {
+            if (flicked == null) {
+                return u;
+            }
+            double[] out = u.clone();
+            for (int t = 0; t < n; t++) {
+                out[t] -= flicked[t];
+            }
+            return out;
+        }
+
+        private final int[] WINDOW_TURNS = shapes(System.getProperty("pkc.convex.windowShapes", "1,3,-2"));
+
+        private final int AGAIN = Integer.getInteger("pkc.convex.again", 2);
+        private final boolean KEEPING = Boolean.parseBoolean(System.getProperty("pkc.convex.holds", "true"));
+
+        double[][] closest;
+
+        double lay(double[] turned, int[] pressed) {
+            double best = NONE;
+            double least = NONE;
+            for (int way = 0; way < TURNS.length; way++) {
+                boolean shaped = TURNS[way] > 0;
+                if (!shaped && best < NONE) {
+                    break;
+                }
+                double[] got = laid(turned, pressed, CHAINS[Math.abs(TURNS[way]) - 1], shaped);
+                best = Math.min(best, got[0]);
+                if (got[0] == NONE && got[1] > HOPELESS) {
+                    way = TURNS.length;
+                }
+                if (got[1] < least) {
+                    least = got[1];
+                    closest = new double[][]{path.thrust[0].clone(), path.thrust[1].clone()};
+                }
+            }
+            return best == NONE ? -least : best;
+        }
+
+        private final double HOPELESS = Double.parseDouble(System.getProperty("pkc.convex.hopeless", "0.02"));
+        private final int[] TURNS = shapes(System.getProperty("pkc.convex.shapes", "1,3,-2"));
+        private final int LAYS = Integer.getInteger("pkc.convex.steps", 16);
+
+        private int[] shapes(String text) {
+            String[] parts = text.split(",");
+            int[] out = new int[parts.length];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = Integer.parseInt(parts[i]);
+            }
+            return out;
+        }
+
+        private double[] laid(double[] turned, int[] pressed, Weights[] chain, boolean shaped) {
+            yaw = turned.clone();
+            set = pressed.clone();
+            model.forget();
+            model.freeze(start);
+            if (exact) {
+                follow(given);
+            } else {
+                model.run(yaw, set, path);
+            }
+            if (OWN_WALLS > 0.0 && path.missed >= CLOSE) {
+                double missed = path.missed;
+                double[][] now = {path.place[0].clone(), path.place[1].clone()};
+                model.freeze(now);
+                model.run(yaw, set, path);
+                if (path.missed < OWN_WALLS * missed) {
+                    moved++;
+                } else {
+                    model.freeze(start);
+                }
+                if (exact) {
+                    follow(given);
+                } else {
+                    model.run(yaw, set, path);
+                }
+            }
+            way = new int[n];
+            rise = new int[n];
+            least = new double[n];
+            double before = 0.0;
+            for (int t = 0; shaped && t < n; t++) {
+                double turn = turned[t] - (t == 0 ? origin.yaw : turned[t - 1]);
+                way[t] = Math.abs(turn) < 0.3 ? STILL : turn > 0.0 ? 1 : -1;
+                rise[t] = t == 0 || turn * before <= 0.0 || Math.abs(turn - before) < 0.6 ? 0 : turn > before ? 1 : -1;
+                before = turn;
+            }
+            for (Weights w : chain) {
+                solve(w, LAYS);
+            }
+            Weights last = chain[chain.length - 1];
+            for (int again = 0; again < AGAIN && path.missed >= CLOSE && path.missed < 0.2; again++) {
+                model.freeze(path.place);
+                if (KEEPING) {
+                    model.hold(path);
+                }
+                solve(last, LAYS);
+                model.held = null;
+                model.run(yaw, set, path);
+            }
+            if (path.missed >= CLOSE) {
+                return new double[]{NONE, path.missed};
+            }
+            double score = own();
+            if (score < lead.get().score - SAME) {
+                land(last);
+            }
+            return new double[]{score, path.missed};
+        }
+
+        private final double OWN_WALLS = Double.parseDouble(System.getProperty("pkc.convex.walls", "0.95"));
+        int moved;
+
         private boolean evened(Random random) {
             double[] known = yaw;
             int[] pressed = set;
@@ -1335,6 +1587,7 @@ public final class RouteTrend {
 
         private double cost(double[] u, Weights w, Look band) {
             RunGroup.check();
+            u = calmed(u);
             double sum = 0.0;
             for (int t = seen(); band != null && t < Math.min(n, shut + SEEN_AFTER); t++) {
                 sum += w.heading * band.cost(t, u[t]);
@@ -1358,6 +1611,7 @@ public final class RouteTrend {
         }
 
         private void assemble(double[] u, Weights w, Look band, double[][] h, double[] g) {
+            u = calmed(u);
             double d1 = open >= 1 ? u[open - 1] - (open == 1 ? origin.yaw : u[open - 2]) : led;
             double d2 = open >= 2 ? u[open - 2] - (open == 2 ? origin.yaw : u[open - 3]) : 0.0;
             for (int t = open; t < Math.min(n, shut + STENCILS.length - 1); t++) {
