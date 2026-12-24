@@ -179,7 +179,9 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         if (!shown() || search.isRunning()) return NONE;
         if (keepsSelection(selectedRows)) return NONE;
         if (mode != RouteWindow.Mode.EXTEND) return end();
-        return hasPendingGoal() || isLanding(lastRow()) && startsRightBefore(lastRow()) ? lastRow() : nextGoal();
+        if (!hasPendingGoal() && !(isLanding(lastRow()) && startsRightBefore(lastRow()))) return nextGoal();
+        search.endsAt(lastRow());
+        return lastRow();
     }
 
     @Override
