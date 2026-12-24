@@ -3300,8 +3300,7 @@ public final class RouteSearchController {
         long at = p.foundAt;
         if (at != 0L && p.source.endsWith(KNOWN)) return true;
         if (at != 0L && p.source.startsWith("retry") && frontCheapLeft > 0 && !engineJoined) return false;
-        Thread light = engineRuns;
-        long most = light != null && light.isAlive() ? Math.max(PROBE_GRACE_NANOS, probeGrace(at - searchStartedNanos)) : PROBE_GRACE_NANOS;
+        long most = engineJoined ? Math.max(PROBE_GRACE_NANOS, probeGrace(at - searchStartedNanos)) : PROBE_GRACE_NANOS;
         return at != 0L && System.nanoTime() - at > most;
     }
 
