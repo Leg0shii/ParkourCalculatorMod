@@ -285,7 +285,7 @@ public final class RouteChain {
     private static final boolean NEEDS = !"false".equals(System.getProperty("pkc.route.chainNeeds"));
     private static final int NEEDS_WITHIN = 45;
     private static final int MOST_ENDS = 3;
-    private static final int ENDS_BEFORE = 1;
+    private static final int ENDS_BEFORE = 20;
     private static final int ENDS_WITHIN = 25;
     private static final boolean EXACT_NEEDS = !"false".equals(System.getProperty("pkc.route.exactNeeds"));
     private static final boolean REGRABS = !"false".equals(System.getProperty("pkc.route.chainRegrabs"));
@@ -1004,14 +1004,18 @@ public final class RouteChain {
                     catches(RUSH_CPU);
                 } else {
                     exact();
-                    boolean near = landed == Integer.MAX_VALUE && misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < (from.node.bounce > 0.0 ? BOUNCED_NEAR : SPEEDS_NEAR);
+                    boolean near = landed == Integer.MAX_VALUE && Math.min(exactBound, misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY)) < (from.node.bounce > 0.0 ? BOUNCED_NEAR : SPEEDS_NEAR);
                     boolean springs = from.node.bounce > 0.0 && solid(from.before);
-                    if (near && (springs || solid(from) && !strides(ends) && solid(from.before)) && cpu() < ends) {
+                    boolean stands = near && solid(from) && !strides(ends);
+                    if (near && (springs || stands && solid(from.before)) && cpu() < ends) {
                         Leg leg = new Leg(from.before, to, least, 1.0);
                         leg.joint = true;
                         leg.solves(from.before, Collections.singletonList(from.node), ends);
                         nearly |= leg.nearly;
                         told.append(leg.told);
+                    }
+                    if (stands && landed == Integer.MAX_VALUE && !solid(from.before) && cpu() < ends) {
+                        solves(from, Collections.<RouteChainMap.Node>emptyList(), ends);
                     }
                 }
                 done = true;
@@ -1082,13 +1086,14 @@ public final class RouteChain {
             int last = from.tick + least + ENDS_WITHIN;
             for (int end = first + 1; end <= last && !over(); end++) {
                 FastWorld world = worldAt(end - 1);
-                if (worldAt(end) == world || end < from.tick) {
+                if (worldAt(end) == world) {
                     continue;
                 }
                 int[] ticks = {Integer.MAX_VALUE};
                 RouteTailSpeed run = still.apply(world);
                 run.landings(1, arrival -> ticks[0] = Math.min(ticks[0], arrival.keys.length));
                 work += run.work;
+                told.append(String.format(Locale.ROOT, " until%d:%s(%.2f)", end, ticks[0] == Integer.MAX_VALUE ? "none" : "" + ticks[0], run.bound));
                 if (ticks[0] < Integer.MAX_VALUE && end - ticks[0] < from.tick && end - ticks[0] > 0) {
                     needBy = end - ticks[0];
                     return;
@@ -1544,6 +1549,7 @@ public final class RouteChain {
         }
 
         private boolean exacts;
+        private double exactBound = Double.POSITIVE_INFINITY;
         private boolean nearly;
 
         private void exact() {
@@ -1561,6 +1567,7 @@ public final class RouteChain {
             if (landed == Integer.MAX_VALUE && !over()) {
                 lasts(world -> new RouteTailSpeed(tick -> world, from.player, Arrays.asList(pad, there), tries, EXACT_WORK, RouteChain.this::over).slimy(to.bounce > 0.0).springs(map.least(from.node, to)));
             }
+            exactBound = run.bound;
             boolean refused = landed == Integer.MAX_VALUE && needBy == Integer.MAX_VALUE && run.asked > 0 && run.bound > EXACT_SURE && run.bound < Double.POSITIVE_INFINITY && whole(pad, tops) && (there.min.y <= pad.min.y || apart(pad, there));
             if (refused) {
                 misses.merge(key(from, to), run.bound, Math::min);
