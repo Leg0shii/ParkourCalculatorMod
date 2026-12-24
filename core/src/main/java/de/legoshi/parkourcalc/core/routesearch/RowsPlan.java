@@ -39,7 +39,6 @@ public final class RowsPlan {
     private final Config config;
     private volatile PlanSearch search;
     private String note = "";
-    private volatile boolean shortest;
     private volatile boolean covered;
     private volatile int own = Integer.MAX_VALUE;
     private volatile int byPlan = Integer.MAX_VALUE;
@@ -65,8 +64,8 @@ public final class RowsPlan {
             shorter = old.size() <= MOST_TICKS && config.threads > 1 ? beside(keys, yaws) : chained(keys, yaws, config.threads, config.cancelled);
             chained = shorter.found() && tooLong(shorter.keys.length);
             chain = shorter.found() ? "chain " + old.size() + " to " + shorter.keys.length + ", " : "chain can not read the rows, ";
-            if (shortest || planned || config.cancelled.getAsBoolean()) {
-                note = chain + (shortest || planned ? note : "stopped");
+            if (planned || config.cancelled.getAsBoolean()) {
+                note = chain + (planned ? note : "stopped");
                 return;
             }
             if (chained) {
@@ -89,7 +88,7 @@ public final class RowsPlan {
         final AtomicBoolean over = new AtomicBoolean();
         Thread lane = config.thread.apply("pkc-route-improve-chain", () -> {
             try {
-                shorter.set(chained(keys, yaws, part, () -> over.get() || shortest || config.cancelled.getAsBoolean()));
+                shorter.set(chained(keys, yaws, part, () -> over.get() || config.cancelled.getAsBoolean()));
             } catch (RuntimeException e) {
                 failed.set(e);
             }
@@ -160,9 +159,8 @@ public final class RowsPlan {
         search = new PlanSearch(world, timeline, start, goal, c);
         PlanSearch.Result result = search.run();
         covered = result.covered;
-        shortest = result.covered && result.bound.shortest(least(size));
-        note = String.format(Locale.ROOT, "%s, first possible %d,%s %.1fM work, %.1fs%s", result.note, result.firstPossibleTick, gains,
-                result.work / 1e6, (System.nanoTime() - began) / 1e9, shortest ? ", proven" : "");
+        note = String.format(Locale.ROOT, "%s, first possible %d,%s %.1fM work, %.1fs", result.note, result.firstPossibleTick, gains,
+                result.work / 1e6, (System.nanoTime() - began) / 1e9);
     }
 
     private void offer(List<InputRow> rows, boolean plan) {
@@ -198,10 +196,6 @@ public final class RowsPlan {
         chain[0] = new RouteChain(world, timeline, start, goal, c);
         chain[0].shorten(keys, yaws);
         return chain[0].run();
-    }
-
-    public boolean shortest() {
-        return shortest;
     }
 
     public boolean covered() {

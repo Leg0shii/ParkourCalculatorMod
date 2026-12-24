@@ -3233,7 +3233,7 @@ public final class RouteSearchController {
                 calmNote += " | plan search stopped: " + e;
             }
             long planOver = System.nanoTime();
-            while (!plan.shortest() && !portfolioStopped && beside.isAlive() && System.nanoTime() < until && !trimGainsAreOver()
+            while (!portfolioStopped && beside.isAlive() && System.nanoTime() < until && !trimGainsAreOver()
                     && System.nanoTime() - planOver < TRIM_SWAP_NANOS) {
                 beside.join(20L);
             }
@@ -3243,10 +3243,9 @@ public final class RouteSearchController {
             swapping = null;
             SimTrace.enter(null);
         }
-        plan.covered();
         trimChained = plan.chained() && feed.ticks() > 0;
         stage("shorten plan [" + plan.note() + "] swap [" + swaps.swapNote() + "]", began, old.size(), bound(old.size()));
-        return plan.shortest();
+        return false;
     }
 
     private WaveRoute waveOn(InputRow template) {

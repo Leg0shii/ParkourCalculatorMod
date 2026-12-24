@@ -14,22 +14,10 @@ import java.util.function.DoubleSupplier;
 
 public final class RouteBound {
 
-    private static final double NO_ROOM = 1.0e-7;
     private static final int SIDE = 7;
     private static final double FASTEST = 0.5;
     private static final double RISING = 0.35;
     private static final double MOST_PER_TICK = 1.0;
-
-    private static final class Length {
-        final List<DoubleSupplier> climbs = new ArrayList<DoubleSupplier>();
-        final List<DoubleSupplier> slips = new ArrayList<DoubleSupplier>();
-        double nearest = Double.MAX_VALUE;
-        double slipped = Double.MAX_VALUE;
-    }
-
-    private final Map<Integer, Length> lengths = new TreeMap<Integer, Length>();
-    private int tried;
-    private int known;
 
     static int leastByWater(FastWorld world, FastPlayer origin, AABB goal) {
         AABB area = PlanArea.closed(goal, origin);
@@ -78,38 +66,5 @@ public final class RouteBound {
     private static int edge(double at, double goal, int way) {
         double far = Double.isNaN(goal) || Double.isInfinite(goal) || (goal - at) * way < 0.0 ? at : goal;
         return WindowScene.floor(far) + way * SIDE;
-    }
-
-    synchronized void climbs(int ticks, boolean slips, DoubleSupplier misses) {
-        (slips ? length(ticks).slips : length(ticks).climbs).add(misses);
-    }
-
-    synchronized void missed(int ticks, boolean slips, double miss) {
-        Length length = length(ticks);
-        if (slips) {
-            length.slipped = miss > NO_ROOM ? Math.min(length.slipped, miss) : length.slipped;
-        } else {
-            length.nearest = miss > NO_ROOM ? Math.min(length.nearest, miss) : length.nearest;
-        }
-    }
-
-    synchronized void again() {
-        tried = 0;
-    }
-
-    synchronized void tried(int under) {
-        tried = Math.max(tried, under);
-    }
-
-    synchronized void landed(int ticks) {
-        known = known == 0 ? ticks : Math.min(known, ticks);
-    }
-
-    public synchronized boolean shortest(int ticks) {
-        return false;
-    }
-
-    private Length length(int ticks) {
-        return lengths.computeIfAbsent(ticks, k -> new Length());
     }
 }

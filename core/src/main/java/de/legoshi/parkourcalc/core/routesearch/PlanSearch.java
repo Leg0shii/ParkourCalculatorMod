@@ -158,7 +158,6 @@ public final class PlanSearch {
         public long work;
         public long sims;
         public String note = "";
-        public final RouteBound bound = new RouteBound();
     }
 
     interface Harvest {
@@ -806,7 +805,6 @@ public final class PlanSearch {
             opened.clear();
             touches.clear();
         }
-        result.bound.again();
         add(ahead(Math.max(1, firstPossibleTick)));
         crewAndLead();
     }
@@ -1536,7 +1534,6 @@ public final class PlanSearch {
                 continue;
             }
             if (running == 0) {
-                result.bound.tried(Math.min(limit, Math.max(firstPossibleTick + usualExtra(), Math.min(reached, firstPossibleTick + extra())) + 1));
                 notifyAll();
                 return null;
             }
@@ -2427,7 +2424,6 @@ public final class PlanSearch {
                 synchronized (level) {
                     if (passes) {
                         if (candidate.grab != null && level.root.offer == null) {
-                            result.bound.climbs(level.target, slips(level, candidate), () -> climbed(candidate, level.target));
                         }
                         level.passed.add(candidate);
                     }
@@ -2625,7 +2621,6 @@ public final class PlanSearch {
                 leap(level);
             }
             if (candidate.grab == null && level.root.offer == null) {
-                result.bound.missed(level.target, slips(level, candidate), candidate.nearest());
             }
             if (replay.touch != null) {
                 PlanTouch plain = replay.touch;
@@ -2908,7 +2903,6 @@ public final class PlanSearch {
         result.ticks = keys.length;
         result.keys = keys;
         result.yaws = yaws;
-        result.bound.landed(keys.length);
         landedNanos = Math.max(landedNanos, mainNanos - (long) (kinNanos * KIN_SHARE) - KIN_START);
         kin(root);
         if (config.onRoute != null) {
