@@ -20,7 +20,7 @@ final class PlanSift implements PlanReach.Landings {
     private final PlanMap map;
     private final PlanAlive alive;
     private final PlanCells[][] mask;
-    private final PlanSift before;
+    private final BitSet before;
     private final int target;
     private final int ages;
     private final int wide;
@@ -36,7 +36,7 @@ final class PlanSift implements PlanReach.Landings {
     private int from = PlanMap.NONE;
     private int tick;
 
-    PlanSift(PlanMap map, PlanAlive alive, PlanCells[][] mask, PlanWants wants, PlanSift before, int target, int ages) {
+    PlanSift(PlanMap map, PlanAlive alive, PlanCells[][] mask, PlanWants wants, BitSet before, int target, int ages) {
         this.map = map;
         this.alive = alive;
         this.mask = mask;
@@ -104,7 +104,7 @@ final class PlanSift implements PlanReach.Landings {
         int surface = state / ages;
         PlanCells cells = reached[tick][state];
         from = state;
-        if (before == null || before.leaves.get(tick * map.surfaces.length + surface)) {
+        if (before == null || before.get(tick * map.surfaces.length + surface)) {
             reach.leave(surface, tick, cells, target);
         }
         from = PlanMap.NONE;
