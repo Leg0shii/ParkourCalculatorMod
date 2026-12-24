@@ -803,9 +803,6 @@ final class WholeCalmSmoother implements RouteSmoother {
                 }
                 return true;
             }
-            if (TRACE) {
-                strays(played, out);
-            }
             model.guards(solver.path);
             model.tighten(played, solver.path);
         }
@@ -854,32 +851,6 @@ final class WholeCalmSmoother implements RouteSmoother {
         return out;
     }
 
-    private void strays(FastPlayer[] played, Way way) {
-        int broke = model.breaks(played);
-        int first = n;
-        for (int t = 1; t <= n && first == n; t++) {
-            first = played[t] == null || Math.abs(played[t].posX - solver.path.place[0][t]) > 1.0e-3 || Math.abs(played[t].posZ - solver.path.place[1][t]) > 1.0e-3 ? t : n;
-        }
-        for (int t = Math.max(0, first - 2); t < Math.min(n, first + 1); t++) {
-            for (double[] b : model.bodies.get(t)) {
-                System.out.println("   box " + t + " " + Arrays.toString(b));
-            }
-        }
-        for (int k = 0; k < model.count; k++) {
-            if (Math.abs(model.tick[k] - first) < 3) {
-                System.out.println("   row " + model.tick[k] + " kind " + model.kind[k] + " axis " + model.axis[k] + " sign " + model.sign[k] + " limit " + model.limit[k]);
-            }
-        }
-        say("  played breaks at " + broke + " flips " + model.flips(played) + " strays at " + first);
-        for (int t = Math.max(1, Math.min(first, broke == 0 ? n : broke) - 2); t < Math.min(n, first + 2); t++) {
-            FastPlayer p = played[t];
-            FastPlayer a = model.trace[t];
-            if (p != null) {
-                System.out.printf("   s%d %s set %d played %.5f %.5f %.5f ground %b hit %b | plan %.5f %.5f | raw %.5f %.5f %.5f ground %b hit %b | rung %b wet %b hits %d %d clamped %b %b keeps %b %b%n", t, model.jumps[t] ? "J" : "-", way.set[t], p.posX, p.posY, p.posZ, p.onGround, p.collidedHorizontally,
-                        solver.path.place[0][t], solver.path.place[1][t], a.posX, a.posY, a.posZ, a.onGround, a.collidedHorizontally, model.rung[t], model.wet[t], model.hit[0][t], model.hit[1][t], solver.path.clamped[0][t], solver.path.clamped[1][t], solver.path.keeps[0][t], solver.path.keeps[1][t]);
-            }
-        }
-    }
 
     private void ticks(Way way, PlanCalmModel.Path path, int from, int to) {
         for (int t = from; t < to && TRACE; t++) {
