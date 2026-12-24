@@ -86,7 +86,7 @@ public final class ThrustLong implements RouteSmoother {
         config.threads = 1;
         config.nanos = end - task.spentNanos();
         config.cancelled = () -> task.over() || task.spentNanos() >= end;
-        PlanCalm.Result out = new RouteChainCalm(task.world, task.worlds, task.origin(), region(), config).calm(keys, yaws);
+        PlanCalm.Result out = new RouteChainCalm(task.world, task.worlds, task.origin(), region(task, play()[n]), config).calm(keys, yaws);
         double now = out.found && task.lands(out.keys, out.yaws) ? task.worth(out.keys, out.yaws) : Double.MAX_VALUE;
         if (NOTES) {
             System.out.println(String.format(Locale.ROOT, "THRUST chain from %.1f to %.1f at %.2fs", worth, now < Double.MAX_VALUE ? now : -1.0, task.spentNanos() / 1.0e9));
@@ -99,8 +99,7 @@ public final class ThrustLong implements RouteSmoother {
         }
     }
 
-    private RouteGoal region() {
-        FastPlayer end = play()[n];
+    static RouteGoal region(Task task, FastPlayer end) {
         double[] r = task.rect;
         return new RouteGoal() {
             @Override
