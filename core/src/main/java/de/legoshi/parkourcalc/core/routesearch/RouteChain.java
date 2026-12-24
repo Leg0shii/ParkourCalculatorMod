@@ -1340,7 +1340,7 @@ public final class RouteChain {
         private boolean left;
 
         private boolean leaves() {
-            boolean asks = EXACT_LEAVES && !left && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !from.node.stands() && to != null && to.stands() && !map.map.ladders[from.node.ladder].wet();
+            boolean asks = EXACT_LEAVES && !left && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && from.node.ladder >= 0 && to != null && to.stands() && !map.map.ladders[from.node.ladder].wet();
             left = true;
             if (!asks) {
                 return false;
@@ -1570,18 +1570,18 @@ public final class RouteChain {
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
-            if (catches()) {
+            if (safely(this::catches)) {
                 done = config.exactEnough;
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
             boolean plans = PLANS_FIRST && !swims && !grabs && from.node.stands() && next == 0;
-            if (leaves() && config.exactEnough && !settled() && to.left > 0.0 && next == 0) {
+            if (safely(this::leaves) && config.exactEnough && !settled() && to.left > 0.0 && next == 0) {
                 done = true;
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
-            if (echoes() || solves() || !plans && (quick() || solves() || hops() || reaches())) {
+            if (echoes() || safely(this::solves) || !plans && (safely(this::quick) || safely(this::solves) || safely(this::hops) || safely(this::reaches))) {
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
@@ -2257,13 +2257,26 @@ public final class RouteChain {
         }
     }
 
+    private boolean safely(BooleanSupplier part) {
+        try {
+            return part.getAsBoolean();
+        } catch (RuntimeException e) {
+            crashed(e, SURVIVES);
+            return false;
+        }
+    }
+
     private void survives(RuntimeException problem) {
+        crashed(problem, SURVIVES && crashes.incrementAndGet() <= MOST_CRASHES);
+    }
+
+    private void crashed(RuntimeException problem, boolean goesOn) {
         for (Throwable cause = problem; cause != null; cause = cause.getCause()) {
             if (cause instanceof CancellationException) {
                 throw problem;
             }
         }
-        if (!SURVIVES || over() || Thread.currentThread().isInterrupted() || crashes.incrementAndGet() > MOST_CRASHES) {
+        if (!goesOn || over() || Thread.currentThread().isInterrupted()) {
             throw problem;
         }
         StackTraceElement[] at = problem.getStackTrace();
