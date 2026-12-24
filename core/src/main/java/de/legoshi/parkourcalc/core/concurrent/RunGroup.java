@@ -84,6 +84,13 @@ public final class RunGroup {
         }
     }
 
+    public static boolean first(boolean first) {
+        RunGate.Pace own = PACE.get();
+        boolean before = own.first;
+        if (own != FREE) own.first = first;
+        return before;
+    }
+
     private static RunGate.Pace ownPace() {
         for (ThreadGroup g = Thread.currentThread().getThreadGroup(); g != null; g = g.getParent()) {
             if (!(g instanceof Members)) continue;
