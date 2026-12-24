@@ -27,6 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -46,6 +48,7 @@ final class RouteChainMap {
         double left = Double.POSITIVE_INFINITY;
         double bare = Double.POSITIVE_INFINITY;
         double latest = Double.POSITIVE_INFINITY;
+        double front = Double.NaN;
         boolean vanishes;
         double bounce;
         int visits;
@@ -1132,38 +1135,51 @@ final class RouteChainMap {
     }
 
     private void spread() {
-        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+        double[] left = spread(this::cost, node -> node.learned);
         for (Node node : nodes) {
-            node.left = Double.POSITIVE_INFINITY;
+            node.left = left[node.id];
         }
+    }
+
+    void fronts(Predicate<Hop> dead) {
+        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0);
+        for (Node node : nodes) {
+            node.front = left[node.id];
+        }
+    }
+
+    private double[] spread(ToDoubleFunction<Hop> cost, ToDoubleFunction<Node> learned) {
+        double[] left = new double[nodes.size()];
+        Arrays.fill(left, Double.POSITIVE_INFINITY);
+        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
         for (Node node : aims) {
-            node.left = 0.0;
-            queue.add(new double[]{0.0, node.id});
+            nearer(left, queue, node, 0.0);
         }
         while (!queue.isEmpty()) {
             double[] top = queue.poll();
             Node node = nodes.get((int) top[1]);
-            if (top[0] > node.left) {
+            if (top[0] > left[node.id]) {
                 continue;
             }
             for (Hop hop : node.bounce > 0.0 && top[0] > 0.0 ? new ArrayList<Hop>() : node.back.values()) {
-                double left = Math.max(top[0] + cost(hop), hop.from.learned);
-                nearer(queue, hop.from, left);
+                double at = Math.max(top[0] + cost.applyAsDouble(hop), learned.applyAsDouble(hop.from));
+                nearer(left, queue, hop.from, at);
                 for (Hop into : hop.from.bounce > 0.0 ? hop.from.back.values() : new ArrayList<Hop>()) {
                     if (!into.swims && carries(into.bounce, hop)) {
-                        nearer(queue, into.from, Math.max(left + cost(into), into.from.learned));
+                        nearer(left, queue, into.from, Math.max(at + cost.applyAsDouble(into), learned.applyAsDouble(into.from)));
                     } else if (into.bathed > 0 && carries(into.wet, hop)) {
-                        nearer(queue, into.from, Math.max(left + cost(into) - into.ticks + into.bathed, into.from.learned));
+                        nearer(left, queue, into.from, Math.max(at + cost.applyAsDouble(into) - into.ticks + into.bathed, learned.applyAsDouble(into.from)));
                     }
                 }
             }
         }
+        return left;
     }
 
-    private static void nearer(PriorityQueue<double[]> queue, Node node, double left) {
-        if (left < node.left) {
-            node.left = left;
-            queue.add(new double[]{left, node.id});
+    private static void nearer(double[] left, PriorityQueue<double[]> queue, Node node, double at) {
+        if (at < left[node.id]) {
+            left[node.id] = at;
+            queue.add(new double[]{at, node.id});
         }
     }
 
