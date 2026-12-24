@@ -1054,7 +1054,7 @@ public final class WaveRoute {
         addSlower(routes);
         CalmerLength.Config config = new CalmerLength.Config();
         config.threads = crew();
-        config.nanos = slim ? shared(LEAN_LONGER) : config.nanos;
+        config.nanos = slim ? shared(stops ? LEAN_LONGER / 2 : LEAN_LONGER) : config.nanos;
         config.cancelled = () -> cancelled;
         if (RouteSmoothing.ON || RouteSmoothing.LAST_ON) {
             config.threads = RouteSmoothing.THREADS;
@@ -1761,7 +1761,7 @@ public final class WaveRoute {
             double from = round.least();
             if (otherKeys != null && !RouteSmoothing.calmEnough(known, keys.length)) {
                 told.append(round.runBeside(new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, otherKeys, otherYaws,
-                        Math.min(threads, RouteSmoothing.THREADS), core, this::wrappedUp))).append("; ");
+                        Math.min(threads, RouteSmoothing.THREADS), (long) (RouteSmoothing.SECOND_START * core), this::wrappedUp))).append("; ");
                 spent += core;
             } else {
                 told.append(round.run()).append("; ");
