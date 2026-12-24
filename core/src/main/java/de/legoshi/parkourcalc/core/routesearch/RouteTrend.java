@@ -22,6 +22,7 @@ import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 public final class RouteTrend {
 
@@ -256,14 +257,14 @@ public final class RouteTrend {
         synchronized (starts) {
             if (score < STILL_GAINS * leading) {
                 leading = score;
-                gainedAt = System.nanoTime();
+                gainedAt = clock.getAsLong();
             }
         }
     }
 
     private void moved(double share) {
         if (share < GOES_ON) {
-            movedAt = System.nanoTime();
+            movedAt = clock.getAsLong();
         }
     }
 
@@ -311,6 +312,63 @@ public final class RouteTrend {
         given.yaws = yaws;
         given.score = score(origin, yaws, keys, trace);
         starts.add(new Start(given, trace, false));
+    }
+
+    LongSupplier clock = System::nanoTime;
+
+    private static final int MOST_SHIFT = Integer.getInteger("pkc.dual.shift", 12);
+
+    private static final int SHIFT_STEP = Integer.getInteger("pkc.dual.shiftStep", 1);
+    private static final int ENTRIES = 3;
+    private static final int[][] ENTRY_WAYS = {{1, 0}, {0, -1}, {0, -2}, {-1, 0}, {0, 1}, {1, 1}, {1, -1}, {-1, -1}};
+
+    static final class Variant {
+        final String name;
+        final FastPlayer[] trace;
+        final int[] keys;
+        final float[] yaws;
+        final boolean loose;
+
+        private Variant(Start from, String name) {
+            this.name = name;
+            trace = from.trace;
+            keys = from.given.keys;
+            yaws = from.given.yaws;
+            loose = from.loose;
+        }
+    }
+
+    List<Variant> variants() {
+        besides();
+        List<Variant> out = new ArrayList<Variant>();
+        for (Start start : starts) {
+            out.add(new Variant(start, start.loose ? "beside" : "given"));
+        }
+        Start given = starts.get(0);
+        LadderEntry entries = given.given.keys.length > WHOLE ? null : new LadderEntry(world, worlds, goal, given.trace, given.given.keys, given.given.yaws);
+        for (int[] way : entries == null ? new int[0][] : ENTRY_WAYS) {
+            for (LadderEntry.Way entry : entries.moved(way[0], way[1], ENTRIES)) {
+                Result by = new Result();
+                by.keys = entry.keys;
+                by.yaws = given.given.yaws;
+                by.score = given.given.score;
+                Start next = new Start(by, entry.trace, true);
+                starts.add(next);
+                out.add(new Variant(next, "entry " + way[0] + "," + way[1]));
+            }
+        }
+        for (int far = 3; far <= MOST_SHIFT; far += SHIFT_STEP) {
+            for (int way = -1; way <= 1; way += 2) {
+                Start from = starts.get(0);
+                FastPlayer[] trace = LadderHandover.moved(from.trace, way * far);
+                if (trace != null && fresh(trace)) {
+                    Start next = new Start(from.given, trace, true);
+                    starts.add(next);
+                    out.add(new Variant(next, "shift " + way * far));
+                }
+            }
+        }
+        return out;
     }
 
     private void besides() {
@@ -461,7 +519,7 @@ public final class RouteTrend {
     }
 
     Result smooth(long nanos, int threads) {
-        until = System.nanoTime() + nanos;
+        until = clock.getAsLong() + nanos;
         whole = nanos;
         latest = until + LATE_PARTS_MOST * nanos / LATE_PARTS;
         if (starts.isEmpty()) {
@@ -477,7 +535,7 @@ public final class RouteTrend {
         }
         leading = best.given.score;
         rough = leading > ROUGH;
-        gainedAt = System.nanoTime();
+        gainedAt = clock.getAsLong();
         double most = FAR * best.given.score + MERGE_WORTH;
         starts.removeIf(start -> start.given.score > most);
         if (rough && !brief && BESIDES > 0) {
@@ -533,7 +591,7 @@ public final class RouteTrend {
     }
 
     private boolean spent() {
-        long now = System.nanoTime();
+        long now = clock.getAsLong();
         return now >= until && !goesOn(now) || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= least && !unripe()) || cancelled.getAsBoolean();
     }
 
@@ -956,7 +1014,7 @@ public final class RouteTrend {
                 }
                 score = merged;
             }
-            double heat = HEAT * Math.max(0.0, (until - System.nanoTime()) / (double) whole);
+            double heat = HEAT * Math.max(0.0, (until - clock.getAsLong()) / (double) whole);
             if (score < now.score - heat * Math.log(1.0 - random.nextDouble())) {
                 idle = score < now.score - SAME ? 0 : idle;
                 Result kept = new Result();
