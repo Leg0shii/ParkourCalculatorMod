@@ -123,6 +123,7 @@ public final class RouteChain {
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final boolean VIAS = !"false".equals(System.getProperty("pkc.route.chainVias"));
     private static final long GRAB_NANOS = Long.getLong("pkc.route.grabMillis", 2000L) * 1_000_000L;
+    private static final boolean WAITERS_APART = !"false".equals(System.getProperty("pkc.route.chainWaitersApart"));
     private static final boolean PAUSES = !"false".equals(System.getProperty("pkc.route.chainPauses"));
     private static final boolean RUNGS_ALONE = !"false".equals(System.getProperty("pkc.route.grabAlone"));
     private static final int GRAB_FADES = Integer.getInteger("pkc.route.grabFades", 1);
@@ -1408,7 +1409,7 @@ public final class RouteChain {
         int before = 0;
         double mine = sooner(stop);
         for (Stop other : stop.node.stops) {
-            before += other != stop && !lower(other, stop) && sooner(other) < mine ? 1 : 0;
+            before += other != stop && !(WAITERS_APART && other.paused < stop.paused) && !lower(other, stop) && sooner(other) < mine ? 1 : 0;
         }
         return before >= arrivals;
     }
@@ -2388,7 +2389,7 @@ public final class RouteChain {
                 continue;
             }
             high++;
-            nearer += other.rest <= rest ? 1 : 0;
+            nearer += other.rest <= rest && !(WAITERS_APART && other.paused < leg.from.paused) ? 1 : 0;
             if (nearer >= arrivals && leg.to.left > 0.0 && !leg.mended) {
                 return KNOWN;
             }
