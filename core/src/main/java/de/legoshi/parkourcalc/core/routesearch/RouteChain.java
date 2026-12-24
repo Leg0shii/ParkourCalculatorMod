@@ -1033,7 +1033,7 @@ public final class RouteChain {
         }
 
         private boolean trims() {
-            boolean plain = !done && !swims && !grabs && !further && !joint && from.node.stands() && to.stands() && to.bounce == 0.0;
+            boolean plain = !done && !turns.isEmpty() && !swims && !grabs && !further && !joint && from.node.stands() && to.stands() && to.bounce == 0.0;
             return plain && landed < Integer.MAX_VALUE && landed > least + TRIM_FROM && !settled() && ahead(to);
         }
 
