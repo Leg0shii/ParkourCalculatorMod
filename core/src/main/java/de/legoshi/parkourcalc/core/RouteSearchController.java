@@ -6201,7 +6201,7 @@ public final class RouteSearchController {
             portfolioExpanded = 0;
             portfolioNanos = 0;
             final boolean portfolio = beamStage == 0;
-            worker = crew.thread("pkc-route-search", () -> routeWorker(s, portfolio, config, index, template, g, patches));
+            worker = crew.thread("pkc-route-search", () -> routeWorker(s, template, g));
             worker.start();
             return;
         }
@@ -6723,232 +6723,48 @@ public final class RouteSearchController {
         return portfolio ? Math.min(WAVE_NANOS, started + PORTFOLIO_TOTAL_NANOS + WAVE_NANOS - System.nanoTime()) : WAVE_NANOS;
     }
 
-    private void routeWorker(RouteSearch s, boolean portfolio, RouteSearchConfig config, int index, InputRow template,
-                             ConstraintGoal g, RouteSearch.Patches patches) {
-        RouteSearch current = s;
-        Thread watch = null;
-        SimTrace.enter(null);
+    private void routeWorker(RouteSearch s, InputRow template, ConstraintGoal g) {
+        final FastRoute f = fast;
+        SimTrace.enter("engine");
         try {
-            stopFront();
-            tailRun = null;
-            frontRows = null;
-            exactRows = null;
-            landerNote = "";
-            synchronized (sliceTrail) {
-                sliceTrail.setLength(0);
-                sliceSeen.clear();
-            }
-            lander = crew.make("lander", () -> new RouteLander(waveOn(template), landerThreads()));
-            SimTrace.enter("worker setup");
-            long started = System.nanoTime();
-            long capEnd = started + PORTFOLIO_TOTAL_NANOS;
-            int winner = 0;
-            int next = 1;
-            List<InputRow> seed = seedRows;
+            s.cancel();
+            s.run(1_000_000L);
             seedRows = null;
-            boolean engineLeads = seed == null && portfolio && RouteEngine.ON && pressedAt < 0 && retryRow < 0;
-            if (!engineLeads) engineFirst = false;
-            if (seed != null) {
-                if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
-                stage("probe [" + probeNote + "]", started, 0, seed.size());
-                s.cancel();
-                s.run(1_000_000L);
-                if (retryRow >= 0) {
-                    stopStaged();
-                    stagedRows = null;
-                    hopLater = null;
-                }
-                if (portfolio && retryRow >= 0) startRetryPlan(template, g);
-            } else if (engineLeads && engineSettles(index, template, g, patches)) {
-                s.cancel();
-                s.run(1_000_000L);
-                return;
-            } else if (portfolio) {
-                if (retryRow < 0 && staged == null) startStaged(index, template, g, patches);
-                if (retryRow < 0) startExact(template, null);
-                if (retryRow < 0) {
-                    startFront(index, template, g, patches);
-                    engineLandedFirst();
-                    if (frontShare > 0) s.setWorkers(fast.workers(mainWorkers()));
-                }
-                if (probeEarly && !probing && fastModel && probe == null && retryRow < 0 && !retryRange().isEmpty()) {
-                    probing = true;
-                    startProbe();
-                    s.setWorkers(fast.workers(mainWorkers()));
-                }
-                long t0 = System.nanoTime();
-                long slice = findDeadline == Long.MAX_VALUE ? PORTFOLIO_SLICE_NANOS : Math.max(1L, untilDeadline() / PORTFOLIO.length);
-                long gc0 = gcMillis();
-                Runtime rt = Runtime.getRuntime();
-                long heapMb = (rt.totalMemory() - rt.freeMemory()) >> 20;
-                RouteSearch narrow = narrowRacer(config, index, template, g, patches);
-                if (depthBand > 0) {
-                    BandOutcome b = runBanded(s, narrow, config, index, template, g, patches, slice, seed == null);
-                    if (b.found != null) {
-                        current = b.found;
-                        search = b.found;
-                        winner = b.member;
-                    }
-                    next = b.found != null ? b.member + 1 : membersAfterLander ? 1 : PORTFOLIO.length;
-                    List<Simulator> sample = fast.workers(1);
-                    p0Note = String.format(Locale.ROOT, "p0 %s | sims %.1fM expanded %dk | gc %d ms | workers %d %s sim %s | heap %d of %d MB | bands %s",
-                            s.profile(), s.simTicks() / 1e6, s.expanded() / 1000, gcMillis() - gc0, mainWorkers(),
-                            sample.isEmpty() ? "-" : sample.get(0).getClass().getSimpleName(), fast.sim.getClass().getSimpleName(),
-                            heapMb, rt.maxMemory() >> 20, b.trail);
-                    markFound(current);
-                } else {
-                    SimTrace.enter("p0");
-                    if (narrow == null) {
-                        runSliced(s, Math.min(slice, untilDeadline()));
-                    } else {
-                        RouteSearch won = race(s, narrow, Math.min(slice, untilDeadline()));
-                        if (won == narrow) {
-                            if (s.status() == RouteSearch.Status.RUNNING) {
-                                s.cancel();
-                                s.run(1_000_000L);
-                            }
-                            current = narrow;
-                            search = narrow;
-                        }
-                    }
-                    List<Simulator> sample = fast.workers(1);
-                    p0Note = String.format(Locale.ROOT, "p0 %s | sims %.1fM expanded %dk | gc %d ms | workers %d %s sim %s | heap %d of %d MB",
-                            s.profile(), s.simTicks() / 1e6, s.expanded() / 1000, gcMillis() - gc0, mainWorkers(),
-                            sample.isEmpty() ? "-" : sample.get(0).getClass().getSimpleName(), fast.sim.getClass().getSimpleName(),
-                            heapMb, rt.maxMemory() >> 20);
-                    markFound(current);
-                    stage(current == s ? "p0" : "p0 narrow " + NARROW_BEAM, t0, 0,
-                            current.status() == RouteSearch.Status.FOUND ? current.rows().size() : 0);
-                    while (current.status() != RouteSearch.Status.FOUND && next < PORTFOLIO.length && !portfolioStopped && !beamsTooBig
-                            && untilDeadline() > 0 && landed() == null && !switchReady()) {
-                        int k = next++;
-                        if (!probing && fastModel && probe == null && retryRow < 0 && seed == null && !retryRange().isEmpty()) {
-                            probing = true;
-                            startProbe();
-                        }
-                        RouteSearch m = member(config, k, MAX_TICKS, index, template, g, patches);
-                        long tk = System.nanoTime();
-                        SimTrace.enter("p" + k);
-                        runSliced(m, Math.min(slice, untilDeadline()));
-                        markFound(m);
-                        stage("p" + k, tk, 0, m.status() == RouteSearch.Status.FOUND ? m.rows().size() : 0);
-                        settleMember(m);
-                        if (m.status() == RouteSearch.Status.FOUND) {
-                            if (s.status() == RouteSearch.Status.RUNNING) {
-                                s.cancel();
-                                s.run(1_000_000L);
-                            }
-                            current = m;
-                            search = m;
-                            winner = k;
-                            break;
-                        }
-                        portfolioExpanded += m.expanded();
-                        portfolioNanos += m.elapsedNanos();
-                    }
-                }
-                if (current.status() != RouteSearch.Status.FOUND && landed() == null && !switchReady()) {
-                    current = s;
-                    search = s;
-                    if (beamsTooBig) s.cancel();
-                    if (portfolioStopped) {
-                        s.run(1_000_000L);
-                    } else {
-                        SimTrace.enter("p0 rest");
-                        runSliced(s, untilDeadline());
-                    }
-                    markFound(s);
-                    if (s.status() != RouteSearch.Status.FOUND) awaitChain();
-                    expireAttempt(s);
-                }
-            } else {
-                SimTrace.enter("p0 wide");
-                runSliced(s, untilDeadline());
-                markFound(s);
-                expireAttempt(s);
-            }
-            SimTrace.enter("worker settle");
-            if (seed == null && current.status() != RouteSearch.Status.FOUND && landed() == null && switchReady() && carryPlanOver()) {
-                if (s.status() == RouteSearch.Status.RUNNING) {
-                    s.cancel();
-                    s.run(1_000_000L);
-                }
-                switchPending = true;
-                return;
-            }
-            List<InputRow> landedFirst = seed != null ? seed : current.status() == RouteSearch.Status.FOUND ? null : landed();
-            boolean frontWon = seed == null && landedFirst != null && landedFirst == frontRows;
-            String firstFrom = landedFirst == null ? "" : landedSource(landedFirst);
-            if (landedFirst != null || current.status() == RouteSearch.Status.FOUND) {
-                stopProbe();
-                if (!frontWon || (LIMIT > 0 || SMALL_LONG_LIMIT > 0 && landedFirst != null && landedFirst.size() >= CALM_TAKES_LONG) && !STAGED_STAYS && (firstFrom.startsWith("plan") || firstFrom.startsWith("chain"))) stopStaged();
-                stopFront(hopCarry && portfolio && frontWon && "front hop".equals(firstFrom));
-            }
-            if (landedFirst != null && seed == null) {
-                if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
-                stage(landedFirst == stagedRows ? "staged [" + stagedNote + "]" : frontWon ? firstFrom + " [" + liveFrontNote() + "]"
-                        : "lander [" + liveLanderNote() + "]", started, 0, landedFirst.size());
-                if (s.status() == RouteSearch.Status.RUNNING) {
-                    s.cancel();
-                    s.run(1_000_000L);
-                }
-            }
-            if (portfolioStopped || (current.status() != RouteSearch.Status.FOUND && landedFirst == null)) {
-                calmNote = "calm skipped: stopped=" + portfolioStopped + " status=" + current.status();
-                if (userStopped && current.status() == RouteSearch.Status.FOUND) feed.found(current.rows(), "p0");
-                if (userStopped && current.status() != RouteSearch.Status.FOUND && landedFirst != null) feed.found(landedFirst, firstFrom);
-                return;
-            }
-            List<InputRow> found = landedFirst != null ? landedFirst : current.rows();
-            firstRaw = found;
-            openLanes(found, seed != null ? seedSource : landedFirst != null ? firstFrom : current == s ? "p0"
-                    : winner == 0 ? "p0 narrow" : "p" + winner);
-            watch = watchLanes();
-            startExact(template, null);
-            if (SimTrace.ON && !quiet) traceFirst();
-            SimTrace.enter(null);
-            if (portfolio) {
-                unloopBeside(template, found);
-                improveSideBySide(template, winner, index, g, patches,
-                        Math.max(started + PORTFOLIO_TOTAL_NANOS, System.nanoTime() + IMPROVE_AFTER_WAVE_NANOS));
-            } else {
-                unloop(template, found);
-                List<InputRow> best = improve(template, laneBest, waveBudget(false, started));
-                if (shortenNanos > 0 && !portfolioStopped) {
-                    RouteShortener sh = shortener(template, winner, workerCount());
-                    shortener = sh;
-                    long ts = System.nanoTime();
-                    List<InputRow> cut = sh.shorten(best, shortenNanos);
-                    stage("shorten", ts, best.size(), size(cut));
-                    if (cut != null && cut.size() < bound(best.size())) improve(template, cut, waveBudget(false, started));
-                }
-            }
-            stopStaged();
-            tailRun = null;
-            collectLater();
-            dropCarried();
-            closeLander();
-            onlyCalm = true;
-            feed.finish();
-            calmTheSmoothest(template);
+            FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+            FastWorld base = timeline != null ? timeline[0] : f.world;
+            final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
+            final List<InputRow> near = planHint;
+            planHint = null;
+            if (near != null && build.lands(near)) huntShows(near);
+            new RouteHunt(base, timeline, planStart(f, template), g, Math.max(2, workerCount()), () -> portfolioStopped,
+                    work -> crew.thread("hunt", "pkc-route-hunt", work), (keys, yaws) -> huntLands(build, keys, yaws)).run();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         } catch (Throwable t) {
-            if (feed.ticks() > 0) {
-                calmNote += " | improvement stopped: " + t;
-            } else {
-                workerError = failure(t);
-                current.cancel();
-                s.cancel();
-            }
+            if (feed.ticks() == 0) workerError = failure(t);
         } finally {
-            if (watch != null) watch.interrupt();
-            closeLander();
-            forgetEngine();
-            stopFront();
-            tailRun = null;
-            if (!switchPending) dropCarried();
+            onlyCalm = true;
             if (feed.ticks() > 0) feed.finish();
-            if (feed.ticks() > 0) stopStaged();
             SimTrace.enter(null);
+        }
+    }
+
+    private boolean huntLands(WaveRoute build, int[] keys, float[] yaws) {
+        List<InputRow> rows = build.rows(keys, yaws);
+        if (rows == null || !build.lands(rows)) return false;
+        huntShows(rows);
+        return true;
+    }
+
+    private void huntShows(List<InputRow> rows) {
+        synchronized (laneLock) {
+            if (feed.ticks() > 0) {
+                submit(rows, "plan");
+                return;
+            }
+            if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
+            firstRaw = rows;
+            openLanes(rows, "plan");
         }
     }
 
