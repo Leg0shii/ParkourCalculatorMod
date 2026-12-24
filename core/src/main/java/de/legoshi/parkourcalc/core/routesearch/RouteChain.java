@@ -172,6 +172,7 @@ public final class RouteChain {
     private static final boolean LENGTHY = !"false".equals(System.getProperty("pkc.route.chainLengthyEnds"));
     private static final boolean LENGTHY_SKIPS = LENGTHY && !"false".equals(System.getProperty("pkc.route.chainLengthySkips"));
     private static final boolean FURTHERS_ALONE = !"false".equals(System.getProperty("pkc.route.chainFurthersAlone"));
+    private static final boolean CLIMBS_FIRST = !"false".equals(System.getProperty("pkc.route.chainClimbsFirst"));
     private static final int LENGTHY_ONCE = Integer.getInteger("pkc.route.chainLengthyOnce", 30);
     private static final int[] LENGTHY_FROM = {46, 31, 21};
     private static final long[] LENGTHY_NANOS = {500_000_000L, 1_500_000_000L, 2_500_000_000L};
@@ -346,6 +347,7 @@ public final class RouteChain {
     private static final int AROUND_SLACK = 8;
     private static final boolean TOPS = !"false".equals(System.getProperty("pkc.route.chainTops"));
     private static final double JUMP_UP = 0.42;
+    private static final double CLIMB_UP = 1.3;
     private static final double STEP_UP = 0.6;
     private static final double JUMP_BOOST = 0.1;
     private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.route.chainCatches"));
@@ -630,7 +632,7 @@ public final class RouteChain {
 
         private boolean dry() {
             boolean open = !swims && !settled() && landed == Integer.MAX_VALUE && to != null && to.bounce == 0.0;
-            boolean once = LENGTHY_ONCE > 0 && least >= LENGTHY_ONCE && next > 0 && quicked && !grabs && !joint;
+            boolean once = LENGTHY_ONCE > 0 && least >= LENGTHY_ONCE && next > 0 && quicked && !grabs && !joint && !climbs();
             return open && (once || nanos > Math.min(grabs ? Long.MAX_VALUE : lengthy(least), joint || apart > FAR_APART ? JOINT_NANOS : apart > APART ? APART_NANOS : Long.MAX_VALUE));
         }
 
@@ -1233,7 +1235,11 @@ public final class RouteChain {
 
         private boolean skips() {
             boolean plain = !done && !swims && !grabs && !further && !joint && to.stands() && to.bounce == 0.0;
-            return LENGTHY_SKIPS && plain && !settled() && (least >= LENGTHY_FROM[0] || BEYOND && least >= BEYOND_FROM && from.node.stands() && strayed(misses.getOrDefault(key(from, to), 0.0)));
+            return LENGTHY_SKIPS && plain && !settled() && (least >= LENGTHY_FROM[0] && !climbs() || BEYOND && least >= BEYOND_FROM && from.node.stands() && strayed(misses.getOrDefault(key(from, to), 0.0)));
+        }
+
+        private boolean climbs() {
+            return CLIMBS_FIRST && to != null && to.stands() && from.node.stands() && to.height > from.node.height + CLIMB_UP;
         }
 
         private boolean trims() {
