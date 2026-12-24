@@ -26,8 +26,11 @@ public final class RunProbe {
             long t0 = System.nanoTime();
             StringBuilder out = new StringBuilder();
             RouteTailRun run = new RouteTailRun(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), map.together(from), map.place(end), seed, () -> false);
+            if (Boolean.getBoolean("pkc.run.quick")) {
+                run.quick(Long.getLong("pkc.route.chainQuickWork", 1_000_000L), !Boolean.getBoolean("pkc.run.medium"));
+            }
             run.landings(8, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
-            System.out.println(String.format(Locale.ROOT, "RUN seed %d %.2f s %.2fM%s", seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, out));
+            System.out.println(String.format(Locale.ROOT, "RUN seed %d %.2f s %.2fM miss %.2f%s", seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, run.miss, out));
         }
     }
 
@@ -56,6 +59,9 @@ public final class RunProbe {
                 out.append(String.format(Locale.ROOT, " %s%d(%.2f %.2f)", p.onGround ? "+" : "-", t + 1, p.posX, p.posZ));
             }
             ground = p.onGround;
+            if (Integer.getInteger("pkc.run.trace", Integer.MAX_VALUE) <= t + 1) {
+                out.append(String.format(Locale.ROOT, "%n      %d %.2f %.2f %.2f (%.3f %.3f %.3f) keys %d yaw %.0f%s", t + 1, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, a.keys[t], a.yaws[t], p.collidedHorizontally ? " wall" : ""));
+            }
         }
         return out.toString();
     }
