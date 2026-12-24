@@ -1,7 +1,5 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
-
 public final class FacingTurn {
 
     public static final double CELL = 360.0 / 65536.0;
@@ -82,10 +80,10 @@ public final class FacingTurn {
     }
 
     private static float sin(float rad) {
-        return McSineTable.TABLE[(int) (rad * 10430.378F) & 65535];
+        return Sines.sin(rad);
     }
 
     private static float cos(float rad) {
-        return McSineTable.TABLE[(int) (rad * 10430.378F + 16384.0F) & 65535];
+        return Sines.cos(rad);
     }
 }
