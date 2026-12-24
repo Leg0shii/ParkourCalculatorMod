@@ -36,8 +36,9 @@ final class RouteAtlasFeed {
     private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.atlas.catches"));
     private static final int BACK = Integer.getInteger("pkc.atlas.catchBack", 2);
     private static final double[] UPS = {0.0, 1.0, 2.0, -1.0};
-    private static final long CATCH_NANOS = 60_000_000L;
-    private static final long CATCH_WORK = 400_000L;
+    private static final double HELD = 0.005;
+    private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 120L);
+    private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
     private static final long SLICE = 200_000_000L;
     private static final int TARGET = 400;
     private static final double AROUND = 0.4;
@@ -238,13 +239,24 @@ final class RouteAtlasFeed {
         for (int back = 0; back < BACK && !hangs && from.before != null && from.surface >= 0 && from.bounce <= 0.0 && !over.getAsBoolean(); back++) {
             Landed there = landed(from);
             pads.add(0, RouteTailSpeed.grown(climb.chain.place(from.node), climb.chain.together(from.node)));
-            hangs = there != null && catches(there, pads, ladder, height);
+            if (there != null) {
+                List<AABB> own = new ArrayList<AABB>(pads);
+                own.set(0, holding(pads.get(0), there.player));
+                hangs = catches(there, own, ladder, height);
+            }
             from = from.before;
         }
         this.hangs += hangs ? 1 : 0;
         moved = hangs ? spent : moved;
         catchNanos += WorkClock.nanos() - t0;
         note.accept(String.format(Locale.ROOT, "atlas %s ladder %d %d from %d in %.2f s%s", hangs ? "hangs on" : "misses", ladder.x, ladder.z, at.tick, (WorkClock.nanos() - t0) / 1.0e9, search.ticks(at)));
+    }
+
+    private static AABB holding(AABB pad, FastPlayer p) {
+        if (!p.onGround) {
+            return pad;
+        }
+        return new AABB(new Vec3dCore(Math.min(pad.min.x, p.posX - HELD), pad.min.y, Math.min(pad.min.z, p.posZ - HELD)), new Vec3dCore(Math.max(pad.max.x, p.posX + HELD), pad.max.y, Math.max(pad.max.z, p.posZ + HELD)));
     }
 
     private boolean catches(Landed from, List<AABB> pads, PlanLadder ladder, double height) {
