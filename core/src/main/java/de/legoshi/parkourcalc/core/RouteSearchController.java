@@ -998,7 +998,7 @@ public final class RouteSearchController {
         if (!ready || beforeAsked || now - beforeSince < RouteBefore.WAIT_NANOS || remote != null && !remote.state().done || !RouteHelper.isReady()) return;
         beforeAsked = true;
         beforePresses = pressesButtons.getAsBoolean();
-        int lead = jointLead(written, startIndex());
+        int lead = jointLead(startIndex());
         beforeLead = lead;
         RouteKeeper.Ask ask = endAsk();
         if (ask == null) return;
@@ -1067,7 +1067,6 @@ public final class RouteSearchController {
                 fail("Stopped: the TAS changed");
                 return;
             }
-            written = null;
             takenBack = true;
             phase = Phase.FOUND;
             failure = null;
@@ -2226,7 +2225,7 @@ public final class RouteSearchController {
 
     private PathChoice pathChoice;
     private LongerJob longerJob;
-    private RouteJoint.Written written;
+    private final RouteJoint.Memory written = new RouteJoint.Memory();
     private RouteJoint joining;
     private Checkpoint joinStart;
     private ConstraintGoal joinBetween;
@@ -2285,12 +2284,12 @@ public final class RouteSearchController {
 
     private void rememberWritten() {
         if (insertedAt < 0 || insertedAt + liveTicks > inputData.size()) return;
-        written = new RouteJoint.Written(inputData.getRows().subList(insertedAt, insertedAt + liveTicks));
+        written.add(inputData.getRows().subList(insertedAt, insertedAt + liveTicks));
     }
 
-    private int jointLead(RouteJoint.Written last, int e) {
+    private int jointLead(int e) {
         if (!RouteJoint.ON || !fastModel || !isBlankLanding(e)) return 0;
-        int lead = RouteJoint.lead(last, inputData.getRows(), e);
+        int lead = written.lead(inputData.getRows(), e);
         for (int i = 1; i < lead; i++) {
             TickConstraints at = solverState.tickConstraintsOrNull(e - i);
             if (at != null && !at.getConstraints().isEmpty()) lead = i;
@@ -2299,13 +2298,12 @@ public final class RouteSearchController {
     }
 
     private void readJoint(int e) {
-        RouteJoint.Written last = written;
         if (joining != null) joining.cancel();
         joining = null;
         joinLead = 0;
         turnedBefore = 0;
         if (spanFirst < 0) return;
-        int lead = jointLead(last, e);
+        int lead = jointLead(e);
         TickConstraints landing = solverState.tickConstraintsOrNull(e);
         if (lead == 0 || landing == null) return;
         joinStart = checkpointAt.apply(e - lead);
@@ -4555,7 +4553,7 @@ public final class RouteSearchController {
         field = null;
         searchStart = null;
         joinStart = null;
-        written = null;
+        written.clear();
         searchPatches = null;
     }
 
@@ -4916,8 +4914,7 @@ public final class RouteSearchController {
                 return;
             }
             if (!changed && pressedAt < 0 && !joined) offerCalmerPath(searchEnd);
-            if (changed) written = null;
-            else rememberWritten();
+            if (!changed) rememberWritten();
             search = null;
             compressor = null;
             shortener = null;
