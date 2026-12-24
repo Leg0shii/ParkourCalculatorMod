@@ -21,6 +21,7 @@ final class PlanCorners {
 
     static final boolean ON = !"false".equals(System.getProperty("pkc.route.corners"));
 
+    private static final boolean KEEPS_SOLVER = !"false".equals(System.getProperty("pkc.plan.keepsSolver"));
     private static final int GUESSES_FROM = Integer.getInteger("pkc.route.cornerGuesses", 32);
     private static final double POSSIBLE = 1.0e-3;
     private static final int LANDINGS = Integer.getInteger("pkc.route.cornerRounds", 40);
@@ -109,8 +110,12 @@ final class PlanCorners {
 
         private PlanWholeSolver from(PlanRoot root) {
             if (held != root) {
-                worked += offLadder == null ? 0L : work(offLadder);
-                offLadder = new PlanWholeSolver(scene, target, root.start, lander::lands);
+                if (offLadder == null || !KEEPS_SOLVER) {
+                    worked += offLadder == null ? 0L : work(offLadder);
+                    offLadder = new PlanWholeSolver(scene, target, root.start, lander::lands);
+                } else {
+                    offLadder.startAt(root.start);
+                }
                 held = root;
             }
             return offLadder;
