@@ -32,6 +32,7 @@ import java.util.function.Predicate;
 
 public final class PlanSearch {
 
+    private static final boolean SLICES_CLOSE = Boolean.getBoolean("pkc.plan.slicesClose");
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
     private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
     private static final long LATER_WORK = Long.getLong("pkc.plan.laterWork", 2_000_000L);
@@ -370,6 +371,7 @@ public final class PlanSearch {
     private volatile int goalFrom = Integer.MAX_VALUE;
     private int least;
     private volatile int reached;
+    private volatile long[] reachedAt = new long[0];
     private int longer;
     private volatile long crewUntil;
     private volatile long mostWork;
@@ -466,6 +468,10 @@ public final class PlanSearch {
 
     void rest() {
         mostWork = 0L;
+    }
+
+    void rest(long after) {
+        mostWork = Math.min(mostWork, work.get() + after);
     }
 
     private synchronized void call() {
@@ -1294,13 +1300,28 @@ public final class PlanSearch {
         return TO_GOAL;
     }
 
+    private synchronized void reaches(int target) {
+        if (target <= reached) {
+            return;
+        }
+        long[] at = Arrays.copyOf(reachedAt, Math.max(reachedAt.length, target + 1));
+        Arrays.fill(at, reached + 1, target + 1, System.nanoTime());
+        reachedAt = at;
+        reached = target;
+    }
+
+    public long nanosOn(int target) {
+        long[] at = reachedAt;
+        return target < 0 || target >= at.length ? 0L : System.nanoTime() - at[target];
+    }
+
     private Task ahead(final int target) {
         return new Task(Stage.MAP, new PlanLevel(first, target, behind(target), goalFrom < target ? TO_GOAL : BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
                 forward.remaining(target);
                 forward.remainingWithoutLadders(target);
-                reached = Math.max(reached, target);
+                reaches(target);
                 if (splitAt(target)) {
                     plan(target, TO_GOAL, PlanAlive.Aim.TO_GOAL, 0L);
                     plan(target, BY_LADDER, PlanAlive.Aim.TO_LADDER, 0L);
@@ -2160,7 +2181,7 @@ public final class PlanSearch {
         int extra = level.extra + (tree.plans.isEmpty() && goalFrom > level.target ? 0 : SPARE_CLIMB_RANK);
         Map<Integer, PlanLevel> ranks = new TreeMap<Integer, PlanLevel>();
         Map<List<Integer>, PlanLevel> columns = new LinkedHashMap<List<Integer>, PlanLevel>();
-        Map<List<Object>, Integer> variants = new HashMap<List<Object>, Integer>();
+        Map<PlanKey, Integer> variants = new HashMap<PlanKey, Integer>();
         List<PlanLevel> order = new ArrayList<PlanLevel>();
         tree.grabs.sort(Comparator.comparingInt(d -> -d.room));
         int place = 0;
@@ -2388,7 +2409,7 @@ public final class PlanSearch {
                 if (passes) {
                     passed(level.root);
                 }
-                int tick = passes || candidate == null || doubts && level.root.offset == 0 ? -1 : solver.deadEnd(candidate);
+                int tick = passes || candidate == null || config.slices && !SLICES_CLOSE || doubts && level.root.offset == 0 ? -1 : solver.deadEnd(candidate);
                 if (tick > 0) {
                     level.root.deadEnds.add(draft.path, tick);
                 }

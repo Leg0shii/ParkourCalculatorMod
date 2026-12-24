@@ -22,7 +22,21 @@ public class Movement263WalksTest {
 
     @Test
     public void randomWalksOfTheRealPlayerReplayToTheLastBit() throws Exception {
-        JsonObject file = read();
+        replayAll(MovementRules.V26_3);
+    }
+
+    @Test
+    public void walksOfTheRealPlayerOf1213ReplayToTheLastBit() throws Exception {
+        replayAll(MovementRules.V1_21_3);
+    }
+
+    @Test
+    public void walksOfTheRealPlayerOf1204ReplayToTheLastBit() throws Exception {
+        replayAll(MovementRules.V1_20_4);
+    }
+
+    private static void replayAll(MovementRules rules) throws Exception {
+        JsonObject file = read(rules.version);
         List<BlockKind> kinds = new ArrayList<BlockKind>();
         for (JsonElement e : file.getAsJsonArray("kinds")) {
             JsonObject k = e.getAsJsonObject();
@@ -32,12 +46,12 @@ public class Movement263WalksTest {
         JsonArray walks = file.getAsJsonArray("walks");
         assertTrue(walks.size() >= 40);
         for (int i = 0; i < walks.size(); i++) {
-            replay(i, walks.get(i).getAsJsonObject(), kinds);
+            replay(i, walks.get(i).getAsJsonObject(), kinds, rules);
         }
     }
 
-    private static void replay(int walk, JsonObject json, List<BlockKind> kinds) {
-        FastWorld world = new FastWorld(-8, -4, -8, 8, 12, 8).play(MovementRules.V26_3);
+    private static void replay(int walk, JsonObject json, List<BlockKind> kinds, MovementRules rules) {
+        FastWorld world = new FastWorld(-8, -4, -8, 8, 12, 8).play(rules);
         double[] blocks = doubles(json.getAsJsonArray("blocks"));
         for (int i = 0; i < blocks.length; i += 4) {
             world.set((int) blocks[i], (int) blocks[i + 1], (int) blocks[i + 2], kinds.get((int) blocks[i + 3]));
@@ -70,8 +84,8 @@ public class Movement263WalksTest {
         return out;
     }
 
-    private static JsonObject read() throws IOException {
-        Path file = Paths.get("src/test/resources/movement/walks-26.3.json");
+    private static JsonObject read(String version) throws IOException {
+        Path file = Paths.get("src/test/resources/movement/walks-" + version + ".json");
         Path path = Files.exists(file) ? file : Paths.get("core").resolve(file);
         return new JsonParser().parse(new String(Files.readAllBytes(path), StandardCharsets.UTF_8)).getAsJsonObject();
     }

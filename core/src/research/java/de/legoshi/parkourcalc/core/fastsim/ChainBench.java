@@ -22,7 +22,35 @@ final class ChainBench {
         start.jumpBoost = 0;
         FastWorld w0 = p.timeline != null ? p.timeline[0] : p.world;
         if (Boolean.getBoolean("pkc.chain.hand")) {
-            System.out.println("HAND " + p.label + way(p, p.reference, p.target));
+            System.out.println("HAND " + p.label + way(p, p.reference, p.target > 0 ? p.target : p.reference.size()));
+        }
+        for (String state : System.getProperty("pkc.run.states", "").split(";")) {
+            if (!state.isEmpty()) {
+                String[] q = state.split(",");
+                FastPlayer at = start.copy();
+                at.posX = Double.parseDouble(q[0]);
+                at.posY = Double.parseDouble(q[1]);
+                at.posZ = Double.parseDouble(q[2]);
+                at.minX = at.posX - 0.30000001192092896;
+                at.maxX = at.posX + 0.30000001192092896;
+                at.minZ = at.posZ - 0.30000001192092896;
+                at.maxZ = at.posZ + 0.30000001192092896;
+                at.minY = at.posY;
+                at.maxY = at.posY + 1.7999999523162842;
+                at.motionX = Double.parseDouble(q[3]);
+                at.motionY = -0.0784000015258789;
+                at.motionZ = Double.parseDouble(q[4]);
+                at.onGround = true;
+                de.legoshi.parkourcalc.core.routesearch.RunProbe.run(p.world, p.timeline, at, Integer.parseInt(q[5]), p.goal, System.getProperty("pkc.chain.runTo", ""));
+            }
+        }
+        if (Boolean.getBoolean("pkc.chain.grabs")) {
+            de.legoshi.parkourcalc.core.routesearch.GrabProbe.run(p.world, start, p.goal);
+        }
+        for (String file : System.getProperty("pkc.chain.list", "").split(",")) {
+            if (!file.isEmpty()) {
+                System.out.println("LIST " + file + listed(p, start, file));
+            }
         }
         final long t0 = System.nanoTime();
         final StringBuilder steps = new StringBuilder();
@@ -189,6 +217,37 @@ final class ChainBench {
             ground = at.onGround;
         }
         return way.toString();
+    }
+
+    private static String listed(RouteBenchSuite.Problem p, FastPlayer start, String file) {
+        java.util.List<String> text;
+        try {
+            text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(file), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        FastPlayer at = start.copy();
+        FastWorld first = p.timeline == null ? p.world : p.timeline[0];
+        Movement189 movement = Movement189.on(first);
+        StringBuilder way = new StringBuilder();
+        boolean ground = at.onGround;
+        for (int t = 0; t < text.size(); t++) {
+            String[] q = text.get(t).trim().split(" ");
+            at.yaw = Float.parseFloat(q[q.length - 1]);
+            movement.world(p.timeline == null ? p.world : p.timeline[Math.min(t, p.timeline.length - 1)]);
+            movement.tick(at, Character.isDigit(q[0].charAt(0)) ? Integer.parseInt(q[0]) : SwapBench.keys(text.get(t).substring(0, text.get(t).indexOf(' '))));
+            if (t + 1 == Integer.getInteger("pkc.chain.runFrom", 0)) {
+                de.legoshi.parkourcalc.core.routesearch.RunProbe.run(p.world, p.timeline, at, t + 1, p.goal, System.getProperty("pkc.chain.runTo", ""));
+            }
+            if (t + 1 >= Integer.getInteger("pkc.chain.listFrom", Integer.MAX_VALUE) && t < Integer.getInteger("pkc.chain.listTo", 0)) {
+                way.append(String.format(Locale.ROOT, "%n    %d %s (%.3f %.3f %.3f) v %.3f %.3f %.3f%s%s", t + 1, text.get(t), at.posX, at.posY, at.posZ, at.motionX, at.motionY, at.motionZ, at.collidedHorizontally ? " wall" : "", at.onGround ? " ground" : ""));
+            }
+            if (at.onGround != ground) {
+                way.append(String.format(Locale.ROOT, "%n  %d %s (%.2f %.2f %.2f) v %.3f %.3f = %.3f", t + 1, at.onGround ? "land" : "off ", at.posX, at.posY, at.posZ, at.motionX, at.motionZ, Math.hypot(at.motionX, at.motionZ)));
+            }
+            ground = at.onGround;
+        }
+        return way.append(String.format(Locale.ROOT, "%n  %d ends (%.2f %.2f %.2f)", text.size(), at.posX, at.posY, at.posZ)).toString();
     }
 
     private static double cpu() {

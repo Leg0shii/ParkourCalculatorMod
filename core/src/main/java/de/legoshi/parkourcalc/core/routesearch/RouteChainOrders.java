@@ -159,6 +159,8 @@ final class RouteChainOrders {
     private final Map<List<Integer>, Order> orders = new HashMap<List<Integer>, Order>();
     private final List<Way> waiting = new ArrayList<Way>();
     private final List<Dive> dives = new ArrayList<Dive>();
+    private static final int MOST_FALLS = 6;
+    private final Map<List<Integer>, Integer> falls = new HashMap<List<Integer>, Integer>();
     private final Set<List<Integer>> dived = new HashSet<List<Integer>>();
     private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
@@ -220,7 +222,8 @@ final class RouteChainOrders {
             return;
         }
         for (RouteOrderDives.Fall fall : RouteOrderDives.ON ? RouteOrderDives.falls(states) : Collections.<RouteOrderDives.Fall>emptyList()) {
-            if (dived.add(fall.key)) {
+            if (dived.add(fall.key) && falls.merge(fall.place, 1, Integer::sum) <= MOST_FALLS) {
+                dives.removeIf(old -> old.fall.place.equals(fall.place));
                 dives.add(new Dive(fall, keys, yaws, states));
             }
         }

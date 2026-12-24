@@ -14,6 +14,7 @@ final class PlanCells {
     double lag;
     double height;
     PlanCells before;
+    boolean leads;
     PlanDrift drift;
 
     PlanCells(int low, int high, int west, int east) {
@@ -22,6 +23,16 @@ final class PlanCells {
         this.west = west;
         this.east = east;
         this.bits = new long[(high - low + 1) * (east - west + 1)];
+    }
+
+    PlanCells(PlanCells of) {
+        low = of.low;
+        high = of.high;
+        west = of.west;
+        east = of.east;
+        bits = of.bits;
+        leads = true;
+        describe(of);
     }
 
     int width() {
@@ -78,20 +89,33 @@ final class PlanCells {
     }
 
     void add(PlanCells o) {
+        add(o, null);
+    }
+
+    void add(PlanCells o, PlanRoom room) {
         if (o.low < low || o.high > high || o.west < west || o.east > east) {
-            PlanCells wide = new PlanCells(Math.min(low, o.low), Math.max(high, o.high), Math.min(west, o.west), Math.max(east, o.east));
-            wide.join(this);
-            low = wide.low;
-            high = wide.high;
-            west = wide.west;
-            east = wide.east;
-            bits = wide.bits;
+            widen(Math.min(low, o.low), Math.max(high, o.high), Math.min(west, o.west), Math.max(east, o.east), room);
         }
         join(o);
         speed = Math.max(speed, o.speed);
         spill = Math.max(spill, o.spill);
         lag = Math.max(lag, o.lag);
         drift = PlanDrift.joined(drift, o.drift);
+    }
+
+    private void widen(int toLow, int toHigh, int toWest, int toEast, PlanRoom room) {
+        PlanCells wide = room == null ? new PlanCells(toLow, toHigh, toWest, toEast) : room.empty(toLow, toHigh, toWest, toEast);
+        wide.join(this);
+        long[] was = bits;
+        low = toLow;
+        high = toHigh;
+        west = toWest;
+        east = toEast;
+        bits = wide.bits;
+        if (room != null) {
+            wide.bits = was;
+            room.back(wide);
+        }
     }
 
     private void join(PlanCells o) {

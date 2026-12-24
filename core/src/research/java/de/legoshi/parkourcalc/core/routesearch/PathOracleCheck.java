@@ -388,7 +388,7 @@ public final class PathOracleCheck {
         Along only = new Along(map, from, to, ladder);
         int left = ticks - from;
         PlanTree tree = new PlanTree(map, forward.remaining(left), forward.remainingWithoutLadders(left), left, forward.climbs, only,
-                new HashSet<List<Object>>(), g -> false, 4000, LIST_WORK, () -> false);
+                new HashSet<PlanKey>(), g -> false, 4000, LIST_WORK, () -> false);
         tree.grow();
         List<PlanDraft> drafts = ladder >= 0 ? tree.grabs : tree.plans;
         if (drafts.isEmpty()) {

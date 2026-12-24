@@ -148,6 +148,50 @@ public class RouteSpanTest {
         assertEquals(inputs.size(), mark(9.0));
     }
 
+    @Test
+    public void aMarkOnAnEmptyTasStartsAtTheFirstTick() {
+        inputs.clear();
+        assertEquals(1, mark(3.0));
+        assertEquals(0, span.start());
+        assertTrue(span.canSearch());
+        assertEquals("Ready\nRoute goes from tick 1 to the goal.", span.panel().toString());
+        searchToTheEnd();
+        Panel found = span.panel();
+        assertEquals(found.toString(), Tone.OK, found.tone);
+        assertTrue(found.toString(), found.toString().contains("Ticks: 1 to " + (inputs.size() - 1)));
+        assertFalse(state.tickConstraints(inputs.size() - 1).getConstraints().isEmpty());
+    }
+
+    @Test
+    public void anEmptyTasTakesNoGoalWhileTicksAreChosen() {
+        inputs.clear();
+        span.setMode(Mode.IMPROVE);
+        assertEquals(-1, span.rowForMark(NOTHING));
+        assertEquals(0, inputs.size());
+    }
+
+    @Test
+    public void marksOnTheBlockYouStandOnDoNotPileUpTicks() {
+        assertStandingMarksKeepOneGoalTick(0.0, 3.0);
+        searchToTheEnd();
+        assertEquals(Tone.OK, span.panel().tone);
+        assertStandingMarksKeepOneGoalTick(3.0, 7.0);
+    }
+
+    private void assertStandingMarksKeepOneGoalTick(double here, double next) {
+        mark(here);
+        int rows = inputs.size();
+        mark(here);
+        mark(here);
+        assertEquals(rows, inputs.size());
+        int goal = span.rowForMark(NOTHING);
+        assertEquals(rows - 1, goal);
+        assertEquals(rows, inputs.size());
+        state.tickConstraints(goal).getConstraints().clear();
+        state.tickConstraints(goal).getConstraints().add(Constraint.range(Constraint.Field.X, next, next + 1.0, true, true));
+        assertTrue(span.canSearch());
+    }
+
     private void markAt(double x, double z) {
         int row = mark(x);
         state.tickConstraints(row).getConstraints().add(Constraint.range(Constraint.Field.Z, z, z + 1.0, true, true));

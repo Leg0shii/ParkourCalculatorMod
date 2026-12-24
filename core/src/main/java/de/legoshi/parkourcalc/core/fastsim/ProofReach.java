@@ -28,6 +28,7 @@ final class ProofReach {
     private static final double GRAIN = RUNG / 4.0;
     static final double WIDEST = RUNG * Double.parseDouble(System.getProperty("pkc.proof.wide", "1")) - GRAIN;
     private static final int NEVER = 1 << 20;
+    private static final int ASKS = -1;
     private static final double LARGEST_FALL = 3.92;
     private static final double[] NOTHING = new double[0];
 
@@ -68,7 +69,7 @@ final class ProofReach {
             this.y = Double.doubleToLongBits(y + 0.0);
             this.vy = Double.doubleToLongBits(vy + 0.0);
             this.ground = ground;
-            this.lines = new AtomicReferenceArray<double[]>(ticks + 1);
+            this.lines = ticks < 0 ? null : new AtomicReferenceArray<double[]>(ticks + 1);
         }
 
         double height() {
@@ -234,6 +235,8 @@ final class ProofReach {
     }
 
     private Key state(double y, double vy, boolean ground, boolean loose) {
+        Key found = known.get(new Key(y, vy, ground, loose, ASKS));
+        if (found != null) return found;
         Key key = new Key(y, vy, ground, loose, longest);
         Key old = known.putIfAbsent(key, key);
         return old == null ? key : old;
@@ -307,18 +310,8 @@ final class ProofReach {
         found = NOTHING;
         double y = key.height();
         if (key == free || !hopeless(ticks, y, key.speed(), key.loose) && !offMap(ticks, y, key)) {
-            List<double[]> lines = new ArrayList<double[]>();
-            if (key == free || goalHere(y, key.ground, key.loose)) lines.add(new double[] {0.0, 0.0});
-            if (ticks > 0) {
-                for (Way way : ways(key)) {
-                    double[] tail = ways(ticks - 1, way.to);
-                    for (int i = 0; i < tail.length; i += 2) {
-                        double lead = 1.0 + way.keep * tail[i];
-                        lines.add(new double[] {lead, tail[i + 1] + lead * way.push});
-                    }
-                }
-            }
-            found = envelope(lines);
+            boolean here = key == free || goalHere(y, key.ground, key.loose);
+            found = envelope(ticks > 0 ? led(ways(key), ticks - 1, here) : here ? new double[2] : NOTHING);
         }
         key.lines.set(ticks, found);
         return found;
@@ -384,30 +377,69 @@ final class ProofReach {
         });
     }
 
-    private double[] envelope(List<double[]> lines) {
-        if (lines.isEmpty()) return NOTHING;
-        lines.sort((a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(b[1], a[1]));
-        List<double[]> hull = new ArrayList<double[]>();
-        for (double[] line : lines) {
-            if (!hull.isEmpty() && hull.get(hull.size() - 1)[0] == line[0]) continue;
-            while (!hull.isEmpty()) {
-                double[] last = hull.get(hull.size() - 1);
-                double begin = hull.size() == 1 ? -fastest : meet(hull.get(hull.size() - 2), last);
-                if (meet(last, line) <= begin) hull.remove(hull.size() - 1);
-                else break;
-            }
-            if (hull.isEmpty() || meet(hull.get(hull.size() - 1), line) < fastest) hull.add(line);
+    private double[] led(Way[] ways, int rest, boolean here) {
+        double[][] tails = new double[ways.length][];
+        int size = here ? 2 : 0;
+        for (int i = 0; i < ways.length; i++) {
+            tails[i] = ways(rest, ways[i].to);
+            size += tails[i].length;
         }
-        double[] out = new double[hull.size() * 2];
-        for (int i = 0; i < hull.size(); i++) {
-            out[2 * i] = hull.get(i)[0];
-            out[2 * i + 1] = hull.get(i)[1];
+        double[] all = new double[size];
+        double[] spare = new double[size];
+        int n = here ? 2 : 0;
+        for (int i = 0; i < ways.length; i++) {
+            if (tails[i].length == 0) continue;
+            n = merged(all, n, tails[i], ways[i], spare);
+            double[] swap = all;
+            all = spare;
+            spare = swap;
         }
-        return out;
+        return all;
     }
 
-    private static double meet(double[] low, double[] high) {
-        return (low[1] - high[1]) / (high[0] - low[0]);
+    private static int merged(double[] all, int n, double[] tail, Way way, double[] out) {
+        int a = 0;
+        int k = 0;
+        for (int i = 0; i < tail.length; i += 2) {
+            double lead = 1.0 + way.keep * tail[i];
+            while (a < n && all[a] <= lead) {
+                out[k++] = all[a++];
+                out[k++] = all[a++];
+            }
+            out[k++] = lead;
+            out[k++] = tail[i + 1] + lead * way.push;
+        }
+        System.arraycopy(all, a, out, k, n - a);
+        return k + n - a;
+    }
+
+    private double[] envelope(double[] lines) {
+        int size = 0;
+        for (int i = 0; i < lines.length; ) {
+            double lead = lines[i];
+            double push = lines[i + 1];
+            for (i += 2; i < lines.length && lines[i] == lead; i += 2) push = Math.max(push, lines[i + 1]);
+            size = above(lines, size, lead, push);
+        }
+        return size == 0 ? NOTHING : Arrays.copyOf(lines, size);
+    }
+
+    private int above(double[] hull, int before, double lead, double push) {
+        int size = before;
+        while (size > 0) {
+            double begin = size == 2 ? -fastest : meet(hull[size - 4], hull[size - 3], hull[size - 2], hull[size - 1]);
+            if (meet(hull[size - 2], hull[size - 1], lead, push) > begin) break;
+            size -= 2;
+        }
+        if (size == 0 || meet(hull[size - 2], hull[size - 1], lead, push) < fastest) {
+            hull[size++] = lead;
+            hull[size++] = push;
+        }
+        return size;
+    }
+
+    private static double meet(double low, double lowPush, double high, double highPush) {
+        return (lowPush - highPush) / (high - low);
     }
 
     void next(double y, double vy, boolean ground, boolean loose, boolean jump, Sink out) {

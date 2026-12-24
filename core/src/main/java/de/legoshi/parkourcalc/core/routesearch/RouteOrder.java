@@ -3659,11 +3659,12 @@ final class RouteOrder {
                 fall(leg, inside, y, vy, t + 1, first, brushes, out);
             }
         }
+        reach.idle();
         return out;
     }
 
     private void fall(PlanReach.Leg leg, PlanCells cells, double height, double motion, int after, int first, int brushes, List<Fall> out) {
-        new PlanReach(map, new PlanReach.Landings() {
+        PlanReach reach = new PlanReach(map, new PlanReach.Landings() {
             @Override
             public boolean wants(int contact, int tick) {
                 return contact >= 0 && least[contact] < Double.POSITIVE_INFINITY;
@@ -3678,7 +3679,9 @@ final class RouteOrder {
             public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
                 out.add(new Fall(leg, surface, after + tick, cells, bounce, first, brushes));
             }
-        }, false).fly(leg, cells, 0, height, motion, 0.0, FALLS);
+        }, false);
+        reach.fly(leg, cells, 0, height, motion, 0.0, FALLS);
+        reach.idle();
     }
 
     interface Piece {
@@ -3872,7 +3875,7 @@ final class RouteOrder {
                     if (really(from.tick + run, map.surfaces[from.surface].height) && (beside == null || from.tick + run >= off - EARLIER)) {
                         fly(cells);
                     }
-                    cells = map.surfaces[from.surface].bouncy ? null : new PlanReach(map, this, false).stay(from.surface, cells);
+                    cells = map.surfaces[from.surface].bouncy ? null : stay(cells);
                 }
                 return;
             }
@@ -3883,7 +3886,7 @@ final class RouteOrder {
             PlanCells cells = from.cells;
             boolean stays = from.surface >= 0 && from.bounce <= 0.0 && !map.surfaces[from.surface].bouncy;
             for (int t = 0; t < ticks && stays; t++) {
-                PlanCells next = new PlanReach(map, this, false).stay(from.surface, cells);
+                PlanCells next = stay(cells);
                 if (next == null) {
                     return cells;
                 }
@@ -3892,17 +3895,27 @@ final class RouteOrder {
             return cells;
         }
 
+        private PlanCells stay(PlanCells cells) {
+            PlanReach reach = new PlanReach(map, this, false);
+            PlanCells out = reach.stay(from.surface, cells);
+            reach.idle();
+            return out;
+        }
+
         private void fly(PlanCells cells) {
+            PlanReach reach = new PlanReach(map, this, false);
             if (from.surface < 0) {
-                new PlanReach(map, this, false).start(limit());
+                reach.start(limit());
+                reach.idle();
                 lets(limit());
                 return;
             }
             if (from.bounce > 0.0) {
-                new PlanReach(map, this, false).bounce(from.surface, 0, from.cells, from.bounce, limit());
-                return;
+                reach.bounce(from.surface, 0, from.cells, from.bounce, limit());
+            } else {
+                reach.leave(from.surface, 0, cells, limit());
             }
-            new PlanReach(map, this, false).leave(from.surface, 0, cells, limit());
+            reach.idle();
         }
 
         private void lets(int most) {
@@ -3921,6 +3934,7 @@ final class RouteOrder {
                     cells = cells == null ? null : reach.within(cells, map.columns[ladder]);
                 }
             }
+            reach.idle();
         }
 
         private void lets(int ladder, PlanHangs.Way way, int ticks, PlanCells cells) {
@@ -4005,7 +4019,7 @@ final class RouteOrder {
         }
 
         private void chains(PlanReach.Leg leg, int ladder, int tick, double height, double motion) {
-            new PlanReach(map, new PlanReach.Landings() {
+            PlanReach within = new PlanReach(map, new PlanReach.Landings() {
                 @Override
                 public boolean wants(int contact, int later) {
                     return contact < 0;
@@ -4046,7 +4060,9 @@ final class RouteOrder {
                 @Override
                 public void land(PlanReach.Leg next, int surface, int later, PlanCells cells, double bounce) {
                 }
-            }, false).fly(new PlanReach.Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), map.strip(ladder, height), 0, height, motion, 0.0, Math.min(FALLS, last() - tick));
+            }, false);
+            within.fly(new PlanReach.Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), map.strip(ladder, height), 0, height, motion, 0.0, Math.min(FALLS, last() - tick));
+            within.idle();
         }
 
         private boolean near(PlanReach.Climb climb, PlanReach.Leg leg) {

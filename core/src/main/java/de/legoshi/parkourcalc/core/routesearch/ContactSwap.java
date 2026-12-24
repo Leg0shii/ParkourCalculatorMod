@@ -24,6 +24,7 @@ import java.util.function.Consumer;
 
 public final class ContactSwap {
 
+    private static final boolean FRESH_TAIL = !"false".equals(System.getProperty("pkc.route.swapFreshTail"));
     private static final boolean DROPS_IDLE = !"false".equals(System.getProperty("pkc.route.swapDropsIdle"));
 
     public static final class Config {
@@ -54,6 +55,7 @@ public final class ContactSwap {
         public long shiftAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftAfter", "12")));
         public long shiftInnerAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftInnerAfter", "13")));
         public long shiftLongAfterNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapShiftLongAfter", "16")));
+        public long aheadNanos = (long) (1.0e9 * Double.parseDouble(System.getProperty("pkc.route.swapAhead", "1")));
         public long shiftWork = Long.getLong("pkc.route.swapShiftWork", 400_000L);
         public boolean guides = !"false".equals(System.getProperty("pkc.route.swapGuides"));
         public double vainRank = Double.parseDouble(System.getProperty("pkc.route.swapVainRank", "8"));
@@ -97,12 +99,14 @@ public final class ContactSwap {
     private long gainedAt;
     private long gainedNanos;
     private long jumpedNanos;
+    private long trimmedAhead;
     private final Set<List<Object>> vain = ConcurrentHashMap.newKeySet();
     private long keptNanos;
     private int keptBusy;
     private final AtomicLong nanosUsed = new AtomicLong();
     private volatile boolean resting;
     private final List<Thread> crew = new ArrayList<Thread>();
+    private ThreadGroup home;
     private int most = 1;
     private boolean over;
     private int busy;
@@ -138,6 +142,7 @@ public final class ContactSwap {
         best = play(keys, yaws);
         if (best != null) {
             lines.add(new Line(best));
+            home = Thread.currentThread().getThreadGroup();
             threads(config.threads);
             work(0);
             for (Thread t = helper(); t != null; t = helper()) {
@@ -224,7 +229,7 @@ public final class ContactSwap {
         most = Math.max(1, wanted);
         while (!over && crew.size() < most - 1) {
             int index = crew.size() + 1;
-            Thread t = new Thread(() -> work(index), "pkc-route-swap-" + index);
+            Thread t = new Thread(home, () -> work(index), "pkc-route-swap-" + index);
             t.setDaemon(true);
             crew.add(t);
             t.start();
@@ -269,6 +274,7 @@ public final class ContactSwap {
             }
             Hunt next = null;
             Hunt early = null;
+            Hunt anew = null;
             long still = nanosUsed.get() - gainedNanos;
             long settled = nanosUsed.get() - jumpedNanos;
             Line shortest = shortest();
@@ -278,25 +284,28 @@ public final class ContactSwap {
             }
             for (Line line : spent() ? new ArrayList<Line>() : lines) {
                 for (Hunt h : line.hunts.values()) {
-                    if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
-                        next = h;
+                    if (!h.busy && !h.done) {
+                        next = lower(next, h);
+                        anew = lower(anew, h);
                     }
                 }
                 for (Hunt h : line.dives) {
                     if (h.shifts && !h.busy && !h.done && (h.after == null || h.after.done) && (early == null || h.rank() < early.rank())) {
                         early = h;
                     }
-                    if (!h.busy && !h.done && (h.after == null || h.after.done) && (h.shifts || h.kept != null || (!h.below.done || h.below.shed) && h.below.searched()) && (h.shifts ? settled >= h.shiftAfter() : h.share < 1.0 || line == shortest && (h.kept == null ? still >= config.lastAfterNanos : still >= (h.caught == null ? config.keepAfterNanos : config.catchAfterNanos) && keptBusy < Math.max(1, most - 1) && keptNanos <= config.keepShare * still)) && (next == null || h.rank() < next.rank())) {
-                        next = h;
+                    if (!h.busy && !h.done && (h.after == null || h.after.done) && (h.shifts || h.kept != null || (!h.below.done || h.below.shed) && h.below.searched()) && (h.shifts ? settled >= h.shiftAfter() : h.share < 1.0 || line == shortest && (h.kept == null ? still >= config.lastAfterNanos : still >= (h.caught == null ? config.keepAfterNanos : config.catchAfterNanos) && keptBusy < Math.max(1, most - 1) && keptNanos <= config.keepShare * still))) {
+                        next = lower(next, h);
+                        anew = h.trims() ? anew : lower(anew, h);
                     }
                 }
                 for (Hunt h : line.leads) {
-                    if (!h.busy && !h.done && (next == null || h.rank() < next.rank())) {
-                        next = h;
+                    if (!h.busy && !h.done) {
+                        next = lower(next, h);
+                        anew = lower(anew, h);
                     }
                 }
             }
-            next = next == null ? early : next;
+            next = next == null ? early : inTurn(next, anew);
             if (next != null) {
                 resting = false;
                 next.busy = true;
@@ -320,6 +329,15 @@ public final class ContactSwap {
         return null;
     }
 
+    private static Hunt lower(Hunt a, Hunt b) {
+        return a == null || b != null && b.rank() < a.rank() ? b : a;
+    }
+
+    private Hunt inTurn(Hunt next, Hunt anew) {
+        boolean waits = config.aheadNanos > 0L && next != null && next.trims() && next.line.route.ticks() < config.leadsFrom && trimmedAhead > 0L;
+        return waits && anew != null ? anew : next;
+    }
+
     private Line shortest() {
         Line out = null;
         for (Line line : lines) {
@@ -337,6 +355,7 @@ public final class ContactSwap {
             keptBusy--;
             keptNanos += h.sliceNanos;
         }
+        trimmedAhead = Math.max(-config.aheadNanos, trimmedAhead + (h.trims() ? h.sliceNanos : -h.sliceNanos));
         shed();
         if (problem != null) {
             broken++;
@@ -394,14 +413,14 @@ public final class ContactSwap {
 
     private Route joined(Hunt h, PlanSearch.Result hit) {
         int joint = h.from + hit.keys.length;
-        int tail = h.tail == null ? 0 : h.tail.landedKeys.length;
+        int tail = h.landed == null ? 0 : h.landed.landedKeys.length;
         int[] keys = Arrays.copyOf(h.lead == null ? h.line.route.keys : h.lead.keys, joint + tail);
         float[] yaws = Arrays.copyOf(h.lead == null ? h.line.route.yaws : h.lead.yaws, joint + tail);
         System.arraycopy(hit.keys, 0, keys, h.from, hit.keys.length);
         System.arraycopy(hit.yaws, 0, yaws, h.from, hit.yaws.length);
         if (tail > 0) {
-            System.arraycopy(h.tail.landedKeys, 0, keys, joint, tail);
-            System.arraycopy(h.tail.landedYaws, 0, yaws, joint, tail);
+            System.arraycopy(h.landed.landedKeys, 0, keys, joint, tail);
+            System.arraycopy(h.landed.landedYaws, 0, yaws, joint, tail);
         }
         return play(keys, yaws);
     }
@@ -687,6 +706,8 @@ public final class ContactSwap {
         int to;
         PlanSearch search;
         WindowTail tail;
+        volatile WindowTail fresh;
+        volatile WindowTail landed;
         long used;
         boolean busy;
         boolean done;
@@ -702,6 +723,10 @@ public final class ContactSwap {
             this.from = from;
             this.to = to;
             this.climbs = climbs;
+        }
+
+        boolean trims() {
+            return below != null && share == 1.0;
         }
 
         boolean searched() {
@@ -747,6 +772,9 @@ public final class ContactSwap {
 
         void shorterThan(int tick) {
             to = tick;
+            if (FRESH_TAIL && tail != null && route != line.route && tick < line.route.ticks()) {
+                fresh = rest(line.route, tick);
+            }
             route = line.route;
             likeness = null;
             forward = null;
@@ -763,11 +791,11 @@ public final class ContactSwap {
                 done = true;
                 return null;
             }
-            long before = tail == null ? 0L : tail.ticks;
+            long before = tailTicks();
             long worked = search.work();
             long simmed = search.sims();
             PlanSearch.Result hit = search.slice(Math.max(config.firstWork, used));
-            long cost = search.work() - worked + (tail == null ? 0L : tail.ticks - before);
+            long cost = search.work() - worked + (tailTicks() - before);
             used += Math.max(1L, cost);
             work.addAndGet(cost);
             sims.addAndGet(search.sims() - simmed);
@@ -788,6 +816,32 @@ public final class ContactSwap {
                 search = null;
             }
             return hit;
+        }
+
+        private long tailTicks() {
+            WindowTail now = fresh;
+            return (tail == null ? 0L : tail.ticks) + (now == null ? 0L : now.ticks);
+        }
+
+        private WindowTail rest(Route route, int to) {
+            AABB r = goal.region();
+            double wide = 1.0e6;
+            return new WindowTail(world, worlds, route.states[to], Arrays.copyOfRange(route.keys, to, route.ticks()),
+                    Arrays.copyOfRange(route.yaws, to, route.ticks()), reach,
+                    new double[]{finite(r.min.x, -wide), finite(r.max.x, wide), finite(r.min.z, -wide), finite(r.max.z, wide)}, r.min.y, config.cancelled);
+        }
+
+        private boolean finishes(FastPlayer player, int tick) {
+            WindowTail now = fresh;
+            if (now != null && now.finish(player, tick)) {
+                landed = now;
+                return true;
+            }
+            if (!tail.finish(player, tick) || now != null && tick + tail.landedKeys.length >= route.ticks()) {
+                return false;
+            }
+            landed = tail;
+            return true;
         }
 
         private boolean open() {
@@ -819,11 +873,7 @@ public final class ContactSwap {
                 aim = new Joint(new AABB(new Vec3dCore(rect[0], at.posY, rect[2]), new Vec3dCore(rect[1], at.posY, rect[3])));
                 c.end = new Onto(new WindowRows.Target(rect), at.posY);
             } else if (to < end) {
-                AABB r = goal.region();
-                double wide = 1.0e6;
-                tail = new WindowTail(world, worlds, route.states[to], Arrays.copyOfRange(route.keys, to, end),
-                        Arrays.copyOfRange(route.yaws, to, end), reach,
-                        new double[]{finite(r.min.x, -wide), finite(r.max.x, wide), finite(r.min.z, -wide), finite(r.max.z, wide)}, r.min.y, config.cancelled);
+                tail = rest(route, to);
                 WindowRows.Target target = tail.target(to - 1);
                 work.addAndGet(tail.ticks);
                 if (target == null) {
@@ -834,7 +884,7 @@ public final class ContactSwap {
                 FastPlayer last = route.states[to - 1];
                 aim = new Joint(new AABB(new Vec3dCore(Math.min(rect[0], last.posX), height, Math.min(rect[2], last.posZ)),
                         new Vec3dCore(Math.max(rect[1], last.posX), height, Math.max(rect[3], last.posZ))));
-                c.end = new Into(tail, target, from);
+                c.end = new Into(this, target, from);
             }
             FastWorld[] later = worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(from, worlds.length - 1), worlds.length);
             search = new PlanSearch(world, later, lead == null ? route.states[from] : lead.state, aim, c);
@@ -843,7 +893,7 @@ public final class ContactSwap {
 
         void describe() {
             if (search != null) {
-                note(String.format(Locale.ROOT, "%n [%s %s]", this, search.note() + (tail == null ? "" : tail.note())));
+                note(String.format(Locale.ROOT, "%n [%s %s]", this, search.note() + ((tail == null ? "" : tail.note()) + (fresh == null ? "" : ", newer rest" + fresh.note()))));
             }
         }
 
@@ -905,12 +955,12 @@ public final class ContactSwap {
     }
 
     private static final class Into implements PlanSearch.End {
-        private final WindowTail tail;
+        private final Hunt hunt;
         private final WindowRows.Target target;
         private final int offset;
 
-        Into(WindowTail tail, WindowRows.Target target, int offset) {
-            this.tail = tail;
+        Into(Hunt hunt, WindowRows.Target target, int offset) {
+            this.hunt = hunt;
             this.target = target;
             this.offset = offset;
         }
@@ -922,7 +972,7 @@ public final class ContactSwap {
 
         @Override
         public synchronized boolean finish(FastPlayer player, int tick) {
-            return tail.finish(player, offset + tick);
+            return hunt.finishes(player, offset + tick);
         }
     }
 

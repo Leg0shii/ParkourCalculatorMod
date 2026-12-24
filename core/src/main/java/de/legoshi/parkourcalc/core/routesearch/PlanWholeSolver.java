@@ -38,6 +38,7 @@ final class PlanWholeSolver {
         }
     }
 
+    private static final boolean TOLD = Boolean.getBoolean("pkc.whole.tree");
     private static final double MARGIN = 2.0e-5;
     static final double PRESSING = MARGIN + 5.0e-9;
     private static final double STILL = 0.005;
@@ -153,6 +154,7 @@ final class PlanWholeSolver {
     private final List<PlanWholeSides.Choice> forced = new ArrayList<PlanWholeSides.Choice>();
     private final double[] span = new double[4];
     private final double[] stood = new double[4];
+    private final double[] block = new double[4];
     private final double[] lastSpan = new double[4 * (WindowRollout.MAX_TICKS + 1)];
     private final double[] around = new double[4 * 64];
     private final double[] room = new double[4 * 1024];
@@ -828,13 +830,12 @@ final class PlanWholeSolver {
             aims.clear();
             aims.addAll(aimed);
             choose(new Node(null, null));
-            collect();
             chain.afresh();
             if (coasting) {
                 chain.follow();
                 place();
-                collect();
             }
+            collect();
             least = most * most;
             stop = nodes + (hint != null ? HINTED_NODES : MOST_NODES);
             leaf = false;
@@ -1855,11 +1856,11 @@ final class PlanWholeSolver {
         }
         int found = piece.rows.within(piece.plan.plan, t, span, around);
         for (int k = 0; k < found; k++) {
-            double[] rect = Arrays.copyOfRange(around, 4 * k, 4 * k + 4);
+            System.arraycopy(around, 4 * k, block, 0, 4);
             int ways = 0;
             int only = 0;
             for (int side = 0; side < 4; side++) {
-                if (PlanWholeSides.fits(side, rect, span[0], span[1], span[2], span[3])) {
+                if (PlanWholeSides.fits(side, block, span[0], span[1], span[2], span[3])) {
                     ways++;
                     only = side;
                 }
@@ -1867,11 +1868,11 @@ final class PlanWholeSolver {
             if (ways == 0) {
                 return false;
             }
-            if (ways == 1 && !chosen(piece, at, rect)) {
-                PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, rect, only);
+            if (ways == 1 && !chosen(piece, at, block)) {
+                PlanWholeSides.Choice c = new PlanWholeSides.Choice(at, block.clone(), only);
                 forced.add(c);
                 piece.sides.made.add(c);
-                stale[only / 2] |= only % 2 == 0 ? span[only + 1] > rect[only] + HARDLY * SLACK : span[only - 1] < rect[only] - HARDLY * SLACK;
+                stale[only / 2] |= only % 2 == 0 ? span[only + 1] > block[only] + HARDLY * SLACK : span[only - 1] < block[only] - HARDLY * SLACK;
                 tighten(c);
             }
         }
@@ -1981,7 +1982,7 @@ final class PlanWholeSolver {
         if (PINCHED && pinched()) {
             return;
         }
-        if (Boolean.getBoolean("pkc.whole.tree")) {
+        if (TOLD) {
             StringBuilder b = new StringBuilder("node " + Math.sqrt(cost));
             for (Node a = node; a.before != null; a = a.before) {
                 b.append(" ").append(a.choice.tick).append("WENSo".charAt(a.choice.side)).append(a.choice.rect == null ? "fast" : String.format("%.2f/%.2f/%.2f/%.2f", a.choice.rect[0] % 100, a.choice.rect[1] % 100, a.choice.rect[2] % 100, a.choice.rect[3] % 100));

@@ -24,6 +24,7 @@ final class RouteOrderArrive {
     private static final int ROUNDS = 40;
     private static final int LOSES = 4;
     private static final double STILL = 0.005;
+    private static final double HOPELESS = -0.03;
     private static final double GAINS = 1.0e-5;
     private static final double LEAST_PART = 0.01;
     private static final double FAIR_PART = 0.2;
@@ -103,6 +104,9 @@ final class RouteOrderArrive {
             first = Double.isNaN(first) ? miss : first;
             solves(tick);
             solved = miss;
+            if (miss > 0.0 && room < HOPELESS) {
+                break;
+            }
             climbs(new Random(run), tick);
             left = miss;
             if (miss == 0.0) {
@@ -122,6 +126,7 @@ final class RouteOrderArrive {
     }
 
     private void solves(int tick) {
+        room = Double.NaN;
         boolean gains = true;
         for (int round = 0; round < ROUNDS && gains && miss > 0.0 && !over.getAsBoolean(); round++) {
             gains = false;
@@ -155,7 +160,7 @@ final class RouteOrderArrive {
         float[] now = Arrays.copyOfRange(yaws, begins, tick);
         RouteOrderReach reach = new RouteOrderReach(worlds, at, Arrays.copyOfRange(keys, begins, tick), now, length, rim, stops, loses, keeps);
         float[] wish = reach.towards(cellX + INSIDE, cellX + 1.0 - INSIDE, cellZ + INSIDE, cellZ + 1.0 - INSIDE);
-        room = reach.room;
+        room = Double.isNaN(room) ? reach.room : Math.max(room, reach.room);
         double[][] seen = null;
         for (double part = 1.0; part > least && miss == was; part *= PARTS) {
             float[] tried = yaws.clone();

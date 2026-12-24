@@ -34,6 +34,8 @@ final class RouteTailRun {
     private static final int MOST_WAY = 60;
     private static final int MOST_RUN = 45;
     private static final int LONGEST_WAIT = 6;
+    private static final int MOST_LEAP = "false".equals(System.getProperty("pkc.route.runLeaps")) ? -1 : 4;
+    private static final int LEAP_GAIN = 3;
     private static final double[] BRAKES = {0.3, 0.6, 0.9};
     private static final double SPEED = 0.15;
     private static final double TICK = 0.02;
@@ -107,10 +109,12 @@ final class RouteTailRun {
         final int wait;
         final boolean slants;
         final int landings;
+        final int leap;
         List<double[]> corners;
 
-        Way(double[] turn, double brake, double[] edge, int wait, boolean slants, int landings) {
+        Way(double[] turn, double brake, double[] edge, int wait, boolean slants, int landings, int leap) {
             this.landings = landings;
+            this.leap = leap;
             this.turn = turn;
             this.brake = brake;
             this.edge = edge;
@@ -120,11 +124,11 @@ final class RouteTailRun {
 
         Way beside(Random random, double wide) {
             return new Way(new double[]{turn[0] + random.nextGaussian() * wide, turn[1] + random.nextGaussian() * wide}, Math.max(CLOSEST, brake + random.nextGaussian() * wide),
-                    new double[]{edge[0] + random.nextGaussian() * wide, edge[1] + random.nextGaussian() * wide}, random.nextInt(4) == 0 ? Math.max(0, wait + random.nextInt(3) - 1) : wait, slants, landings);
+                    new double[]{edge[0] + random.nextGaussian() * wide, edge[1] + random.nextGaussian() * wide}, random.nextInt(4) == 0 ? Math.max(0, wait + random.nextInt(3) - 1) : wait, slants, landings, leap >= 0 && random.nextInt(4) == 0 ? Math.max(0, leap + random.nextInt(3) - 1) : leap);
         }
 
         Way along(Way a, Way b, double share) {
-            return new Way(moved(turn, a.turn, b.turn, share), Math.max(CLOSEST, brake + share * (a.brake - b.brake)), moved(edge, a.edge, b.edge, share), wait, slants, landings);
+            return new Way(moved(turn, a.turn, b.turn, share), Math.max(CLOSEST, brake + share * (a.brake - b.brake)), moved(edge, a.edge, b.edge, share), wait, slants, landings, leap);
         }
 
         private static double[] moved(double[] at, double[] a, double[] b, double share) {
@@ -132,7 +136,7 @@ final class RouteTailRun {
         }
 
         Way until(int landing) {
-            Way out = new Way(turn, brake, edge, wait, slants, landing);
+            Way out = new Way(turn, brake, edge, wait, slants, landing, leap);
             out.corners = corners;
             return out;
         }
@@ -393,14 +397,15 @@ final class RouteTailRun {
         List<double[]> edges = edges();
         for (double[] turn : turns()) {
             for (double brake : BRAKES) {
+                int leap = leap(turn, brake);
                 FastPlayer p = origin.copy();
-                int ticks = walk(p, new Way(turn, brake, turn, 0, false, NEVER));
+                int ticks = walk(p, new Way(turn, brake, turn, 0, false, NEVER, leap));
                 for (double[] edge : ticks < 0 || stopped.getAsBoolean() ? new ArrayList<double[]>() : edges) {
                     if (Math.hypot(edge[0] - p.posX, edge[1] - p.posZ) < LEAST_RUN) {
                         continue;
                     }
                     for (int wait = 0; wait <= LONGEST_WAIT; wait++) {
-                        run(p.copy(), ticks, Integer.MAX_VALUE, new Way(turn, brake, edge, wait, wait % 2 == 1, NEVER), marks);
+                        run(p.copy(), ticks, Integer.MAX_VALUE, new Way(turn, brake, edge, wait, wait % 2 == 1, NEVER, leap), marks);
                     }
                 }
             }
@@ -509,7 +514,43 @@ final class RouteTailRun {
         return (float) Angles.deg(Math.atan2(p.posX - at[0], at[1] - p.posZ));
     }
 
+    private int leap(double[] turn, double brake) {
+        int walked = walk(origin.copy(), new Way(turn, brake, turn, 0, false, NEVER, -1));
+        int least = walked < 0 ? Integer.MAX_VALUE : walked - LEAP_GAIN + 1;
+        int best = -1;
+        for (int leap = 0; leap <= MOST_LEAP; leap++) {
+            int ticks = leaps(origin.copy(), turn, brake, leap);
+            if (ticks >= 0 && ticks < least) {
+                least = ticks;
+                best = leap;
+            }
+        }
+        return best;
+    }
+
+    private int leaps(FastPlayer p, double[] to, double brake, int leap) {
+        boolean leapt = false;
+        for (int t = 0; t < MOST_WAY; t++) {
+            if (leapt && p.onGround && Math.hypot(to[0] - p.posX, to[1] - p.posZ) < brake) {
+                return t;
+            }
+            boolean jumps = t == leap && p.onGround;
+            leapt |= jumps;
+            if (t >= leap && !leapt) {
+                return -1;
+            }
+            tick(p, t, jumps ? RUN | FastMovement.JUMP : RUN, toward(p, to));
+            if (p.posY < origin.posY - SAME && !on(p)) {
+                return -1;
+            }
+        }
+        return -1;
+    }
+
     private int walk(FastPlayer p, Way way) {
+        if (way.leap >= 0) {
+            return leaps(p, way.turn, way.brake, way.leap);
+        }
         int t = 0;
         way.corners = way.corners == null ? corners(way.turn) : way.corners;
         for (double[] corner : way.corners) {

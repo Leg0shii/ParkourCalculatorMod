@@ -5,6 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.ArrayList;
@@ -53,7 +54,12 @@ final class WarmCourse {
     private PlanCalm.Result calm;
 
     WarmCourse(Kind kind, int round) {
+        this(kind, round, MovementRules.V1_8_9);
+    }
+
+    WarmCourse(Kind kind, int round, MovementRules rules) {
         this.kind = kind;
+        world.play(rules);
         double shift = SHIFTS[round % SHIFTS.length];
         fill(-3, 0, 0, 1, 0, 0, STONE);
         switch (kind) {

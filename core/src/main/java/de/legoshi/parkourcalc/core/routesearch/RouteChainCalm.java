@@ -13,11 +13,15 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 public final class RouteChainCalm {
 
     public static final class Config {
         public int threads = 1;
+        public IntSupplier crew;
+        public int most = Integer.MAX_VALUE;
+        public int quietTries;
         public long nanos = 1_500_000_000L;
         public long firstNanos = 250_000_000L;
         public long quietNanos = 2_000_000_000L;
@@ -78,6 +82,7 @@ public final class RouteChainCalm {
     private double rate;
     private double paced;
     private long pacedAt;
+    private int pacedTries;
     private double[][] tired;
     private double[] ends;
     private double[] sturdy;
@@ -241,7 +246,7 @@ public final class RouteChainCalm {
     }
 
     private boolean better(Route next) {
-        Route played = next.ticks() == route.ticks() && PlanCalm.rate(origin.yaw, next.yaws) < rate ? play(next) : null;
+        Route played = next.ticks() == route.ticks() && (RouteStyle.ON || PlanCalm.rate(origin.yaw, next.yaws) < rate) ? play(next) : null;
         double now = played == null ? PlanCalm.NONE : rate(played);
         if (now >= rate) {
             return false;
@@ -252,7 +257,7 @@ public final class RouteChainCalm {
     }
 
     private double rate(Route on) {
-        return PlanCalm.rate(origin.yaw, on.yaws, on.states);
+        return RouteStyle.ON ? PlanCalm.STYLE * RouteStyle.whole(origin, on.yaws, on.keys, on.states) : PlanCalm.rate(origin.yaw, on.yaws, on.states);
     }
 
     private static Route mixed(Route head, int until, Route tail, int from) {
@@ -284,10 +289,14 @@ public final class RouteChainCalm {
             if (rate < config.slow * paced) {
                 paced = rate;
                 pacedAt = now;
-            } else if (now - pacedAt > config.quietNanos && flick() <= FLICK) {
+                pacedTries = tries;
+            } else if (now - pacedAt > config.quietNanos && tries - pacedTries >= config.quietTries && flick() <= FLICK) {
                 return null;
             }
-            Window w = roughest();
+            if (tries >= config.most) {
+                return null;
+            }
+            Window w = config.crew != null && busy.size() >= config.crew.getAsInt() ? null : roughest();
             if (w != null) {
                 w.route = route;
                 busy.add(w);

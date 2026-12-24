@@ -22,6 +22,7 @@ public class RouteMemory {
     private static final int MOST_PLACES = Integer.getInteger("pkc.route.memoryPlaces", 12);
     private static final int SIDE = 12;
     private static final double SAME_PLACE = 0.3;
+    private static final String ONLY_LOOKS = "turnRate";
     private static final Field[] STATE = state();
 
     public static final class Request {
@@ -263,7 +264,7 @@ public class RouteMemory {
     private static Field[] state() {
         List<Field> out = new ArrayList<Field>();
         for (Field field : FastPlayer.class.getFields()) {
-            if (!Modifier.isStatic(field.getModifiers())) {
+            if (!Modifier.isStatic(field.getModifiers()) && !field.getName().equals(ONLY_LOOKS)) {
                 out.add(field);
             }
         }

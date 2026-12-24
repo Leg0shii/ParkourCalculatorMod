@@ -131,6 +131,8 @@ final class ExactLand {
     private double[][] planPlace;
     private double[][] planMove;
     private double planRoom;
+    private final ExactLandWork work = new ExactLandWork();
+    private FastPlayer spare;
     private double[] pushX = new double[0];
     private double[] pushZ = new double[0];
 
@@ -175,7 +177,7 @@ final class ExactLand {
 
     private double room(FastPlayer p, int from, int until, double giveUpUnder) {
         int n = until - from;
-        ExactLandCone cone = new ExactLandCone(n);
+        ExactLandCone cone = new ExactLandCone(n, work);
         cone.start[0] = p.posX;
         cone.start[1] = p.posZ;
         cone.speed[0] = Math.abs(p.motionX) < SLOW ? 0.0 : p.motionX;
@@ -731,17 +733,21 @@ final class ExactLand {
     }
 
     private void play(List<Move> out, Move from, int keys, double yaw, int t) {
-        FastPlayer q = from.at.copy();
+        FastPlayer q = spare == null ? new FastPlayer() : spare;
+        spare = null;
+        q.copyFrom(from.at);
         double near = yaw - 360.0 * Math.rint((yaw - from.yaw) / 360.0);
         q.yaw = (float) near;
         model.tick(q, keys);
-        add(out, q, from, keys, t);
+        if (!add(out, q, from, keys, t)) spare = q;
     }
 
-    private void add(List<Move> out, FastPlayer q, Move from, int keys, int t) {
+    private boolean add(List<Move> out, FastPlayer q, Move from, int keys, int t) {
         played++;
-        if (sights[t] != null && !rules.modes.aimed(way.nodes.get(t), way.modes[t], from.at, q.yaw)) return;
-        if (fits(q, t + 1)) out.add(new Move(q, from, keys, q.yaw));
+        if (sights[t] != null && !rules.modes.aimed(way.nodes.get(t), way.modes[t], from.at, q.yaw)) return false;
+        if (!fits(q, t + 1)) return false;
+        out.add(new Move(q, from, keys, q.yaw));
+        return true;
     }
 
     private boolean lands(FastPlayer p) {

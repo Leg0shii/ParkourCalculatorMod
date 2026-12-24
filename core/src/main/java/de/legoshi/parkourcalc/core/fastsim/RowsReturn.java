@@ -17,9 +17,13 @@ public final class RowsReturn {
         public int ticks;
         public double off = Double.POSITIVE_INFINITY;
         public String note = "";
+        int[] closeKeys;
+        float[] closeYaws;
+        double closeOff = BESIDE;
     }
 
     static final double SAME = 1.0e-6;
+    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.join.close", "1.0e-4"));
     private static final boolean CLEARS = !"false".equals(System.getProperty("pkc.route.chainJoins"));
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
     private static final boolean TRACE = Boolean.getBoolean("pkc.return.trace");
@@ -194,6 +198,11 @@ public final class RowsReturn {
                 out.off = off;
                 out.note = "tries " + (k + 1) + " contacts " + (rows - 4);
                 return out;
+            }
+            if (off < out.closeOff && flags(m) && runs(m)) {
+                out.closeOff = off;
+                out.closeKeys = Arrays.copyOf(keys, m);
+                out.closeYaws = Arrays.copyOf(yaws, m);
             }
             last = ", at " + m + (broken >= 0 ? " contact " + broken : " off " + off);
             low = m + skip;

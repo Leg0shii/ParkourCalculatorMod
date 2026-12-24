@@ -24,7 +24,7 @@ public final class SwimProbe {
         RouteChainMap.Node from = start.onGround ? map.on(map.map.surfaceUnder(start), start.posX, start.posZ) : map.start;
         RouteChainMap.Hop hop = null;
         for (RouteChainMap.Hop h : from.hops.values()) {
-            hop = h.swims && h.to.stands() && (hop == null || map.cost(h) + h.to.left < map.cost(hop) + hop.to.left) ? h : hop;
+            hop = (h.swims || Boolean.getBoolean("pkc.swim.leg")) && h.to.stands() && map.name(h.to).contains(System.getProperty("pkc.swim.to", "")) && (hop == null || map.cost(h) + h.to.left < map.cost(hop) + hop.to.left) ? h : hop;
         }
         for (RouteChainMap.Node end : map.aims) {
             StringBuilder way = new StringBuilder("WAY " + map.name(from));
@@ -38,6 +38,10 @@ public final class SwimProbe {
             return;
         }
         double seconds = Double.parseDouble(System.getProperty("pkc.swim.seconds", "6"));
+        if (Boolean.getBoolean("pkc.swim.leg")) {
+            leg(world, timeline, start, map, from, hop.to, seconds);
+            return;
+        }
         for (String way : System.getProperty("pkc.swim.ways", "bcad").split("")) {
             long t0 = System.nanoTime();
             double[] first = {0.0};
@@ -79,6 +83,47 @@ public final class SwimProbe {
                 search[0].run();
             }
             System.out.println(String.format(Locale.ROOT, "PROBE %s map %.2f to %s first possible %d:%s total %.2f s %.2fM", way, mapped, map.name(hop.to), search[0].firstPossibleTick(), out, (System.nanoTime() - t0) / 1.0e9, search[0].work() / 1.0e6));
+        }
+    }
+
+    private static void leg(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteChainMap map, RouteChainMap.Node from, RouteChainMap.Node to, double seconds) {
+        for (int tier = 0; tier <= Integer.getInteger("pkc.swim.tier", 0); tier++) {
+            long t0 = System.nanoTime();
+            RouteChainKick kick = RouteChainSwim.kick(world, timeline, start, RouteChain.springy(map, from, to), tier);
+            StringBuilder out = new StringBuilder();
+            if (kick != null && System.getProperty("pkc.swim.watch") != null) {
+                kick.trace = new StringBuilder();
+                kick.watch = watched(timeline == null ? new FastWorld[]{world} : timeline, start, System.getProperty("pkc.swim.watch"));
+            }
+            while (kick != null && RouteChainSwim.slice(kick, tier, () -> System.nanoTime() - t0 > seconds * 1.0e9, (p, keys, yaws) -> out.append(String.format(Locale.ROOT, " [%d at %.2f s, %.2fM, %.2f %.2f v %.3f]", keys.length, (System.nanoTime() - t0) / 1.0e9, kick.work() / 1.0e6, p.posX, p.posZ, p.motionY)))) {
+                if (System.nanoTime() - t0 > seconds * 1.0e9) {
+                    break;
+                }
+            }
+            if (kick != null && kick.trace != null) {
+                System.out.println(kick.trace);
+            }
+            System.out.println(String.format(Locale.ROOT, "LEG tier %d to %s:%s total %.2f s, %.2fM", tier, map.name(to), out, (System.nanoTime() - t0) / 1.0e9, kick == null ? 0.0 : kick.work() / 1.0e6));
+        }
+    }
+
+    private static FastPlayer[] watched(FastWorld[] worlds, FastPlayer start, String file) {
+        try {
+            java.util.List<String> text = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(file.split("@")[0]), java.nio.charset.StandardCharsets.UTF_8);
+            FastPlayer[] out = new FastPlayer[Math.min(text.size(), Integer.parseInt(file.split("@")[1])) + 1];
+            FastPlayer p = start.copy();
+            de.legoshi.parkourcalc.core.fastsim.Movement189 movement = de.legoshi.parkourcalc.core.fastsim.Movement189.on(worlds[0]);
+            out[0] = p.copy();
+            for (int t = 0; t + 1 < out.length; t++) {
+                String[] q = text.get(t).trim().split(" ");
+                p.yaw = Float.parseFloat(q[q.length - 1]);
+                movement.world(worlds[Math.min(t, worlds.length - 1)]);
+                movement.tick(p, Integer.parseInt(q[0]));
+                out[t + 1] = p.copy();
+            }
+            return out;
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 

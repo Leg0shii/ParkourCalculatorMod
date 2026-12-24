@@ -68,6 +68,8 @@ public final class PlanCalm {
     private static final double MOST_HARD = 1.0e3;
     private static final double[] SHARP = {0.2, 0.04};
     private static final int SHARP_STEPS = 30;
+    static final double STYLE = 30.0;
+    private static final boolean JUDGED = RouteStyle.ON && Boolean.parseBoolean(System.getProperty("pkc.calm.judged", "false"));
     static final double KNEE = 45.0;
     static final double STEEP = 0.1;
     static final double BAR = 58.0;
@@ -263,6 +265,7 @@ public final class PlanCalm {
         newton = new PlanKeysNewton(model, origin.yaw);
         newton.after = config.after;
         chain = new PlanKeysChain(model, origin.yaw, SWAP);
+        ramp = new PlanKeysRamp(model, true);
         relax = new PlanKeysRelax(model, newton);
         double[][] place = new double[2][n + 1];
         for (int t = 0; t <= n; t++) {
@@ -652,7 +655,15 @@ public final class PlanCalm {
         } else {
             relax.run(at.yaw, at.set, at.path, at.gates);
         }
-        at.total = turns(at.yaw) + held(at) + WATCH * watch(at.yaw) + (look == null ? 0.0 : look.cost(at.yaw));
+        at.total = JUDGED ? STYLE * RouteStyle.cost(origin.yaw, origin.turnRate, at.yaw, keysOf(at), at.path.place) + (model.joins && model.sprints(at.set) != endsFast ? PRICE : 0.0) : turns(at.yaw) + held(at) + WATCH * watch(at.yaw) + (look == null ? 0.0 : look.cost(at.yaw));
+    }
+
+    private int[] keysOf(Draft at) {
+        int[] out = new int[n];
+        for (int t = 0; t < n; t++) {
+            out[t] = routeKeys[t] & ~PlanCalmModel.MOVES | PlanCalmModel.SETS[at.set[t]];
+        }
+        return out;
     }
 
     private boolean endsFast() {
@@ -877,6 +888,105 @@ public final class PlanCalm {
         }
     }
 
+    private void moves(Draft now, Draft next, Random random) {
+        int moves = 1 + random.nextInt(2);
+        for (int m = 0; m < moves; m++) {
+            double dice = random.nextDouble();
+            int first;
+            int until;
+            int set;
+            double push = 0.0;
+            if (random.nextDouble() < RUN) {
+                first = random.nextInt(n);
+                until = first + 1;
+                int held = now.set[first];
+                while (first > 0 && now.set[first - 1] == held) {
+                    first--;
+                }
+                while (until < n && now.set[until] == held) {
+                    until++;
+                }
+                set = random.nextInt(3);
+            } else if (dice < AT_EDGE) {
+                int at = edge(now, random);
+                int size = 1 + (int) (random.nextDouble() * random.nextDouble() * 5);
+                if (random.nextBoolean()) {
+                    first = Math.max(0, at - size);
+                    until = at;
+                    set = now.set[Math.min(n - 1, at)];
+                } else {
+                    first = at;
+                    until = Math.min(n, at + size);
+                    set = now.set[Math.max(0, at - 1)];
+                }
+            } else if (dice < AT_EDGE + AT_TURN) {
+                int at = turnAt(now, random);
+                int size = 1 + (int) (random.nextDouble() * random.nextDouble() * 10);
+                first = random.nextBoolean() ? at : Math.max(0, at - size);
+                until = first == at ? Math.min(n, at + size) : at;
+                set = random.nextInt(4) > 0 ? random.nextInt(3) : random.nextInt(PlanCalmModel.SETS.length);
+            } else {
+                first = random.nextInt(n);
+                until = Math.min(n, first + 1 + (int) (random.nextDouble() * random.nextDouble() * n));
+                set = random.nextInt(4) > 0 ? random.nextInt(3) : random.nextInt(PlanCalmModel.SETS.length);
+                push = random.nextInt(3) == 0 ? random.nextGaussian() * 30.0 : 0.0;
+            }
+            for (int t = first; t < until; t++) {
+                if (set == PlanCalmModel.STILL && model.leans(t)) {
+                    continue;
+                }
+                next.yaw[t] += PlanCalmModel.SIDE[next.set[t]] - PlanCalmModel.SIDE[set] + push;
+                next.set[t] = set;
+            }
+        }
+    }
+
+    private static final double RAMPS = Double.parseDouble(System.getProperty("pkc.calm.ramps", "0.03"));
+    private static final int RAMP_LOOKS = Integer.getInteger("pkc.calm.rampLooks", 10);
+    private PlanKeysRamp ramp;
+
+    private boolean evened(Draft now, Draft next, double price, Random random) {
+        Draft best = null;
+        for (int look = 0; look < RAMP_LOOKS; look++) {
+            Draft turned = now.copy();
+            if (!ramp.lay(PlanKeysRamp.roughest(origin.yaw, 0.0, now.yaw, 0, n, random), 0, n, turned.yaw, turned.set, now.path.thrust, random)) {
+                continue;
+            }
+            judge(turned);
+            best = best == null || turned.worth(price) < best.worth(price) ? turned : best;
+        }
+        if (best == null) {
+            return false;
+        }
+        next.yaw = best.yaw;
+        next.set = best.set;
+        return true;
+    }
+
+    private boolean mixes(Draft now, Draft next, double price, Random random) {
+        if (random.nextDouble() < RAMPS && evened(now, next, price, random)) {
+            return true;
+        }
+        boolean mixed = random.nextDouble() < MIX && mix(next, random);
+        if (!mixed && random.nextDouble() < HOLD) {
+            if (random.nextDouble() < CHAIN) {
+                rekey(next, random);
+            } else {
+                straighten(next, random);
+            }
+            mixed = true;
+        }
+        if (!mixed && random.nextDouble() < STEADY) {
+            steady(next, random);
+            mixed = true;
+        }
+        if (!mixed && random.nextDouble() < FLIP) {
+            flip(next, random);
+            mixed = true;
+        }
+        return mixed;
+    }
+
     private void anneal(Random random, Result from, AtomicReference<Result> lead) {
         Draft now = from == null ? draft(routeKeys, startYaws) : resume(from);
         if (model.held != null) {
@@ -925,72 +1035,8 @@ public final class PlanCalm {
             }
             Draft next = now.copy();
             drafts++;
-            boolean mixed = random.nextDouble() < MIX && mix(next, random);
-            if (!mixed && random.nextDouble() < HOLD) {
-                if (random.nextDouble() < CHAIN) {
-                    rekey(next, random);
-                } else {
-                    straighten(next, random);
-                }
-                mixed = true;
-            }
-            if (!mixed && random.nextDouble() < STEADY) {
-                steady(next, random);
-                mixed = true;
-            }
-            if (!mixed && random.nextDouble() < FLIP) {
-                flip(next, random);
-                mixed = true;
-            }
-            int moves = mixed ? 0 : 1 + random.nextInt(2);
-            for (int m = 0; m < moves; m++) {
-                double dice = random.nextDouble();
-                int first;
-                int until;
-                int set;
-                double push = 0.0;
-                if (random.nextDouble() < RUN) {
-                    first = random.nextInt(n);
-                    until = first + 1;
-                    int held = now.set[first];
-                    while (first > 0 && now.set[first - 1] == held) {
-                        first--;
-                    }
-                    while (until < n && now.set[until] == held) {
-                        until++;
-                    }
-                    set = random.nextInt(3);
-                } else if (dice < AT_EDGE) {
-                    int at = edge(now, random);
-                    int size = 1 + (int) (random.nextDouble() * random.nextDouble() * 5);
-                    if (random.nextBoolean()) {
-                        first = Math.max(0, at - size);
-                        until = at;
-                        set = now.set[Math.min(n - 1, at)];
-                    } else {
-                        first = at;
-                        until = Math.min(n, at + size);
-                        set = now.set[Math.max(0, at - 1)];
-                    }
-                } else if (dice < AT_EDGE + AT_TURN) {
-                    int at = turnAt(now, random);
-                    int size = 1 + (int) (random.nextDouble() * random.nextDouble() * 10);
-                    first = random.nextBoolean() ? at : Math.max(0, at - size);
-                    until = first == at ? Math.min(n, at + size) : at;
-                    set = random.nextInt(4) > 0 ? random.nextInt(3) : random.nextInt(PlanCalmModel.SETS.length);
-                } else {
-                    first = random.nextInt(n);
-                    until = Math.min(n, first + 1 + (int) (random.nextDouble() * random.nextDouble() * n));
-                    set = random.nextInt(4) > 0 ? random.nextInt(3) : random.nextInt(PlanCalmModel.SETS.length);
-                    push = random.nextInt(3) == 0 ? random.nextGaussian() * 30.0 : 0.0;
-                }
-                for (int t = first; t < until; t++) {
-                    if (set == PlanCalmModel.STILL && model.leans(t)) {
-                        continue;
-                    }
-                    next.yaw[t] += PlanCalmModel.SIDE[next.set[t]] - PlanCalmModel.SIDE[set] + push;
-                    next.set[t] = set;
-                }
+            if (!mixes(now, next, price, random)) {
+                moves(now, next, random);
             }
             if (round % 50 == 49 && now.path.missed < CLOSE && !keeping) {
                 model.freeze(now.path.place);
@@ -1348,7 +1394,7 @@ public final class PlanCalm {
         FastPlayer[] played = play(out.keys, out.yaws);
         boolean whole = played[n] != null && model.breaks(played) == 0;
         out.found = whole && model.passesVia(played) && (goal.reached(played[n]) || config.mend != null && config.mend.test(out));
-        out.cost = out.found ? rate(origin.yaw, out.yaws, played) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
+        out.cost = out.found ? (RouteStyle.ON ? STYLE * RouteTrend.score(origin, out.yaws, out.keys, played) : rate(origin.yaw, out.yaws, played)) + (Double.isNaN(config.after) ? 0.0 : wholeTurn(wrap(config.after - out.yaws[n - 1]))) : NONE;
         return played;
     }
 
@@ -1358,7 +1404,8 @@ public final class PlanCalm {
         }
         isle.take(result);
         if (config.shelf != null) {
-            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin.yaw, result.yaws, play(result.keys, result.yaws)));
+            FastPlayer[] played = play(result.keys, result.yaws);
+            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin, result.yaws, result.keys, played), RouteShelf.way(played));
         }
         result.seconds = (System.nanoTime() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
@@ -1378,7 +1425,7 @@ public final class PlanCalm {
     }
 
     static double rate(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws) {
-        return rate(origin.yaw, yaws, WaveYaw.trace(world, worlds, origin, keys, yaws));
+        return RouteStyle.ON ? STYLE * RouteTrend.worth(world, worlds, origin, keys, yaws) : rate(origin.yaw, yaws, WaveYaw.trace(world, worlds, origin, keys, yaws));
     }
 
     static double rate(float from, float[] yaws, FastPlayer[] played) {

@@ -17,7 +17,7 @@ final class RouteChainCrew {
     private static final int MOST_HELPERS = 7;
     private static final int THREADS_PER_KICK = 4;
     private static final int LEVELS = 3;
-    private static final int HANDS_FROM = Integer.getInteger("pkc.route.chainHandsFrom", 8);
+    private static final int HANDS_FROM = Integer.getInteger("pkc.route.chainHandsFrom", 3);
     private static final int THREADS_PER_SHARED_KICK = Integer.getInteger("pkc.route.chainKickThreads", 8);
     private static final long ASKED_NANOS = 1_000_000_000L;
     private static final long NAP_MILLIS = 2L;
