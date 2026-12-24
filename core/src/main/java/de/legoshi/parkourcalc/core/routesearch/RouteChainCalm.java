@@ -13,11 +13,15 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 
 public final class RouteChainCalm {
 
     public static final class Config {
         public int threads = 1;
+        public IntSupplier crew;
+        public int most = Integer.MAX_VALUE;
+        public int quietTries;
         public long nanos = 1_500_000_000L;
         public long firstNanos = 250_000_000L;
         public long quietNanos = 2_000_000_000L;
@@ -78,6 +82,7 @@ public final class RouteChainCalm {
     private double rate;
     private double paced;
     private long pacedAt;
+    private int pacedTries;
     private double[][] tired;
     private double[] ends;
     private double[] sturdy;
@@ -284,10 +289,14 @@ public final class RouteChainCalm {
             if (rate < config.slow * paced) {
                 paced = rate;
                 pacedAt = now;
-            } else if (now - pacedAt > config.quietNanos && flick() <= FLICK) {
+                pacedTries = tries;
+            } else if (now - pacedAt > config.quietNanos && tries - pacedTries >= config.quietTries && flick() <= FLICK) {
                 return null;
             }
-            Window w = roughest();
+            if (tries >= config.most) {
+                return null;
+            }
+            Window w = config.crew != null && busy.size() >= config.crew.getAsInt() ? null : roughest();
             if (w != null) {
                 w.route = route;
                 busy.add(w);

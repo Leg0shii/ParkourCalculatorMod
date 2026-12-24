@@ -38,6 +38,7 @@ final class PlanWholeSolver {
         }
     }
 
+    private static final boolean TOLD = Boolean.getBoolean("pkc.whole.tree");
     private static final double MARGIN = 2.0e-5;
     static final double PRESSING = MARGIN + 5.0e-9;
     private static final double STILL = 0.005;
@@ -829,13 +830,12 @@ final class PlanWholeSolver {
             aims.clear();
             aims.addAll(aimed);
             choose(new Node(null, null));
-            collect();
             chain.afresh();
             if (coasting) {
                 chain.follow();
                 place();
-                collect();
             }
+            collect();
             least = most * most;
             stop = nodes + (hint != null ? HINTED_NODES : MOST_NODES);
             leaf = false;
@@ -1982,7 +1982,7 @@ final class PlanWholeSolver {
         if (PINCHED && pinched()) {
             return;
         }
-        if (Boolean.getBoolean("pkc.whole.tree")) {
+        if (TOLD) {
             StringBuilder b = new StringBuilder("node " + Math.sqrt(cost));
             for (Node a = node; a.before != null; a = a.before) {
                 b.append(" ").append(a.choice.tick).append("WENSo".charAt(a.choice.side)).append(a.choice.rect == null ? "fast" : String.format("%.2f/%.2f/%.2f/%.2f", a.choice.rect[0] % 100, a.choice.rect[1] % 100, a.choice.rect[2] % 100, a.choice.rect[3] % 100));
