@@ -170,7 +170,7 @@ public final class RouteHelperMain {
         final MovementRules rules = MovementRules.forVersion(version);
         if (rules == null || !RouteWarmup.enabled()) return;
         warming.thread("warmup", "pkc-route-warmup", () -> {
-            if (!warmupOver.get()) RouteWarmup.run(rules, RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupOver);
+            if (!warmupOver.get()) RouteWarmup.run(rules, RouteWarmup.HELPER_NANOS, RouteWarmup.threads(), warmupOver);
         }).start();
     }
 

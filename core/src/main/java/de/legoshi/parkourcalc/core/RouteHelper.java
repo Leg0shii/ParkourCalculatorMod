@@ -273,6 +273,10 @@ final class RouteHelper {
         if (TRAPS >= 0) all.add("-XX:PerMethodTrapLimit=" + TRAPS);
         all.add("-XX:+ExitOnOutOfMemoryError");
         all.add("-XX:CompilerThreadPriority=0");
+        if (JAVA.isEmpty() && System.getProperty("java.specification.version", "").startsWith("1.")) {
+            all.add("-XX:FreqInlineSize=120");
+            all.add("-XX:InlineSmallCode=1000");
+        }
         all.add("-XX:+DisplayVMOutputToStderr");
         all.add("-Djava.awt.headless=true");
         for (String name : System.getProperties().stringPropertyNames()) {
