@@ -24,8 +24,8 @@ public class RouteOwnProcessTest {
     private final InputData inputs = new InputData();
     private FastSimulator game;
 
-    private static FastWorld course() {
-        FastWorld world = new FastWorld(-12, -10, -12, 30, 20, 12).play(MovementRules.V1_8_9);
+    private static FastWorld course(MovementRules rules) {
+        FastWorld world = new FastWorld(-12, -10, -12, 30, 20, 12).play(rules);
         for (int x = -4; x <= 15; x++) {
             for (int z = -4; z <= 4; z++) {
                 if (x < 3 || x > 5) world.set(x, -1, z, STONE);
@@ -47,9 +47,23 @@ public class RouteOwnProcessTest {
     }
 
     @Test
-    public void aPressIsSearchedOutsideAndItsRouteHoldsInTheGame() throws InterruptedException {
+    public void aPressOnTheOldRulesIsSearchedOutsideAndItsRouteHolds() throws InterruptedException {
+        press(MovementRules.V1_8_9);
+    }
+
+    @Test
+    public void aPressOnTheRulesOfTheMiddleVersionsIsSearchedOutsideAndItsRouteHolds() throws InterruptedException {
+        press(MovementRules.V1_12_2);
+    }
+
+    @Test
+    public void aPressOnTheNewestRulesIsSearchedOutsideAndItsRouteHolds() throws InterruptedException {
+        press(MovementRules.V26_3);
+    }
+
+    private void press(MovementRules rules) throws InterruptedException {
         Assume.assumeTrue(RouteHelper.ON);
-        FastWorld world = course();
+        FastWorld world = course(rules);
         game = new FastSimulator(Movement189.on(world));
         game.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
         game.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);

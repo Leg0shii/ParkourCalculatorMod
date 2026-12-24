@@ -8,6 +8,10 @@ import org.graalvm.word.PointerBase;
 
 final class RouteLibraryEntry {
 
+    private static final int YOUNG = 192;
+    private static final int LEAST_OLD_SHARE = 4;
+    private static final int FIRST_HEAP = 3;
+
     private RouteLibraryEntry() {
     }
 
@@ -18,8 +22,6 @@ final class RouteLibraryEntry {
     static void run(PointerBase env, PointerBase type, @CEntryPoint.IsolateThreadContext long thread, long sines) {
         try {
             if (sines != Sines.mark()) throw new IllegalStateException("other sine values than the game's Java");
-            String memory = System.getenv(RouteLibrary.MEMORY);
-            if (memory != null) RuntimeOptions.set("MaxHeapSize", Long.parseLong(memory) << 20);
             String switches = System.getenv(RouteLibrary.SWITCHES);
             if (switches != null) {
                 for (String line : switches.split("\n")) {
@@ -27,12 +29,19 @@ final class RouteLibraryEntry {
                     if (at > 0) System.setProperty(line.substring(0, at), line.substring(at + 1));
                 }
             }
-            long young = Long.getLong("pkc.route.helperYoungMb", 0L);
-            if (young > 0) RuntimeOptions.set("MaxNewSize", young << 20);
+            String memory = System.getenv(RouteLibrary.MEMORY);
+            if (memory != null) sizes(Long.parseLong(memory));
             RouteHelperMain.main(new String[0]);
         } catch (Throwable t) {
             t.printStackTrace();
         }
         Runtime.getRuntime().halt(1);
+    }
+
+    private static void sizes(long all) {
+        long young = Math.min(Long.getLong("pkc.route.helperYoungMb", YOUNG), all / LEAST_OLD_SHARE);
+        RuntimeOptions.set("MaxHeapSize", all << 20);
+        RuntimeOptions.set("MaxNewSize", young << 20);
+        RuntimeOptions.set("MinHeapSize", young * FIRST_HEAP << 20);
     }
 }
