@@ -129,6 +129,13 @@ public final class RouteSearchController {
     private static final boolean CHAIN_ALONE = !"false".equals(System.getProperty("pkc.route.chainAlone"));
     private static final long LONG_QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 20000L) * 1_000_000L;
     private static final double LONG_CORE_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longCoreSeconds", "480"));
+    private static final double LONG_SPENT_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longSpentSeconds", "100"));
+    private static final double LONG_SPENT_SHARE = Double.parseDouble(System.getProperty("pkc.route.longSpentShare", "0.2"));
+    private static final double LONG_LAP_SHARE = Double.parseDouble(System.getProperty("pkc.route.longLapShare", "1.5"));
+    private static final long EBB_NANOS = Long.getLong("pkc.route.ebbMs", 3000L) * 1_000_000L;
+    private static final double EBB_SHARE = Double.parseDouble(System.getProperty("pkc.route.ebbShare", "0.3"));
+    private static final int EBB_LIMIT = Integer.getInteger("pkc.route.ebbLimit", 2);
+    private static final String[] EBB_RESTS = System.getProperty("pkc.route.ebbRests", "swap-lane,splice-lane,window-lane,squeeze-lane,mix-lane,engine-beside").split(",");
     private static final long SPENT_QUIET_NANOS = Long.getLong("pkc.route.spentQuietMs", 8000L) * 1_000_000L;
     private static final long SPENT_LAP_NANOS = Long.getLong("pkc.route.spentLapMs", 16000L) * 1_000_000L;
     private static final long CHAIN_QUIET_NANOS_PER_TICK = Long.getLong("pkc.route.chainQuietMs", 75L) * 1_000_000L;
@@ -180,14 +187,20 @@ public final class RouteSearchController {
     private static final long ENGINE_TIRED_NANOS = Long.getLong("pkc.route.engineTiredMs", 15000L) * 1_000_000L;
     private static final double ENGINE_TIRED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.engineTiredWeight", "2"));
     private static final long EXACT_SETTLED_NANOS = Long.getLong("pkc.route.exactSettledMs", 10000L) * 1_000_000L;
+    private static final long ENGINE_PATIENT_NANOS = Long.getLong("pkc.route.enginePatientMs", 8000L) * 1_000_000L;
     private static final long ENGINE_MIDDLE_NANOS = Long.getLong("pkc.route.engineMiddleMs", 8000L) * 1_000_000L;
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
+    private static final double ENGINE_CATCH_UP = Double.parseDouble(System.getProperty("pkc.route.engineCatchUp", "1.3"));
+    private static final long ENGINE_CATCH_UP_NANOS = Long.getLong("pkc.route.engineCatchUpMs", 300L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
     private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.55"));
     private static final int ENGINE_JOINED_LIMIT = Integer.getInteger("pkc.route.engineJoinedLimit", 4);
     private static final boolean ENGINE_FAR_STAGES = Boolean.getBoolean("pkc.route.engineFarStages");
     private static final boolean ENGINE_EXACT = Boolean.parseBoolean(System.getProperty("pkc.route.engineExact", "true"));
+    private static final double ENGINE_EXACT_SECONDS = Double.parseDouble(System.getProperty("pkc.route.engineExactSeconds", "1.5"));
+    private static final double ENGINE_EXACT_SHARE = Double.parseDouble(System.getProperty("pkc.route.engineExactShare", "0.5"));
+    private static final String EXACT_TASK = "exact";
     private static final boolean ENGINE_LOOKS = RouteEngine.LONG_ON && !"false".equals(System.getProperty("pkc.route.engineLooks"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
     private static final int ENGINE_LATER = Integer.getInteger("pkc.route.engineLater", 45);
@@ -1534,7 +1547,8 @@ public final class RouteSearchController {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
-        c.stopped = () -> feed != own || engineSettled > 0 && !ENGINE_EXACT || !c.searching.getAsBoolean()
+        c.stopped = () -> feed != own || !c.searching.getAsBoolean()
+                || engineSettled > 0 && (!ENGINE_EXACT || crew.sinceGain(EXACT_TASK) > ENGINE_EXACT_SECONDS + ENGINE_EXACT_SHARE * own.gainSeconds())
                 || engineSettled >= CALM_TAKES_LONG && own.quietNanos() > EXACT_SETTLED_NANOS;
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.calming = () -> calming != null || own.calming();
@@ -1563,7 +1577,7 @@ public final class RouteSearchController {
             if (portfolioStopped || feed != own) return;
             exact = lane;
         }
-        crew.thread("pkc-route-exact", () -> {
+        crew.thread(EXACT_TASK, "pkc-route-exact", () -> {
             ExactLane next = null;
             try {
                 lane.run();
@@ -3836,6 +3850,7 @@ public final class RouteSearchController {
         engineSettled = 0;
         engineProven = false;
         engineRows = null;
+        stagedOpened = false;
         engineAlone = true;
         final RouteEngine own = far ? RouteEngine.freshLong() : RouteEngine.fresh();
         final List<InputRow> near = planHint;
@@ -3854,9 +3869,14 @@ public final class RouteSearchController {
         });
         t.start();
         boolean stages = far && !ENGINE_FAR_STAGES || staged != null;
-        while (t.isAlive() && engineRows == known && stagedRows == null && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
-                && engineWaits(System.nanoTime() - began, far ? longAlone : probing ? ENGINE_STAGED_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
+        long stagedPast = 0L;
+        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began, stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
+                && engineWaits(System.nanoTime() - began, far ? longAlone : probing ? ENGINE_STAGED_NANOS : middling(own) ? ENGINE_PATIENT_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
+            if (stagedPast == 0L && stagedRows != null) {
+                stagedPast = System.nanoTime() - began;
+                stagedShows(stagedRows);
+            }
             if (engineRows != known || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
             if (stages || known != null) continue;
             stages = true;
@@ -3893,6 +3913,24 @@ public final class RouteSearchController {
         return true;
     }
 
+    private static boolean middling(RouteEngine own) {
+        return RouteEngine.LONG_ON && own.firstPossibleTick() >= ENGINE_LATER;
+    }
+
+    private static boolean engineCatchesUp(long past, long stagedPast) {
+        return ENGINE_CATCH_UP > 0.0 && (stagedPast == 0L || past < ENGINE_CATCH_UP_NANOS + ENGINE_CATCH_UP * stagedPast);
+    }
+
+    private void stagedShows(List<InputRow> rows) {
+        synchronized (laneLock) {
+            if (engineRows != null) return;
+            stagedOpened = true;
+            if (firstFoundNanos == 0L) firstFoundNanos = System.nanoTime();
+            firstRaw = rows;
+            openLanes(rows, "staged");
+        }
+    }
+
     private boolean engineWaits(long past, long most) {
         return past < most || past < 2L * most && crew.running().ledger().sinceMark(ENGINE_TASK) * 1.0e9 < ENGINE_LEAST_SHARE * most;
     }
@@ -3906,7 +3944,7 @@ public final class RouteSearchController {
 
     private void engineShows(List<InputRow> rows) {
         synchronized (laneLock) {
-            boolean first = engineRows == null;
+            boolean first = engineRows == null && !stagedOpened;
             engineRows = rows;
             if (engineAlone && first) {
                 firstFoundNanos = System.nanoTime();
@@ -4850,6 +4888,11 @@ public final class RouteSearchController {
                 && now - searchStartedNanos < (begunBefore ? FEW_PLAN_ALONE_NANOS : PLAN_ALONE_NANOS) && own.ledger().sinceMark("plan") < alone;
     }
 
+    private boolean gainsEbb() {
+        return EBB_LIMIT > 0 && engineJoined && !onlyCalm && !laneStop && feed.ticks() > 0 && feed.ticks() < CALM_TAKES_LONG
+                && feed.quietNanos() > Math.max(EBB_NANOS, (long) (EBB_SHARE * feed.gainSeconds() * 1.0e9));
+    }
+
     private boolean routeStands() {
         return feed.ticks() > 0 || frontRows != null;
     }
@@ -4864,7 +4907,7 @@ public final class RouteSearchController {
     }
 
     private void share(RunGroup own) {
-        holdOthers(own, planAlone(own, System.nanoTime()) ? WAIT_FOR_PLAN : onlyExactIsLeft() ? WAIT_FOR_EXACT : NOBODY);
+        holdOthers(own, planAlone(own, System.nanoTime()) ? WAIT_FOR_PLAN : onlyExactIsLeft() ? WAIT_FOR_EXACT : gainsEbb() ? EBB_RESTS : NOBODY);
         if (feed.ticks() != markedTicks) {
             markedTicks = feed.ticks();
             if (markedTicks > 0) own.ledger().mark();
@@ -4883,7 +4926,7 @@ public final class RouteSearchController {
         boolean pressed = none && pressedAt >= 0;
         limit(own, onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && pressedFor < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
                 : chainAlone() && limits() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, longWorking() + calmBeside(true))
-                : Math.min(SEARCH_LIMIT, (engineJoined ? Math.min(ENGINE_JOINED_LIMIT, working(rare)) : working(rare)) + calmBeside(rare)));
+                : Math.min(SEARCH_LIMIT, (engineJoined ? Math.min(gainsEbb() ? EBB_LIMIT : ENGINE_JOINED_LIMIT, working(rare)) : working(rare)) + calmBeside(rare)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? EXACT_LEADS && exactLeads() ? SHARES_LONG_QUIET : SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
         if (shares != shared && RouteEngine.ON && shares.containsKey("plan")) {
@@ -4910,6 +4953,7 @@ public final class RouteSearchController {
     private volatile boolean engineTooFar;
     private volatile long longAlone;
     private volatile boolean engineJoined;
+    private volatile boolean stagedOpened;
     private volatile List<InputRow> engineRows;
     private volatile RouteEngine engine;
     private volatile Thread engineRuns;
@@ -5820,10 +5864,18 @@ public final class RouteSearchController {
         return engineJoined && !onlyCalm && ticks > 0 && ticks < CALM_TAKES_LONG && feed.quietNanos() > joinedQuiet() && owesLap();
     }
 
+    private boolean longSpent(long quiet) {
+        if (!limits() || LONG_SPENT_SECONDS <= 0.0 || feed.ticks() < CALM_TAKES_LONG || quiet < JOINED_QUIET_NANOS) return false;
+        double since = crew.searchedSinceGain();
+        double enough = Math.max(LONG_SPENT_SECONDS, LONG_SPENT_SHARE * (crew.coreSeconds() - since));
+        return since > (owesLap() ? LONG_LAP_SHARE * enough : enough);
+    }
+
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
         if (engineJoined && feed.ticks() < CALM_TAKES_LONG) return quiet > joinedQuiet() + (owesLap() ? JOINED_LAP_NANOS : 0L);
+        if (longSpent(quiet)) return true;
         if (limits() && feed.ticks() >= CALM_TAKES_LONG && quiet > (owesLap() ? Math.max(SPENT_QUIET_NANOS, SPENT_LAP_NANOS) : SPENT_QUIET_NANOS) && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (EARLY_END && !pairsOpen() && !(quiet < SWAP_QUIET_NANOS && swapOwed()) && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
