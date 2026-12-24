@@ -293,6 +293,12 @@ public final class RouteChain {
     private static final double CLIMB_BESIDE = 1.5;
     private static final boolean ASKS_KNOWN = !"false".equals(System.getProperty("pkc.route.chainAsksKnown"));
     private static final int KNOWN = -1;
+    private static final boolean GLANCES = !"false".equals(System.getProperty("pkc.route.chainGlances"));
+    private static final int GLANCE_TURN = 4;
+    private static final int GLANCE_TICKS = 25;
+    private static final int MOST_GLANCES = 3;
+    private static final double GLANCE_LEFT = 0.25;
+    private static final double GLANCE_AGAIN = 10.0;
     private static final boolean PLACED = !"false".equals(System.getProperty("pkc.route.chainPlaced"));
     private static final boolean LENDS_SPRINGS = !"false".equals(System.getProperty("pkc.route.chainLendsSprings"));
     private static final double ENOUGH = Double.parseDouble(System.getProperty("pkc.route.chainEnough", "1"));
@@ -1045,6 +1051,8 @@ public final class RouteChain {
     private final Map<List<Object>, Long> worked = new HashMap<List<Object>, Long>();
     private final Map<List<Object>, Integer> failed = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> blocked = new HashMap<List<Object>, Integer>();
+    private final Map<RouteChainMap.Node, Integer> glanced = new HashMap<RouteChainMap.Node, Integer>();
+    private int glanceTurn;
     private final AtomicInteger crashes = new AtomicInteger();
     private final Map<List<Object>, Integer> climbs = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> missed = new ConcurrentHashMap<List<Object>, Integer>();
@@ -2304,6 +2312,10 @@ public final class RouteChain {
         if (newest != null) {
             return newest;
         }
+        Leg glance = glance();
+        if (glance != null) {
+            return glance;
+        }
         Leg vanguard = vanguard();
         if (vanguard != null) {
             vanguard.leads = true;
@@ -2343,6 +2355,35 @@ public final class RouteChain {
                 return leg;
             }
         }
+    }
+
+    private Leg glance() {
+        if (!GLANCES || settled() || !stuck() || ++glanceTurn % GLANCE_TURN != 0) {
+            return null;
+        }
+        double front = least();
+        Stop from = null;
+        RouteChainMap.Reached best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Stop stop : stops) {
+            for (RouteChainMap.Reached at : stop.ahead == null || !usable(stop) ? Collections.<RouteChainMap.Reached>emptyList() : stop.ahead) {
+                double cost = at.tick + GLANCE_LEFT * Math.max(0.0, at.node.left - front) + GLANCE_AGAIN * glanced.getOrDefault(at.node, 0);
+                boolean asks = cost < least && !at.swims && at.tick <= GLANCE_TICKS && at.node.stands() && at.node.stops.isEmpty() && glanced.getOrDefault(at.node, 0) < MOST_GLANCES;
+                if (asks && !tried(stop, at) && value(stop, at) < Double.POSITIVE_INFINITY) {
+                    least = cost;
+                    from = stop;
+                    best = at;
+                }
+            }
+        }
+        if (best == null) {
+            return null;
+        }
+        glanced.merge(best.node, 1, Integer::sum);
+        Leg leg = leg(from, best);
+        from.tries++;
+        legs.add(leg);
+        return ready(leg);
     }
 
     private static Leg ready(Leg leg) {
