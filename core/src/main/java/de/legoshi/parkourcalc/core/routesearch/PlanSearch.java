@@ -36,6 +36,7 @@ public final class PlanSearch {
 
     private static final boolean SLICES_CLOSE = Boolean.getBoolean("pkc.plan.slicesClose");
     private static final boolean LEADERS = !"false".equals(System.getProperty("pkc.plan.leaders"));
+    private static final boolean OWN_OFFERS = Boolean.getBoolean("pkc.plan.ownOffers");
     private static final int NEAREST_SURE = Integer.getInteger("pkc.plan.nearestSure", 0);
     private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
     private static final long LATER_WORK = Long.getLong("pkc.plan.laterWork", 2_000_000L);
@@ -2616,7 +2617,7 @@ public final class PlanSearch {
                     Task task = attempt(level, round, c);
                     task.dive -= c.miss < eagerMiss(level.root, c) ? 0.0 : UNLIKELY;
                     task.dive -= c.miss < FAR_TRY ? 0.0 : FAR_TRY_RANK;
-                    task.dive += SOONER && c.held != null && c.grab == null && c.miss < SOON_MISS ? ROUND_RANK * round : 0.0;
+                    task.dive += c.miss < PlanCandidate.SURE_MISS ? ROUND_RANK * round : SOONER && c.held != null && c.grab == null && c.miss < SOON_MISS ? ROUND_RANK * round : 0.0;
                     add(task);
                     level.left++;
                 }
@@ -3008,6 +3009,9 @@ public final class PlanSearch {
         }
         if (config.onRoute != null) {
             config.onRoute.accept(keys.clone(), yaws.clone());
+        }
+        if (OWN_OFFERS && config.solo && offered == null && root.offer == null) {
+            offer(keys, yaws);
         }
     }
 

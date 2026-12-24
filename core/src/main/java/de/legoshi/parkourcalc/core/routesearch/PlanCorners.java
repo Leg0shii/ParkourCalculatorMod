@@ -26,6 +26,7 @@ final class PlanCorners {
     private static final int LANDINGS = Integer.getInteger("pkc.route.cornerRounds", 40);
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "0.3"));
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.cornerLater", "4.0"));
+    private static final boolean ROUTE_CLOCK = Boolean.getBoolean("pkc.route.cornerRouteClock");
     private static final int FROM = Integer.getInteger("pkc.route.cornerFrom", 0);
     private static final long WORK_PER_ROUND = Long.getLong("pkc.route.cornerRound", 5L);
     private static final long SLOWER = 3L;
@@ -304,6 +305,9 @@ final class PlanCorners {
     boolean hops;
     private long orders;
     private long spent;
+    private long spentNanos;
+    private long nanosAtRoute = -1L;
+    private long othersAtRoute;
     private int answered;
     private int open;
     private int landed;
@@ -383,7 +387,7 @@ final class PlanCorners {
         double share = hops ? HOPPING * Math.max(1.0, barren / HOP_PATIENCE) : (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
         boolean none = asks.isEmpty() && later.isEmpty();
         boolean slow = !standing.isEmpty() && (none ? found || idle : found && spentSlowly <= SLOWLY * spent);
-        if (none && !slow || !idle && (others < FROM || spent * share >= others)) {
+        if (none && !slow || !idle && (others < FROM || (ROUTE_CLOCK && found && !timed ? overdrawn(share, others) : spent * share >= others))) {
             return null;
         }
         if (slow) {
@@ -428,7 +432,16 @@ final class PlanCorners {
         spent += cost(work, nanos);
     }
 
-    private long cost(long work, long nanos) {
+    private boolean overdrawn(double share, long others) {
+        if (nanosAtRoute < 0L) {
+            nanosAtRoute = spentNanos;
+            othersAtRoute = others;
+        }
+        return (spentNanos - nanosAtRoute) * share > others - othersAtRoute;
+    }
+
+    private synchronized long cost(long work, long nanos) {
+        spentNanos += nanos;
         return timed ? nanos : SLOWER * work;
     }
 
