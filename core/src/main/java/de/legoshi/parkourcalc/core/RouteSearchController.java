@@ -168,8 +168,9 @@ public final class RouteSearchController {
     private static final int SWAP_LATELY = Integer.getInteger("pkc.route.swapLately", 3);
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
-    private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 2500L) * 1_000_000L;
+    private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
+    private static final long ENGINE_GUEST_NANOS = Long.getLong("pkc.route.engineGuestMs", 4000L) * 1_000_000L;
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
@@ -3392,18 +3393,27 @@ public final class RouteSearchController {
         });
         t.start();
         boolean stages = false;
-        while (t.isAlive() && (feed.ticks() > 0 || stagedRows == null && own.firstPossibleTick() < ENGINE_FAR && System.nanoTime() - began < ENGINE_ALONE_NANOS)) {
+        while (t.isAlive() && (engineRows != null || own.firstPossibleTick() < ENGINE_FAR && System.nanoTime() - began < (feed.ticks() > 0 ? ENGINE_GUEST_NANOS : ENGINE_ALONE_NANOS))) {
             t.join(LANE_POLL_MILLIS);
-            if (stages || feed.ticks() > 0 || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
-            stages = true;
-            startStaged(index, template, g, patches);
+            if (engineRows != null || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
+            if (!stages) {
+                stages = true;
+                startStaged(index, template, g, patches);
+            }
+            List<InputRow> other = stagedRows;
+            if (other == null || feed.ticks() > 0) continue;
+            feed.holds(true);
+            synchronized (laneLock) {
+                if (engineRows == null) feed.found(other, "staged");
+            }
         }
-        if (feed.ticks() > 0) stopStaged();
         synchronized (laneLock) {
-            engineAlone = feed.ticks() > 0;
+            engineAlone = engineRows != null;
         }
+        if (engineAlone) stopStaged();
         engineFirst = engineAlone;
         while (engineAlone && t.isAlive()) t.join(LANE_POLL_MILLIS);
+        feed.holds(false);
         engineFirst = engineSettled > 0;
         if (engineSettled == 0) {
             engine = own;
@@ -3419,9 +3429,10 @@ public final class RouteSearchController {
     private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {
         List<InputRow> rows = build.rows(keys, yaws);
         if (rows == null || !build.lands(rows)) return false;
-        engineRows = rows;
         synchronized (laneLock) {
-            if (engineAlone && firstFoundNanos == 0L) {
+            boolean first = engineRows == null;
+            engineRows = rows;
+            if (engineAlone && first) {
                 firstFoundNanos = System.nanoTime();
                 firstRaw = rows;
                 openLanes(rows, "plan");
@@ -4345,7 +4356,7 @@ public final class RouteSearchController {
             if (markedTicks > 0) own.ledger().mark();
         }
         boolean none = feed.ticks() == 0;
-        if (none && engineAlone && !onlyCalm) {
+        if (engineAlone && engineRows == null && !onlyCalm) {
             own.limit(ENGINE_LIMIT);
             return;
         }

@@ -107,6 +107,7 @@ final class RouteFeed {
     private boolean closing;
     private boolean cut;
     private boolean overdue;
+    private boolean holds;
     private int calming;
     private WaveRoute calmed;
     private List<InputRow> calmedRows;
@@ -515,8 +516,17 @@ final class RouteFeed {
         }
     }
 
+    synchronized void holds(boolean held) {
+        holds = held;
+        notifyAll();
+    }
+
     private int nextLevel() throws InterruptedException {
         if (stops > 1 || overdue && level >= QUICK) return -1;
+        if (holds && level >= FIRST && stops == 0 && !closing) {
+            wait(CUT_AGAIN_MILLIS);
+            return RAW;
+        }
         if (RouteSmoothing.ON && level < QUICK) {
             long left = (best.size() > LONG_ROUTE_TICKS && gains.size() > 1 ? SMOOTH_AFTER_NANOS : 0L) - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || alone || overdue || stops > 0) return QUICK;
