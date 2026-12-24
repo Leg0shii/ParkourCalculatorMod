@@ -11,7 +11,7 @@ final class RouteBefore {
 
     static final boolean ON = Boolean.getBoolean("pkc.route.before");
     static final int THREADS = Integer.getInteger("pkc.route.beforeThreads", 2);
-    static final long WAIT_NANOS = Long.getLong("pkc.route.beforeWaitMs", 1000L) * 1_000_000L;
+    static final long WAIT_NANOS = Long.getLong("pkc.route.beforeWaitMs", 500L) * 1_000_000L;
     private static final long MOST_NANOS = Long.getLong("pkc.route.beforeMs", 60_000L) * 1_000_000L;
 
     private final MinecraftAccess mc;
