@@ -15,6 +15,14 @@ public interface RouteEngine {
 
     boolean search(Task task, Found found);
 
+    default int firstPossibleTick() {
+        return 0;
+    }
+
+    default PlanSearch goOn(int threads, BooleanSupplier wanted) {
+        return null;
+    }
+
     interface Found {
         boolean take(int[] keys, float[] yaws);
     }
