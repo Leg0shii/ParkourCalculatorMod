@@ -40,6 +40,8 @@ final class RouteChainClimb {
     private static final int MODES = LEFT + FLIGHT;
     private static final int FAR = 100;
     private static final int MOST_CELLS = 20_000_000;
+    private static final int MOST_ROOMS = 4;
+    private static final double ROOM = 0.7;
     private static final int[] PACES = {1, 2};
     private static final double COAST = 6.0;
     private static final double BLOCKED = 1.0;
@@ -126,23 +128,25 @@ final class RouteChainClimb {
     private final FastWorld[] worlds;
     private final FastPlayer from;
     private final RouteGoal goal;
-    private final double west;
-    private final double low;
-    private final double north;
-    private final int wide;
-    private final int high;
-    private final int deep;
+    private double west;
+    private double low;
+    private double north;
+    private int wide;
+    private int high;
+    private int deep;
     private boolean[] solid;
     private boolean[] ladder;
     private final double[] speeds = new double[MODES];
     private final int[] steps = new int[MODES];
-    private final byte[][] fields = new byte[PACES.length][];
+    private byte[][] fields = new byte[PACES.length][];
     private long work;
     private final int[][] queue = new int[FAR][1 << 10];
     private final int[] queued = new int[FAR];
     private final Map<Integer, List<Run>> runs = new HashMap<Integer, List<Run>>();
     private final FastPlayer flying = new FastPlayer();
     RouteChainCrew crew;
+    Rooms rooms;
+    boolean known;
 
     RouteChainClimb(FastWorld[] worlds, FastPlayer from, RouteGoal goal) {
         this.worlds = worlds;
@@ -189,34 +193,114 @@ final class RouteChainClimb {
         if ((long) wide * high * deep * MODES > MOST_CELLS) {
             return false;
         }
+        Room room = rooms == null ? new Room(this) : rooms.of(this);
+        synchronized (room) {
+            enters(room);
+            known = room.solid != null;
+            if (!known) {
+                walls();
+                room.solid = solid;
+                room.ladder = ladder;
+            }
+            int fastest = PACES.length - 1;
+            fields[fastest] = fields[fastest] == null ? field(PACES[fastest]) : fields[fastest];
+            if (left(from, fastest, mode(from)) >= FAR) {
+                return false;
+            }
+            for (int i = 0; i < fastest; i++) {
+                fields[i] = fields[i] == null ? field(PACES[i]) : fields[i];
+            }
+        }
+        return true;
+    }
+
+    private void enters(Room room) {
+        west = room.west;
+        low = room.low;
+        north = room.north;
+        wide = room.wide;
+        high = room.high;
+        deep = room.deep;
+        solid = room.solid;
+        ladder = room.ladder;
+        fields = room.fields;
+    }
+
+    private void walls() {
         solid = new boolean[wide * high * deep];
         ladder = new boolean[solid.length];
         FastWorld world = worlds[0];
         for (int y = (int) low - 1; y <= low + high * FINE + MovementRules.HEIGHT; y++) {
             for (int z = (int) Math.floor(north) - 1; z <= north + deep * WIDE + 1.0; z++) {
                 for (int x = (int) Math.floor(west) - 1; x <= west + wide * WIDE + 1.0; x++) {
-                    BlockKind kind = world.at(x, y, z);
-                    for (int i = 0; i < kind.boxCount; i++) {
-                        double[] b = kind.boxes;
-                        int o = 6 * i;
-                        mark(solid, x + b[o] - MovementRules.HALF_WIDTH, y + b[o + 1] - MovementRules.HEIGHT, z + b[o + 2] - MovementRules.HALF_WIDTH,
-                                x + b[o + 3] + MovementRules.HALF_WIDTH, y + b[o + 4], z + b[o + 5] + MovementRules.HALF_WIDTH);
-                    }
-                    if (kind.has(BlockKind.LADDER)) {
-                        mark(ladder, x - 2.0 * SKIN, y - 2.0 * SKIN, z - 2.0 * SKIN, x + 1.0, y + 1.0, z + 1.0);
-                    }
+                    walls(world.at(x, y, z), x, y, z);
                 }
             }
         }
-        int fastest = PACES.length - 1;
-        fields[fastest] = field(PACES[fastest]);
-        if (left(from, fastest, mode(from)) >= FAR) {
-            return false;
+    }
+
+    private void walls(BlockKind kind, int x, int y, int z) {
+        for (int i = 0; i < kind.boxCount; i++) {
+            double[] b = kind.boxes;
+            int o = 6 * i;
+            mark(solid, x + b[o] - MovementRules.HALF_WIDTH, y + b[o + 1] - MovementRules.HEIGHT, z + b[o + 2] - MovementRules.HALF_WIDTH,
+                    x + b[o + 3] + MovementRules.HALF_WIDTH, y + b[o + 4], z + b[o + 5] + MovementRules.HALF_WIDTH);
         }
-        for (int i = 0; i < fastest; i++) {
-            fields[i] = field(PACES[i]);
+        if (kind.has(BlockKind.LADDER)) {
+            mark(ladder, x - 2.0 * SKIN, y - 2.0 * SKIN, z - 2.0 * SKIN, x + 1.0, y + 1.0, z + 1.0);
         }
-        return true;
+    }
+
+    private static final class Room {
+        final FastWorld world;
+        final AABB region;
+        final double west;
+        final double low;
+        final double north;
+        final int wide;
+        final int high;
+        final int deep;
+        final byte[][] fields = new byte[PACES.length][];
+        boolean[] solid;
+        boolean[] ladder;
+
+        Room(RouteChainClimb climb) {
+            world = climb.worlds[0];
+            region = climb.goal.region();
+            west = climb.west;
+            low = climb.low;
+            north = climb.north;
+            wide = climb.wide;
+            high = climb.high;
+            deep = climb.deep;
+        }
+
+        private boolean holds(RouteChainClimb climb) {
+            AABB other = climb.goal.region();
+            FastPlayer p = climb.from;
+            boolean same = world == climb.worlds[0] && region.min.x == other.min.x && region.min.y == other.min.y && region.min.z == other.min.z && region.max.x == other.max.x && region.max.z == other.max.z;
+            return same && p.posX - ROOM >= west && p.posZ - ROOM >= north && p.posY - ROOM >= low && p.posX + ROOM <= west + (wide - 1) * WIDE && p.posZ + ROOM <= north + (deep - 1) * WIDE && p.posY + ROOM <= low + (high - 1) * FINE;
+        }
+    }
+
+    static final class Rooms {
+        private final List<Room> known = new ArrayList<Room>();
+
+        private synchronized Room of(RouteChainClimb climb) {
+            for (Room room : known) {
+                if (room.holds(climb)) {
+                    known.remove(room);
+                    known.add(room);
+                    return room;
+                }
+            }
+            if (known.size() >= MOST_ROOMS) {
+                known.remove(0);
+            }
+            Room out = new Room(climb);
+            known.add(out);
+            return out;
+        }
     }
 
     private void mark(boolean[] out, double x0, double y0, double z0, double x1, double y1, double z1) {

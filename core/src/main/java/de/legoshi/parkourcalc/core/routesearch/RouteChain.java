@@ -260,6 +260,7 @@ public final class RouteChain {
     private static final double LEEWAY_AFTER = Double.parseDouble(System.getProperty("pkc.route.chainLeewayAfter", "4"));
     private static final boolean WARMS = !"false".equals(System.getProperty("pkc.route.chainWarms"));
     private static final int MOST_WARM = 3;
+    private static final boolean ROOMS = !"false".equals(System.getProperty("pkc.route.climbRooms"));
     private static final double WARM_NEAR = Double.parseDouble(System.getProperty("pkc.route.chainWarmNear", "12"));
     private static final int PIONEERS_SOONER = Integer.getInteger("pkc.route.chainPioneersSooner", 2);
     private static final int RUNS_FIRST_FROM = Integer.getInteger("pkc.route.chainRunsFirstFrom", 8);
@@ -595,9 +596,10 @@ public final class RouteChain {
 
         private RouteGoal beside(RouteGoal wide) {
             AABB region = wide.region();
-            FastPlayer p = from.player;
-            AABB near = new AABB(new Vec3dCore(Math.max(region.min.x, p.posX - CLIMB_BESIDE), region.min.y, Math.max(region.min.z, p.posZ - CLIMB_BESIDE)),
-                    new Vec3dCore(Math.min(region.max.x, p.posX + CLIMB_BESIDE), region.max.y, Math.min(region.max.z, p.posZ + CLIMB_BESIDE)));
+            double x = Math.rint(2.0 * from.player.posX) / 2.0;
+            double z = Math.rint(2.0 * from.player.posZ) / 2.0;
+            AABB near = new AABB(new Vec3dCore(Math.max(region.min.x, x - CLIMB_BESIDE), region.min.y, Math.max(region.min.z, z - CLIMB_BESIDE)),
+                    new Vec3dCore(Math.min(region.max.x, x + CLIMB_BESIDE), region.max.y, Math.min(region.max.z, z + CLIMB_BESIDE)));
             return near.min.x < near.max.x && near.min.z < near.max.z ? new Landing(near) : wide;
         }
 
@@ -605,6 +607,7 @@ public final class RouteChain {
             boolean quicker = landed < Integer.MAX_VALUE;
             RouteChainClimb climb = new RouteChainClimb(timeline == null ? new FastWorld[]{world} : later(from.tick), from.player, quicker ? beside(aim) : aim);
             long t0 = WorkClock.nanos();
+            climb.rooms = ROOMS ? config.crew.rooms : null;
             boolean possible = climbs.merge(way(from, to), 1, Integer::sum) <= MOST_CLIMBS && climb.possible();
             boolean had = past(to);
             int ticks = -1;
@@ -619,7 +622,7 @@ public final class RouteChain {
                 aside.addAndGet(WorkClock.nanos() - t0);
             }
             work += climb.work();
-            note(String.format(Locale.ROOT, "corner %s at %d to %s x %.2f to %.2f, z %.2f to %.2f: %s, %.1fM in %.1f s", map.name(from.node), from.tick, map.name(to), aim.region().min.x, aim.region().max.x, aim.region().min.z, aim.region().max.z, !possible ? "closed" : ticks < 0 ? "none" : ticks + " ticks", climb.work() / 1.0e6, (WorkClock.nanos() - t0) / 1.0e9));
+            note(String.format(Locale.ROOT, "corner %s at %d to %s x %.2f to %.2f, z %.2f to %.2f%s: %s, %.1fM in %.1f s", map.name(from.node), from.tick, map.name(to), aim.region().min.x, aim.region().max.x, aim.region().min.z, aim.region().max.z, climb.known ? " known" : "", !possible ? "closed" : ticks < 0 ? "none" : ticks + " ticks", climb.work() / 1.0e6, (WorkClock.nanos() - t0) / 1.0e9));
         }
 
         private void grab(RouteChainGrab grab) {
