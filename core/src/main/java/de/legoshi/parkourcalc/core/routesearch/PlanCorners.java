@@ -26,7 +26,6 @@ final class PlanCorners {
     private static final int LANDINGS = Integer.getInteger("pkc.route.cornerRounds", 40);
     private static final double SEARCHING = Double.parseDouble(System.getProperty("pkc.route.cornerShare", "0.3"));
     private static final double SHORTENING = Double.parseDouble(System.getProperty("pkc.route.cornerLater", "4.0"));
-    private static final boolean ROUTE_CLOCK = Boolean.getBoolean("pkc.route.cornerRouteClock");
     private static final int FROM = Integer.getInteger("pkc.route.cornerFrom", 0);
     private static final long WORK_PER_ROUND = Long.getLong("pkc.route.cornerRound", 5L);
     private static final long SLOWER = 3L;
@@ -297,6 +296,7 @@ final class PlanCorners {
     private final WindowRows.Target target;
     private final FastPlayer origin;
     private final boolean timed;
+    private final boolean routeClock;
     private final PriorityQueue<Ask> asks = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingDouble(a -> a.rank).thenComparingLong(a -> a.order));
     private final PriorityQueue<Ask> standing = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingInt(a -> a.target).thenComparingLong(a -> a.order));
     private final PriorityQueue<Ask> later = new PriorityQueue<Ask>(64, Comparator.<Ask>comparingDouble(a -> a.near).thenComparingLong(a -> a.order));
@@ -325,8 +325,9 @@ final class PlanCorners {
     private int landedAgain;
     private long spentLater;
 
-    PlanCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, boolean timed) {
+    PlanCorners(WindowScene scene, WindowRows.Target target, FastPlayer origin, boolean timed, boolean routeClock) {
         this.timed = timed;
+        this.routeClock = routeClock;
         this.scene = scene;
         this.target = target;
         this.origin = origin;
@@ -387,7 +388,7 @@ final class PlanCorners {
         double share = hops ? HOPPING * Math.max(1.0, barren / HOP_PATIENCE) : (found && landed == 0 ? SHORTENING : SEARCHING) * Math.max(1.0, barren / PATIENCE);
         boolean none = asks.isEmpty() && later.isEmpty();
         boolean slow = !standing.isEmpty() && (none ? found || idle : found && spentSlowly <= SLOWLY * spent);
-        if (none && !slow || !idle && (others < FROM || (ROUTE_CLOCK && found && !timed ? overdrawn(share, others) : spent * share >= others))) {
+        if (none && !slow || !idle && (others < FROM || (routeClock && found && !timed ? overdrawn(share, others) : spent * share >= others))) {
             return null;
         }
         if (slow) {

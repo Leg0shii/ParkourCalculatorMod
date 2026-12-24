@@ -46,8 +46,6 @@ final class PlanCandidate {
     PlanDraft draft;
     PlanKey twin;
     boolean named;
-    static final double SURE_MISS = Double.parseDouble(System.getProperty("pkc.plan.sureMiss", "0"));
-    private static final int SURE_ROUNDS = Integer.getInteger("pkc.plan.sureRounds", 2);
     private static final int MOST_STARTS = 8;
     private static final double NEAR = 0.03;
     private static final int PATIENCE = 5;
@@ -202,8 +200,7 @@ final class PlanCandidate {
         return ladder.wet() ? map.pools[ladder.pool] : null;
     }
 
-    synchronized boolean hopeless(int asked) {
-        int round = miss < SURE_MISS ? asked + SURE_ROUNDS : asked;
+    synchronized boolean hopeless(int round) {
         if (closed || starts >= MOST_STARTS << round && nearest > NEAR) {
             return true;
         }
