@@ -827,7 +827,7 @@ public final class RouteSearchController {
     }
 
     private boolean checksRemoteInSteps(RouteHelperWire.Route r) {
-        return CHECK_STEP_NANOS > 0L && r.rows.size() >= CHECK_STEPS_FROM && r.lead == 0 && r.first == searchEnd && r.blocks.isEmpty();
+        return CHECK_STEP_NANOS > 0L && r.lead == 0 && r.first == searchEnd && r.blocks.isEmpty();
     }
 
     private final class RemoteCheck {
