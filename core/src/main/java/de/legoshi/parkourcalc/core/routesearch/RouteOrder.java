@@ -186,6 +186,8 @@ final class RouteOrder {
     private static final double TELLS_NEAR = 0.003;
     private static final boolean TELLS = Boolean.getBoolean("pkc.order.swapsTrace");
     private static final int EXTRA = 4;
+    private static final boolean HOVERS = !"false".equals(System.getProperty("pkc.order.hovers"));
+    private static final double HOVER_FALL = 0.05;
     private static final int CLIMBS_ON = 16;
     private static final boolean READS_NEAR = !"false".equals(System.getProperty("pkc.order.readsNear"));
     private static final boolean ENTERS_LATER = !"false".equals(System.getProperty("pkc.order.entersLater"));
@@ -3197,7 +3199,7 @@ final class RouteOrder {
                         return at.before == null ? null : at;
                     }
                     int due = loose ? landing(real, to.leaves()) : to.tick;
-                    boolean stands = due < real.length && due + (loose ? LATER : 0) >= to.tick && due <= to.tick + (loose && to.leg.climb != null ? Math.max(EARLIER, CLIMBS_EARLIER) : EARLIER) && (to.ends || Math.abs(real[due][1] - map.surfaces[to.surface].height) < PlanReach.SAME);
+                    boolean stands = due < real.length && due + (loose ? LATER : 0) >= to.tick && due <= to.tick + (loose && to.leg.climb != null ? Math.max(EARLIER, CLIMBS_EARLIER) : EARLIER) && (to.ends || Math.abs(real[due][1] - map.surfaces[to.surface].height) < PlanReach.SAME || loose && hovers(real, due, to.surface));
                     for (int t = at.tick; stands && at.surface >= 0 && at.bounce <= 0.0 && t <= to.leaves(); t++) {
                         stands = Math.abs(real[t][1] - map.surfaces[at.surface].height) < PlanReach.SAME;
                     }
@@ -3330,6 +3332,10 @@ final class RouteOrder {
             }
             if (loose) {
                 real = sooner(real, landing(real, next.leaves()), next.tick);
+                if (!next.ends && Math.abs(real[next.tick][1] - map.surfaces[next.surface].height) > PlanReach.SAME) {
+                    real[next.tick] = real[next.tick].clone();
+                    real[next.tick][1] = map.surfaces[next.surface].height;
+                }
                 flight.real = real;
                 loose = false;
                 others.clear();
@@ -3475,6 +3481,12 @@ final class RouteOrder {
             t++;
         }
         return t;
+    }
+
+    private boolean hovers(double[][] real, int due, int surface) {
+        double y = real[due][1];
+        double height = map.surfaces[surface].height;
+        return HOVERS && due > 1 && real[due][3] > 0.0 && real[due - 1][3] == 0.0 && Math.abs(real[due - 1][1] - y) < PlanReach.SAME && real[due - 2][1] - y > HOVER_FALL && height < y && height > y - PlanReach.STEP;
     }
 
     private static double[][] sooner(double[][] real, int due, int tick) {
@@ -4056,7 +4068,7 @@ final class RouteOrder {
         }
 
         private boolean lands(int surface) {
-            return Math.abs(map.surfaces[surface].height - beside[due][1]) < PlanReach.SAME;
+            return Math.abs(map.surfaces[surface].height - beside[due][1]) < PlanReach.SAME || hovers(beside, due, surface);
         }
 
         private int limit() {
