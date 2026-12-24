@@ -451,6 +451,7 @@ public final class RouteSearchController {
     private long rowsSignature;
     private boolean resultNoted;
     private long resultRows;
+    private long failedSignature;
     private boolean takenBack;
     private boolean noFastWorld;
     private boolean refused;
@@ -645,7 +646,8 @@ public final class RouteSearchController {
     }
 
     private boolean resultIsOld() {
-        return resultNoted && (phase == Phase.FOUND || phase == Phase.FAILED) && inputData.rowSignatureHash() != resultRows;
+        if (!resultNoted || phase != Phase.FOUND && phase != Phase.FAILED) return false;
+        return inputData.rowSignatureHash() != resultRows || phase == Phase.FAILED && tasSignature() != failedSignature;
     }
 
     private void noteResult() {
@@ -653,6 +655,7 @@ public final class RouteSearchController {
         if (over && !resultNoted) {
             long rows = inputData.rowSignatureHash();
             resultRows = takenBack ? ~rows : rows;
+            failedSignature = tasSignature();
         }
         resultNoted = over;
         takenBack = false;
@@ -985,7 +988,7 @@ public final class RouteSearchController {
         RouteBefore look = before;
         if (look == null || !fastModel) return;
         look.poll();
-        boolean ready = phase == Phase.IDLE && canSearch() && !busy.getAsBoolean();
+        boolean ready = phase() == Phase.IDLE && canSearch() && !busy.getAsBoolean();
         long now = System.nanoTime();
         long signature = ready ? aheadSignature() : 0L;
         if (signature != beforeSignature) {
