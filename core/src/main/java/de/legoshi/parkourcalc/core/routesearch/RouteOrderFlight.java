@@ -31,6 +31,7 @@ final class RouteOrderFlight {
     private static final double REACH = 0.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final boolean STEPS_CLEAR = !"false".equals(System.getProperty("pkc.order.stepsClear"));
     private static final boolean BUMPS_BORNE = !"false".equals(System.getProperty("pkc.order.bumpsBorne"));
     private static final double LOOSE = 100.0;
     private static final double SURELY = 1.0e-7;
@@ -588,7 +589,7 @@ final class RouteOrderFlight {
                 holds[k] = k >= enter && !slips[k];
                 grips[k] = k >= touch && k <= release ? on(climb, k - left + leg.leave) : PlanMap.NONE;
                 if ((leg.exit == WindowContact.Exit.STEP || leg.floor == PlanVault.LEG) && first) {
-                    low[k] = Math.max(y[k], next);
+                    low[k] = STEPS_CLEAR ? y[k] : Math.max(y[k], next);
                 }
                 high[k] = ducks == k + 1 ? y[k] + map.effects.jump : high[k];
                 vy = PlanReach.falling(move);

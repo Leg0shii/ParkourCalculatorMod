@@ -187,6 +187,7 @@ final class RouteOrder {
     private static final int RECENT_TICKS = Integer.getInteger("pkc.order.recent", 60);
     private static final int FITS_TICKS = Integer.getInteger("pkc.order.fits", 90);
     private static final double CLOSE_REAL = 1.0e-7;
+    private static final double READS = Double.parseDouble(System.getProperty("pkc.order.reads", "0.6"));
     private static final int MOST_BACK = Integer.getInteger("pkc.order.goesBack", 60);
     private static final double JOINS = 0.25;
     private static final int SPREAD_BEFORE = Integer.getInteger("pkc.order.spreadBefore", 3);
@@ -3073,6 +3074,7 @@ final class RouteOrder {
         RouteOrderLabel furthest = null;
         Deque<RouteOrderLabel> others = new ArrayDeque<RouteOrderLabel>();
         int back = 0;
+        long lostFor = 0L;
         while (true) {
             if (part && at.tick + LATER >= real.length) {
                 return at.before == null ? null : at;
@@ -3144,7 +3146,7 @@ final class RouteOrder {
                     if (stands && !loose && next != null && next.ends == to.ends) {
                         rest.add(to);
                     }
-                    if (!stands || loose && (asked > MOST_BESIDE || next != null) || next != null && !loose && (next.ends || !to.ends)) {
+                    if (!stands || !loose && asked > 0 && READS > 0.0 && System.nanoTime() - t0 > READS * 1.0e9 || loose && (asked > MOST_BESIDE || next != null) || next != null && !loose && (next.ends || !to.ends)) {
                         continue;
                     }
                     flight.laid(to, recent(to));
@@ -3195,8 +3197,9 @@ final class RouteOrder {
             }
             if (next == null && !loose) {
                 furthest = furthest == null || at.tick > furthest.tick ? at : furthest;
+                lostFor += System.nanoTime() - t0;
                 RouteOrderLabel instead = null;
-                while (instead == null && !others.isEmpty() && back < MOST_BACK && !config.stopped.getAsBoolean()) {
+                while (instead == null && !others.isEmpty() && back < MOST_BACK && !config.stopped.getAsBoolean() && (READS <= 0.0 || lostFor < READS * 1.0e9)) {
                     RouteOrderLabel to = others.pop();
                     flight.laid(to, RECENT);
                     if (flight.alike(real) == Integer.MAX_VALUE) {
