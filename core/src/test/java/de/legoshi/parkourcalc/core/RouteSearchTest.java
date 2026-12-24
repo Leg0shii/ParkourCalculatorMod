@@ -23,7 +23,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
-public class RouteSearchControllerTest {
+public class RouteSearchTest {
 
 
     @Test
@@ -51,7 +51,7 @@ public class RouteSearchControllerTest {
         rig.controller.search();
         rig.finish();
         assertFalse(rig.controller.isActive());
-        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(RouteSearch.Phase.FOUND, rig.controller.phase());
         int landing = rig.inputs.size() - 1;
         assertEquals(landing - end, rig.controller.foundTicks());
         assertTrue(landing > end);
@@ -69,7 +69,7 @@ public class RouteSearchControllerTest {
         rig.state.setFootprint(rig.controller.endIndex(), 2.0, 3.0, -0.5, 0.5);
         rig.controller.search();
         rig.finish();
-        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(RouteSearch.Phase.FOUND, rig.controller.phase());
         int size = rig.inputs.size();
         int joint = size - 1;
         int end = rig.controller.addEnd();
@@ -78,7 +78,7 @@ public class RouteSearchControllerTest {
         rig.state.setFootprint(end, 6.0, 7.0, -0.5, 0.5);
         rig.controller.search();
         rig.finish();
-        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(RouteSearch.Phase.FOUND, rig.controller.phase());
         assertEquals(size + rig.controller.foundTicks(), rig.inputs.size());
         assertEquals(2, rig.rangeCount(joint));
         assertEquals(2, rig.rangeCount(rig.inputs.size() - 1));
@@ -101,7 +101,7 @@ public class RouteSearchControllerTest {
         assertEquals(3, rig.controller.startTick());
         rig.inputs.getRows().add(0, new InputRow());
         rig.finish();
-        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals(RouteSearch.Phase.FAILED, rig.controller.phase());
         assertEquals(5, rig.inputs.size());
         assertEquals(2, rig.rangeCount(2));
         assertEquals(2, rig.rangeCount(3));
@@ -126,7 +126,7 @@ public class RouteSearchControllerTest {
         rig.state.setFootprint(rig.controller.endIndex(), 5.001, 6.999, -0.999, 0.999);
         rig.controller.search();
         rig.finish();
-        assertEquals(RouteSearchController.Phase.FOUND, rig.controller.phase());
+        assertEquals(RouteSearch.Phase.FOUND, rig.controller.phase());
         for (int i = 0; i < idle; i++) rig.inputs.getRows().add(2, new InputRow());
         rig.state.onRowsInserted(2, idle, rig.inputs.size());
         return rig;
@@ -155,7 +155,7 @@ public class RouteSearchControllerTest {
         rig.controller.search();
         rig.inputs.getRows().add(0, new InputRow());
         rig.finish();
-        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals(RouteSearch.Phase.FAILED, rig.controller.phase());
         assertEquals("Stopped: the TAS changed", rig.controller.failure());
     }
 
@@ -185,8 +185,8 @@ public class RouteSearchControllerTest {
         rig.finish();
     }
 
-    private static RouteSearchController.Calmed calmed(double worth) {
-        return new RouteSearchController.Calmed(new ArrayList<List<InputRow>>(), new double[]{0.0, 0.0, 0.0, worth}, "");
+    private static RouteSearch.Calmed calmed(double worth) {
+        return new RouteSearch.Calmed(new ArrayList<List<InputRow>>(), new double[]{0.0, 0.0, 0.0, worth}, "");
     }
 
     @Test
@@ -307,7 +307,7 @@ public class RouteSearchControllerTest {
         final ArrayWorldAccess mc;
         final InputData inputs = new InputData();
         final AngleSolverState state = new AngleSolverState();
-        final RouteSearchController controller;
+        final RouteSearch controller;
         int lastDirty = -1;
 
         Rig(int rows) {
@@ -321,7 +321,7 @@ public class RouteSearchControllerTest {
             sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
             sim.setStartYaw(-90f);
             for (int i = 0; i < rows; i++) inputs.getRows().add(new InputRow());
-            controller = new RouteSearchController(inputs, state, sim, mc, this::checkpointAt, () -> { },
+            controller = new RouteSearch(inputs, state, sim, mc, this::checkpointAt, () -> { },
                     t -> lastDirty = t);
         }
 
@@ -353,9 +353,9 @@ public class RouteSearchControllerTest {
 
     @Test
     public void theWaitForAShorterRouteGrowsWithTheTimeTheLastGainTook() {
-        assertEquals(2.5, RouteSearchController.earlyQuiet(0.5) / 1.0e9, 1.0e-6);
-        assertEquals(5.0, RouteSearchController.earlyQuiet(2.0) / 1.0e9, 1.0e-6);
-        assertEquals(6.5, RouteSearchController.earlyQuiet(6.5) / 1.0e9, 1.0e-6);
-        assertEquals(8.0, RouteSearchController.earlyQuiet(20.0) / 1.0e9, 1.0e-6);
+        assertEquals(2.5, RouteSearch.earlyQuiet(0.5) / 1.0e9, 1.0e-6);
+        assertEquals(5.0, RouteSearch.earlyQuiet(2.0) / 1.0e9, 1.0e-6);
+        assertEquals(6.5, RouteSearch.earlyQuiet(6.5) / 1.0e9, 1.0e-6);
+        assertEquals(8.0, RouteSearch.earlyQuiet(20.0) / 1.0e9, 1.0e-6);
     }
 }

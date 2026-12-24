@@ -25,6 +25,8 @@ import java.util.function.Supplier;
 
 final class RouteRig {
 
+    static final String UNREAD = "Route does not work on this Minecraft version yet";
+
     private static final long STATE_NANOS = 40_000_000L;
 
     interface WorldReader {
@@ -46,7 +48,7 @@ final class RouteRig {
     private final TreeMap<Integer, Checkpoint> checkpoints = new TreeMap<Integer, Checkpoint>();
     private final Blocks blocks;
     private final FastSimulator model;
-    final RouteSearchController controller;
+    final RouteSearch controller;
     private long shownRows = Long.MIN_VALUE;
     private int shownTicks;
     private long toldAt;
@@ -63,14 +65,13 @@ final class RouteRig {
         inputs.getBlockOverrides().replaceAll(p.overrides);
         for (int i = 0; i < p.constraints.size(); i++) state.tickConstraints(p.start + i).getConstraints().addAll(p.constraints.get(i));
         FastWorld world = reader.read(p.box, Collections.<BlockPatch>emptyList());
-        if (world == null) throw new IllegalStateException("no block snapshot");
+        if (world == null) throw new IllegalStateException(UNREAD);
         blocks = new Blocks(world);
         model = new FastSimulator(Movement189.on(blocks.model));
         model.setPatchHandler(blocks::patch);
         for (int i = 0; i < p.starts.size(); i++) if (p.starts.get(i) != null) checkpoints.put(p.first + i, checkpoint(p.starts.get(i)));
         if (p.after != null) checkpoints.put(p.end, checkpoint(p.after));
-        controller = new RouteSearchController(inputs, state, model, blocks, this::reached, () -> { }, row -> checkpoints.tailMap(row, false).clear());
-        controller.searchesHere();
+        controller = new RouteSearch(inputs, state, model, blocks, this::reached, () -> { }, row -> checkpoints.tailMap(row, false).clear());
         controller.setPressesButtons(() -> p.presses, row -> row >= p.first && row - p.first < p.pitches.size() ? p.pitches.get(row - p.first) : null);
         if (p.threads > 0) controller.setFastThreads(p.threads);
         controller.setMost(p.most);
@@ -202,7 +203,7 @@ final class RouteRig {
             FastWorld w = known.get(p);
             if (w == null) {
                 w = reader.read(new int[] {p.x, p.y - 1, p.z, p.x, p.y + 1, p.z}, all);
-                if (w == null) throw new IllegalStateException("no block snapshot");
+                if (w == null) throw new IllegalStateException(UNREAD);
                 known.put(p, w);
             }
             return w;
@@ -217,7 +218,7 @@ final class RouteRig {
             FastWorld part = beyond.get(key);
             if (part == null) {
                 part = reader.read(new int[] {cx << 4, cy << 4, cz << 4, (cx << 4) + 15, (cy << 4) + 15, (cz << 4) + 15}, Collections.<BlockPatch>emptyList());
-                if (part == null) throw new IllegalStateException("no block snapshot");
+                if (part == null) throw new IllegalStateException(UNREAD);
                 beyond.put(key, part);
             }
             return part.at(x, y, z);

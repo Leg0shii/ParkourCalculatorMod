@@ -27,7 +27,7 @@ public final class RouteWarmupPress {
     private static final int LEAD_ROWS = 2;
 
     private final ThreadGroup group;
-    private final RouteSearchController controller;
+    private final RouteSearch controller;
     private double firstSeconds = Double.NaN;
     private int ticks;
     private long drainNanos;
@@ -50,11 +50,10 @@ public final class RouteWarmupPress {
             sim.tick();
             checkpoints[i + 1] = sim.saveCheckpoint();
         }
-        controller = new RouteSearchController(inputs, state, sim, new Blocks(world, sim),
+        controller = new RouteSearch(inputs, state, sim, new Blocks(world, sim),
                 row -> row >= 0 && row <= LEAD_ROWS ? checkpoints[row] : null, () -> { }, row -> { });
         controller.setFastThreads(threads);
         controller.setQuiet(true);
-        controller.searchesHere();
         controller.addEnd();
         state.setFootprint(controller.endIndex(), goal.min.x, goal.max.x, goal.min.z, goal.max.z, goal.max.y);
     }

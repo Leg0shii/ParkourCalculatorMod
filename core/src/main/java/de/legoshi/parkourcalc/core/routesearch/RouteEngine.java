@@ -47,6 +47,10 @@ public interface RouteEngine {
             return new Task(world, worlds, origin, goal, threads, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew);
         }
 
+        public Task share(int parts) {
+            return new Task(world, worlds, origin, goal, threads / parts, best, stopped, crew);
+        }
+
         public Thread beside(Runnable work) {
             Thread t = crew.apply(work);
             t.start();

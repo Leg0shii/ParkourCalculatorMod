@@ -58,7 +58,6 @@ public class RouteOtherVersionTest {
             };
             inputs.getRows().add(new InputRow());
             controller = new RouteSearchController(inputs, state, game, mc, this::checkpointAt, () -> { }, t -> { });
-            controller.setQuiet(true);
         }
 
         Checkpoint checkpointAt(int index) {

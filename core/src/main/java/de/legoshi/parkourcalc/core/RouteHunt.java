@@ -13,7 +13,7 @@ import java.util.function.Function;
 final class RouteHunt {
 
     private static final int FAR_TICKS = 90;
-    private static final long ALONE_NANOS = 4_000_000_000L;
+    private static final long ALONE_NANOS = 2_000_000_000L;
     private static final long MOST_NANOS = 120_000_000_000L;
     private static final long LOOK_MILLIS = 10L;
 

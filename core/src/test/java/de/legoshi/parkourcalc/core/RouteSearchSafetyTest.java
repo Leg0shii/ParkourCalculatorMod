@@ -125,7 +125,7 @@ public class RouteSearchSafetyTest {
         Rig rig = new Rig(3);
         rig.state.setFootprint(rig.controller.endIndex(), 1.0e6, 1.0e6 + 1.0, 0.0, 1.0, 1.0);
         rig.controller.search();
-        assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
+        assertEquals(RouteSearch.Phase.FAILED, rig.controller.phase());
         assertEquals("The goal is too far away for one search", rig.controller.failure());
     }
 
@@ -181,7 +181,7 @@ public class RouteSearchSafetyTest {
         final InputData inputs = new InputData();
         final AngleSolverState state = new AngleSolverState();
         final Set<String> foreign = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
-        final RouteSearchController controller;
+        final RouteSearch controller;
         boolean replays;
 
         Rig(int lead) {
@@ -206,10 +206,9 @@ public class RouteSearchSafetyTest {
             Simulator sim = proxy(raw, m -> {
                 if (Thread.currentThread() != game) foreign.add(m.getName() + " on " + Thread.currentThread().getName());
             });
-            controller = new RouteSearchController(inputs, state, sim, new ArrayWorldAccess(world, raw),
+            controller = new RouteSearch(inputs, state, sim, new ArrayWorldAccess(world, raw),
                     r -> replays ? replayed(r) : r >= 0 && r < path.length ? path[r] : null, () -> { }, r -> { });
             controller.setFastThreads(3);
-            controller.setQuiet(true);
             controller.addEnd();
             state.setFootprint(controller.endIndex(), 14.2, 15.3, -1.3, 1.3, 1.0);
         }
@@ -237,7 +236,7 @@ public class RouteSearchSafetyTest {
 
         void stopsBecauseOfTheChange() throws InterruptedException {
             poll(60.0);
-            assertEquals(RouteSearchController.Phase.FAILED, controller.phase());
+            assertEquals(RouteSearch.Phase.FAILED, controller.phase());
             assertEquals("Stopped: the TAS changed", controller.failure());
         }
 

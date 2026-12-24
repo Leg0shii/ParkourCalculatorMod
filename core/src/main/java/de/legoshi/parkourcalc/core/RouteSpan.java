@@ -301,7 +301,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         int ticks = end() - start();
         if (mode == RouteWindow.Mode.IMPROVE) {
             if (ticks < 2) return "Improve needs at least two ticks from Start to End.";
-            return search.lacksFastWorld() ? "Improve does not work on this Minecraft version yet." : null;
+            return null;
         }
         if (new ConstraintGoal(goalConstraints(end())).hasPlace()) return null;
         if (ticks < 1) return "End has to be a tick after Start, or needs X or Z constraints.";

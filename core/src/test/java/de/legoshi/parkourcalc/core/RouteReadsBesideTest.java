@@ -56,7 +56,6 @@ public class RouteReadsBesideTest {
                 inputs.getRows().add(row);
             }
             controller = new RouteSearchController(inputs, new AngleSolverState(), game, mc, this::checkpointAt, () -> { }, t -> { });
-            controller.setQuiet(true);
         }
 
         Checkpoint checkpointAt(int index) {
@@ -109,8 +108,7 @@ public class RouteReadsBesideTest {
         rig.controller.setPlaceAt(rig::placeAt);
         rig.improve();
         assertEquals(RouteSearchController.Phase.FAILED, rig.controller.phase());
-        assertEquals("Improve does not work on this Minecraft version yet", rig.controller.failure());
-        assertTrue(rig.controller.lacksFastWorld());
+        assertEquals(RouteRig.UNREAD, rig.controller.failure());
         assertEquals(SLOW + LATER, rig.inputs.size());
     }
 }

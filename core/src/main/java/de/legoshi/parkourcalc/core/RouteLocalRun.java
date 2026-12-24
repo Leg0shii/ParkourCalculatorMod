@@ -59,7 +59,7 @@ final class RouteLocalRun implements RouteRun, RouteRig.Told {
             RouteHelperWire.State s = new RouteHelperWire.State();
             s.over = true;
             s.done = true;
-            s.failure = "Stopped: " + t;
+            s.failure = RouteRig.UNREAD.equals(t.getMessage()) ? RouteRig.UNREAD : "Stopped: " + t;
             state = s;
         } finally {
             if (rig != null && forgotten) rig.controller.onDocumentReplaced();

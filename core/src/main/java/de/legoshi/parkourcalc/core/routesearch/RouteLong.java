@@ -2,14 +2,13 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 public final class RouteLong implements RouteEngine {
 
-    private static final long ALONE_NANOS = 0L * 1_000_000L;
+    private static final int STYLES = 2;
     private static final long QUIET_NANOS = 10_000L * 1_000_000L;
     private static final long QUIET_MOST_NANOS = 40_000L * 1_000_000L;
     private static final double QUIET_SHARE = 1.0;
     private static final long BEHIND_NANOS = 3_000L * 1_000_000L;
     private static final double BEHIND_SHARE = 0.5;
     private static final long PLAIN_NANOS = 22_000L * 1_000_000L;
-    private static final long LOOK_MILLIS = 50L;
 
     private final class Part {
         volatile long at;
@@ -32,31 +31,16 @@ public final class RouteLong implements RouteEngine {
 
     @Override
     public boolean search(Task task, Found found) {
-        Task forClimb = task.until(() -> quiet() || climb.behind());
-        Thread beside = task.beside(() -> {
-            if (waits(forClimb)) {
-                new RouteSoloChain(true, false).search(forClimb, (keys, yaws) -> gains(climb, found, keys, yaws));
-            }
-        });
+        Task share = task.share(STYLES);
+        Task forClimb = share.until(() -> quiet() || climb.behind());
+        Thread beside = task.beside(() -> new RouteSoloChain(true, false).search(forClimb, (keys, yaws) -> gains(climb, found, keys, yaws)));
         try {
-            new RouteSoloChain(true, true).search(task.until(() -> quiet() || plain.behind()), (keys, yaws) -> gains(plain, found, keys, yaws));
+            new RouteSoloChain(true, true).search(share.until(() -> quiet() || plain.behind()), (keys, yaws) -> gains(plain, found, keys, yaws));
         } finally {
             plainEnded = true;
             joins(beside);
         }
         return gainedAt != 0L && !task.over();
-    }
-
-    private boolean waits(Task own) {
-        try {
-            while (!own.over() && !plainEnded && gainedAt == 0L && System.nanoTime() - began < ALONE_NANOS) {
-                Thread.sleep(LOOK_MILLIS);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
-        return !own.over() && gainedAt == 0L;
     }
 
     private static void joins(Thread climb) {

@@ -150,10 +150,6 @@ final class RouteFeed {
         return found(rows, from, false);
     }
 
-    boolean calms(List<InputRow> rows, String from) {
-        return found(rows, from, true);
-    }
-
     private boolean found(List<InputRow> rows, String from, boolean own) {
         if (!taken(rows, from, own)) return false;
         double raw = rate.of(rows) + SAME_RATE;

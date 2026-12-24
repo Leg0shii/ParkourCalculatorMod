@@ -448,7 +448,12 @@ public class RouteSpanTest {
         List<InputRow> longer = new ArrayList<InputRow>();
         longer.add(new InputRow());
         for (InputRow r : shortest) longer.add(r.copy());
-        search.offerPath(2, shortest, new double[]{4.0, 140.0, 39.0, 5.8}, longer, new double[]{3.0, 117.0, 25.0, 4.9}, null);
+        RouteHelperWire.State state = new RouteHelperWire.State();
+        state.longer = longer;
+        state.longerAfter = new ArrayList<InputRow>();
+        state.shortTurns = new double[]{4.0, 140.0, 39.0, 5.8};
+        state.longerTurns = new double[]{3.0, 117.0, 25.0, 4.9};
+        search.offerRemote(state);
         search.poll();
         assertEquals(chosen ? ticks + 1 : ticks, search.foundTicks());
         for (int path = 1; path >= 0; path--) {
