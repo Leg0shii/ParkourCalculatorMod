@@ -1191,7 +1191,7 @@ public final class RouteSearchController {
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
-        c.rests = () -> restsForChain() || EXACT_AFTER_NANOS > 0L && chainAlone() && !exactLeads();
+        c.rests = () -> !(ENGINE_EXACT && engineAlone) && restsForChain() || EXACT_AFTER_NANOS > 0L && chainAlone() && !exactLeads();
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
             if (rows == null || feed != own || portfolioStopped || exactClosed) return false;
@@ -3398,7 +3398,8 @@ public final class RouteSearchController {
         });
         t.start();
         boolean stages = false;
-        while (t.isAlive() && (engineRows != null || own.firstPossibleTick() < ENGINE_FAR && System.nanoTime() - began < (feed.ticks() > 0 ? ENGINE_GUEST_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS))) {
+        while (t.isAlive() && engineRows == null && own.firstPossibleTick() < ENGINE_FAR
+                && System.nanoTime() - began < (feed.ticks() > 0 ? ENGINE_GUEST_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (engineRows != null || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
             if (!stages) {
