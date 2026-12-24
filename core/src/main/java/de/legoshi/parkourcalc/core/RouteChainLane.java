@@ -249,6 +249,16 @@ final class RouteChainLane {
         return straight(start, goal) >= AT_ONCE;
     }
 
+    static boolean looksLong(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, BooleanSupplier stopped) {
+        if (straight(start, goal) < LOOKS_FROM) {
+            return false;
+        }
+        RouteChain.Config c = new RouteChain.Config();
+        c.cancelled = stopped;
+        double left = new RouteChain(world, timeline, start, goal, c).look();
+        return left >= AT_ONCE && left < Double.POSITIVE_INFINITY;
+    }
+
     private double straight() {
         return straight(start, goal);
     }
