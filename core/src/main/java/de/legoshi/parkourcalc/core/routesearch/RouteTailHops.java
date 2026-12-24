@@ -101,6 +101,7 @@ final class RouteTailHops {
     private final int[] keys = new int[LONGEST];
     private final float[] yaws = new float[LONGEST];
     private final double[] onward;
+    private boolean bounces;
     private final long most;
     private int ticks;
     private double takeoffX;
@@ -157,6 +158,11 @@ final class RouteTailHops {
 
     private boolean stops() {
         return work > most || stopped.getAsBoolean();
+    }
+
+    RouteTailHops springs(double bounce) {
+        this.bounces = bounce != Double.NEGATIVE_INFINITY;
+        return this;
     }
 
     void landings(int count, Consumer<RouteTailRun.Arrival> found) {
@@ -335,7 +341,7 @@ final class RouteTailHops {
             double off = away(p, onto);
             boolean over = p.posY > onto.get(0).min.y + SAME;
             if (p.onGround) {
-                boolean on = (off < 2.0 * CELL || leap + 1 < leaps && before < 2.0 * CELL) && Math.abs(p.posY - onto.get(0).min.y) < SAME || RouteTailRun.steps(p, onto.get(0), off, worlds.apply(ticks));
+                boolean on = (off < 2.0 * CELL || leap + 1 < leaps && before < 2.0 * CELL) && Math.abs(p.posY - onto.get(0).min.y) < SAME || !(bounces && leap + 1 == leaps) && RouteTailRun.steps(p, onto.get(0), off, worlds.apply(ticks));
                 return on ? 0.0 : Math.max(LEAST, Math.min(nearest, off + Math.abs(p.posY - onto.get(0).min.y)));
             }
             nearest = over ? Double.POSITIVE_INFINITY : Math.min(nearest, above ? before : off + onto.get(0).min.y - p.posY);
