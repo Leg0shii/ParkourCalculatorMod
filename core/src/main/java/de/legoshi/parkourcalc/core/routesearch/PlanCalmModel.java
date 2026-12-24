@@ -1009,6 +1009,8 @@ final class PlanCalmModel {
         }
     }
 
+    double[] ban;
+
     private void avoid(double[] box, int before, int after, double[][] place, boolean onlyForced) {
         double[] room = sideRoom;
         int ways = 0;
@@ -1032,7 +1034,8 @@ final class PlanCalmModel {
             if (i == 1 && before != after) {
                 shut |= below ? low[i][before] > box[2 * i] - THIN : high[i][before] < box[2 * i + 1] + THIN;
             }
-            if (shut) {
+            if (shut || ban != null && ban[0] == i && ban[1] == way && Math.abs(ban[2] - (below ? box[2 * i] : box[2 * i + 1])) < SAME
+                    && Math.abs(after - ban[3]) <= ban[4]) {
                 room[side] = -FAR;
             }
             if (room[side] >= -SAME) {
@@ -1375,6 +1378,29 @@ final class PlanCalmModel {
 
     void slope(int k, Path path, double[] line, double[] pull) {
         slope(k, path, line, pull, 0);
+    }
+
+    void gains(int k, Path path, double[] line) {
+        Arrays.fill(line, 0.0);
+        int i = axis[k];
+        double place = kind[k] == MOVE ? 0.0 : 1.0;
+        double speed = 0.0;
+        int t = tick[k] - 1;
+        if (kind[k] == REACH) {
+            t = tick[k];
+            speed = 1.0;
+        } else if (kind[k] != PLACE) {
+            t = tick[k];
+            double gain = kind[k] == RAW && path.clamped[i][t] ? 0.0 : kind[k] == RAW ? slows[t] : 1.0;
+            line[t] = gain * sign[k];
+            speed = path.keeps[i][t] ? gain : 0.0;
+            t--;
+        }
+        for (; t >= 0 && hit[i][t] == 0; t--) {
+            double gain = path.clamped[i][t] ? 0.0 : slows[t] * ((stuck[i][t] ? 0.0 : place) + drag[t] * speed);
+            line[t] = gain * sign[k];
+            speed = path.keeps[i][t] ? gain : 0.0;
+        }
     }
 
     void slope(int k, Path path, double[] line, double[] pull, int from) {

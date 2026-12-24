@@ -313,6 +313,44 @@ public final class RouteTrend {
         starts.add(new Start(given, trace, false));
     }
 
+    private static final int MOST_SHIFT = Integer.getInteger("pkc.dual.shift", 12);
+
+    static final class Variant {
+        final String name;
+        final FastPlayer[] trace;
+        final int[] keys;
+        final float[] yaws;
+        final boolean loose;
+
+        private Variant(Start from, String name) {
+            this.name = name;
+            trace = from.trace;
+            keys = from.given.keys;
+            yaws = from.given.yaws;
+            loose = from.loose;
+        }
+    }
+
+    List<Variant> variants() {
+        besides();
+        List<Variant> out = new ArrayList<Variant>();
+        for (Start start : starts) {
+            out.add(new Variant(start, start.loose ? "beside" : "given"));
+        }
+        for (int far = 3; far <= MOST_SHIFT; far++) {
+            for (int way = -1; way <= 1; way += 2) {
+                Start from = starts.get(0);
+                FastPlayer[] trace = LadderHandover.moved(from.trace, way * far);
+                if (trace != null && fresh(trace)) {
+                    Start next = new Start(from.given, trace, true);
+                    starts.add(next);
+                    out.add(new Variant(next, "shift " + way * far));
+                }
+            }
+        }
+        return out;
+    }
+
     private void besides() {
         List<Start> known = new ArrayList<Start>(starts);
         known.removeIf(start -> start.given.keys.length > WHOLE);
