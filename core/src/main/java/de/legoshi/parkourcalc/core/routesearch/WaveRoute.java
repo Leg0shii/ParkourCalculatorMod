@@ -1460,14 +1460,26 @@ public final class WaveRoute {
         if (RouteSmoothing.ON) {
             return smoothed(rows, keys, yaws, quick);
         }
+        String behind = "";
         if (RouteSmoothing.LAST_ON && !quick) {
-            return lastSmoothed(rows, keys, yaws);
+            List<InputRow> last = lastSmoothed(rows, keys.clone(), yaws.clone());
+            if (!roughStill(last)) {
+                return last;
+            }
+            behind = calmNote + " | full pass behind | ";
+            shownBefore = last;
+            int[] lastKeys = keys.clone();
+            float[] lastYaws = yaws.clone();
+            played(last, lastKeys, lastYaws);
+            if (shelf != null) {
+                shelf.put(lastKeys, lastYaws, RouteTrend.worth(world, worlds, origin, lastKeys, lastYaws));
+            }
         }
         double firstWatch = TurnSmooth.watch(origin.yaw, yaws);
         double firstTravel = WaveYaw.travel(origin.yaw, yaws);
         List<int[]> keySteps = new ArrayList<int[]>();
         List<float[]> yawSteps = new ArrayList<float[]>();
-        StringBuilder note = new StringBuilder();
+        StringBuilder note = new StringBuilder(behind);
         int[] nowKeys = keys;
         float[] nowYaws = yaws;
         double nowWatch = firstWatch;
@@ -1735,6 +1747,10 @@ public final class WaveRoute {
         return calmChoices.isEmpty() ? null : calmChoices.get(0);
     }
 
+    private boolean roughStill(List<InputRow> last) {
+        return last != null && !wrappedUp() && RouteSmoothing.roughStill(rank(last), last.size());
+    }
+
     private List<InputRow> lastSmoothed(List<InputRow> rows, int[] keys, float[] yaws) {
         WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws);
         int[] otherKeys = null;
@@ -1789,7 +1805,7 @@ public final class WaveRoute {
             played(calmChoices.get(0), keys, yaws);
         }
         step("smoother");
-        if (!wrappedUp()) {
+        if (!wrappedUp() && !roughStill(calmChoices.isEmpty() ? null : calmChoices.get(0))) {
             stillest(calmChoices, rows, false);
             onCalmed.run();
             step("still");

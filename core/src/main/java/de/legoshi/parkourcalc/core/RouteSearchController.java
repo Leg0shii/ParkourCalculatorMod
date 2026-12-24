@@ -2556,9 +2556,12 @@ public final class RouteSearchController {
         return next;
     }
 
-    private boolean isFar() {
-        int end = endIndex();
-        Vec3dCore from = end < 0 || end >= inputData.size() ? null : placeAt.apply(startIndex());
+    boolean isFar() {
+        int last = inputData.size() - 1;
+        int end = endIndex() >= 0 ? endIndex() : last >= 0 && isBlankLanding(last) ? last : solverState.getRouteEndTick();
+        boolean closes = end >= 0 && end <= last && isBlankLanding(end);
+        int start = closes ? end > 1 && isBlankLanding(end - 1) ? end - 1 : end : solverState.getRouteStartTick();
+        Vec3dCore from = end < 0 || end > last || start < 0 ? null : placeAt.apply(start);
         TickConstraints at = from == null ? null : solverState.tickConstraintsOrNull(end);
         if (at == null || at.getConstraints().isEmpty()) return false;
         AABB to = new ConstraintGoal(at.getConstraints()).region();
@@ -2569,7 +2572,12 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), isFar())) return;
+        boolean far = RouteHelper.ON && isFar();
+        if (before != null && phase == Phase.IDLE && RouteHelper.changes(far)) {
+            before.drop();
+            beforeAsked = false;
+        }
+        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), far)) return;
         if (warmupStarted || !RouteWarmup.enabled() || isRunning() || solving || !mc.isReady()) return;
         warmupStarted = true;
         Thread t = warming.thread("warmup", "pkc-route-warmup", () -> {
