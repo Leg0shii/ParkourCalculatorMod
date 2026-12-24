@@ -97,6 +97,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         keepStart();
         if (automatic()) return hasPendingGoal() ? pendingStart() : isLanding(lastRow()) ? lastRow() : inputData.size();
         int start = solverState.getRouteStartTick();
+        if (start < 0 && storedEnd() >= 0) return 0;
         return start >= inputData.size() ? NONE : start;
     }
 

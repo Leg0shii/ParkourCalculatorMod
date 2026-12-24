@@ -318,6 +318,7 @@ public final class RouteChain {
     private static final int UNTRIED_SHARE = 4;
     private static final double STRAYS = Double.parseDouble(System.getProperty("pkc.route.chainStrays", "0.05"));
     private static final int MOST_REGRABS = 3;
+    private static final boolean POOR_ONCE = !"false".equals(System.getProperty("pkc.route.chainPoorOnce"));
     private static final int STRAYED_REGRABS = Integer.getInteger("pkc.route.chainStrayedRegrabs", 1);
     private static final boolean VANGUARD = !"false".equals(System.getProperty("pkc.route.chainVanguard"));
     private static final int VANGUARD_SHARE = Integer.getInteger("pkc.route.chainVanguardShare", 4);
@@ -5094,7 +5095,7 @@ public final class RouteChain {
         for (Leg leg : expired) {
             int asked = regrabbed.getOrDefault(key(leg.from, leg.to), 0);
             double cost = leg.from.tick + leg.hoped + leg.to.left + REGRAB_AGAIN * asked;
-            boolean waits = asked >= MOST_REGRABS;
+            boolean waits = asked >= MOST_REGRABS || POOR_ONCE && poor(leg.from);
             for (Leg other : regrabs) {
                 waits |= other.busy && other.from.node == leg.from.node && cell(other.to).equals(cell(leg.to));
             }

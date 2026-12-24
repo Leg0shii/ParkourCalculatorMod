@@ -278,6 +278,17 @@ public class RouteSpanTest {
     }
 
     @Test
+    public void anEndWithoutAStartIsImprovedFromTheFirstTick() {
+        twentyRows();
+        state.setRouteStartTick(-1);
+        state.setRouteEndTick(19);
+        assertEquals(0, span.start());
+        assertTrue(span.canSearch());
+        span.search();
+        assertTrue(span.panel().toString(), search.isRunning());
+    }
+
+    @Test
     public void theResultKeepsItsTicksWhenStartAndEndMove() {
         mark(3.0);
         searchToTheEnd();
