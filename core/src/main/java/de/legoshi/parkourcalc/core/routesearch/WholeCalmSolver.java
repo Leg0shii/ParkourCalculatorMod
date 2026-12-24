@@ -80,6 +80,7 @@ final class WholeCalmSolver extends WholeCalmBand {
         return solve(pace);
     }
 
+    private static final double JOINS = Double.parseDouble(System.getProperty("lc.joins", "1e10"));
     private PlanCalmModel.Path home;
     private double[] homeYaw;
     private double homeTurns;
@@ -106,7 +107,7 @@ final class WholeCalmSolver extends WholeCalmBand {
         homeYaw = yaw.clone();
     }
 
-    boolean solve(double[] yaw, int[] set, PlanCalmModel.Path from, int open, int shut, boolean sprints, Pace pace) {
+    boolean solve(double[] yaw, int[] set, PlanCalmModel.Path from, int open, int shut, boolean sprints, boolean joins, Pace pace) {
         this.yaw = yaw;
         this.set = set;
         this.open = open;
@@ -114,6 +115,12 @@ final class WholeCalmSolver extends WholeCalmBand {
         this.sprints = sprints;
         homeTurns = shut < n ? yaw[shut] - homeYaw[shut] : 0.0;
         tailCost = tails[shut];
+        if (joins && shut < n) {
+            tailCost = tailCost.clone();
+            for (int r = 0; r < 4; r++) {
+                tailCost[r * S + r] += JOINS;
+            }
+        }
         tailPull = pulls[shut];
         for (int i = 0; i < 2; i++) {
             System.arraycopy(from.thrust[i], 0, path.thrust[i], 0, n);

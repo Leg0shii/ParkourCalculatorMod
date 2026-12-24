@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+
 import java.util.Arrays;
 
 final class WholeCalmSmoother implements RouteSmoother {
@@ -298,6 +300,7 @@ final class WholeCalmSmoother implements RouteSmoother {
         renew(way);
         double now = value(way);
         double low = now;
+        keep(way);
         int taken = 0;
         int tried = 0;
         int full = 0;
@@ -309,6 +312,7 @@ final class WholeCalmSmoother implements RouteSmoother {
         double[][] prices = {solver.costate[0].clone(), solver.costate[1].clone()};
         while (!over() && tried < Integer.getInteger("lc.tries", 1000000)) {
             tried++;
+            since++;
             plain();
             System.arraycopy(prices[0], 0, solver.costate[0], 0, n + 1);
             System.arraycopy(prices[1], 0, solver.costate[1], 0, n + 1);
@@ -321,7 +325,15 @@ final class WholeCalmSmoother implements RouteSmoother {
             int half = 3 + (int) (27.0 * random.nextDouble() * random.nextDouble());
             int open = Math.max(0, middle - half);
             int shut = Math.min(n, middle + half + 1);
-            int kind = random.nextInt(3);
+            int kind = arm(random);
+            long began = System.nanoTime();
+            double had = now;
+            if (kind == 3) {
+                int wide = 8 + (int) (50.0 * random.nextDouble());
+                open = Math.max(0, middle - (int) (wide * random.nextDouble()));
+                shut = Math.min(n, open + wide);
+                same(next, open, shut, random);
+            }
             if (kind == 0) {
                 wish(wanted, weak);
                 WholeCalmKeys.Taste taste = new WholeCalmKeys.Taste();
@@ -336,6 +348,7 @@ final class WholeCalmSmoother implements RouteSmoother {
             for (int t = 0; t < from; t++) {
                 fast = model.sprintsAfter(t, next.set[t], fast);
             }
+            boolean joins = random.nextDouble() < SHUT && to < n;
             boolean runs = fast;
             boolean ran = fast;
             for (int t = from; t < to; t++) {
@@ -358,9 +371,9 @@ final class WholeCalmSmoother implements RouteSmoother {
             PlanCalmModel.Path before = solver.path;
             solver.path = solver.next;
             solver.next = before;
-            solver.solve(next.yaw, next.set, before, from, to, fast, pace);
+            solver.solve(next.yaw, next.set, before, from, to, fast, joins, pace);
             double guess = guess(next, to);
-            for (int deep = 0; deep < DEEP && kind == 0 && guess > now - 0.03; deep++) {
+            for (int deep = 0; deep < DEEP && kind % 3 == 0 && guess > now - 0.03; deep++) {
                 weak = Math.min(300.0, weak * 2.0);
                 shift = 0.03 * Math.exp(random.nextDouble() * 3.0);
                 wish(wanted, weak);
@@ -387,14 +400,21 @@ final class WholeCalmSmoother implements RouteSmoother {
                 if (random.nextBoolean()) {
                     ease(next, random, 1.0);
                 }
-                solver.solve(next.yaw, next.set, before, from, to, fast, pace);
+                solver.solve(next.yaw, next.set, before, from, to, fast, joins, pace);
                 guess = guess(next, to);
                 deeps++;
             }
             double then = guess;
             double heat = -HEAT * Math.log(1.0 - random.nextDouble());
+            if (joins && guess < now + heat) {
+                model.run(next.yaw, next.set, solver.path);
+                solver.missed = solver.path.missed;
+                guess = value(next);
+                then = guess;
+                joined++;
+            }
             boolean better = guess < now - 0.03 || guess < now + heat && guess > now + 0.03;
-            if (better) {
+            if (better && !joins) {
                 full++;
                 settle(next, 25, FULL_MU);
                 then = value(next);
@@ -406,10 +426,12 @@ final class WholeCalmSmoother implements RouteSmoother {
             if (!better) {
                 solver.next = solver.path;
                 solver.path = before;
+                spent[kind] += System.nanoTime() - began;
                 continue;
             }
             taken++;
             wins[kind]++;
+            joinsWon += joins ? 1 : 0;
             way.yaw = next.yaw;
             way.set = next.set;
             if (solver.missed < 1.0e-4 && (best == null || then < best.score - 0.5)) {
@@ -422,16 +444,103 @@ final class WholeCalmSmoother implements RouteSmoother {
             prices[0] = solver.costate[0].clone();
             prices[1] = solver.costate[1].clone();
             now = value(way);
-            low = Math.min(low, now);
+            if (now < low) {
+                gained[kind] += Math.min(20.0, low - now);
+                low = now;
+                keep(way);
+                since = 0;
+            }
+            spent[kind] += System.nanoTime() - began;
+            if (low < OUT && now > low + 1.0e-9 && (now >= OUT || since > STALE)) {
+                restore(way);
+                solver.survey(way.yaw, way.set, pace);
+                prices[0] = solver.costate[0].clone();
+                prices[1] = solver.costate[1].clone();
+                now = value(way);
+                since = 0;
+            }
         }
         if (!task.over() && (best == null || now < best.score - 0.01)) {
             until += 100000000L;
             land(way);
         }
-        say("tried " + tried + " looks " + Arrays.toString(looks) + " deeps " + deeps + " full " + full + " taken " + taken + " " + Arrays.toString(wins) + " value " + now + " low " + low);
+        say("tried " + tried + " looks " + Arrays.toString(looks) + " deeps " + deeps + " joined " + joined + " full " + full + " won " + joinsWon + " taken " + taken + " " + Arrays.toString(wins) + " spent " + Arrays.toString(spent) + " gained " + Arrays.toString(gained) + " value " + now + " low " + low);
+    }
+
+    private static final int KINDS = Integer.getInteger("lc.kinds", 4);
+
+    private void same(Way way, int open, int shut, java.util.Random random) {
+        int set = random.nextInt(3);
+        boolean flicks = set > 0 && random.nextBoolean();
+        int wide = 3 + random.nextInt(10);
+        double[][] place = solver.path.place;
+        double at = open == 0 ? origin.yaw : way.yaw[open - 1];
+        double before = way.yaw[shut - 1];
+        for (int t = open; t < shut; t++) {
+            int from = Math.max(0, t - wide);
+            int to = Math.min(n, t + wide + 1);
+            double x = place[0][to] - place[0][from];
+            double z = place[1][to] - place[1][from];
+            double heads = x * x + z * z < 1.0e-6 ? way.yaw[t] : Angles.deg(Math.atan2(-x, z));
+            way.set[t] = flicks && model.jumps[t] ? 0 : set;
+            at += PlanCalm.wrap(heads - PlanCalmModel.SIDE[way.set[t]] - at);
+            way.yaw[t] = at;
+        }
+        double turns = 360.0 * Math.rint((at - before) / 360.0);
+        for (int t = shut; t < n; t++) {
+            way.yaw[t] += turns;
+        }
+    }
+
+    private static final int STALE = Integer.getInteger("lc.stale", 60);
+    private int since;
+    private final double[] gained = new double[4];
+    private final double[] spent = new double[4];
+    private Way kept;
+    private PlanCalmModel.Rows keptSides;
+    private PlanCalmModel.Rows keptRows;
+    private boolean[][] keptHeld;
+
+    private int arm(java.util.Random random) {
+        double sum = 0.0;
+        double[] worth = new double[KINDS];
+        for (int k = 0; k < KINDS; k++) {
+            worth[k] = (gained[k] + 1.0) / (spent[k] + 2.0e7);
+            sum += worth[k];
+        }
+        double at = random.nextDouble() * 1.3 * sum;
+        for (int k = 0; k < KINDS; k++) {
+            at -= worth[k];
+            if (at < 0.0) {
+                return k;
+            }
+        }
+        return random.nextInt(KINDS);
+    }
+
+    private void keep(Way way) {
+        kept = new Way();
+        kept.yaw = way.yaw.clone();
+        kept.set = way.set.clone();
+        keptSides = sides;
+        keptRows = model.rows();
+        keptHeld = model.held == null ? null : new boolean[][]{model.held[0].clone(), model.held[1].clone()};
+    }
+
+    private void restore(Way way) {
+        way.yaw = kept.yaw.clone();
+        way.set = kept.set.clone();
+        sides = keptSides;
+        model.rows(keptRows);
+        model.held = keptHeld == null ? null : new boolean[][]{keptHeld[0].clone(), keptHeld[1].clone()};
+        model.run(way.yaw, way.set, solver.path);
+        solver.missed = solver.path.missed;
     }
 
     private int deeps;
+    private int joined;
+    private int joinsWon;
+    private static final double SHUT = Double.parseDouble(System.getProperty("lc.shut", "0.5"));
 
     private double guess(Way next, int to) {
         return style(next, solver.path) + (to < n ? solver.tail() : 0.0) + (solver.missed > FINE ? OUT : 0.0) + 20000.0 * solver.missed;
@@ -449,7 +558,7 @@ final class WholeCalmSmoother implements RouteSmoother {
     private double hard = Double.parseDouble(System.getProperty("lc.first", "1e6"));
     private static final double HEAT = Double.parseDouble(System.getProperty("lc.heat", "0.5"));
     private static final double LOW = Double.parseDouble(System.getProperty("lc.low", "1"));
-    private static final int DEEP = Integer.getInteger("lc.deep", 6);
+    private static final int DEEP = Integer.getInteger("lc.deep", 3);
     private static final double OUT = 1.0e6;
     private static final double FULL_MU = Double.parseDouble(System.getProperty("lc.fmu", "1e-2"));
     private static final double HARD = Double.parseDouble(System.getProperty("lc.hard", "1e5"));
