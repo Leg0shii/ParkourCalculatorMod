@@ -32,6 +32,7 @@ final class RouteOrderTune {
 
     private static final int MOVES = 12;
     private static final int STARTS = 3;
+    double closest = Double.POSITIVE_INFINITY;
     private static final int EXCHANGES = 10;
     private static final int WAYS_EACH = 2;
     private static final int TOUCHES = 1000;
@@ -188,6 +189,10 @@ final class RouteOrderTune {
     private List<Grab> grabbed = Collections.emptyList();
     private Plan grabbedOf;
     int patience = Integer.MAX_VALUE;
+    private static final boolean SCREENS = !"false".equals(System.getProperty("pkc.order.screens"));
+    private static final double SCREEN_PLACE = 0.02;
+    private static final double SCREEN_SPEED = 0.01;
+    private final Map<List<Integer>, double[]> screens = new ConcurrentHashMap<List<Integer>, double[]>();
     private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
     private final Set<String> swings = new HashSet<String>();
@@ -393,6 +398,7 @@ final class RouteOrderTune {
             if (note != null) {
                 note.accept(String.format(Locale.ROOT, "%.1f s, %d solves ", (System.nanoTime() - begun) / 1.0e9, asked.get()) + "FEWER of " + best.end.tick + ": " + starts.stream().limit(5).map(plan -> String.format(Locale.ROOT, "%d %.4f", plan.end.tick, Math.sqrt(plan.miss()))).collect(Collectors.joining(", ")) + (starts.isEmpty() ? "" : " WHY" + Arrays.toString(starts.get(0).runs) + Arrays.toString(starts.get(0).legs) + starts.get(0).end.why));
             }
+            closest = starts.stream().mapToDouble(Plan::miss).min().orElse(Double.POSITIVE_INFINITY);
             Plan all = given(starts, best, together(best, starts));
             if (all != null) {
                 best = further(best, all);
@@ -1402,6 +1408,15 @@ final class RouteOrderTune {
             int until = Math.min(hops, changed + 1 + AFTER);
             int anchor = Math.max(-1, changed - BEFORE);
             RouteOrderLabel to = built(plan.runs, plan.legs, until, anchor, from.end);
+            List<Integer> place = SCREENS ? place(plan, from, to, changed, anchor, until) : null;
+            double[] screened = place == null ? null : screens.get(place);
+            if (screened != null) {
+                worth.put(plan, screened[0]);
+                if (screened[1] > 0.0) {
+                    rounds.add(plan);
+                }
+                return;
+            }
             RouteOrderFlight used = flights.poll();
             RouteOrderFlight flight = used == null ? fresh.get() : used;
             RouteOrderLabel way = ways.get(changed).get(plan.legs[changed]);
@@ -1426,6 +1441,9 @@ final class RouteOrderTune {
             flights.add(flight);
             double away = to.x == null || until == hops ? 0.0 : Far.of(to.x[to.tick] - from.end.x[to.tick + 1], to.z[to.tick] - from.end.z[to.tick + 1]);
             worth.put(plan, to.miss + SHIFTED * away * away);
+            if (place != null && goes()) {
+                screens.put(place, new double[]{to.miss + SHIFTED * away * away, rounds.contains(plan) ? 1.0 : 0.0});
+            }
         });
         for (Plan plan : rounds) {
             int hop = changed(plan, from);
@@ -1439,6 +1457,37 @@ final class RouteOrderTune {
         near = all.stream().filter(plan -> total(plan) < total(from) - 1).collect(Collectors.toMap(plan -> plan, worth::get));
         List<Plan> looked = all;
         return Stream.concat(looked.stream().sorted(Comparator.comparingDouble(worth::get)).limit(LOOKED / 2), looked.stream().sorted(Comparator.comparingDouble(plan -> total(plan) + PER_BLOCK * Math.sqrt(worth.get(plan)))).limit(LOOKED / 2)).distinct().collect(Collectors.toList());
+    }
+
+    private List<Integer> place(Plan plan, Plan from, RouteOrderLabel to, int changed, int anchor, int until) {
+        double[] x = from.end.x;
+        double[] z = from.end.z;
+        RouteOrderLabel at = to;
+        for (int i = until - 1; i > anchor; i--) {
+            at = at.before;
+        }
+        int after = to.tick + 1;
+        if (x == null || z == null || at.tick >= x.length || until < hops && after >= x.length) {
+            return null;
+        }
+        List<Integer> out = new ArrayList<Integer>();
+        out.add(changed);
+        out.add(until);
+        for (int i = anchor + 1; i < until; i++) {
+            out.add(plan.runs[i]);
+            out.add(plan.legs[i]);
+        }
+        out.add((int) Math.round(x[at.tick] / SCREEN_PLACE));
+        out.add((int) Math.round(z[at.tick] / SCREEN_PLACE));
+        if (at.tick > 0) {
+            out.add((int) Math.round((x[at.tick] - x[at.tick - 1]) / SCREEN_SPEED));
+            out.add((int) Math.round((z[at.tick] - z[at.tick - 1]) / SCREEN_SPEED));
+        }
+        if (until < hops) {
+            out.add((int) Math.round(x[after] / SCREEN_PLACE));
+            out.add((int) Math.round(z[after] / SCREEN_PLACE));
+        }
+        return out;
     }
 
     private RouteOrderLabel at(int[] runs, int[] legs, double cut) {
