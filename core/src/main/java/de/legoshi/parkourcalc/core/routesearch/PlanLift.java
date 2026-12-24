@@ -51,7 +51,7 @@ final class PlanLift {
         PlanMap map = reach.map;
         double low = map.surfaces[lift.floor].height;
         double high = map.surfaces[lift.onto].height;
-        PlanCells on = reach.kept(reach.within(cells, map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
+        PlanCells on = reach.kept(reach.on(cells, map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
         return on == null ? null : reach.kept(reach.kept(reach.movedOn(on, distance, speed, high), map.support[lift.onto]), map.free(high, high + WindowScene.BODY));
     }
 
@@ -59,7 +59,7 @@ final class PlanLift {
         PlanMap map = reach.map;
         double low = map.surfaces[lift.floor].height;
         double high = map.surfaces[lift.onto].height;
-        PlanCells on = reach.kept(reach.within(later, map.support[lift.onto]), map.free(high, high + WindowScene.BODY));
+        PlanCells on = reach.kept(reach.on(later, map.support[lift.onto]), map.free(high, high + WindowScene.BODY));
         return on == null ? null : reach.kept(reach.kept(reach.movedOn(on, distance, 0.0, 0.0), map.support[lift.floor]), map.free(low, Math.max(y, high) + WindowScene.BODY));
     }
 

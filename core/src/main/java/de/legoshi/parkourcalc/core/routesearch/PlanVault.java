@@ -59,7 +59,7 @@ final class PlanVault {
     private static PlanCells standing(PlanReach reach, int onto, PlanCells cells, double distance, double speed) {
         PlanMap map = reach.map;
         double high = map.surfaces[onto].height;
-        return cells == null ? null : reach.within(reach.within(reach.moved(cells, distance, speed, high), map.support[onto]), map.free(high, high + WindowScene.BODY));
+        return cells == null ? null : reach.within(reach.on(reach.moved(cells, distance, speed, high), map.support[onto]), map.free(high, high + WindowScene.BODY));
     }
 
     static PlanCells backward(PlanReach reach, int from, int onto, PlanCells later, double speed) {

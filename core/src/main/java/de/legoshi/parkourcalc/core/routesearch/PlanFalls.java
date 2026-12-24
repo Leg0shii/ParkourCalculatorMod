@@ -292,12 +292,12 @@ final class PlanFalls {
         this.across = new PlanAcross(map);
     }
 
-    private int[] around(long[] places) {
+    private static int[] around(PlanCells places) {
         int[] box = {Integer.MAX_VALUE, -1, Integer.MAX_VALUE, -1};
-        for (int i = 0; places != null && i < places.length; i++) {
-            if (places[i] != 0L) {
-                int west = i % map.words * 64;
-                box = joined(box, new int[]{west + Long.numberOfTrailingZeros(places[i]), west + 63 - Long.numberOfLeadingZeros(places[i]), i / map.words, i / map.words});
+        for (int z = places.low; z <= places.high; z++) {
+            for (int w = places.west; w <= places.east; w++) {
+                long here = places.at(z, w);
+                box = here == 0L ? box : joined(box, new int[]{w * 64 + Long.numberOfTrailingZeros(here), w * 64 + 63 - Long.numberOfLeadingZeros(here), z, z});
             }
         }
         return box;
@@ -433,7 +433,7 @@ final class PlanFalls {
                 spot = travelled(spot, map.free(y[first] + vy, y[first] + WindowScene.BODY), distance, distance * PlanReach.DRAG, y[first] + vy);
             } else {
                 for (int i = 0; i < map.ladders.length; i++) {
-                    PlanCells inside = reach.meetsLadder(falls.get(first).leg, spot.cells, i, y[first], y[to - 1]) ? reach.within(spot.cells, map.columns[i]) : null;
+                    PlanCells inside = reach.meetsLadder(falls.get(first).leg, spot.cells, i, y[first], y[to - 1]) ? reach.on(spot.cells, map.columns[i]) : null;
                     if (inside != null) {
                         hold(i, first, to, y, inside, n, vy);
                     }

@@ -20,7 +20,7 @@ final class PlanMovesRoofs {
             PlanCells below = reach.under(cells, y, feet);
             double from = y;
             for (int t = tick + 1; below != null && t < limit && t <= tick + LONGEST; t++) {
-                PlanCells after = reach.within(reach.crept(below, from, feet, PlanReach.AIR_PUSH, PlanReach.SLIDE), map.strips[face]);
+                PlanCells after = reach.on(reach.crept(below, from, feet, PlanReach.AIR_PUSH, PlanReach.SLIDE), map.strips[face]);
                 PlanCells past = reach.within(after, map.free(feet, feet + PlanReach.CLIMB + WindowScene.BODY));
                 if (past != null) {
                     reach.rise(leg.under(feet), held, face, past, t, feet, limit);

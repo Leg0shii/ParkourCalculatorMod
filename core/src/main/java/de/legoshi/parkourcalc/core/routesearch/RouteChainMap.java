@@ -817,13 +817,14 @@ final class RouteChainMap {
         RunGroup.check();
         double height = map.surfaces[surface].height;
         long[] free = map.free(height, height + WindowScene.BODY);
-        int[] at = IntStream.range(0, free.length).filter(i -> (map.support[surface][i] & free[i]) != 0L).toArray();
+        PlanCells spot = map.support[surface];
+        int[] at = IntStream.range(spot.low * map.words, (spot.high + 1) * map.words).filter(i -> (spot.at(i / map.words, i % map.words) & free[i]) != 0L).toArray();
         if (at.length == 0) {
             return null;
         }
         PlanCells out = new PlanCells(at[0] / map.words, at[at.length - 1] / map.words, 0, map.words - 1);
         for (int i : at) {
-            out.bits[i - out.low * map.words] = map.support[surface][i] & free[i];
+            out.bits[i - out.low * map.words] = spot.at(i / map.words, i % map.words) & free[i];
         }
         return out;
     }
@@ -1212,7 +1213,16 @@ final class RouteChainMap {
     }
 
     private double wanted(Node on, Node from) {
-        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + leeway));
+        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (springsWet(on) ? 0.0 : leeway)));
+    }
+
+    private static boolean springsWet(Node on) {
+        for (Hop hop : on.back.values()) {
+            if (hop.wet > hop.bounce + HIGHER) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void eases(double ticks) {

@@ -1407,10 +1407,10 @@ public final class RouteChainSeams {
         PlanCells near = new PlanCells(0, all.rows - 1, 0, all.words - 1);
         near.bits = all.area(new double[]{low[0] - BESIDE, high[0] + BESIDE, low[2] - BESIDE, high[2] + BESIDE});
         for (int i = 0; i < stands.length; i++) {
-            stands[i] = all.surfaces[i].height >= low[1] - UNDER && all.surfaces[i].height <= high[1] + ABOVE && meets(all.support[i], near.bits);
+            stands[i] = all.surfaces[i].height >= low[1] - UNDER && all.surfaces[i].height <= high[1] + ABOVE && near.meets(all.support[i]);
         }
         for (int i = 0; i < holds.length; i++) {
-            holds[i] = all.ladders[i].low <= high[1] + ABOVE && all.ladders[i].high >= low[1] - UNDER && meets(all.columns[i], near.bits);
+            holds[i] = all.ladders[i].low <= high[1] + ABOVE && all.ladders[i].high >= low[1] - UNDER && near.meets(all.columns[i]);
         }
         int under = from.onGround ? all.surfaceUnder(from) : PlanMap.NONE;
         if (under >= 0) {
@@ -1677,15 +1677,6 @@ public final class RouteChainSeams {
         }
         stands.add(stand);
         return true;
-    }
-
-    private static boolean meets(long[] a, long[] b) {
-        for (int i = 0; i < a.length; i++) {
-            if ((a[i] & b[i]) != 0L) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean alike(FastPlayer p, FastPlayer q) {
