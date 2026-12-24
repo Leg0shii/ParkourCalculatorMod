@@ -159,6 +159,10 @@ public final class RouteChain {
     private static final int SAME_WORLD = 20;
     private static final int MOST_CLOSED = Integer.getInteger("pkc.route.chainClosed", 2);
     private static final boolean JOINT = !"false".equals(System.getProperty("pkc.route.chainJoint"));
+    private static final double APART = 1.0;
+    private static final double FAR_APART = Double.parseDouble(System.getProperty("pkc.route.chainFarApart", "2"));
+    private static final long APART_NANOS = Long.getLong("pkc.route.chainApartMs", 8_000L) * 1_000_000L;
+    private static final long JOINT_NANOS = Long.getLong("pkc.route.chainJointMs", 2_000L) * 1_000_000L;
     private static final int JOINT_AFTER = Integer.getInteger("pkc.route.chainJointAfter", 5);
     private static final boolean JOINT_SOON = !"false".equals(System.getProperty("pkc.route.chainJointSoon"));
     private static final int MOST_JOINT = 3;
@@ -394,6 +398,7 @@ public final class RouteChain {
         long led;
         long ledAt;
         boolean quicked;
+        double apart;
         boolean echoed;
         int quickly;
         int hopped;
@@ -531,7 +536,12 @@ public final class RouteChain {
         }
 
         boolean hopeless() {
-            return beyond() || !stays && late(from) || !swims && map.slow(from.node, to) || via != null && landed == Integer.MAX_VALUE && !settled() && !via.stops.isEmpty();
+            return beyond() || dry() || !stays && late(from) || !swims && map.slow(from.node, to) || via != null && landed == Integer.MAX_VALUE && !settled() && !via.stops.isEmpty();
+        }
+
+        private boolean dry() {
+            boolean open = !swims && !settled() && landed == Integer.MAX_VALUE && to != null && to.bounce == 0.0;
+            return open && nanos > (joint || apart > FAR_APART ? JOINT_NANOS : apart > APART ? APART_NANOS : Long.MAX_VALUE);
         }
 
         boolean beyond() {
@@ -804,6 +814,8 @@ public final class RouteChain {
             boolean few = config.threads < QUICK_ALL_FROM;
             quicked = true;
             if (!asks || quicks.getOrDefault(key(from, to), 0) >= (misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < CLOSE_CALL ? MOST_CLOSE_CALLS : MOST_QUICKS)) {
+                double missed = asks ? misses.getOrDefault(key(from, to), 0.0) : 0.0;
+                apart = missed < Double.POSITIVE_INFINITY ? missed : 0.0;
                 return false;
             }
             int again = quickly;
@@ -837,6 +849,7 @@ public final class RouteChain {
             }
             quickSeed = seed;
             quicked = lands || whole;
+            apart = quicked && nearest < Double.POSITIVE_INFINITY ? nearest : 0.0;
             quickly += quicked ? 1 : 0;
             if (!lands && quicked) {
                 quicks.merge(key(from, to), 1, Integer::sum);
