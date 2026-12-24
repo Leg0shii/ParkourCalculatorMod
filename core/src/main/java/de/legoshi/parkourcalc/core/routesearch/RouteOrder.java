@@ -3952,7 +3952,7 @@ final class RouteOrder {
         for (RouteOrderFlight flight : flights) {
             lays += flight.lays;
         }
-        return String.format(Locale.ROOT, "SETS land %.2f s asked %d unreachable %d loose %d no way %d lands %d (%d for nothing) no gain %d refused before %d | pulled %d further %d lands %d | compass %d bends %d lays %d | ends asked %d, stage refused %d, whole %d of %d | check: both %d, stage only %d, whole only %d, none %d | shelves %d with %d in %.2f s",
+        return String.format(Locale.ROOT, "SETS land %.2f s asked %d unreachable %d loose %d no way %d lands %d (%d for nothing) no gain %d refused before %d | pulled %d further %d lands %d | compass %d bends %d lays %d | whole refused " + setsTold.get(24) + " ends asked %d, stage refused %d, whole %d of %d | check: both %d, stage only %d, whole only %d, none %d | shelves %d with %d in %.2f s",
                 setsTold.get(8) / 1.0e9, setsTold.get(0), setsTold.get(1), setsTold.get(2), setsTold.get(3), setsTold.get(4), setsTold.get(14), setsTold.get(9), setsTold.get(10), setsTold.get(11), setsTold.get(12), setsTold.get(13), setsTold.get(6), setsTold.get(7), lays,
                 setsTold.get(20), setsTold.get(21), setsTold.get(23), setsTold.get(22), setsTold.get(30), setsTold.get(31), setsTold.get(32), setsTold.get(33), setsTold.get(40), setsTold.get(41), setsTold.get(42) / 1.0e9);
     }
@@ -4009,6 +4009,7 @@ final class RouteOrder {
             count(22, 1L);
             flight.firms = true;
             if (flight.along(label, Integer.MAX_VALUE, rects, config.miss)) {
+                label.flown = flight.path(0);
                 count(23, 1L);
                 out.add(label);
             }
@@ -4047,6 +4048,10 @@ final class RouteOrder {
         count(8, System.nanoTime() - t0);
         check(label, !found.isEmpty(), wish[0], wish[1]);
         for (RouteOrderLabel way : found) {
+            if (SETS_WHOLE && !flight.along(bare(way, way.path, way.lanes), Integer.MAX_VALUE, null, config.miss)) {
+                count(24, 1L);
+                continue;
+            }
             told(way);
             out.add(way);
         }
@@ -4158,20 +4163,20 @@ final class RouteOrder {
             return;
         }
         long[] t = {System.nanoTime()};
-        double loose = flight.loosely(wish[0], wish[1], config.miss);
+        double loose = flight.loosely(wish[0], wish[1], SETS_MISS);
         spent(50, t);
-        for (int i = 0; i < SETS_ASKED && loose > config.miss && loose < SETS_CLOSE * SETS_CLOSE && label.before.lanes != null; i++) {
+        for (int i = 0; i < SETS_ASKED && loose > SETS_MISS && loose < SETS_CLOSE * SETS_CLOSE && label.before.lanes != null; i++) {
             count(11, 1L);
             if (!further(label.before, flight.startPull().clone(), SETS_DEEP)) {
                 break;
             }
             count(12, 1L);
-            loose = flight.restarted(wish[0], wish[1], config.miss);
-            count(13, loose > config.miss ? 0L : 1L);
+            loose = flight.restarted(wish[0], wish[1], SETS_MISS);
+            count(13, loose > SETS_MISS ? 0L : 1L);
         }
         label.miss = loose;
         spent(51, t);
-        if (loose > config.miss) {
+        if (loose > SETS_MISS) {
             count(2, 1L);
             misses(label, "loose", loose, flight);
             return;
@@ -4195,18 +4200,18 @@ final class RouteOrder {
         List<double[][]> known = book.known();
         double least = Double.POSITIVE_INFINITY;
         for (double[][] path : known) {
-            double miss = flight.through(flight.guess(label, path), wish[0], wish[1], SETS_KNOWN, config.miss);
+            double miss = flight.through(flight.guess(label, path), wish[0], wish[1], SETS_KNOWN, SETS_MISS);
             least = Math.min(least, miss);
-            if (miss <= config.miss && seen.add(flight.way())) {
+            if (miss <= SETS_MISS && seen.add(flight.way())) {
                 fanned(bare(label), flight, gains, got, found);
             }
         }
         boolean asks = book.asked.get() < SETS_ASKS;
         boolean news = false;
         if (found.isEmpty() && (known.isEmpty() || asks)) {
-            double miss = flight.through(first, wish[0], wish[1], config.miss);
+            double miss = flight.through(first, wish[0], wish[1], SETS_MISS);
             least = Math.min(least, miss);
-            if (miss <= config.miss && seen.add(flight.way())) {
+            if (miss <= SETS_MISS && seen.add(flight.way())) {
                 fanned(bare(label), flight, gains, got, found);
                 book.add(flight.path(0), label.run);
             }
@@ -4221,14 +4226,14 @@ final class RouteOrder {
                     most = Math.max(most, reaches(at, way));
                 }
             }
-            if (!gains[i] || could[i] <= most + SETS_BETTER || flight.loosely(way[0], way[1], config.miss) > config.miss) {
+            if (!gains[i] || could[i] <= most + SETS_BETTER || flight.loosely(way[0], way[1], SETS_MISS) > SETS_MISS) {
                 continue;
             }
             count(6, 1L);
-            if (flight.through(null, way[0], way[1], config.miss) > config.miss) {
+            if (flight.through(null, way[0], way[1], SETS_MISS) > SETS_MISS) {
                 continue;
             }
-            flight.eases(way[0], way[1], could[i] - SETS_BETTER, config.miss);
+            flight.eases(way[0], way[1], could[i] - SETS_BETTER, SETS_MISS);
             if (reaches(flight.last(), way) > most + SETS_BETTER && seen.add(flight.way())) {
                 count(7, 1L);
                 news = true;
@@ -4238,7 +4243,7 @@ final class RouteOrder {
         }
         spent(54, t);
         book.learns(could, got);
-        label.vain = found.isEmpty() && label.miss <= config.miss;
+        label.vain = found.isEmpty() && label.miss <= SETS_MISS;
         label.gained = !found.isEmpty();
         if (asks) {
             book.asked.addAndGet(news && SETS_RESETS ? -book.asked.get() : 1);
@@ -4270,7 +4275,7 @@ final class RouteOrder {
         try {
             double much = Far.of(Far.of(pull[0], pull[1]), Far.of(pull[2], pull[3]) / RouteOrderFlight.AHEAD);
             for (int i = 0; i < 2; i++) {
-                double[] state = flight.furthest(bare(to, to.path, to.lanes), pull, config.miss);
+                double[] state = flight.furthest(bare(to, to.path, to.lanes), pull, SETS_MISS);
                 if (state == null) {
                     return false;
                 }
@@ -4311,7 +4316,7 @@ final class RouteOrder {
         for (int i = 0; i < COMPASS.length; i++) {
             double[] way = COMPASS[i];
             could[i] = Double.NEGATIVE_INFINITY;
-            if (flight.loosely(way[0], way[1], config.miss) > config.miss) {
+            if (flight.loosely(way[0], way[1], SETS_MISS) > SETS_MISS) {
                 continue;
             }
             double[] at = flight.last();
@@ -4333,7 +4338,7 @@ final class RouteOrder {
         flight.keeps(label);
         boolean any = false;
         for (int i = 0; i < COMPASS.length; i++) {
-            if (gains[i] && flight.onward(COMPASS[i][0], COMPASS[i][1], config.miss) <= config.miss) {
+            if (gains[i] && flight.onward(COMPASS[i][0], COMPASS[i][1], SETS_MISS) <= SETS_MISS) {
                 double[] at = flight.last();
                 got[i] = Math.max(got[i], reaches(at, COMPASS[i]));
                 any |= reaches(at, COMPASS[i]) > sofar(label, at, i) + SETS_AHEAD;
@@ -4363,7 +4368,7 @@ final class RouteOrder {
         RouteOrderFlight flight = known == null ? new RouteOrderFlight(scene, longest) : known;
         for (int i = 0; label.fanned != null && i < COMPASS.length; i++) {
             double[] way = COMPASS[i];
-            double[] at = label.fanned[i] ? null : flight.furthest(label, new double[]{way[0], way[1], RouteOrderFlight.AHEAD * way[0], RouteOrderFlight.AHEAD * way[1]}, config.miss);
+            double[] at = label.fanned[i] ? null : flight.furthest(label, new double[]{way[0], way[1], RouteOrderFlight.AHEAD * way[0], RouteOrderFlight.AHEAD * way[1]}, SETS_MISS);
             if (at != null) {
                 label.teach(at, SETS_APART, SETS_MOST);
             }
@@ -4374,6 +4379,8 @@ final class RouteOrder {
 
     private static final double SETS_NEARER = Double.parseDouble(System.getProperty("pkc.order.setsNearer", "0.9"));
     private static final boolean SETS_ONCE = !"false".equals(System.getProperty("pkc.order.setsOnce"));
+    private static final double SETS_MISS = Double.parseDouble(System.getProperty("pkc.order.setsMiss", "1.0e-5"));
+    private static final boolean SETS_WHOLE = !"false".equals(System.getProperty("pkc.order.setsWhole"));
     private static final int SETS_ASKS = Integer.getInteger("pkc.order.setsAsks", 1);
     private final Map<List<Object>, Ways> ways = new ConcurrentHashMap<List<Object>, Ways>();
 

@@ -2659,11 +2659,52 @@ final class RouteOrderFlight {
         relax.bears = miss;
     }
 
+    boolean flies(RouteOrderLabel label, double[][] path, double wishX, double wishZ, List<double[]> goal, double most) {
+        if (!opens(label, Integer.MAX_VALUE, goal)) {
+            return false;
+        }
+        double miss = through(path, wishX, wishZ, fits);
+        if (miss > fits) {
+            guided(path);
+            ways.allow(n);
+            ways.choose(0, n, relax.placeX, relax.placeZ);
+            lay();
+            miss = slowly(wishX, wishZ, fits);
+        }
+        miss = firm(miss, wishX, wishZ, most);
+        label.miss = miss;
+        keep(label, chain.get(0).before, offset);
+        return miss <= most;
+    }
+
+    private double shifts(double miss, double wishX, double wishZ, double most) {
+        int[] lanes = Arrays.copyOf(ways.chosen, n + 1);
+        long mark = ways.mark(n);
+        double[][] path = path(0);
+        ways.allow(n);
+        ways.choose(0, n, relax.placeX, relax.placeZ);
+        if (ways.mark(n) == mark) {
+            return miss;
+        }
+        lay();
+        double anew = firm(slowly(wishX, wishZ, most), wishX, wishZ, most);
+        if (anew < miss) {
+            return anew;
+        }
+        guided(path);
+        System.arraycopy(lanes, 0, ways.chosen, 0, n + 1);
+        lay();
+        return firm(slowly(wishX, wishZ, most), wishX, wishZ, most);
+    }
+
     double again(double wishX, double wishZ, double most) {
         Object[] before = relax.saved(7);
         double miss = firm(settle(wishX, wishZ, most), wishX, wishZ, most);
         if (miss <= Math.max(fits, relax.bears)) {
             return miss;
+        }
+        if (laned) {
+            return shifts(miss, wishX, wishZ, most);
         }
         boolean lost = relax.lost;
         Object[] known = relax.saved(8);

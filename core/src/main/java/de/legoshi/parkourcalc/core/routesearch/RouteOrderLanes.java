@@ -151,6 +151,9 @@ final class RouteOrderLanes {
         }
         for (double[] r : stands) {
             if (r[1] > lowX[t] && r[0] < highX[t] && r[3] > lowZ[t] && r[2] < highZ[t]) {
+                if (CORNERS && (Math.max(free[0], r[0] + inside) > Math.min(free[1], r[1] - inside) || Math.max(free[2], r[2] + inside) > Math.min(free[3], r[3] - inside))) {
+                    continue;
+                }
                 found = put(found, wide(new double[]{Math.max(free[0], r[0] + inside), Math.min(free[1], r[1] - inside), Math.max(free[2], r[2] + inside), Math.min(free[3], r[3] - inside)}, free));
             }
         }
@@ -275,11 +278,11 @@ final class RouteOrderLanes {
             return 0.0;
         }
         if (CORNERS) {
-            if (Math.max(was[4], r[4]) > Math.min(was[5], r[5]) || Math.max(was[6], r[6]) > Math.min(was[7], r[7])) {
+            double late = late(was, r, x);
+            double soon = soon(was, r, before);
+            if (Math.max(was[2], r[6]) > Math.min(was[3], r[7]) || late == Double.POSITIVE_INFINITY && soon == Double.POSITIVE_INFINITY) {
                 return Double.POSITIVE_INFINITY;
             }
-            double late = off(x, was[4], was[5]);
-            double soon = off(before, r[4], r[5]);
             double side = off(z, r[6], r[7]);
             return Math.min(late * late, soon * soon) + side * side + SWITCH;
         }
@@ -308,10 +311,18 @@ final class RouteOrderLanes {
         return off(x[t], was[0], was[1]) <= off(z[t - 1], r[2], r[3]);
     }
 
+    private static double late(double[] was, double[] r, double x) {
+        return Math.max(was[4], r[0]) > Math.min(was[5], r[1]) ? Double.POSITIVE_INFINITY : off(x, was[4], was[5]);
+    }
+
+    private static double soon(double[] was, double[] r, double before) {
+        return Math.max(was[0], r[4]) > Math.min(was[1], r[5]) ? Double.POSITIVE_INFINITY : off(before, r[4], r[5]);
+    }
+
     boolean late(int t, double[] x) {
         double[] was = lane(t - 1);
         double[] r = lane(t);
-        return off(x[t], was[4], was[5]) <= off(x[t - 1], r[4], r[5]);
+        return late(was, r, x[t]) <= soon(was, r, x[t - 1]);
     }
 
     long mark(int n) {

@@ -49,6 +49,7 @@ final class RouteOrderLabel {
     double[] via;
     double[][] path;
     double[] lanes;
+    double[][] flown;
     double[] z;
     double moveX;
     double moveZ;
@@ -98,6 +99,7 @@ final class RouteOrderLabel {
         via = o.via;
         path = o.path;
         lanes = o.lanes;
+        flown = o.flown;
         free = o.free;
         top = o.top;
         jumps = o.jumps;
