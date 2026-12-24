@@ -165,6 +165,8 @@ public final class RouteChain {
     private static final boolean LENGTHY = !"false".equals(System.getProperty("pkc.route.chainLengthyEnds"));
     private static final int[] LENGTHY_FROM = {46, 31, 21};
     private static final long[] LENGTHY_NANOS = {500_000_000L, 1_500_000_000L, 2_500_000_000L};
+    private static final long TRIM_NANOS = Long.getLong("pkc.route.chainTrimMs", 800L) * 1_000_000L;
+    private static final int TRIM_FROM = 2;
     private static final boolean STAYS_OPEN = !"false".equals(System.getProperty("pkc.route.chainStaysOpen"));
     private static final boolean SOONER_ALONE = !"false".equals(System.getProperty("pkc.route.chainSoonerAlone"));
     private static final boolean SOONER_FREE = !"false".equals(System.getProperty("pkc.route.chainSoonerFree"));
@@ -1010,6 +1012,9 @@ public final class RouteChain {
             while (grabs && !done && landed == Integer.MAX_VALUE && nanos + WorkClock.nanos() - t0 <= (nanos == 0L && looked ? GRAB_LOOK_NANOS : GRAB_RUN_NANOS) && stuck() && !over()) {
                 search(t0);
             }
+            while (trims() && nanos + WorkClock.nanos() - t0 <= TRIM_NANOS && !over()) {
+                search(t0);
+            }
             boolean corners = CORNERS && !cornered && !swims && !grabs && !further && !from.node.stands() && to.stands();
             while (corners && eager && !done && landed == Integer.MAX_VALUE && nanos + WorkClock.nanos() - t0 <= CORNER_WAIT && !over()) {
                 search(t0);
@@ -1025,6 +1030,11 @@ public final class RouteChain {
             done |= swims && turns.isEmpty();
             done &= !kicksOn() && (quicked || quickSeed == 0);
             nanos += WorkClock.nanos() - t0;
+        }
+
+        private boolean trims() {
+            boolean plain = !done && !swims && !grabs && !further && !joint && from.node.stands() && to.stands() && to.bounce == 0.0;
+            return plain && landed < Integer.MAX_VALUE && landed > least + TRIM_FROM && !settled() && ahead(to);
         }
 
         private long turn() {
