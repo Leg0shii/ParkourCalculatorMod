@@ -808,6 +808,7 @@ public final class RouteSearchController {
     private RouteKeeper keeper;
     private RouteKeeper.Ask keptAsk;
     private static final boolean NEAR = !"false".equals(System.getProperty("pkc.route.near"));
+    private static final boolean KEEPS_STOPPED = Boolean.getBoolean("pkc.route.keptStopped");
     private static final int KEPT_NEAR = 1;
     private static final int KEPT_NONE = 2;
     private int keptFrom;
@@ -1074,7 +1075,7 @@ public final class RouteSearchController {
         List<InputRow> shown = copies(inputData.getRows().subList(ask.first - lead, ask.first + liveTicks));
         List<InputRow> plain = lead > 0 ? beforeJoint : shown;
         if (plain.size() != liveTicks) return;
-        boolean whole = !userStopped && !deadlineHit;
+        boolean whole = KEEPS_STOPPED || !userStopped && !deadlineHit;
         int next = ask.first + liveTicks;
         keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, remote instanceof RouteNearRun,
                 () -> !checksLength() && !lookingForCalmer(), this::endState));
