@@ -278,6 +278,7 @@ public final class RouteChain {
     private static final int HURRY_SPARE = 4;
     private static final double MOST_HURRY = 0.3;
     private static final long HURRY_NANOS = 500_000_000L;
+    private static final boolean START_HOPS = !"false".equals(System.getProperty("pkc.route.chainStartHops"));
     private static final boolean HOPS = !"false".equals(System.getProperty("pkc.route.chainHops"));
     private static final double HOPS_NEAR = 0.5;
     private static final long HOPS_WORK = 2_000_000L;
@@ -1162,7 +1163,7 @@ public final class RouteChain {
         }
 
         private boolean before(double nearest) {
-            if (!HOPS || nearest >= HOPS_NEAR || outbounced() || from.before == null || from.before.node == from.node || !from.before.player.onGround || !from.before.node.stands() || !stuck() && !(HOPS_OVER_SLIME && from.node.bounce > 0.0)) {
+            if (!HOPS || nearest >= HOPS_NEAR || outbounced() || from.before == null || from.before.node == from.node || !from.before.player.onGround || !stood(from.before.node) || !stuck() && !(HOPS_OVER_SLIME && from.node.bounce > 0.0)) {
                 return false;
             }
             int turn = hopTurns.merge(Arrays.<Object>asList(from.before.node, from.node, to), 1, Integer::sum) - 1;
@@ -1178,6 +1179,10 @@ public final class RouteChain {
             work += leg.work;
             told.append(leg.told);
             return lands;
+        }
+
+        private boolean stood(RouteChainMap.Node node) {
+            return node.stands() || START_HOPS && node == map.start && map.map.start >= 0;
         }
 
         private boolean reaches() {
@@ -1234,7 +1239,7 @@ public final class RouteChain {
         }
 
         private boolean hops() {
-            boolean asks = HOPS && joint && between != null && !swims && !further && hopped < MOST_HOPPED && landed == Integer.MAX_VALUE && !settled() && from.player.onGround && from.node.stands() && between.stands() && to.stands() && (stuck() || HOPS_OVER_SLIME && between.bounce > 0.0)
+            boolean asks = HOPS && joint && between != null && !swims && !further && hopped < MOST_HOPPED && landed == Integer.MAX_VALUE && !settled() && from.player.onGround && stood(from.node) && between.stands() && to.stands() && (stuck() || HOPS_OVER_SLIME && between.bounce > 0.0)
                     && misses.getOrDefault(key(between, to, false), Double.POSITIVE_INFINITY) < HOPS_NEAR;
             if (!asks) {
                 return false;
@@ -2463,7 +2468,7 @@ public final class RouteChain {
 
     synchronized void ashore(FastPlayer p, int[] keys, float[] yaws) {
         RouteChainMap.Node node = map.on(map.map.surfaceUnder(p), p.posX, p.posZ);
-        if (node == null || keys.length + node.bare >= under()) {
+        if (stops.isEmpty() || node == null || keys.length + node.bare >= under()) {
             return;
         }
         for (Stop other : node.stops) {
