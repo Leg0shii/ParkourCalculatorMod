@@ -101,6 +101,9 @@ final class RouteTailMend {
     }
 
     private boolean begins(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
+        if (!at.stands()) {
+            return false;
+        }
         RouteChainSeams.Config config = new RouteChainSeams.Config();
         config.threads = threads;
         config.cancelled = () -> over.getAsBoolean() || node != at || System.nanoTime() > until;

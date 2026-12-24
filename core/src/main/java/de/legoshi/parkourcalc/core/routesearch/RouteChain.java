@@ -567,9 +567,11 @@ public final class RouteChain {
             int ticks = -1;
             climb.crew = config.crew;
             config.crew.climbing(1);
+            RouteChainCrew.Seek seek = config.crew.starts(RouteChain.this, settled() ? Double.POSITIVE_INFINITY : to.bare);
             try {
                 ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, quicker ? landed - 1 : under() - from.tick), () -> over() || !quicker && !had && past(to) && !gains(this), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
             } finally {
+                config.crew.ends(seek);
                 config.crew.climbing(-1);
                 aside.addAndGet(WorkClock.nanos() - t0);
             }
@@ -644,10 +646,12 @@ public final class RouteChain {
             long before = kick.work();
             boolean had = past(to);
             config.crew.kicking(to.surface, placed, 1);
+            RouteChainCrew.Seek seek = config.crew.starts(RouteChain.this, settled() ? Double.POSITIVE_INFINITY : to.bare);
             boolean on;
             try {
                 on = RouteChainSwim.slice(kick, tier - 1, () -> over() || !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws));
             } finally {
+                config.crew.ends(seek);
                 config.crew.kicking(to.surface, placed, -1);
             }
             work += Math.max(1L, kick.work() - before);
@@ -2897,7 +2901,7 @@ public final class RouteChain {
         Leg best = null;
         double least = Double.POSITIVE_INFINITY;
         for (Leg leg : legs) {
-            boolean ahead = leg.to != null && !leg.further && !leg.joint && leg.landed == Integer.MAX_VALUE && front(leg.from.node) <= most && front(leg.to) < front(leg.from.node) && !dead.contains(key(leg.from, leg.to));
+            boolean ahead = leg.to != null && leg.from.node.stands() && !leg.further && !leg.joint && leg.landed == Integer.MAX_VALUE && front(leg.from.node) <= most && front(leg.to) < front(leg.from.node) && !dead.contains(key(leg.from, leg.to));
             double late = begins + leg.from.tick + leg.least - (ahead ? leg.to.latest : 0.0);
             if (ahead && late > 0.0 && late < least) {
                 least = late;
