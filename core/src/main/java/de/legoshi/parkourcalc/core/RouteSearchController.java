@@ -4506,6 +4506,7 @@ public final class RouteSearchController {
     }
 
     private static final long SWAP_WAIT_NANOS = Long.getLong("pkc.route.swapWaitMs", 2000L) * 1_000_000L;
+    private static final long SWAP_AFTER_NANOS = Long.getLong("pkc.route.swapAfterMs", 5000L) * 1_000_000L;
     private static final int SWAP_SHARE = Integer.getInteger("pkc.route.swapShare", 4);
     private static final int SWAP_CREW = Integer.getInteger("pkc.route.swapCrew", 8);
 
@@ -4596,6 +4597,7 @@ public final class RouteSearchController {
         int before = laneBestTicks;
         try {
             if (laneStop || portfolioStopped) return;
+            w.swapRests(() -> SWAP_AFTER_NANOS > 0L && chainAlone() && feed.quietNanos() < SWAP_AFTER_NANOS);
             w.swapLane(() -> {
                 synchronized (laneLock) {
                     return laneBest;

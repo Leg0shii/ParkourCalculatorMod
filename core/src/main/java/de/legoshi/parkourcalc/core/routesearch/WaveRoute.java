@@ -1894,6 +1894,7 @@ public final class WaveRoute {
     public volatile BooleanSupplier swapStale = () -> false;
 
     private volatile ContactSwap swapLane;
+    private volatile java.util.function.BooleanSupplier swapRests = () -> false;
     private volatile List<InputRow> swapSeen;
 
     public boolean swapResting(List<InputRow> rows) {
@@ -1913,6 +1914,10 @@ public final class WaveRoute {
         return swap == null ? "" : String.format(Locale.ROOT, "contact swap %.1fM work, %.1fM sims", swap.worked() / 1.0e6, swap.simmed() / 1.0e6);
     }
 
+    public void swapRests(java.util.function.BooleanSupplier rests) {
+        swapRests = rests;
+    }
+
     public void swapLane(java.util.function.Supplier<List<InputRow>> newest, Consumer<List<InputRow>> onBest, int threads) {
         List<InputRow> first = newest.get();
         if (cancelled || first == null || first.isEmpty() || !goal.needsGround()) {
@@ -1923,6 +1928,7 @@ public final class WaveRoute {
         config.threads = threads;
         config.cancelled = () -> cancelled;
         config.stay = () -> !cancelled;
+        config.rests = swapRests;
         config.lines = Integer.getInteger("pkc.route.swapLines", config.lines);
         swapSeen = first;
         config.routes = swap -> {
