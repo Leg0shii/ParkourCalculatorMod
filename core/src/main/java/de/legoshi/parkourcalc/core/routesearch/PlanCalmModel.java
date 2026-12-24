@@ -158,6 +158,7 @@ final class PlanCalmModel {
         final double[][] move = new double[2][n];
         final boolean[][] keeps = new boolean[2][n];
         final boolean[][] clamped = new boolean[2][n];
+        final double[] two = new double[2];
         double[] miss = new double[0];
         double missed;
     }
@@ -1261,7 +1262,7 @@ final class PlanCalmModel {
     }
 
     private void thrusts(double[] yaw, int[] set, Path out, int from, boolean sprints) {
-        double[] v = new double[2];
+        double[] v = out.two;
         double[] x = out.thrust[0];
         double[] z = out.thrust[1];
         boolean fast = sprints;

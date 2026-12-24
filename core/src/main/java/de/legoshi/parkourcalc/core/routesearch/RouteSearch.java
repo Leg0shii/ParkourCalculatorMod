@@ -49,6 +49,14 @@ public final class RouteSearch {
         List<BlockPatch> at(int row);
     }
 
+    private static final boolean SCREENED = !"false".equals(System.getProperty("pkc.route.screenedGoals"));
+    private static final boolean DETOURS = !"false".equals(System.getProperty("pkc.route.detours"));
+    private static final Set<Key> CLIMB = RouteAction.combo(Key.W);
+    private static final Set<Key> CREEP = RouteAction.combo(Key.W, Key.SNEAK);
+    private static final Set<Key> CREEP_LEFT = RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.SNEAK);
+    private static final Set<Key> CREEP_RIGHT = RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.SNEAK);
+    private static final Set<Key> RUN = RouteAction.combo(Key.W, Key.SPRINT);
+    private static final Set<Key> LEAP = RouteAction.combo(Key.W, Key.SPRINT, Key.JUMP);
     private static final int BATCH_PER_WORKER = 64;
     private static final int SHARDS = 64;
     private static final int ARCHIVE_TRIALS = 4096;
@@ -1256,6 +1264,7 @@ public final class RouteSearch {
                     Arrays.fill(c.parents, 0, n, null);
                     Arrays.fill(c.actions, 0, n, null);
                     c.heavy = null;
+                    if (c.detours != null) Arrays.fill(c.detours, 0, n, null);
                 }
             }
         });
@@ -1318,6 +1327,12 @@ public final class RouteSearch {
         n.score = Double.longBitsToDouble(d[o + 5]);
         n.spread = d[o + 6];
         n.lazy = h == null || h.lazy;
+        Detour way = b.detours == null ? null : b.detours[i];
+        if (way != null) {
+            n.from = way.from;
+            n.yaws = way.yaws;
+            n.climbAfter = way.climbAfter;
+        }
         n.slot = slot;
         return n;
     }
@@ -1837,8 +1852,9 @@ public final class RouteSearch {
 
     private int restoreState(Expander e, Node n, int row0) {
         if (!n.lazy || n.checkpoint != null) return 0;
-        e.sim.restoreCheckpoint(n.parent.checkpoint);
         int row = row0 - n.hold;
+        if (n.from != null) return replayDetour(e, n, row);
+        e.sim.restoreCheckpoint(n.parent.checkpoint);
         for (int t = 0; t < n.hold; t++) e.step(n.action.keys(), t == 0 ? n.yawDelta : 0f, row + t);
         n.checkpoint = e.sim.saveCheckpoint();
         if (n.probe == null) n.probe = RouteProbe.read(e.sim);
@@ -1861,6 +1877,19 @@ public final class RouteSearch {
         return n.hold;
     }
 
+
+    private static int replayDetour(Expander e, Node n, int row) {
+        e.sim.restoreCheckpoint(n.from);
+        n.from = null;
+        int before = n.hold - n.climbAfter;
+        for (int t = 0; t < n.hold; t++) {
+            float yaw = n.yaws != null ? n.yaws[t] : t == 0 ? n.yawDelta : 0f;
+            e.step(t < before ? n.action.keys() : CLIMB, yaw, row + t);
+        }
+        n.checkpoint = e.sim.saveCheckpoint();
+        n.probe = RouteProbe.read(e.sim);
+        return 0;
+    }
 
     private List<List<Node>> spreadGroups(Node[] sorted) {
         int size = 1024;
@@ -2172,6 +2201,7 @@ public final class RouteSearch {
         final Simulator sim;
         final FastSimulator fast;
         final boolean lean;
+        final boolean screened;
         private boolean bare;
         final boolean risingHolds;
         final InputRow scratch = new InputRow();
@@ -2219,6 +2249,7 @@ public final class RouteSearch {
             this.sim = sim;
             this.fast = sim instanceof FastSimulator ? (FastSimulator) sim : null;
             this.lean = fast != null && goal.needsGround();
+            this.screened = SCREENED && fast != null && !goal.needsGround();
             boolean rising = true;
             for (int k = 1; k < config.holdTicks.length; k++) {
                 if (config.holdTicks[k] <= config.holdTicks[k - 1]) rising = false;
@@ -2721,11 +2752,18 @@ public final class RouteSearch {
         }
 
         private void offerSingle(Node n, RouteAction a, float delta, double turnCost) {
-            if (lean && !mayReach(fast.player())) {
+            if (misses()) {
                 offerCurrent(a, delta, turnCost, 1);
             } else {
                 offer(n, a, delta, null, turnCost, RouteProbe.read(sim), 1, 0);
             }
+        }
+
+        private boolean misses() {
+            if (lean) return !mayReach(fast.player());
+            if (!screened) return false;
+            FastPlayer q = fast.player();
+            return !goal.mayReach(q.posX, q.posY, q.posZ, q.collidedHorizontally, fast.getCurrentTickMedium());
         }
 
         private boolean mayReach(FastPlayer q) {
@@ -2735,20 +2773,37 @@ public final class RouteSearch {
                     && q.posZ >= box.min.z - REACH_SLACK && q.posZ <= box.max.z + REACH_SLACK;
         }
 
-        private void offerCurrent(RouteAction action, float delta, double turnCost, int hold) {
+        private boolean accepts(double turnCost, int hold) {
             FastPlayer q = fast.player();
-            if (q.posY < floorY) return;
             cellAt(q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, (q.onGround ? 1 : 0) | (q.sprinting ? 2 : 0)
                     | (q.sneaking ? 4 : 0) | (fast.getCurrentTickMedium().ordinal() << 3));
-            if (visited.contains(kx, ky, kz, kvx, kvy, kvz, kflags, khash)) return;
+            if (visited.contains(kx, ky, kz, kvx, kvy, kvz, kflags, khash)) return false;
             if (!cheapest(hold, turnCost)) {
                 out.skip();
+                return false;
+            }
+            return true;
+        }
+
+        private void keepDetour(RouteAction action, float delta, float[] yaws, double turnCost, int hold, int climbAfter) {
+            if (!bare || !DETOURS) {
+                keep(action, delta, yaws, turnCost, RouteProbe.read(sim), hold, climbAfter);
                 return;
             }
+            keepBare(action, delta, turnCost, hold, new Detour(expanding.checkpoint, yaws, climbAfter));
+        }
+
+        private void offerCurrent(RouteAction action, float delta, double turnCost, int hold) {
+            if (fast.player().posY < floorY || !accepts(turnCost, hold)) return;
             if (!bare || hold > lazyHold) {
                 keep(action, delta, null, turnCost, RouteProbe.read(sim), hold, 0);
                 return;
             }
+            keepBare(action, delta, turnCost, hold, null);
+        }
+
+        private void keepBare(RouteAction action, float delta, double turnCost, int hold, Detour detour) {
+            FastPlayer q = fast.player();
             Medium medium = fast.getCurrentTickMedium();
             double score = estimate(q.posX, q.posY, q.posZ, q.motionX, q.motionY, q.motionZ, q.onGround, medium, null) + turnCost;
             if (score == Double.POSITIVE_INFINITY) {
@@ -2756,10 +2811,12 @@ public final class RouteSearch {
                 return;
             }
             int index = out.count++;
-            blockFor(hold).add(kx, ky, kz, kvx, kvy, kvz, kflags, khash, turnCost, score,
+            Cands into = blockFor(hold);
+            into.add(kx, ky, kz, kvx, kvy, kvz, kflags, khash, turnCost, score,
                     spreadKey(q.posX, q.posY, q.posZ, q.motionX, q.motionZ, medium.ordinal(), q.collidedHorizontally, q.onGround),
                     ordinal * 4096L + index, expanding, action, delta, hold, medium.ordinal(), null,
                     phased ? (int) phaseKey(q.posY, q.motionY, medium.ordinal(), q.onGround) : 0);
+            if (detour != null) into.detour(detour);
         }
 
         private RouteProbe heldProbe;
@@ -2840,7 +2897,7 @@ public final class RouteSearch {
                         holdSeen[i][heldRan] = fast.player().copy();
                     }
                     heldRan++;
-                    if (!lean || mayReach(fast.player())) {
+                    if (!misses()) {
                         probeHold(a, delta, turnCost, t);
                     } else {
                         heldProbe = null;
@@ -2950,9 +3007,7 @@ public final class RouteSearch {
             if (wall == null) return;
             for (double heading : approachHeadings(wall, n.probe.velocity)) {
                 for (int side = -1; side <= 1; side++) {
-                    Set<Key> creep = side == 0 ? RouteAction.combo(Key.W, Key.SNEAK)
-                            : side > 0 ? RouteAction.combo(Key.W, Key.A, Key.SPRINT, Key.SNEAK)
-                            : RouteAction.combo(Key.W, Key.D, Key.SPRINT, Key.SNEAK);
+                    Set<Key> creep = side == 0 ? CREEP : side > 0 ? CREEP_LEFT : CREEP_RIGHT;
                     float delta = (float) wrapDegrees(heading + 45.0 * side - n.probe.yaw);
                     creepAndClimb(n, cp, creep, delta);
                 }
@@ -2964,8 +3019,8 @@ public final class RouteSearch {
             if (config.field.climbWall(n.probe.position) != null) return;
             for (double[] area : config.field.climbTargets(n.probe.position, config.ladderEntryReach)) {
                 for (int hold : config.ladderEntryHolds) {
-                    enterLadder(n, cp, RouteAction.combo(Key.W, Key.SPRINT), area, hold);
-                    if (n.probe.onGround) enterLadder(n, cp, RouteAction.combo(Key.W, Key.SPRINT, Key.JUMP), area, hold);
+                    enterLadder(n, cp, RUN, area, hold);
+                    if (n.probe.onGround) enterLadder(n, cp, LEAP, area, hold);
                 }
             }
         }
@@ -2990,17 +3045,19 @@ public final class RouteSearch {
                 }
                 turnCost += Math.abs(yaws[t]) * config.turnCostPerDegree;
                 step(keys, keyMask, yaws[t], startRow + depth + t);
-                if (lean) {
+                if (misses()) {
                     FastPlayer q = fast.player();
-                    if (!mayReach(q)) {
-                        if (q.posY < floorY) return;
-                        if (fast.getCurrentTickMedium() != Medium.LADDER && config.field.climbWall(q.posX, q.posY, q.posZ) == null) {
-                            px = q.posX;
-                            pz = q.posZ;
-                            yaw = q.yaw;
-                            continue;
-                        }
+                    if (q.posY < floorY) return;
+                    if (fast.getCurrentTickMedium() != Medium.LADDER && config.field.climbWall(q.posX, q.posY, q.posZ) == null) {
+                        px = q.posX;
+                        pz = q.posZ;
+                        yaw = q.yaw;
+                        continue;
                     }
+                    if (accepts(turnCost, t + 1)) {
+                        keepDetour(new RouteAction(keys, yaws[0]), yaws[0], Arrays.copyOf(yaws, t + 1), turnCost, t + 1, 0);
+                    }
+                    return;
                 }
                 p = RouteProbe.read(sim);
                 px = p.position.x;
@@ -3055,7 +3112,7 @@ public final class RouteSearch {
 
         private void climbFrom(Node n, RouteAction action, float delta, double turnCost, RouteProbe p, int count) {
             Checkpoint atWall = sim.saveCheckpoint();
-            Set<Key> climb = RouteAction.combo(Key.W);
+            Set<Key> climb = CLIMB;
             int climbMask = mask(climb);
             for (int extra : config.ladderClimbTicks) {
                 if (depth + count + extra > config.maxTicks) continue;
@@ -3063,7 +3120,13 @@ public final class RouteSearch {
                 RouteProbe q = p;
                 for (int t = 0; t < extra; t++) {
                     step(climb, climbMask, 0f, startRow + depth + count + t);
-                    if (t == extra - 1) q = RouteProbe.read(sim);
+                    if (t == extra - 1 && !misses()) q = RouteProbe.read(sim);
+                }
+                if (extra > 0 && misses()) {
+                    if (fast.player().posY >= floorY && accepts(turnCost, count + extra)) {
+                        keepDetour(action, delta, null, turnCost, count + extra, extra);
+                    }
+                    continue;
                 }
                 if (goal.reached(q)) {
                     out.goal(Proposal.goal(action, delta, null, turnCost, q, count + extra, extra));
@@ -3616,6 +3679,7 @@ public final class RouteSearch {
         final RouteAction[] actions = new RouteAction[CHUNK];
         final float[] deltas = new float[CHUNK];
         Proposal[] heavy;
+        Detour[] detours;
         int[] phases;
     }
 
@@ -3659,6 +3723,12 @@ public final class RouteSearch {
                 ch.heavy[i] = h;
             }
             size = at + 1;
+        }
+
+        void detour(Detour detour) {
+            Chunk ch = last;
+            if (ch.detours == null) ch.detours = new Detour[CHUNK];
+            ch.detours[size - 1 & CHUNK_MASK] = detour;
         }
 
         void byShard() {
@@ -3777,6 +3847,18 @@ public final class RouteSearch {
         }
     }
 
+    private static final class Detour {
+        final Checkpoint from;
+        final float[] yaws;
+        final int climbAfter;
+
+        Detour(Checkpoint from, float[] yaws, int climbAfter) {
+            this.from = from;
+            this.yaws = yaws;
+            this.climbAfter = climbAfter;
+        }
+    }
+
     private static final class Proposal {
         final RouteAction action;
         final float delta;
@@ -3846,6 +3928,7 @@ public final class RouteSearch {
         boolean ladder;
         boolean chosen;
         boolean lazy;
+        Checkpoint from;
         int slot;
 
         Node(Checkpoint checkpoint, Node parent, RouteAction action, float yawDelta, double turnCost,

@@ -10,6 +10,8 @@ final class EvenTurnsFit {
     static final int MOST = 90;
     static final double LIMIT = 60.0;
     private static final int ROWS = 12;
+    private static final int NUDGE = 6;
+    private static final int RUN = 8;
     private static final double SPEED = 10.0;
     private static final double SAME = 1.0e-7;
     private static final double CLOSE = 4.0e-4;
@@ -76,6 +78,13 @@ final class EvenTurnsFit {
     private final double[][] slow = new double[2][MOST];
     private final boolean[][] stuck = new boolean[2][MOST];
     private final boolean[][] still = new boolean[2][MOST];
+    private final double[][] system = new double[ROWS][ROWS + 1];
+    private double[] nudges = new double[0];
+    private double[] keyed = new double[0];
+    private double[] keyedNext = new double[0];
+    private int[] pair = new int[0];
+    private int[] pairNext = new int[0];
+    private double nearest;
 
     EvenTurnsFit(FastWorld[] worlds, FastPlayer[] old) {
         this.worlds = worlds;
@@ -155,15 +164,8 @@ final class EvenTurnsFit {
         for (int t = 0; t < n; t++) {
             FastPlayer p = trace[t];
             FastPlayer q = trace[t + 1];
-            double[] step = {q.posX - p.posX, q.posZ - p.posZ};
-            double[] before = {p.motionX, p.motionZ};
-            double[] after = {q.motionX, q.motionZ};
-            for (int x = 0; x < 2; x++) {
-                still[x][t] = Math.abs(before[x]) < 0.005;
-                stuck[x][t] = after[x] == 0.0 && q.collidedHorizontally;
-                push[x][t] = step[x] - (still[x][t] ? 0.0 : before[x]);
-                slow[x][t] = Math.abs(step[x]) > 1.0e-6 ? Math.max(0.0, Math.min(1.0, after[x] / step[x])) : -1.0;
-            }
+            read(0, t, q.posX - p.posX, p.motionX, q.motionX, q.collidedHorizontally);
+            read(1, t, q.posZ - p.posZ, p.motionZ, q.motionZ, q.collidedHorizontally);
             for (int x = 0; x < 2; x++) {
                 slow[x][t] = slow[x][t] < 0.0 ? slow[1 - x][t] >= 0.0 && !stuck[1 - x][t] ? slow[1 - x][t] : 0.91 : slow[x][t];
             }
@@ -179,6 +181,13 @@ final class EvenTurnsFit {
                 push[1][t] = Math.abs(sin) > 0.1 ? push[0][t] / sin * cos : 0.025 * cos;
             }
         }
+    }
+
+    private void read(int x, int t, double step, double before, double after, boolean collided) {
+        still[x][t] = Math.abs(before) < 0.005;
+        stuck[x][t] = after == 0.0 && collided;
+        push[x][t] = step - (still[x][t] ? 0.0 : before);
+        slow[x][t] = Math.abs(step) > 1.0e-6 ? Math.max(0.0, Math.min(1.0, after / step)) : -1.0;
     }
 
     private void slope(int row, int axis, boolean speed, int at) {
@@ -427,7 +436,7 @@ final class EvenTurnsFit {
         for (int k = 0; k < rows; k++) {
             solve(n, line[k], sent[k]);
         }
-        double[][] m = new double[rows][rows + 1];
+        double[][] m = system;
         for (int i = 0; i < rows; i++) {
             for (int j = 0; j < rows; j++) {
                 m[i][j] = dot(line[i], sent[j], n);
@@ -528,16 +537,25 @@ final class EvenTurnsFit {
             int width = 2 * reach + 1;
             int stride = Math.max(1, n * width / 64);
             int count = 0;
-            double[][] lists = new double[n * width][];
+            if (nudges.length < NUDGE * n * width) {
+                nudges = new double[NUDGE * n * width];
+            }
+            double[] lists = nudges;
             for (int c = 0; c < n * width; c += stride) {
                 int at = (c + round) % (n * width);
                 int t = at / width;
                 double s = (at % width - reach) * STEP;
-                lists[count++] = new double[]{t, s, s * line[0][t], s * line[1][t], s * line[2][t], s * line[3][t]};
+                int put = NUDGE * count++;
+                lists[put] = s * line[0][t];
+                lists[put + 1] = s * line[1][t];
+                lists[put + 2] = s * line[2][t];
+                lists[put + 3] = s * line[3][t];
+                lists[put + 4] = t;
+                lists[put + 5] = s;
             }
             int[] best = pairs(lists, count, r);
             for (int k : best) {
-                yaw[(int) lists[k][0]] += lists[k][1];
+                yaw[(int) lists[NUDGE * k + 4]] += lists[NUDGE * k + 5];
             }
             forward(a, n);
             if (broke > 0 || off >= least) {
@@ -562,52 +580,127 @@ final class EvenTurnsFit {
         forward(a, n);
     }
 
-    private static int[] pairs(double[][] lists, int count, double[] r) {
+    private int[] pairs(double[] lists, int count, double[] r) {
         int size = count * (count + 1) / 2;
-        double[][] sums = new double[size][];
+        if (pair.length < size) {
+            keyed = new double[size];
+            keyedNext = new double[size];
+            pair = new int[size];
+            pairNext = new int[size];
+        }
         int at = 0;
         for (int i = 0; i < count; i++) {
+            double first = lists[NUDGE * i];
             for (int j = i; j < count; j++) {
-                double[] u = lists[i];
-                double[] v = lists[j];
-                sums[at++] = new double[]{u[2] + v[2], u[3] + v[3], u[4] + v[4], u[5] + v[5], i, j};
+                keyed[at] = first + lists[NUDGE * j];
+                pair[at++] = i << 16 | j;
             }
         }
-        Arrays.sort(sums, (x, y) -> Double.compare(x[0], y[0]));
+        sort(size);
         double best = Double.POSITIVE_INFINITY;
-        int[] out = new int[4];
+        int one = 0;
+        int two = 0;
         int step = Math.max(1, size / 500);
         for (int i = 0; i < size; i += step) {
-            double[] u = sums[i];
-            double wanted = -r[0] - u[0];
-            int low = 0;
-            int high = size;
-            while (low < high) {
-                int mid = (low + high) >>> 1;
-                if (sums[mid][0] < wanted) {
-                    low = mid + 1;
-                } else {
-                    high = mid;
-                }
-            }
+            int u = pair[i];
+            double wanted = -r[0] - keyed[i];
+            double need1 = r[1] + sum(lists, u, 1);
+            double need2 = r[2] + sum(lists, u, 2);
+            double need3 = r[3] + sum(lists, u, 3);
+            int low = below(size, wanted);
             for (int way = -1; way <= 1; way += 2) {
-                for (int j = way > 0 ? low : low - 1; j >= 0 && j < size && Math.abs(j - low) < 100; j += way) {
-                    double[] v = sums[j];
-                    double e0 = v[0] - wanted;
-                    if (e0 * e0 >= best) {
-                        break;
-                    }
-                    double e1 = r[1] + u[1] + v[1];
-                    double e2 = r[2] + u[2] + v[2];
-                    double e3 = r[3] + u[3] + v[3];
-                    double e = e0 * e0 + e1 * e1 + 0.3 * (e2 * e2 + e3 * e3);
-                    if (e < best) {
-                        best = e;
-                        out = new int[]{(int) u[4], (int) u[5], (int) v[4], (int) v[5]};
-                    }
+                int v = nearest(lists, size, way > 0 ? low : low - 1, low, way, wanted, need1, need2, need3, best);
+                if (v >= 0) {
+                    best = nearest;
+                    one = u;
+                    two = pair[v];
                 }
             }
         }
+        return new int[]{one >>> 16, one & 0xFFFF, two >>> 16, two & 0xFFFF};
+    }
+
+    private int nearest(double[] lists, int size, int from, int low, int way, double wanted, double need1, double need2, double need3, double bar) {
+        double best = bar;
+        int out = -1;
+        for (int j = from; j >= 0 && j < size && Math.abs(j - low) < 100; j += way) {
+            double e0 = keyed[j] - wanted;
+            if (e0 * e0 >= best) {
+                break;
+            }
+            int v = pair[j];
+            double e1 = need1 + sum(lists, v, 1);
+            double e2 = need2 + sum(lists, v, 2);
+            double e3 = need3 + sum(lists, v, 3);
+            double e = e0 * e0 + e1 * e1 + 0.3 * (e2 * e2 + e3 * e3);
+            if (e < best) {
+                best = e;
+                out = j;
+            }
+        }
+        nearest = best;
         return out;
+    }
+
+    private static double sum(double[] lists, int pair, int column) {
+        return lists[NUDGE * (pair >>> 16) + column] + lists[NUDGE * (pair & 0xFFFF) + column];
+    }
+
+    private int below(int size, double wanted) {
+        int low = 0;
+        int high = size;
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (keyed[mid] < wanted) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        return low;
+    }
+
+    private void sort(int size) {
+        for (int from = 0; from < size; from += RUN) {
+            insert(from, Math.min(size, from + RUN));
+        }
+        for (int width = RUN; width < size; width *= 2) {
+            for (int from = 0; from < size; from += 2 * width) {
+                merge(from, Math.min(size, from + width), Math.min(size, from + 2 * width));
+            }
+            double[] keys = keyed;
+            keyed = keyedNext;
+            keyedNext = keys;
+            int[] pairs = pair;
+            pair = pairNext;
+            pairNext = pairs;
+        }
+    }
+
+    private void insert(int from, int to) {
+        for (int i = from + 1; i < to; i++) {
+            double key = keyed[i];
+            int own = pair[i];
+            int j = i - 1;
+            while (j >= from && Double.compare(keyed[j], key) > 0) {
+                keyed[j + 1] = keyed[j];
+                pair[j + 1] = pair[j];
+                j--;
+            }
+            keyed[j + 1] = key;
+            pair[j + 1] = own;
+        }
+    }
+
+    private void merge(int from, int middle, int to) {
+        double[] keys = keyed;
+        double[] outKeys = keyedNext;
+        int a = from;
+        int b = middle;
+        for (int i = from; i < to; i++) {
+            int take = b >= to || a < middle && Double.compare(keys[a], keys[b]) <= 0 ? a++ : b++;
+            outKeys[i] = keys[take];
+            pairNext[i] = pair[take];
+        }
     }
 }

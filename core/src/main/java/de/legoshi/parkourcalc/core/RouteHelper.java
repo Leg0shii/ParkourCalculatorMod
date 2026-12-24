@@ -30,7 +30,7 @@ import java.util.function.Supplier;
 
 final class RouteHelper {
 
-    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.helper", "true"));
+    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.helper", "false"));
     private static final String SWITCH = "pkc.route.helper";
     private static final String JAVA = System.getProperty("pkc.route.helperJava", "");
     private static final String CLEANER = System.getProperty("pkc.route.helperGc", "G1");
@@ -38,7 +38,7 @@ final class RouteHelper {
     private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", 0);
     private static final long LEAST_MEMORY = 512L;
     private static final long SMALL_JAVA_MEMORY = 1024L;
-    private static final long MOST_MEMORY = 3072L;
+    private static final long MOST_MEMORY = 1536L;
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = Long.getLong("pkc.route.helperRestMs", 120_000L) * 1_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
@@ -47,6 +47,7 @@ final class RouteHelper {
     private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 4);
     private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
+    private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
 
@@ -283,6 +284,7 @@ final class RouteHelper {
             all.add("-XX:InlineSmallCode=1000");
         }
         all.add("-XX:+DisplayVMOutputToStderr");
+        if (!FLAGS.isEmpty()) Collections.addAll(all, FLAGS.split(" +"));
         all.add("-Djava.awt.headless=true");
         for (String name : System.getProperties().stringPropertyNames()) {
             if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));

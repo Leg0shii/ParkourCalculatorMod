@@ -27,6 +27,7 @@ final class PlanSlack {
         reach.back(first);
         if (later != null) {
             reach.drop(leg.on(held.slackAt(tick)), later, tick + TICKS, top, limit);
+            reach.freed(later);
         }
     }
 
