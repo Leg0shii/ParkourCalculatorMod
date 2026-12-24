@@ -43,11 +43,14 @@ final class RouteChainMap {
         final double x;
         final double z;
         final Map<Node, Hop> hops = new HashMap<Node, Hop>();
+        private Vec3dCore corner;
+        private Vec3dCore root;
         final Map<Node, Hop> back = new HashMap<Node, Hop>();
         boolean opened;
         double left = Double.POSITIVE_INFINITY;
         double bare = Double.POSITIVE_INFINITY;
         double latest = Double.POSITIVE_INFINITY;
+        double timely = Double.POSITIVE_INFINITY;
         double front = Double.NaN;
         boolean vanishes;
         double bounce;
@@ -81,6 +84,7 @@ final class RouteChainMap {
             out.left = left;
             out.bare = bare;
             out.latest = latest;
+            out.timely = timely;
             out.vanishes = vanishes;
             out.bounce = bounce;
             out.part = part;
@@ -110,6 +114,7 @@ final class RouteChainMap {
 
     private static final boolean SLOW_FROM = !"false".equals(System.getProperty("pkc.route.chainSlowFrom"));
     private static final double SIDE = 14.0;
+    private static final boolean TIMELY = !"false".equals(System.getProperty("pkc.route.chainTimely"));
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final int LONGEST = 64;
@@ -1117,13 +1122,24 @@ final class RouteChainMap {
             return;
         }
         double[] stays = new double[nodes.size()];
-        double[] latest = new double[nodes.size()];
-        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(b[0], a[0]));
+        double[] turns = new double[nodes.size()];
         for (Node node : nodes) {
             stays[node.id] = stays(timed, node);
+            turns[node.id] = stays[node.id] - RouteTailMend.TURN;
             node.vanishes = stays[node.id] < Double.POSITIVE_INFINITY;
-            latest[node.id] = Double.NEGATIVE_INFINITY;
         }
+        double[] latest = latest(stays);
+        double[] timely = TIMELY ? latest(turns) : latest;
+        for (Node node : nodes) {
+            node.latest = latest[start.id] < 0.0 || latest[node.id] == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : latest[node.id];
+            node.timely = node.latest == Double.POSITIVE_INFINITY ? node.latest : TIMELY ? timely[node.id] : node.latest - (node.vanishes ? RouteTailMend.TURN : 0);
+        }
+    }
+
+    private double[] latest(double[] stays) {
+        double[] latest = new double[nodes.size()];
+        Arrays.fill(latest, Double.NEGATIVE_INFINITY);
+        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(b[0], a[0]));
         for (Node node : aims) {
             latest[node.id] = stays[node.id];
             queue.add(new double[]{latest[node.id], node.id});
@@ -1139,9 +1155,7 @@ final class RouteChainMap {
                 }
             }
         }
-        for (Node node : nodes) {
-            node.latest = latest[start.id] < 0.0 || latest[node.id] == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : latest[node.id];
-        }
+        return latest;
     }
 
     private double stays(PlanTimed timed, Node node) {
@@ -1433,6 +1447,24 @@ final class RouteChainMap {
         PlanMap window = near.map.window(player, goal, stands, holds);
         window.lowest = near.map.lowest;
         return new PlanForward(window, RouteChainSwim.MOST_TICKS, stopped, new PlanCrew(null), near, stands, holds);
+    }
+
+    Vec3dCore corner(Node node) {
+        node.corner = node.corner == null ? place(node).min : node.corner;
+        return node.corner;
+    }
+
+    Vec3dCore root(Node node) {
+        if (node.root == null) {
+            double x = Double.POSITIVE_INFINITY;
+            double z = Double.POSITIVE_INFINITY;
+            for (AABB top : together(node)) {
+                x = Math.min(x, top.min.x);
+                z = Math.min(z, top.min.z);
+            }
+            node.root = new Vec3dCore(x, node.height, z);
+        }
+        return node.root;
     }
 
     List<AABB> together(Node node) {

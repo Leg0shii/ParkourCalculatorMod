@@ -21,6 +21,7 @@ import java.util.Random;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 
 final class RouteTailRun {
 
@@ -88,6 +89,8 @@ final class RouteTailRun {
     private static final int QUICK_PARENTS = Integer.getInteger("pkc.route.quickParents", 16);
     private static final int QUICK_THROWS = Integer.getInteger("pkc.route.quickThrows", 60);
     private static final int PARENTS = 40;
+    private static final int WARM_PARENTS = 24;
+    private static final int WARM_CHILDREN = 40;
     private static final int MOST_ALIKE = 8;
     private static final double DEEP = 1.0;
     private static final double[] WIDTHS = {0.15, 0.05, 0.015, 0.004};
@@ -199,8 +202,8 @@ final class RouteTailRun {
         }
     }
 
-    private static final class Flight {
-        final Way way;
+    static final class Flight {
+        private final Way way;
         final int stays;
         final double heading;
         final double bend;
@@ -231,6 +234,11 @@ final class RouteTailRun {
 
         Flight along(Flight a, Flight b, double share) {
             return new Flight(way.along(a.way, b.way, share), stays, heading + share * (a.heading - b.heading), bend + share * (a.bend - b.bend), begins, lasts, slants, press * Math.pow(a.press / b.press, share));
+        }
+
+        private Flight afresh() {
+            Way run = new Way(way.turn, way.brake, way.edge, way.wait, way.slants, way.landings, way.leap).veers(way.veer);
+            return new Flight(run, stays, heading, bend, begins, lasts, slants, press);
         }
 
         private static int stepped(int count, Random random) {
@@ -275,6 +283,10 @@ final class RouteTailRun {
     private final List<double[]> grounds = new ArrayList<double[]>();
     private final Map<Integer, List<double[]>> pulled = new HashMap<Integer, List<double[]>>();
     private int[] parents;
+    private Supplier<List<Flight>> known = Collections::emptyList;
+    private boolean cold;
+    private boolean only;
+    private List<Flight> landed = new ArrayList<Flight>();
 
     RouteTailRun(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> tops, AABB target, int seed, BooleanSupplier stopped) {
         this.seed = seed;
@@ -308,8 +320,38 @@ final class RouteTailRun {
         return this;
     }
 
+    RouteTailRun knows(Supplier<List<Flight>> flights, boolean only) {
+        this.known = flights;
+        this.only = only;
+        return this;
+    }
+
+    List<Flight> landed() {
+        return landed;
+    }
+
+    boolean warm(int most, Consumer<Arrival> found) {
+        List<Flight> flights = known.get();
+        if (flights.isEmpty()) {
+            return false;
+        }
+        Random random = new Random(seed);
+        List<Flight> first = new ArrayList<Flight>();
+        for (Flight flight : flights) {
+            Flight same = flight.afresh();
+            first.add(flown(same));
+            for (int i = 0; i < WARM_CHILDREN && !stops(); i++) {
+                first.add(flown(same.beside(random, WIDTHS[i % WIDTHS.length])));
+            }
+        }
+        List<Flight> best = grown(nearest(first, WARM_PARENTS), WARM_PARENTS, WARM_CHILDREN, random);
+        miss = best.isEmpty() ? miss : Math.min(miss, best.get(0).miss);
+        tell(best, most, Integer.MAX_VALUE, found);
+        return !best.isEmpty() && best.get(0).lands();
+    }
+
     private boolean stops() {
-        return work > most || stopped.getAsBoolean();
+        return work > most || stopped.getAsBoolean() || cold && landed.isEmpty() && !known.get().isEmpty();
     }
 
     List<Arrival> landings(int most) {
@@ -320,6 +362,18 @@ final class RouteTailRun {
     }
 
     void landings(int most, Consumer<Arrival> found) {
+        if (warm(most, found) || only) {
+            return;
+        }
+        cold = known.get().isEmpty();
+        search(most, found);
+        if (cold && landed.isEmpty() && !stopped.getAsBoolean() && !known.get().isEmpty()) {
+            cold = false;
+            warm(most, found);
+        }
+    }
+
+    private void search(int most, Consumer<Arrival> found) {
         Random random = new Random(seed);
         long began = WorkClock.nanos();
         List<Flight> best = new ArrayList<Flight>();
@@ -342,6 +396,7 @@ final class RouteTailRun {
     private void tell(List<Flight> flights, int most, int under, Consumer<Arrival> found) {
         for (Flight flight : nearest(flights, most)) {
             if (flight.lands() && flight.ticks < under) {
+                landed.add(flight);
                 FastPlayer p = origin.copy();
                 fly(p, flight, null);
                 found.accept(new Arrival(Arrays.copyOf(keys, flight.ticks), Arrays.copyOf(yaws, flight.ticks), p));
@@ -357,7 +412,11 @@ final class RouteTailRun {
                 best.add(flown(new Flight(mark.way.until(mark.landings), random.nextInt(3), heading, WIDE * random.nextGaussian(), random.nextInt(LATEST), 1 + random.nextInt(LONGEST_BEND), random.nextBoolean(), PRESS * Math.exp(random.nextGaussian()))));
             }
         }
-        best = nearest(best, tiny ? QUICK_PARENTS : PARENTS);
+        return grown(nearest(best, tiny ? QUICK_PARENTS : PARENTS), tiny ? QUICK_PARENTS : PARENTS, tiny ? QUICK_CHILDREN : CHILDREN, random);
+    }
+
+    private List<Flight> grown(List<Flight> first, int parents, int children, Random random) {
+        List<Flight> best = first;
         int landed = 0;
         double least = Double.POSITIVE_INFINITY;
         int idle = 0;
@@ -365,12 +424,12 @@ final class RouteTailRun {
             double before = best.get(0).miss;
             List<Flight> more = new ArrayList<Flight>(best);
             for (Flight flight : best) {
-                for (int i = 0; i < (tiny ? QUICK_CHILDREN : CHILDREN); i++) {
+                for (int i = 0; i < children; i++) {
                     boolean steps = i % 2 == 0;
                     more.add(flown(steps ? flight.beside(random, WIDTHS[i / 2 % WIDTHS.length]) : flight.along(best.get(random.nextInt(best.size())), best.get(random.nextInt(best.size())), random.nextDouble())));
                 }
             }
-            best = nearest(more, tiny ? QUICK_PARENTS : PARENTS);
+            best = nearest(more, parents);
             landed = !best.get(0).lands() ? 0 : best.get(0).value() < least - GAINED ? 1 : landed + 1;
             least = landed == 1 ? best.get(0).value() : least;
             idle = best.get(0).lands() || before - best.get(0).miss > LEAST_GAIN * before ? 0 : idle + 1;
