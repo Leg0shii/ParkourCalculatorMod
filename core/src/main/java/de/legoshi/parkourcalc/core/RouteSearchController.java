@@ -836,6 +836,7 @@ public final class RouteSearchController {
     private long beforeSince;
     private boolean beforeAsked;
     private int mostThreads;
+    private boolean begunBefore;
     private RouteRun taken;
     private boolean beforePresses;
     private RouteKeeper keeper;
@@ -1036,6 +1037,7 @@ public final class RouteSearchController {
 
     void setMost(int threads) {
         mostThreads = threads;
+        begunBefore = threads > 0;
     }
 
     private void limit(RunGroup own, int threads) {
@@ -4631,9 +4633,9 @@ public final class RouteSearchController {
     }
 
     private boolean planAlone(RunGroup own, long now) {
-        double alone = mostThreads > 0 ? Math.max(PLAN_ALONE, FEW_PLAN_ALONE) : PLAN_ALONE;
+        double alone = begunBefore ? Math.max(PLAN_ALONE, FEW_PLAN_ALONE) : PLAN_ALONE;
         return alone > 0.0 && phase == Phase.RUNNING && !routeStands() && pressedAt < 0 && planRun != null && !farAway()
-                && now - searchStartedNanos < (mostThreads > 0 ? FEW_PLAN_ALONE_NANOS : PLAN_ALONE_NANOS) && own.ledger().sinceMark("plan") < alone;
+                && now - searchStartedNanos < (begunBefore ? FEW_PLAN_ALONE_NANOS : PLAN_ALONE_NANOS) && own.ledger().sinceMark("plan") < alone;
     }
 
     private boolean routeStands() {
