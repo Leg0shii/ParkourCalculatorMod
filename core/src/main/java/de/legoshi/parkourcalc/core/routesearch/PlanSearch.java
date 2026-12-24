@@ -58,6 +58,7 @@ public final class PlanSearch {
         public long maxWork = 60_000_000L;
         public long waterWork = 0L;
         public int threads = 1;
+        public boolean solo;
         public long crewWork = Long.MAX_VALUE;
         public BooleanSupplier crewStays = () -> false;
         static final int UNKNOWN = 110;
@@ -296,6 +297,9 @@ public final class PlanSearch {
     private final AtomicInteger put = new AtomicInteger();
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
     private final PlanCrew crew;
+    private final boolean clocked;
+    private final List<Thread> joined = new ArrayList<Thread>();
+    private boolean closed;
     private final long[] leapNanos = new long[2];
     private long leaptNanos;
     private long climbNanos;
@@ -438,6 +442,7 @@ public final class PlanSearch {
         this.crewUntil = config.crewWork;
         this.mostWork = config.maxWork;
         Arrays.fill(heavyFrom, Integer.MAX_VALUE);
+        this.clocked = config.threads > 1 || config.solo;
         this.crew = new PlanCrew(config.threads > 1 ? this::call : null);
     }
 
@@ -694,13 +699,13 @@ public final class PlanSearch {
         ways = new PlanMapped(map, forward, false, this::abandoned);
         first = new PlanRoot(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
-        corners = PlanCorners.ON && config.ownOrders && !config.siblings && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, config.threads > 1) : null;
-        oddCorners = corners == null || !ODD_CORNERS ? null : new PlanCorners(scene, new WindowRows.Target(target()), origin, config.threads > 1);
+        corners = PlanCorners.ON && config.ownOrders && !config.siblings && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, clocked) : null;
+        oddCorners = corners == null || !ODD_CORNERS ? null : new PlanCorners(scene, new WindowRows.Target(target()), origin, clocked);
         catches = PlanCatchCorners.ON && corners != null && map.ladders.length > 0 ? new PlanCatchCorners(scene, new WindowRows.Target(target()), origin, new PlanWholeMap(map, forward, this::abandoned), timed != null, config.threads, () -> limit, this::abandoned) : null;
         settledFrom = timed == null ? 0 : timed.settled();
         WindowScene settled = timed == null || corners == null ? scene : new WindowScene(t -> worldAt(settledFrom), new FastPlayer[]{low, high});
-        offLadder = corners == null || !OFF_LADDER || !SETTLED && timeline != null ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, config.threads > 1);
-        hops = offLadder == null || !HOPS || map.ladders.length == 0 ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, config.threads > 1);
+        offLadder = corners == null || !OFF_LADDER || !SETTLED && timeline != null ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, clocked);
+        hops = offLadder == null || !HOPS || map.ladders.length == 0 ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, clocked);
         if (hops != null) {
             hops.hops = true;
         }
@@ -731,7 +736,7 @@ public final class PlanSearch {
                 follow(g);
             }
         }
-        if (config.whole && !config.siblings && config.near == null && config.threads > 1 && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0 && (WHOLE_SWIMS || map.pools.length == 0)) {
+        if (config.whole && !config.siblings && config.near == null && clocked && !config.slices && config.end == null && config.spare < 0 && map.ladders.length > 0 && (WHOLE_SWIMS || map.pools.length == 0)) {
             wholeNanos = nanos.get(Stage.MAP.ordinal()) / (WHOLE_SOON ? config.threads : 1);
             final AtomicInteger lengths = new AtomicInteger(least);
             if (map.pools.length > 0) {
@@ -746,15 +751,15 @@ public final class PlanSearch {
             }
         }
         if (!oddOnly && config.waterBeside && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.pools.length == 0) {
-            besideNanos = config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
+            besideNanos = clocked ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             add(wading());
         }
         if (!oddOnly && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.spare < 0 && map.spring < map.low[1]) {
-            besideNanos = Math.max(besideNanos, config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
+            besideNanos = Math.max(besideNanos, clocked ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work());
             add(springing());
         }
         if (odd()) {
-            oddNanos = config.threads > 1 ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
+            oddNanos = clocked ? nanos.get(Stage.MAP.ordinal()) : LIST_SHARE * forward.work();
             twins = new ArrayList<PlanRoot>();
             add(strange());
         }
@@ -1112,10 +1117,26 @@ public final class PlanSearch {
         return out;
     }
 
+    void helpers(int count) {
+        synchronized (joined) {
+            while (!closed && joined.size() < count) {
+                Thread t = new Thread(() -> work(false), "pkc-route-plan-late-" + joined.size());
+                t.setDaemon(true);
+                t.start();
+                joined.add(t);
+            }
+        }
+    }
+
     private void lead(List<Thread> crew) {
         work(true);
+        List<Thread> all = new ArrayList<Thread>(crew);
+        synchronized (joined) {
+            closed = true;
+            all.addAll(joined);
+        }
         boolean interrupted = false;
-        for (Thread t : crew) {
+        for (Thread t : all) {
             while (t.isAlive()) {
                 try {
                     t.join();
@@ -1520,7 +1541,7 @@ public final class PlanSearch {
     }
 
     private boolean oddMay() {
-        long late = Math.max(0L, mainNanos - (config.threads > 1 ? ODD_FROM : ODD_FROM / NANOS_PER_WORK));
+        long late = Math.max(0L, mainNanos - (clocked ? ODD_FROM : ODD_FROM / NANOS_PER_WORK));
         return oddNanos < (mainNanos - late) / ODD_SHARE + late / ODD_LATER;
     }
 
@@ -1741,7 +1762,7 @@ public final class PlanSearch {
                 task.corner.took(cost, took);
             }
             solver = problem == null ? solver : solver(replay, current);
-            finished(task, config.threads > 1 ? took : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
+            finished(task, clocked ? took : task.stage == Stage.SCREEN ? cost + SCREEN_SHARE : cost + LIST_SHARE * task.listed, problem);
         }
     }
 

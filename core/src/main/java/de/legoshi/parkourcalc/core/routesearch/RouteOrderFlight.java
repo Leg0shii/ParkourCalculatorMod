@@ -33,6 +33,7 @@ final class RouteOrderFlight {
     private static final double REACH = 0.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final boolean STEPS_HOLD = Boolean.parseBoolean(System.getProperty("pkc.order.stepsHold", String.valueOf(RouteOrder.LEDGES)));
     private static final boolean STEPS_CLEAR = !"false".equals(System.getProperty("pkc.order.stepsClear"));
     private static final boolean BUMPS_BORNE = !"false".equals(System.getProperty("pkc.order.bumpsBorne"));
     private static final double LOOSE = 100.0;
@@ -81,6 +82,9 @@ final class RouteOrderFlight {
     private static final double NARROW = 4.0e-3;
     static final double STILL = 0.005;
     private static final double WALKS = 0.021;
+    private static final boolean GAPS_RUN = Boolean.parseBoolean(System.getProperty("pkc.order.gapsRun", String.valueOf(RouteOrder.LEDGES)));
+    private static final double SLANTS = 0.30604;
+    private static final boolean TOUCH_SLOWS = Boolean.parseBoolean(System.getProperty("pkc.order.touchSlows", String.valueOf(RouteOrder.LEDGES)));
     private static final int FIRMER = 4;
     private static final int FIRMEST = 8;
     private static final double HEAVIER = 3.0;
@@ -466,6 +470,9 @@ final class RouteOrderFlight {
     private final Map<Integer, Integer> clamps = new HashMap<Integer, Integer>();
     private final Set<Integer> brakes = new HashSet<Integer>();
     private double clear = CLEAR;
+    private double[] unspent = {};
+    final Set<Integer> slanted = new HashSet<Integer>();
+    final Map<Integer, double[]> wanted = new HashMap<Integer, double[]>();
     private double startX;
     private double startZ;
     private double startMoveX;
@@ -627,7 +634,8 @@ final class RouteOrderFlight {
                 continue;
             }
             lands[end - 1] = true;
-            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
+            boolean stepped = STEPS_HOLD && leg.exit == WindowContact.Exit.STEP && leg.floor < 0 && leaves == end - 1 && at.steps();
+            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : stepped ? stands.get(end - 1) : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
                 stands.set(end, tops(to));
                 low[end - 1] = leg.floor >= 0 ? Math.min(y[end - 1], map.surfaces[leg.floor].height) : Math.max(y[end - 1], y[end]);
@@ -1060,9 +1068,15 @@ final class RouteOrderFlight {
         low[n] = y[n];
         high[n] = y[n];
         for (int k = 0; k < n; k++) {
-            boolean slow = k == 0 ? anchor.before == null && !anchor.sprints : sneaks[k - 1] || grips[k - 1] >= 0 || halted(true, k - 1) || halted(false, k - 1);
+            boolean slow = k == 0 ? anchor.before == null && !anchor.sprints : sneaks[k - 1] || grips[k - 1] >= 0 && (bars[k - 1] || !GAPS_RUN) || halted(true, k - 1) || halted(false, k - 1);
             relax.push[k] *= slow && relax.push[k] <= PlanReach.AIR_PUSH ? WALKING : 1.0;
         }
+        for (int k : slanted) {
+            if (k < n && relax.push[k] > SLANTS) {
+                relax.push[k] = SLANTS;
+            }
+        }
+        unspent = Arrays.copyOf(relax.push, n);
         speeds.clear();
         clamps.clear();
         brakes.clear();
@@ -1114,6 +1128,12 @@ final class RouteOrderFlight {
         warm();
         Arrays.fill(leapt, null);
         leap();
+        for (Map.Entry<Integer, double[]> e : wanted.entrySet()) {
+            if (e.getKey() < n) {
+                relax.leanX[e.getKey()] = LEANS * e.getValue()[0];
+                relax.leanZ[e.getKey()] = LEANS * e.getValue()[1];
+            }
+        }
         startX = known.x[from];
         startZ = known.z[from];
         startMoveX = anchor.before == null ? moving(anchor.moveX) : anchor.moves(known, 0);
@@ -1968,6 +1988,9 @@ final class RouteOrderFlight {
         }
         if (t < n && relax.push[t] > 0.0 && relax.push[t] <= PlanReach.AIR_PUSH) {
             relax.push[t] = PlanReach.AIR_PUSH * (p.jumpMovementFactor < WALKS ? WALKING : 1.0) * (sneaks[t] ? SNEAKING : 1.0);
+        }
+        if (TOUCH_SLOWS && t + 1 < n && unspent[t + 1] <= PlanReach.AIR_PUSH && !halted(true, t) && !halted(false, t) && !sneaks[t]) {
+            relax.push[t + 1] = unspent[t + 1] * (p.collidedHorizontally ? WALKING : 1.0);
         }
         startX = p.posX;
         startZ = p.posZ;

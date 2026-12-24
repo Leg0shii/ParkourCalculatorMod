@@ -109,7 +109,7 @@ public final class RouteChainCalm {
         goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], r.min.y};
     }
 
-    static boolean covers(int ticks) {
+    public static boolean covers(int ticks) {
         return LONG_TICKS > 0 && ticks >= LONG_TICKS;
     }
 
