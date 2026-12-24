@@ -22,6 +22,10 @@ final class ConvexWindow {
     private static final double CALM = Double.parseDouble(System.getProperty("pkc.convex.calm", "1.0"));
     private static final int LEAST_SIZE = Integer.getInteger("pkc.convex.windowLeast", 10);
     private static final int MOST_SIZE = Integer.getInteger("pkc.convex.windowMost", 24);
+    private static final int WIDEST = Integer.getInteger("pkc.convex.widest", 45);
+    private static final double WIDENS = Double.parseDouble(System.getProperty("pkc.convex.widens", "1.0"));
+    private static final double TIRES = Double.parseDouble(System.getProperty("pkc.convex.tires", "0.3"));
+    private static final int REACH = 8;
     private static final int ROUNDS = Integer.getInteger("pkc.convex.windowRounds", 5);
     private static final int PUMPS = Integer.getInteger("pkc.convex.windowPumps", 0);
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.convex.windowNear", "0.4"));
@@ -51,7 +55,8 @@ final class ConvexWindow {
     private final BooleanSupplier over;
     private final RouteSmoother.Better better;
     private final int n;
-    private final ConvexGrid grid = new ConvexGrid(MOST_SIZE);
+    private final double[] fails;
+    private final ConvexGrid grid = new ConvexGrid(Math.max(MOST_SIZE, WIDEST));
     private final Map<String, Double> paid = new HashMap<String, Double>();
     private final double[] sin = new double[ConvexGrid.YAWS];
     private final double[] cos = new double[ConvexGrid.YAWS];
@@ -107,6 +112,7 @@ final class ConvexWindow {
         this.better = better;
         n = model.n;
         path = model.new Path();
+        fails = new double[n];
     }
 
     static void calm(RouteSmoother.Task task, RouteSmoother.Better better) {
@@ -186,7 +192,15 @@ final class ConvexWindow {
             return;
         }
         tried++;
+        int before = gained;
         solve();
+        if (gained > before) {
+            Arrays.fill(fails, Math.max(0, from - REACH), Math.min(n, to + REACH), 0.0);
+        } else {
+            for (int t = from; t < to; t++) {
+                fails[t] += (double) LEAST_SIZE / (to - from);
+            }
+        }
     }
 
     private void opened() {
@@ -237,14 +251,16 @@ final class ConvexWindow {
         ConvexGrid.walk(origin.turnRate, calm, origin.yaw, 0, n, each);
         double sum = 0.0;
         for (int t = 0; t < n; t++) {
-            sum += 0.02 + each[t];
+            each[t] = (0.02 + each[t]) / (1.0 + TIRES * fails[t]);
+            sum += each[t];
         }
         double at = random.nextDouble() * sum;
         int middle = 0;
-        for (double so = 0.0; middle < n - 1 && so + 0.02 + each[middle] < at; middle++) {
-            so += 0.02 + each[middle];
+        for (double so = 0.0; middle < n - 1 && so + each[middle] < at; middle++) {
+            so += each[middle];
         }
-        int size = Math.min(n, LEAST_SIZE + random.nextInt(MOST_SIZE - LEAST_SIZE + 1));
+        int most = Math.min(WIDEST, MOST_SIZE + (int) (WIDENS * fails[middle]));
+        int size = Math.min(n, LEAST_SIZE + random.nextInt(most - LEAST_SIZE + 1));
         from = Math.max(0, Math.min(n - size, middle - random.nextInt(size)));
         to = Math.min(n, from + size);
         zero = from == 0 ? origin.yaw : calm[from - 1];
