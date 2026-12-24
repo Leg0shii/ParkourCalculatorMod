@@ -153,6 +153,7 @@ public final class RouteChain {
     private static final int MOST_CLOSED = Integer.getInteger("pkc.route.chainClosed", 2);
     private static final boolean JOINT = !"false".equals(System.getProperty("pkc.route.chainJoint"));
     private static final int JOINT_AFTER = Integer.getInteger("pkc.route.chainJointAfter", 5);
+    private static final boolean JOINT_SOON = !"false".equals(System.getProperty("pkc.route.chainJointSoon"));
     private static final int MOST_JOINT = 3;
     private static final int MOST_REPEATS = 2;
     private static final int JOINT_TICKS = 60;
@@ -206,6 +207,8 @@ public final class RouteChain {
     private static final long QUICK_TINY = 200_000L;
     private static final double QUICK_NEAR = 0.4;
     private static final int QUICK_ALL_FROM = Integer.getInteger("pkc.route.chainQuickAllFrom", 8);
+    private static final boolean QUICK_IN_TURN = !"false".equals(System.getProperty("pkc.route.chainQuickInTurn"));
+    private static final int QUICK_SMALLER = Integer.getInteger("pkc.route.chainQuickSmaller", 4);
     private static final long QUICK_WORK = Long.getLong("pkc.route.chainQuickWork", 1_000_000L);
     private static final double VANGUARD_AGAIN = 40.0;
     private static final long VANGUARD_NANOS = 6_000_000_000L;
@@ -214,6 +217,7 @@ public final class RouteChain {
     private static final double REGRAB_STALLED = 2.0;
     private static final boolean WEAK_STAYS = !"false".equals(System.getProperty("pkc.route.chainWeakStays"));
     private static final double LEEWAY_AFTER = Double.parseDouble(System.getProperty("pkc.route.chainLeewayAfter", "4"));
+    private static final int RUNS_FIRST_FROM = Integer.getInteger("pkc.route.chainRunsFirstFrom", 8);
     private static final int RUNS_FROM = Integer.getInteger("pkc.route.chainRunsFrom", 2);
     private static final int RUNS_SHARE = 4;
     private static final int RUN_FLIGHT = 30;
@@ -333,6 +337,8 @@ public final class RouteChain {
         long led;
         long ledAt;
         boolean quicked;
+        int quickSeed;
+        double nearest = Double.POSITIVE_INFINITY;
         boolean stays;
         long stayed;
         boolean runs;
@@ -697,25 +703,27 @@ public final class RouteChain {
         }
 
         private boolean quick() {
-            if (!QUICK_ALWAYS && !stuck()) {
+            boolean pending = quickSeed > 0 && !quicked;
+            if (!QUICK_ALWAYS && !pending && !stuck()) {
                 return false;
             }
-            boolean asks = QUICKS && !quicked && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !settled() && from.node.stands() && to.stands() && (from.node.bounce == 0.0 ? from.player.onGround : QUICK_BOUNCES && from.player.motionY > PlanReach.BOUNCE);
+            boolean asks = QUICKS && !quicked && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && (pending || !settled()) && from.node.stands() && to.stands() && (from.node.bounce == 0.0 ? from.player.onGround : QUICK_BOUNCES && from.player.motionY > PlanReach.BOUNCE);
+            boolean few = config.threads < QUICK_ALL_FROM;
             quicked = true;
             if (!asks || quicks.getOrDefault(key(from, to), 0) >= MOST_QUICKS) {
                 return false;
             }
-            double nearest = Double.POSITIVE_INFINITY;
             List<RouteTailRun.Arrival> all = new ArrayList<RouteTailRun.Arrival>();
             boolean enough = false;
-            for (int seed = 0; seed <= QUICK_SEEDS && !enough && !over(); seed++) {
+            int seed = quickSeed;
+            for (; seed <= QUICK_SEEDS && !enough && !over(); seed++) {
                 boolean tiny = seed < QUICK_SEEDS;
                 if (tiny || nearest < QUICK_NEAR) {
-                    RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), seed, RouteChain.this::over).quick(tiny ? QUICK_TINY : QUICK_WORK, tiny);
+                    RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), seed, RouteChain.this::over).quick(tiny ? QUICK_TINY : few ? QUICK_WORK / QUICK_SMALLER : QUICK_WORK, tiny);
                     run.landings(RUN_KEPT, all::add);
                     work += run.work;
                     nearest = Math.min(nearest, run.miss);
-                    enough = config.threads < QUICK_ALL_FROM && all.stream().anyMatch(arrival -> !map.poor(to, from.node, arrival.player.motionY));
+                    enough = few && (QUICK_IN_TURN || all.stream().anyMatch(arrival -> !map.poor(to, from.node, arrival.player.motionY)));
                 }
             }
             all.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
@@ -726,7 +734,9 @@ public final class RouteChain {
             for (RouteTailRun.Arrival arrival : all) {
                 lands |= landed < Integer.MAX_VALUE && !map.poor(to, from.node, arrival.player.motionY);
             }
-            if (!lands) {
+            quickSeed = seed;
+            quicked = lands || !few || seed > QUICK_SEEDS;
+            if (!lands && quicked) {
                 quicks.merge(key(from, to), 1, Integer::sum);
             }
             told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
@@ -770,7 +780,7 @@ public final class RouteChain {
                 corner();
             }
             done |= swims && turns.isEmpty();
-            done &= !kicksOn();
+            done &= !kicksOn() && (quicked || quickSeed == 0);
             nanos += WorkClock.nanos() - t0;
         }
 
@@ -1485,6 +1495,20 @@ public final class RouteChain {
         return least;
     }
 
+    private Leg joined() {
+        Leg best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Leg leg : legs) {
+            boolean fresh = leg.joint && !leg.swims && leg.next == 0 && leg.nanos == 0L && !leg.busy && !leg.done && !leg.waits() && !leg.hopeless();
+            double value = fresh ? leg.from.tick + leg.least + leg.to.left : 0.0;
+            if (fresh && value < least) {
+                least = value;
+                best = leg;
+            }
+        }
+        return best;
+    }
+
     private Leg front() {
         double least = moves();
         if (!stuck()) {
@@ -2062,6 +2086,10 @@ public final class RouteChain {
         if (newest != null) {
             return newest;
         }
+        Leg joined = JOINT_SOON && !settled() ? joined() : null;
+        if (joined != null) {
+            return joined;
+        }
         Leg vanguard = vanguard();
         if (vanguard != null) {
             vanguard.leads = true;
@@ -2072,13 +2100,18 @@ public final class RouteChain {
         if (untried != null) {
             return untried;
         }
-        Leg early = settled() || RUNS_FROM <= 0 ? null : early();
+        boolean few = config.threads < RUNS_FIRST_FROM;
+        Leg early = few || settled() || RUNS_FROM <= 0 ? null : early();
         if (early != null) {
             return early;
         }
         Leg record = settled() ? null : record();
         if (record != null) {
             return record;
+        }
+        Leg later = !few || settled() || RUNS_FROM <= 0 || !stuck() ? null : early();
+        if (later != null) {
+            return later;
         }
         Leg first = settled() ? null : front();
         if (first != null) {
@@ -2681,7 +2714,7 @@ public final class RouteChain {
             leg.spread = Math.max(leg.next, 1) + SPREAD_TURNS;
             spread(leg);
         }
-        if (JOINT && leg.landed == Integer.MAX_VALUE && !leg.joined && !leg.further && !leg.grabs && (leg.done || leg.work > (leg.swims ? RouteChainSwim.JOINS : config.further)) && (leg.swims || stuck() && (leg.done || leg.next >= JOINT_AFTER))) {
+        if (JOINT && leg.landed == Integer.MAX_VALUE && !leg.joined && !leg.further && !leg.grabs && (JOINT_SOON && leg.joint && !leg.swims || (leg.done || leg.work > (leg.swims ? RouteChainSwim.JOINS : config.further)) && (leg.swims || stuck() && (leg.done || leg.next >= JOINT_AFTER)))) {
             leg.joined = true;
             joint(leg);
         }
