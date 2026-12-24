@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +47,7 @@ final class RouteHelper {
     private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 4);
     private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
+    private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
 
     private static RouteHelper current;
@@ -147,11 +149,11 @@ final class RouteHelper {
         return current != null && current.ready && !current.over;
     }
 
-    static synchronized boolean wanted(Supplier<String> version) {
+    static synchronized boolean wanted(Supplier<String> version, boolean mayStart) {
         wantedAt = System.nanoTime();
         long now = System.nanoTime();
         if (current != null && !current.over) return current.ready || now - startedAt < PATIENCE_NANOS;
-        if (starts >= MOST_STARTS) return false;
+        if (starts >= MOST_STARTS || !mayStart) return false;
         if (starts > 0 && now - startedAt < START_AGAIN_NANOS) return now - startedAt < PATIENCE_NANOS;
         starts++;
         startedAt = now;
@@ -259,6 +261,7 @@ final class RouteHelper {
         boolean windows = windows();
         File bin = new File(System.getProperty("java.home"), "bin");
         File java = new File(bin, windows ? "java.exe" : "java");
+        if (!windows && NICE.canExecute()) Collections.addAll(all, NICE.getPath(), "-n", "10");
         all.add(!JAVA.isEmpty() ? JAVA : java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
         all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
@@ -269,6 +272,7 @@ final class RouteHelper {
         all.add("-XX:+IgnoreUnrecognizedVMOptions");
         if (TRAPS >= 0) all.add("-XX:PerMethodTrapLimit=" + TRAPS);
         all.add("-XX:+ExitOnOutOfMemoryError");
+        all.add("-XX:CompilerThreadPriority=0");
         all.add("-XX:+DisplayVMOutputToStderr");
         all.add("-Djava.awt.headless=true");
         for (String name : System.getProperties().stringPropertyNames()) {
