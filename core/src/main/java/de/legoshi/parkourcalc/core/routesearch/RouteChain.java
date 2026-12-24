@@ -144,12 +144,7 @@ public final class RouteChain {
     private static final boolean GRAB_HOLDS = Boolean.getBoolean("pkc.route.grabHolds");
     private static final long LOOSE_NANOS = Long.getLong("pkc.route.grabLooseMillis", 1500L) * 1_000_000L;
     private static final long HOLD_NANOS = Long.getLong("pkc.route.grabHoldMillis", 8000L) * 1_000_000L;
-    private static final int HOLD_MOST = 32;
-    private static final double HOLD_EDGE = 0.03;
     private static final double HOLD_WALL = 0.2;
-    private static final double DEGREES = 180.0 / Math.PI;
-    private static final float STRAFES = 45.0F;
-    private static final double HOLD_FALLS = 0.151;
     private static final boolean GRAB_SIBLINGS = Boolean.getBoolean("pkc.route.grabSiblings");
     private static final long GRAB_LOOK_NANOS = Long.getLong("pkc.route.grabLookMillis", 300L) * 1_000_000L;
     private static final int MOST_GRABS = 4;
@@ -701,14 +696,14 @@ public final class RouteChain {
                 return;
             }
             PlanLadder there = map.map.ladders[to.ladder];
-            int[] keys = new int[HOLD_MOST];
-            float[] yaws = new float[HOLD_MOST];
-            FastPlayer[] states = holding(map.map.ladders[from.node.ladder], from.player, from.tick, keys, yaws);
+            int[] keys = new int[RouteChainHold.MOST];
+            float[] yaws = new float[RouteChainHold.MOST];
+            FastPlayer[] states = RouteChainHold.states(timeline == null ? new FastWorld[]{world} : later(from.tick), map.map.ladders[from.node.ladder], from.player, keys, yaws);
             int wall = 0;
-            while (wall < HOLD_MOST && states[wall] != null && !states[wall].collidedHorizontally) {
+            while (wall < RouteChainHold.MOST && states[wall] != null && !states[wall].collidedHorizontally) {
                 wall++;
             }
-            if (wall == HOLD_MOST || states[wall] == null) {
+            if (wall == RouteChainHold.MOST || states[wall] == null) {
                 return;
             }
             grabNanos = Math.max(grabNanos, HOLD_NANOS);
@@ -733,7 +728,7 @@ public final class RouteChain {
             if (!GRAB_HOLDS || settled() || spot != null || from.aloft || slipped != null && nanos + WorkClock.nanos() - sliced > slippedAt + LOOSE_NANOS) {
                 return false;
             }
-            FastPlayer[] states = holding(map.map.ladders[to.ladder], player, from.tick + keys.length, new int[HOLD_MOST], new float[HOLD_MOST]);
+            FastPlayer[] states = RouteChainHold.states(timeline == null ? new FastWorld[]{world} : later(from.tick + keys.length), map.map.ladders[to.ladder], player, new int[RouteChainHold.MOST], new float[RouteChainHold.MOST]);
             for (FastPlayer state : states) {
                 if (state != null && state.collidedHorizontally) {
                     return false;
@@ -3317,34 +3312,6 @@ public final class RouteChain {
             }
         }
         return best;
-    }
-
-    private FastPlayer[] holding(PlanLadder ladder, FastPlayer from, int tick, int[] keys, float[] yaws) {
-        FastWorld[] later = timeline == null ? new FastWorld[]{world} : later(tick);
-        Movement189 movement = Movement189.on(later[0]);
-        FastPlayer[] out = new FastPlayer[keys.length];
-        FastPlayer p = from.copy();
-        for (int i = 0; i < keys.length; i++) {
-            boolean alongX = ladder.normalX == 0;
-            double speed = alongX ? p.motionX : p.motionZ;
-            double place = alongX ? p.posX : p.posZ;
-            double across = (alongX ? ladder.x : ladder.z) + 0.5 - place;
-            double side = Math.abs(across - speed) > 0.5 - HOLD_EDGE ? Math.signum(across) : 0.0;
-            double x = p.posX + (alongX ? side : ladder.normalX);
-            double z = p.posZ + (alongX ? ladder.normalZ : side);
-            boolean low = p.posY - HOLD_FALLS < ladder.low && !p.collidedHorizontally;
-            keys[i] = low ? FastMovement.W | FastMovement.A | FastMovement.SNEAK : FastMovement.W | FastMovement.SPRINT;
-            yaws[i] = (float) (Math.atan2(p.posX - x, z - p.posZ) * DEGREES) + (low ? STRAFES : 0.0F);
-            p.yaw = yaws[i];
-            FastWorld now = later[Math.min(i, later.length - 1)];
-            movement.world(now);
-            movement.tick(p, keys[i]);
-            if (p.onGround || i > 0 && !now.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER)) {
-                return out;
-            }
-            out[i] = p.copy();
-        }
-        return out;
     }
 
     private List<Object> column(RouteChainMap.Node rung) {
