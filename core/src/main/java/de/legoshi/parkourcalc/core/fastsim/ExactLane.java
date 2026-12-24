@@ -1198,32 +1198,6 @@ public final class ExactLane implements Runnable {
         hunted = Math.min(hunted, horizon);
     }
 
-    String covered() {
-        return notCovered();
-    }
-
-    int refusedUpTo(int horizon, BooleanSupplier over, long nanos) throws Exception {
-        long since = System.nanoTime();
-        BooleanSupplier stop = new Halt(() -> over() || over.getAsBoolean() || System.nanoTime() - since > nanos);
-        ExactCase problem;
-        try {
-            problem = new ExactCase(timeline, world, start, target(), horizon, true, null, stop, () -> 0);
-        } catch (CancellationException e) {
-            note("%d cut in the setup %.2fs", horizon, (System.nanoTime() - since) / 1.0e9);
-            return 0;
-        }
-        ExactDuel end = config.door == null ? null : new ExactDuel(problem, stop, nanos, config.decides);
-        ExactReport report = run(problem, stop, end).run(Math.max(1L, nanos - (System.nanoTime() - since)));
-        boolean found = end != null && !end.found().isEmpty() && open(end.found(), 0, null);
-        int up = report.refused >= horizon ? horizon : report.open == null || report.unsupported || report.leftRegion ? 0 : report.open.ticks() - 1;
-        note("%d %s %d %.2fs", horizon, found ? "found" : up >= horizon ? "no" : stop.getAsBoolean() ? "cut" : "open", up, (System.nanoTime() - since) / 1.0e9);
-        return up;
-    }
-
-    String log() {
-        return log.toString().trim();
-    }
-
     private int above(BooleanSupplier stop) {
         if (!lookedUp) above = ExactCase.above(ExactWorlds.distinct(timeline, world, null, config.most + 1), start, target(), config.most, stop);
         lookedUp = true;
