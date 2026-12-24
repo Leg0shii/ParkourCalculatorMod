@@ -215,9 +215,10 @@ public class RouteCrewTest {
     }
 
     private static void burn(long millis) {
-        long until = System.nanoTime() + millis * 1_000_000L;
+        java.lang.management.ThreadMXBean clock = java.lang.management.ManagementFactory.getThreadMXBean();
+        long until = clock.getCurrentThreadCpuTime() + millis * 1_000_000L;
         long sum = 0L;
-        while (System.nanoTime() < until) sum += new byte[1024].length;
+        while (clock.getCurrentThreadCpuTime() < until) sum += new byte[1024].length;
         assertTrue(sum > 0L);
     }
 }

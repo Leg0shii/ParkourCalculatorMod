@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.RouteGoal;
@@ -17,14 +18,17 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
+import de.legoshi.parkourcalc.core.ui.MovementEffect;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 final class FastRoute {
@@ -38,15 +42,19 @@ final class FastRoute {
     private static final long MOST_CELLS = 32_000_000L;
     private static final int MOST_SIDE = 1024;
     private static final int TRIAL_TICKS = 26;
+    private static final int SINE_TICKS = 3;
     private static final int TRIAL_JUMP_EVERY = 14;
     private static final int TRIAL_JUMP_AT = 3;
     private static final float TRIAL_TURN = 7.0F;
+    private static final Set<MovementEffect> KNOWN_EFFECTS = EnumSet.of(MovementEffect.SPEED, MovementEffect.SLOWNESS, MovementEffect.JUMP_BOOST);
     private static final InputRow.Key[][] TRIAL_WALKS = {
             {InputRow.Key.W, InputRow.Key.SPRINT},
             {InputRow.Key.W, InputRow.Key.A, InputRow.Key.SPRINT},
             {InputRow.Key.S, InputRow.Key.D},
             {InputRow.Key.W, InputRow.Key.D, InputRow.Key.SNEAK}
     };
+
+    private static final InputRow.Key[] SINE_WALK = {InputRow.Key.S, InputRow.Key.D};
 
     final FastSimulator sim;
     final FastWorld world;
@@ -324,20 +332,41 @@ final class FastRoute {
     }
 
     boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
-        if (world.rules() == MovementRules.V1_8_9) return true;
+        if (world.rules() == MovementRules.V1_8_9 || world.rules() == MovementRules.V1_12_2) {
+            findSines(real, realStart, template, patches, startRow);
+        }
+        boolean unknown = hasUnknownEffect(template);
+        if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
         int parted = 0;
         for (InputRow.Key[] walk : TRIAL_WALKS) {
-            if (partsOnWalk(real, realStart, template, walk, patches, startRow)) parted++;
+            if (partsOnWalk(real, realStart, template, walk, TRIAL_TICKS, patches, startRow)) parted++;
         }
-        return 2 * parted <= TRIAL_WALKS.length;
+        return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
+    }
+
+    private void findSines(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
+        if (!partsOnWalk(real, realStart, template, SINE_WALK, SINE_TICKS, patches, startRow)) return;
+        Sines.Kind before = Sines.kind();
+        for (Sines.Kind kind : Sines.Kind.values()) {
+            Sines.use(kind);
+            if (kind != before && !partsOnWalk(real, realStart, template, SINE_WALK, TRIAL_TICKS, patches, startRow)) return;
+        }
+        Sines.use(Sines.Kind.EXACT);
+    }
+
+    private static boolean hasUnknownEffect(InputRow row) {
+        for (MovementEffect effect : MovementEffect.all()) {
+            if (!KNOWN_EFFECTS.contains(effect) && row.getEffectLevel(effect) > 0) return true;
+        }
+        return false;
     }
 
     private boolean partsOnWalk(Simulator real, Checkpoint realStart, InputRow template, InputRow.Key[] keys,
-                                RouteSearch.Patches patches, int startRow) {
+                                int ticks, RouteSearch.Patches patches, int startRow) {
         real.restoreCheckpoint(realStart);
         sim.restoreCheckpoint(start);
         try {
-            for (int i = 0; i < TRIAL_TICKS; i++) {
+            for (int i = 0; i < ticks; i++) {
                 InputRow row = trialRow(template, keys, i);
                 List<BlockPatch> p = patches.at(startRow + i);
                 real.setBlockPatches(p);
