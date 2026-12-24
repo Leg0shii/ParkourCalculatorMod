@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -25,8 +26,15 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 final class RouteHelper {
@@ -59,6 +67,9 @@ final class RouteHelper {
     private static final int CLEANS_FROM = 30;
     private static final List<String> FOREIGN_FLAGS = Arrays.asList("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS");
 
+    private static final long CALM_NANOS = 20_000_000_000L;
+    private static final long CALM_POLL_MILLIS = 20L;
+
     private static RouteHelper current;
     private static long startedAt;
     private static volatile boolean javaOnly;
@@ -76,6 +87,7 @@ final class RouteHelper {
     private volatile boolean over;
     private volatile Run run;
     private volatile int silent;
+    private final Map<Integer, CompletableFuture<DataInputStream>> calms = new ConcurrentHashMap<Integer, CompletableFuture<DataInputStream>>();
     private volatile boolean answering;
     private int late;
 
@@ -251,6 +263,43 @@ final class RouteHelper {
         Run r = h.new Run(press.run, mc, press.most > 0);
         h.run = r;
         return h.send(RouteHelperWire.PRESS, RouteHelperWire.pack(b -> RouteHelperWire.press(b, press))) ? r : null;
+    }
+
+    static DataInputStream calm(RouteHelperWire.Writer job, BooleanSupplier stopped) {
+        RouteHelper h;
+        int id;
+        synchronized (RouteHelper.class) {
+            wantedAt = System.nanoTime();
+            h = current;
+            if (h == null || !h.ready || h.over) return null;
+            id = ++runs;
+        }
+        CompletableFuture<DataInputStream> answer = new CompletableFuture<DataInputStream>();
+        h.calms.put(id, answer);
+        try {
+            h.send(RouteHelperWire.CALM, RouteHelperWire.pack(b -> {
+                b.writeInt(id);
+                job.to(b);
+            }));
+            long began = System.nanoTime();
+            while (!h.over && !stopped.getAsBoolean() && System.nanoTime() - began < CALM_NANOS) {
+                RunGroup.check();
+                try {
+                    return answer.get(CALM_POLL_MILLIS, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException waits) {
+                    wantedAt = System.nanoTime();
+                }
+            }
+            return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (ExecutionException e) {
+            return null;
+        } finally {
+            h.calms.remove(id);
+            if (!answer.isDone()) h.tell(RouteHelperWire.CALM_STOP);
+        }
     }
 
     private static void start(Supplier<String> version) {
@@ -482,6 +531,9 @@ final class RouteHelper {
         } else if (m.type == RouteHelperWire.ROUTE) {
             RouteHelperWire.Route route = RouteHelperWire.route(m.in);
             if (r != null && route.run == r.id) r.offer(route);
+        } else if (m.type == RouteHelperWire.CALMED) {
+            CompletableFuture<DataInputStream> waits = calms.get(m.in.readInt());
+            if (waits != null) waits.complete(m.in);
         } else if (m.type == RouteHelperWire.STATE) {
             RouteHelperWire.State state = RouteHelperWire.state(m.in);
             if (r != null && state.run == r.id) r.state = state;

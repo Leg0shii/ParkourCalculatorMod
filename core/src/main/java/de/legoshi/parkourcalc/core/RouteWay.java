@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -67,14 +68,24 @@ final class RouteWay {
         long began = System.nanoTime();
         double before = build.rank(known);
         build.threads(THREADS);
+        RouteCalmJob.Answer outside = outside(known, quick);
         calming = true;
-        List<InputRow> calm = stopped ? null : build.calm(known, quick);
+        List<InputRow> calm = outside != null ? outside.rows : stopped ? null : build.calm(known, quick);
         calming = false;
         boolean same = calm != null && calm.size() == known.size() && build.lands(calm);
         double after = same ? build.rank(calm) : before;
         settled = after > SETTLED_FROM * before;
-        note = String.format(Locale.ROOT, "calm %.2f to %.2f in %.2fs", before, Math.min(before, after), (System.nanoTime() - began) / 1.0e9);
+        note = String.format(Locale.ROOT, "calm %.2f to %.2f in %.2fs%s", before, Math.min(before, after), (System.nanoTime() - began) / 1.0e9, outside == null ? "" : " outside");
         return after < before ? calm : null;
+    }
+
+    private RouteCalmJob.Answer outside(List<InputRow> known, boolean quick) {
+        if (timeline != null || stopped) return null;
+        try {
+            return RouteCalmJob.outside(ask, base, known, quick, () -> stopped);
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     boolean settled() {
