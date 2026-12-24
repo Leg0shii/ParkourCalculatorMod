@@ -1743,7 +1743,7 @@ public final class WaveRoute {
         if (before != null && before.size() == rows.size() && lands(before)) {
             calmChoices = new ArrayList<List<InputRow>>(Collections.singletonList(before));
             known = rank(before);
-            if (known < rank(rows) && !RouteChainCalm.covers(keys.length)) {
+            if (known < rank(rows) && keys.length <= RouteSmoothing.LAST_FROM_QUICK) {
                 otherKeys = keys.clone();
                 otherYaws = yaws.clone();
                 played(before, keys, yaws);
