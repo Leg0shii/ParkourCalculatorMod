@@ -18,6 +18,7 @@ final class RouteTailCatch {
     private static final double EDGE = 0.02;
     private static final double SIDE = 0.31;
     private static final double LEVEL = 1.0e-3;
+    private static final int REST_TICKS = 2;
 
     private final FastWorld[] worlds;
     private final int x;
@@ -35,8 +36,8 @@ final class RouteTailCatch {
 
     PlanSearch search(FastPlayer from, int most, BooleanSupplier stopped, RouteChainGrab.Caught caught) {
         Map<FastWorld, FastWorld> stepped = new IdentityHashMap<FastWorld, FastWorld>();
-        FastWorld[] later = new FastWorld[worlds.length];
-        for (int i = 0; i < worlds.length; i++) {
+        FastWorld[] later = new FastWorld[Math.min(worlds.length, most + REST_TICKS)];
+        for (int i = 0; i < later.length; i++) {
             later[i] = stepped.computeIfAbsent(worlds[i], this::stepped);
         }
         PlanSearch.Config c = new PlanSearch.Config();

@@ -1,0 +1,47 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+
+import java.util.Collections;
+import java.util.Locale;
+
+public final class RunProbe {
+
+    private RunProbe() {
+    }
+
+    public static void run(FastWorld world, FastWorld[] timeline, FastPlayer at, int tick, RouteGoal goal, String to) {
+        RouteChainMap map = new RouteChainMap(world, at, Collections.singletonList(goal.region()), 4, () -> false);
+        RouteChainMap.Node from = map.on(map.map.surfaceUnder(at), at.posX, at.posZ);
+        RouteChainMap.Node end = null;
+        for (RouteChainMap.Node node : map.nodes) {
+            end = node.stands() && map.name(node).contains(to) ? node : end;
+        }
+        System.out.println(String.format(Locale.ROOT, "RUN from %s (%.3f %.3f) v %.3f %.3f to %s", map.name(from), at.posX, at.posZ, at.motionX, at.motionZ, end == null ? "nothing" : map.name(end)));
+        for (int seed = 0; end != null && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
+            long t0 = System.nanoTime();
+            StringBuilder out = new StringBuilder();
+            RouteTailRun run = new RouteTailRun(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), map.together(from), map.place(end), seed, () -> false);
+            run.landings(8, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
+            System.out.println(String.format(Locale.ROOT, "RUN seed %d %.2f s %.2fM%s", seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, out));
+        }
+    }
+
+    private static String grounds(FastWorld[] worlds, FastPlayer start, int tick, RouteTailRun.Arrival a) {
+        FastPlayer p = start.copy();
+        de.legoshi.parkourcalc.core.fastsim.Movement189 movement = de.legoshi.parkourcalc.core.fastsim.Movement189.on(worlds[0]);
+        StringBuilder out = new StringBuilder();
+        boolean ground = p.onGround;
+        for (int t = 0; t < a.keys.length; t++) {
+            p.yaw = a.yaws[t];
+            movement.world(worlds[Math.min(worlds.length - 1, tick + t)]);
+            movement.tick(p, a.keys[t]);
+            if (p.onGround != ground) {
+                out.append(String.format(Locale.ROOT, " %s%d(%.2f %.2f)", p.onGround ? "+" : "-", t + 1, p.posX, p.posZ));
+            }
+            ground = p.onGround;
+        }
+        return out.toString();
+    }
+}

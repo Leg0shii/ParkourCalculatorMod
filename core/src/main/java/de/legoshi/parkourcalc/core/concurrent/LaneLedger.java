@@ -20,6 +20,7 @@ public final class LaneLedger {
         public final String lane;
         private long nanos;
         private long bytes;
+        private long before;
 
         private Entry(String lane) {
             this.lane = lane;
@@ -36,6 +37,7 @@ public final class LaneLedger {
         private void add(Entry other) {
             nanos += other.nanos;
             bytes += other.bytes;
+            before += other.before;
         }
     }
 
@@ -64,6 +66,7 @@ public final class LaneLedger {
     private final Map<String, Entry> lanes = new HashMap<String, Entry>();
     private final Map<Long, Seen> seen = new HashMap<Long, Seen>();
     private volatile double seconds;
+    private volatile boolean marked;
 
     private static Method bytes() {
         try {
@@ -92,6 +95,11 @@ public final class LaneLedger {
 
     public double seconds() {
         return seconds;
+    }
+
+    public synchronized void mark() {
+        marked = true;
+        for (Entry e : lanes.values()) e.before = e.nanos;
     }
 
     synchronized void look(Thread own, String lane) {
@@ -139,11 +147,14 @@ public final class LaneLedger {
     public String text() {
         Entry all = new Entry("all");
         StringBuilder sb = new StringBuilder();
+        StringBuilder late = new StringBuilder();
         for (Entry e : entries()) {
             all.add(e);
             sb.append(", ").append(line(e));
+            double after = (e.nanos - e.before) / 1.0e9;
+            if (after >= 0.1) late.append(String.format(Locale.ROOT, ", %s %.1f", e.lane, after));
         }
-        return line(all) + sb;
+        return line(all) + sb + (marked ? String.format(Locale.ROOT, " | after the last gain: all %.1f s", (all.nanos - all.before) / 1.0e9) + late : "");
     }
 
     private static String line(Entry e) {
