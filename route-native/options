@@ -4,3 +4,5 @@
 --initialize-at-build-time=de.legoshi.parkourcalc.core.fastsim,de.legoshi.parkourcalc.core.routesearch,de.legoshi.parkourcalc.core.sim,de.legoshi.parkourcalc.core.anglesolver,de.legoshi.parkourcalc.core.ui.InputRow$Key
 --initialize-at-run-time=de.legoshi.parkourcalc.core.routesearch.RouteAhead,de.legoshi.parkourcalc.core.fastsim.RowsReturn,de.legoshi.parkourcalc.core.fastsim.ExactSpan,de.legoshi.parkourcalc.core.routesearch.RouteChain,de.legoshi.parkourcalc.core.routesearch.RouteSearch,de.legoshi.parkourcalc.core.anglesolver.solver.WorkDeadline
 -R:+ExitOnOutOfMemoryError
+-H:+UnlockExperimentalVMOptions
+-H:InitialCollectionPolicy=Proportionate

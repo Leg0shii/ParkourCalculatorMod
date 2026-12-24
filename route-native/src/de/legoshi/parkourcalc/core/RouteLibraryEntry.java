@@ -25,7 +25,7 @@ final class RouteLibraryEntry {
                 }
             }
             String memory = System.getenv(RouteLibrary.MEMORY);
-            if (memory != null) RouteLibraryMemory.follow(Long.parseLong(memory));
+            if (memory != null) RouteLibraryMemory.most(Long.parseLong(memory));
             RouteHelperMain.main(new String[0]);
         } catch (Throwable t) {
             t.printStackTrace();
