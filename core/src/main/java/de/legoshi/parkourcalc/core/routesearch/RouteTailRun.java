@@ -45,7 +45,7 @@ final class RouteTailRun {
     private static final double APART_SPEED = 0.08;
     private static final double RIM = 0.2;
     private static final double SAME = 0.01;
-    private static final double WEAK = 0.2;
+    static final double WEAK = 0.2;
     private static final double STEP_UP = 0.6;
     private static final double STEP_AWAY = 0.35;
     private static final boolean STEPS = !"false".equals(System.getProperty("pkc.route.chainSteps"));

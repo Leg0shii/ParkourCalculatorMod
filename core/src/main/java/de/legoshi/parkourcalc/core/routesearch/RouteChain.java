@@ -187,6 +187,7 @@ public final class RouteChain {
     private static final int RERUN_SCATTER = 4;
     private static final int RERUN_APART = 4;
     private static final int MOST_RERUNS = 12;
+    private static final boolean AFRESH = !"false".equals(System.getProperty("pkc.route.chainAfresh"));
     private static final boolean FOREMOST_FIRST = !"false".equals(System.getProperty("pkc.route.chainForemostFirst"));
     private static final int RERUN_SHARE = Integer.getInteger("pkc.route.chainRerunShare", 4);
     private static final long FOLLOW_NANOS = Long.getLong("pkc.route.chainFollowMillis", 3000L) * 1_000_000L;
@@ -329,6 +330,7 @@ public final class RouteChain {
         boolean beaten;
         int looks;
         boolean lent;
+        boolean afresh;
         boolean swam;
         boolean early;
         boolean aloft;
@@ -703,6 +705,10 @@ public final class RouteChain {
                     run.knows(flown(), warm || tries > MOST_RUNS);
                 }
                 run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
+                if (AFRESH && run.landed().isEmpty() && (warm || tries > MOST_RUNS) && !over() && !flown().get().isEmpty() && afresh(from)) {
+                    run.knows(flown(), false);
+                    run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
+                }
                 config.crew.flies(flight(), run.landed());
                 work += run.work;
                 missed = run.miss;
@@ -856,7 +862,7 @@ public final class RouteChain {
             }
             double nearest = Double.POSITIVE_INFINITY;
             for (int seed = 0; seed < HOPS_AT_ONCE && landed == Integer.MAX_VALUE && !over(); seed++) {
-                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(between), map.place(to), hopped++, HOPS_WORK, RouteChain.this::over);
+                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(between), map.place(to), hopped++, HOPS_WORK, RouteChain.this::over).springs(map.least(between, to));
                 run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
                 work += run.work;
                 nearest = Math.min(nearest, run.miss);
@@ -2076,6 +2082,12 @@ public final class RouteChain {
         best.tries = best.from.warmed.size();
         legs.add(best);
         return best;
+    }
+
+    private synchronized boolean afresh(Stop from) {
+        boolean first = !from.afresh;
+        from.afresh = true;
+        return first;
     }
 
     private void ran(Leg leg) {

@@ -111,6 +111,7 @@ final class RouteTailHops {
     private final double[] onward;
     private final long most;
     private float[] bending;
+    private double needed = Double.NEGATIVE_INFINITY;
     private int ticks;
     private double takeoffX;
     private double takeoffZ;
@@ -354,6 +355,11 @@ final class RouteTailHops {
         return Math.max(LEAST, nearest);
     }
 
+    RouteTailHops springs(double bounce) {
+        this.needed = bounce;
+        return this;
+    }
+
     RouteTailHops against(PlanLadder ladder) {
         double x = ladder.normalX == 0 ? rung.min.x : ladder.wall;
         double z = ladder.normalZ == 0 ? rung.min.z : ladder.wall;
@@ -405,7 +411,10 @@ final class RouteTailHops {
             double off = away(p, onto);
             boolean over = p.posY > onto.get(0).min.y + SAME;
             if (p.onGround) {
-                boolean on = (off < 2.0 * CELL || leap + 1 < leaps && before < 2.0 * CELL) && Math.abs(p.posY - onto.get(0).min.y) < SAME || RouteTailRun.steps(p, onto.get(0), off, worlds.apply(ticks));
+                boolean on = (off < 2.0 * CELL || leap + 1 < leaps && before < 2.0 * CELL) && Math.abs(p.posY - onto.get(0).min.y) < SAME || (leap + 1 < leaps || needed == Double.NEGATIVE_INFINITY) && RouteTailRun.steps(p, onto.get(0), off, worlds.apply(ticks));
+                if (on && leap + 1 == leaps && p.motionY < needed) {
+                    return RouteTailRun.WEAK * (1.0 + needed - p.motionY);
+                }
                 return on ? 0.0 : Math.max(LEAST, Math.min(nearest, off + Math.abs(p.posY - onto.get(0).min.y)));
             }
             nearest = over ? Double.POSITIVE_INFINITY : Math.min(nearest, above ? before : off + onto.get(0).min.y - p.posY);
