@@ -63,6 +63,7 @@ public final class ControllerBench {
     }
 
     public static void main(String[] args) throws Exception {
+        if (System.getProperty("pkc.route.helper") == null) System.setProperty("pkc.route.helper", "false");
         if (!"wall".equals(System.getProperty("pkc.ctl.clock", "fair"))
                 && !(ControllerBench.class.getClassLoader().getClass().getName().equals(RouteClock.Loader.class.getName()))) {
             ClassLoader fair = new RouteClock.Loader(ControllerBench.class.getClassLoader());
