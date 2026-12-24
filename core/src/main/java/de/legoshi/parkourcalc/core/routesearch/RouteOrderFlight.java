@@ -33,6 +33,7 @@ final class RouteOrderFlight {
     private static final double REACH = 0.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final boolean STEPS_HOLD = Boolean.parseBoolean(System.getProperty("pkc.order.stepsHold", String.valueOf(RouteOrder.LEDGES)));
     private static final boolean STEPS_CLEAR = !"false".equals(System.getProperty("pkc.order.stepsClear"));
     private static final boolean BUMPS_BORNE = !"false".equals(System.getProperty("pkc.order.bumpsBorne"));
     private static final double LOOSE = 100.0;
@@ -633,7 +634,8 @@ final class RouteOrderFlight {
                 continue;
             }
             lands[end - 1] = true;
-            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
+            boolean stepped = STEPS_HOLD && leg.exit == WindowContact.Exit.STEP && leg.floor < 0 && leaves == end - 1 && at.steps();
+            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : stepped ? stands.get(end - 1) : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
                 stands.set(end, tops(to));
                 low[end - 1] = leg.floor >= 0 ? Math.min(y[end - 1], map.surfaces[leg.floor].height) : Math.max(y[end - 1], y[end]);

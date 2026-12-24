@@ -518,7 +518,7 @@ final class RouteChainOrders {
     }
 
     boolean step(boolean widely) {
-        if (rests()) {
+        if (went() || rests()) {
             return true;
         }
         if (RouteOrderWater.ON && swam()) {
@@ -658,7 +658,7 @@ final class RouteChainOrders {
                     trace("BEFORE THE WATER " + from.length() + " to " + way.keys.length + (whole == null ? " not joined" : " joined in " + whole.keys.length));
                 }
                 if (whole == null) {
-                    onwards(from, keys, yaws);
+                    later(from, keys, yaws);
                     return;
                 }
                 keys = whole.keys;
@@ -740,10 +740,44 @@ final class RouteChainOrders {
         return new RouteChainSeams.Landing(new AABB(new Vec3dCore(Math.min(area[0], p.posX) - reach, p.posY, Math.min(area[2], p.posZ) - reach), new Vec3dCore(Math.max(area[1], p.posX) + reach, p.posY, Math.max(area[3], p.posZ) + reach)));
     }
 
-    private void onwards(Way from, int[] keys, float[] yaws) {
+    private static final int MOST_ARRIVALS = 3;
+    private final List<Runnable> arrivals = new ArrayList<Runnable>();
+    private boolean arriving;
+
+    private void later(Way from, int[] keys, float[] yaws) {
         if (!RouteOrderDives.ONWARDS) {
             return;
         }
+        synchronized (this) {
+            arrivals.add(() -> onwards(from, keys, yaws));
+            if (arrivals.size() > MOST_ARRIVALS) {
+                arrivals.remove(0);
+            }
+        }
+    }
+
+    private boolean went() {
+        Runnable arrival;
+        synchronized (this) {
+            if (arrivals.isEmpty() || arriving || over.getAsBoolean()) {
+                return false;
+            }
+            arrival = arrivals.remove(arrivals.size() - 1);
+            arriving = true;
+        }
+        long t0 = System.nanoTime();
+        try {
+            arrival.run();
+        } finally {
+            synchronized (this) {
+                arriving = false;
+                spent += System.nanoTime() - t0;
+            }
+        }
+        return true;
+    }
+
+    private void onwards(Way from, int[] keys, float[] yaws) {
         long t0 = System.nanoTime();
         FastPlayer at = from.states[from.begins].copy();
         Movement189 movement = Movement189.on(worlds.apply(from.begins));
