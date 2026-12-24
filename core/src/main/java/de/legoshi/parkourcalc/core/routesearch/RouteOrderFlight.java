@@ -1962,6 +1962,10 @@ final class RouteOrderFlight {
     }
 
     private Integer turned(double[] b, int t, boolean crosses) {
+        Integer seen = !ties || !ROUNDING || t < 1 ? null : crosses ? rounding(t, b) : following(t, b);
+        if (seen != null) {
+            return seen;
+        }
         Integer known = turns.isEmpty() ? null : turns.get(corner(b, crosses ? -t : t));
         double[] path = known != null || t < 0 || t >= paths.length ? null : paths[t];
         return path == null || !beside(b, path) ? known : (Integer) (crosses ? crossing(b, path) : nearestSide(b, path));
@@ -3092,6 +3096,13 @@ final class RouteOrderFlight {
                 first = known == null ? first : known >= 2;
                 alongX = KEEPS && known != null && known < 2 ? known : alongX;
                 alongZ = KEEPS && known != null && known >= 2 ? known : alongZ;
+                Integer rounds = told || !ties || !ROUNDING ? null : rounding(t, b);
+                if (rounds != null && (rounds < 2 || t - 1 > done)) {
+                    known = rounds;
+                    first = rounds >= 2;
+                    alongX = first ? alongX : rounds;
+                    alongZ = first ? rounds : alongZ;
+                }
                 if (FITTING && !told && shut(first ? t - 1 : t, first ? alongZ : alongX, b) && (first || t - 1 > done) && !shut(first ? t : t - 1, first ? alongX : alongZ, b)) {
                     first = !first;
                     known = null;
@@ -3755,6 +3766,26 @@ final class RouteOrderFlight {
             double clear = (side & 1) == 0 ? at - face(b, side) : face(b, side) - at;
             if ((clear > most || ties && clear > most - ALIKE_CLEAR && best != null && clear > -SAME_SIDE && onward(t, b, side) > onward(t, b, best)) && !(ties && best != null && clear < most + ALIKE_CLEAR && onward(t, b, side) < onward(t, b, best)) && !(shuns && best != null && buried(tick, b, side))) {
                 most = Math.max(most, clear);
+                best = side;
+            }
+        }
+        return best;
+    }
+
+    private static final boolean ROUNDING = !"false".equals(System.getProperty("pkc.order.rounding"));
+
+    private Integer rounding(int tick, double[] b) {
+        int t = offset + tick;
+        if (follows == null || real != null || t < 1 || t >= follows.length || follows[t] == null || follows[t - 1] == null) {
+            return null;
+        }
+        Integer best = null;
+        double most = -SAME_SIDE;
+        for (int side = 0; side < RouteOrderDual.SIDES; side++) {
+            double at = side < 2 ? follows[t][0] : follows[t - 1][1];
+            double clear = (side & 1) == 0 ? at - face(b, side) : face(b, side) - at;
+            if (clear > most) {
+                most = clear;
                 best = side;
             }
         }
