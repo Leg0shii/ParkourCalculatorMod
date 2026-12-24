@@ -170,21 +170,32 @@ final class ProofRuleLines {
 
     static boolean hidden(List<FastWorld> worlds, double[] box, int side, boolean lowFace, int x, int y, int z) {
         double face = lowFace ? box[side] : box[side + 3];
-        int cross = 2 - side;
         for (int back = 0; back <= 1; back++) {
             int step = lowFace ? -back : back;
             int bx = side == 0 ? x + step : x;
             int bz = side == 0 ? z : z + step;
             for (int by = y - 1; by <= y; by++) {
                 BlockKind kind = worlds.get(0).at(bx, by, bz);
-                if (kind.boxCount == 0 || kinds(worlds, bx, by, bz).size() != 1) continue;
+                if (kind.boxCount == 0 || !always(worlds, kind, bx, by, bz)) continue;
                 for (int q = 0; q < kind.boxCount; q++) {
-                    double[] a = box(kind, q, bx, by, bz);
-                    boolean across = lowFace ? a[side] < face && a[side + 3] >= face : a[side + 3] > face && a[side] <= face;
-                    if (across && a[1] <= box[1] && a[4] >= box[4] && a[cross] <= box[cross] && a[cross + 3] >= box[cross + 3]) return true;
+                    if (covers(kind.boxes, q * 6, box, face, side, lowFace, side == 0 ? bx : bz, by, side == 0 ? bz : bx)) return true;
                 }
             }
         }
         return false;
+    }
+
+    private static boolean covers(double[] b, int o, double[] box, double face, int side, boolean lowFace, double along, double up, double beside) {
+        double from = along + b[o + side];
+        double to = along + b[o + side + 3];
+        if (lowFace ? from >= face || to < face : to <= face || from > face) return false;
+        if (up + b[o + 1] > box[1] || up + b[o + 4] < box[4]) return false;
+        int cross = 2 - side;
+        return beside + b[o + cross] <= box[cross] && beside + b[o + cross + 3] >= box[cross + 3];
+    }
+
+    private static boolean always(List<FastWorld> worlds, BlockKind first, int x, int y, int z) {
+        for (int i = 1; i < worlds.size(); i++) if (worlds.get(i).at(x, y, z) != first) return false;
+        return true;
     }
 }
