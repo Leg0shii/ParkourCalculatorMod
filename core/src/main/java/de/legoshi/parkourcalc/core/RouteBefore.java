@@ -85,6 +85,7 @@ final class RouteBefore {
     private void keep(List<InputRow> rows, boolean finished, boolean derived, RouteHelperWire.State state) {
         double seconds = (System.nanoTime() - began) / 1.0e9;
         note = String.format(Locale.ROOT, "%s %d ticks in %.1fs", finished ? "finished" : "stopped", rows == null ? 0 : rows.size(), seconds);
+        System.out.println("[PKC-ROUTE] before the press: " + note);
         if (rows == null || rows.isEmpty()) return;
         RouteKeeper.Ask from = ask;
         crew.urgent("pkc-route-before-keeps", () -> {
