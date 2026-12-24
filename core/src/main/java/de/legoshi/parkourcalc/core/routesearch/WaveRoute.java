@@ -1740,13 +1740,20 @@ public final class WaveRoute {
 
     private List<InputRow> lastSmoothed(List<InputRow> rows, int[] keys, float[] yaws) {
         WaveYaw.dropIdleJumps(world, worlds, origin(), keys, yaws);
+        int[] otherKeys = null;
+        float[] otherYaws = null;
         List<InputRow> before = shownBefore;
         if (before != null && before.size() == rows.size() && lands(before)) {
             calmChoices = new ArrayList<List<InputRow>>(Collections.singletonList(before));
             if (rank(before) < rank(rows)) {
+                if (!RouteChainCalm.covers(keys.length)) {
+                    otherKeys = keys.clone();
+                    otherYaws = yaws.clone();
+                }
                 played(before, keys, yaws);
             }
         }
+        double known = Double.MAX_VALUE;
         long core = RouteSmoothing.lastNanos(keys.length);
         long most = RouteSmoothing.lastMostNanos(keys.length);
         StringBuilder told = new StringBuilder();
@@ -1754,9 +1761,17 @@ public final class WaveRoute {
             RouteSmoother.Task task = new RouteSmoother.Task(world, worlds, origin(), reach(), calmRect(), viaTick, via, keys, yaws,
                     Math.min(threads, RouteSmoothing.THREADS), core, this::wrappedUp);
             RouteSmoothing round = new RouteSmoothing(RouteSmoothing.fresh(), task, this::writtenOut, this::show);
+            round.below(known);
             double from = round.least();
             told.append(round.run()).append("; ");
-            if (!(round.least() < from * (1.0 - RouteSmoothing.LAST_GAIN)) || calmChoices.isEmpty()) {
+            known = round.least();
+            if (otherKeys != null) {
+                keys = otherKeys;
+                yaws = otherYaws;
+                otherKeys = null;
+                continue;
+            }
+            if (!(known < from * (1.0 - RouteSmoothing.LAST_GAIN)) || calmChoices.isEmpty()) {
                 break;
             }
             played(calmChoices.get(0), keys, yaws);

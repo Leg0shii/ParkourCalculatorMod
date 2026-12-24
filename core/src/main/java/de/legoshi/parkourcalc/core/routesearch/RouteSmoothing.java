@@ -90,6 +90,10 @@ public final class RouteSmoothing {
         return least;
     }
 
+    void below(double known) {
+        least = Math.min(least, known);
+    }
+
     static long coreNanos(int ticks) {
         return (long) (CORE_NANOS * Math.max(1.0, ticks / TICKS));
     }
