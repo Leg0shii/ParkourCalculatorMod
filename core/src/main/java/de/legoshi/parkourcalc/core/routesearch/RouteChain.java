@@ -403,6 +403,7 @@ public final class RouteChain {
         long work;
         long booked;
         long nanos;
+        long charged;
         long sliced;
         boolean opened;
         boolean before;
@@ -1262,6 +1263,10 @@ public final class RouteChain {
     }
 
     private void handOver(boolean first) {
+        if (first && map.prior) {
+            map.prior = false;
+            map.aim(goal.region());
+        }
         for (Stop stop : first ? stops : new ArrayList<Stop>()) {
             seams.reached(stop.player, keys(stop), yaws(stop), stop.node.left);
         }
@@ -1348,6 +1353,11 @@ public final class RouteChain {
             result.work += map.work();
             result.note = note.toString();
             return result;
+        }
+        if (RouteChainPrior.ON && given.isEmpty()) {
+            map.prior = true;
+            map.aim(goal.region());
+            note(String.format(Locale.ROOT, "prior left %.0f", map.start.left));
         }
         if (given.isEmpty() || !config.onlyGiven) {
             root = new Stop(null, origin.copy(), new int[0], new float[0], map.start);
@@ -2419,6 +2429,10 @@ public final class RouteChain {
         if (lesson != null) {
             return lesson;
         }
+        Leg cheap = !RouteChainPrior.CHEAPEST || settled() || !given.isEmpty() || ++cheapTurn % RouteChainPrior.REST == 0 ? null : cheapest();
+        if (cheap != null) {
+            return cheap;
+        }
         Leg foremost = settled() || !FOREMOST_FIRST || PIONEERS <= 0 ? null : pioneer(least());
         if (foremost != null) {
             return foremost;
@@ -2514,6 +2528,86 @@ public final class RouteChain {
             Leg leg = ready(from(best));
             if (leg != null) {
                 return leg;
+            }
+        }
+    }
+
+    private int cheapTurn;
+    private final Map<List<Object>, Double> dries = new HashMap<List<Object>, Double>();
+
+    private void charges(Leg leg) {
+        if (!RouteChainPrior.CHEAPEST || leg.to == null || settled()) {
+            return;
+        }
+        double seconds = (leg.nanos - leg.charged) / 1.0e9;
+        leg.charged = leg.nanos;
+        if (leg.landed < Integer.MAX_VALUE) {
+            dries.remove(key(leg.from, leg.to));
+        } else {
+            dries.merge(key(leg.from, leg.to), seconds, Double::sum);
+        }
+        map.dries(leg.from.node, leg.to, leg.landed < Integer.MAX_VALUE ? -1.0 : seconds);
+    }
+
+    private double costs(Stop from, RouteChainMap.Node to, int ticks, boolean swims) {
+        return RouteChainPrior.seconds(from.node, to, ticks, swims) + RouteChainPrior.dry(dries.getOrDefault(key(from, to), 0.0), Math.min(3, failed.getOrDefault(key(from, to), 0))) + RouteChainPrior.TICK * (from.tick + ticks) + (to.bare == 0.0 ? 0.0 : to.work);
+    }
+
+    private Leg cheapest() {
+        map.works();
+        while (true) {
+            Leg leg = null;
+            double least = Double.POSITIVE_INFINITY;
+            for (Leg at : legs) {
+                if (at.busy || at.done || at.looks || at.landed < Integer.MAX_VALUE || at.to == null || !usable(at.from) || at.waits() || at.hopeless()) {
+                    continue;
+                }
+                double value = costs(at.from, at.to, at.least, at.swims);
+                if (value < least) {
+                    least = value;
+                    leg = at;
+                }
+            }
+            Stop from = null;
+            RouteChainMap.Reached to = null;
+            for (Stop stop : stops) {
+                if (!usable(stop)) {
+                    continue;
+                }
+                if (stop.ahead == null) {
+                    double value = RouteChainPrior.LOOK + RouteChainPrior.TICK * stop.tick + stop.node.work;
+                    if (value < least) {
+                        least = value;
+                        from = stop;
+                        to = null;
+                    }
+                    continue;
+                }
+                for (RouteChainMap.Reached at : stop.ahead) {
+                    double value = tried(stop, at) ? Double.POSITIVE_INFINITY : costs(stop, at.node, at.tick, at.swims);
+                    if (value < least && value(stop, at) < Double.POSITIVE_INFINITY) {
+                        least = value;
+                        from = stop;
+                        to = at;
+                    }
+                }
+            }
+            if (from == null) {
+                return leg;
+            }
+            if (to == null) {
+                return from(from);
+            }
+            if (GRABS && !from.climbed) {
+                from.climbed = true;
+                climb(from);
+                continue;
+            }
+            Leg fresh = leg(from, to);
+            from.tries++;
+            legs.add(fresh);
+            if (ready(fresh) != null) {
+                return fresh;
             }
         }
     }
@@ -3107,6 +3201,7 @@ public final class RouteChain {
         busy--;
         leg.busy = false;
         leg.front = false;
+        charges(leg);
         if (leg.leads) {
             leg.leads = false;
             leg.led += WorkClock.nanos() - leg.sliced;
