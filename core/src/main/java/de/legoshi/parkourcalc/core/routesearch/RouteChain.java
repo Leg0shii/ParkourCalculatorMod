@@ -175,6 +175,7 @@ public final class RouteChain {
     private static final double BOUNCED_NEAR = 0.8;
     private static final int RUSH_GRABS = Integer.getInteger("pkc.route.rushGrabs", 4);
     private static final int RUSH_REACHES = Integer.getInteger("pkc.route.rushReaches", 2);
+    private static final boolean RUSH_NEAR = !"false".equals(System.getProperty("pkc.route.rushNear"));
     private static final boolean RUSH_LIFTS = !"false".equals(System.getProperty("pkc.route.rushLifts"));
     private static final long HELD_CPU = Long.getLong("pkc.route.rushHeldMs", 1000L) * 1_000_000L;
     private static final boolean RUSH_FRESH = !"false".equals(System.getProperty("pkc.route.rushFresh"));
@@ -2899,6 +2900,7 @@ public final class RouteChain {
         final RouteChainMap.Node to;
         final double ticks;
         double rank;
+        double near;
         int place;
 
         private Rush(Stop from, RouteChainMap.Node to, double ticks) {
@@ -2913,7 +2915,8 @@ public final class RouteChain {
     }
 
     private final PriorityQueue<Rush> rushes = new PriorityQueue<Rush>((a, b) -> Double.compare(a.rank, b.rank));
-    private final PriorityQueue<Rush> freshest = new PriorityQueue<Rush>((a, b) -> a.place != b.place ? Integer.compare(b.place, a.place) : Double.compare(a.rank, b.rank));
+    private final PriorityQueue<Rush> freshest = new PriorityQueue<Rush>((a, b) -> a.near != b.near ? Double.compare(a.near, b.near) : a.place != b.place ? Integer.compare(b.place, a.place) : Double.compare(a.rank, b.rank));
+    private final Map<Object, Double> nears = new HashMap<Object, Double>();
     private final Map<Object, Integer> places = new HashMap<Object, Integer>();
     private final Map<List<Object>, Integer> freshTo = new HashMap<List<Object>, Integer>();
     private final List<Rush> freshLater = new ArrayList<Rush>();
@@ -2964,6 +2967,7 @@ public final class RouteChain {
             }
         }
         int place = places.computeIfAbsent(spotOf(stop.node), k -> places.size());
+        double near = RUSH_NEAR ? nears.computeIfAbsent(spotOf(stop.node), k -> stop.node.bare) : 0.0;
         for (Map.Entry<RouteChainMap.Node, Double> one : all.entrySet()) {
             Rush rush = new Rush(stop, one.getKey(), one.getValue());
             rush.rank = rank(rush);
@@ -2973,6 +2977,7 @@ public final class RouteChain {
             if (RUSH_FRESH) {
                 rush = new Rush(stop, one.getKey(), one.getValue());
                 rush.place = place;
+                rush.near = near;
                 rush.rank = rush.ticks + RUSH_GREED * rush.to.left;
                 freshest.add(rush);
             }
