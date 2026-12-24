@@ -146,9 +146,9 @@ public final class RouteSearchController {
     private static final int TAIL_THREADS = Integer.getInteger("pkc.route.tailThreads", 0);
     private static final int MOST_THREADS = Integer.getInteger("pkc.route.threads", 14);
     private static final int CORES_PER_FREE = 6;
-    private static final Map<String, Double> SHARES_ENGINE = shares("pkc.route.sharesEngine", "field:20,snapshot:20,staged:12,engine:6,engine-beside:4,calm:4");
+    private static final Map<String, Double> SHARES_ENGINE = shares("pkc.route.sharesEngine", "field:20,snapshot:20,staged:12,staged-retry:12,engine:6,engine-beside:4,calm:4");
     private static final Map<String, Double> SHARES_BEFORE = shares("pkc.route.sharesBefore",
-            "field:20,snapshot:20,plan:8,press:8,hop:8,staged:8,front-narrow:6,chain:4,search:2,tails:2,lander:2,front-lander:2,front-beam:1,front-retry:1,probe:1,exact:0.5");
+            "field:20,snapshot:20,plan:8,press:8,hop:8,staged:8,staged-retry:8,front-narrow:6,chain:4,search:2,tails:2,lander:2,front-lander:2,front-beam:1,front-retry:1,probe:1,exact:0.5");
     private static final Map<String, Double> SHARES_FAR = shares("pkc.route.sharesFar",
             "field:20,snapshot:20,chain:16,plan:2,press:8,hop:1,staged:2,front-narrow:0.5,search:0.5,tails:0.5,lander:1,front-lander:1,front-beam:0.2,front-retry:0.2,probe:0.5,exact:0.2");
     private static final boolean FAR_WITHOUT_PLAN = !"false".equals(System.getProperty("pkc.route.farWithoutPlan"));
