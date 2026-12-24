@@ -85,6 +85,7 @@ public final class RouteSearchController {
     private static final int STAGED_LANDERS = 2;
     private static final long STAGED_BESIDE_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedBesideSims", "30")) * 1e6);
     private static final long STAGED_BESIDE_DELAY_NANOS = Long.getLong("pkc.route.stagedBesideDelayMs", 2000L) * 1_000_000L;
+    private static final boolean STAGED_STAYS = Boolean.getBoolean("pkc.route.stagedStays");
     private static final int STAGED_RETRY_ROWS = Integer.getInteger("pkc.route.stagedRetryRows", 4);
     private static final int STAGED_RETRY_LEAD = Integer.getInteger("pkc.route.stagedRetryLead", 4);
     private static final long STAGED_RETRY_QUICK_SIMS = (long) (Double.parseDouble(System.getProperty("pkc.route.stagedRetryQuickSims", "3")) * 1e6);
@@ -5492,7 +5493,7 @@ public final class RouteSearchController {
             String firstFrom = landedFirst == null ? "" : landedSource(landedFirst);
             if (landedFirst != null || current.status() == RouteSearch.Status.FOUND) {
                 stopProbe();
-                if (!frontWon) stopStaged();
+                if (!frontWon || LIMIT > 0 && !STAGED_STAYS && firstFrom.startsWith("plan")) stopStaged();
                 stopFront(hopCarry && portfolio && frontWon && "front hop".equals(firstFrom));
             }
             if (landedFirst != null && seed == null) {
