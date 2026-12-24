@@ -257,6 +257,8 @@ public final class RouteSearchController {
     private static final long TRIM_SWAP_NANOS = 3_000_000_000L;
     private static final boolean TRIM_EARLY = !"false".equals(System.getProperty("pkc.route.improveEarly"));
     private static final boolean TRIM_LEAN = !"false".equals(System.getProperty("pkc.route.improveLean"));
+    private static final long TRIM_LONG_ROW_NANOS = Long.getLong("pkc.route.trimLongRowMs", 400L) * 1_000_000L;
+    private static final long TRIM_LONG_QUIET_NANOS = Long.getLong("pkc.route.trimLongQuietMs", 18_000L) * 1_000_000L;
     private static final double TRIM_REACH = 0.1;
     private static final double TRIM_HEIGHT = 1.0e-6;
     private static final int MOST_AFTER = 1002;
@@ -385,6 +387,7 @@ public final class RouteSearchController {
     private volatile WaveRoute windowing;
     private volatile WaveRoute swapping;
     private volatile boolean trimCovered;
+    private volatile boolean trimChained;
     volatile boolean rowsPlan = !"false".equals(System.getProperty("pkc.route.rowsPlan"));
     volatile boolean swapLane = !"false".equals(System.getProperty("pkc.route.swapLane"));
     private List<InputRow> plainBest;
@@ -1695,6 +1698,7 @@ public final class RouteSearchController {
         compressor = null;
         wave = null;
         trimCovered = false;
+        trimChained = false;
         worker = crew.thread("pkc-route-shorten", () -> trimWorker(human, f, index, patches, g, template, startPos));
         worker.start();
     }
@@ -6124,12 +6128,17 @@ public final class RouteSearchController {
     }
 
     private boolean trimSettled(int ticks) {
-        return TRIM_LEAN && trimCovered && ticks < CALM_TAKES_LONG;
+        return TRIM_LEAN && (trimChained || trimCovered && ticks < CALM_TAKES_LONG);
     }
 
     private boolean trimGainsAreOver() {
         return TRIM_EARLY && feed.ticks() > 0 && feed.ticks() < CALM_TAKES_LONG && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS
                 && feed.quietNanos() > earlyQuiet(feed.gainSeconds());
+    }
+
+    private boolean trimTimeIsUp(long until, long longUntil) {
+        if (!TRIM_LEAN || !RowsPlan.tooLong(feed.ticks())) return System.nanoTime() > until;
+        return System.nanoTime() > longUntil || feed.quietNanos() > Math.max(TRIM_LONG_QUIET_NANOS, (long) (feed.gainSeconds() * 1.0e9));
     }
 
     private boolean provenEnough(List<InputRow> rows) {
@@ -6138,13 +6147,14 @@ public final class RouteSearchController {
 
     private boolean planTrim(final InputRow template, final List<InputRow> old, FastRoute f) throws InterruptedException {
         final long until = System.nanoTime() + Math.max(TRIM_PLAN_NANOS, old.size() * TRIM_ROW_NANOS);
+        final long longUntil = Math.max(until, System.nanoTime() + old.size() * TRIM_LONG_ROW_NANOS);
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final WaveRoute swaps = waveOn(template);
         final int swapThreads = Math.max(1, workerCount() / SWAP_SHARE);
         RowsPlan.Config c = new RowsPlan.Config();
         c.threads = Math.max(1, workerCount() - swapThreads);
         c.shortest = () -> feed.ticks();
-        c.cancelled = () -> portfolioStopped || System.nanoTime() > until || provenEnough(feed.best() == null ? old : feed.best()) || trimGainsAreOver();
+        c.cancelled = () -> portfolioStopped || trimTimeIsUp(until, longUntil) || provenEnough(feed.best() == null ? old : feed.best()) || trimGainsAreOver();
         c.onRoute = rows -> feed.found(rows, "plan");
         c.thread = crew::thread;
         RowsPlan plan = new RowsPlan(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal, waveOn(template), c);
@@ -6177,6 +6187,7 @@ public final class RouteSearchController {
             SimTrace.enter(null);
         }
         trimCovered = plan.covered();
+        trimChained = plan.chained() && feed.ticks() > 0;
         stage("shorten plan [" + plan.note() + "] swap [" + swaps.swapNote() + "]", began, old.size(), bound(old.size()));
         return plan.shortest();
     }
