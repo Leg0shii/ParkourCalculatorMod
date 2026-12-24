@@ -17,7 +17,7 @@ public final class RouteSmoothing {
     public static final int THREADS = Integer.getInteger("pkc.route.smootherThreads", 1);
     private static final Supplier<RouteSmoother> SMOOTHER = chosen(CHOSEN);
     public static final boolean ON = SMOOTHER != null;
-    private static final Supplier<RouteSmoother> LAST = chosen(System.getProperty("pkc.route.smootherLast", ""));
+    private static final Supplier<RouteSmoother> LAST = chosen(System.getProperty("pkc.route.smootherLast", "SmootherChain"));
     static final boolean LAST_ON = !ON && LAST != null;
     private static final long LAST_SHORT_NANOS = Long.getLong("pkc.route.smootherLastMs", 2000L) * 1_000_000L;
     private static final long LAST_LONG_NANOS = Long.getLong("pkc.route.smootherLastLongMs", 4000L) * 1_000_000L;
@@ -88,6 +88,10 @@ public final class RouteSmoothing {
 
     double least() {
         return least;
+    }
+
+    void below(double known) {
+        least = Math.min(least, known);
     }
 
     static long coreNanos(int ticks) {
