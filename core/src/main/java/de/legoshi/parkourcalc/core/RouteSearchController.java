@@ -4202,13 +4202,17 @@ public final class RouteSearchController {
     }
 
     private boolean planAlone(RunGroup own, long now) {
-        return PLAN_ALONE > 0.0 && phase == Phase.RUNNING && feed.ticks() == 0 && pressedAt < 0 && planRun != null && !farAway()
+        return PLAN_ALONE > 0.0 && phase == Phase.RUNNING && !routeStands() && pressedAt < 0 && planRun != null && !farAway()
                 && now - searchStartedNanos < PLAN_ALONE_NANOS && own.ledger().sinceMark("plan") < PLAN_ALONE;
+    }
+
+    private boolean routeStands() {
+        return feed.ticks() > 0 || frontRows != null;
     }
 
     private String[] waiting(RunGroup own, long now) {
         if (engineRun != null) {
-            if (feed.ticks() > 0) return WAIT_AFTER_ENGINE;
+            if (routeStands()) return WAIT_AFTER_ENGINE;
             if (own.ledger().sinceMark(ENGINE_TASK) < ENGINE_ALONE && now - searchStartedNanos < 2.0e9 * ENGINE_ALONE) return WAIT_FOR_ENGINE;
         }
         return planAlone(own, now) ? WAIT_FOR_PLAN : NOBODY;
