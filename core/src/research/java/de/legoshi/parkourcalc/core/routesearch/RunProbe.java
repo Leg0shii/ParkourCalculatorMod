@@ -29,7 +29,7 @@ public final class RunProbe {
             climb(timeline == null ? new FastWorld[]{world} : java.util.Arrays.copyOfRange(timeline, tick, timeline.length), at, System.getProperty("pkc.run.climb").split(","));
             return;
         }
-        RouteChainMap map = new RouteChainMap(world, at, Collections.singletonList(goal.region()), 4, () -> false);
+        RouteChainMap map = new RouteChainMap(timeline == null ? world : timeline[Math.min(tick, timeline.length - 1)], at, Collections.singletonList(goal.region()), 4, () -> false);
         RouteChainMap.Node from = map.on(map.map.surfaceUnder(at), at.posX, at.posZ);
         RouteChainMap.Node end = null;
         for (RouteChainMap.Node node : map.nodes) {
@@ -71,7 +71,7 @@ public final class RunProbe {
         for (int seed = 0; end != null && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
             long t0 = System.nanoTime();
             StringBuilder out = new StringBuilder();
-            RouteTailRun run = new RouteTailRun(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), map.together(from), map.place(end), seed, () -> false);
+            RouteTailRun run = new RouteTailRun(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), map.together(from), map.place(end), seed, () -> false).until(Integer.getInteger("pkc.run.last", 100000) - tick);
             if (Boolean.getBoolean("pkc.run.quick")) {
                 run.quick(Long.getLong("pkc.route.chainQuickWork", 1_000_000L), !Boolean.getBoolean("pkc.run.medium"));
             }
