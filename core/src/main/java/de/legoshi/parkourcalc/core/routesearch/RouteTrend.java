@@ -31,6 +31,7 @@ public final class RouteTrend {
     private static final boolean SEAMS = Boolean.parseBoolean(System.getProperty("pkc.route.seams", "true"));
     private static final double SEAM = 2.0;
     private static final double TURNING = 0.5;
+    private static final double CAME = Double.parseDouble(System.getProperty("pkc.route.seamLeast", "3"));
     private static final double FLICK_PER_POINT = 3.0;
     private static final Weights ENERGY = new Weights(Norm.L2, 0.0, 1.0, 1.0, 0.0);
     private static final Weights EASE = new Weights(Norm.L1, 0.0, 1.0, 1.0, 0.0);
@@ -633,6 +634,10 @@ public final class RouteTrend {
         return score(origin.yaw, wrapped, place) + seam(origin, wrapped);
     }
 
+    private static double came(FastPlayer origin) {
+        return SEAMS && Math.abs(origin.turnRate) >= CAME ? origin.turnRate : 0.0;
+    }
+
     static double seam(FastPlayer origin, float[] yaws) {
         double[] wrapped = new double[yaws.length];
         for (int t = 0; t < yaws.length; t++) {
@@ -642,8 +647,8 @@ public final class RouteTrend {
     }
 
     static double seam(FastPlayer origin, double[] yaw) {
-        double came = origin.turnRate;
-        if (!SEAMS || Math.abs(came) < TURNING || yaw.length == 0) {
+        double came = came(origin);
+        if (came == 0.0 || yaw.length == 0) {
             return 0.0;
         }
         double before = origin.yaw;
@@ -771,7 +776,7 @@ public final class RouteTrend {
             this.model = model;
             n = model.n;
             backs = new int[n][][];
-            led = RouteStyle.ON || SEAMS ? origin.turnRate : 0.0;
+            led = RouteStyle.ON ? origin.turnRate : came(origin);
             cells = new RouteCells(model);
             ramp = new PlanKeysRamp(model, false);
             start = new double[2][n + 1];
