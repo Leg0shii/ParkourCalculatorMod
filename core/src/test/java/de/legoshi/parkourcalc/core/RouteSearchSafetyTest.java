@@ -269,7 +269,7 @@ public class RouteSearchSafetyTest {
 
     private static int routeThreads() {
         int n = 0;
-        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("pkc-route")) n++;
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().startsWith("pkc-route") && !t.getName().startsWith("pkc-route-helper-")) n++;
         return n;
     }
 

@@ -181,14 +181,13 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
-    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 12000L) * 1_000_000L;
+    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 7000L) * 1_000_000L;
     private static final double ENGINE_LEAST_SHARE = 0.6;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_TIRED_NANOS = Long.getLong("pkc.route.engineTiredMs", 15000L) * 1_000_000L;
     private static final double ENGINE_TIRED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.engineTiredWeight", "2"));
     private static final long EXACT_SETTLED_NANOS = Long.getLong("pkc.route.exactSettledMs", 10000L) * 1_000_000L;
     private static final long ENGINE_PATIENT_NANOS = Long.getLong("pkc.route.enginePatientMs", 8000L) * 1_000_000L;
-    private static final long ENGINE_LADDER_NANOS = Long.getLong("pkc.route.engineLadderMs", 4000L) * 1_000_000L;
     private static final long ENGINE_MIDDLE_NANOS = Long.getLong("pkc.route.engineMiddleMs", 8000L) * 1_000_000L;
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
     private static final double ENGINE_CATCH_UP = Double.parseDouble(System.getProperty("pkc.route.engineCatchUp", "1.3"));
@@ -2557,9 +2556,12 @@ public final class RouteSearchController {
         return next;
     }
 
-    private boolean isFar() {
-        int end = endIndex();
-        Vec3dCore from = end < 0 || end >= inputData.size() ? null : placeAt.apply(startIndex());
+    boolean isFar() {
+        int last = inputData.size() - 1;
+        int end = endIndex() >= 0 ? endIndex() : last >= 0 && isBlankLanding(last) ? last : solverState.getRouteEndTick();
+        boolean closes = end >= 0 && end <= last && isBlankLanding(end);
+        int start = closes ? end > 1 && isBlankLanding(end - 1) ? end - 1 : end : solverState.getRouteStartTick();
+        Vec3dCore from = end < 0 || end > last || start < 0 ? null : placeAt.apply(start);
         TickConstraints at = from == null ? null : solverState.tickConstraintsOrNull(end);
         if (at == null || at.getConstraints().isEmpty()) return false;
         AABB to = new ConstraintGoal(at.getConstraints()).region();
@@ -2570,7 +2572,12 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), isFar())) return;
+        boolean far = RouteHelper.ON && isFar();
+        if (before != null && phase == Phase.IDLE && RouteHelper.changes(far)) {
+            before.drop();
+            beforeAsked = false;
+        }
+        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), far)) return;
         if (warmupStarted || !RouteWarmup.enabled() || isRunning() || solving || !mc.isReady()) return;
         warmupStarted = true;
         Thread t = warming.thread("warmup", "pkc-route-warmup", () -> {
@@ -3871,8 +3878,8 @@ public final class RouteSearchController {
         t.start();
         boolean stages = far && !ENGINE_FAR_STAGES || staged != null;
         long stagedPast = 0L;
-        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began - onLadders(own), stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
-                && engineWaits(System.nanoTime() - began - onLadders(own), far ? longAlone : probing ? ENGINE_STAGED_NANOS : middling(own) ? ENGINE_PATIENT_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
+        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began, stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
+                && engineWaits(System.nanoTime() - began, far ? longAlone : probing ? ENGINE_STAGED_NANOS : middling(own) ? ENGINE_PATIENT_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (stagedPast == 0L && stagedRows != null) {
                 stagedPast = System.nanoTime() - began;
@@ -3914,10 +3921,6 @@ public final class RouteSearchController {
         return true;
     }
 
-    private static long onLadders(RouteEngine own) {
-        return own.onLadders() ? ENGINE_LADDER_NANOS : 0L;
-    }
-
     private static boolean middling(RouteEngine own) {
         return RouteEngine.LONG_ON && own.firstPossibleTick() >= ENGINE_LATER;
     }
@@ -3937,7 +3940,7 @@ public final class RouteSearchController {
     }
 
     private boolean engineWaits(long past, long most) {
-        return past < most || past < 2L * most && crew.running().ledger().sinceMark(ENGINE_TASK) * 1.0e9 < ENGINE_LEAST_SHARE * most;
+        return past < most || past < 2L * most && (crew.sinceGain(ENGINE_TASK) + crew.sinceGain(ENGINE_HELPS)) * 1.0e9 < ENGINE_LEAST_SHARE * most;
     }
 
     private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {
@@ -7077,7 +7080,7 @@ public final class RouteSearchController {
     }
 
     private static Throwable failure(Throwable t) {
-        return t instanceof java.util.concurrent.CancellationException ? null : t;
+        return t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException ? null : t;
     }
 
     private boolean trimSettled(int ticks) {

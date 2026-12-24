@@ -33,6 +33,8 @@ public final class RouteSmoothing {
     private static final long RESCUE_NANOS = Long.getLong("pkc.route.smootherRescueMs", 3000L) * 1_000_000L;
     private static final double RESCUE_ROUGH = Double.parseDouble(System.getProperty("pkc.route.smootherRescueFrom", "0.58"));
 
+    private static final double ROUGH_STILL = Double.parseDouble(System.getProperty("pkc.route.smootherOldFrom", "0.65"));
+
     static final class Way {
         final int[] keys;
         final float[] yaws;
@@ -93,6 +95,10 @@ public final class RouteSmoothing {
 
     static boolean rescues(double worth, int ticks) {
         return RESCUE != null && ticks <= LAST_FROM_QUICK && worth > RESCUE_ROUGH * ticks;
+    }
+
+    static boolean roughStill(double worth, int ticks) {
+        return ROUGH_STILL > 0.0 && ticks <= LAST_FROM_QUICK && worth > ROUGH_STILL * ticks;
     }
 
     static long rescueNanos(int ticks) {
