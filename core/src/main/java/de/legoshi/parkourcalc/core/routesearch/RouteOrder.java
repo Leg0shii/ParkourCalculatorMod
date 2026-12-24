@@ -4001,9 +4001,7 @@ final class RouteOrder {
                     continue;
                 }
                 PlanReach.Leg to = fall.leg.bumped() ? leg.under(fall.leg.roof) : leg;
-                for (int i = 0; i < fall.brushes; i++) {
-                    to = to.brushing(ladder, tick + fall.first + i);
-                }
+                to = to.brushing(ladder, tick + fall.first, fall.brushes);
                 land(fall.leg.floor >= 0 ? to.over(fall.leg.floor) : to, fall.surface, tick + fall.ticks, fall.cells, fall.bounce);
             }
             drop = null;
@@ -4046,9 +4044,7 @@ final class RouteOrder {
                             continue;
                         }
                         PlanReach.Leg to = fall.leg.bumped() ? next.under(fall.leg.roof) : next;
-                        for (int i = 0; i < fall.brushes; i++) {
-                            to = to.brushing(climb.ladder, later + fall.first + i);
-                        }
+                        to = to.brushing(climb.ladder, later + fall.first, fall.brushes);
                         if (at + fall.ticks > last()) {
                             continue;
                         }
