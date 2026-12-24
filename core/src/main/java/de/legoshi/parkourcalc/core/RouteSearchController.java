@@ -157,6 +157,7 @@ public final class RouteSearchController {
             "calm:20,plan:6,press:6,swap-lane:1,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
     private static final Map<String, Double> SHARES_LONG = shares("pkc.route.sharesLong",
             "chain:10,calm:1,plan:1,swap-lane:0.5,splice-lane:0.5,window-lane:0.5,unloop:1,squeeze-lane:0.3,exact:0.2,front-beam:0.2,front-narrow:0.2,front-retry:0.2,staged:0.3,search:1");
+    private static final double EXACT_LEADS = Double.parseDouble(System.getProperty("pkc.route.exactLeads", "10"));
     private static final double SWAP_OWED = Double.parseDouble(System.getProperty("pkc.route.swapOwed", "5"));
     private static final double SWAP_OWED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.swapOwedWeight", "8"));
     private static final double SWAP_LEADS = Double.parseDouble(System.getProperty("pkc.route.swapLeadsBy", "4"));
@@ -530,6 +531,7 @@ public final class RouteSearchController {
     private volatile RouteCrew crew = new RouteCrew();
     private Map<String, Double> shared;
     private double swapWeight;
+    private double exactWeight;
     private int markedTicks;
     private volatile boolean onlyCalm;
     private final RunGroup warming = new RunGroup("pkc-route-warming");
@@ -1103,7 +1105,7 @@ public final class RouteSearchController {
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
-        c.rests = () -> restsForChain() || EXACT_AFTER_NANOS > 0L && chainAlone() && feed.quietNanos() < EXACT_AFTER_NANOS;
+        c.rests = () -> restsForChain() || EXACT_AFTER_NANOS > 0L && chainAlone() && !exactLeads();
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
             if (rows == null || feed != own || portfolioStopped || exactClosed) return false;
@@ -4107,8 +4109,15 @@ public final class RouteSearchController {
         double swap = plain == null ? 0.0 : shares == SHARES_LATE && swapOwed() ? Math.max(plain, SWAP_OWED_WEIGHT)
                 : (shares == SHARES_AFTER || shares == SHARES_QUIET) && feed.lately("swap", SWAP_LATELY) ? plain * SWAP_LEADS : plain;
         if (plain != null && (shares != shared || swap != swapWeight)) own.weigh(SWAP_LANE, swap);
+        double exactly = shares == SHARES_LONG && exactLeads() ? Math.max(EXACT_LEADS, shares.getOrDefault("exact", 1.0)) : shares.getOrDefault("exact", 1.0);
+        if (shares != shared || exactly != exactWeight) own.weigh("exact", exactly);
         shared = shares;
         swapWeight = swap;
+        exactWeight = exactly;
+    }
+
+    private boolean exactLeads() {
+        return feed.quietNanos() >= EXACT_AFTER_NANOS || EXACT_LEADS > 0.0 && feed.lately("exact", 1);
     }
 
     private boolean farAway() {
