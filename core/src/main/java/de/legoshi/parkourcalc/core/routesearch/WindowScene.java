@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -97,7 +98,7 @@ final class WindowScene {
     static double distance(double[] rect, double x, double z) {
         double dx = Math.max(0.0, Math.max(rect[0] - x, x - rect[1]));
         double dz = Math.max(0.0, Math.max(rect[2] - z, z - rect[3]));
-        return Math.hypot(dx, dz) + CENTER_PULL * Math.hypot(x - (rect[0] + rect[1]) / 2.0, z - (rect[2] + rect[3]) / 2.0);
+        return Far.of(dx, dz) + CENTER_PULL * Far.of(x - (rect[0] + rect[1]) / 2.0, z - (rect[2] + rect[3]) / 2.0);
     }
 
     WindowPlan read(FastPlayer[] states, int[] keys) {

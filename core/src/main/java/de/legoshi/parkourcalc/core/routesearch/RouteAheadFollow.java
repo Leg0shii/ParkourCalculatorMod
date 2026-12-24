@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
@@ -29,7 +30,7 @@ final class RouteAheadFollow {
             this.yaw = yaw;
             this.apart = new double[LOOKS.length];
             for (int i = 0; i < apart.length; i++) {
-                apart[i] = Math.hypot(player.posX - goal.posX + LOOKS[i] * (player.motionX - goal.motionX),
+                apart[i] = Far.of(player.posX - goal.posX + LOOKS[i] * (player.motionX - goal.motionX),
                         player.posZ - goal.posZ + LOOKS[i] * (player.motionZ - goal.motionZ));
             }
         }

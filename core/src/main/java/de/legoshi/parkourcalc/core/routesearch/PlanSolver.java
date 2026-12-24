@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -1148,7 +1149,7 @@ final class PlanSolver {
         for (int t = 0; t < n; t++) {
             double[] a = c.trail[Math.max(0, t - 1)];
             double[] b = c.trail[Math.min(n, t + LOOK_AHEAD)];
-            boolean still = Math.hypot(b[0] - a[0], b[1] - a[1]) < STANDSTILL;
+            boolean still = Far.of(b[0] - a[0], b[1] - a[1]) < STANDSTILL;
             headings[t] = still && t > 0 ? headings[t - 1] : Angles.deg(Math.atan2(a[0] - b[0], b[1] - a[1]));
         }
         Arrays.fill(headings, n, headings.length, headings[n - 1]);

@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -410,7 +411,7 @@ final class RouteOrderWater {
             y += motion;
             kept = kept * PlanReach.DRAG + 1.0;
         }
-        return -Math.hypot(to.posX - p.posX - p.motionX * kept, to.posZ - p.posZ - p.motionZ * kept);
+        return -Far.of(to.posX - p.posX - p.motionX * kept, to.posZ - p.posZ - p.motionZ * kept);
     }
 
     private static double merit(FastPlayer p) {

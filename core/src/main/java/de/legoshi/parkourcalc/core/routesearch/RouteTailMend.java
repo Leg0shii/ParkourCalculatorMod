@@ -3,6 +3,8 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -25,6 +27,8 @@ final class RouteTailMend {
     private static final double MOST_LATE = 0.15;
     private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
     private static final int LEAST_AHEAD = 30;
+    private static final boolean NARROW = !"false".equals(System.getProperty("pkc.route.chainMendsNarrow"));
+    private static final double BESIDE = 1.5;
 
     private final FastWorld world;
     private final FastWorld[] timeline;
@@ -110,7 +114,7 @@ final class RouteTailMend {
         config.cancelled = () -> over.getAsBoolean() || node != at || System.nanoTime() > until;
         config.full = full;
         config.onRoute = (k, y) -> sooner(at, k, y);
-        RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(map.whole(at)), config);
+        RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(NARROW ? asFar(at) : map.whole(at)), config);
         next.map(map.map, map.fallen, map);
         node = at;
         ticks = keys.length;
@@ -124,6 +128,17 @@ final class RouteTailMend {
             return false;
         }
         return true;
+    }
+
+    private AABB asFar(RouteChainMap.Node at) {
+        AABB out = map.place(at);
+        for (RouteChainMap.Node other : map.nodes) {
+            if (other != at && other.stands() && other.cells != null && other.surface == at.surface && other.left <= at.left && Math.hypot(other.x - at.x, other.z - at.z) < BESIDE) {
+                AABB top = map.place(other);
+                out = new AABB(new Vec3dCore(Math.min(out.min.x, top.min.x), out.min.y, Math.min(out.min.z, top.min.z)), new Vec3dCore(Math.max(out.max.x, top.max.x), out.max.y, Math.max(out.max.z, top.max.z)));
+            }
+        }
+        return out;
     }
 
     synchronized void reached(RouteChain.Stop stop) {

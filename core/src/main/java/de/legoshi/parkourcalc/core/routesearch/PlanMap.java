@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -909,7 +910,7 @@ final class PlanMap implements Cloneable {
             out.bits[out.row(z) + (west >> 6)] |= 1L << west;
             out.bits[out.row(z) + (east >> 6)] |= 1L << east;
         }
-        out.speed = Math.hypot(origin.motionX, origin.motionZ);
+        out.speed = Far.of(origin.motionX, origin.motionZ);
         out.spill = START_SPILL;
         out.height = origin.posY;
         out.drift = slows ? null : PlanDrift.at(origin.posX, origin.posZ, origin.motionX, origin.motionZ);

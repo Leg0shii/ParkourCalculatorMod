@@ -26,6 +26,7 @@ final class RouteSiblings {
         long nanos;
         long steadyNanos = STEADY_NANOS;
         long extraNanos;
+        long loneNanos;
         boolean calm;
         long quietNanos = QUIET_NANOS;
         long roughNanos;
@@ -78,6 +79,8 @@ final class RouteSiblings {
     private static final long ROUGH_WAIT = Long.getLong("pkc.route.siblingWait", 6L);
     private static final double GAIN = 0.97;
     private static final long LONE_WAIT = Long.getLong("pkc.route.siblingLoneWait", 3L);
+    private static final int FEW_KINDS = 2;
+    private static final long LONE_ROUND = 1_200_000_000L;
     private static final long KIND_NANOS = 4_000_000_000L;
     private static final boolean GROWS = "true".equals(System.getProperty("pkc.route.siblingGrows"));
     private static final boolean OWN_WIDE = !"false".equals(System.getProperty("pkc.route.ownWide"));
@@ -138,6 +141,7 @@ final class RouteSiblings {
     private int seen;
     private int calmed;
     private int again;
+    private volatile boolean alone;
     private final StringBuilder note = new StringBuilder();
     private final StringBuilder stretched = new StringBuilder();
     private final RouteTouches touches;
@@ -213,7 +217,7 @@ final class RouteSiblings {
         int[][] catches = CATCHES;
         for (int next = 0; !over() && !tired(began) && (next == 0 || !quiet() || rough()) && (next < catches.length && (catches[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
             PlanCalm.Result now = best;
-            catches = next == 1 && kinds() <= 1 && rough() ? LONE_CATCHES : catches;
+            catches = next == 1 && (kinds() <= 1 && rough() || lone()) ? LONE_CATCHES : catches;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == catches.length || catches[next][1] > 0 && kinds() == 1 && catches != LONE_CATCHES)) {
                 from = now;
                 round(new Route(now.keys, now.yaws), config.roundNanos, null);
@@ -393,9 +397,16 @@ final class RouteSiblings {
         return config.roughNanos > 0L && System.nanoTime() - Math.max(since, Math.max(gained, newKind)) > patience();
     }
 
+    private boolean lone() {
+        return config.loneNanos > 0L && wild() && kinds() <= FEW_KINDS;
+    }
+
     private long patience() {
         long nanos = Math.max(config.roughNanos, quietNanos);
-        return wild() || kinds() <= 1 && rough() ? nanos * LONE_WAIT : nanos;
+        if (lone()) {
+            return Math.max(nanos * LONE_WAIT, config.loneNanos);
+        }
+        return wild() || (kinds() <= 1 || alone) && rough() ? nanos * LONE_WAIT : nanos;
     }
 
     private boolean quiet() {
@@ -408,6 +419,12 @@ final class RouteSiblings {
 
     private long left() {
         long now = System.nanoTime();
+        if (now > end && lone()) {
+            alone = true;
+        }
+        if (alone) {
+            return end + (lone() ? config.loneNanos : rough() ? Math.min(config.loneNanos, Math.max(config.extraNanos, newKind + KIND_NANOS - end)) : 0L) - now;
+        }
         long extra = config.extraNanos <= 0L ? 0L : wild() || newKind == 0L && rough() ? config.extraNanos : rough() ? Math.min(config.extraNanos, newKind + KIND_NANOS - end) : 0L;
         return end + Math.max(0L, extra) - now;
     }
@@ -430,7 +447,7 @@ final class RouteSiblings {
             long nothing = catches == SHIFT || catches == CATCHES[0] && rough() ? ROUGH_WAIT * NOTHING_NANOS : NOTHING_NANOS;
             long most = fresh == Long.MAX_VALUE ? Math.min(nanos, Math.max(nothing, NOTHING_NANOS * from.keys.length * from.keys.length / LOOK_SQUARE)) : nanos;
             boolean goesOn = OWN_WIDE && catches != null && rough() && newKind > began && now - newKind < KIND_NANOS;
-            return over() || ready.get() != 0L && (tired(ready.get()) || now - ready.get() > most && !goesOn || now - fresh > config.dryNanos && (catches == null || newKind == 0L || !rough()));
+            return over() || ready.get() != 0L && (tired(ready.get()) || catches != null && lone() && now - Math.max(ready.get(), newKind) > LONE_ROUND && catches[0] == 0 && catches[1] == 0 || now - ready.get() > most && !goesOn || now - fresh > config.dryNanos && (catches == null || newKind == 0L || !rough()));
         };
         PlanSearch.Given given = new PlanSearch.Given(from.keys, from.yaws);
         if (catches == null) {

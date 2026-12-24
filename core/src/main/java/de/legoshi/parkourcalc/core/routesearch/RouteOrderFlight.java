@@ -2,6 +2,7 @@ package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
@@ -1173,7 +1174,7 @@ final class RouteOrderFlight {
         double[][] out = new double[chain.size()][];
         for (int i = 0; i < out.length; i++) {
             int k = chain.get(i).leaves() - offset;
-            double much = Math.hypot(relax.thrustX[k], relax.thrustZ[k]);
+            double much = Far.of(relax.thrustX[k], relax.thrustZ[k]);
             out[i] = jumps[k] && much > FIRM ? new double[]{relax.thrustX[k] / much, relax.thrustZ[k] / much} : null;
         }
         return out;
@@ -1187,7 +1188,7 @@ final class RouteOrderFlight {
                 int t = to.leaves();
                 double x = real[t + 1][0] - real[t][0] - (k == 0 ? 0.0 : relax.drag[k - 1]) * (real[t][0] - real[t - 1][0]);
                 double z = real[t + 1][2] - real[t][2] - (k == 0 ? 0.0 : relax.drag[k - 1]) * (real[t][2] - real[t - 1][2]);
-                double much = Math.hypot(x, z);
+                double much = Far.of(x, z);
                 way = much > FIRM * relax.push[k] && much < 1.01 * relax.push[k] ? new double[]{x / much, z / much} : null;
             }
             if (jumps[k] && way != null) {
@@ -1825,7 +1826,7 @@ final class RouteOrderFlight {
         for (int round = 0; round < (relax.patient ? FIRMEST : FIRMER); round++) {
             boolean weak = false;
             for (int k = done; k < n; k++) {
-                double much = jumps[k] && !halted(true, k + 1) && !halted(false, k + 1) ? Math.hypot(relax.thrustX[k], relax.thrustZ[k]) : 1.0;
+                double much = jumps[k] && !halted(true, k + 1) && !halted(false, k + 1) ? Far.of(relax.thrustX[k], relax.thrustZ[k]) : 1.0;
                 if (much < FIRM && much > WALKED) {
                     weak = true;
                     relax.leanX[k] = lean * (leapt[k] == null ? relax.thrustX[k] / much : leapt[k][0]);
@@ -1846,7 +1847,7 @@ final class RouteOrderFlight {
         double lacks = 0.0;
         lacking = "";
         for (int k = done; k < n; k++) {
-            double much = jumps[k] && !halted(true, k + 1) && !halted(false, k + 1) ? Math.hypot(relax.thrustX[k], relax.thrustZ[k]) : 1.0;
+            double much = jumps[k] && !halted(true, k + 1) && !halted(false, k + 1) ? Far.of(relax.thrustX[k], relax.thrustZ[k]) : 1.0;
             lacks = much < FIRM && much > WALKED ? Math.max(lacks, (FIRM - much) * relax.push[k]) : lacks;
             lacking += scene.tells && much < FIRM && much > WALKED ? String.format(Locale.ROOT, " jump %d much %.3f lean %.2f %.2f thrust %.3f %.3f", offset + k, much, relax.leanX[k], relax.leanZ[k], relax.thrustX[k], relax.thrustZ[k]) : "";
         }
@@ -1914,7 +1915,7 @@ final class RouteOrderFlight {
                 }
                 double x = relax.thrustX[k];
                 double z = relax.thrustZ[k];
-                double much = Math.hypot(x, z);
+                double much = Far.of(x, z);
                 if (jumps[k]) {
                     if (much > STRAIGHTER && much <= NEARLY) {
                         relax.leanX[k] = LEANS * x / much;
@@ -1927,8 +1928,8 @@ final class RouteOrderFlight {
                 side = much > NEARLY ? side : -side;
                 part |= much <= NEARLY;
                 if (much > 1.0e-9) {
-                    relax.leanX[k] = LEANS * (x * Math.cos(turn) - z * Math.sin(turn)) / much;
-                    relax.leanZ[k] = LEANS * (x * Math.sin(turn) + z * Math.cos(turn)) / much;
+                    relax.leanX[k] = LEANS * (x * StrictMath.cos(turn) - z * StrictMath.sin(turn)) / much;
+                    relax.leanZ[k] = LEANS * (x * StrictMath.sin(turn) + z * StrictMath.cos(turn)) / much;
                 }
             }
             if (!part) {
@@ -2187,7 +2188,7 @@ final class RouteOrderFlight {
     String text() {
         StringBuilder out = new StringBuilder();
         for (int t = 0; t <= n; t++) {
-            out.append(String.format(Locale.ROOT, "%n        %3d y %.3f at %.3f %.3f push %.2f", t, y[t], relax.placeX[t], relax.placeZ[t], t < n ? Math.hypot(relax.thrustX[t], relax.thrustZ[t]) : 0.0));
+            out.append(String.format(Locale.ROOT, "%n        %3d y %.3f at %.3f %.3f push %.2f", t, y[t], relax.placeX[t], relax.placeZ[t], t < n ? Far.of(relax.thrustX[t], relax.thrustZ[t]) : 0.0));
             for (int side = 0; side < RouteOrderDual.SIDES; side++) {
                 double limit = relax.bound(t, side);
                 out.append(limit < 1.0e8 ? String.format(Locale.ROOT, " %s %.3f", new String[]{"x>", "x<", "z>", "z<"}[side], (side & 1) == 0 ? -limit : limit) : "");

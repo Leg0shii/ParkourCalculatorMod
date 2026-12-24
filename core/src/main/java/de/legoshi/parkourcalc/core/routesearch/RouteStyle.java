@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
@@ -161,7 +162,7 @@ public final class RouteStyle {
         int from = Math.max(0, t - 1);
         double x = place[0][to] - place[0][from];
         double z = place[1][to] - place[1][from];
-        return Math.hypot(x, z) > GOES ? Angles.deg(Math.atan2(-x, z)) : Double.NaN;
+        return Far.of(x, z) > GOES ? Angles.deg(Math.atan2(-x, z)) : Double.NaN;
     }
 
     private static double away(double[] yaw, double[][] place) {

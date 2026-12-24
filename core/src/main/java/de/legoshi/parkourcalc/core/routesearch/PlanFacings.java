@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -426,7 +427,7 @@ final class PlanFacings {
             double noise = random.nextInt(4) == 0 ? 0.0 : 0.6 * random.nextDouble();
             double keep = random.nextInt(3) == 0 ? 0.0 : random.nextDouble();
             for (int t = 0; t < n; t++) {
-                double size = Math.hypot(own[0][t], own[1][t]);
+                double size = Far.of(own[0][t], own[1][t]);
                 to[0][t] = keep * own[0][t] + noise * size * random.nextGaussian();
                 to[1][t] = keep * own[1][t] + noise * size * random.nextGaussian();
             }

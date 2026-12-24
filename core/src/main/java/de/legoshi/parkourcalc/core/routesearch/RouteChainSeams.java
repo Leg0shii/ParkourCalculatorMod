@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.LandRepair;
@@ -965,7 +966,7 @@ public final class RouteChainSeams {
             for (int i = at; i < theirs.size(); i++) {
                 FastPlayer p = best.states[a];
                 FastPlayer q = other.states[theirs.get(i)];
-                if (Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < SAME_PLACE) {
+                if (Math.abs(p.posY - q.posY) < SAME_HEIGHT && Far.of(p.posX - q.posX, p.posZ - q.posZ) < SAME_PLACE) {
                     same.add(new int[]{a, theirs.get(i)});
                     at = i + 1;
                     break;
@@ -1086,7 +1087,7 @@ public final class RouteChainSeams {
     }
 
     static double quickest(FastPlayer a, FastPlayer b) {
-        double run = Math.hypot(b.posX - a.posX, b.posZ - a.posZ) / RUN;
+        double run = Far.of(b.posX - a.posX, b.posZ - a.posZ) / RUN;
         double up = b.posY - a.posY;
         if (up >= 0.0) {
             return Math.max(run, up / RISE);
@@ -1440,8 +1441,8 @@ public final class RouteChainSeams {
         Bound known = bounds.get(p);
         if (known == null) {
             for (Bound b : bounds.values()) {
-                if (b.from.onGround == p.onGround && Math.abs(b.from.posY - p.posY) < SAME_HEIGHT && Math.hypot(b.from.posX - p.posX, b.from.posZ - p.posZ) < NEAR_PLACE
-                        && Math.hypot(b.from.motionX - p.motionX, b.from.motionZ - p.motionZ) < NEAR_SPEED) {
+                if (b.from.onGround == p.onGround && Math.abs(b.from.posY - p.posY) < SAME_HEIGHT && Far.of(b.from.posX - p.posX, b.from.posZ - p.posZ) < NEAR_PLACE
+                        && Far.of(b.from.motionX - p.motionX, b.from.motionZ - p.motionZ) < NEAR_SPEED) {
                     known = b;
                 }
             }
@@ -1466,7 +1467,7 @@ public final class RouteChainSeams {
 
     private boolean steep(Stand stand) {
         for (FastPlayer p : steep) {
-            if (Math.abs(p.posY - stand.player.posY) < BESIDE && Math.hypot(p.posX - stand.player.posX, p.posZ - stand.player.posZ) < BESIDE) {
+            if (Math.abs(p.posY - stand.player.posY) < BESIDE && Far.of(p.posX - stand.player.posX, p.posZ - stand.player.posZ) < BESIDE) {
                 return true;
             }
         }
@@ -1556,7 +1557,7 @@ public final class RouteChainSeams {
             for (Stand s : stands) {
                 s.gain = s.tick == 0 ? 0.0 : gain(s, s.mark);
             }
-            note(String.format(Locale.ROOT, "bound from %.2f %.2f %.2f v %.3f at mark %d (%d): %s in %.2f s", from.posX, from.posY, from.posZ, Math.hypot(from.motionX, from.motionZ), mark, marks[Math.min(mark, marks.length - 1)].tick, Arrays.toString(first), (System.nanoTime() - t0) / 1.0e9));
+            note(String.format(Locale.ROOT, "bound from %.2f %.2f %.2f v %.3f at mark %d (%d): %s in %.2f s", from.posX, from.posY, from.posZ, Far.of(from.motionX, from.motionZ), mark, marks[Math.min(mark, marks.length - 1)].tick, Arrays.toString(first), (System.nanoTime() - t0) / 1.0e9));
         }
         return true;
     }
@@ -1642,7 +1643,7 @@ public final class RouteChainSeams {
         FastPlayer from = marks[mark].player;
         for (int i = mark + 1; i < marks.length; i++) {
             FastPlayer to = marks[i].player;
-            double away = Math.hypot(to.posX - from.posX, to.posZ - from.posZ);
+            double away = Far.of(to.posX - from.posX, to.posZ - from.posZ);
             if (away > 1.0) {
                 return new double[]{(to.posX - from.posX) / away, (to.posZ - from.posZ) / away};
             }
@@ -1680,7 +1681,7 @@ public final class RouteChainSeams {
     }
 
     private static boolean alike(FastPlayer p, FastPlayer q) {
-        return Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < ALIKE_PLACE && Math.hypot(p.motionX - q.motionX, p.motionZ - q.motionZ) < ALIKE_SPEED;
+        return Math.abs(p.posY - q.posY) < SAME_HEIGHT && Far.of(p.posX - q.posX, p.posZ - q.posZ) < ALIKE_PLACE && Far.of(p.motionX - q.motionX, p.motionZ - q.motionZ) < ALIKE_SPEED;
     }
 
     private int better(Stand stand) {
@@ -1856,7 +1857,7 @@ public final class RouteChainSeams {
 
         boolean aimed(FastPlayer p) {
             for (FastPlayer q : aims) {
-                if (Math.abs(p.posY - q.posY) < SAME_HEIGHT && Math.hypot(p.posX - q.posX, p.posZ - q.posZ) < SAME_PLACE) {
+                if (Math.abs(p.posY - q.posY) < SAME_HEIGHT && Far.of(p.posX - q.posX, p.posZ - q.posZ) < SAME_PLACE) {
                     return true;
                 }
             }
@@ -2126,7 +2127,7 @@ public final class RouteChainSeams {
     }
 
     private static double apart(FastPlayer a, FastPlayer b) {
-        return Math.hypot(a.posX - b.posX, a.posZ - b.posZ) + MOTION_WEIGHT * Math.hypot(a.motionX - b.motionX, a.motionZ - b.motionZ);
+        return Far.of(a.posX - b.posX, a.posZ - b.posZ) + MOTION_WEIGHT * Far.of(a.motionX - b.motionX, a.motionZ - b.motionZ);
     }
 
     private static boolean same(FastPlayer a, FastPlayer b) {

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 
@@ -199,7 +200,7 @@ final class PlanEdgeSides {
                 bound = Math.min(bound, against(t, s, cell[s]));
             }
         }
-        out.add(new Flip(t, cell, x, z, bound, Math.hypot(x - f.x[t], z - f.z[t]), name(k)));
+        out.add(new Flip(t, cell, x, z, bound, Far.of(x - f.x[t], z - f.z[t]), name(k)));
         return true;
     }
 
@@ -209,7 +210,7 @@ final class PlanEdgeSides {
         for (double[] r : rects) {
             double atX = inner(r[0], r[1], x);
             double atZ = inner(r[2], r[3], z);
-            double far = Math.hypot(atX - x, atZ - z);
+            double far = Far.of(atX - x, atZ - z);
             if (far < least) {
                 least = far;
                 out = new double[]{atX, atZ};

@@ -739,6 +739,7 @@ public final class WaveRoute {
             config.nanos = LEAN_LONG_NANOS;
             config.most = (int) (LEAN_LONG_TRIES * keys.length);
             config.quietTries = LEAN_LONG_QUIET;
+            config.rough = LEAN_LONG_ROUGH;
         }
         config.cancelled = () -> cancelled;
         PlanCalm.Result plan = new RouteChainCalm(world, worlds, origin(), goal, config).calm(keys, yaws);
@@ -783,7 +784,33 @@ public final class WaveRoute {
         return best;
     }
 
+    private RouteTrend.Result later(int[] keys, float[] yaws, PlanCalm.Result plan, RouteTrend.Result even, WaveSearch.Goal reach, StringBuilder note) {
+        shelf = new RouteShelf(SHELF);
+        shelf.put(even.keys, even.yaws, even.score);
+        again(keys, yaws, plan, note);
+        RouteTrend trend = new RouteTrend(world, worlds, origin(), reach, calmRect(), () -> cancelled);
+        trend.via(viaTick, via);
+        for (RouteShelf.Route route : shelf.all()) {
+            trend.start(route.keys, route.yaws);
+        }
+        shelf = null;
+        trend.quiet(LEAN_STILL, crew());
+        RouteTrend.Result next = trend.smooth(shared(LEAN_TREND), crew());
+        note.append(" | later ").append(trend.note());
+        return next != null && next.score < even.score ? next : null;
+    }
+
+    private PlanCalm.Result pushed(int[] keys, float[] yaws, PlanCalm.Result known, StringBuilder note) {
+        double before = shelf.least();
+        PlanCalm.Result next = plannedCalm(keys, yaws, shared(LEAN_HARD), false, 1, crew(), note, true);
+        note.append(String.format(Locale.ROOT, "hard score %.2f to %.2f", before, shelf.least()));
+        return next != null && next.cost < known.cost ? next : known;
+    }
+
     private PlanCalm.Result again(int[] keys, float[] yaws, PlanCalm.Result known, StringBuilder note) {
+        if (slim && LEAN_HARD > 0L && shelf != null && shelf.least() > LEAN_HARD_TICK * keys.length && !cancelled) {
+            return pushed(keys, yaws, known, note);
+        }
         PlanCalm.Result best = known;
         long end = System.nanoTime() + (slim ? atMost(LEAN_AGAIN) : AGAIN_NANOS);
         long look = Math.min(PLAN_CALM_NANOS, AGAIN_TICK_NANOS * keys.length);
@@ -813,6 +840,7 @@ public final class WaveRoute {
         if (slim) {
             config.nanos = atMost(LEAN_SIBLINGS);
             config.extraNanos = atMost(LEAN_ROUGH);
+            config.loneNanos = atMost(LEAN_LONE);
             config.quietNanos = atMost(LEAN_QUIET);
             config.roundNanos = atMost(LEAN_ROUND);
             config.dryNanos = atMost(LEAN_ROUND);
@@ -1289,7 +1317,7 @@ public final class WaveRoute {
     private static final double LEAN_ENOUGH = Double.parseDouble(System.getProperty("pkc.route.leanEnough", "1.2"));
     private static final double LEAN_ENOUGH_SHORT = Double.parseDouble(System.getProperty("pkc.route.leanEnoughShort", "0.17"));
     private static final double LEAN_CALM = Double.parseDouble(System.getProperty("pkc.route.leanCalm", "5"));
-    private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
+    private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 8000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
     private static final double LEAN_EVEN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanEvenTick", "1.0"));
     private static final long LEAN_EVEN = Long.getLong("pkc.route.leanEvenMs", 1000L) * 1_000_000L;
@@ -1297,8 +1325,12 @@ public final class WaveRoute {
     private static final long LEAN_QUIET = Long.getLong("pkc.route.leanQuietMs", 1600L) * 1_000_000L;
 
     private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
+    private static final long LEAN_LONE = Long.getLong("pkc.route.leanLoneMs", 24_000L) * 1_000_000L;
     private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
     private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
+    private static final long LEAN_HARD = Long.getLong("pkc.route.leanHardMs", 24_000L) * 1_000_000L;
+    private static final double LEAN_LATER_TICK = Double.parseDouble(System.getProperty("pkc.route.leanLaterTick", "0.14"));
+    private static final double LEAN_HARD_TICK = Double.parseDouble(System.getProperty("pkc.route.leanHardTick", "0.6"));
     private static final int LEAN_AGAIN_RUNS = Integer.getInteger("pkc.route.leanAgainRuns", 2);
     private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "5"));
     private static final double LEAN_AGAIN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanAgainTick", "0.2"));
@@ -1309,6 +1341,7 @@ public final class WaveRoute {
     private static final int LEAN_LONG_CREW = Integer.getInteger("pkc.route.leanLongCrew", 8);
     private static final long LEAN_LONG_NANOS = Long.getLong("pkc.route.leanLongMs", 26000L) * 1_000_000L;
     private static final double LEAN_LONG_TRIES = Double.parseDouble(System.getProperty("pkc.route.leanLongTries", "0.45"));
+    private static final double LEAN_LONG_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanLongRough", "20"));
     private static final int LEAN_LONG_QUIET = Integer.getInteger("pkc.route.leanLongQuiet", 36);
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
@@ -1481,9 +1514,11 @@ public final class WaveRoute {
         if (LONGER_BESIDE && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
+        boolean looked = false;
         if (!quick && !windows && plan != null && (!slim || LEAN_AGAIN > 0L && shelf != null && shelf.least() > Math.max(LEAN_AGAIN_ROUGH, LEAN_AGAIN_TICK * keys.length))) {
             plan = again(idleKeys, yaws, plan, note);
             step("again");
+            looked = true;
         }
         if (!slim && !quick && !windows && SECTION_NANOS > 0L && plan != null && keys.length >= RouteSections.WORTH_TICKS && !cancelled) {
             plan = sectioned(plan, note);
@@ -1557,6 +1592,16 @@ public final class WaveRoute {
                 nowYaws = even.yaws;
                 keySteps.add(nowKeys);
                 yawSteps.add(nowYaws);
+            }
+            if (slim && LEAN_LATER_TICK > 0.0 && !quick && !windows && !looked && plan != null && even != null && !cancelled && even.score > Math.max(LEAN_AGAIN_ROUGH, LEAN_LATER_TICK * keys.length)) {
+                RouteTrend.Result later = later(idleKeys, yaws, plan, even, reach, note);
+                step("later", later == null ? -1.0 : later.score);
+                if (later != null) {
+                    nowKeys = later.keys;
+                    nowYaws = later.yaws;
+                    keySteps.add(nowKeys);
+                    yawSteps.add(nowYaws);
+                }
             }
         }
         if (shelf != null) {

@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -357,7 +358,7 @@ final class RouteChainFirst {
         }
         Landing landing = new Landing(stop, head);
         for (Head ahead : heads.subList(head + 1, heads.size())) {
-            if (Math.abs(ahead.root.posY - stop.player.posY) < HEIGHT && Math.hypot(ahead.root.posX - stop.player.posX, ahead.root.posZ - stop.player.posZ) < FAR) {
+            if (Math.abs(ahead.root.posY - stop.player.posY) < HEIGHT && Far.of(ahead.root.posX - stop.player.posX, ahead.root.posZ - stop.player.posZ) < FAR) {
                 heads.get(head).links.add(ahead);
             }
         }
@@ -434,16 +435,16 @@ final class RouteChainFirst {
             FastPlayer o = tail.states[t];
             boolean arrives = o.onGround && (t == 1 || !tail.states[t - 1].onGround);
             if (arrives && Math.abs(o.posY - p.posY) < HEIGHT && Math.abs(o.motionY - p.motionY) < HEIGHT) {
-                double away = Math.hypot(o.posX - p.posX, o.posZ - p.posZ);
+                double away = Far.of(o.posX - p.posX, o.posZ - p.posZ);
                 boolean late = away < FAR && timed && breaks(tail, now - t) >= t;
                 Tail bent = late && BENDS && tail.end == null ? bent(tail, now - t, t) : null;
                 if (bent != null) {
-                    near.add(new Pair(landing, bent, t, away + MOTION * Math.hypot(o.motionX - p.motionX, o.motionZ - p.motionZ)));
+                    near.add(new Pair(landing, bent, t, away + MOTION * Far.of(o.motionX - p.motionX, o.motionZ - p.motionZ)));
                 } else if (late) {
                     untimely++;
                     early = tail.end != null ? early : Math.min(early, wait(tail, now, t));
                 } else if (away < FAR) {
-                    near.add(new Pair(landing, tail, t, away + MOTION * Math.hypot(o.motionX - p.motionX, o.motionZ - p.motionZ)));
+                    near.add(new Pair(landing, tail, t, away + MOTION * Far.of(o.motionX - p.motionX, o.motionZ - p.motionZ)));
                 }
             }
         }

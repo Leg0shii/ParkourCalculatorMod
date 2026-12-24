@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 
@@ -898,11 +899,11 @@ final class PlanWholeSolver {
         for (PlanWholeSides.Choice c : aimed) {
             if (c.aim.length < 2) {
                 Piece piece = pieceOf(c.tick);
-                piece.rollout.eased[c.tick - piece.from] = c.aim.length == 1 || Math.hypot(bestX[c.tick], bestZ[c.tick]) < 0.5 * WALKED ? WindowRollout.RELEASED : WindowRollout.SIDEWAYS;
+                piece.rollout.eased[c.tick - piece.from] = c.aim.length == 1 || Far.of(bestX[c.tick], bestZ[c.tick]) < 0.5 * WALKED ? WindowRollout.RELEASED : WindowRollout.SIDEWAYS;
             }
         }
         for (int t = 0; SLANTS && t < ticks; t++) {
-            double share = strong[t] > FULL_LEAP ? Math.hypot(bestX[t], bestZ[t]) / strong[t] : 1.0;
+            double share = strong[t] > FULL_LEAP ? Far.of(bestX[t], bestZ[t]) / strong[t] : 1.0;
             Piece piece = pieceOf(t);
             if (share > 0.5 && share < 0.5 * (1.0 + SLANTED) && piece.rollout.eased[t - piece.from] == 0) {
                 piece.rollout.eased[t - piece.from] = WindowRollout.SLANTED;
@@ -926,7 +927,7 @@ final class PlanWholeSolver {
             if (piece.rollout.eased[j] != 0 || strength[t] <= 0.0 || strength[t] > BOOSTED || heldX[t] != 0.0 || heldZ[t] != 0.0 || piece.plan.held != null && j < piece.plan.held.release) {
                 continue;
             }
-            double push = Math.hypot(pushedX[t], pushedZ[t]);
+            double push = Far.of(pushedX[t], pushedZ[t]);
             if (!piece.rollout.states[j].onGround) {
                 if (push < AFLOAT * strength[t]) {
                     piece.rollout.eased[j] = WindowRollout.RELEASED;
@@ -1619,7 +1620,7 @@ final class PlanWholeSolver {
             return;
         }
         if (chain.aimLeast[c.tick] == 0.0 && pace[c.tick] == (c.aim.length == 4 ? WALKS : 0)) {
-            chain.aim(c.tick, c.aim[0], c.aim[1], full(c.tick) * Math.cos(c.aim[2]));
+            chain.aim(c.tick, c.aim[0], c.aim[1], full(c.tick) * StrictMath.cos(c.aim[2]));
         }
     }
 
@@ -1638,7 +1639,7 @@ final class PlanWholeSolver {
         if (!leaps || pace[t] == WAITS || chain.pushX[t] == 0.0 || chain.pushZ[t] == 0.0 || pace[t] == WALKS && !splits) {
             return 1.0;
         }
-        double part = Math.hypot(chain.thrustX[t], chain.thrustZ[t]) / chain.radius[t];
+        double part = Far.of(chain.thrustX[t], chain.thrustZ[t]) / chain.radius[t];
         return part < (pace[t] == WALKS ? WALKED_WEAK : WEAK) ? part : 1.0;
     }
 
@@ -1665,7 +1666,7 @@ final class PlanWholeSolver {
         }
         for (int i = 0; i < parts; i++) {
             double at = first ? middle + 2.0 * wide * ((i + 1) / 2) * (i % 2 == 0 ? 1 : -1) : middle + (i == 0 ? wide : -wide);
-            out[i] = sector(found, Math.cos(at), Math.sin(at), wide);
+            out[i] = sector(found, StrictMath.cos(at), StrictMath.sin(at), wide);
         }
         return out;
     }
@@ -2682,7 +2683,7 @@ final class PlanWholeSolver {
                 FastPlayer p = piece.rollout.states[j];
                 int t = piece.from + j;
                 out.append(String.format(java.util.Locale.ROOT, "%d x %.5f y %.5f z %.5f keys %s heading %.3f push %.4f of %.4f%n", t, p.posX, p.posY, p.posZ,
-                        Integer.toBinaryString(piece.rollout.keys[j]), headings[t], Math.hypot(chain.thrustX[t], chain.thrustZ[t]), chain.radius[t]));
+                        Integer.toBinaryString(piece.rollout.keys[j]), headings[t], Far.of(chain.thrustX[t], chain.thrustZ[t]), chain.radius[t]));
             }
         }
         return out.toString();
@@ -2694,7 +2695,7 @@ final class PlanWholeSolver {
             place();
             for (int t = 0; t <= ticks; t++) {
                 FastPlayer p = at(t);
-                out.append(String.format(java.util.Locale.ROOT, "\n%d %.4f %.4f %.4f u %.4f/%.4f", t, p.posX, p.posY, p.posZ, t < ticks ? Math.hypot(chain.thrustX[t], chain.thrustZ[t]) : 0.0, t < ticks ? chain.radius[t] : 0.0));
+                out.append(String.format(java.util.Locale.ROOT, "\n%d %.4f %.4f %.4f u %.4f/%.4f", t, p.posX, p.posY, p.posZ, t < ticks ? Far.of(chain.thrustX[t], chain.thrustZ[t]) : 0.0, t < ticks ? chain.radius[t] : 0.0));
                 for (PlanWholeSides.Choice c : kept) {
                     if (c.tick == t) {
                         out.append(" ").append("WENSo".charAt(c.side)).append(java.util.Arrays.toString(c.rect));

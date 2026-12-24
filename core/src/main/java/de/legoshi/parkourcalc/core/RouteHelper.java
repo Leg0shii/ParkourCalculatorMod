@@ -29,8 +29,9 @@ final class RouteHelper {
 
     static final boolean ON = Boolean.getBoolean("pkc.route.helper");
     private static final String SWITCH = "pkc.route.helper";
-    private static final String CLEANER = System.getProperty("pkc.route.helperGc", "Parallel");
+    private static final String CLEANER = System.getProperty("pkc.route.helperGc", "G1");
     private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
+    private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", 0);
     private static final long LEAST_MEMORY = 768L;
     private static final long MOST_MEMORY = 3072L;
     private static final int MEMORY_SHARE = 5;
@@ -188,6 +189,10 @@ final class RouteHelper {
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
         all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
+        if (TRAPS >= 0) {
+            all.add("-XX:+IgnoreUnrecognizedVMOptions");
+            all.add("-XX:PerMethodTrapLimit=" + TRAPS);
+        }
         for (String name : System.getProperties().stringPropertyNames()) {
             if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));
         }

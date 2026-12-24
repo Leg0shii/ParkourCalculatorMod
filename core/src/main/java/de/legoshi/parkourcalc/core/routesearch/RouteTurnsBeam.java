@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -36,7 +37,7 @@ final class RouteTurnsBeam {
             this.player = player;
             this.before = before;
             this.cell = cell;
-            this.off = new double[]{Math.hypot(x, z), x + OTHER_AXIS * z, z + OTHER_AXIS * x};
+            this.off = new double[]{Far.of(x, z), x + OTHER_AXIS * z, z + OTHER_AXIS * x};
         }
 
         boolean same(Node o) {
