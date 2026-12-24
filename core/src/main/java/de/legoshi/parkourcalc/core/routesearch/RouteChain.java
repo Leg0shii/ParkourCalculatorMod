@@ -168,6 +168,9 @@ public final class RouteChain {
     private static final boolean PIONEERS_PER_PLACE = !"false".equals(System.getProperty("pkc.route.chainPioneersPerPlace"));
     private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
     private static final int REFUSALS = 2;
+    private static final double SOLVE_CLOSE = 0.01;
+    private static final double BOUNCED_NEAR = 0.8;
+    private static final long SOLVE_LONGER = Long.getLong("pkc.route.solveLongerMs", 500L) * 1_000_000L;
     private static final long RUSH_CPU = Long.getLong("pkc.route.rushMs", 120L) * 1_000_000L;
     private static final double RUSH_GREED = Double.parseDouble(System.getProperty("pkc.route.rushGreed", "1.5"));
     private static final double RUSH_AGAIN = Double.parseDouble(System.getProperty("pkc.route.rushAgain", "8"));
@@ -987,11 +990,13 @@ public final class RouteChain {
                     catches(RUSH_CPU);
                 } else {
                     exact();
-                    boolean near = landed == Integer.MAX_VALUE && misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < SPEEDS_NEAR;
-                    if (near && solid(from) && !strides(ends) && solid(from.before) && cpu() < ends) {
+                    boolean near = landed == Integer.MAX_VALUE && misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < (from.node.bounce > 0.0 ? BOUNCED_NEAR : SPEEDS_NEAR);
+                    boolean springs = from.node.bounce > 0.0 && solid(from.before);
+                    if (near && (springs || solid(from) && !strides(ends) && solid(from.before)) && cpu() < ends) {
                         Leg leg = new Leg(from.before, to, least, 1.0);
                         leg.joint = true;
                         leg.solves(from.before, Collections.singletonList(from.node), ends);
+                        nearly |= leg.nearly;
                         told.append(leg.told);
                     }
                 }
@@ -1248,6 +1253,7 @@ public final class RouteChain {
                 Leg leg = new Leg(at, to, over.size() * least, 1.0);
                 leg.joint = true;
                 lands = leg.solves(at, over, starts + SOLVE_CPU);
+                nearly |= leg.nearly;
                 work += leg.work;
                 told.append(leg.told);
             }
@@ -1296,11 +1302,20 @@ public final class RouteChain {
                 for (RouteChainMap.Node node : over) {
                     pads.add(own(node));
                 }
+                int first = extra + 1;
                 pads.add(map.place(to));
                 long t0 = cpu();
-                RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(at.tick + tick), at.player, pads, unsolved.getOrDefault(way, 0), SOLVE_WORK, () -> over() || cpu() > ends).slimy(to.bounce > 0.0).springs(map.least(last, to)).until(to.latest - begins - at.tick);
+                RouteTailSpeed[] runs = new RouteTailSpeed[1];
+                RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(at.tick + tick), at.player, pads, unsolved.getOrDefault(way, 0), SOLVE_WORK, () -> over() || cpu() > (runs[0].bound < SOLVE_CLOSE ? ends + SOLVE_LONGER : ends)).slimy(to.bounce > 0.0).springs(map.least(last, to)).until(to.latest - begins - at.tick);
+                for (int k = 0; k < over.size(); k++) {
+                    if (over.get(k).bounce > 0.0) {
+                        run.bounces(first + k);
+                    }
+                }
+                runs[0] = run;
                 run.landings(1, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
                 work += run.work;
+                nearly |= Math.min(run.miss, run.bound) < SOLVE_CLOSE;
                 if (landed < Integer.MAX_VALUE) {
                     unsolved.remove(way);
                 } else {
@@ -1471,6 +1486,7 @@ public final class RouteChain {
         }
 
         private boolean exacts;
+        private boolean nearly;
 
         private void exact() {
             boolean asks = EXACT && !exacted && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && from.node.stands() && to != null && to.stands() && (rush || from.node.bounce == 0.0 && from.player.onGround);
@@ -4164,9 +4180,15 @@ public final class RouteChain {
         return Double.isNaN(node.front) ? node.bare : node.front;
     }
 
+    private final Set<List<Object>> nearlies = new HashSet<List<Object>>();
+
     private void refused(Leg leg) {
         double bound = misses.getOrDefault(key(leg.from, leg.to), 0.0);
-        if (altered(leg) || refusals.merge(key(leg.from.node, leg.to, false), bound > REFUSED_FAR ? REFUSALS : 1, Integer::sum) != REFUSALS && bound <= REFUSED_FAR) {
+        List<Object> hop = key(leg.from.node, leg.to, false);
+        if (leg.nearly) {
+            nearlies.add(hop);
+        }
+        if (nearlies.contains(hop) || altered(leg) || refusals.merge(hop, bound > REFUSED_FAR ? REFUSALS : 1, Integer::sum) != REFUSALS && bound <= REFUSED_FAR) {
             return;
         }
         if (map.refuses(leg.from.node, leg.to) > 0) {

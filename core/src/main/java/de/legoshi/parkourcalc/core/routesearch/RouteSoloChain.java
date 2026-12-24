@@ -21,6 +21,7 @@ public final class RouteSoloChain implements RouteEngine {
         RouteChain.Config c = new RouteChain.Config();
         c.threads = task.threads;
         c.climbs = true;
+        c.rushes = true;
         c.exactEnough = true;
         c.exactRefuses = true;
         c.drySwims = true;
