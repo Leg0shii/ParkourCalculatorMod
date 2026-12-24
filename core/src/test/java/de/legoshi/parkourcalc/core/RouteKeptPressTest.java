@@ -15,6 +15,8 @@ import org.junit.ClassRule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -23,6 +25,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class RouteKeptPressTest {
@@ -328,5 +331,34 @@ public class RouteKeptPressTest {
     @Test
     public void aWiderGoalIsSearched() {
         assertNotEquals(RouteNearRun.SOURCE, pressWithGoal(8.95, 10.05));
+    }
+
+    @Test
+    public void aRouteIsCalmedOutsideAsInTheGame() throws Exception {
+        Rig rig = new Rig(new RouteStore(null, "a"), idle(LEAD));
+        RouteKeeper.Ask ask = rig.controller.endAsk();
+        RouteWay here = RouteWay.read(ask, new ArrayWorldAccess(rig.world, rig.game), 300);
+        byte[] sent = RouteHelperWire.pack(RouteCalmJob.job(ask, here.base, first, true));
+        RouteCalmJob job = RouteCalmJob.read(new DataInputStream(new ByteArrayInputStream(sent)));
+        DataInputStream back = new DataInputStream(new ByteArrayInputStream(job.work(5)));
+        assertEquals(5, back.readInt());
+        RouteCalmJob.Answer answer = RouteCalmJob.answer(back);
+        assertEquals(here.build.rank(first), answer.before, 0.0);
+        assertTrue(answer.after <= answer.before);
+        assertEquals(first.size(), answer.rows.size());
+        assertTrue(here.build.lands(answer.rows));
+        assertEquals(answer.after, here.build.rank(answer.rows), 0.0);
+    }
+
+    @Test
+    public void aStoppedCalmingAnswersWithNothing() throws Exception {
+        Rig rig = new Rig(new RouteStore(null, "a"), idle(LEAD));
+        RouteKeeper.Ask ask = rig.controller.endAsk();
+        RouteWay here = RouteWay.read(ask, new ArrayWorldAccess(rig.world, rig.game), 300);
+        RouteCalmJob job = RouteCalmJob.read(new DataInputStream(new ByteArrayInputStream(RouteHelperWire.pack(RouteCalmJob.job(ask, here.base, first, false)))));
+        job.stop();
+        DataInputStream back = new DataInputStream(new ByteArrayInputStream(job.work(6)));
+        assertEquals(6, back.readInt());
+        assertNull(RouteCalmJob.answer(back));
     }
 }

@@ -139,6 +139,8 @@ final class RouteTailSpeed {
     private int rounds;
     private PlanLadder ladder;
 
+    private final RouteTailDesk desk = new RouteTailDesk();
+
     private final class Timing {
         final int[] kind;
         final boolean[] leaves;
@@ -459,21 +461,13 @@ final class RouteTailSpeed {
 
         double solve() {
             int all = kind.length;
-            double[][] reach = new double[all][all + 1];
-            for (int t = 0; t < all; t++) {
-                double share = 1.0;
-                double sum = 0.0;
-                for (int k = t; k < all; k++) {
-                    sum += share;
-                    reach[t][k + 1] = sum;
-                    share *= drags[k];
-                }
-            }
+            desk.ticks(all);
+            reaches();
             int bounds = 0;
-            int[] at = new int[2 * all];
-            int[] axis = new int[2 * all];
-            double[] free = new double[2 * all];
-            double[] pull = new double[2 * all];
+            int[] at = desk.at;
+            int[] axis = desk.axis;
+            double[] free = desk.free;
+            double[] pull = desk.pull;
             for (int a = 0; a < 2; a++) {
                 double x = a == 0 ? origin.posX : origin.posZ;
                 double v = a == 0 ? origin.motionX : origin.motionZ;
@@ -490,11 +484,12 @@ final class RouteTailSpeed {
             AABB last = pads[pads.length - 1];
             double[] onward = {(last.min.x + last.max.x) / 2.0 - origin.posX, (last.min.z + last.max.z) / 2.0 - origin.posZ};
             double far = Math.max(1.0e-9, Math.sqrt(onward[0] * onward[0] + onward[1] * onward[1]));
-            double[] here = new double[bounds];
-            double[][] q = new double[2][all];
-            double[] sizes = new double[all];
+            Arrays.fill(pull, 0, bounds, 0.0);
+            double[] here = desk.here;
+            int[] open = desk.open;
+            double[] slope = desk.slope;
             rounding = ROUNDEST;
-            double value = dual(reach, at, axis, free, pull, bounds, onward, far, here, q, sizes);
+            double value = dual(bounds, onward, far);
             for (int round = 0; round < ROUNDS; round++) {
                 if (value > clearly * clearly / 2.0) {
                     off = Math.sqrt(2.0 * value);
@@ -502,8 +497,6 @@ final class RouteTailSpeed {
                 }
                 work += all / 4;
                 int moving = 0;
-                int[] open = new int[bounds];
-                double[] slope = new double[bounds];
                 double steepest = 0.0;
                 for (int j = 0; j < bounds; j++) {
                     double over = here[j] - high[axis[j]][at[j]];
@@ -520,29 +513,14 @@ final class RouteTailSpeed {
                         break;
                     }
                     rounding = Math.max(ROUND, rounding * ROUNDER);
-                    value = dual(reach, at, axis, free, pull, bounds, onward, far, here, q, sizes);
+                    value = dual(bounds, onward, far);
                     continue;
                 }
-                double[][] curve = new double[moving][moving];
-                for (int t = 0; t < all; t++) {
-                    double part = pushes[t] / sizes[t];
-                    double qx = q[0][t] / sizes[t];
-                    double qz = q[1][t] / sizes[t];
-                    for (int i = 0; i < moving; i++) {
-                        double wi = reach[t][at[open[i]]];
-                        double qi = axis[open[i]] == 0 ? qx : qz;
-                        for (int k = 0; wi != 0.0 && k <= i; k++) {
-                            double wk = reach[t][at[open[k]]];
-                            double same = axis[open[i]] == axis[open[k]] ? 1.0 : 0.0;
-                            curve[i][k] += part * wi * wk * (same - qi * (axis[open[k]] == 0 ? qx : qz));
-                        }
-                    }
-                }
-                for (int i = 0; i < moving; i++) {
-                    curve[i][i] += 1.0;
-                }
-                double[] had = pull.clone();
-                double[] step = aimed(curve, slope, had, open, moving);
+                curves(moving);
+                double[] had = desk.had;
+                System.arraycopy(pull, 0, had, 0, bounds);
+                desk.aimed(moving);
+                double[] step = desk.step;
                 double size = 1.0;
                 boolean better = false;
                 for (int tries = 0; tries < 14 && !better; tries++) {
@@ -551,7 +529,7 @@ final class RouteTailSpeed {
                         double next = had[j] + size * step[i];
                         pull[j] = had[j] != 0.0 && next * had[j] < 0.0 || had[j] == 0.0 && next * slope[i] < 0.0 ? 0.0 : next;
                     }
-                    double now = dual(reach, at, axis, free, pull, bounds, onward, far, here, q, sizes);
+                    double now = dual(bounds, onward, far);
                     better = now >= value;
                     value = better ? now : value;
                     size *= 0.4;
@@ -560,7 +538,7 @@ final class RouteTailSpeed {
                     System.arraycopy(had, 0, pull, 0, bounds);
                     boolean sharpest = rounding <= ROUND;
                     rounding = Math.max(ROUND, rounding * ROUNDER);
-                    value = dual(reach, at, axis, free, pull, bounds, onward, far, here, q, sizes);
+                    value = dual(bounds, onward, far);
                     if (sharpest) {
                         break;
                     }
@@ -571,10 +549,61 @@ final class RouteTailSpeed {
                 off = Math.max(off, Math.abs(pull[j]));
             }
             for (int t = 0; t < all; t++) {
-                wx[t] = -q[0][t] / sizes[t];
-                wz[t] = -q[1][t] / sizes[t];
+                wx[t] = -desk.qx[t] / desk.sizes[t];
+                wz[t] = -desk.qz[t] / desk.sizes[t];
             }
             return off;
+        }
+
+        private void reaches() {
+            int all = kind.length;
+            double[] reach = desk.reach;
+            Arrays.fill(reach, 0, all * (all + 1), 0.0);
+            for (int t = 0; t < all; t++) {
+                int row = t * (all + 1);
+                double share = 1.0;
+                double sum = 0.0;
+                for (int k = t; k < all; k++) {
+                    sum += share;
+                    reach[row + k + 1] = sum;
+                    share *= drags[k];
+                }
+            }
+        }
+
+        private void curves(int moving) {
+            double[] curve = desk.curve(moving);
+            for (int t = 0; t < kind.length; t++) {
+                curves(curve, moving, t);
+            }
+            for (int i = 0; i < moving; i++) {
+                curve[i * moving + i] += 1.0;
+            }
+        }
+
+        private void curves(double[] curve, int moving, int t) {
+            double[] reach = desk.reach;
+            int[] at = desk.at;
+            int[] axis = desk.axis;
+            int[] open = desk.open;
+            int row = t * (kind.length + 1);
+            double part = pushes[t] / desk.sizes[t];
+            double qx = desk.qx[t] / desk.sizes[t];
+            double qz = desk.qz[t] / desk.sizes[t];
+            for (int i = 0; i < moving; i++) {
+                double weight = reach[row + at[open[i]]];
+                if (weight == 0.0) {
+                    continue;
+                }
+                int over = i * moving;
+                int side = axis[open[i]];
+                double qi = side == 0 ? qx : qz;
+                for (int k = 0; k <= i; k++) {
+                    int other = axis[open[k]];
+                    double same = side == other ? 1.0 : 0.0;
+                    curve[over + k] += part * weight * reach[row + at[open[k]]] * (same - qi * (other == 0 ? qx : qz));
+                }
+            }
         }
 
         private double walks(double[] turn, double[][] at) {
@@ -609,9 +638,10 @@ final class RouteTailSpeed {
         private double[] step(double[] turn, double[][] at, double soft) {
             int all = kind.length;
             int held = 0;
-            int[] when = new int[4 * all];
-            int[] axis = new int[4 * all];
-            double[] lacks = new double[4 * all];
+            desk.bounds(4 * all);
+            int[] when = desk.at;
+            int[] axis = desk.axis;
+            double[] lacks = desk.free;
             for (int a = 0; a < 2; a++) {
                 for (int t = 1; t <= all; t++) {
                     double over = at[a][t] - high[a][t] + SPARE;
@@ -624,30 +654,32 @@ final class RouteTailSpeed {
                     }
                 }
             }
-            double[][] slope = new double[held][all];
+            double[] slope = desk.slopes(held * all);
             for (int j = 0; j < held; j++) {
                 double sum = 0.0;
                 for (int t = when[j] - 1; t >= 0; t--) {
                     sum = 1.0 + drags[t] * sum;
-                    slope[j][t] = pushes[t] * sum * (axis[j] == 0 ? -StrictMath.sin(turn[t]) : StrictMath.cos(turn[t]));
+                    slope[j * all + t] = pushes[t] * sum * (axis[j] == 0 ? -StrictMath.sin(turn[t]) : StrictMath.cos(turn[t]));
                 }
             }
-            double[][] curve = new double[held][held];
+            double[] curve = desk.curve(held);
             for (int i = 0; i < held; i++) {
                 for (int k = 0; k <= i; k++) {
+                    double sum = 0.0;
                     for (int t = 0; t < all; t++) {
-                        curve[i][k] += slope[i][t] * slope[k][t];
+                        sum += slope[i * all + t] * slope[k * all + t];
                     }
+                    curve[i * held + k] = sum;
                 }
-                curve[i][i] += soft;
+                curve[i * held + i] += soft;
             }
             work += held * held / 4;
-            double[] pulls = solved(curve, lacks, held);
+            RouteTailDesk.solved(curve, lacks, held);
             double[] step = new double[all];
             double widest = 0.0;
             for (int t = 0; t < all; t++) {
                 for (int j = 0; j < held; j++) {
-                    step[t] += slope[j][t] * pulls[j];
+                    step[t] += slope[j * all + t] * lacks[j];
                 }
                 widest = Math.max(widest, Math.abs(step[t]));
             }
@@ -701,92 +733,50 @@ final class RouteTailSpeed {
             }
         }
 
-        private double dual(double[][] reach, int[] at, int[] axis, double[] free, double[] pull, int bounds, double[] onward, double far, double[] here, double[][] q, double[] sizes) {
+        private double dual(int bounds, double[] onward, double far) {
             int all = kind.length;
+            double[] here = desk.here;
+            double[] free = desk.free;
+            double[] pull = desk.pull;
+            int[] at = desk.at;
+            int[] axis = desk.axis;
             double value = 0.0;
             for (int j = 0; j < bounds; j++) {
                 here[j] = free[j];
                 value += pull[j] * (free[j] - (pull[j] > 0.0 ? high[axis[j]][at[j]] : pull[j] < 0.0 ? low[axis[j]][at[j]] : 0.0)) - 0.5 * pull[j] * pull[j];
             }
             for (int t = 0; t < all; t++) {
-                q[0][t] = -LEANS * reach[t][all] * onward[0] / far;
-                q[1][t] = -LEANS * reach[t][all] * onward[1] / far;
-                for (int j = 0; j < bounds; j++) {
-                    q[axis[j]][t] += pull[j] == 0.0 ? 0.0 : pull[j] * reach[t][at[j]];
-                }
-                sizes[t] = Math.sqrt(q[0][t] * q[0][t] + q[1][t] * q[1][t] + rounding * rounding);
-                value -= pushes[t] * sizes[t];
-                for (int j = 0; j < bounds; j++) {
-                    here[j] -= reach[t][at[j]] * pushes[t] * q[axis[j]][t] / sizes[t];
-                }
+                value -= pushes[t] * pulled(t, bounds, onward, far);
             }
             return value;
         }
-    }
 
-    private static double[] aimed(double[][] curve, double[] slope, double[] had, int[] open, int moving) {
-        boolean[] rests = new boolean[moving];
-        double[] step = new double[moving];
-        boolean changes = true;
-        for (int turn = 0; turn < moving && changes; turn++) {
-            int free = 0;
-            int[] at = new int[moving];
-            for (int i = 0; i < moving; i++) {
-                if (!rests[i]) {
-                    at[free++] = i;
+        private double pulled(int t, int bounds, double[] onward, double far) {
+            double[] reach = desk.reach;
+            double[] pull = desk.pull;
+            double[] here = desk.here;
+            int[] at = desk.at;
+            int[] axis = desk.axis;
+            int row = t * (kind.length + 1);
+            double qx = -LEANS * reach[row + kind.length] * onward[0] / far;
+            double qz = -LEANS * reach[row + kind.length] * onward[1] / far;
+            for (int j = 0; j < bounds; j++) {
+                double more = pull[j] == 0.0 ? 0.0 : pull[j] * reach[row + at[j]];
+                if (axis[j] == 0) {
+                    qx += more;
+                } else {
+                    qz += more;
                 }
             }
-            double[][] left = new double[free][free];
-            double[] wants = new double[free];
-            for (int i = 0; i < free; i++) {
-                wants[i] = slope[at[i]];
-                for (int k = 0; k <= i; k++) {
-                    left[i][k] = curve[at[i]][at[k]];
-                }
-                for (int k = 0; k < moving; k++) {
-                    wants[i] += rests[k] ? had[open[k]] * curve[Math.max(at[i], k)][Math.min(at[i], k)] : 0.0;
-                }
+            double size = Math.sqrt(qx * qx + qz * qz + rounding * rounding);
+            for (int j = 0; j < bounds; j++) {
+                here[j] -= reach[row + at[j]] * pushes[t] * (axis[j] == 0 ? qx : qz) / size;
             }
-            double[] out = solved(left, wants, free);
-            changes = false;
-            for (int i = 0; i < free; i++) {
-                double was = had[open[at[i]]];
-                double next = was + out[i];
-                step[at[i]] = out[i];
-                if (was != 0.0 && next * was < 0.0 || was == 0.0 && next * slope[at[i]] < 0.0) {
-                    rests[at[i]] = true;
-                    step[at[i]] = -was;
-                    changes = true;
-                }
-            }
+            desk.qx[t] = qx;
+            desk.qz[t] = qz;
+            desk.sizes[t] = size;
+            return size;
         }
-        return step;
-    }
-
-    private static double[] solved(double[][] curve, double[] slope, int size) {
-        double[] out = slope.clone();
-        for (int i = 0; i < size; i++) {
-            for (int k = 0; k <= i; k++) {
-                double sum = curve[i][k];
-                for (int m = 0; m < k; m++) {
-                    sum -= curve[i][m] * curve[k][m];
-                }
-                curve[i][k] = i == k ? Math.sqrt(Math.max(1.0e-12, sum)) : sum / curve[k][k];
-            }
-        }
-        for (int i = 0; i < size; i++) {
-            for (int m = 0; m < i; m++) {
-                out[i] -= curve[i][m] * out[m];
-            }
-            out[i] /= curve[i][i];
-        }
-        for (int i = size - 1; i >= 0; i--) {
-            for (int m = i + 1; m < size; m++) {
-                out[i] -= curve[m][i] * out[m];
-            }
-            out[i] /= curve[i][i];
-        }
-        return Arrays.copyOf(out, size);
     }
 
     RouteTailSpeed(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> places, int seed, long most, BooleanSupplier stopped) {

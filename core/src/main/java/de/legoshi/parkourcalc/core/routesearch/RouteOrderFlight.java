@@ -581,7 +581,7 @@ final class RouteOrderFlight {
             double slip = at.surface < 0 ? 1.0 : map.surfaces[at.surface].slipperiness;
             double push = at.surface < 0 ? PlanReach.AIR_PUSH : map.effects.push(slip);
             for (int i = 0; i < to.run; i++, k++) {
-                stands.set(k, scene.wide(at.surface));
+                stands.set(k, floor(at.surface));
                 sneaks[k] = false;
                 bars[k] = false;
                 tick(k, y[k], push, PlanReach.DRAG * slip, number);
@@ -682,7 +682,7 @@ final class RouteOrderFlight {
             }
             lands[end - 1] = true;
             boolean stepped = STEPS_HOLD && leg.exit == WindowContact.Exit.STEP && leg.floor < 0 && leaves == end - 1 && at.steps();
-            stands.set(end - 1, to.arrives() ? scene.wide(at.surface) : leg.floor >= 0 ? scene.wide(leg.floor) : stepped ? stands.get(end - 1) : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
+            stands.set(end - 1, to.arrives() ? floor(at.surface) : leg.floor >= 0 ? floor(leg.floor) : stepped ? stands.get(end - 1) : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
                 stands.set(end, tops(to));
                 low[end - 1] = leg.floor >= 0 ? Math.min(y[end - 1], map.surfaces[leg.floor].height) : Math.max(y[end - 1], y[end]);
@@ -710,7 +710,7 @@ final class RouteOrderFlight {
     }
 
     private List<double[]> tops(RouteOrderLabel to) {
-        return to.top == null ? scene.wide(to.surface) : Collections.singletonList(to.top);
+        return to.top == null ? floor(to.surface) : Collections.singletonList(to.top);
     }
 
     static boolean roofs(PlanReach.Leg leg, double from, double motion, PlanMap map) {
@@ -1090,6 +1090,10 @@ final class RouteOrderFlight {
         return true;
     }
 
+    private List<double[]> floor(int surface) {
+        return chain.isEmpty() || chain.get(0).before.hull == null ? scene.wide(surface) : map.surfaces[surface].rects;
+    }
+
     private boolean ready(RouteOrderLabel label, int hops, List<double[]> goal) {
         RunGroup.check();
         laned = false;
@@ -1102,7 +1106,7 @@ final class RouteOrderFlight {
         if (goal != null) {
             RouteOrderLabel last = chain.get(chain.size() - 1);
             boolean lifted = last.leg.floor >= 0 || last.leg.exit == WindowContact.Exit.STEP;
-            List<double[]> raised = lifted ? both(goal, scene.wide(last.surface)) : goal;
+            List<double[]> raised = lifted ? both(goal, floor(last.surface)) : goal;
             stands.set(n, raised.isEmpty() ? goal : raised);
         }
         double[] beside = STOOD && anchor.before == null && runs[0] && home(stands.get(0), known.x[from], known.z[from]) == null ? nearest(stands.get(0), known.x[from], known.z[from]) : null;
