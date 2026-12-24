@@ -93,6 +93,7 @@ final class RouteOrderDual {
     long again;
     double hopeless = Double.POSITIVE_INFINITY;
     long rounds;
+    static final long[] SPENT = new long[16];
     private final int[] first;
     private int[] after = new int[16];
     private double[] gain = new double[80];
@@ -155,6 +156,7 @@ final class RouteOrderDual {
 
     void begin(int ticks) {
         n = ticks;
+        starts = 0;
         open();
         Arrays.fill(leanX, 0.0);
         Arrays.fill(leanZ, 0.0);
@@ -166,6 +168,93 @@ final class RouteOrderDual {
         Arrays.fill(keepX, 0.0);
         Arrays.fill(keepZ, 0.0);
         Arrays.fill(haltZ, Double.NaN);
+    }
+
+    private int starts;
+    private double[] startAt = new double[4 * 32];
+    private double[] startShare = new double[32];
+    private final double[] middle = new double[4];
+    private final double[] wide = new double[10];
+    private final double[] startPull = new double[4];
+    private final double[] aim = new double[4];
+    private double startWide;
+
+    void starts(double[][] states, double x, double z, double u, double w) {
+        starts = states.length;
+        if (startShare.length < starts) {
+            startShare = new double[starts];
+            startAt = new double[4 * starts];
+        }
+        startWide = 1.0e-3;
+        for (int i = 0; i < starts; i++) {
+            double[] at = states[i];
+            startAt[4 * i] = at[0] - x;
+            startAt[4 * i + 1] = at[1] - z;
+            startAt[4 * i + 2] = at[2] - u;
+            startAt[4 * i + 3] = at[3] - w;
+            startWide = Math.max(startWide, Math.abs(at[0] - x) + Math.abs(at[1] - z));
+        }
+    }
+
+    double[] startPull() {
+        return startPull;
+    }
+
+    private double startWorth() {
+        double soft = smooth * startWide;
+        double most = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < starts; i++) {
+            double worth = startPull[0] * startAt[4 * i] + startPull[1] * startAt[4 * i + 1] + startPull[2] * startAt[4 * i + 2] + startPull[3] * startAt[4 * i + 3];
+            startShare[i] = worth;
+            most = Math.max(most, worth);
+        }
+        double sum = 0.0;
+        for (int i = 0; i < starts; i++) {
+            double below = (startShare[i] - most) / soft;
+            startShare[i] = below < -40.0 ? 0.0 : RouteOrderSoft.exp(below);
+            sum += startShare[i];
+        }
+        double x = 0.0;
+        double z = 0.0;
+        double u = 0.0;
+        double w = 0.0;
+        for (int i = 0; i < starts; i++) {
+            startShare[i] /= sum;
+            x += startShare[i] * startAt[4 * i];
+            z += startShare[i] * startAt[4 * i + 1];
+            u += startShare[i] * startAt[4 * i + 2];
+            w += startShare[i] * startAt[4 * i + 3];
+        }
+        middle[0] = x;
+        middle[1] = z;
+        middle[2] = u;
+        middle[3] = w;
+        return most + soft * RouteOrderSoft.log(sum);
+    }
+
+    private void widens() {
+        double soft = smooth * startWide;
+        Arrays.fill(wide, 0.0);
+        for (int i = 0; i < starts; i++) {
+            double share = startShare[i] / soft;
+            if (share == 0.0) {
+                continue;
+            }
+            double x = startAt[4 * i] - middle[0];
+            double z = startAt[4 * i + 1] - middle[1];
+            double u = startAt[4 * i + 2] - middle[2];
+            double w = startAt[4 * i + 3] - middle[3];
+            wide[0] += share * x * x;
+            wide[1] += share * x * u;
+            wide[2] += share * u * u;
+            wide[3] += share * z * z;
+            wide[4] += share * z * w;
+            wide[5] += share * w * w;
+            wide[6] += share * x * z;
+            wide[7] += share * x * w;
+            wide[8] += share * u * z;
+            wide[9] += share * u * w;
+        }
     }
 
     void halt(boolean alongX, int at, double wall, int way) {
@@ -352,7 +441,7 @@ final class RouteOrderDual {
 
     private void leads() {
         lead = 0;
-        while (lead < n - 1 && push[lead] == 0.0) {
+        while (starts == 0 && lead < n - 1 && push[lead] == 0.0) {
             lead++;
         }
         Arrays.fill(thrustX, 0, lead, 0.0);
@@ -361,9 +450,24 @@ final class RouteOrderDual {
         System.arraycopy(freeZ, 0, placeZ, 0, lead + 1);
     }
 
+    double solve(double[] towards) {
+        SPENT[5]++;
+        leads();
+        chains();
+        System.arraycopy(towards, 0, aim, 0, 4);
+        return solved(0.0, 0.0);
+    }
+
     double solve(double wishX, double wishZ, double ahead) {
         leads();
         chains();
+        if (starts > 0) {
+            aim[0] = wishX;
+            aim[1] = wishZ;
+            aim[2] = ahead * wishX;
+            aim[3] = ahead * wishZ;
+            return solved(0.0, 0.0);
+        }
         levers(n, end, speed, haltX, stillX);
         for (int j = lead; j < n; j++) {
             end[j] += ahead * drag[n - 1] * speed[j];
@@ -372,11 +476,15 @@ final class RouteOrderDual {
         for (int j = lead; j < n; j++) {
             endZ[j] += ahead * drag[n - 1] * speed[j];
         }
+        return solved(wishX, wishZ);
+    }
+
+    private double solved(double wishX, double wishZ) {
         if (fresh) {
             ramp(wishX, wishZ, SHORT);
         }
         fresh = false;
-        smooth = SMOOTH;
+        smooth = finest();
         climb(wishX, wishZ);
         double miss = miss();
         if (patient && !lost && !proven && miss > Math.max(SURE, bears)) {
@@ -390,6 +498,13 @@ final class RouteOrderDual {
         return miss;
     }
 
+    private static final double SETS_SMOOTH = Double.parseDouble(System.getProperty("pkc.order.setsSmooth", "0.004"));
+    private static final double SETS_SETTLED = Double.parseDouble(System.getProperty("pkc.order.setsSettled", "1.0e-4"));
+
+    private double finest() {
+        return starts > 0 && !patient ? SETS_SMOOTH : SMOOTH;
+    }
+
     private void ramp(double wishX, double wishZ, double[] smooths) {
         double hard = stiff;
         stiff = Math.min(stiff, SOFT);
@@ -397,7 +512,7 @@ final class RouteOrderDual {
             smooth = wide;
             climb(wishX, wishZ);
         }
-        smooth = SMOOTH;
+        smooth = finest();
         for (stiff = SOFT; stiff < hard; stiff *= HARDER) {
             climb(wishX, wishZ);
         }
@@ -426,7 +541,7 @@ final class RouteOrderDual {
             double worst = 0.0;
             double miss = 0.0;
             for (int i = 0; i < rows; i++) {
-                if (tick[i] <= lead) {
+                if (tick[i] < lead || tick[i] == lead && starts == 0) {
                     continue;
                 }
                 double spare = limit[i] - at(i);
@@ -441,11 +556,15 @@ final class RouteOrderDual {
             if (proven) {
                 return;
             }
-            if (worst < (roughly > 0.0 ? roughly : patient ? FINE : SETTLED) || base - now > stiff * hopeless) {
+            if (worst < (roughly > 0.0 ? roughly : patient ? FINE : starts > 0 ? SETS_SETTLED : SETTLED) || base - now > stiff * hopeless) {
                 lost = base - now > stiff * hopeless;
                 return;
             }
+            long t0 = System.nanoTime();
             newton(free);
+            SPENT[0] += System.nanoTime() - t0;
+            SPENT[1] += free;
+            SPENT[2]++;
             double size = 1.0;
             boolean fell = false;
             for (int half = 0; half < HALVES && !fell; half++) {
@@ -456,7 +575,10 @@ final class RouteOrderDual {
                     next[i] = Math.max(0.0, price[i] + size * step[k]);
                     fall += slope[i] * (next[i] - price[i]);
                 }
+                long t1 = System.nanoTime();
                 double then = value(next, wishX, wishZ);
+                SPENT[3] += System.nanoTime() - t1;
+                SPENT[4]++;
                 fell = fall < 0.0 && then <= now + ARMIJO * fall;
                 if (fell) {
                     now = then;
@@ -508,6 +630,10 @@ final class RouteOrderDual {
             outX[j] = u;
             outZ[j] = w;
         }
+        startPull[0] = x + alongX[lead];
+        startPull[1] = z + alongZ[lead];
+        startPull[2] = u;
+        startPull[3] = w;
     }
 
     double[] worths() {
@@ -547,10 +673,17 @@ final class RouteOrderDual {
             }
             sum += p * limit[i] - signed * from(i, alongX ? freeX : freeZ) + p * p / (4.0 * stiff);
         }
+        if (starts > 0) {
+            forceX[n] += aim[0] + drag[n - 1] * aim[2];
+            forceZ[n] += aim[1] + drag[n - 1] * aim[3];
+            forceX[n - 1] -= Double.isNaN(haltX[n - 1]) ? drag[n - 1] * aim[2] : 0.0;
+            forceZ[n - 1] -= Double.isNaN(haltZ[n - 1]) ? drag[n - 1] * aim[3] : 0.0;
+        }
         pulls(forceX, forceZ, pullX, pullZ);
+        sum += starts > 0 ? startWorth() : 0.0;
         for (int j = lead; j < n; j++) {
-            pullX[j] = push[j] * pullX[j] + wishX * end[j] + push[j] * leanX[j];
-            pullZ[j] = push[j] * pullZ[j] + wishZ * endZ[j] + push[j] * leanZ[j];
+            pullX[j] = push[j] * pullX[j] + (starts > 0 ? 0.0 : wishX * end[j]) + push[j] * leanX[j];
+            pullZ[j] = push[j] * pullZ[j] + (starts > 0 ? 0.0 : wishZ * endZ[j]) + push[j] * leanZ[j];
         }
         for (int j = lead; j < n; j++) {
             double length = Math.sqrt(pullX[j] * pullX[j] + pullZ[j] * pullZ[j] + smooth * smooth * push[j] * push[j]);
@@ -576,16 +709,18 @@ final class RouteOrderDual {
     }
 
     private void follow() {
-        double moveX = 0.0;
-        double moveZ = 0.0;
-        double sumX = 0.0;
-        double sumZ = 0.0;
+        double moveX = starts > 0 ? middle[2] : 0.0;
+        double moveZ = starts > 0 ? middle[3] : 0.0;
+        double sumX = starts > 0 ? middle[0] : 0.0;
+        double sumZ = starts > 0 ? middle[1] : 0.0;
+        placeX[lead] = freeX[lead] + sumX;
+        placeZ[lead] = freeZ[lead] + sumZ;
         for (int j = lead; j < n; j++) {
             boolean later = j > lead;
-            moveX = (later ? slowsX[j - 1] * moveX : 0.0) + push[j] * thrustX[j];
-            moveZ = (later ? slowsZ[j - 1] * moveZ : 0.0) + push[j] * thrustZ[j];
-            sumX = (later ? goesX[j - 1] * sumX : 0.0) + moveX;
-            sumZ = (later ? goesZ[j - 1] * sumZ : 0.0) + moveZ;
+            moveX = (later ? slowsX[j - 1] : 1.0) * moveX + push[j] * thrustX[j];
+            moveZ = (later ? slowsZ[j - 1] : 1.0) * moveZ + push[j] * thrustZ[j];
+            sumX = (later ? goesX[j - 1] : 1.0) * sumX + moveX;
+            sumZ = (later ? goesZ[j - 1] : 1.0) * sumZ + moveZ;
             placeX[j + 1] = freeX[j + 1] + sumX;
             placeZ[j + 1] = freeZ[j + 1] + sumZ;
         }
@@ -639,6 +774,9 @@ final class RouteOrderDual {
     }
 
     private void gives() {
+        if (starts > 0) {
+            widens();
+        }
         for (int j = lead; j < n; j++) {
             double length = Math.sqrt(pullX[j] * pullX[j] + pullZ[j] * pullZ[j] + smooth * smooth * push[j] * push[j]);
             double much = length == 0.0 ? 0.0 : push[j] * push[j] / length;
@@ -664,6 +802,18 @@ final class RouteOrderDual {
         double xw = 0.0;
         double uz = 0.0;
         double uw = 0.0;
+        if (starts > 0) {
+            xx = wide[0];
+            xu = wide[1];
+            uu = wide[2];
+            zz = wide[3];
+            zw = wide[4];
+            ww = wide[5];
+            xz = wide[6];
+            xw = wide[7];
+            uz = wide[8];
+            uw = wide[9];
+        }
         int begins = lead + (from - lead) / MARKED * MARKED;
         if (begins > lead) {
             int at = MARKS * ((begins - lead) / MARKED);
@@ -682,8 +832,8 @@ final class RouteOrderDual {
             uz = marks[at + 12];
             uw = marks[at + 13];
         }
-        for (int j = begins; j < n; j++) {
-            if ((j - lead) % MARKED == 0) {
+        for (int j = starts > 0 && begins == lead ? lead - 1 : begins; j < n; j++) {
+            if (j >= lead && (j - lead) % MARKED == 0) {
                 int at = MARKS * ((j - lead) / MARKED);
                 marks[at] = x;
                 marks[at + 1] = z;
@@ -700,29 +850,31 @@ final class RouteOrderDual {
                 marks[at + 12] = uz;
                 marks[at + 13] = uw;
             }
-            double onX = j == lead ? 0.0 : slowsX[j - 1];
-            double onZ = j == lead ? 0.0 : slowsZ[j - 1];
-            double restX = j == lead ? 0.0 : goesX[j - 1];
-            double restZ = j == lead ? 0.0 : goesZ[j - 1];
-            u *= onX;
-            w *= onZ;
-            x = restX * x + u;
-            z = restZ * z + w;
-            xz *= restX * restZ;
-            xu *= restX * onX;
-            xw *= restX * onZ;
-            uz *= restZ * onX;
-            zw *= restZ * onZ;
-            uu = onX * onX * uu + giveX[j];
-            ww = onZ * onZ * ww + giveZ[j];
-            uw = onX * onZ * uw + giveBoth[j];
-            xx = restX * xx + 2.0 * xu + uu;
-            zz = restZ * zz + 2.0 * zw + ww;
-            xz += xw + uz + uw;
-            xu += uu;
-            zw += ww;
-            xw += uw;
-            uz += uw;
+            if (j >= lead) {
+                double onX = j == lead ? 1.0 : slowsX[j - 1];
+                double onZ = j == lead ? 1.0 : slowsZ[j - 1];
+                double restX = j == lead ? 1.0 : goesX[j - 1];
+                double restZ = j == lead ? 1.0 : goesZ[j - 1];
+                u *= onX;
+                w *= onZ;
+                x = restX * x + u;
+                z = restZ * z + w;
+                xz *= restX * restZ;
+                xu *= restX * onX;
+                xw *= restX * onZ;
+                uz *= restZ * onX;
+                zw *= restZ * onZ;
+                uu = onX * onX * uu + giveX[j];
+                ww = onZ * onZ * ww + giveZ[j];
+                uw = onX * onZ * uw + giveBoth[j];
+                xx = restX * xx + 2.0 * xu + uu;
+                zz = restZ * zz + 2.0 * zw + ww;
+                xz += xw + uz + uw;
+                xu += uu;
+                zw += ww;
+                xw += uw;
+                uz += uw;
+            }
             for (int a = first[j + 1]; a < first[j + 2]; a++) {
                 double gx;
                 double gu;
@@ -820,7 +972,7 @@ final class RouteOrderDual {
         double z = 0.0;
         double w = 0.0;
         int last = -1;
-        for (int j = n - 1; j >= lead; j--) {
+        for (int j = n - 1; j >= (starts > 0 ? lead - 1 : lead); j--) {
             for (int a = first[j + 2] - 1; a >= first[j + 1]; a--) {
                 int at = 5 * a;
                 double sum = gain[at + 1] * x + gain[at + 2] * u + gain[at + 3] * z + gain[at + 4] * w;
@@ -860,10 +1012,13 @@ final class RouteOrderDual {
                     }
                 }
             }
-            u = j == lead ? 0.0 : slowsX[j - 1] * (x + u);
-            w = j == lead ? 0.0 : slowsZ[j - 1] * (z + w);
-            x = j == lead ? 0.0 : goesX[j - 1] * x;
-            z = j == lead ? 0.0 : goesZ[j - 1] * z;
+            if (j < lead) {
+                break;
+            }
+            u = (j == lead ? 1.0 : slowsX[j - 1]) * (x + u);
+            w = (j == lead ? 1.0 : slowsZ[j - 1]) * (z + w);
+            x = j == lead ? x : goesX[j - 1] * x;
+            z = j == lead ? z : goesZ[j - 1] * z;
         }
         for (int wall = 0; wall < WALLS; wall++) {
             loosen(wall);

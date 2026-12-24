@@ -27,6 +27,10 @@ public final class RouteOrderProbe {
             part(world, timeline, start);
             return;
         }
+        if (System.getProperty("pkc.order.engine") != null) {
+            engine(world, timeline, start, goal);
+            return;
+        }
         long t0 = System.nanoTime();
         RouteChainMap map = RouteChainMap.withPerches(world, timeline, start, Collections.singletonList(goal.region()), 4, () -> false);
         map.aim(goal.region());
@@ -66,6 +70,25 @@ public final class RouteOrderProbe {
                 route(map, world, timeline, start, file);
             }
         }
+    }
+
+    private static void engine(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal) {
+        long t0 = System.nanoTime();
+        double cpu = cpu();
+        long until = t0 + Integer.getInteger("pkc.order.seconds", 60) * 1_000_000_000L;
+        int[] best = {Integer.getInteger("pkc.order.best", 0)};
+        RouteEngine.Task task = new RouteEngine.Task(world, timeline, start, goal, Integer.getInteger("pkc.order.threads", 1), () -> best[0], () -> System.nanoTime() > until, work -> new Thread(work));
+        if ("true".equals(System.getProperty("pkc.order.notes"))) {
+            RouteSets.note = text -> System.out.println(String.format(Locale.ROOT, "LANE [%.1f] ", (System.nanoTime() - t0) / 1.0e9) + text);
+        }
+        boolean out = RouteParts.named(System.getProperty("pkc.order.engine"), RouteEngine.class).get().search(task, (keys, yaws) -> {
+            FastPlayer[] states = play(world, timeline, start, keys, yaws);
+            boolean lands = WaveRoute.reach(goal).reached(states[keys.length]);
+            System.out.println(String.format(Locale.ROOT, "ROUTE %d at %.1f s, %.1f core s, %s", keys.length, (System.nanoTime() - t0) / 1.0e9, cpu() - cpu, lands ? "lands" : "DOES NOT LAND"));
+            best[0] = best[0] == 0 ? keys.length : Math.min(best[0], keys.length);
+            return true;
+        });
+        System.out.println(String.format(Locale.ROOT, "ENGINE %s best %d in %.1f s, %.1f core s", out, best[0], (System.nanoTime() - t0) / 1.0e9, cpu() - cpu));
     }
 
     private static double cpu() {
@@ -185,6 +208,9 @@ public final class RouteOrderProbe {
         lane.config.width = Integer.getInteger("pkc.order.width", lane.config.width);
         lane.config.most = Integer.getInteger("pkc.order.most", lane.config.most);
         lane.config.miss = Double.parseDouble(System.getProperty("pkc.order.miss", "" + lane.config.miss));
+        lane.config.fill = Integer.getInteger("pkc.order.fill", lane.config.fill);
+        lane.config.late = Integer.getInteger("pkc.order.late", lane.config.late);
+        lane.config.runs = Integer.getInteger("pkc.order.runs", lane.config.runs);
         lane.config.enough = Integer.getInteger("pkc.order.enough", lane.config.enough);
         lane.config.note = text -> System.out.println(String.format(Locale.ROOT, "  [%.1f] ", (System.nanoTime() - t0) / 1.0e9) + text);
         lane.note = text -> System.out.println(String.format(Locale.ROOT, "LANE [%.1f] ", (System.nanoTime() - t0) / 1.0e9) + text);
@@ -214,6 +240,10 @@ public final class RouteOrderProbe {
         PlanSearch.Given best = Boolean.getBoolean("pkc.order.trace") ? lane.better(start, lane.known) : lane.within(start, Integer.getInteger("pkc.order.lane"));
         for (RouteOrderLabel end : lane.search.ends) {
             System.out.println(String.format(Locale.ROOT, "ORDER %d%s |%s", end.tick, lane.search.ticks(end), lane.search.order(end)));
+        }
+        System.out.println(lane.search.setsTold());
+        if (lane.known != null && lane.search.known != null) {
+            System.out.println(lane.search.compared(lane.known));
         }
         System.out.println(String.format(Locale.ROOT, "LANE best %d in %.1f s, %d orders, made %d tried %d cut %d landed %d kept %d solves %d rounds %d tuned %d, not modelled %s", best == null ? 0 : best.keys.length, (System.nanoTime() - t0) / 1.0e9,
                 lane.search.ends.size(), lane.search.made, lane.search.tried, lane.search.cut, lane.search.landed, lane.search.kept, lane.search.solves(), lane.search.rounds(), lane.search.tuned, lane.search.skipped));
