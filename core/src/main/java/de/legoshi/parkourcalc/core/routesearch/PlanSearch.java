@@ -41,6 +41,8 @@ public final class PlanSearch {
     private static final boolean LAST_TICKS = !"false".equals(System.getProperty("pkc.plan.lastTicks"));
     private static final double SURE_MISS = Double.parseDouble(System.getProperty("pkc.plan.sureMiss", "0.001"));
     private static final int SURE_ROUNDS = Integer.getInteger("pkc.plan.sureRounds", 2);
+    private static final boolean SURE_FIRST = Boolean.getBoolean("pkc.plan.sureFirst");
+    private static final boolean LIST_CUTS = !"false".equals(System.getProperty("pkc.plan.listCuts"));
     private static final int NEAREST_SURE = Integer.getInteger("pkc.plan.nearestSure", 2);
     private static final int LATER_LENGTHS = Integer.getInteger("pkc.plan.laterLengths", 2);
     private static final long LATER_WORK = Long.getLong("pkc.plan.laterWork", 2_000_000L);
@@ -2182,7 +2184,7 @@ public final class PlanSearch {
         tree.shares = config.shares;
         tree.stood = config.shares ? stood(root) : tree.stood;
         tree.stems = stems(level);
-        tree.cuts = lastTicks;
+        tree.cuts = lastTicks && LIST_CUTS;
         tree.coarse = config.coarse && round == 0;
         tree.mostAlike = config.mostAlike == Integer.MAX_VALUE ? config.mostAlike : config.mostAlike << 2 * round;
         tree.byEntry = config.byEntry;
@@ -2590,8 +2592,12 @@ public final class PlanSearch {
         return seen.size();
     }
 
+    private boolean shortens() {
+        return lastTicks && (SURE_FIRST || !nothingKnown());
+    }
+
     private int rounds(PlanCandidate c, int round) {
-        return lastTicks && c.miss < SURE_MISS ? round + SURE_ROUNDS : round;
+        return shortens() && c.miss < SURE_MISS ? round + SURE_ROUNDS : round;
     }
 
     private void attempts(PlanLevel level, int round) {
@@ -2607,7 +2613,7 @@ public final class PlanSearch {
             }
         }
         next.sort(Comparator.comparingInt(PlanCandidate::starts));
-        List<PlanCandidate> sure = lastTicks && level.lane != LEAP ? level.passed.subList(0, Math.min(NEAREST_SURE, level.passed.size())) : Collections.<PlanCandidate>emptyList();
+        List<PlanCandidate> sure = shortens() && level.lane != LEAP ? level.passed.subList(0, Math.min(NEAREST_SURE, level.passed.size())) : Collections.<PlanCandidate>emptyList();
         level.left = 0;
         for (int turn = 0; turn < config.mostStarts && level.left < wanted; turn++) {
             for (PlanCandidate c : next) {
@@ -2616,7 +2622,7 @@ public final class PlanSearch {
                     Task task = attempt(level, round, c);
                     task.dive -= c.miss < eagerMiss(level.root, c) ? 0.0 : UNLIKELY;
                     task.dive -= c.miss < FAR_TRY ? 0.0 : FAR_TRY_RANK;
-                    task.dive += lastTicks && c.miss < SURE_MISS ? ROUND_RANK * round : SOONER && c.held != null && c.grab == null && c.miss < SOON_MISS ? ROUND_RANK * round : 0.0;
+                    task.dive += shortens() && c.miss < SURE_MISS ? ROUND_RANK * round : SOONER && c.held != null && c.grab == null && c.miss < SOON_MISS ? ROUND_RANK * round : 0.0;
                     add(task);
                     level.left++;
                 }
