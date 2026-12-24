@@ -72,10 +72,21 @@ final class RouteNative {
             Files.copy(in, part.toPath(), StandardCopyOption.REPLACE_EXISTING);
             if (!mark.equals(mark(part))) throw new IOException("the copy differs");
             Files.move(part.toPath(), program.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            dropOlder(folder);
         } finally {
             Files.deleteIfExists(part.toPath());
         }
         return program;
+    }
+
+    private static void dropOlder(File kept) {
+        File[] folders = kept.getParentFile().listFiles((dir, name) -> name.startsWith(FOLDER) && !name.equals(kept.getName()));
+        if (folders == null) return;
+        for (File folder : folders) {
+            new File(folder, "route-search-windows.dll").delete();
+            new File(folder, "route-search-linux.so").delete();
+            folder.delete();
+        }
     }
 
     private static String mark(String name) throws IOException {

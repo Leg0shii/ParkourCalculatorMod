@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 import org.graalvm.nativeimage.IsolateThread;
 import org.graalvm.nativeimage.RuntimeOptions;
 import org.graalvm.nativeimage.c.function.CEntryPoint;
@@ -14,8 +15,9 @@ final class RouteLibraryEntry {
     static native IsolateThread create();
 
     @CEntryPoint(name = "Java_de_legoshi_parkourcalc_core_RouteLibrary_run")
-    static void run(PointerBase env, PointerBase type, @CEntryPoint.IsolateThreadContext long thread) {
+    static void run(PointerBase env, PointerBase type, @CEntryPoint.IsolateThreadContext long thread, long sines) {
         try {
+            if (sines != Sines.mark()) throw new IllegalStateException("other sine values than the game's Java");
             String memory = System.getenv(RouteLibrary.MEMORY);
             if (memory != null) RuntimeOptions.set("MaxHeapSize", Long.parseLong(memory) << 20);
             String switches = System.getenv(RouteLibrary.SWITCHES);

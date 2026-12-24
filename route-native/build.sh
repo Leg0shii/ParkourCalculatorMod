@@ -17,3 +17,6 @@ cp -r core/src/main/resources/. "$work/classes/"
 what=(--shared -o "$out")
 [ "$out" = training ] && what=(--pgo-instrument -o "$work/training" de.legoshi.parkourcalc.core.RouteTraining)
 "${GRAALVM_HOME:+$GRAALVM_HOME/bin/}$tool" "@route-native/options" "$@" -cp "$work/classes$s$cp" "${what[@]}"
+source=$(git rev-parse HEAD:core/src/main/java)
+git diff --quiet HEAD -- core/src/main || source=changed
+[ "$out" = training ] || echo "$source" > "$out.source"

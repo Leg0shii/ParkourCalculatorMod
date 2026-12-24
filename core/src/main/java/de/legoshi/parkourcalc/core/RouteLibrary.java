@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.Sines;
+
 public final class RouteLibrary {
 
     static final String SWITCHES = "PKC_ROUTE_SWITCHES";
@@ -10,10 +12,10 @@ public final class RouteLibrary {
 
     public static void main(String[] args) {
         System.load(args[0]);
-        run(create());
+        run(create(), Sines.mark());
     }
 
     private static native long create();
 
-    private static native void run(long thread);
+    private static native void run(long thread, long sines);
 }
