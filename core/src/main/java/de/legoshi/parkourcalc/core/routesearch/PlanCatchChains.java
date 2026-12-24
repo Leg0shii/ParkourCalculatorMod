@@ -31,7 +31,6 @@ final class PlanCatchChains {
     private static final int MOST_PLANS = 2000;
     private static final double STEEP = Double.parseDouble(System.getProperty("pkc.route.chainSteep", "4"));
     private static final double FLAT = Double.parseDouble(System.getProperty("pkc.route.chainFlat", "1"));
-    private static final double FLAT_ALONE = Double.parseDouble(System.getProperty("pkc.route.chainFlatAlone", "2"));
     private static final boolean BEHIND = !"false".equals(System.getProperty("pkc.route.chainBehind"));
     private static final boolean BY_LENGTH = !"false".equals(System.getProperty("pkc.route.chainByLength"));
     private static final int LIST_AT_ONCE = Integer.getInteger("pkc.route.chainList", 1000);
@@ -296,7 +295,7 @@ final class PlanCatchChains {
             List<Ways> order = new ArrayList<Ways>(places.values());
             order.sort(Comparator.<Ways>comparingInt(w -> BY_LENGTH ? w.shortest : 0).thenComparingInt(w -> -w.all.size()).thenComparingInt(w -> w.soonest).thenComparingInt(w -> w.ladder).thenComparingDouble(w -> w.height));
             for (int i = 0; i < order.size(); i++) {
-                order.get(i).weight = Math.pow(i + 1, counts ? FLAT_ALONE : FLAT);
+                order.get(i).weight = Math.pow(i + 1, FLAT);
                 order.get(i).rank();
             }
         }
