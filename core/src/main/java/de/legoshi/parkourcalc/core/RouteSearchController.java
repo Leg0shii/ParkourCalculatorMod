@@ -234,6 +234,7 @@ public final class RouteSearchController {
     private static final long IMPROVE_AFTER_WAVE_NANOS = 25_000_000_000L;
     private static final long TRIM_STAGE_NANOS = 10_000_000_000L;
     private static final long TRIM_STALL_NANOS = 4_000_000_000L;
+    private static final long TRIM_ROW_NANOS = Long.getLong("pkc.route.trimRowMs", 200L) * 1_000_000L;
     private static final long TRIM_PLAN_NANOS = Long.getLong("pkc.route.trimPlanMs", 15_000L) * 1_000_000L;
     private static final long TRIM_SWAP_NANOS = 3_000_000_000L;
     private static final double TRIM_REACH = 0.1;
@@ -5720,7 +5721,7 @@ public final class RouteSearchController {
     }
 
     private boolean planTrim(final InputRow template, final List<InputRow> old, FastRoute f) throws InterruptedException {
-        final long until = System.nanoTime() + TRIM_PLAN_NANOS;
+        final long until = System.nanoTime() + Math.max(TRIM_PLAN_NANOS, old.size() * TRIM_ROW_NANOS);
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final WaveRoute swaps = waveOn(template);
         final int swapThreads = Math.max(1, workerCount() / SWAP_SHARE);
