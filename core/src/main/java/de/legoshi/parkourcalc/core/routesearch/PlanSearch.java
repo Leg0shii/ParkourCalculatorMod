@@ -290,6 +290,7 @@ public final class PlanSearch {
     private final PlanLeads leading = new PlanLeads();
     private static final int AROUND_EXPECTED = 6;
     private static final int EXPECTED_RANK = 8;
+    private static final boolean SWEEPS = !"false".equals(System.getProperty("pkc.plan.sweeps"));
     private static final int LATE_KICKS = Integer.getInteger("pkc.plan.lateKicks", 4);
     private static final int EARLIER = Integer.getInteger("pkc.route.earlier", 4);
     private final AtomicInteger put = new AtomicInteger();
@@ -417,6 +418,7 @@ public final class PlanSearch {
     private int settledFrom;
     private long orders;
     private int running;
+    private int swept;
     private boolean searching;
     private Throwable failure;
     private Throwable firstLost;
@@ -1594,6 +1596,7 @@ public final class PlanSearch {
             if (!later && work.get() >= LATER_WORK) {
                 goesLater();
             }
+            sweep();
             Task task = next();
             if (task != null) {
                 if (task.level.target < limit) {
@@ -1624,6 +1627,16 @@ public final class PlanSearch {
                 return null;
             } finally {
                 idlers--;
+            }
+        }
+    }
+
+    private void sweep() {
+        int now = limit;
+        if (SWEEPS && now != swept) {
+            swept = now;
+            for (PriorityQueue<Task> lane : lanes) {
+                lane.removeIf(task -> task.level.target >= now);
             }
         }
     }
