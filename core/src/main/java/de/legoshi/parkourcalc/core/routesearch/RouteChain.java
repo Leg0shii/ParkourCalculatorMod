@@ -283,6 +283,7 @@ public final class RouteChain {
     private static final double FAR_MISS = Double.parseDouble(System.getProperty("pkc.route.chainFarMiss", "3"));
     private static final boolean VANGUARD_CLIMBS = !"false".equals(System.getProperty("pkc.route.chainVanguardClimbs"));
     private static final int VANGUARD_SOONER = 2;
+    private static final int MEND_STEP = Integer.getInteger("pkc.route.chainMendStep", 30);
     private static final boolean VANGUARD_SPRINGS = !"false".equals(System.getProperty("pkc.route.chainVanguardSprings"));
     private static final boolean MEND_BACK = !"false".equals(System.getProperty("pkc.route.chainMendBack"));
     private static final int VANGUARD_SHORT = 20;
@@ -2224,19 +2225,41 @@ public final class RouteChain {
     }
 
     private void mendsBefore(RouteChainMap.Node late) {
-        Stop last = null;
-        for (Stop stop : late == null ? Collections.<Stop>emptyList() : late.stops) {
-            boolean led = stop.before != null && stop.before != root && stop.before.node != late && stop.before.node.stands();
-            last = led && (last == null || stop.tick < last.tick) ? stop : last;
-        }
-        Stop first = null;
-        for (Stop stop : last == null ? Collections.<Stop>emptyList() : last.before.node.stops) {
-            first = first == null || stop.tick < first.tick ? stop : first;
+        Stop first = late == null ? null : earliest(late);
+        int most = first == null ? 0 : first.tick - MEND_STEP;
+        while (first != null && first.tick > most) {
+            RouteChainMap.Node from = standsBefore(first.node);
+            Stop before = from == null ? null : earliest(from);
+            first = before != null && before.tick < first.tick ? before : null;
         }
         if (first != null && first.tick > 0 && mend.late(first.node, first.tick - mend.missedBy(), keys(first), yaws(first))) {
             note(String.format(Locale.ROOT, "steps back from %s to %s, %s", map.name(late), map.name(first.node), mend.state()));
             stops.forEach(this::reaches);
         }
+    }
+
+    private static Stop earliest(RouteChainMap.Node node) {
+        Stop out = null;
+        for (Stop stop : node.stops) {
+            out = out == null || stop.tick < out.tick ? stop : out;
+        }
+        return out;
+    }
+
+    private RouteChainMap.Node standsBefore(RouteChainMap.Node node) {
+        Stop best = null;
+        RouteChainMap.Node out = null;
+        for (Stop stop : node.stops) {
+            Stop from = stop.before;
+            while (from != null && from != root && (!from.node.stands() || from.node == node)) {
+                from = from.before;
+            }
+            if (from != null && from != root && (best == null || stop.tick < best.tick)) {
+                best = stop;
+                out = from.node;
+            }
+        }
+        return out;
     }
 
     private void mended(RouteChainMap.Node node, FastPlayer player, int[] keys, float[] yaws) {
