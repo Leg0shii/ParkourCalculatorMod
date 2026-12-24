@@ -142,7 +142,7 @@ final class RouteStore {
         long good = 0L;
         try {
             good = read(read);
-        } catch (IOException | RuntimeException e) {
+        } catch (Throwable e) {
             System.out.println("[PKC-ROUTE] kept routes not read: " + e);
         }
         synchronized (this) {
@@ -208,7 +208,7 @@ final class RouteStore {
                 synchronized (this) {
                     written = end;
                 }
-            } catch (IOException | RuntimeException e) {
+            } catch (Throwable e) {
                 System.out.println("[PKC-ROUTE] kept routes not written: " + e);
             }
         }

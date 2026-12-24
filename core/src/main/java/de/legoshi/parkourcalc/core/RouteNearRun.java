@@ -47,7 +47,7 @@ final class RouteNearRun implements RouteRun {
         crew.thread("pkc-route-near", () -> {
             try {
                 run(mc);
-            } catch (RuntimeException e) {
+            } catch (Throwable e) {
                 note += ", failed: " + e;
                 broken = best == null;
             } finally {

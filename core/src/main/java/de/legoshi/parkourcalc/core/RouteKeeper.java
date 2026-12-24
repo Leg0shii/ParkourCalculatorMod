@@ -260,7 +260,7 @@ final class RouteKeeper {
             boolean fresh = store.keep(k);
             if (j.lead > 0 && k.finished) store.keep(turned(j, k));
             note = (fresh ? "kept" : "known already") + (k.finished ? "" : ", not finished") + ", " + store.size() + " routes, " + store.bytes() / 1024 + " KB";
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             note = "not kept: " + e;
         }
     }
