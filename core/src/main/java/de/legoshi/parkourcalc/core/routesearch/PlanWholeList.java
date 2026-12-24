@@ -19,7 +19,6 @@ final class PlanWholeList {
     private static final int WAITS = 3;
     private static final int AHEAD = 4;
     private static final double SAME_HEIGHTS = 1.0e7;
-    private static final boolean SIFTS_ONCE = !"false".equals(System.getProperty("pkc.whole.siftsOnce"));
 
     final PlanWholePlace start;
     boolean cut;
@@ -212,8 +211,7 @@ final class PlanWholeList {
             }
             return !open;
         };
-        PlanAlive alive = SIFTS_ONCE && from != from.shared ? sifted(from, Arrays.<Object>asList(last, low, ticks, fewest, touches), ticks, refused, wanted) : whole.reaches(from.map, ticks, refused);
-        PlanTree tree = whole.toLadder(from.map, from.trunks, alive, ticks, from.known, refused, atOnce > 0 ? atOnce : mostPlans, work(from));
+        PlanTree tree = whole.toLadder(from.map, from.trunks, ticks, from.known, refused, atOnce > 0 ? atOnce : mostPlans, work(from));
         work += tree.work() + tree.alive.work();
         cut |= tree.cut;
         more = atOnce > 0 && tree.cut && !tree.grabs.isEmpty();
@@ -233,20 +231,6 @@ final class PlanWholeList {
             }
             from.known.clear();
         }
-    }
-
-    private PlanAlive sifted(PlanWholePlace from, List<Object> asked, int ticks, Predicate<PlanReach.Climb> refused, Map<Long, Boolean> wanted) {
-        PlanWholePlace.Sifted known = from.shared.sifted.get(asked);
-        if (known != null && known.listed.equals(from.listed) && whole.stillReaches(known.alive, ticks)) {
-            wanted.putAll(known.wanted);
-            return known.alive;
-        }
-        PlanAlive alive = whole.reaches(from.map, ticks, refused);
-        alive.mask();
-        if (alive.settled()) {
-            from.shared.sifted.put(asked, new PlanWholePlace.Sifted(alive, from.listed, wanted));
-        }
-        return alive;
     }
 
     PlanWholePlace at(int touched, double height) {
