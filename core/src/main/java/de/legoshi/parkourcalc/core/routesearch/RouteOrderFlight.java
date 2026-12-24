@@ -85,6 +85,7 @@ final class RouteOrderFlight {
     private static final double PRESSES = 0.01;
     private static final double WALKED = 0.3;
     private static final double LEANS = 1.0;
+    private static final boolean BOTH_SIDES = !"false".equals(System.getProperty("pkc.order.bothSides"));
     private static final double STILL_ROOM = 2.0e-4;
     private static final int BUMPS = 3;
     private static final int TURNS = 10;
@@ -395,7 +396,7 @@ final class RouteOrderFlight {
     private final boolean[] holds;
     private List<RouteOrderLabel> chain = new ArrayList<RouteOrderLabel>();
     private double[][][] trails = new double[0][][];
-    private final Object[][] slots = new Object[6][];
+    private final Object[][] slots = new Object[12][];
     private int offset;
     private final boolean[] sneaks;
     private final boolean[] runs;
@@ -502,7 +503,20 @@ final class RouteOrderFlight {
             boolean bumped = false;
             boolean roofs = roofs(leg, y[k], vy, map);
             int ducks = -1;
+            int leaves = left;
             for (; k < end; k++) {
+                if (leg.next != null && k == leaves + leg.turns + 1) {
+                    leg = leg.next;
+                    left = k - 1;
+                    climb = leg.climb;
+                    touch = left + climb.touch;
+                    enter = left + climb.enter;
+                    release = left + climb.release;
+                    loose = climb.slack == 0 ? Integer.MIN_VALUE : left + climb.slack;
+                    caught = PlanReach.height(climb.height, map);
+                    bumped = false;
+                    roofs = roofs(leg, y[k], vy, map);
+                }
                 sneaks[k] = false;
                 bars[k] = false;
                 double move = PlanReach.settled(vy);
@@ -543,7 +557,7 @@ final class RouteOrderFlight {
                 if (k == end - 1 && !to.hangs || leg.floor == PlanVault.LEG) {
                     next = map.surfaces[to.surface].height;
                 }
-                boolean first = k == left && at.surface >= 0;
+                boolean first = k == leaves && at.surface >= 0;
                 tick(k, next, first ? leg.exit == WindowContact.Exit.JUMP ? STRAIGHT * push + PlanReach.SPRINT_JUMP : push : sneaks[k] ? SNEAKING * PlanReach.AIR_PUSH : PlanReach.AIR_PUSH, first ? PlanReach.DRAG * slip : PlanReach.DRAG, number);
                 jumps[k] = first && leg.exit == WindowContact.Exit.JUMP;
                 slips[k] = grown < -PlanReach.SLIDE && !hangs && !(k >= touch && k <= release) && !leg.brushes(k - left + leg.leave);
@@ -556,7 +570,7 @@ final class RouteOrderFlight {
                 vy = PlanReach.falling(move);
             }
             for (RouteOrderLabel.Bump bump : to.bumps) {
-                relax.halt(bump.side < 2, left + bump.tick, bump.wall, (bump.side & 1) == 0 ? -1 : 1);
+                relax.halt(bump.side < 2, leaves + bump.tick, bump.wall, (bump.side & 1) == 0 ? -1 : 1);
             }
             if (to.hangs) {
                 PlanLadder ladder = map.ladders[climb.ladder];
@@ -957,7 +971,8 @@ final class RouteOrderFlight {
             List<double[]> raised = lifted ? both(goal, map.surfaces[last.surface].rects) : goal;
             stands.set(n, raised.isEmpty() ? goal : raised);
         }
-        if (STOOD && anchor.before == null && runs[0] && home(stands.get(0), known.x[from], known.z[from]) == null) {
+        double[] beside = STOOD && anchor.before == null && runs[0] && home(stands.get(0), known.x[from], known.z[from]) == null ? nearest(stands.get(0), known.x[from], known.z[from]) : null;
+        if (beside != null && (n < 2 || off(beside, known.x[from], known.z[from]) > BESIDE)) {
             label.miss = UNSTOOD;
             return false;
         }
@@ -980,6 +995,9 @@ final class RouteOrderFlight {
         Arrays.fill(paths, null);
         homes.clear();
         lates.clear();
+        if (beside != null) {
+            lates.put(0, beside);
+        }
         for (RouteOrderLabel to : chain) {
             for (RouteOrderLabel.Turn turn : to.turns) {
                 int tick = to.leaves() - from + turn.tick;
@@ -1013,7 +1031,7 @@ final class RouteOrderFlight {
                 }
             }
         }
-        late();
+        late(beside != null);
         always();
         warm();
         Arrays.fill(leapt, null);
@@ -1052,6 +1070,7 @@ final class RouteOrderFlight {
 
     private static final boolean STOOD = !"false".equals(System.getProperty("pkc.order.stood"));
     private static final double UNSTOOD = 1.0e4;
+    private static final double BESIDE = Double.parseDouble(System.getProperty("pkc.order.beside", "0.15"));
     private static final int GROWS = 1;
     private static final double GROWS_OFF = 0.09;
 
@@ -1532,7 +1551,7 @@ final class RouteOrderFlight {
         return out;
     }
 
-    private void late() {
+    private void late(boolean first) {
         for (int t = 1; real != null && t < n && offset + t + 1 < real.length; t++) {
             if (runs[t] && home(stands.get(t), real[offset + t][0], real[offset + t][2]) == null && home(stands.get(t), real[offset + t + 1][0], real[offset + t + 1][2]) != null) {
                 lates.put(t, stands.get(t).get(0));
@@ -1544,7 +1563,7 @@ final class RouteOrderFlight {
             }
         }
         for (int t : new ArrayList<Integer>(lates.keySet())) {
-            if (t < 1 || t >= n || !runs[t] || stands.get(t) == null || lates.containsKey(t - 1)) {
+            if (t < (first ? 0 : 1) || t >= n || !runs[t] || stands.get(t) == null || lates.containsKey(t - 1)) {
                 lates.remove(t);
                 continue;
             }
@@ -1689,6 +1708,10 @@ final class RouteOrderFlight {
         return t < n && !jumps[t] && motion - (lifted ? 0.0 : y[t + 1] - y[t]) > SLOWER;
     }
 
+    boolean sinks(int t, double motion) {
+        return t < n && !jumps[t] && y[t + 1] > y[t] && y[t + 1] - y[t] - motion > SLOWER;
+    }
+
     boolean jumps(int k) {
         return jumps[k];
     }
@@ -1758,13 +1781,35 @@ final class RouteOrderFlight {
     }
 
     double whole(double miss, double wishX, double wishZ, double most) {
+        if (!RESTORES || !BOTH_SIDES) {
+            return whole(miss, wishX, wishZ, most, 1);
+        }
+        Object[] state = state(9);
+        double first = whole(miss, wishX, wishZ, most, 1);
+        if (!parted) {
+            return first;
+        }
+        Object[] left = state(10);
+        back(state);
+        double second = whole(miss, wishX, wishZ, most, -1);
+        if (!parted) {
+            return second;
+        }
+        parted = true;
+        back(left);
+        return first;
+    }
+
+    private boolean parted;
+
+    private double whole(double miss, double wishX, double wishZ, double most, int first) {
         int until = Math.min(n, done + WHOLE);
         Object[] before = relax.saved(6);
         double[] wasX = Arrays.copyOf(relax.leanX, n);
         double[] wasZ = Arrays.copyOf(relax.leanZ, n);
         double now = miss;
         Object[] state = RESTORES ? state(4) : null;
-        int side = 1;
+        int side = first;
         boolean part = false;
         for (int round = 0; round < WHOLE_ROUNDS; round++) {
             part = false;
@@ -1796,6 +1841,7 @@ final class RouteOrderFlight {
             }
             now = again(wishX, wishZ, most);
         }
+        parted = part || now > Math.max(fits, miss);
         if (now <= Math.max(fits, miss)) {
             return now;
         }
@@ -1982,9 +2028,14 @@ final class RouteOrderFlight {
 
     int alike(double[][] known) {
         RouteOrderLabel last = chain.get(chain.size() - 1);
-        PlanReach.Climb climb = last.leg.climb;
+        PlanReach.Leg leg = last.leg;
+        PlanReach.Climb climb = leg.climb;
         for (int t = 1; t <= n; t++) {
             int at = offset + t - last.leaves();
+            if (leg.next != null && at > leg.turns) {
+                at -= leg.turns;
+                climb = leg.next.climb;
+            }
             if (offset + t <= last.before.tick || climb != null && at > climb.touch && at <= climb.release && offset + t < known.length) {
                 continue;
             }

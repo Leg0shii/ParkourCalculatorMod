@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Ledge;
@@ -31,6 +32,11 @@ final class RouteOrderDives {
 
     private static final boolean FINISHES = !"false".equals(System.getProperty("pkc.route.orderDiveFinishes"));
     private static final boolean ARRIVES = !"false".equals(System.getProperty("pkc.route.orderDiveArrives"));
+    private static final boolean FINISH_ON = !"false".equals(System.getProperty("pkc.route.orderDiveOn"));
+    private static final boolean HIGHER = !"false".equals(System.getProperty("pkc.route.orderDiveHigher"));
+    private static final int MOST_HIGHER = 3;
+    private static final int HIGHER_TRIES = 3;
+    private static final int WAYS = 16;
     private static final int MOST_FINISHES = 3;
     private static final double HEIGHTS = 10.0;
     private static final long FINISH_WORK = 2_000_000L;
@@ -42,11 +48,19 @@ final class RouteOrderDives {
         final FastPlayer player;
         final int[] keys;
         final float[] yaws;
+        private int[] allKeys;
+        private float[] allYaws;
 
         private Catch(FastPlayer player, int[] keys, float[] yaws) {
             this.player = player;
             this.keys = keys;
             this.yaws = yaws;
+        }
+
+        private Catch behind(int[] pressed, float[] turned) {
+            allKeys = pressed;
+            allYaws = turned;
+            return this;
         }
     }
 
@@ -153,25 +167,85 @@ final class RouteOrderDives {
     }
 
     private boolean arrives(Fall fall, BiConsumer<int[], float[]> found) {
-        RouteOrderArrive arrive = new RouteOrderArrive(worlds, states, keys, yaws, fall, over);
-        float[] turned = null;
-        int tick = fall.caught;
-        for (float[] now = arrive.by(tick - 1); now != null; now = arrive.by(tick - 1)) {
-            turned = now;
-            tick--;
+        FastPlayer ladder = states[fall.caught];
+        RouteOrderArrive arrive = new RouteOrderArrive(worlds, states, keys, yaws, fall, ladder, over);
+        boolean some = arrives(fall, arrive, fall.caught - 1);
+        arrived = String.format(Locale.ROOT, ", %d catches, was %.3f off, next %.3f off, solved %.3f, room %.3f", held.size(), arrive.first, arrive.left, arrive.solved, arrive.room);
+        FastPlayer[] now = states;
+        int[] pressed = keys;
+        float[] turned = yaws;
+        for (int more = 0; HIGHER && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
+            RouteOrderArrive higher = null;
+            for (RouteOrderArrive tried : higher(fall, now, pressed, turned, ladder)) {
+                if (higher == null && !over.getAsBoolean()) {
+                    higher = arrives(fall, tried, fall.caught - 1) ? tried : null;
+                    arrived += String.format(Locale.ROOT, " higher %.3f off, solved %.3f, room %.3f", tried.left, tried.solved, tried.room);
+                }
+            }
+            if (higher == null) {
+                break;
+            }
+            some = true;
+            pressed = higher.keys;
+            turned = higher.turned;
+            now = walked(fall, pressed, turned);
         }
-        arrived = String.format(Locale.ROOT, ", %d ticks sooner, was %.3f off, next %.3f off, solved %.3f, room %.3f", fall.caught - tick, arrive.first, arrive.left, arrive.solved, arrive.room);
-        if (turned == null) {
-            return false;
+        if (some) {
+            finishes(fall, found);
         }
-        yaws = turned;
-        keys = arrive.keys;
-        FastPlayer player = arrive.reached(tick);
-        catches++;
-        held.add(new Catch(player, Arrays.copyOfRange(keys, fall.from, tick), Arrays.copyOfRange(yaws, fall.from, tick)));
-        finishes(fall, found);
         held.clear();
         return bestKeys != null;
+    }
+
+    private boolean arrives(Fall fall, RouteOrderArrive arrive, int latest) {
+        boolean some = false;
+        int tick = latest;
+        for (float[] now = arrive.by(tick); now != null; now = arrive.by(tick)) {
+            some = true;
+            arrive.turned = now;
+            catches++;
+            held.add(new Catch(arrive.reached(tick), Arrays.copyOfRange(arrive.keys, fall.from, tick), Arrays.copyOfRange(now, fall.from, tick)).behind(arrive.keys, now));
+            tick--;
+        }
+        return some;
+    }
+
+    private FastPlayer[] walked(Fall fall, int[] pressed, float[] turned) {
+        FastPlayer[] out = states.clone();
+        Movement189 movement = Movement189.on(worlds.apply(0));
+        int from = Math.max(0, fall.from - AHEAD);
+        for (int t = from; t < fall.caught; t++) {
+            out[t + 1] = out[t].copy();
+            out[t + 1].yaw = turned[t];
+            movement.world(worlds.apply(t));
+            movement.tick(out[t + 1], pressed[t]);
+        }
+        return out;
+    }
+
+    private List<RouteOrderArrive> higher(Fall fall, FastPlayer[] now, int[] pressed, float[] turned, FastPlayer ladder) {
+        List<RouteOrderArrive> free = new ArrayList<RouteOrderArrive>();
+        List<RouteOrderArrive> pressing = new ArrayList<RouteOrderArrive>();
+        for (int way = 0; way < WAYS; way++) {
+            int[] nextKeys = pressed.clone();
+            float[] nextYaws = turned.clone();
+            System.arraycopy(pressed, fall.from, nextKeys, fall.from + 1, fall.caught - fall.from - 1);
+            System.arraycopy(turned, fall.from, nextYaws, fall.from + 1, fall.caught - fall.from - 1);
+            nextKeys[fall.from] = FastMovement.W | FastMovement.A | FastMovement.SPRINT;
+            nextYaws[fall.from] = turned[fall.from] + way * 360.0F / WAYS;
+            FastPlayer[] walks = walked(fall, nextKeys, nextYaws);
+            boolean same = true;
+            for (int t = fall.from; t < fall.caught && same; t++) {
+                same = walks[t + 1].onGround == now[t].onGround;
+            }
+            if (same) {
+                (walks[fall.from + 1].collidedHorizontally ? pressing : free).add(new RouteOrderArrive(worlds, walks, nextKeys, nextYaws, fall, ladder, over));
+            }
+        }
+        free.sort(Comparator.comparingDouble(RouteOrderArrive::misses));
+        pressing.sort(Comparator.comparingDouble(RouteOrderArrive::misses));
+        free.addAll(pressing);
+        return free.subList(0, Math.min(HIGHER_TRIES, free.size()));
     }
 
     private void finishes(Fall fall, BiConsumer<int[], float[]> found) {
@@ -179,11 +253,38 @@ final class RouteOrderDives {
         held.sort(Comparator.comparingDouble(at -> at.keys.length + Math.max(0.0, top - at.player.posY) / CLIMB));
         Set<List<Long>> asked = new HashSet<List<Long>>();
         for (Catch at : held) {
+            keys = at.allKeys == null ? pressed : at.allKeys;
+            yaws = at.allYaws == null ? given : at.allYaws;
             int most = best() - 1 - (keys.length - fall.until) - fall.from - at.keys.length;
             if (most > 0 && asked.size() < MOST_FINISHES && asked.add(Arrays.asList((long) at.keys.length, Math.round(at.player.posY * HEIGHTS))) && !over.getAsBoolean()) {
-                finish(fall, at, most, found);
+                int was = best();
+                Catch on = FINISH_ON ? onwards(fall, at) : null;
+                if (on != null) {
+                    finish(fall, on, most - 1, found);
+                }
+                if (best() == was) {
+                    finish(fall, at, most, found);
+                }
             }
         }
+    }
+
+    private Catch onwards(Fall fall, Catch at) {
+        int tick = fall.from + at.keys.length;
+        FastPlayer p = at.player.copy();
+        if (tick >= keys.length || climbs(p)) {
+            return null;
+        }
+        p.yaw = yaws[tick];
+        Movement189.on(worlds.apply(tick)).tick(p, keys[tick]);
+        if (!climbs(p) || p.onGround) {
+            return null;
+        }
+        int[] pressed = Arrays.copyOf(at.keys, at.keys.length + 1);
+        float[] turned = Arrays.copyOf(at.yaws, pressed.length);
+        pressed[at.keys.length] = keys[tick];
+        turned[at.keys.length] = yaws[tick];
+        return new Catch(p, pressed, turned).behind(at.allKeys, at.allYaws);
     }
 
     String held() {
@@ -218,7 +319,7 @@ final class RouteOrderDives {
         };
         int before = best();
         new PlanSearch(later[0], later, at.player.copy(), fall.until == keys.length ? goal : landing(fall), c).run();
-        rests.append(String.format(Locale.ROOT, " rest %d to %d in %.2f s", before, best(), (System.nanoTime() - began) / 1.0e9));
+        rests.append(String.format(Locale.ROOT, " rest from %d (%.3f %.3f %.3f v %.3f %.3f) %d to %d in %.2f s", tick, at.player.posX, at.player.posY, at.player.posZ, at.player.motionX, at.player.motionZ, before, best(), (System.nanoTime() - began) / 1.0e9));
     }
 
     private void finished(Fall fall, Catch at, int[] pressed, float[] turned) {

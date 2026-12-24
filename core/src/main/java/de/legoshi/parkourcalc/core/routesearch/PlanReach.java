@@ -29,6 +29,8 @@ final class PlanReach {
         final long brushed;
         final long sneaked;
         final int rung;
+        Leg next;
+        int turns;
 
         Leg(int from, int leave, WindowContact.Exit exit) {
             this(from, leave, exit, Double.NaN, null, null, PlanMap.NONE, 0L, 0L, PlanMap.NONE);
@@ -75,13 +77,24 @@ final class PlanReach {
             return new Leg(from, leave, exit, roof, climb, grab, floor, brushed | 1L << tick, sneaked | 1L << tick, ladder);
         }
 
+        Leg then(Leg next, int turns) {
+            Leg out = new Leg(from, leave, exit, roof, climb, grab, floor, brushed, sneaked, rung);
+            out.next = next;
+            out.turns = turns;
+            return out;
+        }
+
+        Leg last() {
+            return next == null ? this : next;
+        }
+
         boolean brushes(int tick) {
             return tick < Long.SIZE && (brushed >> tick & 1L) != 0L;
         }
 
         boolean same(Leg o) {
             return brushed == o.brushed && sneaked == o.sneaked && rung == o.rung && from == o.from && leave == o.leave && exit == o.exit && Double.compare(roof, o.roof) == 0 && floor == o.floor
-                    && (climb == null ? o.climb == null : o.climb != null && climb.same(o.climb));
+                    && turns == o.turns && (next == null ? o.next == null : o.next != null && next.same(o.next)) && (climb == null ? o.climb == null : o.climb != null && climb.same(o.climb));
         }
     }
 

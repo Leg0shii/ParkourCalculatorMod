@@ -25,7 +25,9 @@ final class RouteOrderExact {
     private static final double STILL = 0.005;
     private static final double NEARLY = 0.005;
     private static final double LEANS = Double.parseDouble(System.getProperty("pkc.order.leans", "0.5"));
-    private static final double[] LEANINGS = {1.0, -1.0, 4.0, -4.0};
+    private static final double[] LEANINGS = {1.0, -1.0, 4.0, -4.0, 16.0, -16.0, 48.0, -48.0};
+    private static final int LEANINGS_ALWAYS = 4;
+    private static final boolean SINKS = !"false".equals(System.getProperty("pkc.order.sinks"));
     private static final double SAME_HEIGHT = 1.0e-3;
     private static final double WALKING = 0.021;
     private static final double GOAL_ROOM = 1.0e-3;
@@ -54,6 +56,7 @@ final class RouteOrderExact {
     private static final int AHEAD = 14;
     private static final double STRAYS = 3.0e-4;
     private static final double LOST_WAY = 4.0e-4;
+    private static final double STRAYED = 1.0;
     private static final double BEARS = Double.parseDouble(System.getProperty("pkc.order.bears", "4"));
     private static final double GIVES = Double.parseDouble(System.getProperty("pkc.order.gives", "2.0e-6"));
     private static final double BEARS_FROM = 1.0e-7;
@@ -129,8 +132,9 @@ final class RouteOrderExact {
                 note = text.toString();
                 return steered;
             }
-            if (strayed || quits.test(ended)) {
+            if (strayed && i / 2 == ROOMS.length - 1 || quits.test(ended)) {
                 ends = !stopped.getAsBoolean();
+                reached = quits.test(ended) ? ended : reached;
                 break;
             }
             same = ended == before ? same + 1 : 0;
@@ -178,6 +182,7 @@ final class RouteOrderExact {
             double bears = BEARS > 0.0 ? Math.min(BEARS_MOST, Math.max(BEARS_FROM, BEARS * known)) : 0.0;
             flight.bears(BEARS > 0.0 ? BEARS_MOST : 0.0);
             boolean careful = BEARS <= 0.0;
+            double allowed = Math.pow(flight.room() + STRAYS, 2);
             FastPlayer best = null;
             double least = Double.MAX_VALUE;
             double cheapest = Double.MAX_VALUE;
@@ -222,7 +227,8 @@ final class RouteOrderExact {
                 p.yaw = yaw;
                 movement.tick(p, press);
                 boolean halts = flight.halted(true, k + 1) || flight.halted(false, k + 1);
-                for (int lean = 0; LEANS > 0.0 && lean < LEANINGS.length && goes && halts && !p.collidedHorizontally && near(k + 1, p); lean++) {
+                boolean sinks = SINKS && !p.collidedHorizontally && !p.onGround && flight.sinks(k + 1, p.motionY);
+                for (int lean = 0; LEANS > 0.0 && lean < (sinks ? LEANINGS.length : LEANINGS_ALWAYS) && goes && halts && !p.collidedHorizontally && near(k + 1, p); lean++) {
                     FastPlayer leaned = at.copy();
                     leaned.yaw = yaw + (float) (LEANS * LEANINGS[lean]);
                     movement.tick(leaned, press);
@@ -235,7 +241,7 @@ final class RouteOrderExact {
                     text.append(String.format(Locale.ROOT, " | steered, worst %.5f at %d, asked %d", Math.sqrt(worst), worstAt, asked));
                     return new PlanSearch.Given(Arrays.copyOf(keys, k + 1), Arrays.copyOf(yaws, k + 1));
                 }
-                if (Math.abs(p.posY - flight.height(k + 1)) > SAME_HEIGHT || halts && !p.collidedHorizontally && !rests(k + 1, p) || p.collidedHorizontally && !p.onGround && flight.climbs(k + 1, p.motionY)) {
+                if (Math.abs(p.posY - flight.height(k + 1)) > SAME_HEIGHT || halts && !p.collidedHorizontally && (sinks || !rests(k + 1, p)) || p.collidedHorizontally && !p.onGround && flight.climbs(k + 1, p.motionY)) {
                     refused += !tells ? "" : String.format(Locale.ROOT, " way %d y %.4f for %.4f at %.4f %.4f planned %.4f %.4f halts %s hits %s", way, p.posY, flight.height(k + 1), p.posX, p.posZ, flight.placeX(k + 1), flight.placeZ(k + 1), halts, p.collidedHorizontally);
                     continue;
                 }
@@ -249,7 +255,7 @@ final class RouteOrderExact {
                 flight.passed(k + 1, p);
                 double solved = k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK);
                 double miss = over + solved;
-                double cost = miss + (p.collidedHorizontally && !halts ? LOST_WAY : 0.0);
+                double cost = miss + (p.collidedHorizontally && !halts ? LOST_WAY : 0.0) + (miss > allowed ? STRAYED : 0.0);
                 tried++;
                 if (cost < cheapest) {
                     bestTried = tried;
@@ -262,7 +268,7 @@ final class RouteOrderExact {
                     yaws[k] = yaw;
                 }
             }
-            if (best == null || least > Math.pow(flight.room() + STRAYS, 2)) {
+            if (best == null || least > allowed) {
                 ended = k + 1;
                 strayed = best != null && least > 2.0 * GIVES;
                 reached = Math.max(reached, ended);
