@@ -1642,6 +1642,9 @@ final class RouteChainMap {
 
     AABB place(Node node) {
         PlanCells cells = node.cells;
+        if (cells == null) {
+            return new AABB(new Vec3dCore(node.x - ALONE, node.height, node.z - ALONE), new Vec3dCore(node.x + ALONE, node.height, node.z + ALONE));
+        }
         int west = Integer.MAX_VALUE;
         int east = -1;
         for (int w = cells.west; w <= cells.east; w++) {
@@ -1664,6 +1667,7 @@ final class RouteChainMap {
         return new AABB(new Vec3dCore(box[0], node.height, box[2]), new Vec3dCore(box[1], node.height, box[3]));
     }
 
+    private static final double ALONE = 0.3;
     private static final boolean EDGES = !"false".equals(System.getProperty("pkc.route.chainEdges"));
 
     private static void carries(List<double[]> rects, double[] box) {
