@@ -6,7 +6,7 @@ import java.util.List;
 
 final class ShapePlan {
 
-    static final int BINS = 128;
+    static final int BINS = 64;
     static final double BIN = 360.0 / BINS;
     private static final int MASK = BINS - 1;
     private static final int[] TICKS = {1, 2, 3, 5, 8, 12, 18, 27};
