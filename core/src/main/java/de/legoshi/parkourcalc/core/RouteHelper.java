@@ -30,7 +30,7 @@ final class RouteHelper {
     static final boolean ON = Boolean.getBoolean("pkc.route.helper");
     private static final String SWITCH = "pkc.route.helper";
     private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
-    private static final long LEAST_MEMORY = 1024L;
+    private static final long LEAST_MEMORY = 768L;
     private static final long MOST_MEMORY = 3072L;
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = Long.getLong("pkc.route.helperRestMs", 120_000L) * 1_000_000L;
@@ -78,7 +78,15 @@ final class RouteHelper {
         }
 
         RouteHelperWire.State state() {
+            if (over && !state.done) settle();
             return state;
+        }
+
+        private void settle() {
+            RouteHelperWire.State s = state;
+            s.checks = false;
+            s.calming = false;
+            s.choosing = false;
         }
 
         boolean broken() {
@@ -192,7 +200,7 @@ final class RouteHelper {
             Class<?> own = Class.forName("com.sun.management.OperatingSystemMXBean");
             return (Long) own.getMethod("getTotalPhysicalMemorySize").invoke(os) >> 20;
         } catch (Throwable t) {
-            return LEAST_MEMORY * MEMORY_SHARE;
+            return 2L * LEAST_MEMORY * MEMORY_SHARE;
         }
     }
 

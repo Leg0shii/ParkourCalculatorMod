@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -53,6 +54,7 @@ public final class RouteHelperMain {
     private final Map<Integer, CompletableFuture<FastWorld>> asked = new ConcurrentHashMap<Integer, CompletableFuture<FastWorld>>();
     private final AtomicInteger questions = new AtomicInteger();
     private final AtomicBoolean warmupOver = new AtomicBoolean();
+    private final RunGroup warming = new RunGroup("pkc-route-warming");
     private Rig rig;
 
     private RouteHelperMain(DataOutputStream out) {
@@ -82,7 +84,10 @@ public final class RouteHelperMain {
                     if (f != null) f.complete(RouteHelperWire.world(m.in));
                     continue;
                 }
-                if (m.type == RouteHelperWire.PRESS) warmupOver.set(true);
+                if (m.type == RouteHelperWire.PRESS) {
+                    warmupOver.set(true);
+                    if (warming.alive() > 0) warming.halt();
+                }
                 waiting.add(m);
             }
         } catch (Throwable gone) {
@@ -138,10 +143,9 @@ public final class RouteHelperMain {
     private void warm(String version) {
         final MovementRules rules = MovementRules.forVersion(version);
         if (rules == null || !RouteWarmup.enabled()) return;
-        Thread t = new Thread(() -> RouteWarmup.run(rules, RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupOver), "pkc-route-warmup");
-        t.setDaemon(true);
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.start();
+        warming.thread("warmup", "pkc-route-warmup", () -> {
+            if (!warmupOver.get()) RouteWarmup.run(rules, RouteWarmup.DEFAULT_NANOS, RouteWarmup.threads(), warmupOver);
+        }).start();
     }
 
     private void send(RouteHelperWire.State s) throws IOException {
@@ -230,6 +234,7 @@ public final class RouteHelperMain {
             controller.endsAt(p.end);
             if (p.span) controller.searchSpan(p.start, p.start + p.spanRows - 1);
             else controller.search();
+            if (p.lead > 0) controller.joins(p.lead);
         }
 
         private Checkpoint checkpoint(FastRoute.Start s) {
@@ -287,7 +292,8 @@ public final class RouteHelperMain {
             r.run = press.run;
             r.first = at;
             r.source = controller.liveSource();
-            r.rows = new ArrayList<InputRow>(inputs.getRows().subList(at, at + live));
+            r.lead = controller.turnedBefore();
+            r.rows = new ArrayList<InputRow>(inputs.getRows().subList(at - r.lead, at + live));
             r.clicks = controller.pressedClicks();
             r.blocks = controller.pressedBlocks();
             RouteHelperWire.send(out, RouteHelperWire.ROUTE, RouteHelperWire.pack(b -> RouteHelperWire.route(b, r)));

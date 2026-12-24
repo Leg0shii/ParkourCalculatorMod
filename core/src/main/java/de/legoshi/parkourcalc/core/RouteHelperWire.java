@@ -58,6 +58,7 @@ final class RouteHelperWire {
         int end;
         int spanRows;
         int threads;
+        int lead;
         boolean span;
         boolean presses;
         int[] box;
@@ -71,6 +72,7 @@ final class RouteHelperWire {
     static final class Route {
         int run;
         int first;
+        int lead;
         String source = "";
         List<InputRow> rows;
         int[] clicks = new int[0];
@@ -89,6 +91,7 @@ final class RouteHelperWire {
         long expanded;
         int depth;
         ExactVerdict verdict;
+        int lead;
         List<InputRow> longer;
         double[] longerTurns;
         double[] shortTurns;
@@ -134,6 +137,7 @@ final class RouteHelperWire {
         out.writeInt(p.end);
         out.writeInt(p.spanRows);
         out.writeInt(p.threads);
+        out.writeInt(p.lead);
         out.writeBoolean(p.span);
         out.writeBoolean(p.presses);
         for (int i = 0; i < 6; i++) out.writeInt(p.box[i]);
@@ -158,6 +162,7 @@ final class RouteHelperWire {
         p.end = in.readInt();
         p.spanRows = in.readInt();
         p.threads = in.readInt();
+        p.lead = in.readInt();
         p.span = in.readBoolean();
         p.presses = in.readBoolean();
         p.box = new int[6];
@@ -181,6 +186,7 @@ final class RouteHelperWire {
     static void route(DataOutputStream out, Route r) throws IOException {
         out.writeInt(r.run);
         out.writeInt(r.first);
+        out.writeInt(r.lead);
         out.writeUTF(r.source);
         rows(out, r.rows);
         out.writeInt(r.clicks.length);
@@ -192,6 +198,7 @@ final class RouteHelperWire {
         Route r = new Route();
         r.run = in.readInt();
         r.first = in.readInt();
+        r.lead = in.readInt();
         r.source = in.readUTF();
         r.rows = rows(in);
         r.clicks = new int[in.readInt()];
@@ -221,6 +228,7 @@ final class RouteHelperWire {
         }
         out.writeBoolean(s.longer != null);
         if (s.longer != null) {
+            out.writeInt(s.lead);
             rows(out, s.longer);
             numbers(out, s.longerTurns);
             numbers(out, s.shortTurns);
@@ -247,6 +255,7 @@ final class RouteHelperWire {
             s.verdict = new ExactVerdict(at, ticks, refused, why == null ? "" : why, in.readDouble());
         }
         if (in.readBoolean()) {
+            s.lead = in.readInt();
             s.longer = rows(in);
             s.longerTurns = numbers(in);
             s.shortTurns = numbers(in);

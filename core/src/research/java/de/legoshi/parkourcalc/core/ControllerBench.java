@@ -87,6 +87,10 @@ public final class ControllerBench {
             if (line.trim().isEmpty()) continue;
             String[] f = line.trim().split("\\s+");
             if (!only.isEmpty() && !only.equals(f[0])) continue;
+            if (System.getProperty("pkc.ctl.rounds") != null) {
+                HelperRounds.run(new Rig(tas, base, overrides, f, threads), f[0]);
+                continue;
+            }
             if (System.getProperty("pkc.ctl.stops") != null) {
                 StopRounds.run(new Rig(tas, base, overrides, f, threads), f[0], threads);
                 continue;
