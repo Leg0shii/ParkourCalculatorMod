@@ -702,13 +702,13 @@ public final class PlanSearch {
         ways = new PlanMapped(map, forward, false, this::abandoned);
         first = new PlanRoot(origin, new int[0], new float[0], ways, map, null, new ArrayList<Integer>());
         scene = new WindowScene(this::worldAt, new FastPlayer[]{low, high}, timed);
-        corners = PlanCorners.ON && config.ownOrders && !config.siblings && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, clocked) : null;
-        oddCorners = corners == null || !ODD_CORNERS ? null : new PlanCorners(scene, new WindowRows.Target(target()), origin, clocked);
+        corners = PlanCorners.ON && config.ownOrders && !config.siblings && !config.slices && config.end == null ? new PlanCorners(scene, new WindowRows.Target(target()), origin, timely) : null;
+        oddCorners = corners == null || !ODD_CORNERS ? null : new PlanCorners(scene, new WindowRows.Target(target()), origin, timely);
         catches = PlanCatchCorners.ON && corners != null && map.ladders.length > 0 ? new PlanCatchCorners(scene, new WindowRows.Target(target()), origin, new PlanWholeMap(map, forward, this::abandoned), timed != null, config.threads, () -> limit, this::abandoned) : null;
         settledFrom = timed == null ? 0 : timed.settled();
         WindowScene settled = timed == null || corners == null ? scene : new WindowScene(t -> worldAt(settledFrom), new FastPlayer[]{low, high});
-        offLadder = corners == null || !OFF_LADDER || !SETTLED && timeline != null ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, clocked);
-        hops = offLadder == null || !HOPS || map.ladders.length == 0 ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, clocked);
+        offLadder = corners == null || !OFF_LADDER || !SETTLED && timeline != null ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, timely);
+        hops = offLadder == null || !HOPS || map.ladders.length == 0 ? null : new PlanCorners(settled, new WindowRows.Target(target()), origin, timely);
         if (hops != null) {
             hops.hops = true;
         }
