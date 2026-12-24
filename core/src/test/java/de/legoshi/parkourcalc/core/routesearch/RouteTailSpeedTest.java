@@ -59,6 +59,15 @@ public class RouteTailSpeedTest {
     }
 
     @Test
+    public void theTopOfALadderEndsAtItsRealEdge() {
+        FastWorld world = world(new int[][]{{0, 0, 0}, {0, 1, 0}});
+        world.set(1, 0, 0, BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0, 0, 0, 0.125, 1, 1}));
+        AABB wide = new AABB(new Vec3dCore(1.3, 1.0, -0.3), new Vec3dCore(1.5, 1.0, 1.3));
+        assertEquals(1.425, RouteTailSpeed.tight(world, wide).max.x, 1.0e-9);
+        assertEquals(1.3, RouteTailSpeed.tight(world, wide).min.x, 1.0e-9);
+    }
+
+    @Test
     public void twoJumpsInARowLand() {
         FastWorld world = world(new int[][]{{0, 0, 0}, {4, 0, 0}, {8, 0, 1}});
         List<RouteTailRun.Arrival> found = landings(new RouteTailSpeed(t -> world, stands(world), Arrays.asList(top(0, 0, 0), top(4, 0, 0), top(8, 0, 1)), 0, WORK, () -> false));

@@ -826,7 +826,7 @@ final class RouteTailSpeed {
 
     static AABB tight(FastWorld world, AABB pad) {
         double[] edges = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
-        if (pad.max.y > pad.min.y || pad.max.x - pad.min.x < WIDTH || pad.max.z - pad.min.z < WIDTH) {
+        if (pad.max.y > pad.min.y) {
             return pad;
         }
         int under = (int) Math.ceil(pad.min.y) - 1;
