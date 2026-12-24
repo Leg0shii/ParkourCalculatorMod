@@ -1,5 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
@@ -18,6 +20,7 @@ final class RouteChainCrew {
     private static final int THREADS_PER_KICK = 4;
     private static final int LEVELS = 3;
     private static final int HANDS_FROM = Integer.getInteger("pkc.route.chainHandsFrom", 3);
+    static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainGoesFirst"));
     private static final int THREADS_PER_SHARED_KICK = Integer.getInteger("pkc.route.chainKickThreads", 7);
     private static final long ASKED_NANOS = 1_000_000_000L;
     private static final long NAP_MILLIS = 2L;
@@ -149,9 +152,11 @@ final class RouteChainCrew {
             hands.decrementAndGet();
             return false;
         }
+        boolean before = RunGroup.first(FIRST);
         try {
             help(millis);
         } finally {
+            RunGroup.first(before);
             hands.decrementAndGet();
         }
         return true;

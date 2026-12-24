@@ -161,6 +161,7 @@ final class RouteChainMap {
     private AABB aimed;
     List<Node> aims;
     private long work;
+    private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
     private int parts;
     private PlanMap wet;
@@ -1077,7 +1078,7 @@ final class RouteChainMap {
     boolean nearer(Node on, Node from, List<Reached> seen) {
         double most = Math.max(on.bare, from.bare);
         for (Reached at : seen) {
-            if (at.node.part != on.part && at.node.part != from.part && (on == from || at.node.surface != on.surface) && at.node.bare < most) {
+            if (at.node.part != on.part && at.node.part != from.part && (on == from || at.node.surface != on.surface) && at.node.bare < most + (EASES_BOUNCES ? leeway : 0.0)) {
                 return true;
             }
         }
@@ -1191,6 +1192,10 @@ final class RouteChainMap {
         return to.bounce > 0.0 && hop != null && !hop.swims && hop.bounce < Math.max((SLOW_FROM ? wanted(to, from) : needed(to)) - HIGHER, to.dull + HIGHER);
     }
 
+    double least(Node from, Node to) {
+        return !EASES_BOUNCES || to.bounce <= 0.0 ? Double.NEGATIVE_INFINITY : Math.max(wanted(to, from) - HIGHER, to.dull + HIGHER);
+    }
+
     boolean bounces(Node from, Node to) {
         Hop hop = from.hops.get(to);
         if (!SLOW_FROM || hop == null || hop.swims || from.bounce > 0.0 || to.bounce > 0.0) {
@@ -1233,6 +1238,9 @@ final class RouteChainMap {
 
     void eases(double ticks) {
         leeway = ticks;
+        for (Node node : EASES_BOUNCES ? nodes : new ArrayList<Node>()) {
+            node.dull = -1.0;
+        }
         nodes.forEach(node -> node.wants.clear());
     }
 

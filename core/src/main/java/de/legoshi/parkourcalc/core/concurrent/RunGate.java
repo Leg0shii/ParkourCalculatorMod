@@ -25,6 +25,7 @@ final class RunGate {
         volatile long until = clock;
         private long since;
         private volatile boolean granted;
+        volatile boolean first;
 
         Pace(RunGroup run, Share share) {
             this.run = run;
@@ -113,7 +114,7 @@ final class RunGate {
         int free = Math.max(1, most - others) - working.size();
         while (free-- > 0 && !waiting.isEmpty()) {
             int pick = 0;
-            for (int i = 1; i < waiting.size(); i++) if (waiting.get(i).share.pass < waiting.get(pick).share.pass) pick = i;
+            for (int i = 1; i < waiting.size(); i++) if (before(waiting.get(i), waiting.get(pick))) pick = i;
             Pace p = waiting.remove(pick);
             now = Math.max(now, p.share.pass);
             p.share.pass += 1.0 / p.share.weight;
@@ -123,6 +124,10 @@ final class RunGate {
             working.add(p);
             if (p.thread != Thread.currentThread()) LockSupport.unpark(p.thread);
         }
+    }
+
+    private static boolean before(Pace a, Pace b) {
+        return a.first != b.first ? a.first : a.share.pass < b.share.pass;
     }
 
     synchronized int waitingThreads() {

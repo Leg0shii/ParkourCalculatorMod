@@ -34,15 +34,17 @@ final class RouteTailHops {
     private static final int LONGEST = 160;
     private static final int LONGEST_RUN = 14;
     private static final int MOST_STAY = 8;
-    private static final int THROWS = 1500;
-    private static final int PARENTS = 40;
-    private static final int CHILDREN = 40;
-    private static final int MOST_ALIKE = 8;
+    private static final int THROWS = Integer.getInteger("hx.THROWS", 1500);
+    private static final int PARENTS = Integer.getInteger("hx.PARENTS", 40);
+    private static final int CHILDREN = Integer.getInteger("hx.CHILDREN", 40);
+    private static final int MOST_ALIKE = Integer.getInteger("hx.MOST_ALIKE", 8);
     private static final int ROUNDS = 40;
     private static final int AFTER = 8;
-    private static final int MOST_IDLE = 8;
+    private static final int WIDE_ALIKE = Integer.getInteger("hx.WIDE_ALIKE", 8);
+    private static final int WIDE_ROUNDS = Integer.getInteger("hx.WIDE_ROUNDS", 0);
+    private static final int MOST_IDLE = Integer.getInteger("hx.MOST_IDLE", 8);
     private static final double LEAST_GAIN = 0.01;
-    private static final double[] WIDTHS = {24.0, 8.0, 2.5, 0.8};
+    private static final double[] WIDTHS = Boolean.getBoolean("hx.fine") ? new double[]{24.0, 8.0, 2.5, 0.8, 0.2} : new double[]{24.0, 8.0, 2.5, 0.8};
     private static final double WIDE = 50.0;
 
     private static final int BACK = 0;
@@ -160,7 +162,7 @@ final class RouteTailHops {
         for (int i = 0; i < THROWS && !stops(); i++) {
             all.add(flown(thrown()));
         }
-        List<Try> best = nearest(all);
+        List<Try> best = nearest(all, WIDE_ALIKE);
         int landed = 0;
         int idle = 0;
         for (int round = 0; round < ROUNDS && landed < AFTER && idle < MOST_IDLE && !best.isEmpty() && !stops(); round++) {
@@ -172,9 +174,9 @@ final class RouteTailHops {
                     more.add(flown(i % 2 == 0 ? beside(one, WIDTHS[i / 2 % WIDTHS.length]) : along(one, best.get(random.nextInt(best.size())), best.get(random.nextInt(best.size())), random.nextDouble())));
                 }
             }
-            best = nearest(more);
+            best = nearest(more, round >= WIDE_ROUNDS ? MOST_ALIKE : WIDE_ALIKE);
             landed = !lands ? 0 : best.get(0).value() < before ? 1 : landed + 1;
-            idle = lands || before - best.get(0).value() > LEAST_GAIN * Math.abs(before) ? 0 : idle + 1;
+            idle = round < WIDE_ROUNDS || lands || before - best.get(0).value() > LEAST_GAIN * Math.abs(before) ? 0 : idle + 1;
         }
         return best;
     }
@@ -218,13 +220,13 @@ final class RouteTailHops {
         return new Try(angles, one.counts.clone(), one.slants.clone());
     }
 
-    private static List<Try> nearest(List<Try> all) {
+    private static List<Try> nearest(List<Try> all, int alike) {
         all.sort((a, b) -> Double.compare(a.value(), b.value()));
         List<Try> out = new ArrayList<Try>();
         Map<Object, Integer> known = new HashMap<Object, Integer>();
         for (int i = 0; i < all.size() && out.size() < PARENTS; i++) {
             Try one = all.get(i);
-            if (known.merge(Arrays.asList(Math.round(2.0 * one.takeoffX), Math.round(2.0 * one.takeoffZ), one.counts[STAY]), 1, Integer::sum) <= MOST_ALIKE) {
+            if (known.merge(Arrays.asList(Math.round(2.0 * one.takeoffX), Math.round(2.0 * one.takeoffZ), one.counts[STAY]), 1, Integer::sum) <= alike) {
                 out.add(one);
             }
         }

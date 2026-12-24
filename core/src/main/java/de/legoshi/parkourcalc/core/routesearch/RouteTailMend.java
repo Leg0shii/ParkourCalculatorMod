@@ -58,14 +58,18 @@ final class RouteTailMend {
     }
 
     synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
+        return late(at, by, keys, yaws, MOST_LATE);
+    }
+
+    synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws, double most) {
         boolean further = lateAt == null || at.left < lateAt.left || at == lateAt && keys.length < lateKeys.length;
-        if (further && keys.length > by && keys.length - by <= MOST_LATE * keys.length) {
+        if (further && keys.length > by && keys.length - by <= most * keys.length) {
             lateAt = at;
             lateBy = by;
             lateKeys = keys;
             lateYaws = yaws;
         }
-        if (keys.length <= by || keys.length - by > MOST_LATE * keys.length || keys.length >= tired.getOrDefault(at, Integer.MAX_VALUE)) {
+        if (keys.length <= by || keys.length - by > most * keys.length || keys.length >= tired.getOrDefault(at, Integer.MAX_VALUE)) {
             return false;
         }
         if (at == node) {

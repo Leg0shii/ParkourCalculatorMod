@@ -44,6 +44,7 @@ final class RouteTailRun {
     private static final double APART_SPEED = 0.08;
     private static final double RIM = 0.2;
     private static final double SAME = 0.01;
+    private static final double WEAK = 0.2;
     private static final double STEP_UP = 0.6;
     private static final double STEP_AWAY = 0.35;
     private static final boolean STEPS = !"false".equals(System.getProperty("pkc.route.chainSteps"));
@@ -261,6 +262,7 @@ final class RouteTailRun {
     long work;
     private long most = Long.MAX_VALUE;
     private int again = AGAIN;
+    private double needed = Double.NEGATIVE_INFINITY;
     private final boolean raised;
     private final boolean aloft;
     private int after = AFTER;
@@ -290,6 +292,11 @@ final class RouteTailRun {
         if (!aloft) {
             explore();
         }
+    }
+
+    RouteTailRun springs(double bounce) {
+        this.needed = bounce;
+        return this;
     }
 
     RouteTailRun quick(long most, boolean tiny) {
@@ -460,6 +467,12 @@ final class RouteTailRun {
                 before = outside(p, CELL);
             }
             if (p.onGround) {
+                if (away < CELL && p.motionY < needed && Math.abs(p.posY - region.min.y) < SAME) {
+                    if (miss != null) {
+                        miss[0] = WEAK * (1.0 + needed - p.motionY);
+                    }
+                    return -ticks;
+                }
                 boolean lands = away < CELL && Math.abs(p.posY - region.min.y) < SAME || steps(p, region, away, worlds.apply(ticks));
                 return lands ? ticks : -ticks;
             }
