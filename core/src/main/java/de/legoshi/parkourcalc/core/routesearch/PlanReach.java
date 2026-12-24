@@ -155,6 +155,10 @@ final class PlanReach {
             return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, tick, slack, false, NEVER, NEVER);
         }
 
+        Climb entering(int tick, int strokes) {
+            return new Climb(ladder, tick, strokes, touch, height, release, kicks, beside, turn, slack, across, then, thenTurn);
+        }
+
         Climb turningAgain(int then, int tick) {
             return new Climb(ladder, enter, presses, touch, height, release, kicks, beside, turn, slack, false, then, tick);
         }
@@ -300,6 +304,7 @@ final class PlanReach {
     private final int words;
     private PlanRoom room;
     private long[] scratch;
+    boolean sneaksOver;
     private final Map<PlanHangs, List<List<List<Hold>>>> holds = new IdentityHashMap<PlanHangs, List<List<List<Hold>>>>();
     private PlanQuickGrow grow;
     private final Map<List<Object>, BitSet> hung = new HashMap<List<Object>, BitSet>();
@@ -1050,7 +1055,7 @@ final class PlanReach {
     }
 
     private void brush(Leg leg, int ladder, PlanCells inside, int tick, double height, int limit) {
-        boolean holds = PlanMovesSneaks.over(map, leg, tick, height);
+        boolean holds = PlanMovesSneaks.over(this, leg, tick, height);
         if (!holds && !PlanMovesRungs.asks(map, leg, tick, map.ladders[ladder], height) || leg.rung >= 0 && !map.ladders[leg.rung].sameColumn(map.ladders[ladder])) {
             return;
         }

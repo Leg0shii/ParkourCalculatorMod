@@ -10,15 +10,16 @@ final class PlanMovesSneaks {
     private PlanMovesSneaks() {
     }
 
-    static boolean over(PlanMap map, PlanReach.Leg leg, int tick, double y) {
-        return ON && map.rare && map.sneaks > 0 && tick + LONGEST < Long.SIZE && leg.climb == null && !PlanMovesPlunges.plunges(leg) && map.topBetween(y - NEAR, y - PlanReach.SAME);
+    static boolean over(PlanReach reach, PlanReach.Leg leg, int tick, double y) {
+        PlanMap map = reach.map;
+        return ON && (map.rare || reach.sneaksOver) && map.sneaks > 0 && tick + LONGEST < Long.SIZE && leg.climb == null && !PlanMovesPlunges.plunges(leg) && map.topBetween(y - NEAR, y - PlanReach.SAME);
     }
 
     static void leave(PlanReach reach, PlanReach.Leg leg, PlanReach.Climb held, int face, PlanCells cells, int tick, double y, int limit) {
         double middle = y + PlanReach.CLIMB;
         double top = middle + PlanReach.falling(PlanReach.CLIMB);
         PlanMap map = reach.map;
-        if (!ON || !map.rare || map.sneaks == 0 || tick + LONGEST + 2 >= Long.SIZE || held.slips() || map.ladders[face].wet() || !map.ladders[face].spans(top) || !map.topBetween(top - NEAR, top - PlanReach.SAME)) {
+        if (!ON || !map.rare && !reach.sneaksOver || map.sneaks == 0 || tick + LONGEST + 2 >= Long.SIZE || held.slips() || map.ladders[face].wet() || !map.ladders[face].spans(top) || !map.topBetween(top - NEAR, top - PlanReach.SAME)) {
             return;
         }
         PlanCells off = inside(reach, reach.crept(cells, y, middle, PlanReach.AIR_PUSH, PlanReach.SLIDE), face);
