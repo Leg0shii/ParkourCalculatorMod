@@ -570,6 +570,8 @@ public final class RouteSearchController {
     private static final long LAST_RUN_WAIT_MILLIS = 500L;
     private static final long STOP_GRACE_NANOS = 100_000_000L;
     private static final long CALM_GRACE_NANOS = 600_000_000L;
+    private static final long LONG_CALM_GRACE_NANOS = Long.getLong("pkc.route.longCalmGraceMs", 1000L) * 1_000_000L;
+    private static final int LONG_CALM_TICKS = 100;
     private static final long MEMORY_GRACE_NANOS = 3_000_000_000L;
     private static final long SLOW_STOP_NANOS = 2_000_000_000L;
     private List<Integer> retries;
@@ -4026,7 +4028,7 @@ public final class RouteSearchController {
         if (phase == Phase.RUNNING) {
             stops++;
             long now = System.nanoTime();
-            haltAt = calmGoesOn ? now + MEMORY_GRACE_NANOS : stops > 1 ? now : now + (feed.ticks() > 0 ? CALM_GRACE_NANOS : STOP_GRACE_NANOS);
+            haltAt = calmGoesOn ? now + MEMORY_GRACE_NANOS : stops > 1 ? now : now + (feed.ticks() >= LONG_CALM_TICKS ? LONG_CALM_GRACE_NANOS : feed.ticks() > 0 ? CALM_GRACE_NANOS : STOP_GRACE_NANOS);
             if (stoppedAt == 0L) stoppedAt = now;
             if (!quiet) System.out.println(String.format(Locale.ROOT, "[PKC-ROUTE] stop %d %s at %.1fs, %d threads, %d of them working", stops,
                     calmGoesOn ? "for memory" : "pressed", (now - searchStartedNanos) / 1e9, crew.running().alive(), crew.running().working()));

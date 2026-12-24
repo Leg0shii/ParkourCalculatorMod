@@ -65,7 +65,7 @@ final class StopRounds {
             }
             if (again > 0L) {
                 polls(c, again, false);
-                String second = searchedAgain(c, s0, anew);
+                String second = searchedAgain(rig, s0, anew);
                 s0 = System.nanoTime();
                 c.cancel();
                 System.out.println(second);
@@ -131,8 +131,10 @@ final class StopRounds {
         return most;
     }
 
-    private static String searchedAgain(RouteSearchController c, long stopped, double seconds) throws Exception {
+    private static String searchedAgain(ControllerBench.Rig rig, long stopped, double seconds) throws Exception {
+        RouteSearchController c = rig.controller;
         polls(c, 5000L, true);
+        rig.undo();
         double free = (System.nanoTime() - stopped) / 1e9;
         long t0 = System.nanoTime();
         c.search();
