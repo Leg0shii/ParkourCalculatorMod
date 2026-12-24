@@ -253,7 +253,7 @@ final class RouteJointPool {
     int freshKept;
     int catchTried;
     int catchKept;
-    private final Set<String> tried = new HashSet<String>();
+    private final Set<PlanKey> tried = new HashSet<PlanKey>();
     final AtomicLong wholeNanos = new AtomicLong();
     final AtomicLong freshNanos = new AtomicLong();
     final AtomicLong learnNanos = new AtomicLong();
@@ -629,6 +629,14 @@ final class RouteJointPool {
         return leg;
     }
 
+    private boolean untried(String way) {
+        PlanKey.Ink ink = new PlanKey.Ink();
+        for (int i = 0; i < way.length(); i++) {
+            ink.add(way.charAt(i));
+        }
+        return tried.add(ink.key());
+    }
+
     private static String sign(Node from, Node to, RouteJointScript.Step[] steps) {
         StringBuilder sign = new StringBuilder().append(from.id).append('>').append(to.id);
         for (RouteJointScript.Step step : steps) {
@@ -867,7 +875,7 @@ final class RouteJointPool {
                 for (int i = ways.size() - 1; i >= 0; i--) {
                     RouteJointCatch.Way way = ways.get(i);
                     String key = sign(a, b, way.steps);
-                    if (at + way.steps.length + b.rest >= below || known.containsKey(key) || !tried.add(key)) {
+                    if (at + way.steps.length + b.rest >= below || known.containsKey(key) || !untried(key)) {
                         ways.remove(i);
                     }
                 }
@@ -948,7 +956,7 @@ final class RouteJointPool {
             List<RouteJointCatch.Way> holds = HELD ? RouteJointCatch.holds(leg.steps, leg.path, leg.thrust) : new ArrayList<RouteJointCatch.Way>();
             for (Iterator<RouteJointCatch.Way> it = holds.iterator(); it.hasNext(); ) {
                 String key = sign(leg.from, leg.to, it.next().steps);
-                if (known.containsKey(key) || !tried.add(key)) {
+                if (known.containsKey(key) || !untried(key)) {
                     it.remove();
                 }
             }
@@ -962,11 +970,11 @@ final class RouteJointPool {
                 one.add(new RouteJointCatch.Way(soft, leg.path, leg.thrust));
                 climbs.add(new Climbs(leg.from, leg.to, leg.id, one));
             }
-            ways.removeIf(way -> ONCE && (known.containsKey(sign(leg.from, leg.to, way.steps)) || !tried.add(sign(leg.from, leg.to, way.steps))));
+            ways.removeIf(way -> ONCE && (known.containsKey(sign(leg.from, leg.to, way.steps)) || !untried(sign(leg.from, leg.to, way.steps))));
             if (!ways.isEmpty()) {
                 climbs.add(new Climbs(leg.from, leg.to, leg.id, ways));
             }
-            same.removeIf(way -> known.containsKey(sign(leg.from, leg.to, way.steps)) || !tried.add(sign(leg.from, leg.to, way.steps)));
+            same.removeIf(way -> known.containsKey(sign(leg.from, leg.to, way.steps)) || !untried(sign(leg.from, leg.to, way.steps)));
             if (!same.isEmpty()) {
                 climbs.add(new Climbs(leg.from, leg.to, leg.id, same));
             }
@@ -1021,7 +1029,7 @@ final class RouteJointPool {
                     Node d = row.legs[j].to;
                     if (d.springs || d == a || Math.abs(top[0] - a.height) < SAME_HEIGHT && Far.of(top[1] - a.x, top[2] - a.z) < SAME_PLACE
                             || Math.abs(top[0] - d.height) < SAME_HEIGHT && Far.of(top[1] - d.x, top[2] - d.z) < SAME_PLACE
-                            || !tried.add(a.id + " " + d.id + " " + Math.round(top[0] * 1000.0) + " " + Math.round(top[1]) + " " + Math.round(top[2]))) {
+                            || !untried(a.id + " " + d.id + " " + Math.round(top[0] * 1000.0) + " " + Math.round(top[1]) + " " + Math.round(top[2]))) {
                         continue;
                     }
                     int room = arrives[j] - at + most;
