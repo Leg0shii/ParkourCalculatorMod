@@ -281,7 +281,7 @@ public final class RouteSearchController {
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = !"false".equals(System.getProperty("pkc.route.exactStops"));
-    private static final boolean EXACT_RESTS_LONG = !"false".equals(System.getProperty("pkc.route.exactRestsLong"));
+    private static final long EXACT_AFTER_NANOS = Long.getLong("pkc.route.exactAfterMs", 3000L) * 1_000_000L;
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int CHECK_THREADS = Integer.getInteger("pkc.route.checkThreads", 1);
     private static final long CHECK_NANOS = Long.getLong("pkc.route.checkMs", 5_000L) * 1_000_000L;
@@ -796,7 +796,7 @@ public final class RouteSearchController {
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
-        c.rests = () -> restsForChain() || EXACT_RESTS_LONG && chainAlone();
+        c.rests = () -> restsForChain() || EXACT_AFTER_NANOS > 0L && chainAlone() && feed.quietNanos() < EXACT_AFTER_NANOS;
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
             if (rows == null || feed != own || portfolioStopped || exactClosed) return false;
@@ -5965,6 +5965,9 @@ public final class RouteSearchController {
                 return;
             }
         }
+        boolean refusedAll = fast != null && refusedSince != 0L && st != RouteSearch.Status.FOUND
+                && (st == RouteSearch.Status.CANCELLED || beamStage + 1 >= BEAMS.length);
+        if (refusedAll && tasSignature() == rowsSignature && startIndex() == endAt && searchesInTheGame()) return;
         List<InputRow> waved = waveRows;
         if (waved != null && st != RouteSearch.Status.FOUND && workerError == null && fast != null && !portfolioStopped) {
             String parted = tasSignature() != rowsSignature || startIndex() != endAt

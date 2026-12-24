@@ -49,6 +49,7 @@ final class RouteOrder {
         int enough = 6;
         int tuned = 24;
         boolean once;
+        boolean rich = true;
         int quickly = QUICKLY;
         double quickSeconds = QUICK_SECONDS;
         double briefSeconds = Double.POSITIVE_INFINITY;
@@ -4019,7 +4020,7 @@ final class RouteOrder {
                 return true;
             }
             drop = key(ladder, height);
-            if (CHAINS && (beside == null || CLIMBS_EARLIER > 0) && !climb.slips() && leg.brushed == 0L && (real != null || beside != null && hangsPlainly(climb) && drops(from.tick + run + climb.enter, at, height, motion) || like != null && like.leg.next != null && !hangs(climb, like.leg.climb))) {
+            if (CHAINS && (config.rich || real != null || beside != null) && (beside == null || CLIMBS_EARLIER > 0) && !climb.slips() && leg.brushed == 0L && (real != null || beside != null && hangsPlainly(climb) && drops(from.tick + run + climb.enter, at, height, motion) || like != null && like.leg.next != null && !hangs(climb, like.leg.climb))) {
                 chains(leg, ladder, tick, height, motion);
             }
             if (like != null && like.leg.next != null) {
@@ -4226,7 +4227,7 @@ final class RouteOrder {
         }
 
         private boolean free() {
-            return LIKE_FREE && like != null;
+            return LIKE_FREE && config.rich && like != null;
         }
 
         private boolean climbsOut(PlanLadder ladder, double height) {

@@ -102,6 +102,7 @@ final class RouteOrderDives {
     private int[] bestKeys;
     private float[] bestYaws;
     int catches;
+    boolean rich = true;
 
     RouteOrderDives(IntFunction<FastWorld> worlds, RouteGoal goal, int[] keys, float[] yaws, FastPlayer[] states, BooleanSupplier over) {
         this.worlds = worlds;
@@ -187,7 +188,7 @@ final class RouteOrderDives {
         FastPlayer[] now = states;
         int[] pressed = keys;
         float[] turned = yaws;
-        for (int more = 0; HIGHER && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
+        for (int more = 0; HIGHER && rich && more < MOST_HIGHER && !over.getAsBoolean(); more++) {
             RouteOrderArrive higher = null;
             for (RouteOrderArrive tried : higher(fall, now, pressed, turned, ladder)) {
                 if (higher == null && !over.getAsBoolean()) {
@@ -271,7 +272,7 @@ final class RouteOrderDives {
             int most = best() - 1 - (keys.length - fall.until) - fall.from - at.keys.length;
             if (most > 0 && asked.size() < MOST_FINISHES && asked.add(Arrays.asList((long) at.keys.length, Math.round(at.player.posY * HEIGHTS))) && !over.getAsBoolean()) {
                 int was = best();
-                Catch on = FINISH_ON ? onwards(fall, at) : null;
+                Catch on = FINISH_ON && rich ? onwards(fall, at) : null;
                 if (on != null) {
                     finish(fall, on, most - 1, found);
                 }
