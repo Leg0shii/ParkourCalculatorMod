@@ -111,6 +111,9 @@ public final class RouteShapes implements RouteSmoother {
             }
         } else {
             chain(CHAIN_FIRST);
+            if (SEED_FIRST) {
+                seeded();
+            }
             trend(task.ticks() > WHOLE ? TREND_LONG : TREND_SHORT);
             chain(CHAIN_LAST);
         }
@@ -118,7 +121,9 @@ public final class RouteShapes implements RouteSmoother {
             kin();
             return;
         }
-        seeded();
+        if (!SEED_FIRST) {
+            seeded();
+        }
         if (!open()) {
             return;
         }
@@ -141,11 +146,12 @@ public final class RouteShapes implements RouteSmoother {
         }
     }
 
-    private static final double CHAIN_FIRST = Double.parseDouble(System.getProperty("pkc.shapes.chainFirst", "0"));
+    private static final double CHAIN_FIRST = Double.parseDouble(System.getProperty("pkc.shapes.chainFirst", "0.5"));
     private static final double CHAIN_LAST = Double.parseDouble(System.getProperty("pkc.shapes.chainLast", "0"));
     private static final double CHAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.shapes.chainRough", "0"));
 
     private int chains;
+    private static final boolean CHAIN_JUDGED = Boolean.getBoolean("pkc.shapes.chainJudged");
     private static final int CHAIN_SIZES = Integer.getInteger("pkc.shapes.chainSize", 0);
 
     private void chain(double share) {
@@ -153,6 +159,7 @@ public final class RouteShapes implements RouteSmoother {
             return;
         }
         RouteChainCalm.Config config = new RouteChainCalm.Config();
+        config.judged = RouteStyle.ON && CHAIN_JUDGED;
         config.clock = task::spentNanos;
         config.nanos = (long) (share * task.coreNanos);
         config.quietNanos = config.nanos;
@@ -276,6 +283,8 @@ public final class RouteShapes implements RouteSmoother {
         }
     }
 
+    private static final boolean SEED_FIRST = Boolean.getBoolean("pkc.shapes.seedFirst");
+
     private void seeded() {
         double share = task.ticks() > WHOLE ? SEED_LONG : SEED_SHORT;
         if (share <= 0.0) {
@@ -283,6 +292,7 @@ public final class RouteShapes implements RouteSmoother {
         }
         PlanCalm.Config config = new PlanCalm.Config();
         config.threads = 1;
+        config.judged = RouteStyle.ON;
         config.clock = task::spentNanos;
         config.nanos = (long) (share * task.coreNanos);
         config.viaTick = task.viaTick;
@@ -300,9 +310,9 @@ public final class RouteShapes implements RouteSmoother {
     }
 
     private static final double SEED_LONG = Double.parseDouble(System.getProperty("pkc.shapes.seedLong", "0"));
-    private static final double SEED_SHORT = Double.parseDouble(System.getProperty("pkc.shapes.seedShort", "0"));
-    private static final double TREND_LONG = Double.parseDouble(System.getProperty("pkc.shapes.trendLong", "0.5"));
-    private static final double TREND_SHORT = Double.parseDouble(System.getProperty("pkc.shapes.trendShort", "0"));
+    private static final double SEED_SHORT = Double.parseDouble(System.getProperty("pkc.shapes.seedShort", "0.8"));
+    private static final double TREND_LONG = Double.parseDouble(System.getProperty("pkc.shapes.trendLong", "0.48"));
+    private static final double TREND_SHORT = Double.parseDouble(System.getProperty("pkc.shapes.trendShort", "0.19"));
 
     private boolean open() {
         n = task.ticks();

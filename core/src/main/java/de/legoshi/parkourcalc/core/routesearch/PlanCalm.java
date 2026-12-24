@@ -29,6 +29,7 @@ public final class PlanCalm {
     public static final class Config {
         public long nanos = 1_500_000_000L;
         LongSupplier clock = System::nanoTime;
+        boolean judged = JUDGED;
         public int threads = 1;
         public int runs = 1000;
         public int rounds = 400;
@@ -716,7 +717,7 @@ public final class PlanCalm {
         } else {
             relax.run(at.yaw, at.set, at.path, at.gates);
         }
-        at.total = JUDGED ? STYLE * RouteStyle.cost(origin.yaw, origin.turnRate, at.yaw, keysOf(at), at.path.place) + (model.joins && model.sprints(at.set) != endsFast ? PRICE : 0.0) : turns(at.yaw) + held(at) + WATCH * watch(at.yaw) + (look == null ? 0.0 : look.cost(at.yaw));
+        at.total = config.judged ? STYLE * RouteStyle.cost(origin.yaw, origin.turnRate, at.yaw, keysOf(at), at.path.place) + (model.joins && model.sprints(at.set) != endsFast ? PRICE : 0.0) : turns(at.yaw) + held(at) + WATCH * watch(at.yaw) + (look == null ? 0.0 : look.cost(at.yaw));
     }
 
     private int[] keysOf(Draft at) {

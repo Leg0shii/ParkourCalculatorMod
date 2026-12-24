@@ -27,6 +27,7 @@ public final class RouteChainCalm {
         public double rough = Double.MAX_VALUE;
         public long nanos = 1_500_000_000L;
         LongSupplier clock = System::nanoTime;
+        boolean judged;
         public long seed;
         public long firstNanos = 250_000_000L;
         public long quietNanos = 2_000_000_000L;
@@ -438,6 +439,7 @@ public final class RouteChainCalm {
         c.seed = SEEDS_APART * w.nth + config.seed;
         c.warmth = w.worn > WARM_FROM ? PlanCalm.WARM : c.warmth;
         c.clock = config.clock;
+        c.judged |= config.judged;
         c.cancelled = config.cancelled;
         c.worth = config.worth;
         c.steep = config.steep;
