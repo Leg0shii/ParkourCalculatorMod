@@ -184,6 +184,8 @@ final class RouteHelper {
         all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
         all.add("-XX:+UseParallelGC");
+        all.add("-XX:MinHeapFreeRatio=10");
+        all.add("-XX:MaxHeapFreeRatio=30");
         all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
         for (String name : System.getProperties().stringPropertyNames()) {
             if (name.startsWith("pkc.route.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));

@@ -47,6 +47,7 @@ public final class RouteHelperMain {
 
     private static final long POLL_MILLIS = 4L;
     private static final long STATE_NANOS = 40_000_000L;
+    private static final long REST_MILLIS = 5000L;
     private static final long WORLD_SECONDS = 20L;
 
     private final DataOutputStream out;
@@ -56,6 +57,7 @@ public final class RouteHelperMain {
     private final AtomicBoolean warmupOver = new AtomicBoolean();
     private final RunGroup warming = new RunGroup("pkc-route-warming");
     private Rig rig;
+    private boolean used;
 
     private RouteHelperMain(DataOutputStream out) {
         this.out = out;
@@ -97,8 +99,12 @@ public final class RouteHelperMain {
 
     private void run() throws Exception {
         while (true) {
-            boolean busy = rig != null;
-            RouteHelperWire.Message m = busy ? waiting.poll(POLL_MILLIS, TimeUnit.MILLISECONDS) : waiting.take();
+            RouteHelperWire.Message m = rig != null ? waiting.poll(POLL_MILLIS, TimeUnit.MILLISECONDS)
+                    : used ? waiting.poll(REST_MILLIS, TimeUnit.MILLISECONDS) : waiting.take();
+            if (rig == null && used && m == null) {
+                used = false;
+                System.gc();
+            }
             while (m != null) {
                 take(m);
                 m = waiting.poll();
@@ -112,6 +118,7 @@ public final class RouteHelperMain {
             warm(m.in.readUTF());
         } else if (m.type == RouteHelperWire.PRESS) {
             forget();
+            used = true;
             RouteHelperWire.Press p = RouteHelperWire.press(m.in);
             try {
                 rig = new Rig(p);

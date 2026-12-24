@@ -24,6 +24,7 @@ final class HelperRounds {
         }
         for (int i = 0; i < rounds.length; i++) {
             if (i > 0) rig.undo();
+            if (i > 0) Thread.sleep(Long.getLong("pkc.ctl.restMs", 0L));
             round(rig, name, i + 1, rounds[i], seconds);
         }
     }
