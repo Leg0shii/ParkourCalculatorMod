@@ -325,8 +325,6 @@ public final class PlanSearch {
     private int idlers;
     private boolean ready;
     private Task helping;
-    private volatile int hands;
-    private static final boolean HELPERS_REST = !"false".equals(System.getProperty("pkc.route.helpersRest"));
     private final PlanStarts starts = new PlanStarts();
     private final Set<List<Integer>> followed = new LinkedHashSet<List<Integer>>();
 
@@ -463,7 +461,6 @@ public final class PlanSearch {
         this.mostWork = config.maxWork;
         Arrays.fill(heavyFrom, Integer.MAX_VALUE);
         this.clocked = config.threads > 1;
-        this.hands = Math.max(1, config.threads);
         this.timely = clocked || config.solo;
         this.lastTicks = config.solo && LAST_TICKS;
         this.crew = new PlanCrew(config.threads > 1 ? this::call : null);
@@ -1166,7 +1163,6 @@ public final class PlanSearch {
     void helpers(int count, Function<Runnable, Thread> crew) {
         synchronized (joined) {
             while (!closed && joined.size() < count) joined.add(crew.apply(() -> work(false)));
-            hands = Math.max(1, config.threads) + joined.size();
         }
     }
 
@@ -1527,8 +1523,7 @@ public final class PlanSearch {
         if (ask != null) {
             return corner(ask);
         }
-        int sharing = rests() ? Math.max(1, config.threads) : Math.max(lastTicks && nothingKnown() ? CATCH_PART : 1, hands);
-        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos / sharing - checks.running(System.nanoTime()), waits, reached, limit, result.found);
+        PlanCatchCorners.Ask caught = catches == null ? null : catches.next(mainNanos / Math.max(lastTicks && nothingKnown() ? CATCH_PART : 1, config.threads) - checks.running(System.nanoTime()), waits, reached, limit, result.found);
         if (caught != null) {
             return corner(caught);
         }
@@ -1666,7 +1661,7 @@ public final class PlanSearch {
                 goesLater();
             }
             sweep();
-            Task task = !lead && running > 0 && rests() ? null : next();
+            Task task = next();
             if (task != null) {
                 if (task.level.target < limit) {
                     running++;
@@ -1698,15 +1693,6 @@ public final class PlanSearch {
                 idlers--;
             }
         }
-    }
-
-    boolean onLadders() {
-        PlanCatchCorners running = catches;
-        return running != null && running.chainsLead();
-    }
-
-    private boolean rests() {
-        return HELPERS_REST && config.solo && onLadders();
     }
 
     private void sweep() {
