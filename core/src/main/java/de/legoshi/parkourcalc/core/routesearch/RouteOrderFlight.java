@@ -2254,8 +2254,10 @@ final class RouteOrderFlight {
         }
         double x = relax.placeX[t];
         double z = relax.placeZ[t - 1];
+        double head = y[t] + BODY - SAME;
+        double feet = y[t] + SAME;
         for (double[] b : near(x, z, t)) {
-            if (inside(b, x, z) && !(HELD && pressed(t - 1, b)) && !inside(b, x, relax.placeZ[t]) && b[4] < y[t] + BODY - SAME && b[5] > y[t] + SAME) {
+            if (b[4] < head && b[5] > feet && inside(b, x, z) && !(HELD && pressed(t - 1, b)) && !inside(b, x, relax.placeZ[t])) {
                 boolean told = real != null && offset + t < real.length && Math.abs(real[offset + t][1] - y[t]) <= ALIKE;
                 int alongX = taken(b, t, 0, (told ? real[offset + t][0] : relax.placeX[t - 1]) < 0.5 * (b[0] + b[1]) ? 1 : 0, told);
                 int alongZ = taken(b, t, 2, (told ? real[offset + t - 1][2] : relax.placeZ[t]) < 0.5 * (b[2] + b[3]) ? 3 : 2, told);
@@ -2319,8 +2321,10 @@ final class RouteOrderFlight {
             }
             more |= t < n && holds[t] && hangs(t) && slowed(t);
             double off = t < n && holds[t] && !bars[t] && hangs(t) ? -0.5 * inside : SAME;
+            double head = to - SAME;
+            double feet = from + SAME;
             for (double[] b : halted(true, t) || halted(false, t) ? Collections.<double[]>emptyList() : near(x, z, t)) {
-                if (inside(b, x, z, off) && b[4] < to - SAME && b[5] > from + SAME) {
+                if (b[4] < head && b[5] > feet && inside(b, x, z, off)) {
                     more |= out(t, b, x, z);
                     break;
                 }
