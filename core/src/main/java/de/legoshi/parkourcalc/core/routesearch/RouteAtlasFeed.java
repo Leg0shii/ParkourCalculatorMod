@@ -41,6 +41,7 @@ final class RouteAtlasFeed {
     private final Set<List<Integer>> wanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static final boolean HASTENS = !"false".equals(System.getProperty("pkc.atlas.hastens"));
     private int hastened;
+    private static final boolean TIES = !"false".equals(System.getProperty("pkc.atlas.ties"));
     private static final double HELD = 0.005;
     private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 120L);
     private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
@@ -306,6 +307,9 @@ final class RouteAtlasFeed {
             RouteTailSpeed run = new RouteTailSpeed(t -> chain.worldAt(tick + t), from.player, all, 0, CATCH_WORK, () -> over.getAsBoolean() || WorkClock.nanos() > ends).against(ladder);
             run.landings(1, arrival -> {
                 out[0] = true;
+                if (READS) {
+                    note.accept(String.format(Locale.ROOT, "caught at %.3f %.3f %.3f v %.3f %.3f %.3f after %d", arrival.player.posX, arrival.player.posY, arrival.player.posZ, arrival.player.motionX, arrival.player.motionY, arrival.player.motionZ, arrival.keys.length));
+                }
                 taker.take(arrival.player, joined(from.keys, arrival.keys), joined(from.yaws, arrival.yaws));
             });
             if (READS) {
@@ -317,7 +321,7 @@ final class RouteAtlasFeed {
 
     private boolean ladder(PlanLadder ladder, double floor) {
         for (PlanLadder other : search.scene.map.ladders) {
-            if (other.x == ladder.x && other.z == ladder.z && other.bottom <= floor + 1.0 && other.top > floor) {
+            if (other.x == ladder.x && other.z == ladder.z && other.low <= floor && other.high >= floor) {
                 return true;
             }
         }
@@ -345,6 +349,7 @@ final class RouteAtlasFeed {
         List<double[]> rects = Collections.singletonList(new double[]{r.min.x, r.max.x, r.min.z, r.max.z});
         RouteOrderFlight flight = new RouteOrderFlight(search.scene, search.longest);
         flight.shuns = true;
+        flight.ties = TIES;
         flight.since = since;
         flight.follows = new double[label.tick - since + 1][];
         for (int t = since; t <= label.tick; t++) {
