@@ -394,7 +394,7 @@ final class RouteHelper {
         if (m.type == RouteHelperWire.READY) {
             if (m.in.readInt() != RouteHelperWire.VERSION) throw new IOException("other version");
             ready = true;
-            System.out.println("[PKC-ROUTE] own process ready after " + (System.nanoTime() - startedAt) / 1_000_000L + " ms");
+            System.out.println("[PKC-ROUTE] own process" + (compiledFor == null ? "" : " with the compiled search") + " ready after " + (System.nanoTime() - startedAt) / 1_000_000L + " ms");
         } else if (m.type == RouteHelperWire.LINE) {
             System.out.println(RouteHelperWire.text(m.in));
         } else if (m.type == RouteHelperWire.ASK_WORLD) {
