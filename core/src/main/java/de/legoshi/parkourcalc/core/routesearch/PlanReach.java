@@ -306,6 +306,7 @@ final class PlanReach {
     private long[] scratch;
     boolean sneaksOver;
     boolean catchesUp;
+    boolean onward;
     private final Map<PlanHangs, List<List<List<Hold>>>> holds = new IdentityHashMap<PlanHangs, List<List<List<Hold>>>>();
     private PlanQuickGrow grow;
     private final PlanCells blank = new PlanCells(0, 0, 0, 0);
@@ -577,7 +578,7 @@ final class PlanReach {
 
     PlanCells standing(PlanCells cells, int surface) {
         PlanCells out = PlanRim.standing(this, map, cells, surface);
-        if (out == null && cells != null && cells.drift != null && cells.spill > 0.0) {
+        if (out == null && cells != null && (cells.drift != null || catchesUp) && cells.spill > 0.0) {
             PlanCells caught = caughtUp(cells);
             out = caught == null ? null : PlanRim.standing(this, map, caught, surface);
             if (out != caught) {
@@ -813,7 +814,7 @@ final class PlanReach {
         double height = map.surfaces[surface].height;
         double push = map.effects.push(map.surfaces[surface].slipperiness);
         fly(new Leg(surface, tick, WindowContact.Exit.JUMP), cells, tick, height, map.effects.jump, push + SPRINT_JUMP, limit);
-        PlanCells edge = map.surfaces[surface].perch ? cells : START_STANDS && tick == 0 && surface == map.start && map.standsFirmly() ? null : off(cells, map.solid[surface]);
+        PlanCells edge = map.surfaces[surface].perch ? cells : START_STANDS && !onward && tick == 0 && surface == map.start && map.standsFirmly() ? null : off(cells, map.solid[surface]);
         if (edge != null) {
             fly(new Leg(surface, tick, WindowContact.Exit.WALK), edge, tick, height, RESTING, push, limit);
         }

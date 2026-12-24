@@ -169,7 +169,7 @@ final class PlanWholeSolver {
     private final WindowScene scene;
     private final PlanWholeWorlds worlds;
     private final WindowRows.Target target;
-    private final FastPlayer origin;
+    private FastPlayer origin;
     private final Movement189 movement;
     private final List<Piece> pool = new ArrayList<Piece>();
     private final Judge judge;
@@ -227,6 +227,16 @@ final class PlanWholeSolver {
         this.origin = origin;
         this.judge = judge;
         this.movement = Movement189.on(scene.empty);
+    }
+
+    void startAt(FastPlayer start) {
+        origin = start;
+        for (Piece piece : pool) {
+            piece.rollout.startAt(start);
+        }
+        if (edges != null) {
+            edges.startAt(start, 0);
+        }
     }
 
     long sims() {
