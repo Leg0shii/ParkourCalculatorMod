@@ -191,6 +191,8 @@ final class RouteOrder {
     private static final int CLIMBS_ON = 16;
     private static final boolean READS_NEAR = !"false".equals(System.getProperty("pkc.order.readsNear"));
     private static final boolean ENTERS_LATER = !"false".equals(System.getProperty("pkc.order.entersLater"));
+    private static final boolean CATCHES_ALL = Boolean.getBoolean("pkc.order.catchesAll");
+    private static final boolean CATCHES_UP = !"false".equals(System.getProperty("pkc.order.catchesUp"));
     private static final boolean SNEAKS_OVER = "true".equals(System.getProperty("pkc.order.sneaksOver"));
     private static final int ABOVE = 3;
     private static final int RECENT = 6;
@@ -4142,6 +4144,7 @@ final class RouteOrder {
 
         private void fly(PlanCells cells) {
             PlanReach reach = new PlanReach(map, this, false);
+            reach.catchesUp = CATCHES_UP && (CATCHES_ALL || real != null || beside != null);
             reach.sneaksOver = SNEAKS_OVER && (real != null || beside != null || like != null && like.leg.sneaked != 0L);
             if (from.surface < 0) {
                 reach.start(limit());
