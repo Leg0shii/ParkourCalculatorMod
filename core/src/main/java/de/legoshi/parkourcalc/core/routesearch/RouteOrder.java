@@ -4114,7 +4114,7 @@ final class RouteOrder {
             double room = real != null ? SHIFT : 2.0 * SHIFT;
             double high = real != null ? 0.0 : 1.0;
             int until = Math.min(path.length, real != null ? at + FALLS : due + 1);
-            for (int t = Math.max(from.tick, real != null ? at : at - LATER); t < until; t++) {
+            for (int t = Math.max(from.tick, real != null ? at : at - DROPS_SOONER); t < until; t++) {
                 if (real != null && t > at && real[t - 1][3] > 0.0) {
                     return false;
                 }
