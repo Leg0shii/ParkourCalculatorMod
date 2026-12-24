@@ -123,6 +123,8 @@ final class RouteSiblings {
     private volatile long quietNanos = QUIET_NANOS;
     private volatile BooleanSupplier roundOver = () -> false;
     private volatile long gained = System.nanoTime();
+    private final long born = System.nanoTime();
+    private final StringBuilder gains = new StringBuilder();
     private double bar = Double.MAX_VALUE;
     private int broken;
     private PlanForward base;
@@ -153,7 +155,7 @@ final class RouteSiblings {
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again by %d threads%s%s", landed, seen, kinds.size(), calmed, again, crew.size(), broken > 0 ? ", " + broken + " threw" : "", (config.ways == null ? "" : ", known map") + note + stretched + touches.note());
+        return String.format(Locale.ROOT, "%d land, %d apart of %d kinds, %d calmed, %d again by %d threads%s%s", landed, seen, kinds.size(), calmed, again, crew.size(), broken > 0 ? ", " + broken + " threw" : "", (config.ways == null ? "" : ", known map") + note + stretched + touches.note() + (gains.length() == 0 ? "" : ", bests" + gains));
     }
 
     PlanCalm.Result calmest(int[] keys, float[] yaws, PlanCalm.Result known) {
@@ -650,7 +652,10 @@ final class RouteSiblings {
                     looked.add(route);
                 }
                 route.calm = fresh || calm.cost < route.calm.cost ? calm : route.calm;
-                best = best == null || calm.cost < best.cost ? calm : best;
+                if (best == null || calm.cost < best.cost) {
+                    best = calm;
+                    gains.append(String.format(Locale.ROOT, " %.0f by %.1fs", best.cost, (System.nanoTime() - born) / 1e9));
+                }
                 if (best.cost < GAIN * bar) {
                     bar = best.cost;
                     gained = System.nanoTime();

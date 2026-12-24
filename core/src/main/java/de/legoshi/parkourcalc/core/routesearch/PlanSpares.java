@@ -36,6 +36,12 @@ final class PlanSpares {
         return new PlanSpares();
     }
 
+    static void drop() {
+        synchronized (RESTING) {
+            RESTING.clear();
+        }
+    }
+
     void rest() {
         if (SHARED) {
             synchronized (RESTING) {
