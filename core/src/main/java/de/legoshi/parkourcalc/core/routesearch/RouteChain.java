@@ -159,6 +159,8 @@ public final class RouteChain {
     private static final int SAME_WORLD = 20;
     private static final int MOST_CLOSED = Integer.getInteger("pkc.route.chainClosed", 2);
     private static final boolean JOINT = !"false".equals(System.getProperty("pkc.route.chainJoint"));
+    private static final boolean SOONER_FREE = !"false".equals(System.getProperty("pkc.route.chainSoonerFree"));
+    private static final long BARELY = 500_000_000L;
     private static final double APART = 1.0;
     private static final double FAR_APART = Double.parseDouble(System.getProperty("pkc.route.chainFarApart", "2"));
     private static final long APART_NANOS = Long.getLong("pkc.route.chainApartMs", 8_000L) * 1_000_000L;
@@ -2140,7 +2142,7 @@ public final class RouteChain {
         Leg best = null;
         double most = CHASE_LEAST;
         for (Leg leg : legs) {
-            if (leg.busy || leg.done || leg.looks || leg.mends || leg.runs || leg.swims || leg.grabs && leg.landed < Integer.MAX_VALUE) {
+            if (leg.busy || leg.done || leg.looks || leg.mends || leg.runs || leg.swims || leg.dry() || leg.grabs && leg.landed < Integer.MAX_VALUE) {
                 continue;
             }
             double saves = behindTime.saves(leg.from, leg.to, leg.least, leg.landed);
@@ -2663,7 +2665,7 @@ public final class RouteChain {
     private int beside(Stop from, RouteChainMap.Reached at) {
         int out = 0;
         for (Leg leg : legs) {
-            out += leg.to == at.node && (leg.swims || !at.beside) && leg.from != from && leg.from.node.part == from.node.part && !lower(leg.from, from) && leg.landed == Integer.MAX_VALUE && !(leg.swims && behind(leg.from) > behind(from)) ? 1 : 0;
+            out += leg.to == at.node && (leg.swims || !at.beside) && leg.from != from && leg.from.node.part == from.node.part && !lower(leg.from, from) && leg.landed == Integer.MAX_VALUE && !(leg.swims && behind(leg.from) > behind(from)) && !(SOONER_FREE && !settled() && from.tick < leg.from.tick && (leg.nanos < BARELY || leg.hopeless())) ? 1 : 0;
         }
         return out;
     }
