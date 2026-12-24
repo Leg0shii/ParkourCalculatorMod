@@ -1054,7 +1054,7 @@ public final class WaveRoute {
         addSlower(routes);
         CalmerLength.Config config = new CalmerLength.Config();
         config.threads = crew();
-        config.nanos = slim ? shared(LEAN_LONGER) : config.nanos;
+        config.nanos = slim ? shared(stops ? LEAN_LONGER / 2 : LEAN_LONGER) : config.nanos;
         config.cancelled = () -> cancelled;
         if (RouteSmoothing.ON || RouteSmoothing.LAST_ON) {
             config.threads = RouteSmoothing.THREADS;
