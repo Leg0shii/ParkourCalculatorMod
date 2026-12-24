@@ -19,7 +19,7 @@ public final class RouteLong implements RouteEngine {
         Found all = (keys, yaws) -> gains(found, keys, yaws);
         Thread climb = task.beside(() -> {
             if (waits(own)) {
-                new RouteSoloChain().search(own, all);
+                new RouteSoloChain(true).search(own, all);
             }
         });
         try {
