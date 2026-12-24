@@ -4,7 +4,7 @@ import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
@@ -38,13 +38,13 @@ final class RouteKeeper {
         final FastRoute.Start from;
         final InputRow before;
         final ConstraintGoal where;
-        final RouteSearch.Patches patches;
+        final RoutePatches patches;
         final Vec3dCore place;
         final float yaw;
         final String rules;
 
         Ask(int first, FastRoute.Start from, InputRow before, ConstraintGoal where, int kind, long after, int lead, long joint,
-            RouteSearch.Patches patches, String rules) {
+            RoutePatches patches, String rules) {
             this.first = first;
             this.from = from;
             this.before = before;

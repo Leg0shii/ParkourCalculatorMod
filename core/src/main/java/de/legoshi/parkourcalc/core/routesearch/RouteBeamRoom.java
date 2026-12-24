@@ -29,19 +29,6 @@ final class RouteBeamRoom<C> {
         }
     }
 
-    @SuppressWarnings("unchecked")
-    static <C> RouteBeamRoom<C> ofRun(int blockBytes) {
-        synchronized (ROOMS) {
-            ThreadGroup run = Thread.currentThread().getThreadGroup();
-            RouteBeamRoom<?> room = ROOMS.get(run);
-            if (room == null) {
-                room = new RouteBeamRoom<C>(blockBytes);
-                ROOMS.put(run, room);
-            }
-            return (RouteBeamRoom<C>) room;
-        }
-    }
-
     static void drop() {
         synchronized (ROOMS) {
             for (RouteBeamRoom<?> room : ROOMS.values()) {

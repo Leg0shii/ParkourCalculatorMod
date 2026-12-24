@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.fastsim.FacingTurn;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockOverride;
 import de.legoshi.parkourcalc.core.sim.BlockOverrides;
@@ -53,7 +53,7 @@ final class YawUnlock {
     private boolean[] free;
     private int[] cells;
     private Track wanted;
-    private RouteSearch.Patches patches;
+    private RoutePatches patches;
 
     private static final class Track {
         final double[] path;
@@ -339,7 +339,7 @@ final class YawUnlock {
         return new AABB(new Vec3dCore(low[0], low[1], low[2]), new Vec3dCore(high[0], high[1], high[2]));
     }
 
-    private RouteSearch.Patches frozenPatches() {
+    private RoutePatches frozenPatches() {
         BlockOverrides live = inputs.getBlockOverrides();
         final BlockOverrides overrides = new BlockOverrides();
         if (live != null) overrides.replaceAll(new ArrayList<BlockOverride>(live.all()));

@@ -11,8 +11,6 @@ public final class RouteProbe {
     public final Vec3dCore position;
     public final Vec3dCore velocity;
     public final boolean onGround;
-    public final boolean sprinting;
-    public final boolean sneaking;
     public final boolean wallCollision;
     public final Medium medium;
     public final float yaw;
@@ -22,8 +20,6 @@ public final class RouteProbe {
         this.position = position;
         this.velocity = velocity;
         this.onGround = onGround;
-        this.sprinting = sprinting;
-        this.sneaking = sneaking;
         this.wallCollision = wallCollision;
         this.medium = medium == null ? Medium.NONE : medium;
         this.yaw = yaw;

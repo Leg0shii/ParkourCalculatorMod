@@ -20,7 +20,7 @@ import de.legoshi.parkourcalc.core.routesearch.RouteMemory;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
 import de.legoshi.parkourcalc.core.routesearch.RowsPlan;
 import de.legoshi.parkourcalc.core.routesearch.DistanceField;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.routesearch.RouteWarmup;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
 import de.legoshi.parkourcalc.core.routesearch.RouteAhead;
@@ -160,7 +160,7 @@ public final class RouteSearchController {
     private volatile PlanSearch planned;
     private int fastThreads;
     private volatile FastRoute fast;
-    private RouteSearch.Patches searchPatches;
+    private RoutePatches searchPatches;
     private volatile Thread worker;
     private volatile Throwable workerError;
     private volatile String calmNote = "";
@@ -426,7 +426,7 @@ public final class RouteSearchController {
         List<BlockOverride> all = new ArrayList<BlockOverride>(searchOverrides);
         all.addAll(found.blocks);
         blocks.replaceAll(all);
-        RouteSearch.Patches patches = row -> blocks.patchesAtRow(row);
+        RoutePatches patches = row -> blocks.patchesAtRow(row);
         final FastRoute f = fast;
         final Checkpoint cp = searchStart;
         final int index = searchEnd;
@@ -1065,7 +1065,7 @@ public final class RouteSearchController {
         rowsSignature = tasSignature();
     }
 
-    private boolean passes(int lead, List<InputRow> rows, RouteSearch.Patches patches) {
+    private boolean passes(int lead, List<InputRow> rows, RoutePatches patches) {
         final Checkpoint cp = lead > 0 ? joinStart : searchStart;
         final int first = searchEnd - lead;
         final ConstraintGoal g = goal;
@@ -1303,7 +1303,7 @@ public final class RouteSearchController {
         }
         final List<InputRow> human = new ArrayList<InputRow>(trimFrom);
         for (int i = first; i <= last; i++) human.add(inputData.get(i).copy());
-        final RouteSearch.Patches p = frozenPatches();
+        final RoutePatches p = frozenPatches();
         final RouteProbe end = played(human, cp, p, first);
         ConstraintGoal g = trimGoal(last + 1, end);
         if (g == null) {
@@ -1404,7 +1404,7 @@ public final class RouteSearchController {
     private void launchTrim(final List<InputRow> human, final Vec3dCore startPos, final FastRoute.Start from) {
         final FastRoute read = fast;
         final int index = searchEnd;
-        final RouteSearch.Patches patches = searchPatches;
+        final RoutePatches patches = searchPatches;
         final ConstraintGoal g = goal;
         final InputRow template = human.get(0);
         feedTemplate = template;
@@ -1420,7 +1420,7 @@ public final class RouteSearchController {
         worker.start();
     }
 
-    private FastRoute worldFor(FastRoute.Start from, AABB region, RouteSearch.Patches patches, int row) {
+    private FastRoute worldFor(FastRoute.Start from, AABB region, RoutePatches patches, int row) {
         long t0 = System.nanoTime();
         SimTrace.enter("snapshot");
         try {
@@ -1737,7 +1737,7 @@ public final class RouteSearchController {
         final List<InputRow> fresh = new ArrayList<InputRow>(rows.size());
         for (InputRow r : rows) fresh.add(r.copy());
         final Checkpoint cp = searchStart;
-        final RouteSearch.Patches p = searchPatches;
+        final RoutePatches p = searchPatches;
         final int first = trimFirst;
         float newYaw = played(fresh, cp, p, first).yaw;
         int current = liveTicks > 0 ? liveTicks : trimFrom;
@@ -2121,7 +2121,7 @@ public final class RouteSearchController {
         return g;
     }
 
-    private RouteProbe played(List<InputRow> rows, Checkpoint cp, RouteSearch.Patches p, int first) {
+    private RouteProbe played(List<InputRow> rows, Checkpoint cp, RoutePatches p, int first) {
         return mc.runOnServerThread(() -> {
             try {
                 simulator.restoreCheckpoint(cp);
@@ -2313,13 +2313,13 @@ public final class RouteSearchController {
         return backTicks;
     }
 
-    private void rememberAfter(int first, int next, RouteSearch.Patches patches) {
+    private void rememberAfter(int first, int next, RoutePatches patches) {
         forgetAfter();
         if (remote != null) return;
         if (next >= inputData.size() || isClosing(next)) return;
         Checkpoint end = checkpointAt.apply(next);
-        RouteSearch.Patches was = frozenPatches();
-        RouteSearch.Patches stays = oldPress.isEmpty() ? was : frozenPatches(this::beforeOld);
+        RoutePatches was = frozenPatches();
+        RoutePatches stays = oldPress.isEmpty() ? was : frozenPatches(this::beforeOld);
         Supplier<RowsBack> reads = RowsBack.ask(mc, simulator, end, inputData.getRows(), first, next, patches, was, stays, placeAt);
         if (reads != null) afterJob = new AfterJob(reads);
         else rowsBack = RowsBack.of(mc, simulator, end, inputData.getRows(), first, next, patches, was, stays);
@@ -2336,7 +2336,7 @@ public final class RouteSearchController {
         spanCurrent = rows.size();
     }
 
-    private Thread lookAround(FastRoute.Start start, AABB region, RouteSearch.Patches patches, int row, Consumer<FastRoute> ready) {
+    private Thread lookAround(FastRoute.Start start, AABB region, RoutePatches patches, int row, Consumer<FastRoute> ready) {
         Thread t = crew.thread("pkc-route-snapshot", () -> {
             SimTrace.enter("snapshot");
             long t0 = System.nanoTime();
@@ -2432,7 +2432,7 @@ public final class RouteSearchController {
         deadlineHit = false;
         fast = seen;
         if (seen == null) {
-            final RouteSearch.Patches p = searchPatches;
+            final RoutePatches p = searchPatches;
             final AABB region = goal.region();
             long snapshotStart = System.nanoTime();
             String was = SimTrace.enter("snapshot");
@@ -2851,15 +2851,15 @@ public final class RouteSearchController {
         return liveTicks > 0 ? searchEnd + liveTicks : spanFirst >= 0 ? spanFirst + spanRows : endIndex();
     }
 
-    private RouteSearch.Patches frozenPatches() {
+    private RoutePatches frozenPatches() {
         return frozenPatches(live -> live);
     }
 
-    private RouteSearch.Patches frozenPatches(UnaryOperator<List<BlockOverride>> timing) {
+    private RoutePatches frozenPatches(UnaryOperator<List<BlockOverride>> timing) {
         BlockOverrides live = inputData.getBlockOverrides();
         final BlockOverrides overrides = new BlockOverrides();
         if (live != null) overrides.replaceAll(timing.apply(new ArrayList<BlockOverride>(live.all())));
-        return new RouteSearch.Patches() {
+        return new RoutePatches() {
             @Override
             public List<BlockPatch> at(int row) {
                 return overrides.isEmpty() ? Collections.<BlockPatch>emptyList() : overrides.patchesAtRow(row);
@@ -3160,7 +3160,7 @@ public final class RouteSearchController {
         }
     }
 
-    private void trimWorker(List<InputRow> human, FastRoute f, int index, RouteSearch.Patches patches, ConstraintGoal g,
+    private void trimWorker(List<InputRow> human, FastRoute f, int index, RoutePatches patches, ConstraintGoal g,
                             InputRow template, final Vec3dCore from) {
         try {
             field = mc.runOnServerThread(() -> DistanceField.build(worldGrid(), from, g.region(), FIELD_MARGIN, FIELD_BELOW,
@@ -3321,7 +3321,7 @@ public final class RouteSearchController {
         final FastRoute f = fast;
         final Checkpoint cp = searchStart;
         final int index = searchEnd;
-        final RouteSearch.Patches p = searchPatches;
+        final RoutePatches p = searchPatches;
         final InputRow template = templateAt(index);
         long started = System.nanoTime();
         boolean same = mc.runOnServerThread(() -> f.playsLikeTheGame(simulator, cp, template, p, index));
@@ -3350,7 +3350,7 @@ public final class RouteSearchController {
         final FastRoute f = fast;
         final Checkpoint cp = searchStart;
         final int index = searchEnd;
-        final RouteSearch.Patches p = searchPatches;
+        final RoutePatches p = searchPatches;
         final ConstraintGoal g = goal;
         long tv = System.nanoTime();
         String was = SimTrace.enter("verify");

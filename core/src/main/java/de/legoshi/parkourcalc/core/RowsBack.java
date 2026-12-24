@@ -12,7 +12,7 @@ import de.legoshi.parkourcalc.core.fastsim.RunReturn;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
@@ -59,13 +59,13 @@ final class RowsBack {
     private final int most;
     private FastRoute origin;
     private FastWorld[] before;
-    private final RouteSearch.Patches patches;
+    private final RoutePatches patches;
     private final int spanFirst;
     private final RowsBack root;
     private int changed;
     private volatile String note = "";
 
-    private RowsBack(FastRoute world, List<InputRow> old, FastWorld[] timeline, FastWorld[] after, RouteSearch.Patches patches, int spanFirst) {
+    private RowsBack(FastRoute world, List<InputRow> old, FastWorld[] timeline, FastWorld[] after, RoutePatches patches, int spanFirst) {
         this.patches = patches;
         this.spanFirst = spanFirst;
         this.root = this;
@@ -117,7 +117,7 @@ final class RowsBack {
     }
 
     static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first,
-                       RouteSearch.Patches patches, RouteSearch.Patches was, RouteSearch.Patches stays) {
+                       RoutePatches patches, RoutePatches was, RoutePatches stays) {
         List<InputRow> old = later(rows, first);
         if (end == null) return null;
         return mc.runOnServerThread(() -> build(mc, FastRoute.Start.read(real, end), old, spanFirst, first, patches, was, stays,
@@ -125,7 +125,7 @@ final class RowsBack {
     }
 
     static Supplier<RowsBack> ask(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first,
-                                  RouteSearch.Patches patches, RouteSearch.Patches was, RouteSearch.Patches stays,
+                                  RoutePatches patches, RoutePatches was, RoutePatches stays,
                                   IntFunction<Vec3dCore> places) {
         if (end == null) return null;
         List<InputRow> old = later(rows, first);
@@ -148,7 +148,7 @@ final class RowsBack {
     }
 
     private static RowsBack build(MinecraftAccess mc, FastRoute.Start start, List<InputRow> old, int spanFirst, int first,
-                                  RouteSearch.Patches patches, RouteSearch.Patches was, RouteSearch.Patches stays, IntFunction<AABB> regions) {
+                                  RoutePatches patches, RoutePatches was, RoutePatches stays, IntFunction<AABB> regions) {
         for (int n = old.size(); n >= 2; n = n > MOST ? Math.max(MOST, n / 2) : 0) {
             final int count = n;
             AABB region = regions.apply(n);
@@ -163,7 +163,7 @@ final class RowsBack {
         return null;
     }
 
-    private static FastWorld[] worlds(FastRoute world, RouteSearch.Patches patches, int first, int count) {
+    private static FastWorld[] worlds(FastRoute world, RoutePatches patches, int first, int count) {
         FastWorld[] out = world.timeline(patches, first, count);
         if (out == null) {
             out = new FastWorld[count + 1];
@@ -172,7 +172,7 @@ final class RowsBack {
         return out;
     }
 
-    private static AABB region(Simulator real, Checkpoint end, List<InputRow> old, int first, RouteSearch.Patches patches) {
+    private static AABB region(Simulator real, Checkpoint end, List<InputRow> old, int first, RoutePatches patches) {
         List<Vec3dCore> places = new ArrayList<Vec3dCore>();
         try {
             real.restoreCheckpoint(end);

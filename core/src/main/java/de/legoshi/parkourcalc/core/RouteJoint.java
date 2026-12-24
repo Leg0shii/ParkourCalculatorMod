@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
@@ -86,7 +86,7 @@ final class RouteJoint {
     private final MinecraftAccess mc;
     private final Simulator simulator;
     private final Checkpoint start;
-    private final RouteSearch.Patches patches;
+    private final RoutePatches patches;
     private final ConstraintGoal between;
     private final ConstraintGoal goal;
     private final List<InputRow> rows;
@@ -102,7 +102,7 @@ final class RouteJoint {
     private volatile String note = "";
 
     RouteJoint(MinecraftAccess mc, Simulator simulator, Checkpoint start, int first, int lead, List<InputRow> rows,
-               List<InputRow> longer, RouteSearch.Patches patches, ConstraintGoal between, ConstraintGoal goal, int threads, RouteCrew crew) {
+               List<InputRow> longer, RoutePatches patches, ConstraintGoal between, ConstraintGoal goal, int threads, RouteCrew crew) {
         this.mc = mc;
         this.simulator = simulator;
         this.start = start;

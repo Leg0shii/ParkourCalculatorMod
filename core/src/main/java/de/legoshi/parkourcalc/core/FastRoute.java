@@ -10,7 +10,7 @@ import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
 import de.legoshi.parkourcalc.core.ports.Simulator;
 import de.legoshi.parkourcalc.core.routesearch.RouteGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
@@ -86,12 +86,12 @@ final class FastRoute {
         }
     }
 
-    static FastRoute build(MinecraftAccess mc, Simulator real, Checkpoint cp, AABB goal, RouteSearch.Patches patches,
+    static FastRoute build(MinecraftAccess mc, Simulator real, Checkpoint cp, AABB goal, RoutePatches patches,
                            int startRow, int rows) {
         return build(mc, Start.read(real, cp), goal, patches, startRow, rows);
     }
 
-    static FastRoute build(MinecraftAccess mc, Start from, AABB goal, RouteSearch.Patches patches, int startRow, int rows) {
+    static FastRoute build(MinecraftAccess mc, Start from, AABB goal, RoutePatches patches, int startRow, int rows) {
         long begin = System.nanoTime();
         Vec3dCore pos = from.position;
         int[] box = box(pos, goal);
@@ -123,7 +123,7 @@ final class FastRoute {
         return sim.saveCheckpoint();
     }
 
-    private void collectOverlays(MinecraftAccess mc, RouteSearch.Patches patches, int startRow, int rows) {
+    private void collectOverlays(MinecraftAccess mc, RoutePatches patches, int startRow, int rows) {
         List<List<BlockPatch>> distinct = new ArrayList<List<BlockPatch>>();
         List<BlockPatch> last = null;
         for (int r = startRow; r <= startRow + rows; r++) {
@@ -184,7 +184,7 @@ final class FastRoute {
         cells = flat;
     }
 
-    FastWorld[] timeline(RouteSearch.Patches patches, int startRow, int rows) {
+    FastWorld[] timeline(RoutePatches patches, int startRow, int rows) {
         if (overlays.isEmpty()) {
             return null;
         }
@@ -248,7 +248,7 @@ final class FastRoute {
         };
     }
 
-    String verify(Simulator real, Checkpoint realStart, List<InputRow> rows, RouteSearch.Patches patches, int startRow,
+    String verify(Simulator real, Checkpoint realStart, List<InputRow> rows, RoutePatches patches, int startRow,
                   RouteGoal goal) {
         Check check = new Check(realStart, rows, patches, startRow, goal);
         check.step(real, Long.MAX_VALUE);
@@ -257,7 +257,7 @@ final class FastRoute {
 
     final class Check {
         final List<InputRow> rows;
-        private final RouteSearch.Patches patches;
+        private final RoutePatches patches;
         private final int startRow;
         private final RouteGoal goal;
         private Checkpoint realAt;
@@ -268,7 +268,7 @@ final class FastRoute {
         private boolean done;
         private String failed;
 
-        Check(Checkpoint realStart, List<InputRow> rows, RouteSearch.Patches patches, int startRow, RouteGoal goal) {
+        Check(Checkpoint realStart, List<InputRow> rows, RoutePatches patches, int startRow, RouteGoal goal) {
             this.realAt = realStart;
             this.simAt = start;
             this.rows = rows;
@@ -323,14 +323,14 @@ final class FastRoute {
         }
     }
 
-    boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
+    boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RoutePatches patches, int startRow) {
         boolean unknown = hasUnknownEffect(template);
         if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
         int parted = parted(real, realStart, template, patches, startRow);
         return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
     }
 
-    private int parted(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
+    private int parted(Simulator real, Checkpoint realStart, InputRow template, RoutePatches patches, int startRow) {
         int parted = 0;
         for (InputRow.Key[] walk : TRIAL_WALKS) {
             if (partsOnWalk(real, realStart, template, walk, patches, startRow)) parted++;
@@ -346,7 +346,7 @@ final class FastRoute {
     }
 
     private boolean partsOnWalk(Simulator real, Checkpoint realStart, InputRow template, InputRow.Key[] keys,
-                                RouteSearch.Patches patches, int startRow) {
+                                RoutePatches patches, int startRow) {
         real.restoreCheckpoint(realStart);
         sim.restoreCheckpoint(start);
         try {

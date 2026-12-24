@@ -3,7 +3,7 @@ package de.legoshi.parkourcalc.core;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.BlockPatch;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -51,7 +51,7 @@ final class RouteBlocks {
         high[axis] = Math.max(high[axis], at);
     }
 
-    static long hash(MinecraftAccess mc, int[] box, RouteSearch.Patches patches, int first, int ticks, BooleanSupplier stopped) {
+    static long hash(MinecraftAccess mc, int[] box, RoutePatches patches, int first, int ticks, BooleanSupplier stopped) {
         if (first < 0) return UNKNOWN;
         List<BlockPatch> shown = patches.at(first);
         Map<BlockKind, Long> known = new IdentityHashMap<BlockKind, Long>();
