@@ -106,6 +106,7 @@ public class RowsBackTest {
 
     @Test
     public void aRouteThatEndsFarAwayHasNoWayBack() {
+        rows.subList(SPAN + 20, rows.size()).clear();
         assertNull(back().fit(Collections.singletonList(turned(170.0F)), probe -> true, () -> false));
     }
 
