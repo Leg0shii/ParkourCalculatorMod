@@ -41,7 +41,7 @@ final class PlanClimbs {
         private PlanCells[][] fallCells = new PlanCells[2][];
         private int falls;
 
-        private Node(int id, PlanReach.Climb climb, boolean wet) {
+        Node(int id, PlanReach.Climb climb, boolean wet) {
             this.wet = wet;
             this.id = id;
             this.ladder = climb.ladder;
@@ -168,7 +168,8 @@ final class PlanClimbs {
         }
 
         int first(Node node) {
-            return PlanTicks.first(ticks, at(node.id));
+            int at = at(node.id);
+            return PlanTicks.first(ticks, at);
         }
 
         void add(Node node, int tick) {
@@ -182,7 +183,8 @@ final class PlanClimbs {
         }
 
         boolean has(Node node, int tick) {
-            return PlanTicks.has(ticks, at(node.id), tick);
+            int at = at(node.id);
+            return PlanTicks.has(ticks, at, tick);
         }
 
         void pass(Node node, int tick) {
