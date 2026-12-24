@@ -9,9 +9,9 @@ final class RouteLibraryMemory implements Runnable {
 
     private static final long FIRST_YOUNG = Long.getLong("pkc.route.helperYoungMb", 96L);
     private static final int YOUNG_SHARE = 3;
-    private static final long LOOK_MILLIS = 300L;
-    private static final double MOST_CLEANING = 0.06;
-    private static final int QUIET_LOOKS = 150;
+    private static final long LOOK_MILLIS = 600L;
+    private static final double MOST_CLEANING = 0.08;
+    private static final int QUIET_LOOKS = 80;
 
     private final long all;
     private final long first;
