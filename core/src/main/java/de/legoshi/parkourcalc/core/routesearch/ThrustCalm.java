@@ -45,6 +45,7 @@ public final class ThrustCalm implements RouteSmoother {
     private static final double[] CATCH_STAGES = numbers("pkc.thrust.catchStages", "6,20,3,40,2,60,1,150");
     private static final double CATCH_HOPE = Double.parseDouble(System.getProperty("pkc.thrust.catchHope", "5"));
     private static final double CATCH_CLOSE = Double.parseDouble(System.getProperty("pkc.thrust.catchClose", "0.3"));
+    private static final double CATCH_ROUGH = Double.parseDouble(System.getProperty("pkc.thrust.catchRough", "1.0"));
     private static final double CATCH_PRICE = 2000.0;
     private static final int CATCH_TURNS = 5;
     private static final double CATCH_MISS = 5.0e-4;
@@ -282,7 +283,7 @@ public final class ThrustCalm implements RouteSmoother {
                 note(String.format(java.util.Locale.ROOT, "catch stage %d %s value %.2f best %.2f at %.2fs", stage / 2, way.name, way.value, worth, task.spentNanos() / 1.0e9));
             }
             java.util.Collections.sort(ways, (x, y) -> Double.compare(x.value, y.value));
-            if (stage > 0 && ways.get(0).value > CATCH_CLOSE * before) {
+            if (stage > 0 && ways.get(0).value > Math.max(CATCH_CLOSE * before, CATCH_ROUGH * n)) {
                 break;
             }
         }
