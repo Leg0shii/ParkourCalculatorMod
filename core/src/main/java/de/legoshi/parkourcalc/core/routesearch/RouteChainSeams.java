@@ -532,7 +532,7 @@ public final class RouteChainSeams {
         if (ledger.run(RouteChainLedger.Part.ORDERS, orders::step)) {
             return true;
         }
-        if (orders.busy() && !orders.stuck()) {
+        if (orders.leads() && !orders.stuck()) {
             return lean.waits();
         }
         if (WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(false)) {

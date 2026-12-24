@@ -59,6 +59,7 @@ final class RouteChainOrders {
     private static final double DRY_SHARE = Double.parseDouble(System.getProperty("pkc.lean.dryShare", "0.5"));
     private static final int MOST_ORDERS = 200;
     private static final boolean RICH_LATE = !"false".equals(System.getProperty("pkc.route.ordersRichLate"));
+    private static final double GAP = Double.parseDouble(System.getProperty("pkc.route.ordersGap", "0.02"));
     private static final int LEAST = 20;
     private static final double AROUND = 0.3;
     private static final int BEFORE_WATER = -1000;
@@ -123,6 +124,7 @@ final class RouteChainOrders {
         int widely = Integer.MAX_VALUE;
         int richly = Integer.MAX_VALUE;
         boolean runs;
+        int silent;
         boolean doubled;
         boolean told;
         int[] latest;
@@ -162,16 +164,22 @@ final class RouteChainOrders {
     private final Map<List<Integer>, Order> orders = new HashMap<List<Integer>, Order>();
     private final List<Way> waiting = new ArrayList<Way>();
     private final List<Dive> dives = new ArrayList<Dive>();
+    private final Map<List<Object>, List<RouteOrderDives.Catch>> catches = new ConcurrentHashMap<List<Object>, List<RouteOrderDives.Catch>>();
     private final List<Dive> richer = new ArrayList<Dive>();
     private static final int MOST_FALLS = 6;
     private final Map<List<Integer>, Integer> falls = new HashMap<List<Integer>, Integer>();
+    private final Set<List<Integer>> empty = new HashSet<List<Integer>>();
     private final Set<List<Integer>> dived = new HashSet<List<Integer>>();
     private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
     private Map<Long, Integer> taught = new ConcurrentHashMap<Long, Integer>();
     private static final int FAULTS = Integer.getInteger("pkc.route.ordersFaults", 8);
     private static final boolean TEACHES = !"false".equals(System.getProperty("pkc.route.ordersTaught"));
+    private static final boolean READS_ALONE = "true".equals(System.getProperty("pkc.route.ordersReadAlone"));
     private int running;
+    private int diving;
+    private int silent;
+    private int reading;
     private int faults;
     private volatile int shortest = Integer.MAX_VALUE;
     private int calls;
@@ -194,7 +202,7 @@ final class RouteChainOrders {
     }
 
     private synchronized boolean rests() {
-        if (resting >= lent || RouteChainLean.ON && stuck()) {
+        if (resting >= lent - (READS_ALONE ? 0 : reading) || RouteChainLean.ON && stuck()) {
             return false;
         }
         resting++;
@@ -229,7 +237,7 @@ final class RouteChainOrders {
             if (dived.add(fall.key) && falls.merge(fall.place, 1, Integer::sum) <= MOST_FALLS) {
                 dives.removeIf(old -> old.fall.place.equals(fall.place));
                 richer.removeIf(old -> old.fall.place.equals(fall.place));
-                dives.add(new Dive(fall, keys, yaws, states));
+                (RICH_LATE && empty.contains(fall.place) ? richer : dives).add(new Dive(fall, keys, yaws, states));
             }
         }
         if (RouteOrderWater.ON) {
@@ -359,10 +367,14 @@ final class RouteChainOrders {
         return out;
     }
 
-    private List<Order> due(boolean wide) {
+    private int gap(boolean widely) {
+        return widely ? 0 : (int) (GAP * shortest);
+    }
+
+    private List<Order> due(boolean wide, int gap) {
         List<Order> out = new ArrayList<Order>();
         for (Order order : new LinkedHashSet<Order>(orders.values())) {
-            if (!order.runs && order.ticks() < shortest + (wide ? 1 : reach(order.fresh())) && order.length() < (wide ? order.widely : order.asked)) {
+            if (!order.runs && order.ticks() < shortest + (wide ? 1 : reach(order.fresh())) && order.length() < (wide ? order.widely : order.fresh() ? order.asked : order.asked - gap)) {
                 out.add(order);
             }
         }
@@ -370,12 +382,22 @@ final class RouteChainOrders {
         return out;
     }
 
+    private synchronized void speaks(Order order) {
+        silent -= order.silent;
+        reading -= Math.max(0, order.silent - 1);
+        order.silent = 0;
+    }
+
+    synchronized boolean leads() {
+        return running > (READS_ALONE ? 0 : diving + silent);
+    }
+
     synchronized boolean busy() {
         return running > 0;
     }
 
     synchronized boolean reads() {
-        return running > 0 || map != null && searches > 0 && !due(false).isEmpty() && fruitless < FRUITLESS;
+        return running > 0 || map != null && searches > 0 && !due(false, gap(false)).isEmpty() && fruitless < FRUITLESS;
     }
 
     synchronized boolean stuck() {
@@ -401,7 +423,7 @@ final class RouteChainOrders {
     }
 
     private synchronized boolean idle() {
-        return RICH_LATE && map != null && !richer.isEmpty() && dives.isEmpty() && due(false).isEmpty();
+        return RICH_LATE && map != null && !richer.isEmpty() && dives.isEmpty() && due(false, 0).isEmpty();
     }
 
     private boolean dived(boolean rich) {
@@ -414,6 +436,7 @@ final class RouteChainOrders {
             dive = from.remove(from.size() - 1);
             granted = rich ? System.nanoTime() : granted;
             running++;
+            diving++;
             calls++;
         }
         long t0 = System.nanoTime();
@@ -421,12 +444,18 @@ final class RouteChainOrders {
             RouteOrderDives search = new RouteOrderDives(worlds, goal, dive.keys, dive.yaws, dive.states, over);
             int[] now = {dive.keys.length};
             search.rich = dive.rich;
+            search.known = catches;
             search.search(dive.fall, (keys, yaws) -> {
                 now[0] = keys.length;
                 found.accept(keys, yaws);
             });
             synchronized (this) {
                 note.append(String.format(Locale.ROOT, " fall %d to %d%s", dive.keys.length, now[0], dive.rich ? " rich" : ""));
+                if (now[0] < dive.keys.length) {
+                    empty.remove(dive.fall.place);
+                } else {
+                    empty.add(dive.fall.place);
+                }
                 if (!dive.rich && now[0] == dive.keys.length) {
                     dive.rich = true;
                     richer.add(dive);
@@ -446,6 +475,7 @@ final class RouteChainOrders {
         } finally {
             synchronized (this) {
                 running--;
+                diving--;
                 spent += System.nanoTime() - t0;
             }
         }
@@ -505,13 +535,13 @@ final class RouteChainOrders {
             if (map == null || faults > FAULTS || tired && !(widely && RICH_LATE) || running >= most() || over.getAsBoolean()) {
                 return false;
             }
-            List<Order> due = tired ? new ArrayList<Order>() : due(false);
+            List<Order> due = tired ? new ArrayList<Order>() : due(false, gap(widely));
             if (widely && due.isEmpty() && RICH_LATE) {
                 due = plain();
                 rich = !due.isEmpty();
             }
             if (widely && !tired && due.isEmpty() && searches >= WIDE && WIDE > 0 && running == 0) {
-                due = due(true);
+                due = due(true, 0);
                 wide = true;
             }
             if (due.isEmpty() || spent()) {
@@ -522,6 +552,9 @@ final class RouteChainOrders {
             threads = wide ? searches : Math.max(1, (most() - running + split - 1) / split);
             running += threads;
             lent += threads - 1;
+            order.silent = threads;
+            silent += threads;
+            reading += threads - 1;
             order.runs = true;
             order.doubled = false;
             order.told = false;
@@ -546,6 +579,7 @@ final class RouteChainOrders {
         } finally {
             synchronized (this) {
                 running -= threads;
+                speaks(order);
                 lent -= threads - 1;
                 notifyAll();
                 boolean gained = now[0] < way.ticks();
@@ -598,6 +632,7 @@ final class RouteChainOrders {
         }
         lane.planned = ticks -> {
             if (from.begins + ticks + rest < planned.get()) {
+                speaks(order);
                 gains.set(System.nanoTime());
                 advanced = from.begins + ticks + rest < shortest ? System.nanoTime() : advanced;
             }
@@ -733,7 +768,7 @@ final class RouteChainOrders {
         }
         last.set(time - (long) ((YIELDS - LOOKS) * 1.0e9));
         synchronized (this) {
-            List<Order> due = due(false);
+            List<Order> due = due(false, 0);
             yielded[0] = !due.isEmpty() && due.get(0).fresh() && due.get(0).hope() < shortest && order.ticks() > shortest + OVERTAKEN && (gained || !order.fresh());
             return yielded[0];
         }
