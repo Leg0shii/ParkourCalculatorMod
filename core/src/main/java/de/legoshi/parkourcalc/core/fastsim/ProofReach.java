@@ -31,6 +31,7 @@ final class ProofReach {
     private static final int ASKS = -1;
     private static final double LARGEST_FALL = 3.92;
     private static final double[] NOTHING = new double[0];
+    private static final ThreadLocal<double[][]> MERGING = new ThreadLocal<double[][]>();
 
     private final ExactBlocksEffects effects;
     private final double fastest;
@@ -311,7 +312,7 @@ final class ProofReach {
         double y = key.height();
         if (key == free || !hopeless(ticks, y, key.speed(), key.loose) && !offMap(ticks, y, key)) {
             boolean here = key == free || goalHere(y, key.ground, key.loose);
-            found = envelope(ticks > 0 ? led(ways(key), ticks - 1, here) : here ? new double[2] : NOTHING);
+            found = ticks > 0 ? led(ways(key), ticks - 1, here) : here ? new double[2] : NOTHING;
         }
         key.lines.set(ticks, found);
         return found;
@@ -384,17 +385,21 @@ final class ProofReach {
             tails[i] = ways(rest, ways[i].to);
             size += tails[i].length;
         }
-        double[] all = new double[size];
-        double[] spare = new double[size];
+        if (size == 0) return NOTHING;
+        double[][] room = MERGING.get();
+        if (room == null || room[0].length < size) MERGING.set(room = new double[2][2 * size]);
+        double[] all = room[0];
+        double[] other = room[1];
         int n = here ? 2 : 0;
+        if (here) all[0] = all[1] = 0.0;
         for (int i = 0; i < ways.length; i++) {
             if (tails[i].length == 0) continue;
-            n = merged(all, n, tails[i], ways[i], spare);
+            n = merged(all, n, tails[i], ways[i], other);
             double[] swap = all;
-            all = spare;
-            spare = swap;
+            all = other;
+            other = swap;
         }
-        return all;
+        return envelope(all, n);
     }
 
     private static int merged(double[] all, int n, double[] tail, Way way, double[] out) {
@@ -413,15 +418,15 @@ final class ProofReach {
         return k + n - a;
     }
 
-    private double[] envelope(double[] lines) {
+    private double[] envelope(double[] all, int n) {
         int size = 0;
-        for (int i = 0; i < lines.length; ) {
-            double lead = lines[i];
-            double push = lines[i + 1];
-            for (i += 2; i < lines.length && lines[i] == lead; i += 2) push = Math.max(push, lines[i + 1]);
-            size = above(lines, size, lead, push);
+        for (int i = 0; i < n; ) {
+            double lead = all[i];
+            double push = all[i + 1];
+            for (i += 2; i < n && all[i] == lead; i += 2) push = Math.max(push, all[i + 1]);
+            size = above(all, size, lead, push);
         }
-        return size == 0 ? NOTHING : Arrays.copyOf(lines, size);
+        return size == 0 ? NOTHING : Arrays.copyOf(all, size);
     }
 
     private int above(double[] hull, int before, double lead, double push) {
