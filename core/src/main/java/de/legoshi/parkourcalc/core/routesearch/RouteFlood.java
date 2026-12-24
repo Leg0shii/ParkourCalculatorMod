@@ -65,6 +65,10 @@ final class RouteFlood {
     private static final boolean JOINT = !"false".equals(System.getProperty("pkc.flood.joint"));
     private static final int JOINT_FROM = Integer.getInteger("pkc.flood.jointFrom", 8);
     private static final int TOLD = 3;
+    private static final boolean EXACT = !"false".equals(System.getProperty("pkc.flood.exact"));
+    private static final int EXACT_FROM = Integer.getInteger("pkc.flood.exactFrom", 4);
+    private static final long EXACT_WORK = Long.getLong("pkc.flood.exactWork", 60_000L);
+    private static final int MOST_LEAPS = Integer.getInteger("pkc.flood.leaps", 3);
     private static final double BEHIND = 40.0;
     private static final double SAME_COST = 0.01;
     private static final double RUN_MISS = 0.7;
@@ -121,6 +125,9 @@ final class RouteFlood {
         int better;
         double left;
         boolean sprung;
+        int exactAt = EXACT_FROM;
+        int exacts;
+        boolean exactly;
         int costAt = -1;
         int costHits;
         double cost;
@@ -198,6 +205,7 @@ final class RouteFlood {
     private final Map<RouteChainMap.Node, List<Exit>> exits = new HashMap<RouteChainMap.Node, List<Exit>>();
     private final Map<Long, RouteFloodField> fields = new java.util.concurrent.ConcurrentHashMap<Long, RouteFloodField>();
     private final Map<Integer, AABB> rooms = new java.util.concurrent.ConcurrentHashMap<Integer, AABB>();
+    private final Map<RouteChainMap.Node, AABB> floors = new java.util.concurrent.ConcurrentHashMap<RouteChainMap.Node, AABB>();
     private final Map<Long, Exit> pairs = new HashMap<Long, Exit>();
     private final Map<List<Integer>, Place> cells = new HashMap<List<Integer>, Place>();
     private final Map<RouteChainMap.Node, List<Place>> places = new HashMap<RouteChainMap.Node, List<Place>>();
@@ -210,6 +218,9 @@ final class RouteFlood {
     private int most = Integer.MAX_VALUE;
     double nearest = Double.POSITIVE_INFINITY;
     long work;
+    volatile int exacts;
+    volatile int exactLands;
+    volatile long exactWork;
     int stored;
 
     RouteFlood(RouteChainMap map, IntFunction<FastWorld> worlds, int begins, boolean timed, WaveSearch.Goal goal, BooleanSupplier stopped, Found found) {
@@ -392,6 +403,10 @@ final class RouteFlood {
         return node.cells == null ? null : regions.computeIfAbsent(node, map::place);
     }
 
+    private AABB floor(RouteChainMap.Node node) {
+        return floors.computeIfAbsent(node, k -> RouteTailSpeed.grown(map.place(node), map.together(node)));
+    }
+
     private AABB room(RouteChainMap.Node node) {
         return rooms.computeIfAbsent(node.part, k -> {
             AABB all = null;
@@ -504,7 +519,10 @@ final class RouteFlood {
         private void batch(Place place, Exit exit) {
             int hits = 0;
             adds = 0;
-            if (exit.hits == 0 && (exit.batches == 32 || exit.batches == 512 || exit.batches == 4096) && !exit.elites.isEmpty() && exit.elites.get(0).miss < RUN_MISS && place.player.onGround && place.node.stands() && exit.to.stands() && place.node.bounce == 0.0 && place.node.height - exit.to.height <= 1.0) {
+            if (EXACT && exact(place, exit)) {
+                return;
+            }
+            if (!EXACT && exit.hits == 0 && (exit.batches == 32 || exit.batches == 512 || exit.batches == 4096) && !exit.elites.isEmpty() && exit.elites.get(0).miss < RUN_MISS && place.player.onGround && place.node.stands() && exit.to.stands() && place.node.bounce == 0.0 && place.node.height - exit.to.height <= 1.0) {
                 RouteTailRun run = new RouteTailRun(tick -> worlds.apply(place.tick + tick), place.player, map.together(place.node), map.place(exit.to), exit.batches, stopped).springs(map.least(place.node, exit.to)).until(exit.to.latest - begins - place.tick).quick(Long.getLong("pkc.flood.runWork", 100_000L), true);
                 run.landings(4, arrival -> {
                     RouteChainMap.Node on = map.under(arrival.player);
@@ -557,6 +575,46 @@ final class RouteFlood {
                     }
                 }
             }
+        }
+
+        private boolean exact(Place place, Exit exit) {
+            if (exit.hits > 0 && !exit.exactly || exit.batches < exit.exactAt || !exit.to.stands() || !walks(place)) {
+                return false;
+            }
+            exit.exactAt = Math.max(exit.batches + 1, exit.batches * 2);
+            int leaps = 1 + exit.exacts++ % MOST_LEAPS;
+            Place from = place;
+            List<AABB> pads = new ArrayList<AABB>();
+            pads.add(region(exit.to));
+            for (int i = 1; i < leaps && from.before != null && walks(from.before) && from.node.part != from.before.node.part; i++) {
+                pads.add(0, floor(from.node));
+                from = from.before;
+            }
+            pads.add(0, floor(from.node));
+            Place at = from;
+            RouteTailSpeed speed = new RouteTailSpeed(tick -> worlds.apply(at.tick + tick), at.player, pads, exit.batches, EXACT_WORK, stopped).springs(map.least(place.node, exit.to)).until(exit.to.latest - begins - at.tick);
+            speed.landings(3, arrival -> {
+                RouteChainMap.Node on = map.under(arrival.player);
+                if (on != null) {
+                    boolean added = arrived(exit, new Place(at, arrival.player.copy(), on, arrival.keys, arrival.yaws));
+                    adds += added ? 1 : 0;
+                    exactLands++;
+                    synchronized (RouteFlood.this) {
+                        exit.hits++;
+                        exit.exactly = true;
+                    }
+                }
+            });
+            exacts++;
+            exit.ran++;
+            exit.ranMiss = Math.min(exit.ranMiss, speed.miss);
+            ticks += speed.work;
+            exactWork += speed.work;
+            return true;
+        }
+
+        private boolean walks(Place place) {
+            return place.player.onGround && place.node.stands() && place.node.cells != null && place.node.bounce == 0.0;
         }
 
         private boolean lands(Place place, Exit exit, Throw w, RouteChainMap.Node node) {
@@ -863,7 +921,7 @@ final class RouteFlood {
     }
 
     synchronized String told() {
-        StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT, "flood nearest %.0f, %d places on %d, %.1fM ticks", nearest, stored, places.size(), work / 1.0e6));
+        StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT, "flood nearest %.0f, %d places on %d, %.1fM ticks, exact %d asked %d landed %.2fM", nearest, stored, places.size(), work / 1.0e6, exacts, exactLands, exactWork / 1.0e6));
         List<Exit> worst = new ArrayList<Exit>(pairs.values());
         worst.sort((a, b) -> Long.compare(b.work, a.work));
         for (Exit exit : worst.subList(0, Math.min(8, worst.size()))) {
