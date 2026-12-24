@@ -45,6 +45,7 @@ final class RouteOrderExact {
     private static final double SLANTS_FROM = 0.8;
     private static final int WANTED = Integer.getInteger("pkc.order.wanted", RouteOrder.LEDGES ? 12 : 0);
     private static final boolean BESIDES = Boolean.parseBoolean(System.getProperty("pkc.order.besides", String.valueOf(RouteOrder.LEDGES)));
+    private static final boolean CAPS = !"false".equals(System.getProperty("pkc.order.caps"));
     private static final int[] STROLL = {9, 10, 0, 1, 2, 3, 4, 5, 6, 7};
     private static final int SLIMMED = 8;
     private static final double STROLLS = "false".equals(System.getProperty("pkc.order.strolls")) ? 0.0 : 0.6;
@@ -56,6 +57,8 @@ final class RouteOrderExact {
     private static final double HALF = 0.5;
     private static final double WHOLE = 0.999;
     private static final int SLOWS = 6;
+    private static final boolean REAIMS = !"false".equals(System.getProperty("pkc.order.reaims"));
+    private static final double HOLDS = Double.parseDouble(System.getProperty("pkc.order.holds", "1.0e-6"));
     private static final int ENDS = 2;
     private static final int PARTS = Integer.getInteger("pkc.order.parts", 6);
     private static final int AHEAD = 14;
@@ -190,7 +193,7 @@ final class RouteOrderExact {
                     solves = anew(last, room, wishX, wishZ);
                     out = solves ? steer(from, begins, Math.max(0, Math.min(at, walkedTo) - back), last.tick, wishX, wishZ, Math.max(flight.fits, ENOUGH * last.miss), text) : null;
                 }
-                further = solves && ended - 1 > at;
+                further = solves && (REAIMS ? ended - 1 != at : ended - 1 > at);
                 text.append(String.format(Locale.ROOT, " WANTED %d way %d solves %s to %d", at, way, solves, out == null ? ended : last.tick));
             }
         }
@@ -261,6 +264,7 @@ final class RouteOrderExact {
             double z = flight.thrustZ(k);
             double much = Far.of(x, z);
             boolean must = flight.jumps(k);
+            boolean leads = HOLDS > 0.0 && k + 1 < n && flight.wanted.containsKey(k + 1);
             double bears = BEARS > 0.0 ? Math.min(BEARS_MOST, Math.max(BEARS_FROM, BEARS * known)) : 0.0;
             flight.bears(BEARS > 0.0 ? BEARS_MOST : 0.0);
             boolean careful = BEARS <= 0.0;
@@ -280,7 +284,7 @@ final class RouteOrderExact {
                 boolean slim = way == SLIMMED;
                 boolean strolls = way > SLIMMED && way < BESIDE;
                 boolean beside = way >= BESIDE;
-                if (beside && (!BESIDES || must || much >= SLIM_TO || cheapest <= allowed)) {
+                if (beside && (!BESIDES || must || much >= SLIM_TO || cheapest <= (CAPS && (at.medium & Movement189.MEDIUM_LADDER) != 0 || leads ? enough : allowed))) {
                     continue;
                 }
                 if (next == ways.length) {
@@ -344,12 +348,13 @@ final class RouteOrderExact {
                 }
                 fresh = RouteOrderFlight.RESTORES && tried == 0 ? flight.state(0) : fresh;
                 double over = flight.over(k + 1, p);
-                boolean near = strides < STRIDES && next == 0 && goes && !halts && !p.collidedHorizontally && much >= WHOLE && over == 0.0 && known <= enough && k + 1 < n && drift < Math.min(CLOSE, CLOSE_ROOM * flight.room());
+                boolean near = !leads && strides < STRIDES && next == 0 && goes && !halts && !p.collidedHorizontally && much >= WHOLE && over == 0.0 && known <= enough && k + 1 < n && drift < Math.min(CLOSE, CLOSE_ROOM * flight.room());
                 boolean same = flight.passes(k + 1, p) && near;
                 strides = same ? strides + 1 : 0;
                 double solved = same ? known : k + 1 == n ? 0.0 : flight.again(wishX, wishZ, SLACK);
                 double miss = over + solved;
-                double cost = miss + (p.collidedHorizontally && !halts ? LOST_WAY : 0.0) + (miss > allowed ? STRAYED : 0.0);
+                double lacks = leads ? Math.max(0.0, WHOLE - Far.of(flight.thrustX(k + 1), flight.thrustZ(k + 1))) : 0.0;
+                double cost = miss + HOLDS * lacks * lacks + (p.collidedHorizontally && !halts ? LOST_WAY : 0.0) + (miss > allowed ? STRAYED : 0.0);
                 refused += !tells ? "" : String.format(Locale.ROOT, " way %d keys %d yaw %.3f to %.6f %.6f over %.6f rest %.6f %s", way, press, yaw, p.posX, p.posZ, Math.sqrt(over), Math.sqrt(solved), flight.broken());
                 tried++;
                 if (cost < cheapest) {
