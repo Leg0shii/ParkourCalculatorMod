@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 
 public class Movement1213 extends Movement263 {
 
@@ -45,12 +44,12 @@ public class Movement1213 extends Movement263 {
 
     @Override
     final float sin(float rad) {
-        return McSineTable.sinStep(rad);
+        return Sines.sin(rad);
     }
 
     @Override
     final float cos(float rad) {
-        return McSineTable.cosStep(rad);
+        return Sines.cos(rad);
     }
 
     @Override
