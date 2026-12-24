@@ -22,6 +22,8 @@ public final class RouteSmoothing {
     private static final long LAST_SHORT_NANOS = Long.getLong("pkc.route.smootherLastMs", 2000L) * 1_000_000L;
     private static final long LAST_LONG_NANOS = Long.getLong("pkc.route.smootherLastLongMs", 4000L) * 1_000_000L;
     private static final long LAST_MOST_NANOS = Long.getLong("pkc.route.smootherLastMostMs", 8000L) * 1_000_000L;
+    private static final double LAST_FLOOR = Double.parseDouble(System.getProperty("pkc.route.smootherLastFloor", "1"));
+    static final double SECOND_START = Double.parseDouble(System.getProperty("pkc.route.smootherSecondStart", "1"));
     static final int LAST_FROM_QUICK = Integer.getInteger("pkc.route.smootherLastFromQuick", 100);
     private static final double LAST_POINT = Double.parseDouble(System.getProperty("pkc.route.smootherLastPoint", "1"));
     private static final double LAST_CALM = Double.parseDouble(System.getProperty("pkc.route.smootherLastCalm", "5"));
@@ -98,7 +100,7 @@ public final class RouteSmoothing {
     }
 
     static long lastNanos(int ticks) {
-        return (long) ((RouteChainCalm.covers(ticks) ? LAST_LONG_NANOS : LAST_SHORT_NANOS) * Math.max(1.0, ticks / TICKS));
+        return (long) ((RouteChainCalm.covers(ticks) ? LAST_LONG_NANOS : LAST_SHORT_NANOS) * Math.max(LAST_FLOOR, ticks / TICKS));
     }
 
     static long lastMostNanos(int ticks) {

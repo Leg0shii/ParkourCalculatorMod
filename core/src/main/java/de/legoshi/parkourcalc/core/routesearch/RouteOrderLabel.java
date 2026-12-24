@@ -113,6 +113,10 @@ final class RouteOrderLabel {
         return leg != null && leg.exit == WindowContact.Exit.STEP && bounce <= 0.0;
     }
 
+    boolean arrives() {
+        return ends && steps() && before != null && before.surface == surface && leg.floor < 0;
+    }
+
     boolean follows() {
         return before != null && before.follows;
     }
