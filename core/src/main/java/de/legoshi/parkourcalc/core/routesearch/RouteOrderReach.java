@@ -403,20 +403,30 @@ final class RouteOrderReach {
         double[] by = new double[size];
         Arrays.fill(by, 0.05);
         by[0] = 0.5;
+        double[][] rowsX = new double[length][];
+        double[][] rowsZ = new double[length][];
+        for (int t = 0; t < length; t++) {
+            if (push[t] > 0.0) {
+                rowsX[t] = new double[size];
+                rowsZ[t] = new double[size];
+                rows(t, wishX, wishZ, rowsX[t], rowsZ[t]);
+            }
+        }
+        double[] slope = new double[size];
+        double[] move = new double[size];
+        double[] tried = new double[size];
+        double[][] bend = new double[size][size + 1];
         for (double soft : SOFT) {
             for (int step = 0; step < STEPS; step++) {
                 double value = value(by, soft, wishX, wishZ);
-                double[] slope = new double[size];
-                double[][] bend = new double[size][size + 1];
-                slopes(by, soft, wishX, wishZ, slope, bend);
-                double[] move = solve(bend, slope);
+                slopes(by, soft, wishX, wishZ, rowsX, rowsZ, slope, bend);
+                solve(bend, slope, move);
                 double fall = 0.0;
                 double part = 1.0;
                 for (int k = 0; k < size; k++) {
                     fall += move[k] * slope[k];
                     part = move[k] < 0.0 ? Math.min(part, -0.95 * by[k] / move[k]) : k == 0 && move[k] > 0.0 ? Math.min(part, 0.95 * (1.0 - by[k]) / move[k]) : part;
                 }
-                double[] tried = by.clone();
                 boolean gains = false;
                 for (int cut = 0; cut < HALVES && !gains; cut++) {
                     for (int k = 0; k < size; k++) {
@@ -428,7 +438,9 @@ final class RouteOrderReach {
                 if (!gains) {
                     break;
                 }
+                double[] spent = by;
                 by = tried;
+                tried = spent;
                 if (-fall < soft * 1.0e-2) {
                     break;
                 }
@@ -439,15 +451,19 @@ final class RouteOrderReach {
 
     private void pulls(double[] by, Bar wishX, Bar wishZ) {
         for (int t = 0; t < length; t++) {
-            double x = by[0] * wishX.byX[t];
-            double z = (1.0 - by[0]) * wishZ.byZ[t];
-            for (int k = 1; k < by.length; k++) {
-                Bar bar = bars.get(k - 1);
-                x -= by[k] * bar.byX[t];
-                z -= by[k] * bar.byZ[t];
-            }
-            toX[t] = x;
-            toZ[t] = z;
+            toX[t] = by[0] * wishX.byX[t];
+            toZ[t] = (1.0 - by[0]) * wishZ.byZ[t];
+        }
+        for (int k = 1; k < by.length; k++) {
+            Bar bar = bars.get(k - 1);
+            takes(toX, bar.byX, by[k], 0, length);
+            takes(toZ, bar.byZ, by[k], 0, length);
+        }
+    }
+
+    private static void takes(double[] from, double[] line, double times, int first, int end) {
+        for (int j = first; j < end; j++) {
+            from[j] -= times * line[j];
         }
     }
 
@@ -469,20 +485,20 @@ final class RouteOrderReach {
         return out;
     }
 
-    private void slopes(double[] by, double soft, Bar wishX, Bar wishZ, double[] slope, double[][] bend) {
+    private void slopes(double[] by, double soft, Bar wishX, Bar wishZ, double[][] rowsX, double[][] rowsZ, double[] slope, double[][] bend) {
         int size = by.length;
+        for (double[] line : bend) {
+            Arrays.fill(line, 0.0);
+        }
         slope[0] = wishZ.left - wishX.left + soft / (1.0 - by[0]) - soft / by[0];
         bend[0][0] = soft / ((1.0 - by[0]) * (1.0 - by[0])) + soft / (by[0] * by[0]);
         for (int k = 1; k < size; k++) {
             slope[k] = bars.get(k - 1).left - soft / by[k];
             bend[k][k] = soft / (by[k] * by[k]);
         }
-        double[] rowX = new double[size];
-        double[] rowZ = new double[size];
         for (int t = 0; t < length; t++) {
             if (push[t] > 0.0) {
-                rows(t, wishX, wishZ, rowX, rowZ);
-                adds(t, rowX, rowZ, slope, bend);
+                adds(t, rowsX[t], rowsZ[t], slope, bend);
             }
         }
     }
@@ -509,14 +525,17 @@ final class RouteOrderReach {
             slope[k] += much * (x * rowX[k] + z * rowZ[k]);
             double byX = much / far * ((1.0 - x * x) * rowX[k] - x * z * rowZ[k]);
             double byZ = much / far * ((1.0 - z * z) * rowZ[k] - x * z * rowX[k]);
-            double[] line = bend[k];
-            for (int j = 0; j < slope.length; j++) {
-                line[j] += byX * rowX[j] + byZ * rowZ[j];
-            }
+            gives(bend[k], rowX, rowZ, byX, byZ);
         }
     }
 
-    private static double[] solve(double[][] m, double[] slope) {
+    private static void gives(double[] line, double[] rowX, double[] rowZ, double byX, double byZ) {
+        for (int j = 0; j < rowX.length; j++) {
+            line[j] += byX * rowX[j] + byZ * rowZ[j];
+        }
+    }
+
+    private static void solve(double[][] m, double[] slope, double[] out) {
         int size = slope.length;
         for (int k = 0; k < size; k++) {
             m[k][k] *= 1.0 + 1.0e-10;
@@ -532,12 +551,11 @@ final class RouteOrderReach {
             m[c] = line;
             for (int r = c + 1; r < size; r++) {
                 double times = line[c] == 0.0 ? 0.0 : m[r][c] / line[c];
-                for (int j = c; j <= size && times != 0.0; j++) {
-                    m[r][j] -= times * line[j];
+                if (times != 0.0) {
+                    takes(m[r], line, times, c, size + 1);
                 }
             }
         }
-        double[] out = new double[size];
         for (int r = size - 1; r >= 0; r--) {
             double left = m[r][size];
             for (int j = r + 1; j < size; j++) {
@@ -545,6 +563,5 @@ final class RouteOrderReach {
             }
             out[r] = m[r][r] == 0.0 ? 0.0 : left / m[r][r];
         }
-        return out;
     }
 }
