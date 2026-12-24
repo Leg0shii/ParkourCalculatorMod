@@ -36,6 +36,7 @@ final class RouteAtlasFeed {
     private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.atlas.catches"));
     private static final int BACK = Integer.getInteger("pkc.atlas.catchBack", 2);
     private static final double[] UPS = {0.0, 1.0, 2.0, -1.0};
+    private static final boolean HOPS = Boolean.getBoolean("pkc.atlas.catchHops");
     private static final double HELD = 0.005;
     private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 120L);
     private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
@@ -109,7 +110,11 @@ final class RouteAtlasFeed {
             }
             climb.end = null;
             climb.goes();
+            boolean was = dry;
             dry = climb.dry() && ahead == null;
+            if (dry && !was) {
+                note.accept(String.format(Locale.ROOT, "atlas dry after %.2f s", (spent + WorkClock.nanos() - t0) / 1.0e9));
+            }
             return true;
         } finally {
             spent += WorkClock.nanos() - t0;
@@ -247,6 +252,10 @@ final class RouteAtlasFeed {
                 List<AABB> own = new ArrayList<AABB>(pads);
                 own.set(0, holding(pads.get(0), there.player));
                 hangs = catches(there, own, ladder, height);
+                if (HOPS && !hangs && back == 0) {
+                    own.add(0, own.get(0));
+                    hangs = catches(there, own, ladder, height);
+                }
             }
             from = from.before;
         }
