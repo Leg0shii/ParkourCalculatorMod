@@ -42,6 +42,7 @@ final class RouteChainLane {
     private static final double AT_ONCE = 60.0;
     private static final double LOOKS_FROM = 25.0;
     private static final double SURELY_LONG = 80.0;
+    private static final double SMALL_SURELY_LONG = Double.parseDouble(System.getProperty("pkc.route.chainSmallSurely", "50"));
     private static final boolean LOOKS_LATER = !"false".equals(System.getProperty("pkc.route.chainLooksLater"));
     private static final int LOOKERS = 3;
     private static final int SHORTENERS = Integer.getInteger("pkc.route.shorteners", 4);
@@ -207,8 +208,8 @@ final class RouteChainLane {
         return !wanted.getAsBoolean() || best > 0 && best <= LONG_TICKS;
     }
 
-    private static boolean surely(double left) {
-        return left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
+    private boolean surely(double left) {
+        return left >= (workers < SMALL_CREW ? SMALL_SURELY_LONG : SURELY_LONG) && left < Double.POSITIVE_INFINITY;
     }
 
     private boolean clearlyLong() {
