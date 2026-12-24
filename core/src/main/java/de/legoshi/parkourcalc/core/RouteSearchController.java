@@ -171,6 +171,8 @@ public final class RouteSearchController {
     private static final int SWAP_LATELY = Integer.getInteger("pkc.route.swapLately", 3);
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
+    private static final double FEW_PLAN_ALONE = 16.0;
+    private static final long FEW_PLAN_ALONE_NANOS = 10_000_000_000L;
     private static final double PLAN_ALONE = Double.parseDouble(System.getProperty("pkc.route.planAlone", "0"));
     private static final long PLAN_ALONE_NANOS = Long.getLong("pkc.route.planAloneMs", 2500L) * 1_000_000L;
     private static final double ENGINE_ALONE = Double.parseDouble(System.getProperty("pkc.route.engineAlone", "3"));
@@ -4607,8 +4609,9 @@ public final class RouteSearchController {
     }
 
     private boolean planAlone(RunGroup own, long now) {
-        return PLAN_ALONE > 0.0 && phase == Phase.RUNNING && !routeStands() && pressedAt < 0 && planRun != null && !farAway()
-                && now - searchStartedNanos < PLAN_ALONE_NANOS && own.ledger().sinceMark("plan") < PLAN_ALONE;
+        double alone = mostThreads > 0 ? Math.max(PLAN_ALONE, FEW_PLAN_ALONE) : PLAN_ALONE;
+        return alone > 0.0 && phase == Phase.RUNNING && !routeStands() && pressedAt < 0 && planRun != null && !farAway()
+                && now - searchStartedNanos < (mostThreads > 0 ? FEW_PLAN_ALONE_NANOS : PLAN_ALONE_NANOS) && own.ledger().sinceMark("plan") < alone;
     }
 
     private boolean routeStands() {
