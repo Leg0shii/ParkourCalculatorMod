@@ -180,6 +180,7 @@ public final class RouteSearchController {
     private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.55"));
     private static final int ENGINE_JOINED_LIMIT = Integer.getInteger("pkc.route.engineJoinedLimit", 4);
     private static final boolean ENGINE_EXACT = Boolean.parseBoolean(System.getProperty("pkc.route.engineExact", "true"));
+    private static final boolean ENGINE_LOOKS = RouteEngine.LONG_ON && !"false".equals(System.getProperty("pkc.route.engineLooks"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
     private static final double FEW_PLAN_ALONE = 16.0;
@@ -3720,6 +3721,10 @@ public final class RouteSearchController {
         if (f == null || field == null || far && !RouteEngine.LONG_ON) {
             engineFirst = false;
             return false;
+        }
+        if (!far && ENGINE_LOOKS) {
+            FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+            far = RouteChainLane.looksLong(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), g, () -> portfolioStopped);
         }
         engineTooFar = false;
         if (!far && engineSettles(index, template, g, patches, f, false)) return true;
