@@ -140,11 +140,11 @@ public final class RouteChain {
     private static final double SIDE = 0.3001;
     private static final double SPRING = 1.0;
     private static final long GRAB_RUN_NANOS = Long.getLong("pkc.route.grabRunMillis", 1500L) * 1_000_000L;
-    private static final boolean GRAB_HOLDS = Boolean.getBoolean("pkc.route.grabHolds");
+    private static final boolean GRAB_HOLDS = !"false".equals(System.getProperty("pkc.route.grabHolds"));
     private static final long LOOSE_NANOS = Long.getLong("pkc.route.grabLooseMillis", 1500L) * 1_000_000L;
     private static final long HOLD_NANOS = Long.getLong("pkc.route.grabHoldMillis", 8000L) * 1_000_000L;
     private static final double HOLD_WALL = 0.2;
-    private static final boolean GRAB_SIBLINGS = Boolean.getBoolean("pkc.route.grabSiblings");
+    private static final boolean GRAB_SIBLINGS = !"false".equals(System.getProperty("pkc.route.grabSiblings"));
     private static final long GRAB_LOOK_NANOS = Long.getLong("pkc.route.grabLookMillis", 300L) * 1_000_000L;
     private static final int MOST_GRABS = 4;
     private static final int MOST_TRIES = 24;
@@ -549,6 +549,7 @@ public final class RouteChain {
             names.clear();
             plates.clear();
             held = false;
+            walled = false;
             mapped = null;
             opened = false;
             fresh = false;
@@ -3536,7 +3537,8 @@ public final class RouteChain {
         expired.remove(best);
         regrabbed.merge(key(best.from, best.to), 1, Integer::sum);
         best.regrabbed++;
-        best.grabNanos = GRAB_NANOS << best.regrabbed;
+        best.grabNanos = Math.max(GRAB_NANOS << best.regrabbed, best.lasting ? HOLD_NANOS : 0L);
+        best.slippedAt = 0L;
         best.nanos = 0L;
         best.work = 0L;
         best.done = false;
