@@ -695,6 +695,32 @@ final class RouteAtlasClimb {
         return at;
     }
 
+    RouteOrderLabel hastens(RouteOrderLabel at, double x, double z) {
+        RouteOrder.Step step = null;
+        for (RouteOrder.Step one : at.before == null || at.before.node == null || at.leg == null || at.surface < 0 ? Collections.<RouteOrder.Step>emptyList() : steps[at.before.node.id]) {
+            step = one.to.surface == at.surface && one.ladder < 0 && at.leg.climb == null ? one : step;
+        }
+        double far = Far.of(x - at.x[at.tick], z - at.z[at.tick]);
+        if (step == null || far < 1.0e-9) {
+            return null;
+        }
+        RouteOrderLabel to = later(at, 0);
+        double had = flight.wishes;
+        flight.wishes = HASTE;
+        try {
+            if (!solves(to, step, new double[]{(x - at.x[at.tick]) / far, (z - at.z[at.tick]) / far}, false)) {
+                return null;
+            }
+        } finally {
+            flight.wishes = had;
+        }
+        to.node = order.tile(to.surface, to.x[to.tick], to.z[to.tick]);
+        to.left = to.node.left;
+        return to;
+    }
+
+    private static final double HASTE = Double.parseDouble(System.getProperty("pkc.atlas.haste", "1"));
+
     private double[] heads(RouteChainMap.Node node) {
         RouteChainMap.Node next = left(node) == Double.POSITIVE_INFINITY ? null : next(node);
         double far = next == null ? 0.0 : Far.of(next.x - node.x, next.z - node.z);

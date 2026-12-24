@@ -39,6 +39,8 @@ final class RouteAtlasFeed {
     private static final boolean HOPS = Boolean.getBoolean("pkc.atlas.catchHops");
     static final double WANTED = Double.parseDouble(System.getProperty("pkc.atlas.wanted", "60"));
     private final Set<List<Integer>> wanted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final boolean HASTENS = !"false".equals(System.getProperty("pkc.atlas.hastens"));
+    private int hastened;
     private static final double HELD = 0.005;
     private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 120L);
     private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
@@ -251,8 +253,17 @@ final class RouteAtlasFeed {
         boolean hangs = false;
         RouteOrderLabel from = at;
         List<AABB> pads = new ArrayList<AABB>();
+        RouteOrderLabel quick = HASTENS ? climb.hastens(at, ladder.x + 0.5, ladder.z + 0.5) : null;
+        Landed there = quick == null ? null : lands(quick);
+        if (there != null) {
+            hangs = catches(there, Collections.singletonList(holding(RouteTailSpeed.grown(climb.chain.place(quick.node), climb.chain.together(quick.node)), there.player)), ladder, height);
+            hastened += hangs ? 1 : 0;
+            if (READS) {
+                note.accept(String.format(Locale.ROOT, "hastened %d v %.3f %.3f %s", at.tick, there.player.motionX, there.player.motionZ, hangs));
+            }
+        }
         for (int back = 0; back < BACK && !hangs && from.before != null && from.surface >= 0 && from.bounce <= 0.0 && !over.getAsBoolean(); back++) {
-            Landed there = landed(from);
+            there = landed(from);
             pads.add(0, RouteTailSpeed.grown(climb.chain.place(from.node), climb.chain.together(from.node)));
             if (there != null) {
                 List<AABB> own = new ArrayList<AABB>(pads);
