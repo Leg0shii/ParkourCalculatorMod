@@ -4065,7 +4065,7 @@ final class RouteOrder {
         PlanReach.Climb climb = label.leg.climb;
         String own = label.before.surface + "," + label.before.tick + "," + label.surface + "," + (climb == null ? label.tick : label.leaves() + climb.touch);
         if (!SETS_SHOW.isEmpty() && own.matches(SETS_SHOW)) {
-            System.out.println(String.format(Locale.ROOT, "SHOW %s%s miss %.4f found %d hull %s %s", own, ticks(label), Math.sqrt(label.miss), found.size(), Arrays.deepToString(label.before.hull), flight.text()));
+            System.out.println(String.format(Locale.ROOT, "SHOW %s%s miss %.4f found %d vain %s refused %d asked %d %s", own, ticks(label), Math.sqrt(label.miss), found.size(), label.vain, ways.get(way(label)).refused.get(), ways.get(way(label)).asked.get(), flight.text()));
             found.forEach(way -> System.out.println("  HULL " + Arrays.deepToString(way.hull)));
         }
     }
@@ -4177,7 +4177,7 @@ final class RouteOrder {
             return;
         }
         double[][] first = flight.path(0);
-        if (book.refused.get() >= SETS_FAILS && book.known().isEmpty()) {
+        if (book.shut(label.tick)) {
             count(10, 1L);
             return;
         }
@@ -4245,7 +4245,9 @@ final class RouteOrder {
         }
         count(found.isEmpty() ? 3 : 4, 1L);
         if (found.isEmpty()) {
-            book.refused.addAndGet(label.vain ? 0 : 1);
+            if (!label.vain) {
+                book.fails(label.tick, least);
+            }
             misses(label, label.vain ? "vain" : "no way", least, flight);
         }
     }
@@ -4370,6 +4372,8 @@ final class RouteOrder {
         flights.add(flight);
     }
 
+    private static final double SETS_NEARER = Double.parseDouble(System.getProperty("pkc.order.setsNearer", "0.9"));
+    private static final boolean SETS_ONCE = !"false".equals(System.getProperty("pkc.order.setsOnce"));
     private static final int SETS_ASKS = Integer.getInteger("pkc.order.setsAsks", 1);
     private final Map<List<Object>, Ways> ways = new ConcurrentHashMap<List<Object>, Ways>();
 
@@ -4380,6 +4384,24 @@ final class RouteOrder {
 
         private final double[] gaps = new double[COMPASS.length];
         private final boolean[] told = new boolean[COMPASS.length];
+
+        private int failed = -1;
+        private double nearest = Double.POSITIVE_INFINITY;
+
+        synchronized boolean shut(int tick) {
+            return good.isEmpty() && refused.get() >= SETS_FAILS && tick < failed + SETS_RESTS;
+        }
+
+        synchronized void fails(int tick, double miss) {
+            if (miss < SETS_NEARER * nearest) {
+                refused.set(0);
+            }
+            nearest = Math.min(nearest, miss);
+            if (!SETS_ONCE || tick > failed) {
+                failed = tick;
+                refused.incrementAndGet();
+            }
+        }
 
         synchronized double[] gaps() {
             return gaps.clone();

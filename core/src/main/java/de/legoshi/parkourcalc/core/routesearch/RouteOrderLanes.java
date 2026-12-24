@@ -147,14 +147,27 @@ final class RouteOrderLanes {
     private int add(int found, int t, double x0, double x1, double z0, double z1, double clear, List<double[]> stands, double inside) {
         double[] free = {x0 <= lowX[t] ? -FAR : x0 + clear, x1 >= highX[t] ? FAR : x1 - clear, z0 <= lowZ[t] ? -FAR : z0 + clear, z1 >= highZ[t] ? FAR : z1 - clear};
         if (stands == null) {
-            return put(found, free);
+            return put(found, wide(free, free));
         }
         for (double[] r : stands) {
             if (r[1] > lowX[t] && r[0] < highX[t] && r[3] > lowZ[t] && r[2] < highZ[t]) {
-                found = put(found, new double[]{Math.max(free[0], r[0] + inside), Math.min(free[1], r[1] - inside), Math.max(free[2], r[2] + inside), Math.min(free[3], r[3] - inside)});
+                found = put(found, wide(new double[]{Math.max(free[0], r[0] + inside), Math.min(free[1], r[1] - inside), Math.max(free[2], r[2] + inside), Math.min(free[3], r[3] - inside)}, free));
             }
         }
         return found;
+    }
+
+    private static double[] wide(double[] r, double[] free) {
+        return new double[]{r[0], r[1], r[2], r[3], free[0], free[1], free[2], free[3]};
+    }
+
+    private static boolean within(double[] r, double[] o) {
+        for (int i = 0; i < (CORNERS ? 8 : 4); i += 2) {
+            if (o[i] > r[i] || o[i + 1] < r[i + 1]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private int put(int found, double[] r) {
@@ -171,10 +184,10 @@ final class RouteOrderLanes {
         int kept = 0;
         for (int i = 0; i < found; i++) {
             double[] o = out[i];
-            if (o[0] <= r[0] && o[1] >= r[1] && o[2] <= r[2] && o[3] >= r[3]) {
+            if (within(r, o)) {
                 return found;
             }
-            if (!(r[0] <= o[0] && r[1] >= o[1] && r[2] <= o[2] && r[3] >= o[3])) {
+            if (!within(o, r)) {
                 out[kept++] = o;
             }
         }
@@ -219,7 +232,7 @@ final class RouteOrderLanes {
                         if (cost >= best) {
                             continue;
                         }
-                        cost += passes(was[j], r, x[t], z[t - 1]);
+                        cost += passes(was[j], r, x[t - 1], x[t], z[t - 1]);
                         if (cost < best) {
                             best = cost;
                             by = j;
@@ -255,9 +268,20 @@ final class RouteOrderLanes {
         return least;
     }
 
-    private static double passes(double[] was, double[] r, double x, double z) {
+    static final boolean CORNERS = !"false".equals(System.getProperty("pkc.order.setsCorners"));
+
+    private static double passes(double[] was, double[] r, double before, double x, double z) {
         if (was[0] == r[0] && was[1] == r[1] && was[2] == r[2] && was[3] == r[3]) {
             return 0.0;
+        }
+        if (CORNERS) {
+            if (Math.max(was[4], r[4]) > Math.min(was[5], r[5]) || Math.max(was[6], r[6]) > Math.min(was[7], r[7])) {
+                return Double.POSITIVE_INFINITY;
+            }
+            double late = off(x, was[4], was[5]);
+            double soon = off(before, r[4], r[5]);
+            double side = off(z, r[6], r[7]);
+            return Math.min(late * late, soon * soon) + side * side + SWITCH;
         }
         double alongX = Double.POSITIVE_INFINITY;
         double alongZ = Double.POSITIVE_INFINITY;
@@ -282,6 +306,12 @@ final class RouteOrderLanes {
             return true;
         }
         return off(x[t], was[0], was[1]) <= off(z[t - 1], r[2], r[3]);
+    }
+
+    boolean late(int t, double[] x) {
+        double[] was = lane(t - 1);
+        double[] r = lane(t);
+        return off(x[t], was[4], was[5]) <= off(x[t - 1], r[4], r[5]);
     }
 
     long mark(int n) {

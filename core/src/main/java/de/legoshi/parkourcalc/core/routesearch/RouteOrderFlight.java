@@ -1383,6 +1383,8 @@ final class RouteOrderFlight {
         RouteOrderDual.SPENT[6] += System.nanoTime() - t0;
     }
 
+    private static final int OPEN = RouteOrderLanes.CORNERS ? 4 : 0;
+
     private void laying() {
         lays++;
         for (int t = 0; t <= n; t++) {
@@ -1397,14 +1399,18 @@ final class RouteOrderFlight {
                 z0 = Math.max(z0, r[2]);
                 z1 = Math.min(z1, r[3]);
                 double[] was = t == 0 ? null : ways.lane(t - 1);
-                if (was != null && was != r && !halted(true, t) && !halted(false, t - 1) && ways.crossesByX(t, relax.placeX, relax.placeZ)) {
-                    x0 = Math.max(x0, was[0]);
-                    x1 = Math.min(x1, was[1]);
+                if (was != null && was != r && !halted(true, t) && !halted(false, t - 1) && (RouteOrderLanes.CORNERS ? ways.late(t, relax.placeX) : ways.crossesByX(t, relax.placeX, relax.placeZ))) {
+                    x0 = Math.max(x0, was[OPEN]);
+                    x1 = Math.min(x1, was[OPEN + 1]);
                 }
                 double[] next = t == n ? null : ways.lane(t + 1);
-                if (next != null && next != r && !halted(true, t + 1) && !halted(false, t) && !ways.crossesByX(t + 1, relax.placeX, relax.placeZ)) {
-                    z0 = Math.max(z0, next[2]);
-                    z1 = Math.min(z1, next[3]);
+                if (RouteOrderLanes.CORNERS && next != null && next != r && !halted(true, t) && !halted(true, t + 1) && !halted(false, t) && !ways.late(t + 1, relax.placeX)) {
+                    x0 = Math.max(x0, next[OPEN]);
+                    x1 = Math.min(x1, next[OPEN + 1]);
+                }
+                if (next != null && next != r && !halted(true, t + 1) && !halted(false, t) && (RouteOrderLanes.CORNERS || !ways.crossesByX(t + 1, relax.placeX, relax.placeZ))) {
+                    z0 = Math.max(z0, next[OPEN + 2]);
+                    z1 = Math.min(z1, next[OPEN + 3]);
                 }
             }
             if (!halted(true, t)) {
@@ -1627,9 +1633,10 @@ final class RouteOrderFlight {
 
     private int holds(int t, int side) {
         double limit = relax.bound(t, side);
-        for (int by : new int[]{t, side < 2 ? t - 1 : t + 1}) {
+        for (int by : new int[]{t, side < 2 ? t - 1 : t + 1, t + 1}) {
             double[] r = by < 0 || by > n || ways.lanes(by) < 2 ? null : ways.lane(by);
-            if (r != null && Math.abs(((side & 1) == 0 ? -r[side] : r[side]) - limit) < SAME) {
+            int at = by == t ? side : OPEN + side;
+            if (r != null && Math.abs(((side & 1) == 0 ? -r[at] : r[at]) - limit) < SAME) {
                 return by;
             }
         }
