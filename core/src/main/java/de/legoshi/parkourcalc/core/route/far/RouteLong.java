@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.route.far;
 
 import de.legoshi.parkourcalc.core.route.model.RouteEngine;
+import de.legoshi.parkourcalc.core.route.near.PlanMedium;
 
 public final class RouteLong implements RouteEngine {
 
@@ -33,6 +34,14 @@ public final class RouteLong implements RouteEngine {
 
     @Override
     public boolean search(Task task, Found found) {
+        if (!PlanMedium.holds(task.origin())) {
+            return clear(task, found);
+        }
+        PlanMedium.Way way = PlanMedium.nearest(task.world, task.worlds, task.origin(), task.goal);
+        return way != null && clear(task.after(way.player, way.ticks), (keys, yaws) -> found.take(way.keys(keys), way.yaws(yaws)));
+    }
+
+    private boolean clear(Task task, Found found) {
         Task share = task.share(STYLES);
         Task forClimb = share.until(() -> quiet() || climb.behind());
         Thread beside = task.beside(() -> new RouteSoloChain(true, false).search(forClimb, (keys, yaws) -> gains(climb, found, keys, yaws)));

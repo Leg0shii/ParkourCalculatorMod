@@ -3,6 +3,7 @@ package de.legoshi.parkourcalc.core.route.model;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.route.goal.RouteGoal;
 
+import java.util.Arrays;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
@@ -44,6 +45,12 @@ public interface RouteEngine {
 
         public Task until(BooleanSupplier ends) {
             return new Task(world, worlds, origin, goal, threads, best, () -> stopped.getAsBoolean() || ends.getAsBoolean(), crew);
+        }
+
+        public Task after(FastPlayer player, int ticks) {
+            FastWorld[] later = worlds == null ? null : Arrays.copyOfRange(worlds, Math.min(ticks, worlds.length - 1), worlds.length);
+            IntSupplier rest = () -> best.getAsInt() == 0 ? 0 : Math.max(1, best.getAsInt() - ticks);
+            return new Task(later == null ? world : later[0], later, player, goal, threads, rest, stopped, crew);
         }
 
         public Task share(int parts) {

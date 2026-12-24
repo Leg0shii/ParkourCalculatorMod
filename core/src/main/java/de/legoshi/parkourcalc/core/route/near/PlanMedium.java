@@ -22,10 +22,12 @@ public final class PlanMedium {
     private static final int MOST_WAYS = 8;
     private static final int NEARER = 4;
     private static final double FASTEST = 0.3;
+    private static final double CLIMBING = 6.0;
+    private static final int LONGEST_FALL = 60;
 
-    private static final class Way {
-        final FastPlayer player;
-        final int ticks;
+    public static final class Way {
+        public final FastPlayer player;
+        public final int ticks;
         final int keys;
         final double heading;
         final double rank;
@@ -36,6 +38,20 @@ public final class PlanMedium {
             this.keys = keys;
             this.heading = heading;
             this.rank = rank;
+        }
+
+        public int[] keys(int[] after) {
+            int[] all = new int[ticks + after.length];
+            Arrays.fill(all, 0, ticks, keys);
+            System.arraycopy(after, 0, all, ticks, after.length);
+            return all;
+        }
+
+        public float[] yaws(float[] after) {
+            float[] all = new float[ticks + after.length];
+            Arrays.fill(all, 0, ticks, (float) heading);
+            System.arraycopy(after, 0, all, ticks, after.length);
+            return all;
         }
     }
 
@@ -63,13 +79,34 @@ public final class PlanMedium {
         return p.inWeb || (p.medium & Movement189.MEDIUM_LAVA) != 0;
     }
 
-    void run() {
+    public static Way nearest(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteGoal goal) {
+        PlanSearch.Config config = new PlanSearch.Config();
+        WindowScene.Timeline worlds = t -> timeline == null ? world : timeline[Math.min(t, timeline.length - 1)];
+        PlanMedium medium = new PlanMedium(worlds, timeline, origin, goal, config, null, null);
+        Way best = null;
+        double least = Double.POSITIVE_INFINITY;
+        for (Way way : medium.ways()) {
+            double rank = medium.landing(way);
+            if (best == null || rank < least) {
+                best = way;
+                least = rank;
+            }
+        }
+        return best;
+    }
+
+    private List<Way> ways() {
         List<Way> ways = new ArrayList<Way>();
         for (int keys : KEYS) {
             for (int i = 0; i < HEADINGS; i++) {
                 add(ways, keys, i * 360.0 / HEADINGS - 180.0);
             }
         }
+        return ways;
+    }
+
+    void run() {
+        List<Way> ways = ways();
         result.covered = !ways.isEmpty();
         result.note = ways.isEmpty() ? "not covered: no way out of the web or lava" : "";
         Way best = tried(ways, null);
@@ -106,6 +143,23 @@ public final class PlanMedium {
                 return;
             }
         }
+    }
+
+    private double landing(Way way) {
+        double least = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < HEADINGS; i++) {
+            FastPlayer p = way.player.copy();
+            Movement189 movement = Movement189.on(world.at(way.ticks));
+            p.yaw = (float) (i * 360.0 / HEADINGS - 180.0);
+            for (int t = 0; t < LONGEST_FALL && !p.onGround && !p.inWater; t++) {
+                movement.world(world.at(way.ticks + t));
+                movement.tick(p, KEYS[0]);
+                if (p.onGround || p.inWater) {
+                    least = Math.min(least, way.ticks + t + left(p) / FASTEST + Math.max(0.0, goal.region().min.y - p.posY) * CLIMBING);
+                }
+            }
+        }
+        return least;
     }
 
     private double left(FastPlayer p) {
@@ -145,12 +199,8 @@ public final class PlanMedium {
         if (n > limit || result.found && n >= result.ticks) {
             return;
         }
-        int[] allKeys = new int[n];
-        float[] allYaws = new float[n];
-        Arrays.fill(allKeys, 0, way.ticks, way.keys);
-        Arrays.fill(allYaws, 0, way.ticks, (float) way.heading);
-        System.arraycopy(keys, 0, allKeys, way.ticks, keys.length);
-        System.arraycopy(yaws, 0, allYaws, way.ticks, yaws.length);
+        int[] allKeys = way.keys(keys);
+        float[] allYaws = way.yaws(yaws);
         result.found = true;
         result.ticks = n;
         result.keys = allKeys;
