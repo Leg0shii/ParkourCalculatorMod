@@ -19,6 +19,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -51,6 +52,7 @@ final class RouteHelper {
     private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
+    private static final List<String> FOREIGN_FLAGS = Arrays.asList("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS");
 
     private static RouteHelper current;
     private static long startedAt;
@@ -198,7 +200,9 @@ final class RouteHelper {
                 return;
             }
             Home home = Home.of(places(), windows());
-            Process p = new ProcessBuilder(command(memory, home.path)).directory(home.directory).start();
+            ProcessBuilder built = new ProcessBuilder(command(memory, home.path)).directory(home.directory);
+            built.environment().keySet().removeAll(FOREIGN_FLAGS);
+            Process p = built.start();
             RouteHelper h = new RouteHelper(p);
             thread("pkc-route-helper-out", h::read);
             thread("pkc-route-helper-send", h::write);
