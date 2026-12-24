@@ -1213,7 +1213,16 @@ final class RouteChainMap {
     }
 
     private double wanted(Node on, Node from) {
-        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + leeway));
+        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (springsWet(on) ? 0.0 : leeway)));
+    }
+
+    private static boolean springsWet(Node on) {
+        for (Hop hop : on.back.values()) {
+            if (hop.wet > hop.bounce + HIGHER) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void eases(double ticks) {

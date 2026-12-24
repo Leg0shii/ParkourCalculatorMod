@@ -26,6 +26,7 @@ public final class RowsPlan {
     }
 
     private static final int MOST_TICKS = 110;
+    private static final int OUT_OF_REACH = Integer.getInteger("pkc.route.improvePlanReach", 8);
     private static final boolean CHAINS = !"false".equals(System.getProperty("pkc.route.improveChain"));
     private static final int CHAIN_TICKS = Integer.getInteger("pkc.route.improveChainTicks", 45);
 
@@ -46,6 +47,7 @@ public final class RowsPlan {
     private volatile int own = Integer.MAX_VALUE;
     private volatile int byPlan = Integer.MAX_VALUE;
     private boolean planned;
+    private volatile boolean chained;
 
     public RowsPlan(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal, WaveRoute build, Config config) {
         this.world = world;
@@ -64,9 +66,14 @@ public final class RowsPlan {
         String chain = "";
         if (CHAINS && old.size() >= CHAIN_TICKS) {
             shorter = BESIDE && old.size() <= MOST_TICKS && config.threads > 1 ? beside(keys, yaws) : chained(keys, yaws, config.threads, config.cancelled);
+            chained = shorter.found() && tooLong(shorter.keys.length);
             chain = shorter.found() ? "chain " + old.size() + " to " + shorter.keys.length + ", " : "chain can not read the rows, ";
             if (shortest || planned || config.cancelled.getAsBoolean()) {
                 note = chain + (shortest || planned ? note : "stopped");
+                return;
+            }
+            if (chained) {
+                note = chain + "too long for the plan search";
                 return;
             }
         }
@@ -203,6 +210,14 @@ public final class RowsPlan {
 
     public boolean covered() {
         return covered;
+    }
+
+    public static boolean tooLong(int ticks) {
+        return CHAINS && OUT_OF_REACH > 0 && ticks > MOST_TICKS + OUT_OF_REACH;
+    }
+
+    public boolean chained() {
+        return chained;
     }
 
     public String note() {

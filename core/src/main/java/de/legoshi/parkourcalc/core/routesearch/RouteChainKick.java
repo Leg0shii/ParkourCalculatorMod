@@ -21,7 +21,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -1113,7 +1112,42 @@ final class RouteChainKick {
         return NEVER;
     }
 
+    private static final class Line {
+        private int[] places;
+        private double[] ways;
+        private int first;
+        private int end;
+
+        Line(int size) {
+            places = new int[size];
+            ways = new double[size];
+        }
+
+        boolean empty() {
+            return first == end;
+        }
+
+        double next() {
+            return first == end ? Double.POSITIVE_INFINITY : ways[first];
+        }
+
+        int take() {
+            return places[first++];
+        }
+
+        void add(int place, double way) {
+            if (end == places.length) {
+                places = Arrays.copyOf(places, 2 * end);
+                ways = Arrays.copyOf(ways, 2 * end);
+            }
+            places[end] = place;
+            ways[end++] = way;
+        }
+    }
+
     private static final class Way {
+        private static final double SLANT = Math.sqrt(2.0);
+
         private final double west;
         private final double north;
         private final int size;
@@ -1127,7 +1161,8 @@ final class RouteChainKick {
             north = Math.floor(ladder[4]) - wide;
             Arrays.fill(far, NEVER);
             boolean[] free = new boolean[far.length];
-            PriorityQueue<double[]> open = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+            Line straight = new Line(far.length);
+            Line slant = new Line(far.length);
             for (int i = 0; i < size; i++) {
                 for (int k = 0; k < size; k++) {
                     double x = west + (double) i / DOTS;
@@ -1135,22 +1170,30 @@ final class RouteChainKick {
                     free[i * size + k] = drop || free(world, x, ladder[2], z);
                     if (free[i * size + k] && off(ladder, x, z) == 0.0) {
                         far[i * size + k] = 0.0;
-                        open.add(new double[]{0.0, i, k});
+                        straight.add(i * size + k, 0.0);
                     }
                 }
             }
-            while (!open.isEmpty()) {
-                double[] top = open.poll();
-                if (top[0] > far[(int) top[1] * size + (int) top[2]]) {
-                    continue;
-                }
-                for (int i = Math.max(0, (int) top[1] - 1); i <= Math.min(size - 1, (int) top[1] + 1); i++) {
-                    for (int k = Math.max(0, (int) top[2] - 1); k <= Math.min(size - 1, (int) top[2] + 1); k++) {
-                        double next = top[0] + Math.hypot(i - top[1], k - top[2]) / DOTS;
-                        if (free[i * size + k] && next < far[i * size + k]) {
-                            far[i * size + k] = next;
-                            open.add(new double[]{next, i, k});
-                        }
+            while (!straight.empty() || !slant.empty()) {
+                Line open = straight.next() <= slant.next() ? straight : slant;
+                double way = open.next();
+                spreads(open.take(), way, free, straight, slant);
+            }
+        }
+
+        private void spreads(int at, double way, boolean[] free, Line straight, Line slant) {
+            if (way > far[at]) {
+                return;
+            }
+            int row = at / size;
+            int column = at % size;
+            for (int i = Math.max(0, row - 1); i <= Math.min(size - 1, row + 1); i++) {
+                for (int k = Math.max(0, column - 1); k <= Math.min(size - 1, column + 1); k++) {
+                    boolean turns = i != row && k != column;
+                    double next = way + (turns ? SLANT : 1.0) / DOTS;
+                    if (free[i * size + k] && next < far[i * size + k]) {
+                        far[i * size + k] = next;
+                        (turns ? slant : straight).add(i * size + k, next);
                     }
                 }
             }
