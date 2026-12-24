@@ -253,6 +253,8 @@ public final class RouteSearchController {
     private static final long TRIM_SWAP_NANOS = 3_000_000_000L;
     private static final boolean TRIM_EARLY = !"false".equals(System.getProperty("pkc.route.improveEarly"));
     private static final boolean TRIM_LEAN = !"false".equals(System.getProperty("pkc.route.improveLean"));
+    private static final long TRIM_LONG_ROW_NANOS = Long.getLong("pkc.route.trimLongRowMs", 400L) * 1_000_000L;
+    private static final long TRIM_LONG_QUIET_NANOS = Long.getLong("pkc.route.trimLongQuietMs", 18_000L) * 1_000_000L;
     private static final double TRIM_REACH = 0.1;
     private static final double TRIM_HEIGHT = 1.0e-6;
     private static final int MOST_AFTER = 1002;
@@ -6119,19 +6121,25 @@ public final class RouteSearchController {
                 && feed.quietNanos() > earlyQuiet(feed.gainSeconds());
     }
 
+    private boolean trimTimeIsUp(long until, long longUntil) {
+        if (!TRIM_LEAN || !RowsPlan.tooLong(feed.ticks())) return System.nanoTime() > until;
+        return System.nanoTime() > longUntil || feed.quietNanos() > Math.max(TRIM_LONG_QUIET_NANOS, (long) (feed.gainSeconds() * 1.0e9));
+    }
+
     private boolean provenEnough(List<InputRow> rows) {
         return EXACT_STOPS && shortestPossible(rows.size());
     }
 
     private boolean planTrim(final InputRow template, final List<InputRow> old, FastRoute f) throws InterruptedException {
         final long until = System.nanoTime() + Math.max(TRIM_PLAN_NANOS, old.size() * TRIM_ROW_NANOS);
+        final long longUntil = Math.max(until, System.nanoTime() + old.size() * TRIM_LONG_ROW_NANOS);
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final WaveRoute swaps = waveOn(template);
         final int swapThreads = Math.max(1, workerCount() / SWAP_SHARE);
         RowsPlan.Config c = new RowsPlan.Config();
         c.threads = Math.max(1, workerCount() - swapThreads);
         c.shortest = () -> feed.ticks();
-        c.cancelled = () -> portfolioStopped || System.nanoTime() > until || provenEnough(feed.best() == null ? old : feed.best()) || trimGainsAreOver();
+        c.cancelled = () -> portfolioStopped || trimTimeIsUp(until, longUntil) || provenEnough(feed.best() == null ? old : feed.best()) || trimGainsAreOver();
         c.onRoute = rows -> feed.found(rows, "plan");
         c.thread = crew::thread;
         RowsPlan plan = new RowsPlan(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal, waveOn(template), c);
@@ -6164,7 +6172,7 @@ public final class RouteSearchController {
             SimTrace.enter(null);
         }
         trimCovered = plan.covered();
-        trimChained = plan.chained();
+        trimChained = plan.chained() && feed.ticks() > 0;
         stage("shorten plan [" + plan.note() + "] swap [" + swaps.swapNote() + "]", began, old.size(), bound(old.size()));
         return plan.shortest();
     }

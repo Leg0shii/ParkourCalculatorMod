@@ -66,7 +66,7 @@ public final class RowsPlan {
         String chain = "";
         if (CHAINS && old.size() >= CHAIN_TICKS) {
             shorter = BESIDE && old.size() <= MOST_TICKS && config.threads > 1 ? beside(keys, yaws) : chained(keys, yaws, config.threads, config.cancelled);
-            chained = OUT_OF_REACH > 0 && shorter.found() && shorter.keys.length > MOST_TICKS + OUT_OF_REACH;
+            chained = shorter.found() && tooLong(shorter.keys.length);
             chain = shorter.found() ? "chain " + old.size() + " to " + shorter.keys.length + ", " : "chain can not read the rows, ";
             if (shortest || planned || config.cancelled.getAsBoolean()) {
                 note = chain + (shortest || planned ? note : "stopped");
@@ -210,6 +210,10 @@ public final class RowsPlan {
 
     public boolean covered() {
         return covered;
+    }
+
+    public static boolean tooLong(int ticks) {
+        return CHAINS && OUT_OF_REACH > 0 && ticks > MOST_TICKS + OUT_OF_REACH;
     }
 
     public boolean chained() {
