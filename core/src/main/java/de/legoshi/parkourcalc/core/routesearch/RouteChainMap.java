@@ -164,7 +164,6 @@ final class RouteChainMap {
     final PlanMap map;
     final Node start;
     final PlanForward.Fallen fallen;
-    final RouteChainFar far;
     final List<Node> nodes = new ArrayList<Node>();
     private final List<List<Node>> stands = new ArrayList<List<Node>>();
     private final Map<Long, Node> grips = new HashMap<Long, Node>();
@@ -205,9 +204,6 @@ final class RouteChainMap {
             }
             next.times += ", " + more.size() + " perches more";
             out = next;
-        }
-        if (out.far != null && !out.lands()) {
-            out.far.back();
         }
         return out;
     }
@@ -263,9 +259,7 @@ final class RouteChainMap {
                 open = nearest(ends);
                 rounds++;
             }
-            this.far = RouteChainFar.ON ? new RouteChainFar(this) : null;
-            int cut = far == null ? 0 : far.cut();
-            times = String.format(Locale.ROOT, "%d hops too far, %.2f blocks, %.2f places, %.2f hops in %d rounds", cut, (t1 - t0) / 1.0e9, (t2 - t1) / 1.0e9, (System.nanoTime() - t2) / 1.0e9, rounds);
+            times = String.format(Locale.ROOT, "%.2f blocks, %.2f places, %.2f hops in %d rounds", (t1 - t0) / 1.0e9, (t2 - t1) / 1.0e9, (System.nanoTime() - t2) / 1.0e9, rounds);
         } finally {
             crew.shutdown();
         }
@@ -279,7 +273,6 @@ final class RouteChainMap {
         this.crew = o.crew;
         this.map = o.map;
         this.fallen = o.fallen;
-        this.far = o.far;
         this.parts = o.parts;
         this.shallow = o.shallow;
         this.aimed = o.aimed;
@@ -1046,9 +1039,6 @@ final class RouteChainMap {
                     }
                 }
             }
-        }
-        if (far != null) {
-            out.removeIf(at -> !far.within(player, from, at.node));
         }
         out.addAll(swims(from, known, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY));
         return nearer(from, from, out);
