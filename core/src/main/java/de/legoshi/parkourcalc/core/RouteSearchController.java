@@ -182,8 +182,8 @@ public final class RouteSearchController {
     private static final int SWAP_LATELY = Integer.getInteger("pkc.route.swapLately", 3);
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
-    private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", manyCores() ? 1000L : 3500L) * 1_000_000L;
-    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", manyCores() ? 1L : 7000L) * 1_000_000L;
+    private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
+    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", manyCores() ? 2000L : 7000L) * 1_000_000L;
     private static final double ENGINE_LEAST_SHARE = 0.6;
     private static final boolean BURST_FROM_JOIN = !"false".equals(System.getProperty("pkc.route.burstFromJoin"));
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
