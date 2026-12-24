@@ -109,6 +109,16 @@ public final class RouteChainCalm {
         goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], r.min.y};
     }
 
+    RouteChainCalm(FastWorld world, FastWorld[] worlds, FastPlayer origin, WaveSearch.Goal reach, double[] rect, Config config) {
+        this.world = world;
+        this.worlds = worlds;
+        this.origin = origin.copy();
+        this.reach = reach;
+        this.rect = rect;
+        this.config = config;
+        goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], Double.NaN};
+    }
+
     static boolean covers(int ticks) {
         return LONG_TICKS > 0 && ticks >= LONG_TICKS;
     }

@@ -9,7 +9,7 @@ final class ConvexGrid {
     static final int STEP = Integer.getInteger("pkc.convex.step", 2);
     static final int YAWS = 360 / STEP;
     private static final int[] SIZES = STEP == 1 ? new int[]{1, 2, 3, 4, 6, 8, 11, 14, 18, 23, 29, 36, 45, 56} : new int[]{2, 4, 6, 8, 12, 16, 22, 30, 38, 46, 56};
-    private static final double SOFT = Double.parseDouble(System.getProperty("pkc.convex.soft", "0.3"));
+    private static final double SOFT = Double.parseDouble(System.getProperty("pkc.convex.soft", "1.0"));
     private static final double SQUARE = 0.0004 * SOFT;
     private static final double TRAVEL = 0.002 * SOFT + 1.0 / 90.0;
     private static final double JERK = 0.0008 * SOFT;
@@ -28,7 +28,7 @@ final class ConvexGrid {
     private static final int[][] INTO;
     private static final int[][] SHIFT;
     private static final float[][] PAY;
-    private static final float SPAN = Float.parseFloat(System.getProperty("pkc.convex.span", "6"));
+    private static final float SPAN = Float.parseFloat(System.getProperty("pkc.convex.span", "3"));
 
     static {
         COUNT = 4 * SIZES.length + 3;
@@ -58,7 +58,7 @@ final class ConvexGrid {
         }
     }
 
-    private final int n;
+    private int n;
     private final float[][] worth = new float[2][COUNT * YAWS];
     private final float[][] later = new float[2][COUNT * YAWS];
     private final float[][] taken = new float[2][COUNT * YAWS];
@@ -80,7 +80,7 @@ final class ConvexGrid {
         set = new int[n];
     }
 
-    private static boolean alike(int now, int before) {
+    private static boolean alike(double now, double before) {
         return Math.abs(Math.abs(now) - Math.abs(before)) <= Math.max(0.5, 0.1 * Math.max(Math.abs(now), Math.abs(before)));
     }
 
@@ -95,11 +95,11 @@ final class ConvexGrid {
         return 4 * (size - 1) + (side > 0 ? 0 : 1) + (falls ? 2 : 0);
     }
 
-    private static double price(int s, int rate) {
+    private static double price(int s, double rate) {
         double size = Math.abs(rate);
         double change = Math.abs(rate - RATE[s]);
         double out = SQUARE * size * size + TRAVEL * size + 0.03 * Math.max(0.0, size - 30.0) + JERK * change * change + CHANGE * change;
-        if (rate == 0) {
+        if (size < 1.0) {
             return out;
         }
         int side = rate > 0 ? 1 : -1;
@@ -129,6 +129,11 @@ final class ConvexGrid {
     }
 
     void solve(double lead, boolean fast) {
+        solve(lead, fast, came.length, Double.NaN, 0.0, false);
+    }
+
+    void solve(double lead, boolean fast, int ticks, double joins, double after, boolean endsFast) {
+        n = ticks;
         for (float[] line : worth) {
             Arrays.fill(line, NONE);
         }
@@ -140,6 +145,9 @@ final class ConvexGrid {
                 turn(worth[f], taken[f], came[t][f], limit);
             }
             limit = press(t) + SPAN;
+        }
+        if (!Double.isNaN(joins)) {
+            join(joins, after, endsFast ? 1 : 0);
         }
         back();
     }
@@ -198,6 +206,32 @@ final class ConvexGrid {
             later[g] = was;
         }
         return least;
+    }
+
+    private void join(double joins, double after, int fast) {
+        for (int s = 0; s < COUNT; s++) {
+            for (int y = 0; y < YAWS; y++) {
+                double turn = PlanCalm.wrap(joins - y * STEP);
+                float pay = (float) (price(s, turn) + price(state(turn), after));
+                worth[fast][s * YAWS + y] += pay;
+                worth[1 - fast][s * YAWS + y] = NONE;
+            }
+        }
+    }
+
+    static double walk(double lead, double[] yaw, double from, int first, int last, double[] each) {
+        double sum = 0.0;
+        double before = lead;
+        for (int t = first; t < last; t++) {
+            double turn = PlanCalm.wrap(yaw[t] - (t == first ? from : yaw[t - 1]));
+            double own = price(state(before), turn);
+            sum += own;
+            if (each != null) {
+                each[t] = own;
+            }
+            before = turn;
+        }
+        return sum;
     }
 
     private void back() {

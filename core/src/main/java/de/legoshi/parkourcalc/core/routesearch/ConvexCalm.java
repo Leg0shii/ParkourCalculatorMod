@@ -23,25 +23,32 @@ public final class ConvexCalm {
     private static final double AWAY_FREE = 50.0;
     private static final double[] LADDER = ladder(System.getProperty("pkc.convex.ladder", "10,40,160,640,2560,10240"));
     private static final boolean FREE = Boolean.parseBoolean(System.getProperty("pkc.convex.free", "true"));
-    private static final int PASSES = Integer.getInteger("pkc.convex.passes", 40);
+    private static final int PASSES = Integer.getInteger("pkc.convex.passes", 1000);
     private static final double ENOUGH = 0.05;
     private static final int ROUNDS = Integer.getInteger("pkc.convex.rounds", 30);
     private static final double FIRST = Double.parseDouble(System.getProperty("pkc.convex.first", "500"));
     private static final double GROWS = Double.parseDouble(System.getProperty("pkc.convex.grows", "1.7"));
     private static final double LEAP = Double.parseDouble(System.getProperty("pkc.convex.leap", "0.85"));
     private static final double NEAR = Double.parseDouble(System.getProperty("pkc.convex.near", "0.4"));
-    private static final boolean WANDER = Boolean.parseBoolean(System.getProperty("pkc.convex.wander", "true"));
-    private static final double SHAKE = Double.parseDouble(System.getProperty("pkc.convex.shake", "100"));
     private static final int PUMPS = Integer.getInteger("pkc.convex.pumps", 6);
+    private static final double RING = Double.parseDouble(System.getProperty("pkc.convex.ring", "60"));
+    private static final int RING_ROUNDS = Integer.getInteger("pkc.convex.ringRounds", 10);
+    private static final int IDLE = Integer.getInteger("pkc.convex.idle", 2);
+    private static final int ROAMS = Integer.getInteger("pkc.convex.roams", 15);
+    private static final double ROAM_LOW = Double.parseDouble(System.getProperty("pkc.convex.roamLow", "1"));
+    private static final double ROAM_HIGH = Double.parseDouble(System.getProperty("pkc.convex.roamHigh", "4"));
+    private static final double ROAM_HELD = Double.parseDouble(System.getProperty("pkc.convex.roamHeld", "100000"));
+    private static final double SEED = Double.parseDouble(System.getProperty("pkc.convex.seed", "0.3"));
+    private static final int KEPT = Integer.getInteger("pkc.convex.kept", 5);
+    private static final int OTHERS = Integer.getInteger("pkc.convex.others", 2);
+    private static final int OTHER_ROUNDS = Integer.getInteger("pkc.convex.otherRounds", 12);
+    private static final int AFTER_ROUNDS = Integer.getInteger("pkc.convex.afterRounds", 20);
+    private static final double MISPLACED = 0.003;
     private static final double PUMPED = Double.parseDouble(System.getProperty("pkc.convex.pumped", "0.1"));
     private static final double PUMP = Double.parseDouble(System.getProperty("pkc.convex.pump", "0.5"));
     private static final double PUMP_STIFF = Double.parseDouble(System.getProperty("pkc.convex.pumpStiff", "10000"));
     private static final double BASE = Double.parseDouble(System.getProperty("pkc.convex.base", "0.5"));
-    private static final double LOW = Double.parseDouble(System.getProperty("pkc.convex.low", "2"));
-    private static final double HIGH = Double.parseDouble(System.getProperty("pkc.convex.high", "5"));
-    private static final double MUCH = Double.parseDouble(System.getProperty("pkc.convex.much", "1.3"));
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.convex.share", "0.9"));
-    private static final int IDLE = Integer.getInteger("pkc.convex.idle", 1);
     private static final boolean REST = Boolean.parseBoolean(System.getProperty("pkc.convex.rest", "true"));
     private static final double SHRINKS = Double.parseDouble(System.getProperty("pkc.convex.shrinks", "0.8"));
     private static final double LEAST_STRAIN = 50.0;
@@ -82,6 +89,7 @@ public final class ConvexCalm {
         this.origin = origin;
         this.given = keys;
         this.place = place;
+        from = place;
         this.trend = trend;
         this.over = over;
         n = keys.length;
@@ -106,12 +114,43 @@ public final class ConvexCalm {
         Result best = null;
         Map<String, Double> prices = new HashMap<String, Double>();
         final long began = System.nanoTime();
+        double ring = 360.0;
         int idle = 0;
+        int turns = 0;
+        Random random = new Random(7L);
         final long first = clock.getAsLong();
         final BooleanSupplier stopped = over;
         BooleanSupplier halt = over;
         over = () -> stopped.getAsBoolean() || clock.getAsLong() - first > SHARE * nanos;
-        for (int pass = 0; pass < PASSES && idle < IDLE && !over.getAsBoolean(); pass++) {
+        RouteShelf shelf = new RouteShelf(KEPT);
+        if (SEED > 0.0) {
+            PlanCalm.Config config = new PlanCalm.Config();
+            config.nanos = 8 * nanos;
+            config.viaTick = Math.max(0, viaTick);
+            config.via = via;
+            config.shelf = shelf;
+            config.cancelled = () -> stopped.getAsBoolean() || clock.getAsLong() - first > SEED * nanos;
+            PlanCalm.Result plan = PlanCalm.solve(world, worlds, origin.copy(), keys, yaws, goal, rect, config);
+            if (plan.found) {
+                shelf.put(plan.keys, plan.yaws, RouteTrend.worth(world, worlds, origin, plan.keys, plan.yaws));
+            }
+            double least = RouteTrend.worth(world, worlds, origin, keys, yaws);
+            for (RouteShelf.Route route : shelf.all()) {
+                double worth = RouteTrend.worth(world, worlds, origin, route.keys, route.yaws);
+                if (worth < least) {
+                    least = worth;
+                    keys = route.keys;
+                    yaws = route.yaws;
+                }
+            }
+            if (better != null) {
+                better.take(keys, yaws);
+            }
+            if (TOLD) {
+                System.out.printf(Locale.ROOT, "CONVEX seed %.2f shelf %d at %.0f ms%n", least, shelf.all().size(), (System.nanoTime() - began) / 1e6);
+            }
+        }
+        for (int pass = 0; pass < PASSES && !over.getAsBoolean(); pass++) {
             RouteTrend trend = new RouteTrend(world, worlds, origin.copy(), goal, rect, over);
             trend.via(viaTick, via);
             trend.start(keys, yaws);
@@ -128,8 +167,30 @@ public final class ConvexCalm {
             double before = trend.lead().score;
             ConvexCalm calm = new ConvexCalm(model, origin, keys, place, trend, over, better);
             calm.began = began;
-            Result out = calm.run(yaws, pass, prices, idle > 0);
-            idle = out.score > before - ENOUGH ? idle + 1 : 0;
+            if (pass > 0 && idle < IDLE) {
+                Result out = calm.roam(yaws, pass, prices, random);
+                idle = out.score < before - ENOUGH ? 0 : idle + 1;
+                best = out;
+                keys = out.keys;
+                yaws = out.yaws;
+                continue;
+            }
+            boolean other = OTHERS > 0 && turns % OTHERS == OTHERS - 1;
+            turns++;
+            idle = 0;
+            Result out = calm.run(yaws, pass, prices, other ? 360.0 : ring, other);
+            if (other) {
+                ring = Math.min(ring, RING);
+            } else if (ring > 180.0) {
+                ring = RING;
+            } else if (out.score < before - ENOUGH) {
+                ring = Math.min(120.0, ring * 1.3);
+            } else {
+                ring *= 0.55;
+                if (ring < 6.0) {
+                    ring = RING * (0.3 + 1.2 * random.nextDouble());
+                }
+            }
             best = out;
             keys = out.keys;
             yaws = out.yaws;
@@ -145,6 +206,9 @@ public final class ConvexCalm {
             RouteTrend trend = new RouteTrend(world, worlds, origin.copy(), goal, rect, halt);
             trend.via(viaTick, via);
             trend.start(keys, yaws);
+            for (RouteShelf.Route route : shelf.all()) {
+                trend.start(route.keys, route.yaws);
+            }
             RouteTrend.Result out = trend.smooth(Math.max(1L, 2 * (nanos - (clock.getAsLong() - first))), 1);
             if (out != null && better != null) {
                 better.take(out.keys, out.yaws);
@@ -155,7 +219,7 @@ public final class ConvexCalm {
 
     private long began;
 
-    private Result run(float[] yaws, int pass, Map<String, Double> paid, boolean calmly) {
+    private double[][] opened(float[] yaws) {
         double[] yaw = new double[n];
         int[] set = new int[n];
         double at = origin.yaw;
@@ -165,7 +229,7 @@ public final class ConvexCalm {
             set[t] = PlanCalmModel.setOf(given[t]);
         }
         model.forget();
-        model.freeze(place);
+        model.freeze(from);
         model.run(yaw, set, path);
         if (FREE) {
             model.held = new boolean[2][n];
@@ -176,32 +240,42 @@ public final class ConvexCalm {
         }
         weigh();
         lines();
-        double[][] known = {path.thrust[0].clone(), path.thrust[1].clone()};
-        double[] first = values(known);
-        for (int k = 0; k < count; k++) {
-            rest[k] -= Math.max(0.0, first[k]);
-            first[k] = Math.min(0.0, first[k]);
-        }
+        return new double[][]{path.thrust[0].clone(), path.thrust[1].clone()};
+    }
+
+    private double[][] from;
+    private boolean bare;
+
+    private void elsewhere(float[] yaws) {
+        bare = true;
+        double[][] known = opened(yaws);
+        double[][] now = {path.place[0].clone(), path.place[1].clone()};
         ConvexMix mix = new ConvexMix(count);
-        mix.add(trend.lead().score, first, known, null, null);
-        double[] cost = {0.0};
-        double given = trend.lead().score;
-        seen = new ArrayList<int[]>();
-        double[] center = new double[count];
-        asked = center;
-        for (int k = 0; k < count; k++) {
-            Double was = paid.get(names[k]);
-            center[k] = was == null ? 0.0 : was;
-        }
-        if (pass > 0 && !calmly) {
-            around(slope(center), known, yaw, set, cost, seen, "lead", pass);
-            if (trend.lead().score < LEAP * given) {
-                return result();
+        search(mix, new double[count], known, OTHER_ROUNDS, false, 0);
+        double[][] middle = mix.middle(n);
+        double[] gain = new double[n];
+        double[][] next = {place[0].clone(), place[1].clone()};
+        for (int i = 0; i < 2; i++) {
+            for (int t = 1; t <= n; t++) {
+                gain(i, PlanCalmModel.PLACE, t, 1.0, gain);
+                next[i][t] = now[i][t];
+                for (int s = 0; s < t; s++) {
+                    next[i][t] += gain[s] * (middle[i][s] - known[i][s]);
+                }
             }
         }
+        from = next;
+        bare = false;
+    }
+
+    private double[] search(ConvexMix mix, double[] center, double[][] known, int rounds, boolean lays, int pass) {
+        double[] yaw = new double[n];
+        int[] set = new int[n];
+        double[] cost = {0.0};
+        double given = trend.lead().score;
         double strain = FIRST;
         double bound = Double.NEGATIVE_INFINITY;
-        for (int round = 0; round < ROUNDS && !over.getAsBoolean(); round++) {
+        for (int round = 0; round < rounds && !over.getAsBoolean(); round++) {
             mix.solve(strain, center);
             double[] prices = round == 0 ? center : mix.prices.clone();
             double[][] slope = slope(prices);
@@ -211,7 +285,7 @@ public final class ConvexCalm {
             double[] value = values(push);
             double low = cost[0] + pay(prices, value);
             if (TOLD) {
-                System.out.printf(Locale.ROOT, "CONVEX pass %d round %d strain %.0f mix %.2f low %.2f best %.2f way %.2f miss %.4f at %.0f ms%n", pass, round, strain, mix.worth, low, bound, cost[0], most(value), (System.nanoTime() - began) / 1e6);
+                System.out.printf(Locale.ROOT, "CONVEX pass %d round %d strain %.0f mix %.2f low %.2f best %.2f way %.2f miss %.4f at %.0f ms %s%n", pass, round, strain, mix.worth, low, bound, cost[0], most(value), (System.nanoTime() - began) / 1e6, bare ? "bare" : around == null ? "" : "ring");
             }
             if (round == 0 || low > bound + 0.1 * (mix.worth - bound)) {
                 center = prices;
@@ -222,21 +296,51 @@ public final class ConvexCalm {
                 strain = Math.max(LEAST_STRAIN, strain * SHRINKS);
             }
             mix.add(cost[0], value, push, yaw, set);
-            if (most(value) < NEAR && fresh(seen, set)) {
+            if (lays && most(value) < NEAR && fresh(seen, set)) {
                 lay(yaw, set, "atom", most(value), pass);
             }
-            if (!calmly && trend.lead().score < LEAP * given || mix.worth - bound < 0.05 + 0.03 * mix.worth) {
+            if (lays && trend.lead().score < LEAP * given || mix.size() > 1 && mix.worth - bound < 0.05 + 0.03 * mix.worth) {
                 break;
             }
         }
         mix.solve(strain, center);
+        return center;
+    }
+
+    private Result run(float[] yaws, int pass, Map<String, Double> paid, double ring, boolean other) {
+        if (other) {
+            elsewhere(yaws);
+        }
+        double[][] known = opened(yaws);
+        double[] first = values(known);
+        ConvexMix mix = new ConvexMix(count);
+        if (!other || most(first) < MISPLACED) {
+            for (int k = 0; k < count; k++) {
+                rest[k] -= Math.max(0.0, first[k]);
+                first[k] = Math.min(0.0, first[k]);
+            }
+            mix.add(trend.lead().score, first, known, null, null);
+        }
+        double given = trend.lead().score;
+        seen = new ArrayList<int[]>();
+        double[] center = new double[count];
+        asked = center;
+        for (int k = 0; k < count; k++) {
+            Double was = paid.get(names[k]);
+            center[k] = was == null ? 0.0 : was;
+        }
+        if (ring < 180.0) {
+            around = known;
+            wide = 2.0 * StrictMath.sin(Angles.rad(0.5 * ring));
+        }
+        search(mix, center, known, ring < 180.0 ? RING_ROUNDS : other ? AFTER_ROUNDS : ROUNDS, true, pass);
         paid.clear();
         for (int k = 0; k < count; k++) {
             if (mix.prices[k] > 0.0) {
                 paid.put(names[k], mix.prices[k]);
             }
         }
-        if (!calmly && trend.lead().score < LEAP * given) {
+        if (trend.lead().score < LEAP * given) {
             return result();
         }
         for (int j : mix.order()) {
@@ -244,15 +348,58 @@ public final class ConvexCalm {
                 lay(mix.yaws.get(j), mix.sets.get(j), "late", mix.share(j), pass);
             }
         }
-        around(slope(mix.prices), mix.middle(n), yaw, set, cost, seen, "near", pass);
-        if (calmly || pass == 0) {
-            around(slope(mix.prices), known, yaw, set, cost, seen, "lead", pass);
-        }
-        if (WANDER && !(trend.lead().score < LEAP * given)) {
-            wander(slope(mix.prices), mix.middle(n), yaw, set, cost, seen, pass);
+        if (around == null) {
+            around(slope(mix.prices), mix.middle(n), new double[n], new int[n], new double[1], seen, "near", pass);
         }
         return result();
     }
+
+    private Result roam(float[] yaws, int pass, Map<String, Double> paid, Random random) {
+        double[][] known = opened(yaws);
+        seen = new ArrayList<int[]>();
+        double[] yaw = new double[n];
+        int[] set = new int[n];
+        double[] cost = new double[1];
+        double given = trend.lead().score;
+        double[] prices = new double[count];
+        double[][] soft = {heft[0].clone(), heft[1].clone()};
+        for (int k = 0; k < count; k++) {
+            Double was = paid.get(names[k]);
+            prices[k] = was == null ? 0.0 : was;
+        }
+        for (int turn = 0; turn < ROAMS && !over.getAsBoolean(); turn++) {
+            double much = 1.5 * random.nextDouble();
+            double stiff = StrictMath.pow(10.0, ROAM_LOW + (ROAM_HIGH - ROAM_LOW) * random.nextDouble());
+            int size = 6 + random.nextInt(n);
+            int first = random.nextInt(n + size / 2) - size / 2;
+            asked = new double[count];
+            for (int k = 0; k < count; k++) {
+                asked[k] = much * prices[k];
+            }
+            for (int i = 0; i < 2; i++) {
+                for (int t = 0; t < n; t++) {
+                    heft[i][t] = t >= first && t < first + size ? soft[i][t] : ROAM_HELD / stiff * soft[i][t];
+                }
+            }
+            double[][] slope = slope(asked);
+            offers(slope, stiff, known);
+            solve();
+            pushes(yaw, set, cost, slope);
+            System.arraycopy(soft[0], 0, heft[0], 0, n);
+            System.arraycopy(soft[1], 0, heft[1], 0, n);
+            if (!fresh(seen, set)) {
+                continue;
+            }
+            lay(yaw, set, "roam", stiff, pass);
+            if (trend.lead().score < given - ENOUGH) {
+                break;
+            }
+        }
+        return result();
+    }
+
+    private double[][] around;
+    private double wide;
 
     static long gridNanos;
     static long layNanos;
@@ -264,54 +411,6 @@ public final class ConvexCalm {
         grid.solve(origin.turnRate, model.sprintsAtStart);
         gridNanos += System.nanoTime() - at;
         grids++;
-    }
-
-    private void wander(double[][] slope, double[][] middle, double[] yaw, int[] set, double[] cost, List<int[]> seen, int pass) {
-        Random random = new Random(31L * pass + 7L);
-        double[][] known = held(trend.lead());
-        double[][] center = new double[2][n];
-        double[][] pull = new double[2][n];
-        double given = trend.lead().score;
-        while (!over.getAsBoolean()) {
-            double share = random.nextInt(3) == 0 ? 0.0 : random.nextDouble();
-            double much = MUCH * random.nextDouble();
-            double shaken = random.nextInt(4) == 0 ? 0.0 : SHAKE * Math.pow(10.0, -1.5 * random.nextDouble());
-            double stiff = Math.pow(10.0, LOW + (HIGH - LOW) * random.nextDouble());
-            for (int i = 0; i < 2; i++) {
-                for (int t = 0; t < n; t++) {
-                    center[i][t] = (1.0 - share) * known[i][t] + share * middle[i][t];
-                    pull[i][t] = much * slope[i][t] + (shaken == 0.0 ? 0.0 : shaken * random.nextGaussian());
-                }
-            }
-            offers(pull, stiff, center);
-            solve();
-            pushes(yaw, set, cost, pull);
-            if (!fresh(seen, set)) {
-                continue;
-            }
-            double before = trend.lead().score;
-            lay(yaw, set, "wander", stiff, pass);
-            if (trend.lead().score < before) {
-                known = held(trend.lead());
-            }
-            if (trend.lead().score < LEAP * given) {
-                return;
-            }
-        }
-    }
-
-    private double[][] held(RouteTrend.Result from) {
-        double[][] push = new double[2][n];
-        double[] base = new double[2];
-        boolean quick = model.sprintsAtStart;
-        for (int t = 0; t < n; t++) {
-            int set = PlanCalmModel.setOf(from.keys[t]);
-            model.thrust(t, from.yaws[t], set, quick, base);
-            quick = model.sprintsAfter(t, set, quick);
-            push[0][t] = base[0];
-            push[1][t] = base[1];
-        }
-        return push;
     }
 
     private void around(double[][] slope, double[][] middle, double[] yaw, int[] set, double[] cost, List<int[]> seen, String from, int pass) {
@@ -378,6 +477,16 @@ public final class ConvexCalm {
         }
         if (TOLD) {
             System.out.printf(Locale.ROOT, "CONVEX pass %d %s %.3f laid %.4f lead %.2f at %.0f ms%n", pass, from, share, laid, lead.score, (System.nanoTime() - began) / 1e6);
+            if (laid < 0.0 && Boolean.getBoolean("shows")) {
+                double[] v = values(trend.closest());
+                StringBuilder out = new StringBuilder("SHOWS");
+                for (int k = 0; k < count; k++) {
+                    if (v[k] > 0.001) {
+                        out.append(String.format(Locale.ROOT, " %s %.4f", names[k], v[k]));
+                    }
+                }
+                System.out.println(out + " | " + trend.laid());
+            }
         }
         return laid;
     }
@@ -451,7 +560,7 @@ public final class ConvexCalm {
         count = 0;
         double[] gain = new double[n];
         for (int k = 0; k < model.count; k++) {
-            if (path.miss[k] >= -SEES) {
+            if (path.miss[k] >= -SEES && !(bare && !Double.isNaN(model.rest[k]) && model.kind[k] == PlanCalmModel.PLACE)) {
                 gain(k, gain);
                 line(model.axis[k], path.miss[k], gain, "k" + model.kind[k] + "t" + model.tick[k] + "xz".charAt(model.axis[k]) + (model.sign[k] > 0 ? "+" : "-"));
             }
@@ -573,6 +682,11 @@ public final class ConvexCalm {
             double sz = slope[1][t];
             double wx = 0.5 * stiff * heft[0][t];
             double wz = 0.5 * stiff * heft[1][t];
+            double reach = Double.POSITIVE_INFINITY;
+            if (around != null) {
+                model.thrust(t, 0.0, 1, true, base);
+                reach = wide * wide * (base[0] * base[0] + base[1] * base[1]);
+            }
             for (int way = 0; way < 4; way++) {
                 Arrays.fill(grid.price[t][way], 1.0e8F);
             }
@@ -586,6 +700,13 @@ public final class ConvexCalm {
                     for (int y = 0; y < ConvexGrid.YAWS; y++) {
                         double px = base[0] * cos[y] - base[1] * sin[y] - x;
                         double pz = base[0] * sin[y] + base[1] * cos[y] - z;
+                        if (around != null) {
+                            double ox = px + x - around[0][t];
+                            double oz = pz + z - around[1][t];
+                            if (ox * ox + oz * oz > reach) {
+                                continue;
+                            }
+                        }
                         float cost = (float) (own + sx * (px + x) + sz * (pz + z) + wx * px * px + wz * pz * pz);
                         if (cost < price[y]) {
                             price[y] = cost;

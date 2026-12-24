@@ -9,7 +9,7 @@ final class ConvexMix {
     private static final double TINY = 1.0e-9;
 
     private final int rows;
-    private final List<double[]> values = new ArrayList<double[]>();
+    final List<double[]> values = new ArrayList<double[]>();
     private final List<double[][]> pushes = new ArrayList<double[][]>();
     private double[] costs = new double[16];
     private double[] shares = new double[16];
@@ -39,8 +39,72 @@ final class ConvexMix {
         sets.add(set == null ? null : set.clone());
     }
 
+    int size() {
+        return values.size();
+    }
+
+    double[][] push(int j) {
+        return pushes.get(j);
+    }
+
+    ConvexMix only(java.util.function.IntPredicate stays) {
+        ConvexMix out = new ConvexMix(rows);
+        double all = 0.0;
+        for (int j = 0; j < values.size(); j++) {
+            if (stays.test(j)) {
+                out.add(costs[j], values.get(j), pushes.get(j), yaws.get(j), sets.get(j));
+                out.shares[out.size() - 1] = shares[j];
+                all += shares[j];
+            }
+        }
+        for (int j = 0; j < out.size(); j++) {
+            out.shares[j] = all > 0.0 ? out.shares[j] / all : j == 0 ? 1.0 : 0.0;
+        }
+        return out;
+    }
+
+    int spread(double[][] heft, boolean[] fixed, double least) {
+        double[][] middle = middle(heft[0].length);
+        int at = -1;
+        double most = least;
+        for (int t = 0; t < heft[0].length; t++) {
+            double sum = 0.0;
+            for (int j = 0; j < values.size() && !fixed[t]; j++) {
+                for (int i = 0; i < 2 && shares[j] > 0.0; i++) {
+                    double off = pushes.get(j)[i][t] - middle[i][t];
+                    sum += shares[j] * heft[i][t] * off * off;
+                }
+            }
+            if (sum > most) {
+                most = sum;
+                at = t;
+            }
+        }
+        return at;
+    }
+
+    int pick(double at) {
+        double sum = 0.0;
+        int last = 0;
+        for (int j = 0; j < values.size(); j++) {
+            if (shares[j] > 0.0) {
+                last = j;
+                sum += shares[j];
+                if (sum >= at) {
+                    return j;
+                }
+            }
+        }
+        return last;
+    }
+
     void solve(double strain, double[] center) {
         int count = values.size();
+        if (count == 0) {
+            System.arraycopy(center, 0, prices, 0, rows);
+            worth = Double.POSITIVE_INFINITY;
+            return;
+        }
         double[] slopes = new double[count];
         for (int step = 0; step < STEPS; step++) {
             total(count);
