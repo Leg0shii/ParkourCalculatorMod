@@ -42,7 +42,7 @@ public final class RouteChain {
     public static final class Config {
         public double leastLeft;
         public volatile int threads = 1;
-        public int growsTo = Integer.getInteger("pkc.route.chainGrowsTo", 0);
+        public volatile int growsTo = Integer.getInteger("pkc.route.chainGrowsTo", 0);
         public long windowWork = 200_000L;
         public long sliceWork = 30_000L;
         public int[] corridors = {15, 25, 40};
@@ -204,6 +204,7 @@ public final class RouteChain {
     private static final double RUSH_HOPELESS = 100_000.0;
     private static final long RUSH_FREE = Long.getLong("pkc.route.rushFreeMs", 3000L) * 1_000_000L;
     private static final double RUSH_SHARE = Double.parseDouble(System.getProperty("pkc.route.rushShare", "0.85"));
+    private static final double RUSH_WADES = Double.parseDouble(System.getProperty("pkc.route.rushWades", "0.5"));
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.exactWalks"));
     private static final double BESIDE = 0.35;
     private static final double CLOSER_BY = 0.2;
@@ -544,6 +545,7 @@ public final class RouteChain {
         int next;
         int least;
         int landed = Integer.MAX_VALUE;
+        boolean fronts;
         int tardy = Integer.MAX_VALUE;
         int lasts = Integer.MAX_VALUE;
         int needBy = Integer.MAX_VALUE;
@@ -2244,7 +2246,7 @@ public final class RouteChain {
                 first.work();
             }
             while (idle < (config.onlyGiven || tiredLegs() ? GIVEN_IDLE_NANOS : IDLE_NANOS)) {
-                growth[0].looks(ticksFound());
+                growth[0].looks(ticksFound(), this::wades);
                 if (growth[0].leaves()) {
                     return;
                 }
@@ -2267,9 +2269,13 @@ public final class RouteChain {
                 }
                 if (leg != null) {
                     long t0 = System.nanoTime();
+                    boolean fronts = leg.fronts;
+                    leg.fronts = false;
                     slice(leg);
                     tellFinds();
-                    chaining.addAndGet(System.nanoTime() - t0);
+                    long took = System.nanoTime() - t0;
+                    chaining.addAndGet(took);
+                    fronting.addAndGet(fronts ? took : 0L);
                     swum();
                     sew();
                     idle = 0L;
@@ -3104,8 +3110,17 @@ public final class RouteChain {
     private volatile boolean starving;
     private final Map<List<Object>, Integer> ends = new ConcurrentHashMap<List<Object>, Integer>();
 
+    private synchronized boolean wades() {
+        for (Leg leg : legs) {
+            if (leg.swims && !leg.done && leg.landed == Integer.MAX_VALUE && !leg.hopeless()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Leg rush() {
-        if (!config.rushes || settled() || !starving && (chaining.get() - moved < (rushesOn ? RUSH_AGAIN_AFTER : RUSH_AFTER) * config.threads || rushed.get() > RUSH_FREE * config.threads + RUSH_SHARE * chaining.get())) {
+        if (!config.rushes || settled() || !starving && (chaining.get() - moved < (rushesOn ? RUSH_AGAIN_AFTER : RUSH_AFTER) * config.threads || rushed.get() > RUSH_FREE * config.threads + (wades() ? RUSH_WADES : RUSH_SHARE) * chaining.get())) {
             return null;
         }
         if (!rushesOn) {
@@ -3256,6 +3271,9 @@ public final class RouteChain {
 
     private static final boolean LINKED = !"false".equals(System.getProperty("pkc.chain.linked"));
     private static final int FRONT_FIRST = Integer.getInteger("pkc.chain.frontFirst", 2);
+    private static final long FRONT_FREE = Long.getLong("pkc.chain.frontFreeMs", 4000L) * 1_000_000L;
+    private static final double FRONT_SHARE = Double.parseDouble(System.getProperty("pkc.chain.frontShare", "0.2"));
+    private final AtomicLong fronting = new AtomicLong();
     private int frontTurn;
     private int fedTurn;
     private double fedFront = Double.POSITIVE_INFINITY;
@@ -3746,8 +3764,9 @@ public final class RouteChain {
             return lesson;
         }
         boolean tired = chaining.get() - fedAt > RouteAtlasFeed.FRONT_TIRED * config.threads * 1.0e9;
-        Leg ahead = FRONT_FIRST <= 0 || !rushesOn || atlas == null || settled() || ++frontTurn % (tired ? 2 * FRONT_FIRST : FRONT_FIRST) != 0 ? null : fed();
+        Leg ahead = FRONT_FIRST <= 0 || !rushesOn || fronting.get() > FRONT_FREE * config.threads + FRONT_SHARE * chaining.get() || atlas == null || settled() || ++frontTurn % (tired ? 2 * FRONT_FIRST : FRONT_FIRST) != 0 ? null : fed();
         if (ahead != null) {
+            ahead.fronts = true;
             return ahead;
         }
         Leg rush = rush();
