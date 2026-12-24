@@ -5,7 +5,7 @@ import java.util.Random;
 final class PlanKeysRamp {
 
     private static final int LEAST = 3;
-    private static final int MOST = 8;
+    private static final int MOST = Integer.getInteger("pkc.route.rampMost", 8);
     private static final int SETS = 3;
     private static final double CHANGE = 2.0e-5;
 
@@ -41,12 +41,12 @@ final class PlanKeysRamp {
         return out;
     }
 
-    boolean lay(int middle, int open, int shut, double[] yaw, int[] set, double[][] thrust, Random random) {
+    boolean lay(double start, int middle, int open, int shut, double[] yaw, int[] set, double[][] thrust, Random random) {
         int size = LEAST + random.nextInt(MOST - LEAST + 1);
         int side = random.nextInt(4);
         from = side == 0 ? middle - size : side == 1 ? middle : middle - random.nextInt(size + 1);
         to = from + size;
-        if (middle < 0 || from < Math.max(1, open) || to >= shut) {
+        if (middle < 0 || from < open || to >= shut) {
             return false;
         }
         for (int t = from; t < to; t++) {
@@ -57,17 +57,17 @@ final class PlanKeysRamp {
         this.thrust = thrust;
         change = CHANGE * Math.pow(10.0, 2.0 * random.nextDouble());
         least = Double.MAX_VALUE;
-        turn(yaw);
-        pick(from, set[from - 1], 0.0);
+        turn(from == 0 ? start : yaw[from - 1], yaw[to]);
+        pick(from, from == 0 ? 0 : set[from - 1], 0.0);
         System.arraycopy(turned, 0, yaw, from, size);
         System.arraycopy(best, 0, set, from, size);
         return true;
     }
 
-    private void turn(double[] yaw) {
-        double over = wraps ? PlanCalm.wrap(yaw[to] - yaw[from - 1]) : yaw[to] - yaw[from - 1];
+    private void turn(double before, double after) {
+        double over = wraps ? PlanCalm.wrap(after - before) : after - before;
         for (int t = from; t < to; t++) {
-            turned[t - from] = yaw[from - 1] + over * (t - from + 1) / (to - from + 1);
+            turned[t - from] = before + over * (t - from + 1) / (to - from + 1);
             for (int s = 0; s < SETS; s++) {
                 model.thrust(t, turned[t - from], s, false, pushes[2 * (t - from)][s]);
                 model.thrust(t, turned[t - from], s, true, pushes[2 * (t - from) + 1][s]);
