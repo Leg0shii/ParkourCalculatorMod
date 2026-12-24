@@ -275,6 +275,10 @@ public class Movement263 extends Movement189 {
     public void tick(FastPlayer p, int keys) {
         RunGroup.check();
         if (SimTrace.ON) SimTrace.tick();
+        if (p.follows) {
+            p.yaw = FacingTurn.follow(p.facing, p.yaw);
+            p.facing = p.yaw;
+        }
         int near = near(p);
         if (refused(p) || (near & BlockKind.LAVA) != 0 && touchesFluid(p, BlockKind.LAVA)
                 || (near & BlockKind.WEB) != 0 && touchesOtherRules(p)) {

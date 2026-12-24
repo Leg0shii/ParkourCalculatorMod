@@ -949,7 +949,7 @@ public final class PlanCalm {
         Draft best = null;
         for (int look = 0; look < RAMP_LOOKS; look++) {
             Draft turned = now.copy();
-            if (!ramp.lay(PlanKeysRamp.roughest(origin.yaw, 0.0, now.yaw, 0, n, random), 0, n, turned.yaw, turned.set, now.path.thrust, random)) {
+            if (!ramp.lay(origin.yaw, PlanKeysRamp.roughest(origin.yaw, 0.0, now.yaw, 0, n, random), 0, n, turned.yaw, turned.set, now.path.thrust, random)) {
                 continue;
             }
             judge(turned);
@@ -1405,7 +1405,7 @@ public final class PlanCalm {
         isle.take(result);
         if (config.shelf != null) {
             FastPlayer[] played = play(result.keys, result.yaws);
-            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin, result.yaws, result.keys, played), RouteShelf.way(played));
+            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin, result.yaws, result.keys, played), RouteTrend.other(origin, result.yaws, result.keys, played), RouteShelf.way(played));
         }
         result.seconds = (System.nanoTime() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
