@@ -206,6 +206,7 @@ public final class RouteChain {
     private static final long QUICK_TINY = 200_000L;
     private static final double QUICK_NEAR = 0.4;
     private static final int QUICK_ALL_FROM = Integer.getInteger("pkc.route.chainQuickAllFrom", 8);
+    private static final int QUICK_SMALLER = Integer.getInteger("pkc.route.chainQuickSmaller", 4);
     private static final long QUICK_WORK = Long.getLong("pkc.route.chainQuickWork", 1_000_000L);
     private static final double VANGUARD_AGAIN = 40.0;
     private static final long VANGUARD_NANOS = 6_000_000_000L;
@@ -213,6 +214,7 @@ public final class RouteChain {
     private static final double REGRAB_AGAIN = 100.0;
     private static final double REGRAB_STALLED = 2.0;
     private static final double LEEWAY_AFTER = Double.parseDouble(System.getProperty("pkc.route.chainLeewayAfter", "4"));
+    private static final int RUNS_FIRST_FROM = Integer.getInteger("pkc.route.chainRunsFirstFrom", 8);
     private static final int RUNS_FROM = Integer.getInteger("pkc.route.chainRunsFrom", 2);
     private static final int RUNS_SHARE = 4;
     private static final int RUN_FLIGHT = 30;
@@ -710,11 +712,11 @@ public final class RouteChain {
             for (int seed = 0; seed <= QUICK_SEEDS && !enough && !over(); seed++) {
                 boolean tiny = seed < QUICK_SEEDS;
                 if (tiny || nearest < QUICK_NEAR) {
-                    RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), seed, RouteChain.this::over).quick(tiny ? QUICK_TINY : QUICK_WORK, tiny);
+                    RouteTailRun run = new RouteTailRun(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), map.place(to), seed, RouteChain.this::over).quick(tiny ? QUICK_TINY : config.threads < QUICK_ALL_FROM ? QUICK_WORK / QUICK_SMALLER : QUICK_WORK, tiny);
                     run.landings(RUN_KEPT, all::add);
                     work += run.work;
                     nearest = Math.min(nearest, run.miss);
-                    enough = config.threads < QUICK_ALL_FROM && all.stream().anyMatch(arrival -> !map.poor(to, from.node, arrival.player.motionY));
+                    enough = config.threads < QUICK_ALL_FROM && (nearest > QUICK_NEAR || all.stream().anyMatch(arrival -> !map.poor(to, from.node, arrival.player.motionY)));
                 }
             }
             all.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
@@ -2071,13 +2073,18 @@ public final class RouteChain {
         if (untried != null) {
             return untried;
         }
-        Leg early = settled() || RUNS_FROM <= 0 ? null : early();
+        boolean few = config.threads < RUNS_FIRST_FROM;
+        Leg early = few || settled() || RUNS_FROM <= 0 ? null : early();
         if (early != null) {
             return early;
         }
         Leg record = settled() ? null : record();
         if (record != null) {
             return record;
+        }
+        Leg later = !few || settled() || RUNS_FROM <= 0 || !stuck() ? null : early();
+        if (later != null) {
+            return later;
         }
         Leg first = settled() ? null : front();
         if (first != null) {
