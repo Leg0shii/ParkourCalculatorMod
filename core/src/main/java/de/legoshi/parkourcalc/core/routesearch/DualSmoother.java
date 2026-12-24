@@ -15,6 +15,7 @@ public final class DualSmoother implements RouteSmoother {
     private static final double FLIPS = Double.parseDouble(System.getProperty("pkc.dual.flips", "0.7"));
     private static final double GAIN = 0.97;
     private static final int TRIED = 40;
+    private static final double TIRED = Double.parseDouble(System.getProperty("pkc.dual.tired", "1"));
     private static final int LONG = 90;
     private static final double OPENING_LONG = Double.parseDouble(System.getProperty("pkc.dual.openingLong", "0.1"));
     private static final double CALM = 1.5;
@@ -71,7 +72,7 @@ public final class DualSmoother implements RouteSmoother {
             }
         }
         java.util.Random random = new java.util.Random(5);
-        java.util.Comparator<PlanCalm.Site> order = (a, b) -> Double.compare(a.hope(), b.hope());
+        java.util.Comparator<PlanCalm.Site> order = (a, b) -> Double.compare(a.hope() * (1.0 + TIRED * a.stale), b.hope() * (1.0 + TIRED * b.stale));
         java.util.ArrayDeque<PlanCalm.Site> fresh = new java.util.ArrayDeque<PlanCalm.Site>();
         for (String kind : KINDS) {
             for (PlanCalm.Site site : sites) {
