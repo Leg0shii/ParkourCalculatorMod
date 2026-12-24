@@ -62,6 +62,7 @@ final class RouteChainOrders {
     private static final boolean RICH_LATE = !"false".equals(System.getProperty("pkc.route.ordersRichLate"));
     private static final double GAP = Double.parseDouble(System.getProperty("pkc.route.ordersGap", "0.02"));
     private static final int LEAST = 20;
+    private static final boolean ALONE = !"false".equals(System.getProperty("pkc.route.ordersAlone"));
     private static final double AROUND = 0.3;
     private static final int BEFORE_WATER = -1000;
     private static final int BEHIND = -1001;
@@ -676,12 +677,15 @@ final class RouteChainOrders {
         if (RouteOrderWater.ON && swam()) {
             return true;
         }
-        if (dived(false) || widely && idle() && dived(true)) {
-            return true;
-        }
-        if (RouteChainPieces.ON && pieced()) {
-            return true;
-        }
+        boolean alone = ALONE && most() == 1;
+        return !alone && dives(widely) || searched(widely) || alone && dives(widely);
+    }
+
+    private boolean dives(boolean widely) {
+        return dived(false) || widely && idle() && dived(true) || RouteChainPieces.ON && pieced();
+    }
+
+    private boolean searched(boolean widely) {
         Order order;
         boolean wide = false;
         boolean rich = !RICH_LATE;
