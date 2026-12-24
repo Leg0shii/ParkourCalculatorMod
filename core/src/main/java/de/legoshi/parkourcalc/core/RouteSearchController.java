@@ -170,11 +170,14 @@ public final class RouteSearchController {
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
-    private static final long ENGINE_GUEST_NANOS = Long.getLong("pkc.route.engineGuestMs", 4000L) * 1_000_000L;
+    private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
+    private static final long ENGINE_GUEST_NANOS = Long.getLong("pkc.route.engineGuestMs", 8000L) * 1_000_000L;
+    private static final boolean ENGINE_EXACT = Boolean.parseBoolean(System.getProperty("pkc.route.engineExact", "false"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
     private static final String ENGINE_TASK = "engine";
+    private static final String ENGINE_HELPS = "engine-beside";
     private static final String NARROW_FRONT = "100:";
     private static final int LIMIT = limit(Runtime.getRuntime().availableProcessors());
     private static final int SEARCH_LIMIT = LIMIT == 0 ? 0 : Integer.getInteger("pkc.route.searchLimit", Math.max(LIMIT, Math.min(8, Runtime.getRuntime().availableProcessors() - 1)));
@@ -1166,6 +1169,7 @@ public final class RouteSearchController {
         int total = workerCount();
         c.threads = EXACT_THREADS > 0 ? EXACT_THREADS : total < 8 ? 1 : total < 16 ? 2 : 4;
         c.alone = Math.max(c.threads, total / 2);
+        if (engineAlone) c.threads = c.alone = 1;
         c.memory = exactMemory;
         c.landed = rows -> rows == exactPressed;
         c.anyHeight = !ConstraintGoal.hasHeight(goal.constraints());
@@ -1182,7 +1186,7 @@ public final class RouteSearchController {
             Thread w = worker;
             return w != null && w.isAlive() && !portfolioStopped;
         };
-        c.stopped = () -> feed != own || engineSettled > 0 || !c.searching.getAsBoolean();
+        c.stopped = () -> feed != own || engineSettled > 0 && !ENGINE_EXACT || !c.searching.getAsBoolean();
         c.improving = () -> c.searching.getAsBoolean() && own.quietNanos() < EXACT_QUIET_NANOS;
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
@@ -3375,9 +3379,10 @@ public final class RouteSearchController {
         final FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final FastWorld base = timeline != null ? timeline[0] : f.world;
         final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped,
-                work -> crew.thread("engine-beside", "pkc-route-engine-beside", work));
+        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped || engineProven,
+                work -> crew.thread(ENGINE_HELPS, "pkc-route-engine-beside", work));
         engineSettled = 0;
+        engineProven = false;
         engineRows = null;
         engineAlone = true;
         final RouteEngine own = RouteEngine.fresh();
@@ -3393,7 +3398,7 @@ public final class RouteSearchController {
         });
         t.start();
         boolean stages = false;
-        while (t.isAlive() && (engineRows != null || own.firstPossibleTick() < ENGINE_FAR && System.nanoTime() - began < (feed.ticks() > 0 ? ENGINE_GUEST_NANOS : ENGINE_ALONE_NANOS))) {
+        while (t.isAlive() && (engineRows != null || own.firstPossibleTick() < ENGINE_FAR && System.nanoTime() - began < (feed.ticks() > 0 ? ENGINE_GUEST_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS))) {
             t.join(LANE_POLL_MILLIS);
             if (engineRows != null || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
             if (!stages) {
@@ -3412,7 +3417,13 @@ public final class RouteSearchController {
         }
         if (engineAlone) stopStaged();
         engineFirst = engineAlone;
-        while (engineAlone && t.isAlive()) t.join(LANE_POLL_MILLIS);
+        if (engineAlone && ENGINE_EXACT) startExact(template, null);
+        while (engineAlone && t.isAlive() && !engineProven) {
+            t.join(LANE_POLL_MILLIS);
+            engineProven = ENGINE_EXACT && shortestPossible(feed.ticks());
+        }
+        if (engineAlone) t.join();
+        if (engineProven && !portfolioStopped) engineSettled = feed.ticks();
         feed.holds(false);
         engineFirst = engineSettled > 0;
         if (engineSettled == 0) {
@@ -4369,7 +4380,10 @@ public final class RouteSearchController {
                 : Math.min(SEARCH_LIMIT, working(rare) + calmBeside(rare)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? EXACT_LEADS && exactLeads() ? SHARES_LONG_QUIET : SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         if (shares != shared) for (Map.Entry<String, Double> e : shares.entrySet()) own.weigh(e.getKey(), e.getValue());
-        if (shares != shared && RouteEngine.ON && shares.containsKey("plan")) own.weigh(ENGINE_TASK, shares.get("plan"));
+        if (shares != shared && RouteEngine.ON && shares.containsKey("plan")) {
+            own.weigh(ENGINE_TASK, shares.get("plan"));
+            own.weigh(ENGINE_HELPS, shares.get("plan"));
+        }
         Double plain = shares.get(SWAP_LANE);
         double swap = plain == null ? 0.0 : shares == SHARES_LATE && swapOwed() ? Math.max(plain, SWAP_OWED_WEIGHT)
                 : (shares == SHARES_AFTER || shares == SHARES_QUIET) && feed.lately("swap", SWAP_LATELY) ? plain * SWAP_LEADS : plain;
@@ -4381,6 +4395,7 @@ public final class RouteSearchController {
     private volatile int engineSettled;
     private volatile boolean engineAlone;
     private volatile boolean engineFirst;
+    private volatile boolean engineProven;
     private volatile List<InputRow> engineRows;
     private volatile RouteEngine engine;
     private volatile Thread engineRuns;
