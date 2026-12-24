@@ -181,12 +181,13 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
-    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 20000L) * 1_000_000L;
+    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 25000L) * 1_000_000L;
     private static final double ENGINE_LEAST_SHARE = 0.6;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_TIRED_NANOS = Long.getLong("pkc.route.engineTiredMs", 15000L) * 1_000_000L;
     private static final double ENGINE_TIRED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.engineTiredWeight", "2"));
     private static final long EXACT_SETTLED_NANOS = Long.getLong("pkc.route.exactSettledMs", 10000L) * 1_000_000L;
+    private static final long ENGINE_MIDDLE_NANOS = Long.getLong("pkc.route.engineMiddleMs", 8000L) * 1_000_000L;
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
     private static final double ENGINE_CATCH_UP = Double.parseDouble(System.getProperty("pkc.route.engineCatchUp", "1.3"));
     private static final long ENGINE_CATCH_UP_NANOS = Long.getLong("pkc.route.engineCatchUpMs", 300L) * 1_000_000L;
@@ -201,6 +202,7 @@ public final class RouteSearchController {
     private static final String EXACT_TASK = "exact";
     private static final boolean ENGINE_LOOKS = RouteEngine.LONG_ON && !"false".equals(System.getProperty("pkc.route.engineLooks"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
+    private static final int ENGINE_LATER = Integer.getInteger("pkc.route.engineLater", 45);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
     private static final double FEW_PLAN_ALONE = 16.0;
     private static final long FEW_PLAN_ALONE_NANOS = 10_000_000_000L;
@@ -209,7 +211,7 @@ public final class RouteSearchController {
     private static final String[] NOBODY = new String[0];
     private static final String[] WAIT_FOR_PLAN = System.getProperty("pkc.route.waitForPlan", "search,staged,staged-retry,front-narrow,front-beam,front-retry,tails,lander,front-lander,probe,exact").split(",");
     private static final int ENGINE_THREADS = Integer.getInteger("pkc.route.engineThreads", 1);
-    private static final int ENGINE_LONG_THREADS = Integer.getInteger("pkc.route.engineLongThreads", 3);
+    private static final int ENGINE_LONG_THREADS = Integer.getInteger("pkc.route.engineLongThreads", 1);
     private static final String ENGINE_TASK = "engine";
     private static final String ENGINE_HELPS = "engine-beside";
     private static final String NARROW_FRONT = "100:";
@@ -277,6 +279,8 @@ public final class RouteSearchController {
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
+    private static final int PLAN_NEVER_TICKS = Integer.getInteger("pkc.route.planNeverTicks", 90);
+    private static final int FAR_PLAN_TICKS = Integer.getInteger("pkc.route.farPlanTicks", 60);
     private static final long HEAP_SETTLE_NANOS = 3_000_000_000L;
     private static final String HEAP_FULL = "Stopped: the game is almost out of memory";
     private static final int[] FAST_HOLDS = {4, 8};
@@ -527,6 +531,8 @@ public final class RouteSearchController {
     private volatile boolean chainTooBig;
     private long beamsStoppedAt;
     private volatile boolean beamsTooBig;
+    private volatile boolean planTooBig;
+    private volatile boolean planNever;
     private double shareAtStart;
     private boolean searchKept;
     private long heapReadAt;
@@ -873,6 +879,8 @@ public final class RouteSearchController {
     private long beforeSince;
     private boolean beforeAsked;
     private int mostThreads;
+    private long pausedAt;
+    private long freedAt = Long.MIN_VALUE;
     private boolean begunBefore;
     private RouteRun taken;
     private boolean beforePresses;
@@ -1240,7 +1248,7 @@ public final class RouteSearchController {
         boolean whole = KEEPS_STOPPED || !deadlineHit && (!userStopped || settled);
         int next = ask.first + liveTicks;
         RouteKept was = remote instanceof RouteKeptRun ? ((RouteKeptRun) remote).kept() : null;
-        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, was == null ? remote instanceof RouteNearRun : was.derived, was == null ? 0 : ((RouteKeptRun) remote).passes(),
+        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole, was == null ? remote instanceof RouteNearRun : was.derived, was == null ? userStopped || deadlineHit ? 0 : RouteKept.SETTLED : ((RouteKeptRun) remote).passes(),
                 () -> !checksLength() && !lookingForCalmer(), this::endState));
     }
 
@@ -2049,6 +2057,8 @@ public final class RouteSearchController {
         heapStopped = false;
         chainTooBig = false;
         beamsTooBig = false;
+        planTooBig = false;
+        planNever = false;
         RouteHeap.mark();
         shareAtStart = heapShare.getAsDouble();
         firstFoundNanos = 0L;
@@ -2657,7 +2667,24 @@ public final class RouteSearchController {
         return crew.coreSeconds();
     }
 
+    void pause() {
+        if (pausedAt != 0L || phase != Phase.RUNNING) return;
+        pausedAt = System.nanoTime();
+        crew.running().pause(true);
+    }
+
+    private void wake() {
+        if (pausedAt == 0L) return;
+        long slept = System.nanoTime() - pausedAt;
+        pausedAt = 0L;
+        searchStartedNanos += slept;
+        if (findDeadline != Long.MAX_VALUE) findDeadline += slept;
+        crew.running().pause(false);
+    }
+
     void free(int threads) {
+        wake();
+        freedAt = System.nanoTime();
         mostThreads = 0;
         setFastThreads(threads);
         if (!limits()) crew.running().limit(0);
@@ -2700,6 +2727,8 @@ public final class RouteSearchController {
         heapStopped = false;
         chainTooBig = false;
         beamsTooBig = false;
+        planTooBig = false;
+        planNever = false;
         RouteHeap.mark();
         shareAtStart = heapShare.getAsDouble();
         joint = null;
@@ -3650,8 +3679,15 @@ public final class RouteSearchController {
     }
 
     private boolean planWanted(Object run) {
+        if (planTooBig || planTooFar()) return false;
         if (LIMIT > 0 && FAR_WITHOUT_PLAN && feed.ticks() >= CALM_TAKES_LONG && farAway()) return false;
         return tailsWanted(run) || !portfolioStopped && carriedRun == run && !carriedIsOver();
+    }
+
+    private boolean planTooFar() {
+        PlanSearch far = planned;
+        planNever |= far != null && far.firstPossibleTick() >= PLAN_NEVER_TICKS && chainLanes.get() > 0 && farAway();
+        return planNever;
     }
 
     private int leadTicks(Object run) {
@@ -3766,6 +3802,7 @@ public final class RouteSearchController {
             far = RouteChainLane.looksLong(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), g, () -> portfolioStopped);
         }
         engineTooFar = false;
+        longAlone = ENGINE_LONG_NANOS;
         if (!far && engineSettles(index, template, g, patches, f, false)) return true;
         if (!far && !engineTooFar || portfolioStopped) return portfolioStopped;
         engineTooFar = false;
@@ -3804,7 +3841,7 @@ public final class RouteSearchController {
         boolean stages = far && !ENGINE_FAR_STAGES || staged != null;
         long stagedPast = 0L;
         while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began, stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
-                && engineWaits(System.nanoTime() - began, far ? ENGINE_LONG_NANOS : probing ? ENGINE_STAGED_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
+                && engineWaits(System.nanoTime() - began, far ? longAlone : probing ? ENGINE_STAGED_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (stagedPast == 0L && stagedRows != null) {
                 stagedPast = System.nanoTime() - began;
@@ -3815,7 +3852,8 @@ public final class RouteSearchController {
             stages = true;
             startStaged(index, template, g, patches);
         }
-        if (!far && RouteEngine.LONG_ON && engineRows == known && stagedRows == null && own.firstPossibleTick() >= ENGINE_FAR) {
+        if (!far && RouteEngine.LONG_ON && engineRows == known && stagedRows == null && !probeLands() && own.firstPossibleTick() >= ENGINE_LATER) {
+            longAlone = own.firstPossibleTick() >= ENGINE_FAR ? ENGINE_LONG_NANOS : ENGINE_MIDDLE_NANOS;
             engineTooFar = true;
             t.join();
         }
@@ -3947,6 +3985,7 @@ public final class RouteSearchController {
             return null;
         } finally {
             if (planRun == run) planRun = null;
+            letGoOfPlan();
         }
         if (r == null) {
             note.append(" plan[stopped,").append(gains).append(']');
@@ -4669,6 +4708,7 @@ public final class RouteSearchController {
     }
 
     public void cancel() {
+        wake();
         stopRun(false);
     }
 
@@ -4721,6 +4761,7 @@ public final class RouteSearchController {
     }
 
     public void onDocumentReplaced() {
+        wake();
         aheadRequest = null;
         aheadSignature = 0L;
         if (before != null) before.drop();
@@ -4749,6 +4790,7 @@ public final class RouteSearchController {
     }
 
     public void poll() {
+        if (pausedAt != 0L) return;
         long polled = System.nanoTime();
         frames.frame(polled, phase == Phase.RUNNING);
         endThreads();
@@ -4845,9 +4887,10 @@ public final class RouteSearchController {
         }
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean far = none && farAway();
-        boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : !engineJoined && feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
+        long pressedFor = System.nanoTime() - Math.max(searchStartedNanos, freedAt);
+        boolean fresh = none ? pressedFor < FIRST_LIMIT_NANOS : !engineJoined && feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
-        limit(own, onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && System.nanoTime() - searchStartedNanos < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
+        limit(own, onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && pressedFor < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
                 : chainAlone() && limits() ? Math.min(LIMIT > 0 ? SEARCH_LIMIT : SMALL_LONG_LIMIT, longWorking() + calmBeside(true))
                 : Math.min(SEARCH_LIMIT, (engineJoined ? Math.min(gainsEbb() ? EBB_LIMIT : ENGINE_JOINED_LIMIT, working(rare)) : working(rare)) + calmBeside(rare)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : far ? SHARES_FAR : none ? SHARES_BEFORE : chainAlone() ? EXACT_LEADS && exactLeads() ? SHARES_LONG_QUIET : SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
@@ -4874,6 +4917,7 @@ public final class RouteSearchController {
     private volatile boolean engineFirst;
     private volatile boolean engineProven;
     private volatile boolean engineTooFar;
+    private volatile long longAlone;
     private volatile boolean engineJoined;
     private volatile boolean stagedOpened;
     private volatile List<InputRow> engineRows;
@@ -4921,6 +4965,7 @@ public final class RouteSearchController {
             runs.join();
         } finally {
             if (planRun == run) planRun = null;
+            letGoOfPlan();
         }
         note.append(" plan[went on from the engine]");
         return true;
@@ -5042,19 +5087,35 @@ public final class RouteSearchController {
         if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
         if (share > HEAP_SWAP_SHARE && share != shareAtStart && !beamsTooBig && chainLanes.get() > 0 && feed.ticks() == 0) {
             stopBeams();
+            stopsFarPlan(now, share);
             beamsStoppedAt = now;
             shareAtStart = share;
         }
-        if (beamsTooBig && now - beamsStoppedAt < HEAP_SETTLE_NANOS && share <= HEAP_STOP_SHARE) shareAtStart = share;
-        if (share > HEAP_CHAIN_SHARE && share != shareAtStart && !chainTooBig && chainLanes.get() > 0) {
+        if ((beamsTooBig || planTooBig) && now - beamsStoppedAt < HEAP_SETTLE_NANOS && share <= HEAP_STOP_SHARE) shareAtStart = share;
+        if (share > HEAP_CHAIN_SHARE && share != shareAtStart && !chainTooBig && chainLanes.get() > 0 && !stopsFarPlan(now, share)) {
             chainTooBig = true;
             shareAtStart = share;
         }
-        if ((beamsTooBig || chainTooBig) && share == shareAtStart) return;
+        if ((beamsTooBig || planTooBig || chainTooBig) && share == shareAtStart) return;
         if (share > HEAP_STOP_SHARE && !userStopped) {
             stopRun(true);
             heapStopped = true;
         }
+    }
+
+    private boolean stopsFarPlan(long now, double share) {
+        PlanSearch far = planned;
+        if (planTooBig || far == null || feed.ticks() > 0 || far.firstPossibleTick() < FAR_PLAN_TICKS) return false;
+        planTooBig = true;
+        beamsStoppedAt = now;
+        shareAtStart = share;
+        return true;
+    }
+
+    private void letGoOfPlan() {
+        if (!planTooBig && !planNever) return;
+        planned = null;
+        if (RouteAhead.ON && planTooBig) ahead.close();
     }
 
     private void stopBeams() {
