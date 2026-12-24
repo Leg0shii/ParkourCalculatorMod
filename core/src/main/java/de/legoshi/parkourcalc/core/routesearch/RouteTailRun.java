@@ -81,6 +81,9 @@ final class RouteTailRun {
     private static final double DEGREES = 40.0;
     private static final int FLIGHT_ROUNDS = 40;
     private static final int AFTER = 12;
+    private static final boolean LATES = !"false".equals(System.getProperty("pkc.route.runLates"));
+    private static final double LATE = 0.1;
+    private static final boolean SOON = Boolean.getBoolean("pkc.route.runSoon");
     private static final int QUICK_AFTER = 3;
     private static final boolean THINS = !"false".equals(System.getProperty("pkc.route.runThins"));
     private static final boolean NEARS = !"false".equals(System.getProperty("pkc.route.runNears"));
@@ -99,6 +102,10 @@ final class RouteTailRun {
     private static final long SOONER_WORK = Long.getLong("pkc.route.runSoonerWork", 1_000_000L);
     private static final int WARM_CHILDREN = 40;
     private static final int MOST_ALIKE = 8;
+    private static final boolean STRIDES = !"false".equals(System.getProperty("pkc.route.runStrides"));
+    private static final int LANDED_ALIKE = 20;
+    private static final int LEAST_PAIRS = 6;
+    private static final double STRIDE = 2.0;
     private static final double DEEP = 1.0;
     private static final double[] WIDTHS = {0.15, 0.05, 0.015, 0.004};
     private static final int ROOTS = 24;
@@ -282,6 +289,8 @@ final class RouteTailRun {
     private final boolean aloft;
     private final double lowest;
     private int after = AFTER;
+    private Consumer<Arrival> soon;
+    private double last = Double.POSITIVE_INFINITY;
     private boolean thin;
     private boolean tiny;
     private final int seed;
@@ -317,6 +326,11 @@ final class RouteTailRun {
 
     RouteTailRun springs(double bounce) {
         this.needed = bounce;
+        return this;
+    }
+
+    RouteTailRun until(double last) {
+        this.last = LATES ? last : Double.POSITIVE_INFINITY;
         return this;
     }
 
@@ -401,7 +415,9 @@ final class RouteTailRun {
             return;
         }
         cold = known.get().isEmpty();
+        soon = SOON && !tiny ? found : null;
         search(most, found);
+        soon = null;
         if (cold && landed.isEmpty() && !stopped.getAsBoolean() && !known.get().isEmpty()) {
             cold = false;
             warm(most, found);
@@ -458,18 +474,34 @@ final class RouteTailRun {
         for (int round = 0; round < FLIGHT_ROUNDS && landed < after && idle < MOST_IDLE && !best.isEmpty() && best.get(0).miss < HOPELESS && !stops(); round++) {
             double before = best.get(0).miss;
             List<Flight> more = new ArrayList<Flight>(best);
+            int lands = STRIDES ? landing(best) : 0;
+            int pairs = lands < LEAST_PAIRS ? best.size() : lands;
+            double most = lands < LEAST_PAIRS ? 1.0 : STRIDE;
             for (Flight flight : best) {
                 for (int i = 0; i < children; i++) {
                     boolean steps = i % 2 == 0;
-                    more.add(flown(steps ? flight.beside(random, WIDTHS[i / 2 % WIDTHS.length]) : flight.along(best.get(random.nextInt(best.size())), best.get(random.nextInt(best.size())), random.nextDouble())));
+                    more.add(flown(steps ? flight.beside(random, WIDTHS[i / 2 % WIDTHS.length]) : flight.along(best.get(random.nextInt(pairs)), best.get(random.nextInt(pairs)), most * random.nextDouble())));
                 }
             }
             best = nearest(more, parents);
             landed = !best.get(0).lands() ? 0 : best.get(0).value() < least - GAINED ? 1 : landed + 1;
+            if (landed == 1 && soon != null) {
+                Consumer<Arrival> found = soon;
+                soon = null;
+                tell(best, 1, Integer.MAX_VALUE, found);
+            }
             least = landed == 1 ? best.get(0).value() : least;
             idle = best.get(0).lands() || before - best.get(0).miss > LEAST_GAIN * before ? 0 : idle + 1;
         }
         return best;
+    }
+
+    private static int landing(List<Flight> best) {
+        int lands = 0;
+        while (lands < best.size() && best.get(lands).lands()) {
+            lands++;
+        }
+        return lands;
     }
 
     private static List<Flight> nearest(List<Flight> flights, int most) {
@@ -479,7 +511,7 @@ final class RouteTailRun {
         for (int i = 0; i < flights.size() && out.size() < most; i++) {
             Flight flight = flights.get(i);
             Object place = Arrays.<Object>asList(Math.round(flight.way.edge[0]), Math.round(flight.way.edge[1]), flight.way.landings);
-            if (known.merge(place, 1, Integer::sum) <= MOST_ALIKE) {
+            if (known.merge(place, 1, Integer::sum) <= (STRIDES && flight.lands() ? LANDED_ALIKE : MOST_ALIKE)) {
                 out.add(flight);
             }
         }
@@ -546,19 +578,20 @@ final class RouteTailRun {
             }
             double away = outside(p);
             double under = Math.max(0.0, region.min.y - p.posY);
+            double late = Math.max(0.0, LATE * (ticks - last));
             if (miss != null && !CROSSING) {
-                miss[0] = Math.min(miss[0], away + under);
+                miss[0] = Math.min(miss[0], away + under + late);
             } else if (miss != null) {
                 boolean over = p.posY > region.min.y + SAME;
                 if (p.onGround) {
-                    miss[0] = Math.min(over || above ? Double.POSITIVE_INFINITY : miss[0], away + Math.abs(p.posY - region.min.y));
+                    miss[0] = Math.min(over || above ? Double.POSITIVE_INFINITY : miss[0], away + late + Math.abs(p.posY - region.min.y));
                 } else if (over) {
                     miss[0] = above ? miss[0] : Double.POSITIVE_INFINITY;
                 } else {
-                    miss[0] = Math.min(miss[0], above ? before : away + under);
+                    miss[0] = Math.min(miss[0], above ? before : away + under + late);
                 }
                 above = over;
-                before = outside(p, CELL);
+                before = outside(p, CELL) + late;
             }
             if (p.onGround) {
                 if (away < CELL && p.motionY < needed && Math.abs(p.posY - region.min.y) < SAME) {

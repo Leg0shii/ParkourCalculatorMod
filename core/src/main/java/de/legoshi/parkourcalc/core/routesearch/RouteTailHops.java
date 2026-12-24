@@ -22,6 +22,7 @@ import java.util.function.IntFunction;
 
 final class RouteTailHops {
 
+    private static final double LATE = 0.1;
     private static final int RUN = FastMovement.W | FastMovement.SPRINT;
     private static final int LEAP = RUN | FastMovement.JUMP;
     private static final float SLANT = 45.0F;
@@ -118,6 +119,7 @@ final class RouteTailHops {
     long work;
     double miss = Double.POSITIVE_INFINITY;
     RouteTailRun.Arrival closest;
+    private double until = Double.POSITIVE_INFINITY;
 
     RouteTailHops(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> between, AABB target, int seed, long most, BooleanSupplier stopped) {
         this(worlds, origin, between, target, null, 2, seed, most, stopped);
@@ -321,7 +323,8 @@ final class RouteTailHops {
             takeoffX = p.posX;
             takeoffZ = p.posZ;
         }
-        return rung == null ? leaps(p, one, leaps - 1, last) : catches(p, one, leaps - 1);
+        double off = rung == null ? leaps(p, one, leaps - 1, last) : catches(p, one, leaps - 1);
+        return off > 0.0 ? off + Math.max(0.0, LATE * (ticks - until)) : off;
     }
 
     private static float heading(Try one, int leap, int flown) {
@@ -353,6 +356,11 @@ final class RouteTailHops {
             }
         }
         return Math.max(LEAST, nearest);
+    }
+
+    RouteTailHops until(double until) {
+        this.until = until;
+        return this;
     }
 
     RouteTailHops springs(double bounce) {
