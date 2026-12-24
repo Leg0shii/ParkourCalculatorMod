@@ -158,7 +158,7 @@ final class LadderEntry {
                 p.collidedHorizontally = true;
                 p.motionY = known.motionY;
             }
-            if (!known.collidedHorizontally && p.collidedHorizontally && on(p) && !p.onGround) {
+            if (!known.collidedHorizontally && p.collidedHorizontally && !p.onGround) {
                 p.collidedHorizontally = false;
                 p.motionY = (p.posY - y - GRAVITY) * DRAG;
             }

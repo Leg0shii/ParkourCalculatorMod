@@ -404,6 +404,8 @@ public final class PlanCalm {
     private static final int FLIPS = Integer.getInteger("pkc.dual.flipTicks", 6);
     private static final int WORN = 4;
     private static final double LOST = 0.04;
+    private static final double AGES = 0.05;
+    private static final double WILDER = Double.parseDouble(System.getProperty("pkc.dual.wilder", "3"));
     private static final double UNLANDED = 1.0e6;
     private static final int LONG_POOL = Integer.getInteger("pkc.dual.longPool", 3);
     private static final int MARGIN = Integer.getInteger("pkc.dual.margin", 8);
@@ -428,6 +430,7 @@ public final class PlanCalm {
         final String name;
         int steps;
         int repeats;
+        double stale;
         int landed;
         double room;
         String told = "";
@@ -549,7 +552,7 @@ public final class PlanCalm {
                     } else {
                         dual.window(windowFrom, windowUntil, firm.yaw, firm.set);
                     }
-                    dual.noise(random, NOISE * random.nextDouble() * random.nextDouble());
+                    dual.noise(random, NOISE * (1.0 + WILDER * stale) * random.nextDouble() * random.nextDouble());
                     if (random.nextDouble() < LEANS) {
                         dual.leans(random);
                     } else {
@@ -560,7 +563,9 @@ public final class PlanCalm {
                     for (int s : dual.set) {
                         sets.add(s);
                     }
-                    if (!met.add(sets)) {
+                    boolean known = !met.add(sets);
+                    stale += AGES * ((known ? 1.0 : 0.0) - stale);
+                    if (known) {
                         repeats++;
                         continue;
                     }
@@ -642,6 +647,9 @@ public final class PlanCalm {
     private Site site(String name, double[][] at, Draft from) {
         double[][] place = {at[0].clone(), at[1].clone()};
         model.freeze(place);
+        if (model.trapped) {
+            return null;
+        }
         for (PlanCalmModel.Rows known : seen) {
             if (model.same(known)) {
                 return null;
@@ -1263,6 +1271,7 @@ public final class PlanCalm {
     private static final double KEEP_WARM = 50.0;
     private static final double KEEP_SPAN = 1.5;
     private static final double ALMOST = 1.0e-4;
+    private static final double MET = 5.0e-6;
     private static final double[] FIRMEST = {1.0e9, 1.0e10, 1.0e11, 1.0e12};
     private static final double[] KEEPING = {1.0e9, 1.0e11};
     private static final double KEEP_PRICE = 1.0e9;
@@ -1707,6 +1716,10 @@ public final class PlanCalm {
         int stale = 0;
         for (int turn = 0; turn < (n > LIMITED ? 4 * LAND_TURNS : LAND_TURNS) && !config.cancelled.getAsBoolean(); turn++) {
             refine(least, keeping || hinted && came < ALMOST ? FIRMEST : hinted ? HARDEST : last, 30, NONE);
+            if (least.way != null && least.path.missed > MET) {
+                least.way = null;
+                refine(least, FIRMEST, 30, NONE);
+            }
             if (turn == 0) {
                 mend(least);
                 if (hinted) {
