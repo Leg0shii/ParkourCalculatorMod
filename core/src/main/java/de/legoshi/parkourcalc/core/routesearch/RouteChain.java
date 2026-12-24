@@ -238,6 +238,7 @@ public final class RouteChain {
     private static final int MOST_LEAPS = Integer.getInteger("pkc.route.chainLeaps", 4);
     private static final double SOLVE_FITS = 0.01;
     private static final double LEAP_ROOM = 2.0;
+    private static final double RUNG_NEAR = 1.5;
     private static final long SOLVE_WORK = 4_000_000L;
     private static final long SOLVE_CPU = 700_000_000L;
     private static final int MOST_SPEEDS = Integer.getInteger("pkc.route.chainSpeeds", 3);
@@ -2958,7 +2959,7 @@ public final class RouteChain {
         Leg best = null;
         double least = Double.POSITIVE_INFINITY;
         for (Leg leg : legs) {
-            if (leg.to != null && leg.from.node.bare <= front && !leg.busy && !leg.done && !leg.waits() && !leg.hopeless()) {
+            if (leg.to != null && leg.from.node.bare <= front + RouteAtlasFeed.FRONT_WIDE && !leg.busy && !leg.done && !leg.waits() && !leg.hopeless()) {
                 double rank = leg.from.tick + leg.least + leg.to.bare + RouteAtlasFeed.FRONT_PRICE * leg.nanos / 1.0e9;
                 if (rank < least) {
                     least = rank;
@@ -2968,7 +2969,7 @@ public final class RouteChain {
         }
         Stop from = null;
         for (Stop stop : stops) {
-            if (stop.before != null && usable(stop) && stop.node.bare <= front) {
+            if (stop.before != null && usable(stop) && stop.node.bare <= front + RouteAtlasFeed.FRONT_WIDE) {
                 double rank = stop.tick + stop.node.bare + RouteAtlasFeed.FRONT_TRIED * stop.tries;
                 if (rank < least) {
                     least = rank;
@@ -2995,11 +2996,38 @@ public final class RouteChain {
             if (ends) {
                 shorten(keys, yaws);
                 finds(result.keys, result.yaws);
-            } else {
+            } else if (p.onGround) {
                 ashore(p, keys, yaws);
+            } else {
+                hung(p, keys, yaws);
             }
         }
         tellFinds();
+    }
+
+    private void hung(FastPlayer p, int[] keys, float[] yaws) {
+        RouteChainMap.Node node = null;
+        for (RouteChainMap.Node rung : map.nodes) {
+            PlanLadder ladder = rung.stands() || rung.ladder < 0 || rung.left == Double.POSITIVE_INFINITY ? null : map.map.ladders[rung.ladder];
+            if (ladder != null && ladder.x == (int) Math.floor(p.posX) && ladder.z == (int) Math.floor(p.posZ) && Math.abs(rung.height - p.posY) < (node == null ? RUNG_NEAR : Math.abs(node.height - p.posY))) {
+                node = rung;
+            }
+        }
+        if (stops.isEmpty() || node == null || keys.length + node.bare >= under()) {
+            return;
+        }
+        for (Stop other : node.stops) {
+            if (other.tick <= keys.length && Far.of(other.player.posX - p.posX, other.player.posZ - p.posZ) < GRIP && Math.abs(other.player.posY - p.posY) < GRIP) {
+                return;
+            }
+        }
+        Stop stop = new Stop(stops.get(0), p, keys, yaws, node);
+        stop.rest = Double.POSITIVE_INFINITY;
+        stop.early = true;
+        node.stops.add(stop);
+        stops.add(stop);
+        note(String.format(Locale.ROOT, "climb hangs on %s at %d", map.name(node), keys.length));
+        notifyAll();
     }
 
     synchronized void ashore(FastPlayer p, int[] keys, float[] yaws) {
