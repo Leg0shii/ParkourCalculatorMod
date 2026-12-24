@@ -59,6 +59,17 @@ public class RouteJointTest {
     }
 
     @Test
+    public void theRouteBeforeIsStillKnownAfterTheNextOneIsUndone() {
+        List<InputRow> all = course();
+        RouteJoint.Memory memory = new RouteJoint.Memory();
+        memory.add(all.subList(4, 10));
+        memory.add(Arrays.asList(row(InputRow.Key.W, 3f), row(InputRow.Key.S, 7f)));
+        assertEquals(6, memory.lead(all, 10));
+        memory.clear();
+        assertEquals(0, memory.lead(all, 10));
+    }
+
+    @Test
     public void aClickAndTheTicksBeforeItStay() {
         List<InputRow> all = course();
         all.get(7).setKeyActive(InputRow.Key.RIGHT_CLICK, true);

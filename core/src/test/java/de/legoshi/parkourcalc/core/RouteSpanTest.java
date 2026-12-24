@@ -39,6 +39,7 @@ public class RouteSpanTest {
     private final InputData inputs = new InputData();
     private final AngleSolverState state = new AngleSolverState();
     private final Settings settings = new Settings();
+    private boolean simulated = true;
     private RouteSearchController search;
     private RouteSpan span;
 
@@ -57,6 +58,7 @@ public class RouteSpanTest {
         }, () -> { }, t -> { });
         settings.viewRoute = true;
         span = new RouteSpan(inputs, state, search, settings, row -> {
+            if (!simulated) return null;
             if (row < 0 || row > inputs.size()) return null;
             play(sim, row);
             return new TickState(sim.getCurrentPosition(), sim.isCurrentOnGround(), false, false, sim.getCurrentYaw(), null,
@@ -146,6 +148,35 @@ public class RouteSpanTest {
         assertEquals(kept, inputs.getRows().subList(0, landing));
         assertTrue("the old goal is gone", state.tickConstraints(landing).getConstraints().isEmpty());
         assertEquals(inputs.size(), mark(9.0));
+    }
+
+    @Test
+    public void theGoalStaysWhileThePathIsSimulatedAgain() {
+        mark(3.0);
+        assertTrue(span.canSearch());
+        simulated = false;
+        assertTrue(span.canSearch());
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.", span.panel().toString());
+        simulated = true;
+        searchToTheEnd();
+        assertFalse(span.hasGoal());
+        simulated = false;
+        assertFalse(span.hasGoal());
+    }
+
+    @Test
+    public void anotherGoalForgetsTheStoppedSearch() {
+        int goal = mark(12.0);
+        span.search();
+        search.poll();
+        span.stop();
+        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        search.poll();
+        assertEquals("Stopped\nNo route yet. Your rows are unchanged.", span.panel().toString());
+        List<Constraint> marked = state.tickConstraints(goal).getConstraints();
+        marked.clear();
+        marked.add(Constraint.range(Constraint.Field.X, 3.0, 4.0, true, true));
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.", span.panel().toString());
     }
 
     @Test

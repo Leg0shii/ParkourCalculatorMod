@@ -116,7 +116,7 @@ public final class RunProbe {
         double x = Double.parseDouble(at[0]);
         double y = Double.parseDouble(at[1]);
         double z = Double.parseDouble(at[2]);
-        return new de.legoshi.parkourcalc.core.sim.AABB(new de.legoshi.parkourcalc.core.sim.Vec3dCore(x, y, z), new de.legoshi.parkourcalc.core.sim.Vec3dCore(x + 1, y + 1, z + 1));
+        return new de.legoshi.parkourcalc.core.sim.AABB(new de.legoshi.parkourcalc.core.sim.Vec3dCore(x, y, z), new de.legoshi.parkourcalc.core.sim.Vec3dCore(x + 1, y + (at.length > 3 ? Double.parseDouble(at[3]) : 1.0), z + 1));
     }
 
     private static String box(de.legoshi.parkourcalc.core.sim.AABB box) {

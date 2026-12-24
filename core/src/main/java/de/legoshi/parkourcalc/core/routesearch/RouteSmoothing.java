@@ -17,6 +17,12 @@ public final class RouteSmoothing {
     public static final int THREADS = Integer.getInteger("pkc.route.smootherThreads", 1);
     private static final Supplier<RouteSmoother> SMOOTHER = chosen(CHOSEN);
     public static final boolean ON = SMOOTHER != null;
+    private static final Supplier<RouteSmoother> LAST = chosen(System.getProperty("pkc.route.smootherLast", "SmootherChain"));
+    static final boolean LAST_ON = !ON && LAST != null;
+    private static final long LAST_SHORT_NANOS = Long.getLong("pkc.route.smootherLastMs", 2000L) * 1_000_000L;
+    private static final long LAST_LONG_NANOS = Long.getLong("pkc.route.smootherLastLongMs", 4000L) * 1_000_000L;
+    private static final long LAST_MOST_NANOS = Long.getLong("pkc.route.smootherLastMostMs", 8000L) * 1_000_000L;
+    static final double LAST_GAIN = Double.parseDouble(System.getProperty("pkc.route.smootherLastGain", "0.04"));
 
     static final class Way {
         final int[] keys;
@@ -69,7 +75,23 @@ public final class RouteSmoothing {
     }
 
     static RouteSmoother fresh() {
-        return SMOOTHER.get();
+        return ON ? SMOOTHER.get() : LAST.get();
+    }
+
+    static long lastNanos(int ticks) {
+        return (long) ((RouteChainCalm.covers(ticks) ? LAST_LONG_NANOS : LAST_SHORT_NANOS) * Math.max(1.0, ticks / TICKS));
+    }
+
+    static long lastMostNanos(int ticks) {
+        return (long) (LAST_MOST_NANOS * Math.max(1.0, ticks / TICKS));
+    }
+
+    double least() {
+        return least;
+    }
+
+    void below(double known) {
+        least = Math.min(least, known);
     }
 
     static long coreNanos(int ticks) {
@@ -101,11 +123,16 @@ public final class RouteSmoothing {
         return task.worth(keys, yaws) + RouteStill.extra(task.origin().yaw, yaws);
     }
 
+    private static boolean finite(float[] yaws) {
+        for (float yaw : yaws) if (Float.isNaN(yaw) || Float.isInfinite(yaw)) return false;
+        return true;
+    }
+
     private void take(int[] keys, float[] yaws) {
         synchronized (this) {
             offers++;
         }
-        if (keys == null || yaws == null || keys.length != task.ticks() || yaws.length != task.ticks() || !task.lands(keys, yaws)) {
+        if (keys == null || yaws == null || keys.length != task.ticks() || yaws.length != task.ticks() || !finite(yaws) || !task.lands(keys, yaws)) {
             synchronized (this) {
                 wrong++;
             }
@@ -113,7 +140,7 @@ public final class RouteSmoothing {
         }
         Way way = new Way(keys.clone(), yaws.clone(), rank(keys, yaws));
         synchronized (this) {
-            if (way.worth >= least - GAIN) return;
+            if (!(way.worth < least - GAIN)) return;
             least = way.worth;
             waiting = way;
         }

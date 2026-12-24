@@ -262,4 +262,53 @@ public class RouteKeptPressTest {
     public void anUnprovenRouteFoundBeforeThePressStartsTheSearch() throws Exception {
         assertNotEquals(RouteKeptRun.SOURCE, pressAfterLooking(false, "d"));
     }
+
+    @Test
+    public void theSearchBeforeThePressEndsAtItsShareAndNeverStartsAgain() {
+        Rig rig = new Rig(new RouteStore(null, "a"), idle(LEAD));
+        RouteKeeper.Ask ask = rig.controller.endAsk();
+        RouteBefore look = new RouteBefore(new ArrayWorldAccess(rig.world, rig.game), new RouteCrew(), rig.controller.keeper(), 300);
+        RouteHelperWire.State state = new RouteHelperWire.State();
+        boolean[] forgotten = new boolean[1];
+        look.begin(ask, null, known -> new RouteRun() {
+            @Override
+            public RouteHelperWire.State state() {
+                return state;
+            }
+
+            @Override
+            public boolean broken() {
+                return false;
+            }
+
+            @Override
+            public RouteHelperWire.Route take() {
+                return null;
+            }
+
+            @Override
+            public void stop() {
+            }
+
+            @Override
+            public void forget() {
+                forgotten[0] = true;
+            }
+        });
+        state.coreSeconds = RouteBefore.MOST_CORE - 1.0;
+        look.poll();
+        assertTrue(look.running());
+        state.coreSeconds = RouteBefore.MOST_CORE + 1.0;
+        look.poll();
+        assertFalse(look.running());
+        assertTrue(forgotten[0]);
+        assertTrue(look.had(rig.controller.endAsk()));
+        Rig moved = new Rig(new RouteStore(null, "a"), idle(LEAD + 1));
+        moved.game.setStartPosition(new Vec3dCore(0.7, 0.0, 0.5));
+        RouteKeeper.Ask other = moved.controller.endAsk();
+        assertNotEquals(ask.start, other.start);
+        assertEquals(ask.goal, other.goal);
+        assertTrue(look.had(other));
+        assertFalse(new RouteBefore(new ArrayWorldAccess(rig.world, rig.game), new RouteCrew(), rig.controller.keeper(), 300).had(other));
+    }
 }

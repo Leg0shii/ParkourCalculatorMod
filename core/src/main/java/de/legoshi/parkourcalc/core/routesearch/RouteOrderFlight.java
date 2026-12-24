@@ -568,6 +568,7 @@ final class RouteOrderFlight {
             for (int i = 0; i < to.run; i++, k++) {
                 stands.set(k, map.surfaces[at.surface].rects);
                 sneaks[k] = false;
+                bars[k] = false;
                 tick(k, y[k], push, PlanReach.DRAG * slip, number);
                 runs[k] = true;
             }

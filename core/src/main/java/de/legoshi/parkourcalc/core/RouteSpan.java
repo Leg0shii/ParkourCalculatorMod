@@ -42,6 +42,7 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
     private RouteWindow.Mode mode = RouteWindow.Mode.EXTEND;
     private RouteWindow.Mode searched = RouteWindow.Mode.EXTEND;
     private int searchedFrom = NONE;
+    private boolean stoodOnGoal = true;
     private int before;
     private boolean[] groundAfter = new boolean[0];
     private Supplier<Set<Integer>> selection = Collections::emptySet;
@@ -129,11 +130,15 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
 
     private boolean standsOnGoal(int row) {
         TickState at = states.apply(row);
-        if (at == null) return true;
-        for (Constraint c : goalConstraints(row)) {
+        if (at != null) stoodOnGoal = at.onGround && holds(goalConstraints(row), at);
+        return stoodOnGoal;
+    }
+
+    private static boolean holds(List<Constraint> goal, TickState at) {
+        for (Constraint c : goal) {
             if (!ConstraintShapes.satisfied(c, at.position)) return false;
         }
-        return at.onGround;
+        return true;
     }
 
     private int pendingStart() {
@@ -174,7 +179,9 @@ final class RouteSpan implements RouteWindow.Host, AngleSolverTable.RouteMarks, 
         if (!shown() || search.isRunning()) return NONE;
         if (keepsSelection(selectedRows)) return NONE;
         if (mode != RouteWindow.Mode.EXTEND) return end();
-        return hasPendingGoal() || isLanding(lastRow()) && startsRightBefore(lastRow()) ? lastRow() : nextGoal();
+        if (!hasPendingGoal() && !(isLanding(lastRow()) && startsRightBefore(lastRow()))) return nextGoal();
+        search.endsAt(lastRow());
+        return lastRow();
     }
 
     @Override
