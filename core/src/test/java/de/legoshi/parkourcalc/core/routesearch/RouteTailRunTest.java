@@ -9,6 +9,7 @@ import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
+import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -26,6 +27,13 @@ public class RouteTailRunTest {
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
     private static final int LONG = 5;
     private static final int WAYS = 8;
+
+    private static List<RouteTailRun.Arrival> landings(RouteTailRun run) {
+        List<RouteTailRun.Arrival> out = new ArrayList<RouteTailRun.Arrival>();
+        run.landings(WAYS, out::add);
+        out.sort(Comparator.comparingInt(a -> a.keys.length));
+        return out;
+    }
 
     @Test
     public void takesTheWholeBlockForItsRunUp() {
@@ -78,7 +86,7 @@ public class RouteTailRunTest {
         world.set(LONG + 3, 1, 0, STONE);
         world.set(LONG + 2, 1, 0, LADDER);
         AABB target = new AABB(new Vec3dCore(LONG + 2.7, 2.0, -0.3), new Vec3dCore(LONG + 4.3, 2.0, 1.3));
-        List<RouteTailRun.Arrival> ways = new RouteTailRun(tick -> world, standing(2.5, 0.5), Collections.singletonList(top(1)), target, 1, () -> false).landings(WAYS);
+        List<RouteTailRun.Arrival> ways = landings(new RouteTailRun(tick -> world, standing(2.5, 0.5), Collections.singletonList(top(1)), target, 1, () -> false));
         assertFalse(ways.isEmpty());
         assertEquals(2.0, ways.get(0).player.posY, 0.0);
     }
@@ -102,7 +110,7 @@ public class RouteTailRunTest {
         FastWorld world = world();
         AABB far = new AABB(new Vec3dCore(LONG + 9.7, 1.0, -0.3), new Vec3dCore(LONG + 11.3, 1.0, 1.3));
         RouteTailRun run = new RouteTailRun(tick -> world, standing(2.5, 0.5), Collections.singletonList(top(1)), far, 1, () -> false).quick(200_000L, true);
-        assertTrue(run.landings(WAYS).isEmpty());
+        assertTrue(landings(run).isEmpty());
         assertTrue(run.miss > 1.0);
     }
 
@@ -116,8 +124,8 @@ public class RouteTailRunTest {
         AABB half = new AABB(new Vec3dCore(-0.3, 0.5, -0.3), new Vec3dCore(LONG - 0.7, 0.5, 1.3));
         AABB target = new AABB(new Vec3dCore(LONG + 4.4, 1.0, -0.3), new Vec3dCore(LONG + 5.3, 1.0, 1.3));
         FastPlayer start = standing(4.5, 0.5);
-        assertTrue(new RouteTailRun(tick -> world, start, Collections.singletonList(block), target, 1, () -> false).landings(WAYS).isEmpty());
-        List<RouteTailRun.Arrival> ways = new RouteTailRun(tick -> world, start, Arrays.asList(block, half), target, 1, () -> false).landings(WAYS);
+        assertTrue(landings(new RouteTailRun(tick -> world, start, Collections.singletonList(block), target, 1, () -> false)).isEmpty());
+        List<RouteTailRun.Arrival> ways = landings(new RouteTailRun(tick -> world, start, Arrays.asList(block, half), target, 1, () -> false));
         assertFalse(ways.isEmpty());
         assertEquals(1.0, ways.get(0).player.posY, 0.0);
     }
@@ -125,7 +133,7 @@ public class RouteTailRunTest {
     private static List<RouteTailRun.Arrival> quick(FastWorld world, FastPlayer start, AABB block, AABB target) {
         List<RouteTailRun.Arrival> ways = new ArrayList<RouteTailRun.Arrival>();
         for (int seed = 0; seed < 5; seed++) {
-            ways.addAll(new RouteTailRun(tick -> world, start, Collections.singletonList(block), target, seed, () -> false).quick(200_000L, true).landings(WAYS));
+            ways.addAll(landings(new RouteTailRun(tick -> world, start, Collections.singletonList(block), target, seed, () -> false).quick(200_000L, true)));
         }
         return ways;
     }
@@ -140,7 +148,7 @@ public class RouteTailRunTest {
 
     private static List<RouteTailRun.Arrival> ways(FastWorld world, FastPlayer start, int wide) {
         AABB target = new AABB(new Vec3dCore(LONG + 3.7, 1.0, -0.3), new Vec3dCore(LONG + 5.3, 1.0, 1.3));
-        return new RouteTailRun(tick -> world, start, Collections.singletonList(top(wide)), target, 1, () -> false).landings(WAYS);
+        return landings(new RouteTailRun(tick -> world, start, Collections.singletonList(top(wide)), target, 1, () -> false));
     }
 
     private static boolean jumps(FastWorld world, FastPlayer from) {

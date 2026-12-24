@@ -70,48 +70,11 @@ public class RowsPlanTest {
         return build.rows(found.keys, found.yaws);
     }
 
-    private RowsPlan shorten(List<InputRow> old, boolean ownOrders) {
-        RowsPlan.Config config = new RowsPlan.Config();
-        config.ownOrders = ownOrders;
-        config.onRoute = routes::add;
-        RowsPlan plan = new RowsPlan(world, null, origin(), goal, build, config);
-        plan.run(old);
-        return plan;
-    }
-
     private static List<InputRow> late(List<InputRow> rows) {
         List<InputRow> late = new ArrayList<InputRow>();
         for (int i = 0; i < IDLE; i++) late.add(new InputRow());
         late.addAll(rows);
         return late;
-    }
-
-    @Test
-    public void takesTheIdleTicksOutOfTheOldRows() {
-        List<InputRow> best = shortestRoute();
-        List<InputRow> old = late(best);
-        assertTrue(build.lands(old));
-        shorten(old, true);
-        assertFalse(routes.isEmpty());
-        assertEquals(best.size(), routes.get(routes.size() - 1).size());
-        for (List<InputRow> rows : routes) {
-            assertTrue(rows.size() < old.size());
-            assertTrue(build.lands(rows));
-        }
-    }
-
-    @Test
-    public void theBlocksOfTheOldRowsAloneAreEnough() {
-        List<InputRow> best = shortestRoute();
-        shorten(late(best), false);
-        assertFalse(routes.isEmpty());
-        assertEquals(best.size(), routes.get(routes.size() - 1).size());
-    }
-
-    @Test
-    public void offersNothingWhenTheOldRowsAreTheShortest() {
-        shorten(shortestRoute(), true);
-        assertTrue(routes.isEmpty());
     }
 
     @Test

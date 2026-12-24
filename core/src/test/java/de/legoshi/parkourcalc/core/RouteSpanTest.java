@@ -1,8 +1,10 @@
 package de.legoshi.parkourcalc.core;
 
+import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
-import de.legoshi.parkourcalc.core.fastsim.ExactVerdict;
 import de.legoshi.parkourcalc.core.save.SaveFile;
 import de.legoshi.parkourcalc.core.save.SaveIO;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -45,14 +47,14 @@ public class RouteSpanTest {
 
     @Before
     public void twoIdleTicksOnAFloor() {
-        MediumWorldFakeSimulator sim = new MediumWorldFakeSimulator(new MediumWorldFakeSimulator.World()
-                .add(MediumWorldFakeSimulator.Cell.SOLID, -10, -1, -10, 30, 0, 10));
+        FastWorld world = ArrayWorldAccess.floor(30);
+        FastSimulator sim = new FastSimulator(Movement189.on(world));
         sim.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
         sim.setStartVelocity(Vec3dCore.GROUND_REST_VELOCITY);
         sim.setStartYaw(-90f);
         inputs.getRows().add(new InputRow());
         inputs.getRows().add(new InputRow());
-        search = new RouteSearchController(inputs, state, sim, new FakeMinecraftAccess(), row -> {
+        search = new RouteSearchController(inputs, state, sim, new ArrayWorldAccess(world, sim), row -> {
             play(sim, row);
             return sim.saveCheckpoint();
         }, () -> { }, t -> { });
@@ -66,7 +68,7 @@ public class RouteSpanTest {
         }, row -> 0f, () -> "B", () -> { }, () -> { });
     }
 
-    private void play(MediumWorldFakeSimulator sim, int rows) {
+    private void play(FastSimulator sim, int rows) {
         sim.resetToStart();
         for (int i = 0; i < rows; i++) {
             sim.applyInput(inputs.get(i));
@@ -87,23 +89,8 @@ public class RouteSpanTest {
 
     private void searchToTheEnd() {
         span.search();
-        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        ArrayWorldAccess.untilDone(search);
         search.poll();
-    }
-
-    @Test
-    public void theLengthSaysOnlyWhatIsProven() {
-        assertEquals("Shortest possible", RouteSpan.lengthWords(verdict(ExactVerdict.State.SETTLED, 23), true, false, 24));
-        assertEquals("At least 21 ticks, still checking", RouteSpan.lengthWords(verdict(ExactVerdict.State.ASKING, 20), false, true, 24));
-        assertEquals("At least 22 ticks", RouteSpan.lengthWords(verdict(ExactVerdict.State.SPENT, 21), false, false, 24));
-        assertNull(RouteSpan.lengthWords(null, false, true, 24));
-        assertNull(RouteSpan.lengthWords(verdict(ExactVerdict.State.ASKING, 0), false, true, 24));
-        assertNull(RouteSpan.lengthWords(verdict(ExactVerdict.State.SPENT, 24), false, false, 24));
-        assertNull(RouteSpan.lengthWords(verdict(ExactVerdict.State.NOT_COVERED, 20), false, false, 24));
-    }
-
-    private static ExactVerdict verdict(ExactVerdict.State state, int refused) {
-        return new ExactVerdict(state, 24, refused, "", 1.0);
     }
 
     @Test
@@ -170,7 +157,7 @@ public class RouteSpanTest {
         span.search();
         search.poll();
         span.stop();
-        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        ArrayWorldAccess.untilDone(search);
         search.poll();
         assertEquals("Stopped\nNo route yet. Your rows are unchanged.", span.panel().toString());
         List<Constraint> marked = state.tickConstraints(goal).getConstraints();

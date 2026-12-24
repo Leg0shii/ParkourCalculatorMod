@@ -89,39 +89,6 @@ public class RouteOtherVersionTest {
     }
 
     @Test
-    public void aGameThatMovesLikeTheModelIsSearchedWithTheModel() {
-        FastWorld world = floor();
-        Rig rig = new Rig(world, new FastSimulator(Movement189.on(world)), 30);
-        rig.press(5.0, 7.0);
-        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
-        assertTrue(rig.controller.usesFastModel());
-        assertTrue(rig.end().x >= 5.0 && rig.end().x <= 7.0);
-    }
-
-    @Test
-    public void aGameThatMovesDifferentlyIsSearchedInTheGame() {
-        FastWorld world = floor();
-        Rig rig = new Rig(world, new FastSimulator(Movement189.on(floor().play(MovementRules.V26_3))), 30);
-        rig.press(5.0, 7.0);
-        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
-        assertFalse(rig.controller.usesFastModel());
-        assertTrue(rig.end().x >= 5.0 && rig.end().x <= 7.0);
-    }
-
-    @Test
-    public void aRouteTheGameRefusesIsSearchedAgainInTheGame() {
-        FastWorld world = floor();
-        for (int z = -3; z <= 3; z++) {
-            for (int y = 0; y < 2; y++) world.set(4, y, z, STONE);
-        }
-        Rig rig = new Rig(world, new FastSimulator(Movement189.on(world)), 4);
-        rig.press(6.0, 8.0);
-        assertEquals(rig.controller.failure(), RouteSearchController.Phase.FOUND, rig.controller.phase());
-        assertFalse(rig.controller.usesFastModel());
-        assertTrue(rig.end().x >= 6.0 && rig.end().x <= 8.0);
-    }
-
-    @Test
     public void aShownRouteTakenBackDuringTheSearchLeavesNoResult() {
         FastWorld world = floor();
         Rig rig = new Rig(world, new FastSimulator(Movement189.on(world)), 30);

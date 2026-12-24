@@ -66,7 +66,7 @@ public class RouteChainSwimTest {
         assertFalse(search(world, start).found());
         world.set(5, 1, 0, WATER);
         RouteChain.Result found = search(world, start);
-        assertTrue(found.note, found.found());
+        assertTrue(found.found());
         Movement189 movement = new Movement189(world);
         FastPlayer p = start.copy();
         for (int i = 0; i < found.keys.length; i++) {

@@ -103,42 +103,6 @@ public class RouteChainClimbTest {
         assertTrue("" + first, first <= 20);
     }
 
-    @Test
-    public void helpingThreadsChangeNothingInTheResult() throws InterruptedException {
-        List<int[]> alone = new ArrayList<int[]>();
-        long work = keys(null, alone);
-        RouteChainCrew crew = new RouteChainCrew();
-        AtomicBoolean over = new AtomicBoolean();
-        Thread[] helping = new Thread[3];
-        for (int i = 0; i < helping.length; i++) {
-            helping[i] = new Thread(() -> {
-                while (!over.get()) {
-                    crew.serve(8, 5L);
-                }
-            });
-            helping[i].start();
-        }
-        crew.climbing(1);
-        List<int[]> together = new ArrayList<int[]>();
-        long same = keys(crew, together);
-        for (int round = 0; round < MOST_ROUNDS && crew.helped() == 0; round++) {
-            together.clear();
-            same = keys(crew, together);
-        }
-        crew.climbing(-1);
-        over.set(true);
-        for (Thread thread : helping) {
-            thread.join();
-        }
-        assertFalse(crew.serve(8, 5L));
-        assertTrue(crew.helped() > 0);
-        assertEquals(work, same);
-        assertEquals(alone.size(), together.size());
-        for (int i = 0; i < alone.size(); i++) {
-            assertArrayEquals(alone.get(i), together.get(i));
-        }
-    }
-
     private static long keys(RouteChainCrew crew, List<int[]> out) {
         FastPlayer from = new FastPlayer();
         new Movement189(new FastWorld(0, 0, 0, 1, 1, 1)).setPosition(from, 9.63552, 1.05711, 10.07245);

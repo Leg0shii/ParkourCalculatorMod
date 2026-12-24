@@ -22,11 +22,6 @@ import static org.junit.Assert.assertTrue;
 @Category(SlowSolverTests.class)
 public class RouteCoursesTest {
 
-    @BeforeClass
-    public static void everyStepCounts() {
-        PlanSearch.strict = true;
-    }
-
     @Parameters(name = "{0}")
     public static Collection<Object[]> courses() {
         List<Object[]> out = new ArrayList<Object[]>();

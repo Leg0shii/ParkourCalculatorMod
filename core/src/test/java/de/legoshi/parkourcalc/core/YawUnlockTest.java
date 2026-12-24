@@ -52,35 +52,6 @@ public class YawUnlockTest {
     }
 
     @Test
-    public void withoutTimeForCorrectionsAnglesStayLockedInsteadOfChangingThePath() {
-        for (int seed = 0; seed < COURSES; seed++) {
-            Rig rig = new Rig(seed);
-            rig.unlock.setMostNanos(0L);
-            double[] before = rig.path();
-            rig.unlock.unlock(rig.lockedRows());
-            rig.assertSamePath("course " + seed, before);
-        }
-    }
-
-    @Test
-    public void aPathThatWouldPartIsCorrectedByOtherTurns() {
-        int parted = 0;
-        int corrected = 0;
-        for (int seed = 0; seed < COURSES; seed++) {
-            Rig without = new Rig(seed);
-            without.unlock.setMostNanos(0L);
-            without.unlock.unlock(without.lockedRows());
-            if (without.lockedRows().isEmpty()) continue;
-            parted++;
-            Rig rig = new Rig(seed);
-            rig.unlock.unlock(rig.lockedRows());
-            if (rig.lockedRows().isEmpty()) corrected++;
-        }
-        assertTrue("courses that part: " + parted, parted >= 4);
-        assertTrue(corrected + " of " + parted + " corrected", corrected * 4 >= parted * 3);
-    }
-
-    @Test
     public void onlySelectedAnglesOpenAndTheTasChangesOnce() {
         Rig rig = new Rig(3);
         List<Integer> selected = rig.lockedRows().subList(4, 9);

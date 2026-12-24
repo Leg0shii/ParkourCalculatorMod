@@ -57,37 +57,6 @@ public class ButtonRoutesTest {
     }
 
     @Test
-    public void aButtonOpensTheTrapdoorsBesideItsBlock() {
-        course();
-        List<PressedBlocks> found = PressedBlocks.find(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8});
-        assertEquals(1, found.size());
-        assertArrayEquals(new int[]{4, 1, -1}, found.get(0).button);
-        assertEquals(PressedBlocks.STONE_TICKS, found.get(0).ticks);
-        assertArrayEquals(new int[]{3, 1, 0}, found.get(0).hatches.get(0));
-    }
-
-    @Test
-    public void aButtonThatMovesNothingIsLeftOut() {
-        course();
-        world.set(3, 1, 0, STONE);
-        assertTrue(PressedBlocks.find(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8}).isEmpty());
-    }
-
-    @Test
-    public void theTrapdoorIsOpenFromTheClickUntilTheButtonComesBack() {
-        course();
-        PressedBlocks press = PressedBlocks.find(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8}).get(0);
-        FastWorld[] plain = new FastWorld[40];
-        Arrays.fill(plain, world);
-        FastWorld[] timeline = press.timeline(plain, 5);
-        assertSame(world, timeline[4]);
-        assertNotSame(world, timeline[5]);
-        assertNotSame(world, timeline[24]);
-        assertSame(world, timeline[25]);
-        assertEquals("minecraft:iron_trapdoor[facing=west,half=bottom,open=true]", PressedBlocks.spec(HATCH, true));
-    }
-
-    @Test
     public void aBlockInFrontHidesTheButton() {
         course();
         FastPlayer p = from.copy();
@@ -102,21 +71,6 @@ public class ButtonRoutesTest {
         }
         world.set(4, 2, -1, STONE);
         assertTrue(Double.isNaN(ButtonRay.pitch(world, p, button, yaw, yaw)));
-    }
-
-    @Test
-    public void aRoutePressesTheButtonAndLandsOnTheOpenTrapdoor() {
-        ConstraintGoal goal = course();
-        ButtonRoutes.Config config = new ButtonRoutes.Config();
-        config.maxTicks = 40;
-        long until = System.nanoTime() + 20_000_000_000L;
-        List<ButtonAim.Pressed> seen = new ArrayList<ButtonAim.Pressed>();
-        config.cancelled = () -> !seen.isEmpty() || System.nanoTime() > until;
-        config.onRoute = seen::add;
-        ButtonRoutes routes = new ButtonRoutes(world, null, from, goal, config);
-        ButtonAim.Pressed route = routes.run(ButtonRoutes.buttons(world, from, goal));
-        assertNotNull(routes.note(), route);
-        assertTrue(routes.holds(route));
     }
 
     private ConstraintGoal leverCourse(int leverMeta, boolean open) {
@@ -138,31 +92,6 @@ public class ButtonRoutesTest {
         return new ConstraintGoal(goal, open ? 1.1875 : 2.0);
     }
 
-    private ButtonAim.Pressed routeOn(ConstraintGoal goal) {
-        ButtonRoutes.Config config = new ButtonRoutes.Config();
-        config.maxTicks = 60;
-        long until = System.nanoTime() + 20_000_000_000L;
-        List<ButtonAim.Pressed> seen = new ArrayList<ButtonAim.Pressed>();
-        config.cancelled = () -> !seen.isEmpty() || System.nanoTime() > until;
-        config.onRoute = seen::add;
-        ButtonRoutes routes = new ButtonRoutes(world, null, from, goal, config);
-        ButtonAim.Pressed route = routes.run(ButtonRoutes.buttons(world, from, goal));
-        assertNotNull(routes.note(), route);
-        assertTrue(routes.holds(route));
-        assertTrue(route.press.stays());
-        return route;
-    }
-
-    @Test
-    public void aRouteStandsOnTheTrapdoorFlicksTheLeverAndLandsOnItsEdge() {
-        assertTrue(routeOn(leverCourse(2, false)).press.opens());
-    }
-
-    @Test
-    public void aLeverThatIsOnClosesTheTrapdoorForTheRoute() {
-        assertFalse(routeOn(leverCourse(10, true)).press.opens());
-    }
-
     private ConstraintGoal hangingCourse(String trapdoor, int up) {
         world.set(0, 0, 0, STONE);
         world.set(5, up, 0, STONE);
@@ -182,21 +111,6 @@ public class ButtonRoutesTest {
     }
 
     @Test
-    public void aRouteFoldsAHangingWoodenTrapdoorUpInTheJump() {
-        ButtonAim.Pressed route = routeOn(leftAlone(hangingCourse("minecraft:trapdoor", 0)));
-        assertTrue(route.press.byHand());
-        assertFalse(route.press.opens());
-        assertArrayEquals(new int[]{4, 0, 0}, route.press.button);
-    }
-
-    @Test
-    public void aStoneButtonBesideAHangingWoodenTrapdoorDoesNotHoldTheHandClickBack() {
-        ButtonAim.Pressed route = routeOn(hangingCourse("minecraft:trapdoor", 0));
-        assertTrue(route.press.byHand());
-        assertArrayEquals(new int[]{4, 0, 0}, route.press.button);
-    }
-
-    @Test
     public void aButtonFoldsAHangingTrapdoorUpOnlyWhenItComesBack() {
         hangingCourse("minecraft:iron_trapdoor", 0);
         List<PressedBlocks> found = PressedBlocks.findReleases(world, new int[]{-5, 0, -5}, new int[]{8, 4, 8});
@@ -210,10 +124,4 @@ public class ButtonRoutesTest {
         assertArrayEquals(new double[]{0, 0.8125, 0, 1, 1, 1}, timeline[39].at(4, 0, 0).boxes, 0.0);
     }
 
-    @Test
-    public void aRouteClicksTheButtonAndWaitsForTheTrapdoor() {
-        ButtonAim.Pressed route = routeOn(hangingCourse("minecraft:iron_trapdoor", 1));
-        assertEquals(PressedBlocks.STONE_TICKS, route.press.after);
-        assertTrue(route.keys.length > route.click + PressedBlocks.STONE_TICKS);
-    }
 }

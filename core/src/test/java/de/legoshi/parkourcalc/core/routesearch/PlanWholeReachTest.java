@@ -13,9 +13,16 @@ public class PlanWholeReachTest {
 
     private static final double SLACK = 1.0e-6;
 
+    private static void open(PlanWholeReach reach, int ticks) {
+        for (int axis = 0; axis < 2; axis++) {
+            Arrays.fill(reach.low[axis], 0, ticks + 1, -Double.MAX_VALUE);
+            Arrays.fill(reach.high[axis], 0, ticks + 1, Double.MAX_VALUE);
+        }
+    }
+
     private static void assertHolds(PlanWholePath path, String name) {
         PlanWholeReach reach = new PlanWholeReach(path.n);
-        reach.open(path.n);
+        open(reach, path.n);
         for (int axis = 0; axis < 2; axis++) {
             System.arraycopy(path.low[axis], 0, reach.low[axis], 0, path.n + 1);
             System.arraycopy(path.high[axis], 0, reach.high[axis], 0, path.n + 1);
@@ -86,7 +93,7 @@ public class PlanWholeReachTest {
     @Test
     public void refusesWhatIsTooFar() {
         PlanWholeReach reach = new PlanWholeReach(3);
-        reach.open(3);
+        open(reach, 3);
         double farthest = 0.1 * (1.0 + 1.91 + 1.0 + 0.91 * 1.91);
         reach.low[0][3] = farthest - 1.0e-6;
         assertTrue(reach.run(straight(3, 0.1), 0, 0.0));
@@ -105,7 +112,7 @@ public class PlanWholeReachTest {
         chain.freeX[3] = chain.freeX[2] + 0.91 * 0.273;
         chain.slides[1] = true;
         PlanWholeReach reach = new PlanWholeReach(3);
-        reach.open(3);
+        open(reach, 3);
         assertTrue(reach.run(chain, 0, 0.0));
         assertEquals(0.32 + PlanWholeChain.SLIDE, reach.most[0][2], 1.0e-9);
         assertEquals(0.28 + PlanWholeChain.SLIDE, reach.least[0][2], 1.0e-9);

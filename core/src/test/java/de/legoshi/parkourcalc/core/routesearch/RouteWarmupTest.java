@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import org.junit.Test;
 
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -12,14 +13,14 @@ public class RouteWarmupTest {
     @Test
     public void aCancelledWarmupDoesNothing() {
         long from = System.nanoTime();
-        assertEquals(0, RouteWarmup.run(10_000_000_000L, 2, new AtomicBoolean(true)));
+        assertEquals(0, RouteWarmup.run(MovementRules.V1_8_9, 10_000_000_000L, 2, new AtomicBoolean(true)));
         assertTrue(System.nanoTime() - from < 2_000_000_000L);
     }
 
     @Test
     public void theWarmupEndsNearItsBudget() {
         long from = System.nanoTime();
-        int found = RouteWarmup.run(1_500_000_000L, 2, new AtomicBoolean());
+        int found = RouteWarmup.run(MovementRules.V1_8_9, 1_500_000_000L, 2, new AtomicBoolean());
         assertTrue(found >= 0);
         assertTrue(System.nanoTime() - from < 6_000_000_000L);
     }
@@ -31,7 +32,7 @@ public class RouteWarmupTest {
         Thread run = new Thread(new Runnable() {
             @Override
             public void run() {
-                RouteWarmup.run(30_000_000_000L, 2, cancel);
+                RouteWarmup.run(MovementRules.V1_8_9, 30_000_000_000L, 2, cancel);
                 ended[0] = System.nanoTime();
             }
         });

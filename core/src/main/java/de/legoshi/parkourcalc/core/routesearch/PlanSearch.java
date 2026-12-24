@@ -101,6 +101,7 @@ public final class PlanSearch {
         public int mostStarts = 200;
         public int rounds = 12;
         public int mostTouches = 12;
+        public boolean rareMoves;
         public boolean whole = true;
         public boolean ownOrders = true;
         public boolean waterBeside = true;
@@ -857,7 +858,7 @@ public final class PlanSearch {
     }
 
     private boolean odd() {
-        return PlanMovesRare.asked(false) && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && (map.ladders.length > 0 || PlanMovesDucks.may(map));
+        return config.rareMoves && config.ownOrders && !config.siblings && !config.slices && config.end == null && config.near == null && config.kept == null && config.shifted == null && config.spare < 0 && (map.ladders.length > 0 || PlanMovesDucks.may(map));
     }
 
     private Task strange() {

@@ -14,10 +14,18 @@ public class FastWorldCopyTest {
             BlockKind.of("minecraft:slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1})
     };
 
+    private static FastWorld floor() {
+        FastWorld world = new FastWorld(-24, 0, -24, 24, 6, 24);
+        for (int x = -24; x <= 24; x++) {
+            for (int z = -24; z <= 24; z++) world.set(x, 0, z, KINDS[0]);
+        }
+        return world;
+    }
+
     @Test
     public void aChangeStaysInTheWorldItWasMadeIn() {
         Random random = new Random(11L);
-        FastWorld[] worlds = {TurnSmoothTest.floor(), null, null, null};
+        FastWorld[] worlds = {floor(), null, null, null};
         BlockKind[][][][] known = new BlockKind[worlds.length][][][];
         known[0] = all(worlds[0]);
         for (int i = 1; i < worlds.length; i++) {

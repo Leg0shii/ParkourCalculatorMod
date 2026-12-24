@@ -7,10 +7,6 @@ final class PlanMovesRare {
     private PlanMovesRare() {
     }
 
-    static boolean asked(boolean proves) {
-        return proves;
-    }
-
     static boolean on(String move) {
         return !"false".equals(System.getProperty("pkc.plan." + move));
     }

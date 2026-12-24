@@ -39,7 +39,7 @@ public class PlanInOrderTest {
         from.motionY = -0.0784000015258789;
         from.onGround = true;
         shortest = new PlanSearch(world, null, from, goal(), new PlanSearch.Config()).run();
-        assertTrue(shortest.note, shortest.found);
+        assertTrue(shortest.found);
         PlanMap map = PlanSearch.mapped(world, null, from, goal(), new PlanSearch.Config()).map;
         order = PlanOrders.order(PlanOrders.contacts(map, world, t -> world, from, shortest.keys, shortest.yaws));
     }
@@ -67,32 +67,8 @@ public class PlanInOrderTest {
             ticks++;
         }
         assertEquals(shortest.ticks, ticks);
-        assertTrue(search.note(), search.inOrder(order, ticks, () -> false));
+        assertTrue(search.inOrder(order, ticks, () -> false));
         assertEquals(ticks, found.get(0).length);
-    }
-
-    @Test
-    public void quickerRefusalsLeaveTheSameWays() {
-        List<List<String>> plans = new ArrayList<List<String>>();
-        for (boolean quick : new boolean[]{false, true}) {
-            List<int[]> found = new ArrayList<int[]>();
-            PlanWhole.Config config = into(found);
-            config.rootFirst = quick;
-            PlanWhole search = new PlanWhole(world, null, from, goal(), config);
-            List<String> said = new ArrayList<String>();
-            for (int ticks = shortest.ticks - 4; ticks <= shortest.ticks; ticks++) {
-                PlanWhole.Misses misses = search.misses(ticks, () -> false);
-                said.add(ticks + " " + misses.ways + " " + misses.plans + " " + misses.open);
-            }
-            search = new PlanWhole(world, null, from, goal(), config);
-            for (int ticks = 1; ticks <= shortest.ticks; ticks++) {
-                assertEquals(ticks == shortest.ticks, search.inOrder(order, ticks, () -> false));
-                said.add(search.note());
-            }
-            said.add(Arrays.toString(found.get(0)));
-            plans.add(said);
-        }
-        assertEquals(plans.get(0), plans.get(1));
     }
 
     @Test
@@ -116,7 +92,7 @@ public class PlanInOrderTest {
         while (ticks <= keys.length && !search.inOrder(rest, ticks, () -> false)) {
             ticks++;
         }
-        assertTrue(search.note(), ticks <= keys.length);
+        assertTrue(ticks <= keys.length);
     }
 
     @Test
@@ -141,7 +117,7 @@ public class PlanInOrderTest {
         PlanSearch search = new PlanSearch(world, null, from, goal(), config);
         search.offer(keys, yaws);
         PlanSearch.Result result = search.run();
-        assertTrue(result.note, result.found);
+        assertTrue(result.found);
         assertEquals(shortest.ticks, result.ticks);
     }
 

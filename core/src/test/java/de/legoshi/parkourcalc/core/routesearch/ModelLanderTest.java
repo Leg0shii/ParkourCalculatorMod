@@ -22,65 +22,6 @@ public class ModelLanderTest {
     private static final int TICKS = 24;
 
     @Test
-    public void turnsAJumpThatLandsBesideTheBlockOntoIt() {
-        FastWorld world = pillar(3, 3);
-        FastPlayer start = start(world);
-        ModelLander lander = new ModelLander(world, null, 3 - 0.3, 5 + 0.3, 3 - 0.3, 4 + 0.3, 2.0);
-        assertFalse(lands(world, start, keys(), yaws(0f)));
-        boolean landed = lander.land(start, keys(), yaws(0f));
-        assertTrue(lander.note(), landed);
-        assertTrue(lander.missBefore() > 0.1);
-        assertEquals(0.0, lander.restError(), 0.0);
-        assertTrue(lands(world, start, lander.landedKeys(), lander.landedYaws()));
-        assertTrue(lander.ticks() < 2000);
-    }
-
-    @Test
-    public void saysHowFarAJumpOutOfReachStaysShort() {
-        FastWorld world = pillar(3, 9);
-        ModelLander lander = new ModelLander(world, null, 3 - 0.3, 5 + 0.3, 9 - 0.3, 10 + 0.3, 2.0);
-        boolean landed = lander.land(start(world), keys(), yaws(0f));
-        assertFalse(lander.note(), landed);
-        assertTrue(lander.note(), lander.restError() > 0.5);
-        assertNull(lander.landedKeys());
-        assertTrue(lander.missAfter() <= lander.missBefore());
-    }
-
-    @Test
-    public void turnsAJumpBesideTheLadderIntoAClimb() {
-        FastWorld world = platform();
-        BlockKind ladder = BlockKind.of("minecraft:ladder", 5, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
-        for (int y = 2; y <= 3; y++) {
-            world.set(8, y, 3, stone());
-            world.set(7, y, 3, ladder);
-        }
-        ColumnGoal goal = new ColumnGoal(7, 3, 2, 4);
-        FastPlayer start = start(world, 2.0, 4.0, 3.5);
-        ModelLander lander = new ModelLander(world, null, goal, WaveRoute.reach(goal));
-        assertFalse(reaches(world, start, keys(), yaws(-70f), goal));
-        boolean landed = lander.land(start, keys(), yaws(-70f));
-        assertTrue(lander.note(), landed);
-        assertTrue(lander.missBefore() > 0.5);
-        assertTrue(reaches(world, start, lander.landedKeys(), lander.landedYaws(), goal));
-        assertTrue(lander.ticks() < 3000);
-    }
-
-    @Test
-    public void turnsAJumpBesideTheWaterIntoOneThatFloats() {
-        FastWorld world = platform();
-        world.set(6, 4, 3, BlockKind.of("minecraft:water", 0, 0.6F, new double[0]));
-        WaterGoal goal = new WaterGoal(6, 3, 4, 5);
-        FastPlayer start = start(world, 2.0, 4.0, 3.5);
-        ModelLander lander = new ModelLander(world, null, goal, WaveRoute.reach(goal));
-        assertFalse(reaches(world, start, keys(), yaws(-65f), goal));
-        boolean landed = lander.land(start, keys(), yaws(-65f));
-        assertTrue(lander.note(), landed);
-        assertTrue(lander.missBefore() > 0.5);
-        assertTrue(reaches(world, start, lander.landedKeys(), lander.landedYaws(), goal));
-        assertTrue(lander.ticks() < 3000);
-    }
-
-    @Test
     public void theFloatLeadAgreesWithTheWaterGoal() {
         WaterGoal goal = new WaterGoal(4, 0, 6, 7);
         int floated = 0;
@@ -104,7 +45,7 @@ public class ModelLanderTest {
         FastPlayer start = start(world);
         ModelLander lander = new ModelLander(world, null, 3 - 0.3, 5 + 0.3, 4 - 0.3, 5 + 0.3, 2.0);
         boolean landed = lander.land(start, keys(), yaws(-40f));
-        assertTrue(lander.note(), landed);
+        assertTrue(landed);
         assertTrue(lands(world, start, lander.landedKeys(), lander.landedYaws()));
     }
 

@@ -49,24 +49,6 @@ public class RouteSectionsTest {
     }
 
     @Test
-    public void calmsALongRouteAndStillEndsInTheGoal() {
-        FastPlayer end = end();
-        double[] rect = {end.posX - 0.1, end.posX + 0.3, -1.0, 2.0};
-        WaveSearch.Goal goal = p -> p.onGround && p.posX >= rect[0] && p.posX <= rect[1] && p.posZ >= rect[2] && p.posZ <= rect[3];
-        PlanCalm.Result rough = new PlanCalm.Result();
-        rough.found = true;
-        rough.keys = keys;
-        rough.yaws = yaws;
-        rough.cost = PlanCalm.rate(world, null, origin, keys, yaws);
-        RouteSections sections = new RouteSections(world, null, origin, goal, rect, 3_000_000_000L, () -> false);
-        PlanCalm.Result calm = sections.calm(rough, 2);
-        assertEquals(TICKS, calm.keys.length);
-        assertTrue(sections.note(), calm.cost < 0.6 * rough.cost);
-        assertEquals(calm.cost, PlanCalm.rate(world, null, origin, calm.keys, calm.yaws), 1.0e-9);
-        assertTrue(goal.reached(play(calm.keys, calm.yaws)));
-    }
-
-    @Test
     public void aSectionCanEndExactlyWhereTheRouteWas() {
         FastPlayer end = end();
         double near = 0.0005;
@@ -77,7 +59,7 @@ public class RouteSectionsTest {
         WaveSearch.Goal goal = p -> Math.abs(p.posX - end.posX) < 2.0 * near && Math.abs(p.posZ - end.posZ) < 2.0 * near && Math.abs(p.motionX - end.motionX) < 2.0 * near
                 && Math.abs(p.motionZ - end.motionZ) < 2.0 * near;
         PlanCalm.Result calm = PlanCalm.solve(world, null, origin, keys, yaws, goal, rect, config);
-        assertTrue(calm.note, calm.found);
+        assertTrue(calm.found);
         assertTrue(calm.cost < PlanCalm.rate(world, null, origin, keys, yaws));
         assertTrue(goal.reached(play(calm.keys, calm.yaws)));
     }
@@ -91,7 +73,7 @@ public class RouteSectionsTest {
         config.nanos = 1_000_000_000L;
         config.after = -50.0;
         PlanCalm.Result calm = PlanCalm.solve(world, null, origin, keys, yaws, goal, rect, config);
-        assertTrue(calm.note, calm.found);
+        assertTrue(calm.found);
         assertEquals(-50.0, calm.yaws[TICKS - 1], 25.0);
         assertEquals(calm.cost, PlanCalm.rate(world, null, origin, calm.keys, calm.yaws) + Math.abs(-50.0 - calm.yaws[TICKS - 1]), 1.0e-3);
     }

@@ -76,16 +76,16 @@ public class RouteTrendTest {
     public void aFoundRouteTurnsEvenlyAndStillLandsInTheSameTick() {
         ConstraintGoal goal = climb();
         PlanSearch.Result route = new PlanSearch(world, null, from, goal, new PlanSearch.Config()).run();
-        assertTrue(route.note, route.found);
+        assertTrue(route.found);
         RouteTrend trend = new RouteTrend(world, null, from, WaveRoute.reach(goal), RECT, () -> false);
         trend.start(route.keys, route.yaws);
         RouteTrend.Result even = trend.smooth(2_000_000_000L, 2);
         assertEquals(route.keys.length, even.keys.length);
         double before = RouteTrend.worth(world, null, from, route.keys, route.yaws);
-        assertTrue(trend.note(), even.score < 0.5 * before);
+        assertTrue(even.score < 0.5 * before);
         assertEquals(even.score, RouteTrend.worth(world, null, from, even.keys, even.yaws), 0.0);
         int n = route.keys.length;
-        assertTrue(trend.note(), EvenTurn.cost(turns(even.yaws), n) < 0.5 * EvenTurn.cost(turns(route.yaws), n));
+        assertTrue(EvenTurn.cost(turns(even.yaws), n) < 0.5 * EvenTurn.cost(turns(route.yaws), n));
         FastPlayer p = from.copy();
         Movement189 movement = new Movement189(world);
         for (int t = 0; t < even.keys.length; t++) {
@@ -135,7 +135,7 @@ public class RouteTrendTest {
             box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
             goal = new ConstraintGoal(box, 1.0);
             PlanSearch.Result part = new PlanSearch(wide, null, at, goal, new PlanSearch.Config()).run();
-            assertTrue(part.note, part.found);
+            assertTrue(part.found);
             int had = keys.length;
             keys = Arrays.copyOf(keys, had + part.keys.length);
             yaws = Arrays.copyOf(yaws, keys.length);
@@ -151,20 +151,20 @@ public class RouteTrendTest {
         trend.start(keys, yaws);
         RouteTrend.Result even = trend.smooth(4_000_000_000L, 2);
         assertEquals(keys.length, even.keys.length);
-        assertTrue(trend.note(), even.score < 0.8 * RouteTrend.worth(wide, null, first, keys, yaws));
+        assertTrue(even.score < 0.8 * RouteTrend.worth(wide, null, first, keys, yaws));
         FastPlayer p = first.copy();
         for (int t = 0; t < even.keys.length; t++) {
             p.yaw = even.yaws[t];
             movement.tick(p, even.keys[t]);
         }
-        assertTrue(trend.note(), WaveRoute.reach(goal).reached(p));
+        assertTrue(WaveRoute.reach(goal).reached(p));
     }
 
     @Test
     public void aRunFromALaterTickIsTheWholeRun() {
         ConstraintGoal goal = climb();
         PlanSearch.Result route = new PlanSearch(world, null, from, goal, new PlanSearch.Config()).run();
-        assertTrue(route.note, route.found);
+        assertTrue(route.found);
         int n = route.keys.length;
         FastPlayer[] trace = new FastPlayer[n + 1];
         FastPlayer p = from.copy();

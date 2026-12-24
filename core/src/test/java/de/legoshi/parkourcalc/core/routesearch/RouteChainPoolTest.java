@@ -90,7 +90,7 @@ public class RouteChainPoolTest {
         config.firstOnly = true;
         config.cancelled = () -> System.nanoTime() - began > LONGEST_NANOS;
         RouteChain.Result known = new RouteChain(world, null, start, goal, config).run();
-        assertTrue(known.note, known.found());
+        assertTrue(known.found());
         int[] keys = new int[known.keys.length + WAITS];
         float[] yaws = new float[keys.length];
         Arrays.fill(yaws, 0, WAITS, known.yaws[0]);
@@ -110,10 +110,10 @@ public class RouteChainPoolTest {
                 });
             }
         });
-        assertFalse(pool.note(), pool.busy());
-        assertTrue(pool.note(), shortest.get() < keys.length);
-        assertTrue(pool.note(), pool.note().contains("renewed 3 times"));
-        assertTrue(pool.note(), turnedAway(pool.note()) < MOST_TURNED_AWAY);
+        assertFalse(pool.busy());
+        assertTrue(shortest.get() < keys.length);
+        assertTrue(pool.note().contains("renewed 3 times"));
+        assertTrue(turnedAway(pool.note()) < MOST_TURNED_AWAY);
     }
 
     private static long turnedAway(String note) {

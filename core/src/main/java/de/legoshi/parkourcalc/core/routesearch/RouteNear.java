@@ -64,6 +64,7 @@ public final class RouteNear {
         c.maxTicks = ticks - 1;
         c.maxWork = work;
         c.threads = threads;
+        c.rareMoves = true;
         c.cancelled = cancelled;
         c.onRoute = onRoute;
         PlanSearch.Result r = new PlanSearch(world, timeline, start, goal, c).run();

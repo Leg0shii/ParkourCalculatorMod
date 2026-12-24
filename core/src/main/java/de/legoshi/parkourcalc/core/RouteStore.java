@@ -58,6 +58,10 @@ final class RouteStore {
         background("pkc-route-kept-read", this::load);
     }
 
+    synchronized boolean isLoaded() {
+        return loaded;
+    }
+
     synchronized int size() {
         return order.size();
     }

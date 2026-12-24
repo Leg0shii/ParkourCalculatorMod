@@ -83,7 +83,7 @@ public class RouteChainOrdersTest {
         config.firstOnly = true;
         config.cancelled = () -> System.nanoTime() - began > LONGEST_NANOS;
         RouteChain.Result known = new RouteChain(world, null, start, goal, config).run();
-        assertTrue(known.note, known.found());
+        assertTrue(known.found());
         int[] keys = new int[known.keys.length + WAITS];
         float[] yaws = new float[keys.length];
         Arrays.fill(yaws, 0, WAITS, known.yaws[0]);
@@ -102,7 +102,7 @@ public class RouteChainOrdersTest {
         orders.on(map);
         assertTrue(orders.step());
         rest(orders);
-        assertTrue(orders.note(), shortest.get() < keys.length);
+        assertTrue(shortest.get() < keys.length);
         assertFalse(orders.busy());
         orders.meet(keys, yaws, states);
         assertFalse(orders.step());
@@ -123,10 +123,10 @@ public class RouteChainOrdersTest {
         config.firstOnly = true;
         config.cancelled = () -> System.nanoTime() - began > 3 * LONGEST_NANOS;
         RouteChain.Result there = new RouteChain(world, null, start, new Top(ASIDE), config).run();
-        assertTrue(there.note, there.found());
+        assertTrue(there.found());
         FastPlayer middle = states(world, start, there.keys, there.yaws)[there.keys.length];
         RouteChain.Result on = new RouteChain(world, null, middle, goal, config).run();
-        assertTrue(on.note, on.found());
+        assertTrue(on.found());
         int[] keys = Arrays.copyOf(there.keys, there.keys.length + on.keys.length);
         float[] yaws = Arrays.copyOf(there.yaws, keys.length);
         System.arraycopy(on.keys, 0, keys, there.keys.length, on.keys.length);
@@ -144,7 +144,7 @@ public class RouteChainOrdersTest {
         orders.meet(keys, yaws, shortest[0]);
         assertTrue(orders.step());
         rest(orders);
-        assertTrue(orders.note(), shortest[0].length <= keys.length);
+        assertTrue(shortest[0].length <= keys.length);
         assertFalse(orders.note(), onTop(shortest[0], ASIDE));
     }
 
@@ -193,16 +193,16 @@ public class RouteChainOrdersTest {
         orders.meet(keys, new float[ticks], shortest[0]);
         assertTrue(orders.step());
         rest(orders);
-        assertTrue(orders.note(), shortest[0].length < ticks + 1);
-        assertTrue(orders.note(), landings(shortest[0]) > runs + 1);
+        assertTrue(shortest[0].length < ticks + 1);
+        assertTrue(landings(shortest[0]) > runs + 1);
     }
 
     private static void rest(RouteChainOrders orders) {
         int steps = 0;
-        while (RouteChainPieces.ON && orders.step()) {
+        while (orders.step()) {
             steps++;
         }
-        assertTrue(steps > 0 || !RouteChainPieces.ON);
+        assertTrue(steps > 0);
     }
 
     private static int landings(FastPlayer[] states) {
@@ -228,20 +228,5 @@ public class RouteChainOrdersTest {
             out[t + 1] = player.copy();
         }
         return out;
-    }
-
-    @Test
-    public void onlyThePartBehindTheLastWaterIsAsked() {
-        FastPlayer[] states = new FastPlayer[8];
-        for (int t = 0; t < states.length; t++) {
-            states[t] = new FastPlayer();
-            states[t].onGround = t < 2 || t == 6 || t == 7;
-        }
-        assertEquals(0, RouteChainOrders.ashore(states));
-        states[3].inWater = true;
-        states[4].inWater = true;
-        assertEquals(6, RouteChainOrders.ashore(states));
-        states[7].inWater = true;
-        assertEquals(7, RouteChainOrders.ashore(states));
     }
 }

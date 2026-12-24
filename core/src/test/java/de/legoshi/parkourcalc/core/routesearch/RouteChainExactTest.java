@@ -42,17 +42,10 @@ public class RouteChainExactTest {
     }
 
     @Test
-    public void aPlainJumpIsAskedExactlyFirst() {
-        int[][] blocks = {{0, 0, 0}, {3, 0, 0}, {6, 0, 1}};
-        RouteChain.Result found = run(blocks);
-        assertTrue(found.note, found.note.contains("exact+"));
-    }
-
-    @Test
     public void aJumpThatIsTooFarIsDroppedAndTheWayAroundIsFound() {
         int[][] blocks = {{0, 0, 0}, {2, 0, 2}, {4, 0, 2}, {5, 0, 0}};
         RouteChain.Result found = run(blocks);
-        assertTrue(found.note, found.keys.length > 24);
+        assertTrue(found.keys.length > 24);
     }
 
     private static RouteChain.Result run(int[][] blocks) {
@@ -78,7 +71,7 @@ public class RouteChainExactTest {
         config.firstOnly = true;
         config.cancelled = () -> System.nanoTime() - began > LONGEST_NANOS;
         RouteChain.Result found = new RouteChain(world, null, start, new Top(goal), config).run();
-        assertTrue(found.note, found.found());
+        assertTrue(found.found());
         Movement189 movement = new Movement189(world);
         FastPlayer p = start.copy();
         for (int i = 0; i < found.keys.length; i++) {

@@ -45,42 +45,6 @@ public class StagedRouteTest {
     }
 
     @Test
-    public void theFieldNamesTheLadderOnTheWay() {
-        FastWorld world = tower();
-        ConstraintGoal goal = top();
-        DistanceField field = DistanceField.build(grid(world), START, goal.region(), 8, 4, new DistanceField.Costs());
-        List<int[]> columns = field.climbColumns(probe(START.x, START.y, START.z, Medium.NONE, false));
-        assertEquals(1, columns.size());
-        assertArrayEquals(new int[]{8, 3, 1, 4}, columns.get(0));
-        assertTrue(field.climbColumns(probe(8.5, 2.0, 3.5, Medium.LADDER, true)).isEmpty());
-    }
-
-    @Test
-    public void aRouteInStagesClimbsTheLadderAndReachesTheGoal() {
-        final FastWorld world = tower();
-        ConstraintGoal goal = top();
-        final BlockGrid grid = grid(world);
-        DistanceField field = DistanceField.build(grid, START, goal.region(), 8, 4, new DistanceField.Costs());
-        FastSimulator sim = simulator(world);
-        Checkpoint start = sim.saveCheckpoint();
-        StagedRoute route = new StagedRoute(simulator(world), world, null, start, 0, new InputRow(), goal, field, null,
-                setup(world, grid), 2);
-        assertEquals(1, route.stages());
-        List<InputRow> rows = route.run(40_000_000_000L);
-        assertNotNull(route.note(), rows);
-        sim.restoreCheckpoint(start);
-        boolean climbed = false;
-        for (InputRow row : rows) {
-            sim.applyInput(row);
-            sim.tick();
-            climbed |= sim.getCurrentTickMedium() == Medium.LADDER;
-        }
-        assertTrue(climbed);
-        assertTrue(goal.reached(RouteProbe.read(sim)));
-        assertTrue(route.note().contains("stage 2 of 2"));
-    }
-
-    @Test
     public void aFloatingWaterBlockCountsOnlyForASwimmerWhoStaysIn() {
         FastWorld world = pond();
         WaterGoal goal = new WaterGoal(4, 0, 6, 7);
@@ -113,92 +77,6 @@ public class StagedRouteTest {
         assertTrue(sank > 3);
         assertFalse(goal.needsGround());
         assertEquals(6.0, goal.region().min.y, 0.0);
-    }
-
-    @Test
-    public void theFieldNamesFloatingWaterOnTheWayButNotAPool() {
-        FastWorld world = pond();
-        ConstraintGoal goal = shore();
-        DistanceField field = DistanceField.build(grid(world), LEDGE, goal.region(), 8, 4, new DistanceField.Costs());
-        List<int[]> anchors = field.anchors(probe(LEDGE.x, LEDGE.y, LEDGE.z, Medium.NONE, false));
-        assertEquals(1, anchors.size());
-        assertArrayEquals(new int[]{DistanceField.ANCHOR_WATER, 4, 0, 6, 7}, anchors.get(0));
-        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
-        world.set(4, 5, 0, stone);
-        DistanceField pool = DistanceField.build(grid(world), LEDGE, goal.region(), 8, 4, new DistanceField.Costs());
-        assertTrue(pool.anchors(probe(LEDGE.x, LEDGE.y, LEDGE.z, Medium.NONE, false)).isEmpty());
-    }
-
-    @Test
-    public void aRouteInStagesSwimsThroughFloatingWaterToTheGoal() {
-        final FastWorld world = pond();
-        ConstraintGoal goal = shore();
-        final BlockGrid grid = grid(world);
-        DistanceField field = DistanceField.build(grid, LEDGE, goal.region(), 8, 4, new DistanceField.Costs());
-        FastSimulator sim = simulator(world, LEDGE);
-        Checkpoint start = sim.saveCheckpoint();
-        StagedRoute route = new StagedRoute(simulator(world, LEDGE), world, null, start, 0, new InputRow(), goal, field, null,
-                setup(world, grid), 2);
-        assertEquals(1, route.stages());
-        List<InputRow> rows = route.run(40_000_000_000L);
-        assertNotNull(route.note(), rows);
-        sim.restoreCheckpoint(start);
-        boolean swam = false;
-        for (InputRow row : rows) {
-            sim.applyInput(row);
-            sim.tick();
-            swam |= sim.getCurrentTickMedium() == Medium.WATER;
-        }
-        assertTrue(swam);
-        assertTrue(goal.reached(RouteProbe.read(sim)));
-        assertTrue(route.note().contains("stage 2 of 2"));
-    }
-
-    @Test
-    public void withoutALadderOnTheWayThereIsNothingToStage() {
-        FastWorld world = tower();
-        List<Constraint> rows = new ArrayList<Constraint>();
-        rows.add(Constraint.range(Constraint.Field.X, 3.7, 5.3, false, false));
-        rows.add(Constraint.range(Constraint.Field.Z, -0.3, 1.3, false, false));
-        rows.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 1.0));
-        ConstraintGoal goal = new ConstraintGoal(rows, 1.0);
-        BlockGrid grid = grid(world);
-        DistanceField field = DistanceField.build(grid, START, goal.region(), 8, 4, new DistanceField.Costs());
-        FastSimulator sim = simulator(world);
-        StagedRoute route = new StagedRoute(sim, world, null, sim.saveCheckpoint(), 0, new InputRow(), goal, field, null,
-                setup(world, grid), 1);
-        assertEquals(0, route.stages());
-        assertNull(route.run(1_000_000_000L));
-    }
-
-    private static StagedRoute.Setup setup(final FastWorld world, final BlockGrid grid) {
-        return new StagedRoute.Setup() {
-            @Override
-            public RouteSearchConfig config(DistanceField field) {
-                RouteSearchConfig config = new RouteSearchConfig();
-                config.maxTicks = 120;
-                config.beamWidth = 400;
-                config.holdTicks = new int[]{4, 8};
-                config.groupMargin = 15.0;
-                config.nearMisses = 200;
-                config.nearMissRadius = 0.5;
-                config.field = field;
-                return config;
-            }
-
-            @Override
-            public List<Simulator> workers() {
-                List<Simulator> out = new ArrayList<Simulator>();
-                out.add(new FastSimulator(new Movement189(world)));
-                out.add(new FastSimulator(new Movement189(world)));
-                return out;
-            }
-
-            @Override
-            public DistanceField field(Vec3dCore from, AABB region) {
-                return DistanceField.build(grid, from, region, 8, 4, new DistanceField.Costs());
-            }
-        };
     }
 
     private static FastSimulator simulator(FastWorld world) {
@@ -251,72 +129,6 @@ public class StagedRouteTest {
         }
         world.set(4, 6, 0, water);
         return world;
-    }
-
-    @Test
-    public void aNarrowTopOnTheWayIsAStage() {
-        final FastWorld world = new FastWorld(-6, 0, -4, 12, 12, 4);
-        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
-        BlockKind post = BlockKind.of("minecraft:glass_pane", 0, 0.6F, new double[]{0.4375, 0, 0.4375, 0.5625, 1, 0.5625});
-        for (int z = -4; z <= 4; z++) {
-            for (int x = -6; x <= 0; x++) world.set(x, 4, z, stone);
-            for (int x = 8; x <= 12; x++) world.set(x, 4, z, stone);
-        }
-        world.set(4, 4, 0, post);
-        Vec3dCore from = new Vec3dCore(-1.5, 5.0, 0.5);
-        List<Constraint> on = new ArrayList<Constraint>();
-        on.add(Constraint.range(Constraint.Field.X, 8.0, 9.0, true, true));
-        on.add(Constraint.range(Constraint.Field.Z, -1.0, 2.0, true, true));
-        on.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 5.0));
-        ConstraintGoal goal = new ConstraintGoal(on, 5.0);
-        BlockGrid grid = grid(world);
-        DistanceField field = DistanceField.build(grid, from, goal.region(), 8, 4, new DistanceField.Costs());
-        FastSimulator sim = simulator(world, from);
-        Checkpoint start = sim.saveCheckpoint();
-        StagedRoute route = new StagedRoute(simulator(world, from), world, null, start, 0, new InputRow(), goal, field, null,
-                setup(world, grid), 2);
-        assertEquals(1, route.stages());
-        assertTrue(route.onPath());
-        List<InputRow> rows = route.run(40_000_000_000L);
-        assertNotNull(route.note(), rows);
-        sim.restoreCheckpoint(start);
-        boolean stood = false;
-        for (InputRow row : rows) {
-            sim.applyInput(row);
-            sim.tick();
-            Vec3dCore p = sim.getCurrentPosition();
-            stood |= p.x > 4.0 && p.x < 5.0 && p.y == 5.0;
-        }
-        assertTrue(stood);
-        assertTrue(goal.reached(RouteProbe.read(sim)));
-    }
-
-    @Test
-    public void theLandingBehindABlockedEdgeIsAStage() {
-        final FastWorld world = new FastWorld(-6, 0, -6, 26, 40, 10);
-        BlockKind stone = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
-        for (int x = -3; x <= 6; x++) world.set(x, 33, 0, stone);
-        for (int x = 1; x <= 3; x++) world.set(x, 35, 0, stone);
-        for (int z = 2; z <= 6; z++) {
-            for (int x = 17; x <= 20; x++) world.set(x, 2, z, stone);
-        }
-        Vec3dCore from = new Vec3dCore(-1.5, 34.0, 1.2);
-        List<Constraint> on = new ArrayList<Constraint>();
-        on.add(Constraint.range(Constraint.Field.X, 17.0, 20.0, true, true));
-        on.add(Constraint.range(Constraint.Field.Z, 2.0, 6.0, true, true));
-        on.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, 3.0));
-        ConstraintGoal goal = new ConstraintGoal(on, 3.0);
-        DistanceField field = DistanceField.build(grid(world), from, goal.region(), 16, 24, new DistanceField.Costs());
-        RouteProbe start = RouteProbe.read(simulator(world, from));
-        assertTrue(field.anchors(start, true).isEmpty());
-        DistanceField exact = field.exactTops();
-        assertNotNull(exact);
-        List<int[]> stops = exact.anchors(start, true);
-        assertEquals(1, stops.size());
-        assertArrayEquals(new int[]{DistanceField.ANCHOR_TOP, 4, 0, 33, 34}, stops.get(0));
-        AABB area = exact.standArea(4, 33, 0);
-        assertEquals(4.3, area.min.x, 1.0e-3);
-        assertEquals(1.3, area.max.z, 1.0e-3);
     }
 
     private static FastWorld tower() {

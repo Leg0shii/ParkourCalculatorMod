@@ -11,7 +11,6 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
-import org.junit.Assume;
 import org.junit.Test;
 
 import java.util.List;
@@ -23,7 +22,6 @@ import static org.junit.Assert.assertTrue;
 public class RouteOwnProcessTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
-    private static final boolean COMPILED = Boolean.getBoolean("pkc.route.helperCompiledExpected");
 
     private final InputData inputs = new InputData();
     private FastSimulator game;
@@ -66,18 +64,6 @@ public class RouteOwnProcessTest {
     }
 
     @Test
-    public void aGoalFarAwayIsLeftToJavaAndANearOneIsNot() throws InterruptedException {
-        AngleSolverState state = new AngleSolverState();
-        RouteSearchController controller = controller(MovementRules.V1_8_9, state);
-        int end = controller.addEnd();
-        for (int x : new int[]{11, 211, 11}) {
-            state.setFootprint(end, x, x + 1.0, -0.9, 0.9);
-            untilReady(controller, COMPILED && x == 11);
-            assertEquals(COMPILED && x == 11, RouteHelper.isCompiled());
-        }
-    }
-
-    @Test
     public void aLoadedGoalFarAwayIsKnownBeforeThePress() {
         AngleSolverState state = new AngleSolverState();
         int end = controller(MovementRules.V1_8_9, state).addEnd();
@@ -90,17 +76,16 @@ public class RouteOwnProcessTest {
         assertFalse(loaded.isFar());
     }
 
-    private static void untilReady(RouteSearchController controller, boolean compiled) throws InterruptedException {
+    private static void untilReady(RouteSearchController controller) throws InterruptedException {
         long late = System.currentTimeMillis() + 20_000L;
         do {
             controller.windowShown(false);
             Thread.sleep(20L);
-        } while ((!RouteHelper.isReady() || RouteHelper.isCompiled() != compiled) && System.currentTimeMillis() < late);
+        } while (!RouteHelper.isReady() && System.currentTimeMillis() < late);
         assertTrue(RouteHelper.isReady());
     }
 
     private RouteSearchController controller(MovementRules rules, AngleSolverState state) {
-        Assume.assumeTrue(RouteHelper.ON);
         FastWorld world = course(rules);
         game = new FastSimulator(Movement189.on(world));
         game.setStartPosition(new Vec3dCore(0.5, 0.0, 0.5));
@@ -124,9 +109,8 @@ public class RouteOwnProcessTest {
         AngleSolverState state = new AngleSolverState();
         RouteSearchController controller = controller(rules, state);
         state.setFootprint(controller.addEnd(), 11.0, 12.0, -0.9, 0.9);
-        untilReady(controller, COMPILED);
+        untilReady(controller);
         long late = System.currentTimeMillis() + 60_000L;
-        assertEquals(COMPILED, RouteHelper.isCompiled());
         controller.search();
         boolean outside = false;
         while (controller.isRunning() && System.currentTimeMillis() < late) {

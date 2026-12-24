@@ -5,7 +5,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastSimulator;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -73,9 +73,10 @@ public class RowsBackTest {
     private RowsBack back() {
         run(rows.subList(0, SPAN));
         Checkpoint end = game.saveCheckpoint();
-        RowsBack back = RowsBack.of(access, game, end, rows, 0, SPAN, RouteSearch.Patches.NONE);
+        RowsBack back = RowsBack.of(access, game, end, rows, 0, SPAN,
+                RoutePatches.NONE, RoutePatches.NONE, RoutePatches.NONE);
         AABB region = new AABB(new Vec3dCore(-4, 1, 0), new Vec3dCore(4, 3, 8));
-        back.start(FastRoute.build(access, game, start, region, RouteSearch.Patches.NONE, 0, SPAN));
+        back.start(FastRoute.build(access, game, start, region, RoutePatches.NONE, 0, SPAN));
         return back;
     }
 

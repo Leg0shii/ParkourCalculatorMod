@@ -107,9 +107,9 @@ public class PlanMovesWorldsTest {
         box.add(Constraint.range(Constraint.Field.Z, goal[2], goal[3], true, true));
         box.add(Constraint.scalar(Constraint.Field.Y, Constraint.Op.EQ, goal[4]));
         config.maxWork = WORK;
-        config.proves = true;
+        config.rareMoves = true;
         PlanSearch.Result r = new PlanSearch(world, null, start.copy(), new ConstraintGoal(box, goal[4]), config).run();
-        assertTrue(r.note, r.found);
+        assertTrue(r.found);
         assertTrue("ticks " + r.ticks + " instead of " + known + ", " + r.note, r.ticks <= known);
         FastPlayer p = start.copy();
         Movement189 movement = new Movement189(world);

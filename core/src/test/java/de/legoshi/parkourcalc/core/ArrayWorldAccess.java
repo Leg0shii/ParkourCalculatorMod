@@ -11,9 +11,14 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
 
 class ArrayWorldAccess implements MinecraftAccess {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+
+    private static final long MOST_MILLIS = 60_000L;
 
     private final FastWorld world;
     final FastSimulator sim;
@@ -21,6 +26,28 @@ class ArrayWorldAccess implements MinecraftAccess {
     ArrayWorldAccess(FastWorld world, FastSimulator sim) {
         this.world = world;
         this.sim = sim;
+    }
+
+    static void untilDone(RouteSearchController search) {
+        long late = System.currentTimeMillis() + MOST_MILLIS;
+        while (search.isRunning() && System.currentTimeMillis() < late) {
+            search.poll();
+            LockSupport.parkNanos(1_000_000L);
+        }
+    }
+
+    static FastWorld floor(int endX) {
+        FastWorld world = new FastWorld(-12, -10, -12, 32, 20, 12);
+        fill(world, -10, -1, -10, endX, 0, 10);
+        return world;
+    }
+
+    static void fill(FastWorld world, int x0, int y0, int z0, int x1, int y1, int z1) {
+        for (int y = y0; y < y1; y++) {
+            for (int z = z0; z < z1; z++) {
+                for (int x = x0; x < x1; x++) world.set(x, y, z, STONE);
+            }
+        }
     }
 
     @Override

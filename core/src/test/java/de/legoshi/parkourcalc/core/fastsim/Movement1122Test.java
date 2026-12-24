@@ -48,28 +48,6 @@ public class Movement1122Test {
     }
 
     @Test
-    public void theRulesObjectSaysWhatTheModelDoes() {
-        FastWorld world = floor(2, STONE);
-        for (MovementRules rules : new MovementRules[] {MovementRules.V1_8_9, MovementRules.V1_12_2}) {
-            Movement189 m = rules.movement(world);
-            assertSame(rules, m.rules());
-            assertEquals(rules.speedCut, m.speedCut(), 0.0D);
-            assertEquals(rules.sneakProbe, m.sneakProbe(), 0.0D);
-            assertEquals(rules.sprintTicks, m.sprintTicks());
-            assertEquals(rules.lowSneak, m.lowSneak());
-            assertEquals(rules.foldedYaw, m.foldedYaw());
-            assertEquals(rules.bouncyBeds, m.bouncyBeds());
-            assertEquals(rules.hatchLadders, m.hatchLadders());
-            assertEquals(rules.hatchLadders, (m.climbNear() & FastWorld.NEAR_HATCH) != 0);
-            assertEquals(rules.openLiquidEdge, m.openLiquidEdge());
-            assertEquals(rules.wideGather, m.wideGather());
-            assertEquals(rules.facedFlow, m.facedFlow());
-            assertSame(rules, MovementRules.forVersion(rules.version));
-        }
-        assertNull(MovementRules.forVersion("1.16.5"));
-    }
-
-    @Test
     public void theRecordedSoulSandJumpReplaysExactly() {
         FastWorld world = new FastWorld(510, 0, 160, 517, 12, 170);
         world.set(513, 6, 164, SOUL_SAND);

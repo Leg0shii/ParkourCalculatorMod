@@ -135,7 +135,7 @@ public class RouteChainTimedTest {
         config.firstOnly = true;
         config.cancelled = () -> System.nanoTime() - began > LONGEST_NANOS;
         RouteChain.Result found = new RouteChain(timeline[0], timeline, start, new Top(goal), config).run();
-        assertTrue(found.note, found.found());
+        assertTrue(found.found());
         Movement189 movement = new Movement189(timeline[0]);
         FastPlayer p = start.copy();
         for (int i = 0; i < found.keys.length; i++) {

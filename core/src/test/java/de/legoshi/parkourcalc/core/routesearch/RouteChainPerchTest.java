@@ -48,7 +48,7 @@ public class RouteChainPerchTest {
         config.exactRefuses = true;
         config.cancelled = () -> System.nanoTime() - began > LONGEST_NANOS;
         RouteChain.Result found = new RouteChain(world, null, start, new OnCarpet(region), config).run();
-        assertTrue(found.note, found.found());
+        assertTrue(found.found());
     }
 
     private static final class OnCarpet implements RouteGoal {

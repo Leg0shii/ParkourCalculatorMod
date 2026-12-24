@@ -65,7 +65,7 @@ public class RouteChainJointTest {
         config.firstOnly = true;
         config.cancelled = () -> System.nanoTime() - began > LONGEST_NANOS;
         RouteChain.Result found = new RouteChain(world, null, start, new Top(goal), config).run();
-        assertTrue(found.note, found.found());
+        assertTrue(found.found());
         Movement189 movement = new Movement189(world);
         FastPlayer p = start.copy();
         for (int i = 0; i < found.keys.length; i++) {

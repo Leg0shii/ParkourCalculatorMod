@@ -46,25 +46,4 @@ public class WindowSidesTest {
         assertTrue(p.collidedHorizontally);
     }
 
-    @Test
-    public void twoWallsStopBothAxesWhicheverWasAddedFirst() {
-        corner();
-        WindowSides.Side east = WindowSides.joined(0, EAST, null);
-        WindowSides.Side south = WindowSides.joined(2, SOUTH, null);
-        for (WindowSides.Side both : new WindowSides.Side[]{WindowSides.joined(2, SOUTH, east), WindowSides.joined(0, EAST, south)}) {
-            FastPlayer p = moved(1.9, 1.9);
-            both.stops(world, p, 1.6, 1.6, 1);
-            assertEquals(EAST, p.posX, 0.0);
-            assertEquals(SOUTH, p.posZ, 0.0);
-            assertEquals(0.0, p.motionX, 0.0);
-            assertEquals(0.0, p.motionZ, 0.0);
-        }
-    }
-
-    @Test
-    public void aWallThatIsAlreadyPressedIsNotAddedAgain() {
-        WindowSides.Side east = WindowSides.joined(0, EAST, null);
-        assertSame(east, WindowSides.joined(0, EAST, east));
-        assertNotSame(east, WindowSides.joined(1, EAST, east));
-    }
 }

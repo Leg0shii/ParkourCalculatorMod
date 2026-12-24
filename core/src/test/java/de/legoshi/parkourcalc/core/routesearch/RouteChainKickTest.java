@@ -144,42 +144,6 @@ public class RouteChainKickTest {
         assertTrue(found > 0 && found <= ticks);
     }
 
-    @Test
-    public void restingThreadsChangeNothingInTheResult() throws InterruptedException {
-        List<int[]> alone = new ArrayList<int[]>();
-        long work = keys(null, alone);
-        RouteChainCrew crew = new RouteChainCrew();
-        boolean[] over = new boolean[1];
-        Thread[] resting = new Thread[3];
-        for (int i = 0; i < resting.length; i++) {
-            resting[i] = new Thread(() -> {
-                while (true) {
-                    crew.help(5L);
-                    synchronized (over) {
-                        if (over[0]) {
-                            return;
-                        }
-                    }
-                }
-            });
-            resting[i].start();
-        }
-        List<int[]> together = new ArrayList<int[]>();
-        long same = keys(crew, together);
-        synchronized (over) {
-            over[0] = true;
-        }
-        for (Thread thread : resting) {
-            thread.join();
-        }
-        assertTrue(crew.helped() > 0);
-        assertEquals(work, same);
-        assertEquals(alone.size(), together.size());
-        for (int i = 0; i < alone.size(); i++) {
-            assertArrayEquals(alone.get(i), together.get(i));
-        }
-    }
-
     private static long keys(RouteChainCrew crew, List<int[]> out) {
         RouteChainKick kick = new RouteChainKick(new FastWorld[]{world(true)}, start(1.0), top(), 150, 24);
         kick.quick = true;

@@ -98,8 +98,15 @@ public class RouteStoreTest {
 
     private RouteStore opened(String build) {
         RouteStore store = new RouteStore(folder.getRoot().toPath(), build);
-        store.openNow();
+        store.open();
+        waitUntilLoaded(store);
         return store;
+    }
+
+    private static void waitUntilLoaded(RouteStore store) {
+        long late = System.currentTimeMillis() + 5_000L;
+        while (!store.isLoaded() && System.currentTimeMillis() < late) Thread.yield();
+        assertTrue(store.isLoaded());
     }
 
     private void written() throws IOException, InterruptedException {

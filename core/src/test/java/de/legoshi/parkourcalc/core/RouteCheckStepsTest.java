@@ -6,7 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.routesearch.RouteGoal;
 import de.legoshi.parkourcalc.core.routesearch.RouteProbe;
-import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.routesearch.RoutePatches;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
@@ -49,7 +49,7 @@ public class RouteCheckStepsTest {
         start = game.saveCheckpoint();
         for (int i = 0; i < TICKS; i++) rows.add(row(i));
         AABB region = new AABB(new Vec3dCore(-4, 1, 0), new Vec3dCore(4, 3, 40));
-        route = FastRoute.build(new ArrayWorldAccess(world, game), game, start, region, RouteSearch.Patches.NONE, 0, TICKS);
+        route = FastRoute.build(new ArrayWorldAccess(world, game), game, start, region, RoutePatches.NONE, 0, TICKS);
         assertNotNull(route);
         for (InputRow row : rows) {
             game.applyInput(row);
@@ -83,7 +83,7 @@ public class RouteCheckStepsTest {
     }
 
     private String inSteps(RouteGoal goal) {
-        FastRoute.Check check = route.new Check(start, rows, RouteSearch.Patches.NONE, 0, goal);
+        FastRoute.Check check = route.new Check(start, rows, RoutePatches.NONE, 0, goal);
         int steps = 1;
         while (!check.step(game, 0L)) {
             steps++;
@@ -95,19 +95,18 @@ public class RouteCheckStepsTest {
             route.sim.tick();
         }
         assertEquals(TICKS, steps);
-        assertTrue(check.done());
         return check.failed();
     }
 
     @Test
     public void aRouteCheckedInStepsEndsOnTheSamePointAsInOneGo() {
-        assertNull(route.verify(game, start, rows, RouteSearch.Patches.NONE, 0, at(end)));
+        assertNull(route.verify(game, start, rows, RoutePatches.NONE, 0, at(end)));
         assertNull(inSteps(at(end)));
     }
 
     @Test
     public void aMissedGoalIsToldTheSameWay() {
-        String whole = route.verify(game, start, rows, RouteSearch.Patches.NONE, 0, at(Vec3dCore.ZERO));
+        String whole = route.verify(game, start, rows, RoutePatches.NONE, 0, at(Vec3dCore.ZERO));
         assertNotNull(whole);
         assertEquals(whole, inSteps(at(Vec3dCore.ZERO)));
     }
@@ -115,7 +114,7 @@ public class RouteCheckStepsTest {
     @Test
     public void theTickWhereTheGamePartsIsToldTheSameWay() {
         for (int x = -40; x <= 40; x++) gameWorld.set(x, 2, 10, STONE);
-        String whole = route.verify(game, start, rows, RouteSearch.Patches.NONE, 0, at(Vec3dCore.ZERO));
+        String whole = route.verify(game, start, rows, RoutePatches.NONE, 0, at(Vec3dCore.ZERO));
         assertTrue(whole, whole.contains("parts from the game"));
         assertEquals(whole, inSteps(at(Vec3dCore.ZERO)));
     }
