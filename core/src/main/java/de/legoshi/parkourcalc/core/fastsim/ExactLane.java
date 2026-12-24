@@ -53,8 +53,6 @@ public final class ExactLane implements Runnable {
         public int tailsOver = QUICK_TICKS;
         public String decides = System.getProperty("pkc.route.exactDecide", ExactDuel.WALK);
         public long tailNanos;
-        public long wholeNanos;
-        public int wholeThreads = 1;
         public long otherNanos = 1_500_000_000L;
         public long freeNanos;
         public long nearNanos;
@@ -70,7 +68,6 @@ public final class ExactLane implements Runnable {
         public BooleanSupplier searching = () -> false;
         public BooleanSupplier improving = () -> false;
         public BooleanSupplier quiet = () -> false;
-        public BooleanSupplier ripe = () -> false;
         public BooleanSupplier calming = () -> false;
         public BooleanSupplier memoryFull = () -> false;
         public BooleanSupplier rests = () -> false;
@@ -167,9 +164,6 @@ public final class ExactLane implements Runnable {
     private int askedFrom;
     private boolean tailsOver;
     private boolean wholeAgain;
-    private int whole = NONE;
-    private volatile boolean deciding;
-    private volatile int none;
     private int tooWide = NONE;
     private int handedAt;
     private final Map<List<InputRow>, Integer> othersAsked = new IdentityHashMap<List<InputRow>, Integer>();
@@ -219,14 +213,6 @@ public final class ExactLane implements Runnable {
 
     public boolean owesLap(int best) {
         return config.freeNanos > 0L && !cancelled && lapped != best;
-    }
-
-    public boolean deciding() {
-        return deciding && !closed && !cancelled;
-    }
-
-    public boolean noneBelow(int best) {
-        return none >= best - 1;
     }
 
     public void cancel() {
@@ -296,7 +282,6 @@ public final class ExactLane implements Runnable {
                 }
                 if (!config.searching.getAsBoolean()) throw new IllegalStateException("the route ends at another height");
             }
-            if (best > 0 && decides(best)) continue;
             if (best > 0 && tails(best)) continue;
             int horizon = best <= 0 ? first() : best > config.longest || best > QUICK_TICKS && improving() ? 0 : next(best);
             if (horizon <= 0) {
@@ -315,19 +300,6 @@ public final class ExactLane implements Runnable {
             asked = horizon;
             put(horizon, glance ? config.climbs ? config.firstNanos : config.nanos : last ? config.nanos : (long) (1.0e9 * Math.max(LEAST_SECONDS, PATIENCE * lastSeconds)), glance);
         }
-    }
-
-    private boolean decides(int best) throws Exception {
-        if (config.wholeNanos <= 0L || best > config.longest || best >= whole || !config.ripe.getAsBoolean() && improving()) return false;
-        whole = best;
-        asked = best - 1;
-        deciding = true;
-        try {
-            put(best - 1, config.wholeNanos, true);
-        } finally {
-            deciding = false;
-        }
-        return true;
     }
 
     private boolean late() {
@@ -887,7 +859,6 @@ public final class ExactLane implements Runnable {
     }
 
     private int crew() {
-        if (deciding) return config.wholeThreads;
         if (smooths() || ticks() <= 0 && config.searching.getAsBoolean()) return 1;
         return config.searching.getAsBoolean() && !config.quiet.getAsBoolean() && ticks() != own && ticks() < config.longFrom ? config.threads : Math.max(config.threads, config.alone);
     }
@@ -1201,7 +1172,6 @@ public final class ExactLane implements Runnable {
         if (report.refused >= horizon && !known) {
             tailsOver = true;
             hopeless = Math.max(hopeless, horizon);
-            none = Math.max(none, horizon);
             note("%d no in the known blocks %.2fs %d", horizon, seconds, report.nodes);
             return;
         }
@@ -1230,14 +1200,6 @@ public final class ExactLane implements Runnable {
 
     String covered() {
         return notCovered();
-    }
-
-    int least(int horizon) {
-        try {
-            return new ExactCase(timeline, world, start, target(), horizon, true, null, config.stopped, () -> 0).least();
-        } catch (CancellationException e) {
-            return 0;
-        }
     }
 
     int refusedUpTo(int horizon, BooleanSupplier over, long nanos) throws Exception {
@@ -1309,7 +1271,6 @@ public final class ExactLane implements Runnable {
     private void refuse(int ticks, double[] region) {
         if (ticks <= refused) return;
         refused = ticks;
-        none = Math.max(none, ticks);
         config.memory.refuse(world, timeline, start, goal, ticks, region);
     }
 

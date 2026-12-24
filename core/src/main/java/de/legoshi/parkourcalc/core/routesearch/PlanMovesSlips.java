@@ -63,7 +63,11 @@ final class PlanMovesSlips {
         double y = height;
         double motion = PlanReach.falling(PlanReach.CLIMB);
         for (int free = 1; free <= (map.ladders[face].narrow() || map.ladders[onto].narrow() ? LONGEST : 1) && tick + free < limit; free++) {
-            cells = reach.crept(cells, y, y + motion, PlanReach.AIR_PUSH, PlanReach.SLIDE);
+            PlanCells last = cells;
+            cells = reach.crept(last, y, y + motion, PlanReach.AIR_PUSH, PlanReach.SLIDE);
+            if (last != left) {
+                reach.back(last);
+            }
             y += motion;
             motion = Math.max(-PlanReach.SLIDE, PlanReach.falling(motion));
             if (cells == null) {
@@ -73,7 +77,7 @@ final class PlanMovesSlips {
             if (caught != null && (slips++ % PlanReach.TURN_STEP == 0 || map.ladders[face].narrow())) {
                 reach.rise(leg, held.slipping(onto, tick + free, free), onto, caught, tick + free, y, limit);
             }
-            cells = reach.on(cells, map.columns[face]);
+            cells = reach.kept(cells, map.columns[face]);
             if (cells == null) {
                 return slips;
             }

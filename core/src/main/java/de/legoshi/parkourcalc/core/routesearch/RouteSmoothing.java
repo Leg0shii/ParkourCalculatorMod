@@ -9,6 +9,8 @@ public final class RouteSmoothing {
 
     private static final String CHOSEN = System.getProperty("pkc.route.smoother", "");
     private static final long CORE_NANOS = Long.getLong("pkc.route.smootherMs", 1600L) * 1_000_000L;
+    private static final long LONGER_NANOS = Long.getLong("pkc.route.smootherLongerMs", 1200L) * 1_000_000L;
+    private static final double LONGER_SHARE = 0.3;
     private static final double TICKS = 50.0;
     private static final long APART_NANOS = Long.getLong("pkc.route.smootherShowMs", 150L) * 1_000_000L;
     private static final double GAIN = 1.0e-9;
@@ -49,21 +51,21 @@ public final class RouteSmoothing {
     }
 
     private static Supplier<RouteSmoother> chosen(String name) {
-        if (name.isEmpty() || name.equals("old")) return null;
-        try {
-            Class<? extends RouteSmoother> type = Class.forName(name.indexOf('.') < 0 ? RouteSmoothing.class.getPackage().getName() + '.' + name : name).asSubclass(RouteSmoother.class);
-            java.lang.reflect.Constructor<? extends RouteSmoother> made = type.getDeclaredConstructor();
-            made.setAccessible(true);
-            return () -> {
-                try {
-                    return made.newInstance();
-                } catch (ReflectiveOperationException e) {
-                    throw new IllegalStateException(e);
-                }
-            };
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalArgumentException("no smoother " + name, e);
-        }
+        return name.isEmpty() || name.equals("old") ? null : RouteParts.named(name, RouteSmoother.class);
+    }
+
+    static PlanCalm.Result calm(RouteSmoother.Task task) {
+        PlanCalm.Result out = new PlanCalm.Result();
+        RouteSmoothing smoothing = new RouteSmoothing(fresh(), task, () -> false, way -> {
+            out.keys = way.keys;
+            out.yaws = way.yaws;
+        });
+        out.keys = task.keys();
+        out.yaws = task.yaws();
+        out.found = task.lands(out.keys, out.yaws);
+        out.note = smoothing.run();
+        out.cost = smoothing.least;
+        return out;
     }
 
     static RouteSmoother fresh() {
@@ -72,6 +74,14 @@ public final class RouteSmoothing {
 
     static long coreNanos(int ticks) {
         return (long) (CORE_NANOS * Math.max(1.0, ticks / TICKS));
+    }
+
+    static long longerNanos(int ticks) {
+        return (long) (LONGER_NANOS * Math.max(1.0, ticks / TICKS));
+    }
+
+    static long longerCoreNanos(int ticks) {
+        return (long) (LONGER_SHARE * coreNanos(ticks));
     }
 
     String run() {
@@ -91,11 +101,16 @@ public final class RouteSmoothing {
         return task.worth(keys, yaws) + RouteStill.extra(task.origin().yaw, yaws);
     }
 
+    private static boolean finite(float[] yaws) {
+        for (float yaw : yaws) if (Float.isNaN(yaw) || Float.isInfinite(yaw)) return false;
+        return true;
+    }
+
     private void take(int[] keys, float[] yaws) {
         synchronized (this) {
             offers++;
         }
-        if (keys == null || yaws == null || keys.length != task.ticks() || yaws.length != task.ticks() || !task.lands(keys, yaws)) {
+        if (keys == null || yaws == null || keys.length != task.ticks() || yaws.length != task.ticks() || !finite(yaws) || !task.lands(keys, yaws)) {
             synchronized (this) {
                 wrong++;
             }
@@ -103,7 +118,7 @@ public final class RouteSmoothing {
         }
         Way way = new Way(keys.clone(), yaws.clone(), rank(keys, yaws));
         synchronized (this) {
-            if (way.worth >= least - GAIN) return;
+            if (!(way.worth < least - GAIN)) return;
             least = way.worth;
             waiting = way;
         }

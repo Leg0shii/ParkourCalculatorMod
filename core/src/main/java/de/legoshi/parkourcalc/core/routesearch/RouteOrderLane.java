@@ -83,6 +83,7 @@ final class RouteOrderLane {
     private volatile Landed landed;
     private List<RouteOrderLabel> traced = Collections.<RouteOrderLabel>emptyList();
     boolean wide;
+    boolean fresh;
     RouteOrderWindows windows;
     private PlanSearch.Given best;
     private long steered;
@@ -128,6 +129,9 @@ final class RouteOrderLane {
             }
             RouteOrderLabel dry = null;
             boolean rests = false;
+            if (fresh) {
+                land(start, rects, end, end.tick);
+            }
             end = LOOPS_LEAD && CUTS ? straight(start, rects, end) : end;
             while (end != null && !stopped.getAsBoolean()) {
                 boolean tunes = TUNES_FIRST && end != dry;
@@ -252,6 +256,7 @@ final class RouteOrderLane {
     }
 
     private void steers(FastPlayer start, List<double[]> rects, int most) {
+        search.breaks = this::broke;
         search.steers = (label, must) -> due(label) || must ? land(start, rects, label, most) : RouteOrderTune.OPEN;
     }
 
@@ -629,6 +634,14 @@ final class RouteOrderLane {
         return exact;
     }
 
+    private final Map<String, Integer> broken = new HashMap<String, Integer>();
+
+    private int broke(RouteOrderLabel end) {
+        synchronized (seen) {
+            return broken.getOrDefault(search.ticks(end) + search.order(end), 0);
+        }
+    }
+
     private int land(FastPlayer start, List<double[]> rects, RouteOrderLabel end, int most) {
         String name = search.ticks(end) + search.order(end);
         synchronized (seen) {
@@ -640,6 +653,7 @@ final class RouteOrderLane {
         int from = after(chain, keeps);
         int failed = keeps;
         int kept = keeps;
+        int broke = 0;
         RouteOrderExact exact = null;
         PlanSearch.Given way = onwards(rects, chain, end);
         while (way == null && exact == null || way == null && from >= 0 && !stopped.getAsBoolean()) {
@@ -652,6 +666,7 @@ final class RouteOrderLane {
             way = raced.way;
             way = way == null || from < 0 ? way : past.before(at.tick, way);
             failed = Math.max(at.tick + 1, at.tick + exact.reached);
+            broke = way == null && broke == 0 ? failed : broke;
             from = after(chain, failed);
             kept = way == null && from >= 0 ? failed : kept;
         }
@@ -668,6 +683,9 @@ final class RouteOrderLane {
             }
         }
         if (way == null) {
+            synchronized (seen) {
+                broken.put(name, broke);
+            }
             fails.put(name, Math.max(0, failed));
             return stopped.getAsBoolean() ? RouteOrderTune.OPEN : fails.get(name);
         }

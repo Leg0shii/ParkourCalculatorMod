@@ -9,6 +9,9 @@ import java.util.Locale;
 
 final class HelperRounds {
 
+    private static final double MOST = Double.parseDouble(System.getProperty("pkc.ctl.most", "60"));
+    private static final double GAIN = Double.parseDouble(System.getProperty("pkc.ctl.afterGain", "0"));
+
     private HelperRounds() {
     }
 
@@ -42,6 +45,7 @@ final class HelperRounds {
         while (trims > 0 && behind + trims < rig.inputs.size() && !stands(rig, rig.inputs.size() - behind)) behind++;
         int from = rig.inputs.size() - behind - trims;
         double[] was = trims > 0 ? place(rig, from) : null;
+        java.util.BitSet groundWas = (java.util.BitSet) GROUND.clone();
         if (trims > 0 && Boolean.getBoolean("pkc.ctl.anew")) c.recalculate(from, from + trims - 1);
         else if (trims > 0) c.shortenSpan(from, from + trims - 1);
         else if (Boolean.getBoolean("pkc.ctl.span")) c.searchSpan(c.endIndex(), c.endIndex() - 1);
@@ -69,17 +73,27 @@ final class HelperRounds {
                 last = live;
                 lastAt = at;
             }
-            if (Double.isNaN(acted) && at > seconds && c.isRunning()) {
+            if (Double.isNaN(acted) && (GAIN > 0.0 ? first > 0 && at - firstAt > GAIN : at > seconds) && c.isRunning()) {
                 acted = at;
                 if (what.equals("stop")) c.cancel();
                 if (what.equals("kill") && RouteHelper.ON) kill();
                 if (what.equals("change")) rig.inputs.get(0).setKeyActive(InputRow.Key.values()[0], !rig.inputs.get(0).isKeyActive(InputRow.Key.values()[0]));
             }
             if (!c.isRunning() && Double.isNaN(over)) over = at;
-            if (!c.isRunning() && !c.checksLength() && !c.lookingForCalmer() || at > 60.0) break;
+            if (!c.isRunning() && !c.checksLength() && !c.lookingForCalmer() || at > MOST) break;
             Thread.sleep(8L);
         }
         frames.interrupt();
+        double turned = 0.0;
+        double widest = 0.0;
+        int size = rig.inputs.size();
+        for (int i = Math.max(0, size - 1 - last); i < size - 1; i++) {
+            Float yaw = rig.inputs.get(i).getYaw();
+            double turn = yaw == null ? 0.0 : Math.abs(yaw);
+            turned += turn;
+            widest = Math.max(widest, turn);
+        }
+        System.out.println(String.format(Locale.ROOT, "TURNS %.0f in all, largest %.0f, %d ticks", turned, widest, last));
         boolean found = c.phase() == RouteSearchController.Phase.FOUND;
         System.out.println(String.format(Locale.ROOT, "ROUND %d %s %s | %s | first %d at %.2f s, best %d at %.2f s | acted %.2f, over %.2f, quiet %.2f s | press %.0f ms, longest poll %.0f ms, frames %s, cleaning %d ms, game %.1f core s | %s | choice %s, verdict %s",
                 number, name, what, remote ? "own process" : "inside", first, firstAt, last, lastAt, acted, over, (System.nanoTime() - t0) / 1e9, press, longest,
@@ -88,8 +102,8 @@ final class HelperRounds {
                 c.pathChoice() == null ? "-" : String.valueOf(c.pathChoice().count()), c.exactVerdict()));
         if (trims > 0) {
             double[] now = place(rig, from);
-            System.out.println(String.format(Locale.ROOT, "  from %d with %d rows, rows %d, %d of them turn differently behind End, the last row is off by %.6f", from + 1, trims, rig.inputs.size(), c.ticksBack(),
-                    Math.sqrt(Math.pow(now[0] - was[0], 2) + Math.pow(now[1] - was[1], 2) + Math.pow(now[2] - was[2], 2))));
+            System.out.println(String.format(Locale.ROOT, "  from %d with %d rows, rows %d, %d of them turn differently behind End, the last row is off by %.6f, first other landing %d", from + 1, trims, rig.inputs.size(), c.ticksBack(),
+                    Math.sqrt(Math.pow(now[0] - was[0], 2) + Math.pow(now[1] - was[1], 2) + Math.pow(now[2] - was[2], 2)), firstOtherLanding(groundWas, GROUND, behind)));
             if (c.pathChoice() != null) {
                 c.showPath(1);
                 double[] longer = place(rig, from);
@@ -105,13 +119,23 @@ final class HelperRounds {
         return de.legoshi.parkourcalc.core.routesearch.RouteProbe.read(rig.model).onGround;
     }
 
+    private static int firstOtherLanding(java.util.BitSet was, java.util.BitSet now, int behind) {
+        for (int i = 1; i <= behind; i++) if (was.get(was.length() - 1 - behind + i) != now.get(now.length() - 1 - behind + i)) return i;
+        return 0;
+    }
+
+    private static final java.util.BitSet GROUND = new java.util.BitSet();
+
     private static double[] place(ControllerBench.Rig rig, int from) {
+        GROUND.clear();
         rig.model.restoreCheckpoint(rig.checkpoint(from));
         for (int i = from; i < rig.inputs.size(); i++) {
             rig.model.setBlockPatches(rig.inputs.getBlockOverrides().patchesAtRow(i));
             rig.model.applyInput(rig.inputs.get(i));
             rig.model.tick();
+            GROUND.set(i - from, de.legoshi.parkourcalc.core.routesearch.RouteProbe.read(rig.model).onGround);
         }
+        GROUND.set(rig.inputs.size() - from);
         de.legoshi.parkourcalc.core.sim.Vec3dCore at = rig.model.getCurrentPosition();
         return new double[] {at.x, at.y, at.z};
     }

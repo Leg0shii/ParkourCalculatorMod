@@ -131,8 +131,8 @@ final class PlanFalls {
             this.cells = cells;
             long all = 31L * (31L * (31L * cells.low + cells.high) + cells.west) + cells.east;
             all = 31L * (31L * all + Double.doubleToLongBits(cells.speed)) + Double.doubleToLongBits(cells.spill);
-            for (long word : cells.bits) {
-                all = 0x9E3779B97F4A7C15L * (all ^ word);
+            for (int i = 0, size = cells.size(); i < size; i++) {
+                all = 0x9E3779B97F4A7C15L * (all ^ cells.bits[i]);
                 all ^= all >>> 32;
             }
             this.hash = (int) all;
@@ -189,7 +189,7 @@ final class PlanFalls {
             int width = cells.width();
             for (int w = 0; w < width; w++) {
                 long any = 0L;
-                for (int i = w; i < cells.bits.length; i += width) {
+                for (int i = w, size = cells.size(); i < size; i += width) {
                     any |= cells.bits[i];
                 }
                 if (any != 0L) {

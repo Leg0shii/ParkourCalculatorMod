@@ -1,10 +1,8 @@
 package de.legoshi.parkourcalc.core.concurrent;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.LockSupport;
@@ -30,11 +28,7 @@ public final class RunGroup {
         }
 
         private Members lane(String name) {
-            return lanes.computeIfAbsent(name, n -> {
-                Members lane = new Members(run, this, n, keepsPace);
-                lane.share.held = run.holds(n);
-                return lane;
-            });
+            return lanes.computeIfAbsent(name, n -> new Members(run, this, n, keepsPace));
         }
 
         @Override
@@ -56,7 +50,6 @@ public final class RunGroup {
     private final Members urgent;
     private final LaneLedger ledger = new LaneLedger();
     private final RunGate gate = new RunGate();
-    private volatile Collection<String> only;
     private boolean looking;
     private boolean joined;
 
@@ -75,6 +68,11 @@ public final class RunGroup {
 
     public static void check() {
         if (watched) checkOwn();
+    }
+
+    public static void checkHalted() {
+        RunGroup run = pace().run;
+        if (run != null && run.members.halted) throw new CancellationException("stopped");
     }
 
     private static void checkOwn() {
@@ -251,17 +249,6 @@ public final class RunGroup {
 
     public void weigh(String lane, double weight) {
         members.lane(lane).share.weight = weight;
-    }
-
-    public void only(Collection<String> lanes) {
-        if (Objects.equals(only, lanes)) return;
-        only = lanes;
-        for (Members lane : members.lanes.values()) lane.share.held = holds(lane.getName());
-    }
-
-    private boolean holds(String lane) {
-        Collection<String> working = only;
-        return working != null && !working.contains(lane);
     }
 
     public static boolean sweep() {

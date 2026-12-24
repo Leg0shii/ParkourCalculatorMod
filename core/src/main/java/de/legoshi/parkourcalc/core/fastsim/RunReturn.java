@@ -1,7 +1,5 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
-
 import java.util.Arrays;
 import java.util.function.BooleanSupplier;
 
@@ -333,8 +331,8 @@ public final class RunReturn {
 
     private void push(float yaw, double strafe, double forward) {
         float rad = yaw * (float) Math.PI / 180.0F;
-        double s = McSineTable.TABLE[(int) (rad * 10430.378F) & 65535];
-        double c = McSineTable.TABLE[(int) (rad * 10430.378F + 16384.0F) & 65535];
+        double s = Sines.sin(rad);
+        double c = Sines.cos(rad);
         pair[0] = strafe * c - forward * s;
         pair[1] = forward * c + strafe * s;
     }
