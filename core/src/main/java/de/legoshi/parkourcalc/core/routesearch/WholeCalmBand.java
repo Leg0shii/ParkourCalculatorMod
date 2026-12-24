@@ -6,6 +6,7 @@ import java.util.Arrays;
 
 abstract class WholeCalmBand {
 
+    static final int TAIL = 7;
     static final int KINDS = 8;
     static final int TURN = 8;
     static final int CHANGE = 9;
@@ -33,12 +34,22 @@ abstract class WholeCalmBand {
     double damping;
 
     int rows;
+    int open;
+    int shut;
+    int[] id = new int[0];
+    int[] rowSlot = new int[0];
+    int[] rowTick = new int[0];
+    double[] rowSign = new double[0];
     double[] miss = new double[0];
+    double[] tailCost;
+    double[] tailPull;
+    final double[] tailOff = new double[TAIL];
     private double[] slack = new double[0];
     private double[] spare = new double[0];
     private double[] force = new double[0];
     private double[] stiff = new double[0];
     private double[] gives = new double[0];
+    private double[] caps = new double[0];
 
     final double[][] hes;
     final double[][] gra;
@@ -56,6 +67,7 @@ abstract class WholeCalmBand {
         gra = new double[slots][n + 1];
         act = new double[slots][n + 1];
         costate = new double[2][n + 1];
+        shut = n;
     }
 
     static int slot(int kind, int axis) {
@@ -71,6 +83,10 @@ abstract class WholeCalmBand {
     abstract int tickOf(int k);
 
     abstract double signOf(int k);
+
+    double capOf(int k, double cap) {
+        return cap;
+    }
 
     abstract int extra();
 
@@ -91,20 +107,22 @@ abstract class WholeCalmBand {
     abstract double cost();
 
     boolean solve(Pace pace) {
-        size(model.count + extra());
-        rows = model.count + extra();
+        gather();
         measure();
+        for (int k = 0; k < rows; k++) {
+            caps[k] = capOf(id[k], pace.cap);
+        }
         double mu = pace.first;
-        rooms(mu, pace.cap);
+        rooms(mu);
         for (int k = 0; k < rows; k++) {
             force[k] = mu / slack[k];
         }
         damping = pace.damp;
         turned();
-        double now = merit(mu, pace.cap);
+        double now = merit(mu);
         for (steps = 1; steps <= pace.steps; steps++) {
             RunGroup.check();
-            barrier(mu, pace.cap);
+            barrier(mu);
             costates();
             backward();
             double most = forward();
@@ -116,11 +134,8 @@ abstract class WholeCalmBand {
             for (int line = 0; line < LINES && !moved; line++, go *= moved ? 1.0 : 0.4) {
                 step(go);
                 measure();
-                then = merit(mu, pace.cap);
+                then = merit(mu);
                 moved = then <= now + 1.0e-4 * go * falls + 1.0e-9 * Math.abs(now);
-            }
-            if (TRACE) {
-                System.out.printf("   %d mu %.1e merit %.4f to %.4f falls %.1e go %.3f damp %.1e most %.2f missed %.2e cost %.2f%n", steps, mu, now, then, falls, moved ? go : 0.0, damping, most, path.missed, cost());
             }
             if (!moved) {
                 step(0.0);
@@ -131,28 +146,70 @@ abstract class WholeCalmBand {
                 }
                 continue;
             }
-            duals(mu, pace.cap, go);
+            duals(mu, go);
             turned();
             damping = go < 0.3 ? Math.max(1.0e-5, damping) * 4.0 : go < 0.99 ? damping : damping * 0.3;
-            if (mu <= pace.end * 1.01 && most < pace.still && go > 0.9) {
+            if (mu <= pace.end * 1.01 && most < pace.still && go > 0.9 && (damping < 0.3 || falls > -1.0e-4)) {
                 break;
             }
             mu = Math.max(pace.end, go > 0.9 ? mu * pace.falls : go > 0.3 ? mu * 0.5 : mu);
-            now = merit(mu, pace.cap);
+            now = merit(mu);
             for (int k = 0; k < rows; k++) {
                 force[k] = Math.max(0.1 * mu / slack[k], Math.min(10.0 * mu / slack[k], force[k]));
-                force[k] = Math.min(force[k], pace.cap - 0.1 * mu / spare[k]);
+                force[k] = Math.min(force[k], caps[k] - 0.1 * mu / spare[k]);
             }
         }
-        rooms(pace.end, pace.cap);
-        barrier(pace.end, pace.cap);
+        rooms(pace.end);
+        barrier(pace.end);
         costates();
-        missed = path.missed;
+        missed = missed();
         return missed < pace.close;
     }
 
-    private void rooms(double mu, double cap) {
+    void price(Pace pace) {
+        gather();
+        measure();
         for (int k = 0; k < rows; k++) {
+            caps[k] = capOf(id[k], pace.cap);
+        }
+        rooms(pace.end);
+        for (int k = 0; k < rows; k++) {
+            force[k] = pace.end / slack[k];
+        }
+        damping = pace.damp;
+        barrier(pace.end);
+        costates();
+        backward();
+        missed = missed();
+    }
+
+    private void gather() {
+        int all = model.count + extra();
+        size(all);
+        rows = 0;
+        for (int k = 0; k < all; k++) {
+            int t = tickOf(k);
+            if (idle(k) || t < open || t >= shut && shut < n || t == open && open > 0 && k < model.count && model.kind[k] == PlanCalmModel.PLACE) {
+                continue;
+            }
+            id[rows] = k;
+            rowSlot[rows] = slotOf(k);
+            rowTick[rows] = t;
+            rowSign[rows++] = signOf(k);
+        }
+    }
+
+    private double missed() {
+        double sum = 0.0;
+        for (int k = 0; k < rows; k++) {
+            sum += id[k] < model.count && miss[k] > 0.0 ? miss[k] * miss[k] : 0.0;
+        }
+        return Math.sqrt(sum);
+    }
+
+    private void rooms(double mu) {
+        for (int k = 0; k < rows; k++) {
+            double cap = caps[k];
             double c = cap * miss[k];
             double root = Math.sqrt(c * c + 4.0 * mu * mu);
             spare[k] = c > 0.0 ? (c + 2.0 * mu + root) / (2.0 * cap) : (2.0 * mu + 4.0 * mu * mu / (root - c)) / (2.0 * cap);
@@ -160,15 +217,12 @@ abstract class WholeCalmBand {
         }
     }
 
-    private double merit(double mu, double cap) {
-        rooms(mu, cap);
+    private double merit(double mu) {
+        rooms(mu);
         double sum = 0.0;
         double product = 1.0;
         for (int k = 0; k < rows; k++) {
-            if (idle(k)) {
-                continue;
-            }
-            sum += cap * spare[k];
+            sum += caps[k] * spare[k];
             product *= slack[k] * spare[k];
             if (product < 1.0e-200) {
                 sum -= mu * Math.log(product);
@@ -181,22 +235,19 @@ abstract class WholeCalmBand {
     private double falls(double mu) {
         double sum = slope();
         for (int k = 0; k < rows; k++) {
-            sum += idle(k) ? 0.0 : mu / slack[k] * signOf(k) * act[slotOf(k)][tickOf(k)];
+            sum += mu / slack[k] * rowSign[k] * act[rowSlot[k]][rowTick[k]];
         }
         return Math.min(0.0, sum);
     }
 
-    private void duals(double mu, double cap, double go) {
+    private void duals(double mu, double go) {
         for (int k = 0; k < rows; k++) {
-            if (!idle(k)) {
-                double wanted = gives[k] + stiff[k] * signOf(k) * act[slotOf(k)][tickOf(k)];
-                double moved = force[k] + go * (wanted - force[k]);
-                force[k] = Math.max(0.05 * force[k], Math.min(cap - 0.05 * (cap - force[k]), moved));
-            }
+            double cap = caps[k];
+            double wanted = gives[k] + stiff[k] * rowSign[k] * act[rowSlot[k]][rowTick[k]];
+            double moved = force[k] + go * (wanted - force[k]);
+            force[k] = Math.max(0.05 * force[k], Math.min(cap - 0.05 * (cap - force[k]), moved));
         }
     }
-
-    static boolean TRACE;
 
     private void size(int count) {
         if (slack.length < count) {
@@ -207,33 +258,51 @@ abstract class WholeCalmBand {
             miss = new double[size];
             stiff = new double[size];
             gives = new double[size];
+            caps = new double[size];
+            id = new int[size];
+            rowSlot = new int[size];
+            rowTick = new int[size];
+            rowSign = new double[size];
         }
     }
 
-    private void barrier(double mu, double cap) {
+    private void barrier(double mu) {
         for (int f = 0; f < hes.length; f++) {
-            Arrays.fill(hes[f], 0.0);
-            Arrays.fill(gra[f], 0.0);
+            Arrays.fill(hes[f], open, shut + 1, 0.0);
+            Arrays.fill(gra[f], open, shut + 1, 0.0);
         }
         for (int k = 0; k < rows; k++) {
-            if (idle(k)) {
-                continue;
-            }
-            double d = 1.0 / (slack[k] / force[k] + spare[k] / (cap - force[k]));
+            double d = 1.0 / (slack[k] / force[k] + spare[k] / (caps[k] - force[k]));
             stiff[k] = d;
             gives[k] = mu / slack[k];
-            int f = slotOf(k);
-            int t = tickOf(k);
+            int f = rowSlot[k];
+            int t = rowTick[k];
             hes[f][t] += d;
-            gra[f][t] += signOf(k) * gives[k];
+            gra[f][t] += rowSign[k] * gives[k];
         }
+    }
+
+    double tail(int r) {
+        double sum = tailPull[r];
+        for (int c = 0; c < TAIL; c++) {
+            sum += tailCost[r * TAIL + c] * tailOff[c];
+        }
+        return sum;
+    }
+
+    double tail() {
+        double sum = 0.0;
+        for (int r = 0; r < TAIL; r++) {
+            sum += 0.5 * tailOff[r] * (tail(r) + tailPull[r]);
+        }
+        return sum;
     }
 
     private void costates() {
         for (int i = 0; i < 2; i++) {
-            double place = gra[slot(PlanCalmModel.PLACE, i)][n];
-            double speed = 0.0;
-            for (int t = n - 1; t >= 0; t--) {
+            double place = shut < n ? tail(2 * i) : gra[slot(PlanCalmModel.PLACE, i)][n];
+            double speed = shut < n ? tail(2 * i + 1) : 0.0;
+            for (int t = shut - 1; t >= open; t--) {
                 boolean hit = model.hit[i][t] != 0;
                 double goes = path.clamped[i][t] ? 0.0 : model.slows[t];
                 double reach = gra[slot(PlanCalmModel.REACH, i)][t];

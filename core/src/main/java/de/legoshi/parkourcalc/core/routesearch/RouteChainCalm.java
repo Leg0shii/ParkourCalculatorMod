@@ -109,6 +109,16 @@ public final class RouteChainCalm {
         goalAt = new double[]{origin.posX, origin.posY, origin.posZ, origin.motionX, origin.motionZ, rect[0], rect[1], rect[2], rect[3], r.min.y};
     }
 
+    RouteChainCalm(RouteSmoother.Task task, int[] keys, Config config) {
+        this.world = task.world;
+        this.worlds = task.worlds;
+        this.origin = task.origin();
+        this.reach = task.goal;
+        this.rect = task.rect == null ? new double[]{-WIDE, WIDE, -WIDE, WIDE} : task.rect.clone();
+        this.config = config;
+        goalAt = new double[]{System.nanoTime()};
+    }
+
     static boolean covers(int ticks) {
         return LONG_TICKS > 0 && ticks >= LONG_TICKS;
     }

@@ -9,6 +9,8 @@ final class WholeCalmSolver extends WholeCalmBand {
     private static final int U = 7;
     private static final int WIDE = 8;
     private static final double LEAST = 1.0e-9;
+    private static final double FLICK = 0.024;
+    private static final double FULL = 43.0;
     private static final double STEP = 25.0;
     private static final double[] LEAN = {1.0, -1.0};
     private static final double[] BEND = {1.0, -2.0, 1.0};
@@ -27,6 +29,8 @@ final class WholeCalmSolver extends WholeCalmBand {
         double away = 0.02;
         double awayFrom = 50.0;
         double eps = 0.5;
+        double signs = 0.5;
+        double bends = 0.2;
     }
 
     final double from;
@@ -39,6 +43,7 @@ final class WholeCalmSolver extends WholeCalmBand {
     double[] least;
 
     private final double[] headed;
+    private final boolean[] flick;
     private final double[][] gain;
     private final double[] base;
     private final double[] step;
@@ -48,12 +53,14 @@ final class WholeCalmSolver extends WholeCalmBand {
     private final double[] pm = new double[S * WIDE];
     private final double[] p = new double[S * S];
     private final double[] q = new double[S];
+    private final double[] end = new double[S];
 
     WholeCalmSolver(PlanCalmModel model, double from, double came) {
         super(model, KINDS + 2);
         this.from = from;
         this.came = came;
         headed = new double[n];
+        flick = new boolean[n + 2];
         gain = new double[S][n];
         base = new double[n];
         step = new double[n];
@@ -66,12 +73,77 @@ final class WholeCalmSolver extends WholeCalmBand {
     boolean solve(double[] yaw, int[] set, Pace pace) {
         this.yaw = yaw;
         this.set = set;
+        open = 0;
+        shut = n;
         model.run(yaw, set, path);
+        WholeCalmKeys.flicks(model, from, yaw, path.place, flick);
         return solve(pace);
+    }
+
+    private PlanCalmModel.Path home;
+    private double[] homeYaw;
+    private double homeTurns;
+    private double[][] tails;
+    private double[][] pulls;
+    private boolean keeping;
+
+    void survey(double[] yaw, int[] set, Pace pace) {
+        if (tails == null) {
+            tails = new double[n + 1][S * S];
+            pulls = new double[n + 1][S];
+        }
+        this.yaw = yaw;
+        this.set = set;
+        open = 0;
+        shut = n;
+        model.run(yaw, set, path);
+        WholeCalmKeys.flicks(model, from, yaw, path.place, flick);
+        turned();
+        keeping = true;
+        price(pace);
+        keeping = false;
+        home = path;
+        homeYaw = yaw.clone();
+    }
+
+    boolean solve(double[] yaw, int[] set, PlanCalmModel.Path from, int open, int shut, boolean sprints, Pace pace) {
+        this.yaw = yaw;
+        this.set = set;
+        this.open = open;
+        this.shut = shut;
+        this.sprints = sprints;
+        homeTurns = shut < n ? yaw[shut] - homeYaw[shut] : 0.0;
+        tailCost = tails[shut];
+        tailPull = pulls[shut];
+        for (int i = 0; i < 2; i++) {
+            System.arraycopy(from.thrust[i], 0, path.thrust[i], 0, n);
+            System.arraycopy(from.place[i], 0, path.place[i], 0, n + 1);
+            System.arraycopy(from.raw[i], 0, path.raw[i], 0, n);
+            System.arraycopy(from.move[i], 0, path.move[i], 0, n);
+            System.arraycopy(from.keeps[i], 0, path.keeps[i], 0, n);
+            System.arraycopy(from.clamped[i], 0, path.clamped[i], 0, n);
+        }
+        if (path.miss.length < model.count) {
+            path.miss = new double[model.count + 16];
+        }
+        model.run(yaw, set, path, open, shut, sprints);
+        WholeCalmKeys.flicks(model, this.from, yaw, path.place, flick);
+        return solve(pace);
+    }
+
+    private boolean sprints;
+
+    private boolean plain(int t) {
+        return !flick[t] && (t == 0 || !flick[t - 1]);
     }
 
     private double turn(int t) {
         return t < 0 ? came : yaw[t] - (t == 0 ? from : yaw[t - 1]);
+    }
+
+    @Override
+    double capOf(int k, double cap) {
+        return k < model.count ? cap : ((k - model.count) & 1) == 0 ? weights.signs : weights.bends;
     }
 
     @Override
@@ -81,12 +153,25 @@ final class WholeCalmSolver extends WholeCalmBand {
 
     @Override
     void measure() {
-        System.arraycopy(path.miss, 0, miss, 0, model.count);
-        for (int t = 0; t < n; t++) {
-            double d = turn(t);
-            int k = model.count + 2 * t;
-            miss[k] = way[t] == 1 || way[t] == -1 ? least[t] - way[t] * d : -1.0;
-            miss[k + 1] = rise[t] != 0 ? -rise[t] * (d - turn(t - 1)) : -1.0;
+        for (int j = 0; j < rows; j++) {
+            int k = id[j];
+            int at = k - model.count;
+            int t = at / 2;
+            if (at < 0) {
+                miss[j] = model.miss(path, k);
+                path.miss[k] = miss[j];
+            } else {
+                miss[j] = (at & 1) == 0 ? least[t] - way[t] * turn(t) : -rise[t] * (turn(t) - turn(t - 1));
+            }
+        }
+        if (shut < n) {
+            for (int i = 0; i < 2; i++) {
+                tailOff[2 * i] = path.place[i][shut] - home.place[i][shut];
+                tailOff[2 * i + 1] = model.after(path, i, shut - 1) - model.after(home, i, shut - 1);
+            }
+            for (int j = 1; j <= 3; j++) {
+                tailOff[3 + j] = shut - j < 0 ? 0.0 : yaw[shut - j] - homeYaw[shut - j] - homeTurns;
+            }
         }
     }
 
@@ -124,15 +209,19 @@ final class WholeCalmSolver extends WholeCalmBand {
 
     @Override
     void step(double share) {
-        for (int t = 0; t < n; t++) {
+        for (int t = open; t < shut; t++) {
             yaw[t] = kept[t] + share * step[t];
         }
-        model.run(yaw, set, path);
+        if (open == 0 && shut == n) {
+            model.run(yaw, set, path);
+        } else {
+            model.run(yaw, set, path, open, shut, sprints);
+        }
     }
 
     @Override
     void turned() {
-        for (int t = 0; t < n; t++) {
+        for (int t = open; t < shut; t++) {
             headed[t] = RouteStyle.heading(path.place, t);
         }
     }
@@ -141,7 +230,7 @@ final class WholeCalmSolver extends WholeCalmBand {
     double slope() {
         Weights w = weights;
         double sum = 0.0;
-        for (int t = 0; t < n; t++) {
+        for (int t = open; t < shut; t++) {
             double d = turn(t);
             double before = turn(t - 1);
             double older = t == 0 ? came : turn(t - 2);
@@ -150,13 +239,20 @@ final class WholeCalmSolver extends WholeCalmBand {
             double size = Math.abs(d);
             double d0 = act[TURN][t];
             double d1 = act[CHANGE][t];
-            double d2 = d1 - (t < 1 ? 0.0 : act[TURN][t - 1]) + (t < 2 ? 0.0 : act[TURN][t - 2]);
+            double d2 = d1 - (t < 1 + open ? 0.0 : act[TURN][t - 1]) + (t < 2 + open ? 0.0 : act[TURN][t - 2]);
             double q0 = 2.0 * w.square + w.travel / soft(d, w.eps) + (size > w.heavyFrom ? w.heavy / size : 0.0) + (size > w.mostFrom ? w.most / size : 0.0);
-            sum += q0 * d * d0;
-            sum += t > 0 || came != 0.0 ? (2.0 * w.changeSquare + w.change / soft(c, w.eps)) * c * d1 : 0.0;
-            sum += t > 1 ? w.jolt / soft(j, w.eps) * j * d2 : 0.0;
+            if (flick[t]) {
+                sum += FLICK * (d - Math.signum(d) * FULL) * d0;
+            } else {
+                sum += q0 * d * d0;
+            }
+            sum += plain(t) && (t > 0 || came != 0.0) ? (2.0 * w.changeSquare + w.change / soft(c, w.eps)) * c * d1 : 0.0;
+            sum += t > 1 && plain(t) && plain(t - 1) ? w.jolt / soft(j, w.eps) * j * d2 : 0.0;
             double off = PlanCalm.wrap(yaw[t] - headed[t]);
             sum += Math.abs(off) > w.awayFrom ? w.away * Math.signum(off) * step[t] : 0.0;
+        }
+        for (int r = 0; r < S && shut < n; r++) {
+            sum += tail(r) * end[r];
         }
         return sum;
     }
@@ -169,12 +265,16 @@ final class WholeCalmSolver extends WholeCalmBand {
     void backward() {
         Arrays.fill(p, 0.0);
         Arrays.fill(q, 0.0);
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < 2 && shut == n; i++) {
             int f = slot(PlanCalmModel.PLACE, i);
             p[2 * i * S + 2 * i] = hes[f][n];
             q[2 * i] = gra[f][n];
         }
-        for (int t = n - 1; t >= 0; t--) {
+        for (int r = 0; r < S && shut < n; r++) {
+            q[r] = tail(r);
+            System.arraycopy(tailCost, r * S, p, r * S, S);
+        }
+        for (int t = shut - 1; t >= open; t--) {
             double leanX = -RAD * path.thrust[1][t];
             double leanZ = RAD * path.thrust[0][t];
             gains(t);
@@ -227,6 +327,10 @@ final class WholeCalmSolver extends WholeCalmBand {
             } else {
                 reduce(t);
             }
+            if (keeping) {
+                System.arraycopy(p, 0, tails[t], 0, S * S);
+                System.arraycopy(q, 0, pulls[t], 0, S);
+            }
         }
     }
 
@@ -239,12 +343,16 @@ final class WholeCalmSolver extends WholeCalmBand {
         double q0 = 2.0 * w.square + w.travel / soft(d, w.eps);
         q0 += size > w.heavyFrom ? w.heavy / size : 0.0;
         q0 += size > w.mostFrom ? w.most / size : 0.0;
-        band(LEAN, q0 + hes[TURN][t], q0 * d + gra[TURN][t]);
+        if (flick[t]) {
+            band(LEAN, FLICK + hes[TURN][t], FLICK * (d - Math.signum(d) * FULL) + gra[TURN][t]);
+        } else {
+            band(LEAN, q0 + hes[TURN][t], q0 * d + gra[TURN][t]);
+        }
         double c = d - before;
-        double q1 = t > 0 || came != 0.0 ? 2.0 * w.changeSquare + w.change / soft(c, w.eps) : 0.0;
+        double q1 = plain(t) && (t > 0 || came != 0.0) ? 2.0 * w.changeSquare + w.change / soft(c, w.eps) : 0.0;
         band(BEND, q1 + hes[CHANGE][t], q1 * c + gra[CHANGE][t]);
         double j = c - before + older;
-        double q2 = t > 1 ? w.jolt / soft(j, w.eps) : 0.0;
+        double q2 = t > 1 && plain(t) && plain(t - 1) ? w.jolt / soft(j, w.eps) : 0.0;
         band(JOLT, q2, q2 * j);
         double off = PlanCalm.wrap(yaw[t] - headed[t]);
         if (Math.abs(off) > w.awayFrom) {
@@ -300,7 +408,7 @@ final class WholeCalmSolver extends WholeCalmBand {
     double forward() {
         double[] state = new double[S];
         double most = 0.0;
-        for (int t = 0; t < n; t++) {
+        for (int t = open; t < shut; t++) {
             double u = base[t];
             for (int c = 0; c < S; c++) {
                 u += gain[c][t] * state[c];
@@ -315,8 +423,9 @@ final class WholeCalmSolver extends WholeCalmBand {
             state[5] = state[4];
             state[4] = u;
         }
-        act[0][n] = state[0];
-        act[1][n] = state[2];
+        act[0][shut] = state[0];
+        act[1][shut] = state[2];
+        System.arraycopy(state, 0, end, 0, S);
         return most;
     }
 
@@ -324,18 +433,19 @@ final class WholeCalmSolver extends WholeCalmBand {
     double cost() {
         Weights w = weights;
         double sum = 0.0;
-        for (int t = 0; t < n; t++) {
+        for (int t = open; t < shut; t++) {
             double d = turn(t);
             double before = turn(t - 1);
             double older = t == 0 ? came : turn(t - 2);
             double size = Math.abs(d);
-            sum += w.square * d * d + w.travel * soft(d, w.eps) + w.heavy * Math.max(0.0, size - w.heavyFrom) + w.most * Math.max(0.0, size - w.mostFrom);
+            double wide = size - FULL;
+            sum += flick[t] ? 0.5 * FLICK * wide * wide : w.square * d * d + w.travel * soft(d, w.eps) + w.heavy * Math.max(0.0, size - w.heavyFrom) + w.most * Math.max(0.0, size - w.mostFrom);
             double c = d - before;
-            sum += t > 0 || came != 0.0 ? w.changeSquare * c * c + w.change * soft(c, w.eps) : 0.0;
-            sum += t > 1 ? w.jolt * soft(c - before + older, w.eps) : 0.0;
+            sum += plain(t) && (t > 0 || came != 0.0) ? w.changeSquare * c * c + w.change * soft(c, w.eps) : 0.0;
+            sum += t > 1 && plain(t) && plain(t - 1) ? w.jolt * soft(c - before + older, w.eps) : 0.0;
             double off = PlanCalm.wrap(yaw[t] - headed[t]);
             sum += Double.isNaN(off) ? 0.0 : w.away * Math.max(0.0, Math.abs(off) - w.awayFrom);
         }
-        return sum;
+        return shut < n ? sum + tail() : sum;
     }
 }

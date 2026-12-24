@@ -124,7 +124,7 @@ final class PlanCalmModel {
     final List<List<double[]>> ledges = new ArrayList<List<double[]>>();
     final boolean[] rung;
     private final boolean[] rungCounts;
-    final List<List<double[]>> bodies = new ArrayList<List<double[]>>();
+    private final List<List<double[]>> bodies = new ArrayList<List<double[]>>();
     private final List<List<double[]>> sweeps = new ArrayList<List<double[]>>();
     private final List<List<double[]>> floors = new ArrayList<List<double[]>>();
     private final List<List<double[]>> pools = new ArrayList<List<double[]>>();
@@ -1246,18 +1246,28 @@ final class PlanCalmModel {
             like(out, like, from, 0);
             like(out, like, from, 1);
         }
-        thrusts(yaw, set, out, from, fast);
-        along(out, from, 0);
-        along(out, from, 1);
+        thrusts(yaw, set, out, from, n, fast);
+        along(out, from, n, 0);
+        along(out, from, n, 1);
         if (out.miss.length < count) {
             out.miss = new double[count + 16];
         }
         out.missed = Math.sqrt(from > 0 ? known(out, like, from) : misses(out));
     }
 
+    void run(double[] yaw, int[] set, Path out, int from, int to, boolean sprints) {
+        thrusts(yaw, set, out, from, to, sprints);
+        along(out, from, to, 0);
+        along(out, from, to, 1);
+    }
+
+    double after(Path path, int i, int t) {
+        return hit[i][t] != 0 ? 0.0 : drag[t] * goes(path, i, t) + kick[i][t];
+    }
+
     void drive(Path out) {
-        along(out, 0, 0);
-        along(out, 0, 1);
+        along(out, 0, n, 0);
+        along(out, 0, n, 1);
         if (out.miss.length < count) {
             out.miss = new double[count + 16];
         }
@@ -1273,12 +1283,12 @@ final class PlanCalmModel {
         System.arraycopy(like.clamped[i], 0, out.clamped[i], 0, from);
     }
 
-    private void thrusts(double[] yaw, int[] set, Path out, int from, boolean sprints) {
+    private void thrusts(double[] yaw, int[] set, Path out, int from, int to, boolean sprints) {
         double[] v = new double[2];
         double[] x = out.thrust[0];
         double[] z = out.thrust[1];
         boolean fast = sprints;
-        for (int t = from; t < n; t++) {
+        for (int t = from; t < to; t++) {
             if (known != null && (t < loose || t >= tied)) {
                 exact(t, known[t], set[t], fast, v);
             } else {
@@ -1290,7 +1300,7 @@ final class PlanCalmModel {
         }
     }
 
-    private void along(Path out, int from, int i) {
+    private void along(Path out, int from, int to, int i) {
         double p = x(trace[0], i);
         double speed = motion(trace[0], i);
         double[] place = out.place[i];
@@ -1299,7 +1309,7 @@ final class PlanCalmModel {
             p = place[from];
             speed = hit[i][from - 1] != 0 ? 0.0 : drag[from - 1] * goes(out, i, from - 1) + kick[i][from - 1];
         }
-        for (int t = from; t < n; t++) {
+        for (int t = from; t < to; t++) {
             speed += push[i][t];
             boolean keeps = held != null ? held[i][t] : Math.abs(speed) >= inertia;
             double move = (keeps ? speed : 0.0) + out.thrust[i][t];
@@ -1339,7 +1349,7 @@ final class PlanCalmModel {
         return sum;
     }
 
-    private double miss(Path out, int k) {
+    double miss(Path out, int k) {
         int i = axis[k];
         int t = tick[k];
         int what = kind[k];

@@ -14,10 +14,13 @@ final class WholeCalmFlow extends WholeCalmBand {
     double bend = 10.0;
     double full = 1.0;
     double loose = 1.0;
-    double pull = 0.0;
+    final double[] pull;
+    final double[] calm;
     final double[][] aim;
 
     private final double[] size;
+    private final double[] top;
+    private final double[] lim;
     private final double[][] flow;
     private final double[][] base;
     private final double[][] gain;
@@ -32,8 +35,13 @@ final class WholeCalmFlow extends WholeCalmBand {
     WholeCalmFlow(PlanCalmModel model, PlanCalmModel.Path given) {
         super(model, KINDS);
         size = new double[n];
+        top = new double[n];
+        lim = new double[n];
         flow = new double[2][n];
         aim = new double[2][n];
+        pull = new double[n];
+        calm = new double[n];
+        Arrays.fill(calm, 1.0);
         base = new double[2][n];
         gain = new double[2 * S][n];
         step = new double[2][n];
@@ -42,9 +50,13 @@ final class WholeCalmFlow extends WholeCalmBand {
         boolean fast = model.sprintsAtStart;
         for (int t = 0; t < n; t++) {
             boolean goes = given.thrust[0][t] != 0.0 || given.thrust[1][t] != 0.0;
+            model.thrust(t, 0.0, 0, fast, v);
+            double plain = Math.sqrt(v[0] * v[0] + v[1] * v[1]);
             model.thrust(t, 0.0, 1, fast, v);
             fast = model.sprintsAfter(t, 1, fast);
             size[t] = goes ? Math.sqrt(v[0] * v[0] + v[1] * v[1]) : 0.0;
+            top[t] = size[t] > 0.0 ? Math.max(1.0, plain / size[t]) : 1.0;
+            lim[t] = top[t];
             for (int i = 0; i < 2; i++) {
                 flow[i][t] = size[t] > 0.0 ? given.thrust[i][t] / size[t] : t > 0 ? flow[i][t - 1] : i;
             }
@@ -63,16 +75,31 @@ final class WholeCalmFlow extends WholeCalmBand {
         push(path);
     }
 
-    void toward(PlanCalmModel.Path given, double pull, Pace pace) {
+    void toward(PlanCalmModel.Path given, Pace pace) {
         for (int t = 0; t < n; t++) {
             for (int i = 0; i < 2 && size[t] > 0.0; i++) {
                 aim[i][t] = given.thrust[i][t] / size[t];
                 flow[i][t] = aim[i][t];
             }
         }
-        this.pull = pull;
         push(path);
         solve(pace);
+    }
+
+    @Override
+    boolean solve(Pace pace) {
+        push(path);
+        return super.solve(pace);
+    }
+
+    double need(int t) {
+        return full * Math.max(0.0, length(t) - lim[t]) / Math.max(1.0e-6, length(t));
+    }
+
+    void press(boolean more) {
+        for (int t = 0; t < n; t++) {
+            lim[t] = more ? Math.max(top[t] - FLOOR, Math.min(top[t], lim[t] - 1.5 * (length(t) - top[t]))) : top[t];
+        }
     }
 
     private void push(PlanCalmModel.Path out) {
@@ -91,10 +118,16 @@ final class WholeCalmFlow extends WholeCalmBand {
         return lands;
     }
 
+    private static final double FLOOR = Double.parseDouble(System.getProperty("lc.floor", "0.4"));
+    int over;
+
     double offSize() {
         double most = 0.0;
         for (int t = 0; t < n; t++) {
-            most = Math.max(most, size[t] > 0.0 ? Math.abs(length(t) - 1.0) : 0.0);
+            if (size[t] > 0.0 && length(t) - top[t] > most) {
+                most = length(t) - top[t];
+                over = t;
+            }
         }
         return most;
     }
@@ -103,8 +136,8 @@ final class WholeCalmFlow extends WholeCalmBand {
         return Math.sqrt(flow[0][t] * flow[0][t] + flow[1][t] * flow[1][t]);
     }
 
-    private double firm(double length) {
-        return length < 1.0 ? full * loose : full;
+    private double firm(double length, int t) {
+        return length < lim[t] ? full * loose : full;
     }
 
     double x(int t) {
@@ -121,7 +154,9 @@ final class WholeCalmFlow extends WholeCalmBand {
 
     @Override
     void measure() {
-        System.arraycopy(path.miss, 0, miss, 0, model.count);
+        for (int k = 0; k < rows; k++) {
+            miss[k] = path.miss[id[k]];
+        }
     }
 
     @Override
@@ -184,7 +219,7 @@ final class WholeCalmFlow extends WholeCalmBand {
                 double c = t < 2 ? 0.0 : d - flow[i][t - 1] + flow[i][t - 2];
                 double dd = t < 1 ? 0.0 : step[i][t] - step[i][t - 1];
                 double dc = t < 2 ? 0.0 : dd - step[i][t - 1] + step[i][t - 2];
-                sum += turn * d * dd + bend * c * dc + (firm(length) * (length - 1.0) * flow[i][t] / length + pull * (flow[i][t] - aim[i][t])) * step[i][t];
+                sum += calm[t] * (turn * d * dd + bend * c * dc) + (firm(length, t) * (length - lim[t]) * flow[i][t] / length + pull[t] * (flow[i][t] - aim[i][t])) * step[i][t];
             }
         }
         return sum;
@@ -198,10 +233,10 @@ final class WholeCalmFlow extends WholeCalmBand {
                 double d = t < 1 ? 0.0 : flow[i][t] - flow[i][t - 1];
                 double c = t < 2 ? 0.0 : d - flow[i][t - 1] + flow[i][t - 2];
                 double away = flow[i][t] - aim[i][t];
-                sum += turn * d * d + bend * c * c + pull * away * away;
+                sum += calm[t] * (turn * d * d + bend * c * c) + pull[t] * away * away;
             }
-            double off = length(t) - 1.0;
-            sum += firm(off + 1.0) * off * off;
+            double off = length(t) - lim[t];
+            sum += firm(off + lim[t], t) * off * off;
         }
         return 0.5 * sum;
     }
@@ -260,10 +295,10 @@ final class WholeCalmFlow extends WholeCalmBand {
         double d = t < 1 ? 0.0 : flow[i][t] - flow[i][t - 1];
         double c = t < 2 ? 0.0 : d - flow[i][t - 1] + flow[i][t - 2];
         if (t >= 1) {
-            band(i, LEAN, turn, turn * d);
+            band(i, LEAN, calm[t] * turn, calm[t] * turn * d);
         }
         if (t >= 2) {
-            band(i, BEND, bend, bend * c);
+            band(i, BEND, calm[t] * bend, calm[t] * bend * c);
         }
     }
 
@@ -281,15 +316,15 @@ final class WholeCalmFlow extends WholeCalmBand {
         double length = Math.max(1.0e-6, length(t));
         double x = flow[0][t] / length;
         double z = flow[1][t] / length;
-        double off = length - 1.0;
-        double full = firm(length);
-        g[S] += full * off * x + pull * (flow[0][t] - aim[0][t]);
-        g[S + 1] += full * off * z + pull * (flow[1][t] - aim[1][t]);
+        double off = length - lim[t];
+        double full = firm(length, t);
+        g[S] += full * off * x + pull[t] * (flow[0][t] - aim[0][t]);
+        g[S + 1] += full * off * z + pull[t] * (flow[1][t] - aim[1][t]);
         double side = off > 0.0 ? full * off / length : 0.0;
-        h[S * WIDE + S] += full * x * x + side * z * z + LEAST + damping + pull;
+        h[S * WIDE + S] += full * x * x + side * z * z + LEAST + damping + pull[t];
         h[S * WIDE + S + 1] += (full - side) * x * z;
         h[(S + 1) * WIDE + S] += (full - side) * x * z;
-        h[(S + 1) * WIDE + S + 1] += full * z * z + side * x * x + LEAST + damping + pull;
+        h[(S + 1) * WIDE + S + 1] += full * z * z + side * x * x + LEAST + damping + pull[t];
     }
 
     private void reduce(int t) {
