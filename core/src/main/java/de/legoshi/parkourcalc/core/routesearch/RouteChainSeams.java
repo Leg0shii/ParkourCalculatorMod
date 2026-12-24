@@ -547,7 +547,7 @@ public final class RouteChainSeams {
         if (cut != null && lean.may(RouteChainLedger.Part.CUT) && ledger.run(RouteChainLedger.Part.CUT, cut::slice)) {
             return true;
         }
-        return lean.may(RouteChainLedger.Part.NARROW) && ledger.run(RouteChainLedger.Part.NARROW, this::narrow)
+        return RouteChainLean.NARROW && lean.may(RouteChainLedger.Part.NARROW) && ledger.run(RouteChainLedger.Part.NARROW, this::narrow)
                 || WHOLE && lean.may(RouteChainLedger.Part.WHOLE) && solveWhole(true)
                 || orders.busy() && lean.waits()
                 || lean.may(RouteChainLedger.Part.ORDERS) && ledger.run(RouteChainLedger.Part.ORDERS, () -> orders.step(true));

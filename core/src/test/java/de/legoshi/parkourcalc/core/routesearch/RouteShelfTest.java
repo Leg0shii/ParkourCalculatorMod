@@ -40,6 +40,18 @@ public class RouteShelfTest {
     }
 
     @Test
+    public void theSameWayTakesOnePlace() {
+        shelf.put(new int[]{1, 1}, YAWS, 5.0, new double[]{0.0, 0.0, 1.0, 0.0});
+        shelf.put(new int[]{1, 2}, YAWS, 4.0, new double[]{0.0, 0.0, 1.0, 0.05});
+        shelf.put(new int[]{2, 2}, YAWS, 4.5, new double[]{0.0, 0.0, 1.0, 0.02});
+        shelf.put(new int[]{2, 1}, YAWS, 9.0, new double[]{0.0, 0.0, 1.0, 0.4});
+        List<RouteShelf.Route> best = shelf.best();
+        assertEquals(2, best.size());
+        assertEquals(4.0, best.get(0).score, 0.0);
+        assertEquals(9.0, best.get(1).score, 0.0);
+    }
+
+    @Test
     public void anEmptyShelfIsNeverCalm() {
         assertTrue(shelf.best().isEmpty());
         assertEquals(Double.MAX_VALUE, shelf.least(), 0.0);

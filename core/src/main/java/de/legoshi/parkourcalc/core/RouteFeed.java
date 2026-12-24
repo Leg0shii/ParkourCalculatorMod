@@ -32,6 +32,7 @@ final class RouteFeed {
 
     private static final long CUT_AGAIN_MILLIS = 100L;
     private static final long LAST_LOOK_NANOS = Long.getLong("pkc.route.lastLookMs", 200L) * 1_000_000L;
+    private static final long WRAP_NANOS = Long.getLong("pkc.route.wrapMs", 800L) * 1_000_000L;
     private static final long LAST_WAIT_MILLIS = 400L;
     static final int RAW = 0;
     static final int FIRST = 1;
@@ -161,7 +162,15 @@ final class RouteFeed {
     }
 
     boolean found(List<InputRow> rows, String from) {
-        if (!taken(rows, from)) return false;
+        return found(rows, from, false);
+    }
+
+    boolean calms(List<InputRow> rows, String from) {
+        return found(rows, from, true);
+    }
+
+    private boolean found(List<InputRow> rows, String from, boolean own) {
+        if (!taken(rows, from, own)) return false;
         double raw = rate.of(rows) + SAME_RATE;
         synchronized (this) {
             if (calmest == rows && Double.isNaN(shownRate)) shownRate = raw;
@@ -169,8 +178,8 @@ final class RouteFeed {
         return true;
     }
 
-    private synchronized boolean taken(List<InputRow> rows, String from) {
-        if (rows == null || rows.isEmpty() || rows.size() >= ceiling || stops > 1) return false;
+    private synchronized boolean taken(List<InputRow> rows, String from, boolean own) {
+        if (rows == null || rows.isEmpty() || !own && rows.size() >= ceiling || stops > 1) return false;
         if (ticks > 0 && rows.size() >= ticks) return false;
         if (calmest != null && calmest.size() == rows.size() + 1) slower = calmest;
         best = rows;
@@ -181,10 +190,11 @@ final class RouteFeed {
         kept = null;
         shownRate = Double.NaN;
         gainedAt = System.nanoTime();
-        planLanded |= from.startsWith("plan");
+        planLanded |= from.startsWith("plan") || from.startsWith("exact");
         gains.add(new Gain(rows.size(), from, gainedAt));
         pending = new Candidate(Collections.<List<InputRow>>emptyList(), rows, false);
         pending.source = from;
+        if (own) pending = null;
         ticks = rows.size();
         cut();
         if (worker == null) {
@@ -193,6 +203,11 @@ final class RouteFeed {
         }
         notifyAll();
         return true;
+    }
+
+    synchronized boolean lately(String from, int last) {
+        for (int i = Math.max(0, gains.size() - last); i < gains.size(); i++) if (from.equals(gains.get(i).source)) return true;
+        return false;
     }
 
     RouteFeed on(RouteCrew threads) {
@@ -327,10 +342,14 @@ final class RouteFeed {
     }
 
     private void cut() {
+        cut(0L);
+    }
+
+    private void cut(long wrapNanos) {
         WaveRoute w = running;
         if (w == null) return;
         cut = true;
-        w.cancel();
+        w.wrapUp(wrapNanos);
     }
 
     synchronized boolean waiting() {
@@ -400,7 +419,7 @@ final class RouteFeed {
 
     synchronized void stop(boolean keepBest) {
         stops = keepBest ? stops + 1 : 2;
-        cut();
+        cut(stops > 1 ? 0L : LAST_LOOK_NANOS);
         notifyAll();
     }
 
@@ -435,7 +454,7 @@ final class RouteFeed {
                 if (late) {
                     synchronized (this) {
                         overdue = true;
-                        cut();
+                        cut(stops > 1 ? 0L : WRAP_NANOS);
                     }
                 }
                 w.join(late ? LAST_WAIT_MILLIS : CUT_AGAIN_MILLIS);
