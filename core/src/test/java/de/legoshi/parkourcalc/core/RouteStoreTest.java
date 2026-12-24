@@ -70,6 +70,24 @@ public class RouteStoreTest {
     }
 
     @Test
+    public void aRouteThatCouldNotBeWrittenIsWrittenWithTheNextOne() throws Exception {
+        RouteStore first = opened("a");
+        Path inTheWay = file().resolve("in-the-way");
+        Files.createDirectories(inTheWay);
+        first.keep(kept(1L, 10L, 5, 3.0));
+        written();
+        Files.delete(inTheWay);
+        Files.delete(file());
+        first.keep(kept(2L, 20L, 5, 3.0));
+        written();
+        assertEquals(2, opened("a").size());
+        Files.write(file(), Arrays.copyOf(Files.readAllBytes(file()), 20));
+        first.keep(kept(3L, 30L, 5, 3.0));
+        written();
+        assertEquals(3, opened("a").size());
+    }
+
+    @Test
     public void aForeignFileIsReplaced() throws Exception {
         Files.createDirectories(file().getParent());
         Files.write(file(), new byte[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12});
