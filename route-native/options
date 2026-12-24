@@ -6,3 +6,4 @@
 -R:+ExitOnOutOfMemoryError
 -H:+UnlockExperimentalVMOptions
 -H:InitialCollectionPolicy=Proportionate
+-H:MaxSurvivorSpaces=0
