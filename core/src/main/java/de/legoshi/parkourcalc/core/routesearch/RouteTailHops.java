@@ -29,8 +29,7 @@ final class RouteTailHops {
     private static final double SAME = 0.01;
     private static final double LEAST = 1.0e-6;
     private static final boolean FIRM = !"false".equals(System.getProperty("pkc.route.hopsFirm"));
-    private static final int SETTLES = 6;
-    private static final double SLIPPED = 0.1;
+    private static final double SLIPPED = 0.016;
     private static final double OUTSIDE = 0.05;
     private static final int HOLDS = 8;
     private static final boolean BENDS_ON = !"false".equals(System.getProperty("pkc.route.chainBends"));
@@ -105,6 +104,7 @@ final class RouteTailHops {
     private final List<AABB> aims;
     private final List<AABB> last;
     private final AABB rung;
+    private PlanLadder ladder;
     private AABB wall;
     private final int leaps;
     private final int[] longest;
@@ -347,7 +347,8 @@ final class RouteTailHops {
         for (int flown = 1; ticks < LONGEST && (p.posY >= rung.min.y || p.motionY > 0.0); flown++) {
             tick(p, key, heading(one, leap, flown));
             if (inside(p) && (climbs(p) || holds(p, yaws[Math.min(ticks, LONGEST) - 1]))) {
-                double slips = FIRM ? slips(p) : 0.0;
+                int now = ticks;
+                double slips = FIRM && ladder != null ? RouteChainHold.slips(i -> worlds.apply(now + i), ladder, p, rung) : 0.0;
                 if (slips == 0.0) {
                     return 0.0;
                 }
@@ -378,6 +379,7 @@ final class RouteTailHops {
     }
 
     RouteTailHops against(PlanLadder ladder) {
+        this.ladder = ladder;
         double x = ladder.normalX == 0 ? rung.min.x : ladder.wall;
         double z = ladder.normalZ == 0 ? rung.min.z : ladder.wall;
         this.wall = new AABB(new Vec3dCore(x, rung.min.y, z), new Vec3dCore(ladder.normalX == 0 ? rung.max.x : x, rung.max.y, ladder.normalZ == 0 ? rung.max.z : z));
@@ -390,21 +392,6 @@ final class RouteTailHops {
 
     private static boolean climbs(FastPlayer p) {
         return (p.medium & Movement189.MEDIUM_LADDER) != 0 || p.collidedHorizontally && p.motionY > 0.0;
-    }
-
-    private double slips(FastPlayer p) {
-        FastPlayer q = p.copy();
-        List<AABB> onto = Collections.singletonList(rung);
-        double middleX = (rung.min.x + rung.max.x) / 2.0;
-        double middleZ = (rung.min.z + rung.max.z) / 2.0;
-        double most = 0.0;
-        int began = ticks;
-        for (int i = 0; i < SETTLES && ticks < LONGEST && !q.collidedHorizontally; i++) {
-            tick(q, RUN, (float) Angles.deg(Math.atan2(q.posX - middleX, middleZ - q.posZ)));
-            most = Math.max(most, away(q, onto));
-        }
-        ticks = began;
-        return most;
     }
 
     private boolean holds(FastPlayer p, float yaw) {
