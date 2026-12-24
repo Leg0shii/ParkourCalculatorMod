@@ -24,11 +24,12 @@ final class ConvexGrid {
     private static final int COUNT;
     private static final int[] RATE;
     private static final int[] SIGN;
+    private static final int[] SIDE;
     private static final boolean[] FALLS;
     private static final int[][] INTO;
     private static final int[][] SHIFT;
     private static final float[][] PAY;
-    private static final float SPAN = Float.parseFloat(System.getProperty("pkc.convex.span", "3"));
+    private static final float SPAN = Float.parseFloat(System.getProperty("pkc.convex.span", "1"));
 
     static {
         COUNT = 4 * SIZES.length + 3;
@@ -42,6 +43,10 @@ final class ConvexGrid {
         }
         SIGN[COUNT - 2] = 1;
         SIGN[COUNT - 1] = -1;
+        SIDE = new int[COUNT];
+        for (int s = 0; s < COUNT; s++) {
+            SIDE[s] = SIGN[s] > 0 ? 0 : SIGN[s] < 0 ? 1 : 2;
+        }
         INTO = new int[COUNT][2 * SIZES.length + 1];
         SHIFT = new int[COUNT][2 * SIZES.length + 1];
         PAY = new float[COUNT][2 * SIZES.length + 1];
@@ -60,7 +65,13 @@ final class ConvexGrid {
 
     private int n;
     private final float[][] worth = new float[2][COUNT * YAWS];
-    private final float[][] later = new float[2][COUNT * YAWS];
+    private final int[][] alive = new int[2][COUNT * YAWS];
+    private final int[] lives = new int[2];
+    private final int[][] touched = new int[2][COUNT * YAWS];
+    private final int[] touches = new int[2];
+    private final float[][][][] rest;
+    private final float[][][][] goal;
+    private final float[][] swept = new float[2][YAWS];
     private final float[][] taken = new float[2][COUNT * YAWS];
     private final byte[][][] came;
     private final byte[][] flew;
@@ -75,6 +86,12 @@ final class ConvexGrid {
         came = new byte[n][2][COUNT * YAWS];
         flew = new byte[n][2 * COUNT * YAWS];
         price = new float[n][4][YAWS];
+        rest = new float[n + 1][2][3][YAWS];
+        goal = new float[n][2][3][YAWS];
+        for (int f = 0; f < 2; f++) {
+            Arrays.fill(worth[f], NONE);
+            Arrays.fill(taken[f], NONE);
+        }
         keys = new byte[n][4][YAWS];
         yaw = new int[n];
         set = new int[n];
@@ -115,6 +132,10 @@ final class ConvexGrid {
         return out + (FALLS[s] && size > Math.abs(RATE[s]) && !alike(rate, RATE[s]) ? WOBBLE : 0.0);
     }
 
+    private static int side(int s) {
+        return SIDE[s];
+    }
+
     private static int state(double lead) {
         if (Math.abs(lead) < 3.0) {
             return COUNT - 3;
@@ -134,16 +155,19 @@ final class ConvexGrid {
 
     void solve(double lead, boolean fast, int ticks, double joins, double after, boolean endsFast) {
         n = ticks;
-        for (float[] line : worth) {
-            Arrays.fill(line, NONE);
+        ahead(joins, endsFast);
+        for (int f = 0; f < 2; f++) {
+            clear(f);
         }
-        worth[fast ? 1 : 0][state(lead) * YAWS] = 0.0F;
-        float limit = NONE;
+        int first = state(lead) * YAWS;
+        worth[fast ? 1 : 0][first] = 0.0F;
+        alive[fast ? 1 : 0][0] = first;
+        lives[fast ? 1 : 0] = 1;
+        float limit = rest[0][fast ? 1 : 0][side(first / YAWS)][0] + SPAN;
         for (int t = 0; t < n; t++) {
             RunGroup.check();
-            for (int f = 0; f < 2; f++) {
-                turn(worth[f], taken[f], came[t][f], limit);
-            }
+            float edge = turn(t, 0, limit, NONE);
+            turn(t, 1, limit, edge);
             limit = press(t) + SPAN;
         }
         if (!Double.isNaN(joins)) {
@@ -152,71 +176,136 @@ final class ConvexGrid {
         back();
     }
 
-    private static void turn(float[] from, float[] to, byte[] who, float limit) {
-        Arrays.fill(to, NONE);
-        for (int s = 0; s < COUNT; s++) {
-            int base = s * YAWS;
-            int[] into = INTO[s];
-            float[] pay = PAY[s];
-            int[] shift = SHIFT[s];
-            byte name = (byte) s;
+    private void clear(int f) {
+        for (int i = 0; i < lives[f]; i++) {
+            worth[f][alive[f][i]] = NONE;
+        }
+        lives[f] = 0;
+    }
+
+    private void ahead(double joins, boolean endsFast) {
+        boolean open = Double.isNaN(joins);
+        for (int g = 0; g < 2; g++) {
+            boolean shut = !open && g != (endsFast ? 1 : 0);
             for (int y = 0; y < YAWS; y++) {
-                float cost = from[base + y];
-                if (cost >= limit) {
-                    continue;
-                }
-                for (int k = 0; k < into.length; k++) {
-                    int yaw = y + shift[k];
-                    int at = into[k] + (yaw >= YAWS ? yaw - YAWS : yaw);
-                    float sum = cost + pay[k];
-                    if (sum < to[at]) {
-                        to[at] = sum;
-                        who[at] = name;
+                double turn = open ? 0.0 : PlanCalm.wrap(joins - y * STEP);
+                float pay = (float) (TRAVEL * Math.abs(turn));
+                rest[n][g][0][y] = shut ? NONE : pay + (turn > -1.0 ? 0.0F : (float) BACK_RESTED);
+                rest[n][g][1][y] = shut ? NONE : pay + (turn < 1.0 ? 0.0F : (float) BACK_RESTED);
+                rest[n][g][2][y] = Math.min(rest[n][g][0][y], rest[n][g][1][y]);
+            }
+        }
+        for (int t = n - 1; t >= 0; t--) {
+            for (int f = 0; f < 2; f++) {
+                float[][] into = goal[t][f];
+                for (int side = 0; side < 3; side++) {
+                    for (int y = 0; y < YAWS; y++) {
+                        into[side][y] = Math.min(price[t][2 * f][y] + rest[t + 1][0][side][y], price[t][2 * f + 1][y] + rest[t + 1][1][side][y]);
                     }
+                }
+                sweep(into[0], swept[0], -1);
+                sweep(into[1], swept[1], 1);
+                float[][] out = rest[t][f];
+                for (int y = 0; y < YAWS; y++) {
+                    float up = swept[0][y];
+                    float down = swept[1][y];
+                    out[0][y] = Math.min(Math.min(into[0][y], up), down + (float) BACK_RESTED);
+                    out[1][y] = Math.min(Math.min(into[1][y], down), up + (float) BACK_RESTED);
+                    out[2][y] = Math.min(into[2][y], Math.min(up, down) + (float) START);
                 }
             }
         }
     }
 
-    private float press(int t) {
-        float least = NONE;
-        for (int g = 0; g < 2; g++) {
-            float[] slow = price[t][g];
-            float[] quick = price[t][2 + g];
-            float[] out = later[g];
-            byte[] who = flew[t];
-            int own = g * COUNT * YAWS;
-            for (int s = 0; s < COUNT; s++) {
-                int base = s * YAWS;
-                for (int y = 0; y < YAWS; y++) {
-                    float a = taken[0][base + y] + slow[y];
-                    float b = taken[1][base + y] + quick[y];
-                    float best = b <= a ? b : a;
-                    out[base + y] = best;
-                    who[own + base + y] = (byte) (b <= a ? 1 : 0);
-                    if (best < least) {
-                        least = best;
+    private static void sweep(float[] into, float[] out, int way) {
+        float step = (float) (TRAVEL * STEP);
+        float so = NONE;
+        int y = way > 0 ? 0 : YAWS - 1;
+        for (int i = 0; i < 2 * YAWS; i++) {
+            out[y] = so;
+            so = Math.min(so, into[y]) + step;
+            y += way;
+            y = y == YAWS ? 0 : y < 0 ? YAWS - 1 : y;
+        }
+    }
+
+    private float turn(int t, int f, float limit, float edge) {
+        float[] from = worth[f];
+        float[] to = taken[f];
+        byte[] who = came[t][f];
+        float[][] goal = this.goal[t][f];
+        int[] list = touched[f];
+        int size = 0;
+        for (int i = 0; i < lives[f]; i++) {
+            int cell = alive[f][i];
+            float cost = from[cell];
+            int s = cell / YAWS;
+            int y = cell - s * YAWS;
+            if (cost + rest[t][f][side(s)][y] >= limit) {
+                continue;
+            }
+            int[] into = INTO[s];
+            float[] pay = PAY[s];
+            int[] shift = SHIFT[s];
+            for (int k = 0; k < into.length; k++) {
+                int yaw = y + shift[k];
+                yaw = yaw >= YAWS ? yaw - YAWS : yaw;
+                float sum = cost + pay[k];
+                float whole = sum + goal[side(into[k] / YAWS)][yaw];
+                if (whole >= edge) {
+                    continue;
+                }
+                edge = Math.min(edge, whole + SPAN);
+                int at = into[k] + yaw;
+                if (sum < to[at]) {
+                    if (to[at] == NONE) {
+                        list[size++] = at;
                     }
+                    to[at] = sum;
+                    who[at] = (byte) s;
                 }
             }
         }
-        for (int g = 0; g < 2; g++) {
-            float[] was = worth[g];
-            worth[g] = later[g];
-            later[g] = was;
+        touches[f] = size;
+        return edge;
+    }
+
+    private float press(int t) {
+        clear(0);
+        clear(1);
+        float least = NONE;
+        byte[] who = flew[t];
+        for (int f = 0; f < 2; f++) {
+            float[] from = taken[f];
+            for (int i = 0; i < touches[f]; i++) {
+                int cell = touched[f][i];
+                int y = cell % YAWS;
+                float cost = from[cell];
+                from[cell] = NONE;
+                for (int g = 0; g < 2; g++) {
+                    float sum = cost + price[t][2 * f + g][y];
+                    float whole = sum + rest[t + 1][g][side(cell / YAWS)][y];
+                    if (whole < 1.0e7F && sum < worth[g][cell]) {
+                        if (worth[g][cell] == NONE) {
+                            alive[g][lives[g]++] = cell;
+                        }
+                        worth[g][cell] = sum;
+                        who[g * COUNT * YAWS + cell] = (byte) f;
+                        least = Math.min(least, whole);
+                    }
+                }
+            }
         }
         return least;
     }
 
     private void join(double joins, double after, int fast) {
-        for (int s = 0; s < COUNT; s++) {
-            for (int y = 0; y < YAWS; y++) {
-                double turn = PlanCalm.wrap(joins - y * STEP);
-                float pay = (float) (price(s, turn) + price(state(turn), after));
-                worth[fast][s * YAWS + y] += pay;
-                worth[1 - fast][s * YAWS + y] = NONE;
-            }
+        for (int i = 0; i < lives[fast]; i++) {
+            int cell = alive[fast][i];
+            double turn = PlanCalm.wrap(joins - cell % YAWS * STEP);
+            worth[fast][cell] += (float) (price(cell / YAWS, turn) + price(state(turn), after));
         }
+        clear(1 - fast);
     }
 
     static double walk(double lead, double[] yaw, double from, int first, int last, double[] each) {
@@ -238,10 +327,10 @@ final class ConvexGrid {
         int at = 0;
         int g = 0;
         for (int f = 0; f < 2; f++) {
-            for (int i = 0; i < COUNT * YAWS; i++) {
-                if (worth[f][i] < worth[g][at]) {
+            for (int i = 0; i < lives[f]; i++) {
+                if (worth[f][alive[f][i]] < worth[g][at]) {
                     g = f;
-                    at = i;
+                    at = alive[f][i];
                 }
             }
         }

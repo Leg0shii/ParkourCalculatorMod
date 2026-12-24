@@ -616,10 +616,6 @@ public final class RouteTrend {
         return starts.get(0).lead.get();
     }
 
-    double lay(double[] yaw, int[] set) {
-        return laying.lay(yaw, set);
-    }
-
     double lay(double[] yaw, int[] set, double[] flicks, int from, int to) {
         return laying.lay(yaw, set, flicks, from, to);
     }
@@ -641,19 +637,6 @@ public final class RouteTrend {
 
     double[][] closest() {
         return laying.closest;
-    }
-
-    String laid() {
-        StringBuilder out = new StringBuilder();
-        for (int k = 0; k < laying.model.count; k++) {
-            if (laying.path.miss[k] > 1.0e-3) {
-                out.append(String.format(java.util.Locale.ROOT, " k%d t%d a%d %+.0f %.4f", laying.model.kind[k], laying.model.tick[k], laying.model.axis[k], laying.model.sign[k], laying.path.miss[k]));
-            }
-        }
-        for (int t = 0; t < laying.n; t++) {
-            out.append(String.format(java.util.Locale.ROOT, " %.1f/%d", laying.yaw[t], laying.set[t]));
-        }
-        return out.toString();
     }
 
     private boolean unripe() {
@@ -964,13 +947,20 @@ public final class RouteTrend {
             }
             model.known(base.yaws, 0, 0);
             model.run(base.yaw, base.set, next);
+            allow(next.miss);
+        }
+
+        private void allow(double[] miss) {
             model.known(base.yaws, open, shut);
+            if (miss != next.miss) {
+                model.run(base.yaw, base.set, next);
+            }
             double[] spare = new double[model.count];
             for (int k = 0; k < model.count; k++) {
-                if (next.miss[k] <= 0.0 || next.miss[k] >= HAIR) {
+                if (miss[k] <= 0.0 || miss[k] >= HAIR) {
                     continue;
                 }
-                double asked = next.miss[k] + SETTLED;
+                double asked = miss[k] + SETTLED;
                 double most = model.margin(k) - PlanCalmModel.HAIR;
                 spare[k] = asked <= most || !movable(k) ? asked : most;
             }
@@ -1133,6 +1123,25 @@ public final class RouteTrend {
         }
 
         private double[] flicked;
+        private Result settled;
+        private PlanCalmModel.Rows frozen;
+        private double[] misses;
+
+        private void settle(Result basis, double[][] around) {
+            model.forget();
+            if (settled != basis) {
+                model.freeze(around);
+                frozen = model.rows();
+                model.known(basis.yaws, 0, 0);
+                model.run(basis.yaw, basis.set, next);
+                misses = Arrays.copyOf(next.miss, model.count);
+                settled = basis;
+            } else {
+                model.rows(frozen);
+            }
+            base = basis;
+            allow(misses);
+        }
 
         double lay(double[] turned, int[] pressed, double[] flicks, int from, int to) {
             Result basis = lead.get().set == null ? given : lead.get();
@@ -1146,10 +1155,7 @@ public final class RouteTrend {
                 boolean shaped = WINDOW_TURNS[i] > 0;
                 yaw = basis.yaw.clone();
                 set = basis.set.clone();
-                model.forget();
-                model.freeze(around);
-                model.run(yaw, set, path);
-                follow(basis);
+                settle(basis, around);
                 yaw = turned.clone();
                 set = pressed.clone();
                 model.run(yaw, set, path);
@@ -1220,33 +1226,10 @@ public final class RouteTrend {
         private final int[] WINDOW_TURNS = shapes(System.getProperty("pkc.convex.windowShapes", "1,3,-2"));
 
         private final int AGAIN = Integer.getInteger("pkc.convex.again", 2);
-        private final boolean KEEPING = Boolean.parseBoolean(System.getProperty("pkc.convex.holds", "true"));
 
         double[][] closest;
 
-        double lay(double[] turned, int[] pressed) {
-            double best = NONE;
-            double least = NONE;
-            for (int way = 0; way < TURNS.length; way++) {
-                boolean shaped = TURNS[way] > 0;
-                if (!shaped && best < NONE) {
-                    break;
-                }
-                double[] got = laid(turned, pressed, CHAINS[Math.abs(TURNS[way]) - 1], shaped);
-                best = Math.min(best, got[0]);
-                if (got[0] == NONE && got[1] > HOPELESS) {
-                    way = TURNS.length;
-                }
-                if (got[1] < least) {
-                    least = got[1];
-                    closest = new double[][]{path.thrust[0].clone(), path.thrust[1].clone()};
-                }
-            }
-            return best == NONE ? -least : best;
-        }
-
         private final double HOPELESS = Double.parseDouble(System.getProperty("pkc.convex.hopeless", "0.02"));
-        private final int[] TURNS = shapes(System.getProperty("pkc.convex.shapes", "1,3,-2"));
         private final int LAYS = Integer.getInteger("pkc.convex.steps", 16);
 
         private int[] shapes(String text) {
@@ -1258,66 +1241,6 @@ public final class RouteTrend {
             return out;
         }
 
-        private double[] laid(double[] turned, int[] pressed, Weights[] chain, boolean shaped) {
-            yaw = turned.clone();
-            set = pressed.clone();
-            model.forget();
-            model.freeze(start);
-            if (exact) {
-                follow(given);
-            } else {
-                model.run(yaw, set, path);
-            }
-            if (OWN_WALLS > 0.0 && path.missed >= CLOSE) {
-                double missed = path.missed;
-                double[][] now = {path.place[0].clone(), path.place[1].clone()};
-                model.freeze(now);
-                model.run(yaw, set, path);
-                if (path.missed < OWN_WALLS * missed) {
-                    moved++;
-                } else {
-                    model.freeze(start);
-                }
-                if (exact) {
-                    follow(given);
-                } else {
-                    model.run(yaw, set, path);
-                }
-            }
-            way = new int[n];
-            rise = new int[n];
-            least = new double[n];
-            double before = 0.0;
-            for (int t = 0; shaped && t < n; t++) {
-                double turn = turned[t] - (t == 0 ? origin.yaw : turned[t - 1]);
-                way[t] = Math.abs(turn) < 0.3 ? STILL : turn > 0.0 ? 1 : -1;
-                rise[t] = t == 0 || turn * before <= 0.0 || Math.abs(turn - before) < 0.6 ? 0 : turn > before ? 1 : -1;
-                before = turn;
-            }
-            for (Weights w : chain) {
-                solve(w, LAYS);
-            }
-            Weights last = chain[chain.length - 1];
-            for (int again = 0; again < AGAIN && path.missed >= CLOSE && path.missed < 0.2; again++) {
-                model.freeze(path.place);
-                if (KEEPING) {
-                    model.hold(path);
-                }
-                solve(last, LAYS);
-                model.held = null;
-                model.run(yaw, set, path);
-            }
-            if (path.missed >= CLOSE) {
-                return new double[]{NONE, path.missed};
-            }
-            double score = own();
-            if (score < lead.get().score - SAME) {
-                land(last);
-            }
-            return new double[]{score, path.missed};
-        }
-
-        private final double OWN_WALLS = Double.parseDouble(System.getProperty("pkc.convex.walls", "0.95"));
         int moved;
 
         private boolean evened(Random random) {
