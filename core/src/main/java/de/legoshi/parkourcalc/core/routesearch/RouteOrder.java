@@ -62,6 +62,7 @@ final class RouteOrder {
         boolean cheap;
         int sooner = Integer.MAX_VALUE;
         boolean brief;
+        boolean hangs;
         int patience = Integer.MAX_VALUE;
         int hard = 8;
         double miss = 1.0e-5;
@@ -365,6 +366,7 @@ final class RouteOrder {
     final RouteOrderFlight.Scene scene;
     final int longest;
     final List<RouteOrderLabel> ends = new ArrayList<RouteOrderLabel>();
+    double closest = Double.POSITIVE_INFINITY;
     final Map<String, RouteOrderLabel> nearly = new LinkedHashMap<String, RouteOrderLabel>();
     final Map<String, RouteOrderLabel> fitted = new ConcurrentHashMap<String, RouteOrderLabel>();
     int tuned;
@@ -3077,6 +3079,8 @@ final class RouteOrder {
         long begun = System.nanoTime();
         RouteOrderLabel[] best = new RouteOrderLabel[all.size()];
         int[] tried = new int[all.size()];
+        double[] misses = new double[all.size()];
+        Arrays.fill(misses, Double.POSITIVE_INFINITY);
         ConcurrentLinkedQueue<RouteOrderLabel> more = new ConcurrentLinkedQueue<RouteOrderLabel>();
         run(crew, all.size(), i -> {
             best[i] = all.get(i);
@@ -3088,6 +3092,7 @@ final class RouteOrder {
             tune.note = config.note;
             tune.cheap = config.cheap;
             tune.brief = config.brief;
+            tune.hangs = config.hangs;
             tune.patience = config.patience;
             tune.limit = config.once ? config.quickly : tune.limit;
             tune.others = this::others;
@@ -3102,7 +3107,9 @@ final class RouteOrder {
             };
             best[i] = tune.shortest(all.get(i), Math.max(0, config.target - config.spare - all.get(i).tick));
             tried[i] = tune.tried;
+            misses[i] = tune.closest;
         });
+        closest = Arrays.stream(misses).min().orElse(Double.POSITIVE_INFINITY);
         ends.clear();
         for (int i = 0; i < best.length; i++) {
             tuned += tried[i];
@@ -3566,7 +3573,9 @@ final class RouteOrder {
 
     private static double[][] sooner(double[][] real, int due, int tick) {
         double[][] out = new double[real.length - due + tick][];
-        System.arraycopy(real, 0, out, 0, tick);
+        for (int t = 0; t < tick; t++) {
+            out[t] = real[Math.min(t, due - 1)];
+        }
         System.arraycopy(real, due, out, tick, real.length - due);
         return out;
     }
