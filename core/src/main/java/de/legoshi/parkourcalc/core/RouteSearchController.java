@@ -3932,7 +3932,7 @@ public final class RouteSearchController {
     }
 
     private boolean engineWaits(long past, long most) {
-        return past < most || past < 2L * most && crew.running().ledger().sinceMark(ENGINE_TASK) * 1.0e9 < ENGINE_LEAST_SHARE * most;
+        return past < most || past < 2L * most && (crew.sinceGain(ENGINE_TASK) + crew.sinceGain(ENGINE_HELPS)) * 1.0e9 < ENGINE_LEAST_SHARE * most;
     }
 
     private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {
