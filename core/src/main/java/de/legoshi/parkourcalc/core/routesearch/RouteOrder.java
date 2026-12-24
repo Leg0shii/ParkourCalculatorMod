@@ -3997,7 +3997,7 @@ final class RouteOrder {
                 return true;
             }
             for (Fall fall : falls.computeIfAbsent(Arrays.<Object>asList(ladder, Math.round(height * SAME_FALL), Math.round(motion * SAME_FALL)), k -> fallAround(leg, ladder, height, motion))) {
-                if (!meets(fall, height, motion)) {
+                if (aim >= 0 && fall.surface != aim || !meets(fall, height, motion)) {
                     continue;
                 }
                 PlanReach.Leg to = fall.leg.bumped() ? leg.under(fall.leg.roof) : leg;
@@ -4109,7 +4109,7 @@ final class RouteOrder {
 
         @Override
         public void land(PlanReach.Leg leg, int surface, int tick, PlanCells cells, double bounce) {
-            if (like != null && (surface != like.surface || tick > limit())) {
+            if (aim >= 0 && surface != aim || like != null && (surface != like.surface || tick > limit())) {
                 return;
             }
             if (odd("corner", leg.last().floor <= PlanHop.LEG && leg.last().floor != PlanVault.LEG)) {
