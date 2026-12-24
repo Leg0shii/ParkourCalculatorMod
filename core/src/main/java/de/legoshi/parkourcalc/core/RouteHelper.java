@@ -267,6 +267,7 @@ final class RouteHelper {
             all.add("-XX:+IgnoreUnrecognizedVMOptions");
             all.add("-XX:PerMethodTrapLimit=" + TRAPS);
         }
+        all.add("-XX:+DisplayVMOutputToStderr");
         all.add("-Djava.awt.headless=true");
         for (String name : System.getProperties().stringPropertyNames()) {
             if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));
