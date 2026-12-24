@@ -150,8 +150,8 @@ final class ExactLand {
             if (step.push > 0.2 && radius[t] < 0.2) now.leaps[t] = WALKS;
             if (way.least[t] <= 0.0) continue;
             now.leaps[t] = LEAPS;
-            now.aimX[t] = Math.cos(way.angle[t]);
-            now.aimZ[t] = Math.sin(way.angle[t]);
+            now.aimX[t] = StrictMath.cos(way.angle[t]);
+            now.aimZ[t] = StrictMath.sin(way.angle[t]);
         }
         places = new double[radius.length][];
         for (int t = 0; t < radius.length; t++) {
@@ -455,7 +455,7 @@ final class ExactLand {
         double key = 45.0 * Math.rint(off / 45.0);
         double half = 0.5 * (gaze[t][1] - gaze[t][0]);
         double yaw = Math.toRadians(middle + key + Math.max(-half, Math.min(half, off - key)));
-        return new double[] {-Math.sin(yaw), Math.cos(yaw)};
+        return new double[] {-StrictMath.sin(yaw), StrictMath.cos(yaw)};
     }
 
     private void look(Choice c, FastPlayer p, int from) {

@@ -214,8 +214,8 @@ final class RouteOrderExact {
                     flight.back(first);
                 }
                 double turn = WAYS[way] * Math.acos(Math.min(1.0, strolls ? much * flight.pushes(k) / STROLL_PUSH : much));
-                double toX = x * Math.cos(turn) - z * Math.sin(turn);
-                double toZ = x * Math.sin(turn) + z * Math.cos(turn);
+                double toX = x * StrictMath.cos(turn) - z * StrictMath.sin(turn);
+                double toZ = x * StrictMath.sin(turn) + z * StrictMath.cos(turn);
                 int press = strolls ? FastMovement.JUMP | FastMovement.A : must ? FastMovement.JUMP | (goes ? FastMovement.W | FastMovement.SPRINT : 0) : goes ? FastMovement.W | FastMovement.SPRINT | (slim ? 0 : FastMovement.A) : 0;
                 press |= flight.sneaks(k) ? FastMovement.SNEAK : 0;
                 float yaw = goes ? (float) (Angles.deg(Math.atan2(-toX, toZ)) + WindowRollout.turn(press)) : at.yaw;

@@ -1635,10 +1635,10 @@ public final class HopSearch {
         double c = (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d);
         double al = Math.acos(Math.max(-1.0, Math.min(1.0, c))) * side;
         double t1 = Math.atan2(rz, rx) + al;
-        double x1 = l1 * Math.cos(t1);
-        double z1 = l1 * Math.sin(t1);
-        arm[0] = Math.cos(t1);
-        arm[1] = Math.sin(t1);
+        double x1 = l1 * StrictMath.cos(t1);
+        double z1 = l1 * StrictMath.sin(t1);
+        arm[0] = StrictMath.cos(t1);
+        arm[1] = StrictMath.sin(t1);
         arm[2] = (rx - x1) / l2;
         arm[3] = (rz - z1) / l2;
         return true;
@@ -1780,8 +1780,8 @@ public final class HopSearch {
         double l1 = pushed(lead, m);
         double l2 = pushed(m, k);
         double rad = Angles.rad(yaw0);
-        double ox = fx - Math.sin(rad) * l0;
-        double oz = fz + Math.cos(rad) * l0;
+        double ox = fx - StrictMath.sin(rad) * l0;
+        double oz = fz + StrictMath.cos(rad) * l0;
         double gx = ax;
         double gz = az;
         boolean rolled = false;

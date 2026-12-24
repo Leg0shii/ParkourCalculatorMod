@@ -215,7 +215,7 @@ final class RouteJointPlan {
         }
         for (int t = 1; t <= n; t++) {
             for (int k = 0; k < 4; k++) {
-                double part = Math.sin((k + 1) * Math.PI * t / (n + 1));
+                double part = StrictMath.sin((k + 1) * Math.PI * t / (n + 1));
                 x[t] += part * a[k];
                 z[t] += part * b[k];
             }
@@ -402,8 +402,8 @@ final class RouteJointPlan {
             for (int i = 0; i < turned; i++) {
                 int t = dents.get(i);
                 double at = Math.atan2(chain.thrustZ[t], chain.thrustX[t]) + ((mask >> i & 1) == 0 ? 1.0 : -1.0) * Math.acos(Math.min(1.0, had.push(t)));
-                chain.thrustX[t] = steps[t].radius * Math.cos(at);
-                chain.thrustZ[t] = steps[t].radius * Math.sin(at);
+                chain.thrustX[t] = steps[t].radius * StrictMath.cos(at);
+                chain.thrustZ[t] = steps[t].radius * StrictMath.sin(at);
             }
             if (jumpsAtRim(enough, true) < RouteJointPool.CLEAN) {
                 return cost;
@@ -477,8 +477,8 @@ final class RouteJointPlan {
                     chain.radius[t] = push;
                 }
                 chain.full[t] = true;
-                chain.thrustX[t] = -push * Math.sin(at);
-                chain.thrustZ[t] = push * Math.cos(at);
+                chain.thrustX[t] = -push * StrictMath.sin(at);
+                chain.thrustZ[t] = push * StrictMath.cos(at);
             }
         }
         if (!any) {

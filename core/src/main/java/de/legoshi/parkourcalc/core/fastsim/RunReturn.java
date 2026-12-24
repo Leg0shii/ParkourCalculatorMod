@@ -782,8 +782,8 @@ public final class RunReturn {
                 Arrays.fill(square[j], 0, rows, 0.0);
             }
             for (int t = 0; t < m; t++) {
-                double s = Math.sin(turn[t]);
-                double c = Math.cos(turn[t]);
+                double s = StrictMath.sin(turn[t]);
+                double c = StrictMath.cos(turn[t]);
                 double x = side[t] * c - front[t] * s;
                 double z = front[t] * c + side[t] * s;
                 for (int j = 0; j < rows; j++) {
@@ -813,8 +813,8 @@ public final class RunReturn {
             for (int pass = 0; pass < 2; pass++) {
                 double scale = far > 0.35 ? 0.35 / far : 1.0;
                 for (int t = 0; t < m; t++) {
-                    double s = Math.sin(turn[t]);
-                    double c = Math.cos(turn[t]);
+                    double s = StrictMath.sin(turn[t]);
+                    double c = StrictMath.cos(turn[t]);
                     double x = side[t] * c - front[t] * s;
                     double z = front[t] * c + side[t] * s;
                     double d = 0.0;
@@ -901,8 +901,8 @@ public final class RunReturn {
     }
 
     private void track(int t) {
-        double s = Math.sin(turn[t]);
-        double c = Math.cos(turn[t]);
+        double s = StrictMath.sin(turn[t]);
+        double c = StrictMath.cos(turn[t]);
         ux[t] = side[t] * c - front[t] * s;
         uz[t] = front[t] * c + side[t] * s;
     }

@@ -731,8 +731,8 @@ final class RouteChainClimb {
     }
 
     private float tick(Movement189 movement, int tick, int[] way, int[] wall, double angle) {
-        double x = wall[0] * Math.cos(angle) + way[0] * Math.sin(angle);
-        double z = wall[1] * Math.cos(angle) + way[1] * Math.sin(angle);
+        double x = wall[0] * StrictMath.cos(angle) + way[0] * StrictMath.sin(angle);
+        double z = wall[1] * StrictMath.cos(angle) + way[1] * StrictMath.sin(angle);
         flying.yaw = (float) (Math.atan2(-x, z) * 180.0 / Math.PI) + STRAFE;
         movement.world(worlds[Math.min(tick, worlds.length - 1)]);
         movement.tick(flying, STRONG);

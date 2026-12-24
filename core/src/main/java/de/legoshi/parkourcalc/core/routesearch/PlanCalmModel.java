@@ -30,8 +30,8 @@ final class PlanCalmModel {
 
     static {
         for (int i = 0; i < SIDE.length; i++) {
-            SIDE_SIN[i] = Math.sin(Angles.rad(SIDE[i]));
-            SIDE_COS[i] = Math.cos(Angles.rad(SIDE[i]));
+            SIDE_SIN[i] = StrictMath.sin(Angles.rad(SIDE[i]));
+            SIDE_COS[i] = StrictMath.cos(Angles.rad(SIDE[i]));
         }
     }
 
@@ -396,8 +396,8 @@ final class PlanCalmModel {
 
     void thrust(int t, double yaw, int set, boolean sprintBefore, double[] out) {
         double rad = Angles.rad(yaw);
-        double sin = Math.sin(rad - (yaw < 0.0 ? -HALF_CELL : HALF_CELL));
-        double cos = Math.cos(rad - (yaw < -90.0 ? -HALF_CELL : HALF_CELL));
+        double sin = StrictMath.sin(rad - (yaw < 0.0 ? -HALF_CELL : HALF_CELL));
+        double cos = StrictMath.cos(rad - (yaw < -90.0 ? -HALF_CELL : HALF_CELL));
         thrust(t, sin, cos, set, sprintBefore, out);
     }
 

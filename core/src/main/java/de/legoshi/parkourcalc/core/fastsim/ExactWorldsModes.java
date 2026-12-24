@@ -664,8 +664,8 @@ final class ExactWorldsModes implements Cloneable {
         int found = single(node, mode);
         if (found < 0) return;
         FastWorld world = at(mode(node), node.tick);
-        double x = Math.cos(Math.toRadians(yaw));
-        double z = Math.sin(Math.toRadians(yaw));
+        double x = StrictMath.cos(Math.toRadians(yaw));
+        double z = StrictMath.sin(Math.toRadians(yaw));
         for (int side = -1; side <= 1; side += 2) {
             double in = 0.0;
             double out = STRIP;

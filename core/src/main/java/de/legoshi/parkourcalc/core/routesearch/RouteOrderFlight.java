@@ -1909,8 +1909,8 @@ final class RouteOrderFlight {
                 side = much > NEARLY ? side : -side;
                 part |= much <= NEARLY;
                 if (much > 1.0e-9) {
-                    relax.leanX[k] = LEANS * (x * Math.cos(turn) - z * Math.sin(turn)) / much;
-                    relax.leanZ[k] = LEANS * (x * Math.sin(turn) + z * Math.cos(turn)) / much;
+                    relax.leanX[k] = LEANS * (x * StrictMath.cos(turn) - z * StrictMath.sin(turn)) / much;
+                    relax.leanZ[k] = LEANS * (x * StrictMath.sin(turn) + z * StrictMath.cos(turn)) / much;
                 }
             }
             if (!part) {

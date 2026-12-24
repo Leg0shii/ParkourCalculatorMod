@@ -473,8 +473,8 @@ public final class ModelLander {
 
     private boolean cutAt(int tick, int keys, float yaw, float trialYaw) {
         double turned = Angles.rad(trialYaw - yaw);
-        double c = Math.cos(turned) - 1.0;
-        double s = Math.sin(turned);
+        double c = StrictMath.cos(turned) - 1.0;
+        double s = StrictMath.sin(turned);
         double pushX = c * thrustX[tick] - s * thrustZ[tick];
         double pushZ = s * thrustX[tick] + c * thrustZ[tick];
         boolean onX = breaks(tick, keys, yaw, 1.0, 0.0, pushX, pushZ);
@@ -856,8 +856,8 @@ public final class ModelLander {
         modelVx[from] = vx;
         modelVz[from] = vz;
         for (int i = from; i < to; i++) {
-            double c = Math.cos(turn[i]);
-            double s = Math.sin(turn[i]);
+            double c = StrictMath.cos(turn[i]);
+            double s = StrictMath.sin(turn[i]);
             turnedX[i] = c * thrustX[i] - s * thrustZ[i];
             turnedZ[i] = s * thrustX[i] + c * thrustZ[i];
             stoppedX[i] = Math.abs(vx) < INERTIA;

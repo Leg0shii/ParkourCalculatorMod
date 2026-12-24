@@ -1619,7 +1619,7 @@ final class PlanWholeSolver {
             return;
         }
         if (chain.aimLeast[c.tick] == 0.0 && pace[c.tick] == (c.aim.length == 4 ? WALKS : 0)) {
-            chain.aim(c.tick, c.aim[0], c.aim[1], full(c.tick) * Math.cos(c.aim[2]));
+            chain.aim(c.tick, c.aim[0], c.aim[1], full(c.tick) * StrictMath.cos(c.aim[2]));
         }
     }
 
@@ -1665,7 +1665,7 @@ final class PlanWholeSolver {
         }
         for (int i = 0; i < parts; i++) {
             double at = first ? middle + 2.0 * wide * ((i + 1) / 2) * (i % 2 == 0 ? 1 : -1) : middle + (i == 0 ? wide : -wide);
-            out[i] = sector(found, Math.cos(at), Math.sin(at), wide);
+            out[i] = sector(found, StrictMath.cos(at), StrictMath.sin(at), wide);
         }
         return out;
     }
