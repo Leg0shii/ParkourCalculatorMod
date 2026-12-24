@@ -51,7 +51,7 @@ public final class RouteSmoothing {
     private static Supplier<RouteSmoother> chosen(String name) {
         if (name.isEmpty() || name.equals("old")) return null;
         try {
-            Class<? extends RouteSmoother> type = Class.forName(name.indexOf('.') < 0 ? RouteSmoothing.class.getPackage().getName() + '.' + name : name).asSubclass(RouteSmoother.class);
+            Class<? extends RouteSmoother> type = Class.forName(name.indexOf('.') < 0 ? RouteSmoothing.class.getName().substring(0, RouteSmoothing.class.getName().lastIndexOf('.') + 1) + name : name).asSubclass(RouteSmoother.class);
             java.lang.reflect.Constructor<? extends RouteSmoother> made = type.getDeclaredConstructor();
             made.setAccessible(true);
             return () -> {
@@ -62,7 +62,9 @@ public final class RouteSmoothing {
                 }
             };
         } catch (ReflectiveOperationException e) {
-            throw new IllegalArgumentException("no smoother " + name, e);
+            return () -> (task, better) -> {
+                throw new IllegalArgumentException("no smoother " + name + ": " + e);
+            };
         }
     }
 
