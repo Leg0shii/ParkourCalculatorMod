@@ -49,6 +49,8 @@ import de.legoshi.parkourcalc.core.ui.InputData;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -293,6 +295,9 @@ public final class RouteSearchController {
     private static final boolean STOP_PROVEN = !"false".equals(System.getProperty("pkc.route.stopProven"));
     private volatile RouteBound routeBound;
     private static final boolean EXACT_STOPS = !"false".equals(System.getProperty("pkc.route.exactStops"));
+    private static final long EXACT_WHOLE_NANOS = Long.getLong("pkc.route.exactWholeMs", 0L) * 1_000_000L;
+    private static final int EXACT_WHOLE_THREADS = Integer.getInteger("pkc.route.exactWholeThreads", 2);
+    private static final Collection<String> DECIDING_LANES = Arrays.asList(System.getProperty("pkc.route.decidingLanes", "exact,calm,search,watch").split(","));
     private static final long EXACT_AFTER_NANOS = Long.getLong("pkc.route.exactAfterMs", 3000L) * 1_000_000L;
     private static final boolean EXACT_PRESSES = ExactLane.WORDS && Boolean.getBoolean("pkc.route.exactPresses");
     private static final int CHECK_THREADS = Integer.getInteger("pkc.route.checkThreads", 1);
@@ -1105,6 +1110,8 @@ public final class RouteSearchController {
         c.longest = EXACT_LONGEST;
         c.climbs = false;
         c.tailNanos = EXACT_TAIL_NANOS;
+        c.wholeNanos = EXACT_WHOLE_NANOS;
+        c.wholeThreads = Math.min(EXACT_WHOLE_THREADS, Math.max(1, total));
         c.freeNanos = EXACT_FREE_NANOS;
         c.nearNanos = EXACT_NEAR_NANOS;
         c.thinNanos = EXACT_THIN_NANOS;
@@ -4126,13 +4133,18 @@ public final class RouteSearchController {
         RunGroup own = crew.running();
         if (phase == Phase.RUNNING) {
             overSince = 0L;
-            if (limits()) share(own);
+            boolean deciding = decides();
+            own.only(deciding ? DECIDING_LANES : null);
+            if (deciding) own.limit(EXACT_WHOLE_THREADS + (feed.calming() ? CALM_LIMIT : 0));
+            else if (limits()) share(own);
+            else if (LIMIT == 0 && own.limited()) own.limit(0);
             else own.takeTurns(TURNS > 1 && gainsGrowRare() ? TURNS : 0);
             if (now >= haltAt) own.halt();
             if (stoppedAt != 0L && own.halted() && now - haltAt > SLOW_STOP_NANOS) tellSlowStop(own);
             return;
         }
         own.takeTurns(0);
+        own.only(null);
         boolean helps = backJob != null || longerJob != null || pressJob != null || joining != null;
         if (LIMIT > 0) own.limit(!ending ? 0 : helps ? LIMIT : 1);
         if (!ending || exact != null || backJob != null || longerJob != null || pressJob != null || joining != null) return;
@@ -4152,6 +4164,16 @@ public final class RouteSearchController {
         }
         if (now - overSince > (userStopped ? 0L : STOP_GRACE_NANOS)) own.halt();
         if (now - overSince > SLOW_STOP_NANOS) tellSlowStop(own);
+    }
+
+    private boolean decides() {
+        ExactLane lane = exact;
+        return EXACT_WHOLE_NANOS > 0L && lane != null && lane.deciding();
+    }
+
+    private boolean nothingShorter(int ticks) {
+        ExactLane lane = exact;
+        return EXACT_WHOLE_NANOS > 0L && lane != null && !missesPresses() && lane.noneBelow(ticks);
     }
 
     private void share(RunGroup own) {
@@ -4883,6 +4905,10 @@ public final class RouteSearchController {
                 }
                 if (EXACT_STOPS && shortestPossible(rows.size())) {
                     stage("shortest possible", System.nanoTime(), rows.size(), rows.size());
+                    break;
+                }
+                if (nothingShorter(rows.size())) {
+                    stage("nothing shorter in the known blocks", System.nanoTime(), rows.size(), rows.size());
                     break;
                 }
                 WaveRoute swaps = swapping;
