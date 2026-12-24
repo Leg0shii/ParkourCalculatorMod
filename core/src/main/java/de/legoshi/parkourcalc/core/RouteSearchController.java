@@ -5741,6 +5741,7 @@ public final class RouteSearchController {
         c.shortest = () -> feed.ticks();
         c.cancelled = () -> portfolioStopped || System.nanoTime() > until || provenEnough(feed.best() == null ? old : feed.best());
         c.onRoute = rows -> feed.found(rows, "plan");
+        c.thread = crew::thread;
         RowsPlan plan = new RowsPlan(timeline != null ? timeline[0] : f.world, timeline, planStart(f, template), goal, waveOn(template), c);
         swapping = swaps;
         Thread beside = crew.thread("pkc-route-shorten-swap", () -> {
