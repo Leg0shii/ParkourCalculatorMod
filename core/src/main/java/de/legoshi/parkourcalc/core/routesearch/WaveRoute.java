@@ -1459,11 +1459,13 @@ public final class WaveRoute {
         if (RouteSmoothing.ON) {
             return smoothed(rows, keys, yaws, quick);
         }
+        String behind = "";
         if (RouteSmoothing.LAST_ON && !quick) {
             List<InputRow> last = lastSmoothed(rows, keys.clone(), yaws.clone());
             if (!roughStill(last)) {
                 return last;
             }
+            behind = calmNote + " | full pass behind | ";
             shownBefore = last;
             int[] lastKeys = keys.clone();
             float[] lastYaws = yaws.clone();
@@ -1476,7 +1478,7 @@ public final class WaveRoute {
         double firstTravel = WaveYaw.travel(origin.yaw, yaws);
         List<int[]> keySteps = new ArrayList<int[]>();
         List<float[]> yawSteps = new ArrayList<float[]>();
-        StringBuilder note = new StringBuilder();
+        StringBuilder note = new StringBuilder(behind);
         int[] nowKeys = keys;
         float[] nowYaws = yaws;
         double nowWatch = firstWatch;
