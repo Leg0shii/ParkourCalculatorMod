@@ -23,8 +23,8 @@ final class HelperRounds {
         if (RouteHelper.ON) {
             long t = System.nanoTime();
             while (!RouteHelper.isReady() && System.nanoTime() - t < 5e9) Thread.sleep(10L);
-            Thread.sleep(Long.getLong("pkc.ctl.helperWaitMs", 0L));
         }
+        Thread.sleep(Long.getLong("pkc.ctl.helperWaitMs", 0L));
         for (int i = 0; i < rounds.length; i++) {
             if (i > 0) rig.undo();
             if (i > 0) Thread.sleep(Long.getLong("pkc.ctl.restMs", 0L));

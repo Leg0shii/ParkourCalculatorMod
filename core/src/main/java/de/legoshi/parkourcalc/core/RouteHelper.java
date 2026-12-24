@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -46,6 +47,8 @@ final class RouteHelper {
     private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 4);
     private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
+    private static final int LATEST_COMPILED = 10;
+    private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
 
     private static RouteHelper current;
@@ -55,6 +58,7 @@ final class RouteHelper {
     private static int runs;
 
     private final Process process;
+    private final Supplier<String> compiledFor;
     private final DataOutputStream out;
     private final LinkedBlockingQueue<Parcel> parcels = new LinkedBlockingQueue<Parcel>();
     private final LinkedBlockingQueue<Question> questions = new LinkedBlockingQueue<Question>();
@@ -63,6 +67,7 @@ final class RouteHelper {
     private volatile Run run;
     private volatile int silent;
     private volatile boolean answering;
+    private int late;
 
     private static final class Parcel {
         final int type;
@@ -138,8 +143,9 @@ final class RouteHelper {
         }
     }
 
-    private RouteHelper(Process process) {
+    private RouteHelper(Process process, Supplier<String> compiledFor) {
         this.process = process;
+        this.compiledFor = compiledFor;
         out = new DataOutputStream(new BufferedOutputStream(process.getOutputStream(), 1 << 16));
     }
 
@@ -147,11 +153,11 @@ final class RouteHelper {
         return current != null && current.ready && !current.over;
     }
 
-    static synchronized boolean wanted(Supplier<String> version) {
+    static synchronized boolean wanted(Supplier<String> version, boolean mayStart) {
         wantedAt = System.nanoTime();
         long now = System.nanoTime();
         if (current != null && !current.over) return current.ready || now - startedAt < PATIENCE_NANOS;
-        if (starts >= MOST_STARTS) return false;
+        if (starts >= MOST_STARTS || !mayStart) return false;
         if (starts > 0 && now - startedAt < START_AGAIN_NANOS) return now - startedAt < PATIENCE_NANOS;
         starts++;
         startedAt = now;
@@ -182,14 +188,23 @@ final class RouteHelper {
                 return;
             }
             Home home = Home.of(places(), windows());
-            Process p = new ProcessBuilder(command(memory, home.path)).directory(home.directory).start();
-            RouteHelper h = new RouteHelper(p);
+            File compiled = JAVA.isEmpty() ? RouteNative.program() : null;
+            Process p;
+            try {
+                p = new ProcessBuilder(command(memory, home.path, compiled)).directory(home.directory).start();
+            } catch (IOException e) {
+                if (compiled == null) throw e;
+                RouteNative.refuse("does not start: " + e.getMessage());
+                compiled = null;
+                p = new ProcessBuilder(command(memory, home.path, null)).directory(home.directory).start();
+            }
+            RouteHelper h = new RouteHelper(p, compiled == null ? null : version);
             thread("pkc-route-helper-out", h::read);
             thread("pkc-route-helper-send", h::write);
             thread("pkc-route-helper-err", h::errors);
             thread("pkc-route-helper-blocks", h::answer);
             thread("pkc-route-helper-watch", h::watch);
-            Runtime.getRuntime().addShutdownHook(new Thread(p::destroy));
+            Runtime.getRuntime().addShutdownHook(new Thread(h.process::destroy));
             synchronized (RouteHelper.class) {
                 current = h;
             }
@@ -260,12 +275,17 @@ final class RouteHelper {
         }
     }
 
-    private static List<String> command(long most, String path) {
+    private static List<String> command(long most, String path, File compiled) {
         List<String> all = new ArrayList<String>();
-        File compiled = RouteNative.program();
-        all.add(compiled != null ? compiled.getPath() : !JAVA.isEmpty() ? JAVA : own());
+        boolean windows = windows();
+        File bin = new File(System.getProperty("java.home"), "bin");
+        File java = new File(bin, windows ? "java.exe" : "java");
+        if (!windows && NICE.canExecute()) Collections.addAll(all, NICE.getPath(), "-n", "10");
+        if (compiled != null) all.add(compiled.getPath());
+        else all.add(!JAVA.isEmpty() ? JAVA : java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
         all.add("-Xmx" + most + "m");
         if (compiled != null) {
+            all.add("-XX:+ExitOnOutOfMemoryError");
             switches(all);
             return all;
         }
@@ -277,6 +297,7 @@ final class RouteHelper {
         all.add("-XX:+IgnoreUnrecognizedVMOptions");
         if (TRAPS >= 0) all.add("-XX:PerMethodTrapLimit=" + TRAPS);
         all.add("-XX:+ExitOnOutOfMemoryError");
+        all.add("-XX:CompilerThreadPriority=0");
         all.add("-XX:+DisplayVMOutputToStderr");
         all.add("-Djava.awt.headless=true");
         switches(all);
@@ -340,8 +361,15 @@ final class RouteHelper {
                 silent = 0;
             }
         } catch (Throwable gone) {
+            boolean died = !over;
             close();
+            if (died && compiledFor != null) withoutCompiled(ready ? "ended by itself" : "ended before it was ready");
         }
+    }
+
+    private void withoutCompiled(String why) {
+        RouteNative.refuse(why);
+        if (!ready) start(compiledFor);
     }
 
     private void take(RouteHelperWire.Message m) throws IOException {
@@ -406,6 +434,11 @@ final class RouteHelper {
                 Thread.sleep(WATCH_MILLIS);
                 Run r = run;
                 tell(RouteHelperWire.ALIVE);
+                if (compiledFor != null && !ready && ++late > LATEST_COMPILED) {
+                    close();
+                    withoutCompiled("not ready after " + LATEST_COMPILED + " s");
+                    return;
+                }
                 boolean waits = r != null && !r.state.done;
                 silent = waits && !answering ? silent + 1 : 0;
                 if (silent > (waits && r.stopped ? Math.min(MOST_SILENT, MOST_SILENT_AFTER_STOP) : MOST_SILENT)) {
