@@ -12,6 +12,33 @@ public final class SwimProbe {
     }
 
     public static void run(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal) {
+        String states = System.getProperty("pkc.swim.states", "");
+        if (states.isEmpty()) {
+            look(world, timeline, start, goal);
+            return;
+        }
+        for (String state : states.split(";")) {
+            String[] q = state.split(",");
+            FastPlayer at = start.copy();
+            at.posX = Double.parseDouble(q[0]);
+            at.posY = Double.parseDouble(q[1]);
+            at.posZ = Double.parseDouble(q[2]);
+            at.minX = at.posX - 0.30000001192092896;
+            at.maxX = at.posX + 0.30000001192092896;
+            at.minZ = at.posZ - 0.30000001192092896;
+            at.maxZ = at.posZ + 0.30000001192092896;
+            at.minY = at.posY;
+            at.maxY = at.posY + 1.7999999523162842;
+            at.motionX = Double.parseDouble(q[3]);
+            at.motionY = -0.0784000015258789;
+            at.motionZ = Double.parseDouble(q[4]);
+            at.onGround = true;
+            System.out.println("STATE " + state);
+            look(world, timeline, at, goal);
+        }
+    }
+
+    private static void look(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal) {
         String kick = System.getProperty("pkc.swim.kick", "");
         if (!kick.isEmpty()) {
             for (String cap : kick.split(",")) {
@@ -89,7 +116,7 @@ public final class SwimProbe {
     private static void leg(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteChainMap map, RouteChainMap.Node from, RouteChainMap.Node to, double seconds) {
         for (int tier = 0; tier <= Integer.getInteger("pkc.swim.tier", 0); tier++) {
             long t0 = System.nanoTime();
-            RouteChainKick kick = RouteChainSwim.kick(world, timeline, start, RouteChain.springy(map, from, to), tier);
+            RouteChainKick kick = RouteChainSwim.kick(world, timeline, start, RouteChain.springy(map, from, to), tier, new java.util.concurrent.ConcurrentHashMap<java.util.List<Object>, RouteChainKick>());
             StringBuilder out = new StringBuilder();
             if (kick != null && System.getProperty("pkc.swim.watch") != null) {
                 kick.trace = new StringBuilder();

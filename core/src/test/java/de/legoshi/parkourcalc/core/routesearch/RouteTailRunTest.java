@@ -10,6 +10,7 @@ import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -20,6 +21,7 @@ import static org.junit.Assert.assertTrue;
 public class RouteTailRunTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
     private static final int LONG = 5;
@@ -102,6 +104,22 @@ public class RouteTailRunTest {
         RouteTailRun run = new RouteTailRun(tick -> world, standing(2.5, 0.5), Collections.singletonList(top(1)), far, 1, () -> false).quick(200_000L, true);
         assertTrue(run.landings(WAYS).isEmpty());
         assertTrue(run.miss > 1.0);
+    }
+
+    @Test
+    public void takesTheHalfStepBelowForItsRunUp() {
+        FastWorld world = world();
+        for (int x = 0; x < LONG - 1; x++) {
+            world.set(x, 0, 0, SLAB);
+        }
+        AABB block = new AABB(new Vec3dCore(LONG - 1.3, 1.0, -0.3), new Vec3dCore(LONG + 0.3, 1.0, 1.3));
+        AABB half = new AABB(new Vec3dCore(-0.3, 0.5, -0.3), new Vec3dCore(LONG - 0.7, 0.5, 1.3));
+        AABB target = new AABB(new Vec3dCore(LONG + 4.4, 1.0, -0.3), new Vec3dCore(LONG + 5.3, 1.0, 1.3));
+        FastPlayer start = standing(4.5, 0.5);
+        assertTrue(new RouteTailRun(tick -> world, start, Collections.singletonList(block), target, 1, () -> false).landings(WAYS).isEmpty());
+        List<RouteTailRun.Arrival> ways = new RouteTailRun(tick -> world, start, Arrays.asList(block, half), target, 1, () -> false).landings(WAYS);
+        assertFalse(ways.isEmpty());
+        assertEquals(1.0, ways.get(0).player.posY, 0.0);
     }
 
     private static List<RouteTailRun.Arrival> quick(FastWorld world, FastPlayer start, AABB block, AABB target) {

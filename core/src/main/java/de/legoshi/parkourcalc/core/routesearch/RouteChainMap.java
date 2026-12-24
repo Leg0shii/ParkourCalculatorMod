@@ -27,6 +27,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -41,11 +43,15 @@ final class RouteChainMap {
         final double x;
         final double z;
         final Map<Node, Hop> hops = new HashMap<Node, Hop>();
+        private Vec3dCore corner;
+        private Vec3dCore root;
         final Map<Node, Hop> back = new HashMap<Node, Hop>();
         boolean opened;
         double left = Double.POSITIVE_INFINITY;
         double bare = Double.POSITIVE_INFINITY;
         double latest = Double.POSITIVE_INFINITY;
+        double timely = Double.POSITIVE_INFINITY;
+        double front = Double.NaN;
         boolean vanishes;
         double bounce;
         int visits;
@@ -78,6 +84,7 @@ final class RouteChainMap {
             out.left = left;
             out.bare = bare;
             out.latest = latest;
+            out.timely = timely;
             out.vanishes = vanishes;
             out.bounce = bounce;
             out.part = part;
@@ -107,6 +114,7 @@ final class RouteChainMap {
 
     private static final boolean SLOW_FROM = !"false".equals(System.getProperty("pkc.route.chainSlowFrom"));
     private static final double SIDE = 14.0;
+    private static final boolean TIMELY = !"false".equals(System.getProperty("pkc.route.chainTimely"));
     private static final double BELOW = 12.0;
     private static final double ABOVE = 6.0;
     private static final int LONGEST = 64;
@@ -143,6 +151,7 @@ final class RouteChainMap {
     private static final double SAME_KICK = 0.2;
     private static final int LATER_KICK = 8;
     private static final double LEVEL = 0.01;
+    private static final double STEPS_APART = 1.3;
     private static final double TOGETHER = 3.0;
     private static final double SAME_HEIGHT = 1.0e-6;
     private static final boolean PADS = !"false".equals(System.getProperty("pkc.route.chainPads"));
@@ -158,6 +167,8 @@ final class RouteChainMap {
     private AABB aimed;
     List<Node> aims;
     private long work;
+    private static final boolean EASES_DRY = !"false".equals(System.getProperty("pkc.route.chainEasesDry"));
+    private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
     private int parts;
     private PlanMap wet;
@@ -184,7 +195,7 @@ final class RouteChainMap {
             List<PlanSurface> more = PlanLift.between(out.map.tops(), reached, out.map.blocks, out.map.effects.jump);
             all.addAll(more);
             RouteChainMap next = more.isEmpty() ? out : new RouteChainMap(world, timeline, origin, places, all, threads, stopped);
-            if (next.reachedTops().cardinality() <= reached.cardinality()) {
+            if (more.isEmpty() || next.reachedTops().cardinality() <= reached.cardinality()) {
                 break;
             }
             next.times += ", " + more.size() + " perches more";
@@ -633,6 +644,7 @@ final class RouteChainMap {
             Hop into = from.hops.get(e.getKey());
             if (into != null && swims) {
                 into.wet = Math.max(into.wet, e.getValue());
+                e.getKey().wants.clear();
             } else if (into != null) {
                 into.bounce = Math.max(into.bounce, e.getValue());
             }
@@ -931,7 +943,7 @@ final class RouteChainMap {
         List<Reached> out = new ArrayList<Reached>();
         Set<Node> known = new HashSet<Node>();
         for (Node node : nodes) {
-            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
+            if (node != start && node != from && node.stands() && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (from.bounce > 0.0 ? spared(from) : 0.0)) {
                 if (!wet(from, node, there)) {
                     out.add(new Reached(node, (int) there[node.id], parts(from, node, there), false));
                     known.add(node);
@@ -990,7 +1002,7 @@ final class RouteChainMap {
         boolean[] stands = new boolean[map.surfaces.length];
         boolean[] holds = new boolean[map.ladders.length];
         for (Node node : nodes) {
-            if (node != start && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare) {
+            if (node != start && there[node.id] <= ticks && there[node.id] + node.left <= from.left + spare + (from.bounce > 0.0 ? spared(from) : 0.0)) {
                 if (node.stands()) {
                     stands[node.surface] = true;
                 } else {
@@ -1072,8 +1084,26 @@ final class RouteChainMap {
         return parts;
     }
 
+    private double spared(Node on) {
+        return EASES_BOUNCES && leeway > 0.0 && !springsWet(on) ? leeway : 0.0;
+    }
+
+    private double spared(Node on, Node from) {
+        Hop hop = EASES_DRY ? from.hops.get(on) : null;
+        return hop == null || hop.swims || hop.wet > hop.bounce + HIGHER ? spared(on) : EASES_BOUNCES ? leeway : 0.0;
+    }
+
+    private boolean springsWet(Node on) {
+        for (Hop hop : on.back.values()) {
+            if (hop.wet > hop.bounce + HIGHER) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     boolean nearer(Node on, Node from, List<Reached> seen) {
-        double most = Math.max(on.bare, from.bare);
+        double most = Math.max(on.bare, from.bare) + spared(on, from);
         for (Reached at : seen) {
             if (at.node.part != on.part && at.node.part != from.part && (on == from || at.node.surface != on.surface) && at.node.bare < most) {
                 return true;
@@ -1100,13 +1130,24 @@ final class RouteChainMap {
             return;
         }
         double[] stays = new double[nodes.size()];
-        double[] latest = new double[nodes.size()];
-        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(b[0], a[0]));
+        double[] turns = new double[nodes.size()];
         for (Node node : nodes) {
             stays[node.id] = stays(timed, node);
+            turns[node.id] = stays[node.id] - RouteTailMend.TURN;
             node.vanishes = stays[node.id] < Double.POSITIVE_INFINITY;
-            latest[node.id] = Double.NEGATIVE_INFINITY;
         }
+        double[] latest = latest(stays);
+        double[] timely = TIMELY ? latest(turns) : latest;
+        for (Node node : nodes) {
+            node.latest = latest[start.id] < 0.0 || latest[node.id] == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : latest[node.id];
+            node.timely = node.latest == Double.POSITIVE_INFINITY ? node.latest : TIMELY ? timely[node.id] : node.latest - (node.vanishes ? RouteTailMend.TURN : 0);
+        }
+    }
+
+    private double[] latest(double[] stays) {
+        double[] latest = new double[nodes.size()];
+        Arrays.fill(latest, Double.NEGATIVE_INFINITY);
+        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(b[0], a[0]));
         for (Node node : aims) {
             latest[node.id] = stays[node.id];
             queue.add(new double[]{latest[node.id], node.id});
@@ -1122,9 +1163,7 @@ final class RouteChainMap {
                 }
             }
         }
-        for (Node node : nodes) {
-            node.latest = latest[start.id] < 0.0 || latest[node.id] == Double.NEGATIVE_INFINITY ? Double.POSITIVE_INFINITY : latest[node.id];
-        }
+        return latest;
     }
 
     private double stays(PlanTimed timed, Node node) {
@@ -1136,44 +1175,61 @@ final class RouteChainMap {
     }
 
     private void spread() {
-        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
+        double[] left = spread(this::cost, node -> node.learned);
         for (Node node : nodes) {
-            node.left = Double.POSITIVE_INFINITY;
+            node.left = left[node.id];
         }
+    }
+
+    void fronts(Predicate<Hop> dead) {
+        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0);
+        for (Node node : nodes) {
+            node.front = left[node.id];
+        }
+    }
+
+    private double[] spread(ToDoubleFunction<Hop> cost, ToDoubleFunction<Node> learned) {
+        double[] left = new double[nodes.size()];
+        Arrays.fill(left, Double.POSITIVE_INFINITY);
+        PriorityQueue<double[]> queue = new PriorityQueue<double[]>((a, b) -> Double.compare(a[0], b[0]));
         for (Node node : aims) {
-            node.left = 0.0;
-            queue.add(new double[]{0.0, node.id});
+            nearer(left, queue, node, 0.0);
         }
         while (!queue.isEmpty()) {
             double[] top = queue.poll();
             Node node = nodes.get((int) top[1]);
-            if (top[0] > node.left) {
+            if (top[0] > left[node.id]) {
                 continue;
             }
             for (Hop hop : node.bounce > 0.0 && top[0] > 0.0 ? new ArrayList<Hop>() : node.back.values()) {
-                double left = Math.max(top[0] + cost(hop), hop.from.learned);
-                nearer(queue, hop.from, left);
+                double at = Math.max(top[0] + cost.applyAsDouble(hop), learned.applyAsDouble(hop.from));
+                nearer(left, queue, hop.from, at);
                 for (Hop into : hop.from.bounce > 0.0 ? hop.from.back.values() : new ArrayList<Hop>()) {
                     if (!into.swims && carries(into.bounce, hop)) {
-                        nearer(queue, into.from, Math.max(left + cost(into), into.from.learned));
+                        nearer(left, queue, into.from, Math.max(at + cost.applyAsDouble(into), learned.applyAsDouble(into.from)));
                     } else if (into.bathed > 0 && carries(into.wet, hop)) {
-                        nearer(queue, into.from, Math.max(left + cost(into) - into.ticks + into.bathed, into.from.learned));
+                        nearer(left, queue, into.from, Math.max(at + cost.applyAsDouble(into) - into.ticks + into.bathed, learned.applyAsDouble(into.from)));
                     }
                 }
             }
         }
+        return left;
     }
 
-    private static void nearer(PriorityQueue<double[]> queue, Node node, double left) {
-        if (left < node.left) {
-            node.left = left;
-            queue.add(new double[]{left, node.id});
+    private static void nearer(double[] left, PriorityQueue<double[]> queue, Node node, double at) {
+        if (at < left[node.id]) {
+            left[node.id] = at;
+            queue.add(new double[]{at, node.id});
         }
     }
 
     boolean slow(Node from, Node to) {
         Hop hop = from.hops.get(to);
         return to.bounce > 0.0 && hop != null && !hop.swims && hop.bounce < Math.max((SLOW_FROM ? wanted(to, from) : needed(to)) - HIGHER, to.dull + HIGHER);
+    }
+
+    double least(Node from, Node to) {
+        return !EASES_BOUNCES || to.bounce <= 0.0 ? Double.NEGATIVE_INFINITY : Math.max(wanted(to, from) - HIGHER, to.dull + HIGHER);
     }
 
     boolean bounces(Node from, Node to) {
@@ -1213,20 +1269,19 @@ final class RouteChainMap {
     }
 
     private double wanted(Node on, Node from) {
-        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (springsWet(on) ? 0.0 : leeway)));
+        return on.wants.computeIfAbsent(from.id, key -> needed(on, Math.max(on.bare, from.bare) + (EASES_BOUNCES ? spared(on, from) : leeway)));
     }
 
-    private static boolean springsWet(Node on) {
-        for (Hop hop : on.back.values()) {
-            if (hop.wet > hop.bounce + HIGHER) {
-                return true;
-            }
-        }
-        return false;
+    boolean carried(Node on, Node from, double bounce) {
+        double least = wanted(on, from);
+        return least > 0.0 && bounce > least - HIGHER;
     }
 
     void eases(double ticks) {
         leeway = ticks;
+        for (Node node : EASES_BOUNCES ? nodes : new ArrayList<Node>()) {
+            node.dull = -1.0;
+        }
         nodes.forEach(node -> node.wants.clear());
     }
 
@@ -1407,10 +1462,36 @@ final class RouteChainMap {
         return new PlanForward(window, RouteChainSwim.MOST_TICKS, stopped, new PlanCrew(null), near, stands, holds);
     }
 
+    Vec3dCore corner(Node node) {
+        node.corner = node.corner == null ? place(node).min : node.corner;
+        return node.corner;
+    }
+
+    Vec3dCore root(Node node) {
+        if (node.root == null) {
+            double x = Double.POSITIVE_INFINITY;
+            double z = Double.POSITIVE_INFINITY;
+            for (AABB top : together(node)) {
+                x = Math.min(x, top.min.x);
+                z = Math.min(z, top.min.z);
+            }
+            node.root = new Vec3dCore(x, node.height, z);
+        }
+        return node.root;
+    }
+
     List<AABB> together(Node node) {
+        return together(node, LEVEL);
+    }
+
+    List<AABB> stepping(Node node) {
+        return together(node, MovementRules.STEP_HEIGHT);
+    }
+
+    private List<AABB> together(Node node, double step) {
         List<AABB> apart = new ArrayList<AABB>();
         for (Node other : nodes) {
-            if (other != node && other.stands() && other.cells != null && Math.abs(other.height - node.height) < LEVEL) {
+            if (other != node && other.stands() && other.cells != null && Math.abs(other.height - node.height) < (step > LEVEL ? STEPS_APART : LEVEL)) {
                 apart.add(place(other));
             }
         }
@@ -1420,7 +1501,7 @@ final class RouteChainMap {
             AABB at = out.get(i);
             for (Iterator<AABB> rest = apart.iterator(); rest.hasNext(); ) {
                 AABB top = rest.next();
-                if (top.min.x <= at.max.x + LEVEL && top.max.x >= at.min.x - LEVEL && top.min.z <= at.max.z + LEVEL && top.max.z >= at.min.z - LEVEL) {
+                if (Math.abs(top.min.y - at.min.y) < step && top.min.x <= at.max.x + LEVEL && top.max.x >= at.min.x - LEVEL && top.min.z <= at.max.z + LEVEL && top.max.z >= at.min.z - LEVEL) {
                     out.add(top);
                     rest.remove();
                 }

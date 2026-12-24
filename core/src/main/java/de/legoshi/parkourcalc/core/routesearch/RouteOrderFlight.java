@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -54,6 +55,7 @@ final class RouteOrderFlight {
     static final int PATH = 12;
     private static final boolean PATHS = !"false".equals(System.getProperty("pkc.order.paths"));
     private static final int MOST_CLAMPS = 3;
+    private static final boolean BRUSHES_SLOW = !"false".equals(System.getProperty("pkc.order.brushesSlow"));
     private static final boolean CLAMPS = !"false".equals(System.getProperty("pkc.order.clamps"));
     private static final double SLOWER = 1.0e-3;
     private static final double INSIDE = 1.0e-3;
@@ -584,6 +586,7 @@ final class RouteOrderFlight {
                 }
                 if (leg.brushes(k - left + leg.leave) && k > 0) {
                     stands.set(k, Collections.singletonList(scene.column(map.ladders[leg.rung])));
+                    bars[k] |= BRUSHES_SLOW;
                 }
                 if (k >= touch && k <= release) {
                     PlanLadder ladder = map.ladders[on(climb, k - left + leg.leave)];
@@ -601,7 +604,7 @@ final class RouteOrderFlight {
                 tick(k, next, first ? leg.exit == WindowContact.Exit.JUMP ? STRAIGHT * push + PlanReach.SPRINT_JUMP : push : sneaks[k] ? SNEAKING * PlanReach.AIR_PUSH : PlanReach.AIR_PUSH, first ? PlanReach.DRAG * slip : PlanReach.DRAG, number);
                 jumps[k] = first && leg.exit == WindowContact.Exit.JUMP;
                 slips[k] = grown < -PlanReach.SLIDE && !hangs && !(k >= touch && k <= release) && !leg.brushes(k - left + leg.leave);
-                holds[k] = k >= enter && !slips[k];
+                holds[k] = k >= enter && !slips[k] || BRUSHES_SLOW && leg.brushes(k - left + leg.leave);
                 grips[k] = k >= touch && k <= release ? on(climb, k - left + leg.leave) : PlanMap.NONE;
                 if ((leg.exit == WindowContact.Exit.STEP || leg.floor == PlanVault.LEG) && first) {
                     low[k] = STEPS_CLEAR ? y[k] : Math.max(y[k], next);
@@ -695,6 +698,23 @@ final class RouteOrderFlight {
             vy = PlanReach.falling(move);
         }
         return y;
+    }
+
+    static PlanReach.Climb entersLater(RouteOrderLabel to, PlanMap map) {
+        PlanReach.Climb climb = to.leg.climb;
+        RouteOrderLabel at = to.before;
+        double from = at.surface < 0 ? map.origin.posY : map.surfaces[at.surface].height;
+        double motion = at.surface < 0 ? map.origin.motionY : to.leg.exit == WindowContact.Exit.JUMP ? map.effects.jump : at.bounce > 0.0 ? at.bounce : PlanReach.RESTING;
+        double height = fallen(to.leg, from, motion, to.leg.roof);
+        PlanReach.Climb out = null;
+        for (int j = 1; j <= climb.touch - climb.enter && (climb.presses >> j - 1 & 1) == 0; j++) {
+            PlanReach.Climb later = climb.entering(climb.enter + j, climb.presses >> j);
+            if (Math.abs(fallen(to.leg.on(later), from, motion, to.leg.roof) - height) > SAME) {
+                break;
+            }
+            out = later;
+        }
+        return out;
     }
 
     private static double caught(double fallen, double told) {
@@ -1015,6 +1035,7 @@ final class RouteOrderFlight {
     }
 
     private boolean once(RouteOrderLabel label, int hops, double wishX, double wishZ, List<double[]> goal, double most) {
+        RunGroup.check();
         if (!laid(label, hops)) {
             return false;
         }

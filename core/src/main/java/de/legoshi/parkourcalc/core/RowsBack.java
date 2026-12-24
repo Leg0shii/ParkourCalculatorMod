@@ -26,7 +26,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 final class RowsBack {
@@ -120,27 +122,49 @@ final class RowsBack {
 
     static RowsBack of(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first,
                        RouteSearch.Patches patches, RouteSearch.Patches was, RouteSearch.Patches stays) {
+        List<InputRow> old = later(rows, first);
+        if (end == null) return null;
+        return mc.runOnServerThread(() -> build(mc, FastRoute.Start.read(real, end), old, spanFirst, first, patches, was, stays,
+                n -> region(real, end, old.subList(0, n), first, was)));
+    }
+
+    static Supplier<RowsBack> ask(MinecraftAccess mc, Simulator real, Checkpoint end, List<InputRow> rows, int spanFirst, int first,
+                                  RouteSearch.Patches patches, RouteSearch.Patches was, RouteSearch.Patches stays,
+                                  IntFunction<Vec3dCore> places) {
+        if (end == null) return null;
+        List<InputRow> old = later(rows, first);
+        Vec3dCore[] at = new Vec3dCore[old.size()];
+        for (int i = 0; i < at.length; i++) {
+            at[i] = places.apply(first + i + 1);
+            if (at[i] == null) return null;
+        }
+        FastRoute.Start start = mc.runOnServerThread(() -> FastRoute.Start.read(real, end));
+        return () -> build(mc, start, old, spanFirst, first, patches, was, stays, n -> around(Arrays.asList(at).subList(0, n)));
+    }
+
+    private static List<InputRow> later(List<InputRow> rows, int first) {
         List<InputRow> old = new ArrayList<InputRow>();
         for (int i = first; i < rows.size() && old.size() < CHECKED; i++) {
             if (rows.get(i).isTeleportEnabled()) break;
             old.add(rows.get(i).copy());
         }
-        if (end == null) return null;
-        return mc.runOnServerThread(() -> {
-            FastRoute.Start start = FastRoute.Start.read(real, end);
-            for (int n = old.size(); n >= 2; n = n > MOST ? Math.max(MOST, n / 2) : 0) {
-                List<InputRow> part = old.subList(0, n);
-                AABB region = region(real, end, part, first, was);
-                FastRoute world = FastRoute.build(mc, start, region, was, first, n);
-                if (world == null) continue;
-                FastRoute later = was == stays ? world : FastRoute.build(mc, start, region, stays, first, n);
-                if (later == null) continue;
-                FastWorld[] timeline = worlds(world, was, first, n);
-                FastWorld[] after = was == stays ? timeline : worlds(later, stays, first, n);
-                return new RowsBack(world, part, timeline, after, patches, spanFirst);
-            }
-            return null;
-        });
+        return old;
+    }
+
+    private static RowsBack build(MinecraftAccess mc, FastRoute.Start start, List<InputRow> old, int spanFirst, int first,
+                                  RouteSearch.Patches patches, RouteSearch.Patches was, RouteSearch.Patches stays, IntFunction<AABB> regions) {
+        for (int n = old.size(); n >= 2; n = n > MOST ? Math.max(MOST, n / 2) : 0) {
+            final int count = n;
+            AABB region = regions.apply(n);
+            FastRoute world = mc.runOnServerThread(() -> FastRoute.build(mc, start, region, was, first, count));
+            if (world == null) continue;
+            FastRoute later = was == stays ? world : mc.runOnServerThread(() -> FastRoute.build(mc, start, region, stays, first, count));
+            if (later == null) continue;
+            FastWorld[] timeline = worlds(world, was, first, n);
+            FastWorld[] after = was == stays ? timeline : worlds(later, stays, first, n);
+            return new RowsBack(world, old.subList(0, n), timeline, after, patches, spanFirst);
+        }
+        return null;
     }
 
     private static FastWorld[] worlds(FastRoute world, RouteSearch.Patches patches, int first, int count) {
@@ -153,23 +177,30 @@ final class RowsBack {
     }
 
     private static AABB region(Simulator real, Checkpoint end, List<InputRow> old, int first, RouteSearch.Patches patches) {
-        double[] lo = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
-        double[] hi = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        List<Vec3dCore> places = new ArrayList<Vec3dCore>();
         try {
             real.restoreCheckpoint(end);
             for (int i = 0; i < old.size(); i++) {
                 real.setBlockPatches(patches.at(first + i));
                 real.applyInput(old.get(i));
                 real.tick();
-                Vec3dCore at = real.getCurrentPosition();
-                double[] p = {at.x, at.y, at.z};
-                for (int a = 0; a < 3; a++) {
-                    lo[a] = Math.min(lo[a], p[a]);
-                    hi[a] = Math.max(hi[a], p[a]);
-                }
+                places.add(real.getCurrentPosition());
             }
         } finally {
             real.setBlockPatches(Collections.<BlockPatch>emptyList());
+        }
+        return around(places);
+    }
+
+    private static AABB around(List<Vec3dCore> places) {
+        double[] lo = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+        double[] hi = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (Vec3dCore at : places) {
+            double[] p = {at.x, at.y, at.z};
+            for (int a = 0; a < 3; a++) {
+                lo[a] = Math.min(lo[a], p[a]);
+                hi[a] = Math.max(hi[a], p[a]);
+            }
         }
         return new AABB(new Vec3dCore(lo[0], lo[1], lo[2]), new Vec3dCore(hi[0], hi[1], hi[2]));
     }

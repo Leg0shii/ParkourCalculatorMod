@@ -22,6 +22,35 @@ public final class RunProbe {
         if (Boolean.getBoolean("pkc.run.hops")) {
             hops(map, from);
         }
+        String over = System.getProperty("pkc.run.over", "");
+        for (RouteChainMap.Node node : map.nodes) {
+            for (int seed = 0; end != null && !over.isEmpty() && node.stands() && map.name(node).contains(over) && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
+                long t0 = System.nanoTime();
+                StringBuilder out = new StringBuilder();
+                RouteTailHops run = new RouteTailHops(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), map.together(node), map.place(end), rung(), Integer.getInteger("pkc.run.leaps", 2), seed, Long.getLong("pkc.run.work", 4_000_000L), () -> false);
+                de.legoshi.parkourcalc.core.sim.AABB cell = rung();
+                for (PlanLadder ladder : map.map.ladders) {
+                    if (cell != null && ladder.x == cell.min.x && ladder.z == cell.min.z && ladder.low <= cell.min.y && ladder.high >= cell.min.y) {
+                        run.against(ladder);
+                    }
+                }
+                run.landings(3, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
+                System.out.println(String.format(Locale.ROOT, "HOPS over %s seed %d %.2f s %.2fM miss %.5f%s", map.name(node), seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, run.miss, out));
+                if (Boolean.getBoolean("pkc.run.closest") && run.closest != null) {
+                    FastPlayer p = at.copy();
+                    for (int i = 0; i < run.closest.keys.length; i++) {
+                        p.yaw = run.closest.yaws[i];
+                        de.legoshi.parkourcalc.core.fastsim.Movement189.on(timeline == null ? world : timeline[Math.min(tick + i, timeline.length - 1)]).tick(p, run.closest.keys[i]);
+                        System.out.println(String.format(Locale.ROOT, "  %d key %d yaw %.1f (%.4f %.4f %.4f) v %.3f %.3f %b", tick + i + 1, run.closest.keys[i], run.closest.yaws[i], p.posX, p.posY, p.posZ, p.motionX, p.motionZ, p.onGround));
+                    }
+                    de.legoshi.parkourcalc.core.sim.AABB onto = map.place(end);
+                    System.out.println("  place " + onto.min.x + " " + onto.max.x + " " + onto.min.z + " " + onto.max.z + " y " + onto.min.y);
+                }
+            }
+        }
+        if (!over.isEmpty()) {
+            return;
+        }
         for (int seed = 0; end != null && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
             long t0 = System.nanoTime();
             StringBuilder out = new StringBuilder();
@@ -29,7 +58,11 @@ public final class RunProbe {
             if (Boolean.getBoolean("pkc.run.quick")) {
                 run.quick(Long.getLong("pkc.route.chainQuickWork", 1_000_000L), !Boolean.getBoolean("pkc.run.medium"));
             }
+            if (Boolean.getBoolean("pkc.run.warm")) {
+                run.knows(() -> KNOWN, Boolean.getBoolean("pkc.run.only") && !KNOWN.isEmpty());
+            }
             run.landings(8, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
+            KNOWN.addAll(run.landed());
             System.out.println(String.format(Locale.ROOT, "RUN seed %d %.2f s %.2fM miss %.2f%s", seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, run.miss, out));
         }
     }
@@ -42,9 +75,22 @@ public final class RunProbe {
         }
     }
 
+    private static de.legoshi.parkourcalc.core.sim.AABB rung() {
+        String[] at = System.getProperty("pkc.run.rung", "").split(",");
+        if (at.length < 3) {
+            return null;
+        }
+        double x = Double.parseDouble(at[0]);
+        double y = Double.parseDouble(at[1]);
+        double z = Double.parseDouble(at[2]);
+        return new de.legoshi.parkourcalc.core.sim.AABB(new de.legoshi.parkourcalc.core.sim.Vec3dCore(x, y, z), new de.legoshi.parkourcalc.core.sim.Vec3dCore(x + 1, y + 1, z + 1));
+    }
+
     private static String box(de.legoshi.parkourcalc.core.sim.AABB box) {
         return String.format(Locale.ROOT, "x %.2f %.2f y %.2f z %.2f %.2f", box.min.x, box.max.x, box.min.y, box.min.z, box.max.z);
     }
+
+    private static final java.util.List<RouteTailRun.Flight> KNOWN = new java.util.ArrayList<RouteTailRun.Flight>();
 
     private static String grounds(FastWorld[] worlds, FastPlayer start, int tick, RouteTailRun.Arrival a) {
         FastPlayer p = start.copy();
