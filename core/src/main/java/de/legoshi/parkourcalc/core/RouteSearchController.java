@@ -804,7 +804,12 @@ public final class RouteSearchController {
         joinLead = lead;
     }
 
-    private volatile RouteHelper.Run remote;
+    private volatile RouteRun remote;
+    private RouteKeeper keeper;
+    private RouteKeeper.Ask keptAsk;
+    private boolean keptOff;
+    private String keptRules;
+    private List<InputRow> beforeJoint;
     private boolean remoteOff;
     private boolean remoteRefused;
     private boolean remoteOffers;
@@ -864,7 +869,7 @@ public final class RouteSearchController {
     }
 
     private void forgetRemote() {
-        RouteHelper.Run r = remote;
+        RouteRun r = remote;
         remote = null;
         remoteCheck = null;
         remoteRefused = false;
@@ -925,7 +930,7 @@ public final class RouteSearchController {
 
     private void pollRemote() {
         if (phase != Phase.RUNNING) return;
-        RouteHelper.Run r = remote;
+        RouteRun r = remote;
         boolean trims = mode == Mode.SHORTEN;
         boolean changed = tasSignature() != rowsSignature || !trims && liveTicks == 0 && startIndex() != endAt;
         RouteHelperWire.State s = r.state();
@@ -956,7 +961,7 @@ public final class RouteSearchController {
             }
             return;
         }
-        if (!over) return;
+        if (!over || r instanceof RouteKeptRun && !remoteRefused && ((RouteKeptRun) r).waiting()) return;
         nothingToPress = s.nothingToPress;
         if (liveTicks > 0) {
             remoteOffers = pressedAt < 0;
@@ -967,6 +972,12 @@ public final class RouteSearchController {
             return;
         }
         if (!userStopped && (r.broken() || remoteRefused || s.failure == null)) {
+            if (r instanceof RouteKeptRun) {
+                stage(remoteRefused ? "kept route refused by the game" : "kept route: the blocks have changed", System.nanoTime(), 0, 0);
+                if (remoteRefused) keeper.drop(((RouteKeptRun) r).kept);
+                searchesAnew();
+                return;
+            }
             stage(remoteRefused ? "own process: the game refused its route" : "own process ended", System.nanoTime(), 0, 0);
             searchesInside();
             return;
@@ -975,23 +986,111 @@ public final class RouteSearchController {
         else fail(s.failure == null ? "Stopped" : s.failure);
     }
 
-    private void searchesInside() {
-        RouteHelperWire.Press p = asked;
-        remoteOff = true;
-        phase = Phase.IDLE;
+    void setKept(RouteStore store) {
+        keeper = store == null ? null : new RouteKeeper(mc, simulator, checkpointAt, store, crew);
+        if (store != null) store.open();
+    }
+
+    RouteKeeper keeper() {
+        return keeper;
+    }
+
+    private boolean startsKept(int e) {
+        keptAsk = null;
+        beforeJoint = null;
+        if (keeper == null || quiet || !fastModel || fewer || mode != Mode.ROUTE || openingRoute != null) return false;
+        long began = System.nanoTime();
+        boolean span = spanFirst >= 0;
+        int next = span ? spanFirst + spanRows : endIndex();
+        FastRoute.Start from = keeper.read(e);
+        if (from == null || next < e) return false;
+        long after = 0L;
+        if (next < inputData.size() && !isClosing(next)) {
+            FastRoute.Start end = keeper.read(next);
+            if (end == null) return false;
+            after = RouteKept.mixed(RouteKept.startHash(end, null), RouteKept.rowsHash(inputData.getRows().subList(next, Math.min(inputData.size(), next + MOST_AFTER))));
+            for (BlockOverride o : searchOverrides) after = RouteKept.mixed(RouteKept.mixed(after, BlockPatch.posKey(o.x, o.y, o.z)), 31L * o.startTick + o.endTick);
+        }
+        if (keptRules == null || keptRules.isEmpty()) keptRules = rulesVersion();
+        FastRoute.Start joined = joinLead > 0 ? keeper.read(e - joinLead) : null;
+        keptAsk = new RouteKeeper.Ask(e, from, inputData.get(Math.max(0, e - 1)), goal, pressesButtons.getAsBoolean() ? 1 : 0, after,
+                joinLead, joined == null ? 0L : RouteKept.startHash(joined, null), searchPatches, keptRules);
+        RouteKeeper.Match known = keptOff ? null : keeper.find(keptAsk, spanCap, span ? copies(inputData.getRows().subList(e, next)) : Collections.<InputRow>emptyList());
+        if (known == null) return false;
+        RouteHelperWire.Press p = new RouteHelperWire.Press();
+        p.start = e;
+        p.end = next;
+        p.span = span;
+        asked = p;
+        endAt = e;
+        RouteKeptRun run = new RouteKeptRun(known.kept, known.from, e, joinLead > 0);
+        remote = run;
+        run.begin(crew, mc, searchPatches);
+        stage("kept route from tick " + known.from, began, 0, known.ticks());
+        return true;
+    }
+
+    private void keepRoute() {
+        if (keeper == null) return;
+        RouteKeeper.Ask ask = keptAsk;
+        if (ask != null && phase != Phase.RUNNING) {
+            keptAsk = null;
+            if (phase == Phase.FOUND && !(remote instanceof RouteKeptRun) && pressedAt < 0 && liveTicks > 0 && insertedAt == ask.first
+                    && searchEnd == ask.first && tasSignature() == rowsSignature && ask.first + liveTicks <= inputData.size()) keep(ask);
+        }
+        if (keeper.busy()) keeper.poll(() -> phase == Phase.FOUND && tasSignature() == rowsSignature);
+    }
+
+    private void keep(RouteKeeper.Ask ask) {
+        int lead = beforeJoint == null ? 0 : turnedBefore;
+        if (lead > 0 && lead != ask.lead) return;
+        List<InputRow> shown = copies(inputData.getRows().subList(ask.first - lead, ask.first + liveTicks));
+        List<InputRow> plain = lead > 0 ? beforeJoint : shown;
+        if (plain.size() != liveTicks) return;
+        boolean whole = !userStopped && !heapStopped && !deadlineHit && !beamsTooBig && !chainTooBig;
+        int next = ask.first + liveTicks;
+        keeper.keep(ask, new RouteKeeper.Result(plain, shown, ask.after == 0L ? null : copies(rowsAfter(next)), backTicks, whole,
+                () -> !checksLength() && !lookingForCalmer(), this::endState));
+    }
+
+    private RouteHelperWire.State endState() {
+        if (remote != null) return remote.state();
+        RouteHelperWire.State s = new RouteHelperWire.State();
+        s.verdict = exactVerdict();
+        tellLonger(s);
+        return s;
+    }
+
+    private void searchesAnew() {
+        keptOff = true;
         try {
-            if (p.trims && p.keepsLater) shortenSpan(p.start, p.end - 1);
-            else if (p.trims) shorten(p.start, p.end - 1);
-            else if (p.fewer) improvePress(p.start, p.end - 1);
-            else if (p.span) searchSpan(p.start, p.end - 1);
-            else press();
+            searchesAgain();
+        } finally {
+            keptOff = false;
+        }
+    }
+
+    private void searchesInside() {
+        remoteOff = true;
+        try {
+            searchesAgain();
         } finally {
             remoteOff = false;
         }
     }
 
+    private void searchesAgain() {
+        RouteHelperWire.Press p = asked;
+        phase = Phase.IDLE;
+        if (p.trims && p.keepsLater) shortenSpan(p.start, p.end - 1);
+        else if (p.trims) shorten(p.start, p.end - 1);
+        else if (p.fewer) improvePress(p.start, p.end - 1);
+        else if (p.span) searchSpan(p.start, p.end - 1);
+        else press();
+    }
+
     private void settleRemote() {
-        RouteHelper.Run r = remote;
+        RouteRun r = remote;
         if (r == null || phase == Phase.RUNNING) return;
         if (resultIsOld()) {
             forgetRemote();
@@ -2028,6 +2127,7 @@ public final class RouteSearchController {
 
     private void turnRows(int first, int lead, List<InputRow> rows) {
         List<InputRow> all = inputData.getRows();
+        beforeJoint = copies(all.subList(first + lead, first + rows.size()));
         List<InputRow> fresh = copies(rows);
         for (int i = 0; i < fresh.size(); i++) all.set(first + i, fresh.get(i));
         liveRows = rows.subList(lead, rows.size());
@@ -2405,7 +2505,7 @@ public final class RouteSearchController {
         resultNoted = false;
         gainTicks = 0;
         gainSeconds = 0.0;
-        if (startsHelper(e, startPos)) return;
+        if (startsKept(e) || startsHelper(e, startPos)) return;
         final long fieldStart = System.nanoTime();
         final Vec3dCore from0 = startPos;
         final AABB region = goal.region();
@@ -4210,6 +4310,7 @@ public final class RouteSearchController {
         noteResult();
         if (exact != null && phase != Phase.RUNNING && resultIsOld()) stopExact();
         settleRemote();
+        keepRoute();
         lookAhead();
         if (runLogPending && phase != Phase.RUNNING) {
             runLogPending = false;

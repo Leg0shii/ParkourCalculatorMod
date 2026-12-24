@@ -560,6 +560,12 @@ public final class ControllerBench {
             access = new WorldAccess(base, world, model);
             controller = new RouteSearchController(inputs, state, real, access, this::checkpoint, () -> { }, this::forget);
             controller.setFastThreads(threads);
+            String kept = System.getProperty("pkc.ctl.kept");
+            if (kept != null) {
+                RouteStore store = new RouteStore(Paths.get(kept), "bench");
+                store.openNow();
+                controller.setKept(store);
+            }
             if (Boolean.getBoolean("pkc.ctl.press")) controller.setPressesButtons(() -> true, row -> 10f);
             String opening = System.getProperty("pkc.ctl.from");
             if (opening != null) {

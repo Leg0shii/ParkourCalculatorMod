@@ -68,7 +68,7 @@ final class RouteHelper {
         }
     }
 
-    final class Run {
+    final class Run implements RouteRun {
         private final int id;
         private final MinecraftAccess mc;
         private volatile RouteHelperWire.State state = new RouteHelperWire.State();
@@ -79,7 +79,8 @@ final class RouteHelper {
             this.mc = mc;
         }
 
-        RouteHelperWire.State state() {
+        @Override
+        public RouteHelperWire.State state() {
             if (over && !state.done) settle();
             return state;
         }
@@ -91,11 +92,13 @@ final class RouteHelper {
             s.choosing = false;
         }
 
-        boolean broken() {
+        @Override
+        public boolean broken() {
             return over && !state.over;
         }
 
-        synchronized RouteHelperWire.Route take() {
+        @Override
+        public synchronized RouteHelperWire.Route take() {
             RouteHelperWire.Route r = next;
             next = null;
             return r;
@@ -105,11 +108,13 @@ final class RouteHelper {
             next = r;
         }
 
-        void stop() {
+        @Override
+        public void stop() {
             tell(RouteHelperWire.STOP);
         }
 
-        void forget() {
+        @Override
+        public void forget() {
             if (run != this) return;
             run = null;
             tell(RouteHelperWire.FORGET);

@@ -1327,6 +1327,7 @@ public final class Application {
 
     public void setSaveStore(FileSystemSaveStore saveStore) {
         saveController.setSaveStore(saveStore);
+        if (RouteStore.ON) routeSearch.setKept(new RouteStore(saveStore.getSaveDir(), String.valueOf(saveStore.getModVersion())));
     }
 
     public FileSystemSaveStore getSaveStore() {

@@ -1,0 +1,272 @@
+package de.legoshi.parkourcalc.core;
+
+import de.legoshi.parkourcalc.core.ports.MinecraftAccess;
+import de.legoshi.parkourcalc.core.ports.Simulator;
+import de.legoshi.parkourcalc.core.routesearch.ConstraintGoal;
+import de.legoshi.parkourcalc.core.routesearch.PlanCalm;
+import de.legoshi.parkourcalc.core.routesearch.RouteSearch;
+import de.legoshi.parkourcalc.core.sim.Checkpoint;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import de.legoshi.parkourcalc.core.ui.InputRow;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
+
+final class RouteKeeper {
+
+    private static final long STEP_NANOS = 2_000_000L;
+    private static final long PATIENCE_NANOS = 20_000_000_000L;
+    private static final int MOST_TICKS = 600;
+
+    static final class Ask {
+        final int first;
+        final long start;
+        final long goal;
+        final long after;
+        final int lead;
+        final long joint;
+        final ConstraintGoal where;
+        final RouteSearch.Patches patches;
+        final Vec3dCore place;
+        final float yaw;
+        final String rules;
+
+        Ask(int first, FastRoute.Start from, InputRow before, ConstraintGoal where, int kind, long after, int lead, long joint,
+            RouteSearch.Patches patches, String rules) {
+            this.first = first;
+            this.start = RouteKept.startHash(from, before);
+            this.goal = RouteKept.mixed(RouteKept.goalHash(where), kind);
+            this.after = after;
+            this.lead = lead;
+            this.joint = joint;
+            this.where = where;
+            this.patches = patches;
+            this.place = from.position;
+            this.yaw = from.yaw;
+            this.rules = rules;
+        }
+    }
+
+    static final class Match {
+        final RouteKept kept;
+        final int from;
+
+        Match(RouteKept kept, int from) {
+            this.kept = kept;
+            this.from = from;
+        }
+
+        int ticks() {
+            return kept.ticks() - from;
+        }
+    }
+
+    static final class Result {
+        final List<InputRow> plain;
+        final List<InputRow> shown;
+        final List<InputRow> after;
+        final int back;
+        final boolean finished;
+        final BooleanSupplier settled;
+        final java.util.function.Supplier<RouteHelperWire.State> state;
+
+        Result(List<InputRow> plain, List<InputRow> shown, List<InputRow> after, int back, boolean finished, BooleanSupplier settled,
+               java.util.function.Supplier<RouteHelperWire.State> state) {
+            this.plain = plain;
+            this.shown = shown;
+            this.after = after;
+            this.back = back;
+            this.finished = finished;
+            this.settled = settled;
+            this.state = state;
+        }
+    }
+
+    private final class Job {
+        final Ask ask;
+        final Result result;
+        final int lead;
+        final int ticks;
+        final long began = System.nanoTime();
+        final long[] states;
+        final float[] yaws;
+        final List<Vec3dCore> path = new ArrayList<Vec3dCore>();
+        long here;
+        int next;
+
+        Job(Ask ask, Result result) {
+            this.ask = ask;
+            this.result = result;
+            lead = result.shown.size() - result.plain.size();
+            ticks = result.plain.size();
+            states = new long[ticks];
+            yaws = new float[ticks + 1];
+            path.add(ask.place);
+        }
+    }
+
+    private final MinecraftAccess mc;
+    private final Simulator simulator;
+    private final IntFunction<Checkpoint> checkpointAt;
+    private final RouteStore store;
+    private final RouteCrew crew;
+    private Job job;
+    private volatile String note = "";
+
+    RouteKeeper(MinecraftAccess mc, Simulator simulator, IntFunction<Checkpoint> checkpointAt, RouteStore store, RouteCrew crew) {
+        this.mc = mc;
+        this.simulator = simulator;
+        this.checkpointAt = checkpointAt;
+        this.store = store;
+        this.crew = crew;
+    }
+
+    RouteStore store() {
+        return store;
+    }
+
+    String note() {
+        return note;
+    }
+
+    boolean busy() {
+        return job != null;
+    }
+
+    FastRoute.Start read(int row) {
+        Checkpoint at = checkpointAt.apply(row);
+        return at == null ? null : mc.runOnServerThread(() -> FastRoute.Start.read(simulator, at));
+    }
+
+    Match find(Ask ask, int cap, List<InputRow> present) {
+        Match best = null;
+        for (RouteKept k : store.to(ask.goal)) {
+            int from = k.after == ask.after && k.rules.equals(ask.rules) ? k.at(ask.start) : -1;
+            if (from < 0 || from > 0 && (k.after != 0L || k.blocks == RouteBlocks.UNKNOWN)) continue;
+            Match m = new Match(k, from);
+            if (m.ticks() > cap || best != null && !leads(m, best)) continue;
+            best = m;
+        }
+        if (best == null) return null;
+        RouteKept k = best.kept;
+        boolean usable = k.finished && k.build.equals(store.build()) && (ask.lead == 0 || best.from == 0 && k.joint.length > 0 && k.jointStart == ask.joint);
+        return usable && !same(present, k, best.from) ? best : null;
+    }
+
+    private boolean leads(Match a, Match b) {
+        if (a.ticks() != b.ticks()) return a.ticks() < b.ticks();
+        if (a.kept.finished != b.kept.finished) return a.kept.finished;
+        return a.from < b.from;
+    }
+
+    private static boolean same(List<InputRow> present, RouteKept k, int from) {
+        if (present.size() != k.ticks() - from) return false;
+        List<InputRow> rows = k.route().rows;
+        for (int i = 0; i < present.size(); i++) {
+            if (!same(present.get(i), rows.get(from + i))) return false;
+        }
+        return true;
+    }
+
+    private static boolean same(InputRow a, InputRow b) {
+        for (InputRow.Key key : InputRow.Key.ALL) {
+            if (a.isKeyActive(key) != b.isKeyActive(key)) return false;
+        }
+        return a.isYawLocked() == b.isYawLocked() && Objects.equals(a.getYaw(), b.getYaw());
+    }
+
+    void drop(RouteKept kept) {
+        store.drop(kept);
+    }
+
+    void keep(Ask ask, Result result) {
+        job = result.plain.isEmpty() || result.plain.size() > MOST_TICKS ? null : new Job(ask, result);
+    }
+
+    void poll(BooleanSupplier unchanged) {
+        Job j = job;
+        if (j == null) return;
+        boolean open = unchanged.getAsBoolean();
+        long until = System.nanoTime() + STEP_NANOS;
+        while (open && j.next <= j.ticks && System.nanoTime() < until) open = reads(j);
+        boolean waits = open && !j.result.settled.getAsBoolean() && System.nanoTime() - j.began < PATIENCE_NANOS;
+        if (open && (j.next <= j.ticks || waits)) return;
+        job = null;
+        final RouteHelperWire.State state = j.result.state.get();
+        crew.urgent("pkc-route-keeps", () -> store(j, state)).start();
+    }
+
+    private boolean reads(Job j) {
+        int i = j.next;
+        FastRoute.Start at = read(j.ask.first + i);
+        if (at == null) return false;
+        InputRow before = i == 0 ? null : j.result.shown.get(j.lead + i - 1);
+        if (i == 0) j.here = RouteKept.startHash(at, null);
+        else if (i < j.ticks) j.states[i] = RouteKept.startHash(at, before);
+        j.yaws[i] = at.yaw;
+        j.path.add(at.position);
+        j.next++;
+        return true;
+    }
+
+    private void store(Job j, RouteHelperWire.State state) {
+        try {
+            int[] box = RouteBlocks.box(j.path, j.ask.where.region());
+            long blocks = j.next <= j.ticks ? RouteBlocks.UNKNOWN : RouteBlocks.hash(mc, box, j.ask.patches, j.ask.first, j.ticks, () -> false);
+            RouteKept k = new RouteKept();
+            k.goal = j.ask.goal;
+            k.after = j.ask.after;
+            k.blocks = blocks;
+            k.box = box;
+            k.finished = j.result.finished && blocks != RouteBlocks.UNKNOWN;
+            k.build = store.build();
+            k.rules = j.ask.rules;
+            k.states = j.lead > 0 ? new long[j.ticks] : j.states.clone();
+            k.states[0] = j.ask.start;
+            k.rough = j.next <= j.ticks ? Double.MAX_VALUE : PlanCalm.rate(j.yaws[0], Arrays.copyOfRange(j.yaws, 1, j.ticks + 1));
+            k.route = packed(j.result.plain, 0, j.result);
+            k.state = RouteHelperWire.pack(out -> RouteHelperWire.state(out, state));
+            if (j.lead > 0) {
+                k.joint = packed(j.result.shown, j.lead, j.result);
+                k.jointStart = j.ask.joint;
+            }
+            boolean fresh = store.keep(k);
+            if (j.lead > 0 && k.finished) store.keep(turned(j, k));
+            note = (fresh ? "kept" : "known already") + (k.finished ? "" : ", not finished") + ", " + store.size() + " routes, " + store.bytes() / 1024 + " KB";
+        } catch (RuntimeException e) {
+            note = "not kept: " + e;
+        }
+    }
+
+    private RouteKept turned(Job j, RouteKept plain) {
+        RouteKept k = new RouteKept();
+        k.goal = plain.goal;
+        k.after = plain.after;
+        k.blocks = plain.blocks;
+        k.box = plain.box;
+        k.finished = true;
+        k.build = plain.build;
+        k.rules = plain.rules;
+        k.states = j.states.clone();
+        InputRow before = j.result.shown.get(j.lead - 1);
+        k.states[0] = RouteKept.mixed(j.here, Arrays.hashCode(before.getEffectLevels()));
+        k.rough = plain.rough;
+        k.route = packed(j.result.shown.subList(j.lead, j.result.shown.size()), 0, j.result);
+        k.state = RouteHelperWire.pack(out -> RouteHelperWire.state(out, new RouteHelperWire.State()));
+        return k;
+    }
+
+    private static byte[] packed(List<InputRow> rows, int lead, Result result) {
+        RouteHelperWire.Route r = new RouteHelperWire.Route();
+        r.lead = lead;
+        r.rows = rows;
+        r.after = result.after == null ? Collections.<InputRow>emptyList() : result.after;
+        r.back = result.back;
+        return RouteHelperWire.pack(out -> RouteHelperWire.route(out, r));
+    }
+}
