@@ -167,6 +167,7 @@ public final class RouteChain {
     private static final boolean LEADS_CLIMB = !"false".equals(System.getProperty("pkc.route.chainLeadsClimb"));
     private static final int PIONEERS = Integer.getInteger("pkc.route.chainPioneers", 3);
     private static final boolean PIONEERS_PER_PLACE = !"false".equals(System.getProperty("pkc.route.chainPioneersPerPlace"));
+    private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
     private static final int[] NEAR_LOOKS = {60};
     private static final int MOST_NAMES = 3;
@@ -405,6 +406,10 @@ public final class RouteChain {
     private static final boolean FOLLOWS_FIRST = !"false".equals(System.getProperty("pkc.route.chainFollowsFirst"));
     private static final boolean DOOR_BLAME = !"false".equals(System.getProperty("pkc.route.chainDoorBlame"));
     private static final double DOOR_NEAR = 1.0;
+    private static final boolean DRY_SWIMS = "true".equals(System.getProperty("pkc.route.chainDrySwims"));
+    private static final double DRY_SWIM = 50.0;
+    private static final int MOST_DRY = 3;
+    private static final double ELSEWHERE_DRY = 0.5;
     private static final int EARLY_TRIES = 4;
     private static final int NAPS = 25;
     private static final long NAP_MILLIS = 4L;
@@ -527,6 +532,7 @@ public final class RouteChain {
         RouteChainKick kick;
         long kickNanos;
         long kickWork;
+        int kickEnded = -1;
         double floor;
         boolean climbed;
         boolean cornered;
@@ -578,6 +584,8 @@ public final class RouteChain {
 
         void gained(int ticks) {
             if (swims && ticks < landed) {
+                dried.remove(key(from, to));
+                parched.remove(to.surface);
                 paid = Math.max(1L, work);
             }
             if (STAYS_OPEN && landed == Integer.MAX_VALUE && runs(from, to) && !settled() && begins + from.tick + ticks > to.latest - RouteTailMend.TURN / 2) {
@@ -624,7 +632,7 @@ public final class RouteChain {
             if (!swims || settled()) {
                 return false;
             }
-            int level = !joint ? 2 : config.guessed && from.before == null ? 1 : 0;
+            int level = !joint || DRY_SWIMS && kickEnded >= 0 ? 2 : config.guessed && from.before == null ? 1 : 0;
             if (kickWork > 0L && kick == null) {
                 return !opened && (config.crew.needs(config.threads) || config.crew.behind(to.surface, level));
             }
@@ -727,7 +735,7 @@ public final class RouteChain {
             long starts = WorkClock.nanos();
             climb.crew = config.crew;
             config.crew.climbing(1);
-            RouteChainCrew.Seek seek = config.crew.starts(RouteChain.this, settled() ? Double.POSITIVE_INFINITY : to.bare);
+            RouteChainCrew.Seek seek = config.crew.starts(RouteChain.this, () -> settled() ? Double.POSITIVE_INFINITY : to.bare + unreached(to));
             try {
                 ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, quicker ? landed - 1 : under() - from.tick), () -> over() || quicker && WorkClock.nanos() - starts > QUICKER_NANOS || !quicker && !had && past(to) && !gains(this), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
             } finally {
@@ -877,7 +885,7 @@ public final class RouteChain {
             long before = kick.work();
             boolean had = past(to);
             config.crew.kicking(to.surface, placed, 1);
-            RouteChainCrew.Seek seek = config.crew.starts(RouteChain.this, settled() ? Double.POSITIVE_INFINITY : to.bare);
+            RouteChainCrew.Seek seek = config.crew.starts(RouteChain.this, () -> settled() ? Double.POSITIVE_INFINITY : to.bare + unreached(to));
             boolean on;
             try {
                 on = RouteChainSwim.slice(kick, tier - 1, () -> over() || !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws));
@@ -890,11 +898,25 @@ public final class RouteChain {
             kickNanos += WorkClock.nanos() - t0;
             aside.addAndGet(WorkClock.nanos() - t0);
             nanos += WorkClock.nanos() - t0;
-            note(String.format(Locale.ROOT, "kicked %s%s at %d to %s tier %d%s, %.2fM in %.1f s of %.2fM, tick %d%s", joint ? "joint " : "", map.name(from.node), from.tick, map.name(to), tier - 1, second ? " second" : "", (kick.work() - before) / 1.0e6, (WorkClock.nanos() - t0) / 1.0e9, kick.work() / 1.0e6, kick.tick(), on ? "" : " ends"));
+            note(String.format(Locale.ROOT, "kicked %s%s at %d to %s tier %d%s, %.2fM in %.1f s of %.2fM, %.2fM by others, tick %d%s", joint ? "joint " : "", map.name(from.node), from.tick, map.name(to), tier - 1, second ? " second" : "", (kick.work() - before) / 1.0e6, (WorkClock.nanos() - t0) / 1.0e9, kick.work() / 1.0e6, kick.helped() / 1.0e6, kick.tick(), on ? "" : " ends"));
             if (!on) {
+                ended(kick.tick());
                 kick = null;
             }
             done = (opened || config.guessed) && turns.isEmpty() && !kicksOn();
+        }
+
+        private void ended(int tick) {
+            if (!DRY_SWIMS || landed < Integer.MAX_VALUE || settled() || over()) {
+                return;
+            }
+            if (kickEnded < 0) {
+                dried.merge(key(from, to), 1, Integer::sum);
+                parched.merge(to.surface, 1, Integer::sum);
+            } else if (tick <= kickEnded) {
+                tier = RouteChainSwim.WIDE + 1;
+            }
+            kickEnded = tick;
         }
 
         void slice() {
@@ -1375,6 +1397,8 @@ public final class RouteChain {
     private int glanceTurn;
     private final AtomicInteger crashes = new AtomicInteger();
     private final Map<List<Object>, Integer> climbs = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Map<Integer, Integer> parched = new ConcurrentHashMap<Integer, Integer>();
+    private final Map<List<Object>, Integer> dried = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> missed = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, List<double[]>> spreads = new HashMap<List<Object>, List<double[]>>();
     private final Map<List<Object>, Integer> joints = new HashMap<List<Object>, Integer>();
@@ -1617,6 +1641,15 @@ public final class RouteChain {
             water = RouteChainWater.ON && head == 0 ? new RouteChainWater(this, map, goal, origin, config.threads, this::over, this::swumBetter) : null;
         }
         return map.start.left;
+    }
+
+    public String noted() {
+        return note.toString();
+    }
+
+    public double dry() {
+        look();
+        return map.dry();
     }
 
     public Result run() {
@@ -3075,9 +3108,14 @@ public final class RouteChain {
         return config.greed * (at.tick + at.node.left) + (at.beside ? beside : BLAME * failures) + hard(at.tick, at.hops) + (!at.swims && map.bounces(from.node, at.node) ? BOUNCED : 0.0) + (at.swims ? behind(from, at.node) : rare(at.tick) + around(from, at.node, at.tick));
     }
 
+    private double unreached(RouteChainMap.Node to) {
+        return DRY_SWIMS ? DRY_SWIM * Math.min(MOST_DRY, parched.getOrDefault(to.surface, 0)) : 0.0;
+    }
+
     private double behind(Stop from, RouteChainMap.Node to) {
         RouteChainMap.Node swum = from.node.swum;
-        return behind(from) + (past(to) ? RouteChainSwim.ELSEWHERE : 0.0) + (swum == to ? 0.0 : swum != null ? RouteChainSwim.ELSEWHERE : later(from, to) ? RouteChainSwim.SECOND : 0.0);
+        double dry = DRY_SWIMS && !settled() ? DRY_SWIM * Math.min(MOST_DRY, dried.getOrDefault(key(from, to), 0)) + ELSEWHERE_DRY * unreached(to) : 0.0;
+        return behind(from) + dry + (past(to) ? RouteChainSwim.ELSEWHERE : 0.0) + (swum == to ? 0.0 : swum != null ? RouteChainSwim.ELSEWHERE : later(from, to) ? RouteChainSwim.SECOND : 0.0);
     }
 
     private boolean later(Stop from, RouteChainMap.Node to) {
@@ -3491,7 +3529,7 @@ public final class RouteChain {
     }
 
     private boolean guesses() {
-        return first != null && !settled() && config.threads >= GUESS_THREADS;
+        return (first != null || GUESSES_ALWAYS) && !settled() && config.threads >= GUESS_THREADS;
     }
 
     private void guess(Stop stop) {
