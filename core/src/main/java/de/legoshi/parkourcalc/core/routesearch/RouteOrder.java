@@ -4215,7 +4215,7 @@ final class RouteOrder {
         count(8, System.nanoTime() - t0);
         check(label, !found.isEmpty(), wish[0], wish[1]);
         for (RouteOrderLabel way : found) {
-            if (SETS_WHOLE && !flight.along(bare(way, way.path, way.lanes), Integer.MAX_VALUE, null, config.miss)) {
+            if (SETS_WHOLE && !flight.along(bare(way, way.path, way.lanes), SETS_CHECKED, null, config.miss)) {
                 count(24, 1L);
                 waits(label, flight, wish);
                 continue;
@@ -4275,6 +4275,7 @@ final class RouteOrder {
         return out.toString();
     }
 
+    private static final int SETS_CHECKED = Integer.getInteger("pkc.order.setsChecked", Integer.MAX_VALUE);
     private static final double SETS_AHEAD = Double.parseDouble(System.getProperty("pkc.order.setsAhead", "0.05"));
     private static final int SETS_WIDTH = Integer.getInteger("pkc.order.setsWidth", 1);
     private static final int SETS_TIRED = Integer.getInteger("pkc.order.setsTired", 3);
