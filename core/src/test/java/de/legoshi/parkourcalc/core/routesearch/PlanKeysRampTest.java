@@ -72,7 +72,7 @@ public class PlanKeysRampTest {
             double[] turned = yaw.clone();
             int[] picked = set.clone();
             int middle = PlanKeysRamp.roughest(135.0, 0.0, yaw, 0, TICKS, random);
-            if (!ramp.lay(middle, 0, TICKS, turned, picked, path.thrust, random)) {
+            if (!ramp.lay(135.0, middle, 0, TICKS, turned, picked, path.thrust, random)) {
                 assertTrue(Arrays.equals(yaw, turned) && Arrays.equals(set, picked));
                 continue;
             }
