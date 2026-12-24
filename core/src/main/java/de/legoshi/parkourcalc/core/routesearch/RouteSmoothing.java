@@ -27,6 +27,10 @@ public final class RouteSmoothing {
     private static final double LAST_CALM = Double.parseDouble(System.getProperty("pkc.route.smootherLastCalm", "5"));
     private static final double LAST_GAIN = Double.parseDouble(System.getProperty("pkc.route.smootherLastGain", "0.04"));
 
+    private static final Supplier<RouteSmoother> RESCUE = chosen(System.getProperty("pkc.route.smootherRescue", "DualSmoother"));
+    private static final long RESCUE_NANOS = Long.getLong("pkc.route.smootherRescueMs", 3000L) * 1_000_000L;
+    private static final double RESCUE_ROUGH = Double.parseDouble(System.getProperty("pkc.route.smootherRescueFrom", "0.8"));
+
     static final class Way {
         final int[] keys;
         final float[] yaws;
@@ -79,6 +83,18 @@ public final class RouteSmoothing {
 
     static RouteSmoother fresh() {
         return ON ? SMOOTHER.get() : LAST.get();
+    }
+
+    static RouteSmoother rescue() {
+        return RESCUE.get();
+    }
+
+    static boolean rescues(double worth, int ticks) {
+        return RESCUE != null && ticks <= LAST_FROM_QUICK && worth > RESCUE_ROUGH * ticks;
+    }
+
+    static long rescueNanos(int ticks) {
+        return (long) (RESCUE_NANOS * Math.max(1.0, ticks / TICKS));
     }
 
     static long lastNanos(int ticks) {
