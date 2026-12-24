@@ -4660,8 +4660,8 @@ final class RouteOrder {
     }
 
     private static final boolean SPANS = !"false".equals(System.getProperty("pkc.order.spans"));
-    private static final double SPAN_ROOM = 0.05;
-    private static final double BODY_SIDE = 0.31;
+    private static final double SPAN_ROOM = 0.01;
+    private static final double BODY_SIDE = Double.parseDouble(System.getProperty("pkc.order.setsBody", "0.0"));
     private static final int SETS_PLACES = Integer.getInteger("pkc.order.setsPlaces", 3);
     private static final boolean SETS_WHY = Boolean.getBoolean("pkc.order.setsWhy");
     private static final boolean SETS_RESETS = Boolean.getBoolean("pkc.order.setsResets");
