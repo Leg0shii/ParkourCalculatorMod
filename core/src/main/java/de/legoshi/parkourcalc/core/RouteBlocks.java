@@ -75,11 +75,43 @@ final class RouteBlocks {
         return h == UNKNOWN ? 1L : h;
     }
 
-    private static long layers(long from, FastWorld w, Map<BlockKind, Long> known) {
+    static final class Shown {
+        private final int[] box;
+        private final List<BlockPatch> patches;
+        private final long[] parts;
+
+        Shown(List<BlockPatch> patches, FastWorld w) {
+            box = new int[] {w.minX(), w.minY(), w.minZ(), w.maxX(), w.maxY(), w.maxZ()};
+            this.patches = patches;
+            parts = new long[Math.max(0, (w.maxY() - w.minY()) / LAYERS + 1)];
+            Map<BlockKind, Long> known = new IdentityHashMap<BlockKind, Long>();
+            for (int i = 0; i < parts.length; i++) {
+                int low = w.minY() + i * LAYERS;
+                parts[i] = layers(5L, w, low, Math.min(w.maxY(), low + LAYERS - 1), known);
+            }
+        }
+
+        boolean stillThere(MinecraftAccess mc, BooleanSupplier stopped) {
+            Map<BlockKind, Long> known = new IdentityHashMap<BlockKind, Long>();
+            for (int i = 0; i < parts.length && !stopped.getAsBoolean(); i++) {
+                int low = box[1] + i * LAYERS;
+                int high = Math.min(box[4], low + LAYERS - 1);
+                FastWorld w = mc.runOnServerThread(() -> mc.snapshotFastWorld(box[0], low, box[2], box[3], high, box[5], patches));
+                if (w != null && layers(5L, w, w.minY(), w.maxY(), known) != parts[i]) return false;
+            }
+            return true;
+        }
+    }
+
+    private static long layers(long h, FastWorld w, Map<BlockKind, Long> known) {
+        return layers(h, w, w.minY(), w.maxY(), known);
+    }
+
+    private static long layers(long from, FastWorld w, int low, int high, Map<BlockKind, Long> known) {
         long h = RouteKept.mixed(from, w.rules().version);
         BlockKind now = null;
         int run = 0;
-        for (int y = w.minY(); y <= w.maxY(); y++) {
+        for (int y = low; y <= high; y++) {
             for (int z = w.minZ(); z <= w.maxZ(); z++) {
                 for (int x = w.minX(); x <= w.maxX(); x++) {
                     BlockKind k = w.at(x, y, z);
