@@ -851,6 +851,7 @@ public final class RouteSearchController {
     private boolean begunBefore;
     private RouteRun taken;
     private boolean beforePresses;
+    private int beforeLead;
     private RouteKeeper keeper;
     private RouteKeeper.Ask keptAsk;
     private static final boolean NEAR = !"false".equals(System.getProperty("pkc.route.near"));
@@ -956,7 +957,8 @@ public final class RouteSearchController {
         long began = System.nanoTime();
         Sines.follow(mc::sineAndCosine);
         if (Sines.kind() == Sines.Kind.ASKED) return false;
-        boolean goesOn = taken != null && p.lead == 0;
+        boolean goesOn = taken != null && p.lead == beforeLead;
+        if (taken != null && !goesOn) taken.forget();
         remote = goesOn ? taken : RouteHelper.press(p, mc);
         taken = null;
         stage(remote == null ? "own process not ready" : goesOn ? "own process, begun before the press" : "own process", began, 0, 0);
@@ -1008,6 +1010,8 @@ public final class RouteSearchController {
         if (!ready || beforeAsked || now - beforeSince < RouteBefore.WAIT_NANOS || remote != null && !remote.state().done || !RouteHelper.isReady()) return;
         beforeAsked = true;
         beforePresses = pressesButtons.getAsBoolean();
+        int lead = jointLead(written, startIndex());
+        beforeLead = lead;
         RouteKeeper.Ask ask = endAsk();
         if (ask == null) return;
         int e = ask.first;
@@ -1020,6 +1024,9 @@ public final class RouteSearchController {
             RouteHelperWire.Press p = new RouteHelperWire.Press();
             p.start = e;
             p.end = next;
+            p.span = true;
+            p.spanRows = next - e;
+            p.lead = lead;
             p.threads = fastThreads;
             p.most = RouteBefore.THREADS;
             p.box = box;
@@ -2295,18 +2302,24 @@ public final class RouteSearchController {
         written = new RouteJoint.Written(inputData.getRows().subList(insertedAt, insertedAt + liveTicks));
     }
 
+    private int jointLead(RouteJoint.Written last, int e) {
+        if (!RouteJoint.ON || !fastModel || !isBlankLanding(e)) return 0;
+        int lead = RouteJoint.lead(last, inputData.getRows(), e);
+        for (int i = 1; i < lead; i++) {
+            TickConstraints at = solverState.tickConstraintsOrNull(e - i);
+            if (at != null && !at.getConstraints().isEmpty()) lead = i;
+        }
+        return lead;
+    }
+
     private void readJoint(int e) {
         RouteJoint.Written last = written;
         if (joining != null) joining.cancel();
         joining = null;
         joinLead = 0;
         turnedBefore = 0;
-        if (!RouteJoint.ON || !fastModel || spanFirst < 0 || !isBlankLanding(e)) return;
-        int lead = RouteJoint.lead(last, inputData.getRows(), e);
-        for (int i = 1; i < lead; i++) {
-            TickConstraints at = solverState.tickConstraintsOrNull(e - i);
-            if (at != null && !at.getConstraints().isEmpty()) lead = i;
-        }
+        if (spanFirst < 0) return;
+        int lead = jointLead(last, e);
         TickConstraints landing = solverState.tickConstraintsOrNull(e);
         if (lead == 0 || landing == null) return;
         joinStart = checkpointAt.apply(e - lead);
@@ -2607,7 +2620,7 @@ public final class RouteSearchController {
 
     private boolean takesOver() {
         return before != null && before.handsOver() && !fewer && hint == null && openingRoute == null && goesAway()
-                && (spanFirst < 0 || spanRows == 0 && spanFirst == startIndex()) && aheadSignature() == beforeSignature
+                && (spanFirst < 0 || spanFirst == startIndex() && spanFirst + spanRows == endIndex()) && aheadSignature() == beforeSignature
                 && pressesButtons.getAsBoolean() == beforePresses;
     }
 
