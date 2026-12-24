@@ -13,6 +13,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.lang.reflect.Field;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -30,7 +32,7 @@ public class RoutePairTest {
     private long usualNanos;
 
     @Before
-    public void aBlockBetweenTwoFloors() {
+    public void aBlockBetweenTwoFloors() throws ReflectiveOperationException {
         usualNanos = RouteJoint.fewerNanos;
         RouteJoint.fewerNanos = 20_000_000_000L;
         for (int x = -6; x <= 4; x++) for (int z = -1; z <= 1; z++) world.set(x, -1, z, STONE);
@@ -44,6 +46,9 @@ public class RoutePairTest {
         for (int i = 0; i < IDLE; i++) inputs.getRows().add(new InputRow());
         controller = new RouteSearchController(inputs, state, game, new ArrayWorldAccess(world, game), this::checkpointAt, () -> { }, t -> { });
         controller.setFastThreads(3);
+        Field here = RouteSearchController.class.getDeclaredField("remoteOff");
+        here.setAccessible(true);
+        here.setBoolean(controller, true);
     }
 
     @After
