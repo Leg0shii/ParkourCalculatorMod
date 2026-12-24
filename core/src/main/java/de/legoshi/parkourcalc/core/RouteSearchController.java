@@ -497,12 +497,21 @@ public final class RouteSearchController {
     private String keptRules;
     private List<InputRow> beforeJoint;
     private boolean remoteOff;
+    private boolean here;
     private boolean remoteRefused;
     private boolean remoteOffers;
     private boolean trimKeepsLater;
     private RouteHelperWire.Press asked;
     private List<InputRow> remoteAfter = Collections.emptyList();
     private int remoteBack;
+
+    boolean searchesOutside() {
+        return remote != null;
+    }
+
+    void searchesHere() {
+        here = true;
+    }
 
     private boolean goesAway() {
         return !remoteOff && !quiet && RouteHelper.isReady();
@@ -575,8 +584,7 @@ public final class RouteSearchController {
         p.keepsLater = trims && trimKeepsLater;
         p.fewer = fewer;
         asked = p;
-        if (!goesAway()) return false;
-        if (next > inputData.size() || !trims && next == inputData.size()) return false;
+        if (here || next > inputData.size()) return false;
         int[] box = FastRoute.box(from, goal.region());
         if (box == null) return false;
         endAt = e;
@@ -588,13 +596,14 @@ public final class RouteSearchController {
         tellRows(p, span || trims ? Math.min(inputData.size(), next + MOST_AFTER) : next + 1);
         long began = System.nanoTime();
         Sines.follow(mc::sineAndCosine);
-        if (Sines.kind() == Sines.Kind.ASKED) return false;
-        boolean goesOn = taken != null && p.lead == beforeLead;
+        boolean away = goesAway() && Sines.kind() != Sines.Kind.ASKED && (trims || next < inputData.size());
+        boolean goesOn = away && taken != null && p.lead == beforeLead;
         if (taken != null && !goesOn) taken.forget();
-        remote = goesOn ? taken : RouteHelper.press(p, mc);
+        remote = goesOn ? taken : away ? RouteHelper.press(p, mc) : null;
         taken = null;
-        stage(remote == null ? "own process not ready" : goesOn ? "own process, begun before the press" : "own process", began, 0, 0);
-        return remote != null;
+        stage(remote == null ? "search in the game" : goesOn ? "own process, begun before the press" : "own process", began, 0, 0);
+        if (remote == null) remote = RouteLocalRun.begin(p, mc);
+        return true;
     }
 
     private void tellRows(RouteHelperWire.Press p, int all) {

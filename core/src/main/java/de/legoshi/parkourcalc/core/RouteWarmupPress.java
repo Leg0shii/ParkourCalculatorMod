@@ -54,6 +54,7 @@ public final class RouteWarmupPress {
                 row -> row >= 0 && row <= LEAD_ROWS ? checkpoints[row] : null, () -> { }, row -> { });
         controller.setFastThreads(threads);
         controller.setQuiet(true);
+        controller.searchesHere();
         controller.addEnd();
         state.setFootprint(controller.endIndex(), goal.min.x, goal.max.x, goal.min.z, goal.max.z, goal.max.y);
     }
