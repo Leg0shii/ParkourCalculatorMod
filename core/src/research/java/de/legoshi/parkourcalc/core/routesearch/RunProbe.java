@@ -67,7 +67,18 @@ public final class RunProbe {
                     }
                 }
             }
-            for (int seed = 0; seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
+            for (int seed = 0; Boolean.getBoolean("pkc.run.speed") && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
+                long t0 = System.nanoTime();
+                StringBuilder out = new StringBuilder();
+                java.util.List<de.legoshi.parkourcalc.core.sim.AABB> pads = new java.util.ArrayList<de.legoshi.parkourcalc.core.sim.AABB>();
+                pads.add(RouteTailSpeed.grown(map.whole(from), map.together(from)));
+                places.forEach(place -> pads.add(RouteTailSpeed.grown(place.get(0), place)));
+                pads.add(map.place(end));
+                RouteTailSpeed run = new RouteTailSpeed(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), pads, seed, Long.getLong("pkc.run.work", 4_000_000L), () -> false);
+                run.landings(3, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
+                System.out.println(String.format(Locale.ROOT, "OVER %d places seed %d %.2f s %.2fM miss %.5f%s", places.size(), seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, run.miss, out) + String.format(Locale.ROOT, " bound %.4f asked %d flown %d", run.bound, run.asked, run.flown));
+            }
+            for (int seed = 0; !Boolean.getBoolean("pkc.run.speed") && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
                 long t0 = System.nanoTime();
                 StringBuilder out = new StringBuilder();
                 RouteTailHops run = RouteTailHops.over(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), places, map.place(end), seed, Long.getLong("pkc.run.work", 4_000_000L), () -> false);
