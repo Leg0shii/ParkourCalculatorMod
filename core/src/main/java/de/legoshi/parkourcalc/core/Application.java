@@ -346,6 +346,10 @@ public final class Application {
         routeSearch = new RouteSearchController(inputData, angleSolverState, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onRouteShown);
         routeSearch.setBusy(() -> playback.isRunning() || runner.isProgressiveActive());
+        routeSearch.setPlaceAt(row -> {
+            TickState at = boxController.getState(row);
+            return at == null ? null : at.position;
+        });
         inputOverlay.setYawUnlock(new YawUnlock(inputData, simulator, mc, this::getCheckpointSafe,
                 this::finishProgressiveSimulationNow, this::onUserChange, this::pushHudMessage)::unlock);
         angleSolverTable.setRouteEndRow(routeSearch::isEnd);
