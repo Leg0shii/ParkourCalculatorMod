@@ -165,6 +165,21 @@ public class RouteSpanTest {
     }
 
     @Test
+    public void anotherGoalForgetsTheStoppedSearch() {
+        int goal = mark(12.0);
+        span.search();
+        search.poll();
+        span.stop();
+        for (int i = 0; i < 100_000 && search.isRunning(); i++) search.poll();
+        search.poll();
+        assertEquals("Stopped\nNo route yet. Your rows are unchanged.", span.panel().toString());
+        List<Constraint> marked = state.tickConstraints(goal).getConstraints();
+        marked.clear();
+        marked.add(Constraint.range(Constraint.Field.X, 3.0, 4.0, true, true));
+        assertEquals("Ready\nRoute goes from tick 3 to the goal.", span.panel().toString());
+    }
+
+    @Test
     public void aMarkOnAnEmptyTasStartsAtTheFirstTick() {
         inputs.clear();
         assertEquals(1, mark(3.0));
