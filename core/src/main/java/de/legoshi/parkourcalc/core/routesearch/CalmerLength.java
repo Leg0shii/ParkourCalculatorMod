@@ -39,8 +39,8 @@ public final class CalmerLength {
     private static final int MORE = Integer.getInteger("pkc.route.calmerLengthTicks", 1);
     private static final double CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthFrom", RouteStyle.ON ? "5" : "2.5"));
     private static final double CALM_TICK = 0.25;
-    private static final int SHORT = Integer.getInteger("pkc.route.calmerLengthShort", 30);
-    private static final double SHORT_CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShortFrom", "4"));
+    static final int SHORT = Integer.getInteger("pkc.route.calmerLengthShort", 30);
+    private static final double SHORT_CALM = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShortFrom", "5.5"));
     private static final double WORTH_A_TICK = Double.parseDouble(System.getProperty("pkc.route.calmerLengthShare", "0.75"));
     private static final double SMALLER_TURN = 6.0;
     private static final double SAME_SUM = 1.05;

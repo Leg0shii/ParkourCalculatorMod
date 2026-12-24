@@ -209,7 +209,7 @@ final class RouteSiblings {
     private void around(Route own, PlanCalm.Result from) {
         long began = System.nanoTime();
         int[][] catches = CATCHES;
-        for (int next = 0; !over() && !tired(began) && (!quiet() || rough()) && (next < catches.length && (catches[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
+        for (int next = 0; !over() && !tired(began) && (next == 0 || !quiet() || rough()) && (next < catches.length && (catches[next][1] == 0 || kinds() > 1 || rough()) || from != best); ) {
             PlanCalm.Result now = best;
             catches = next == 1 && kinds() <= 1 && rough() ? LONE_CATCHES : catches;
             if (next > 0 && now != from && (from == null || now.cost < GAIN * from.cost || next == catches.length || catches[next][1] > 0 && kinds() == 1 && catches != LONE_CATCHES)) {

@@ -1285,9 +1285,10 @@ public final class WaveRoute {
     private static final boolean LEAN_TOUCHES_LAST = Boolean.parseBoolean(System.getProperty("pkc.route.leanTouchesLast", "true"));
     private static final long LEAN_FLICK = Long.getLong("pkc.route.leanFlickMs", 16_000L) * 1_000_000L;
     private static final long LEAN_QUICK = Long.getLong("pkc.route.leanQuickMs", 1000L) * 1_000_000L;
-    private static final long LEAN_FIRST = Long.getLong("pkc.route.leanFirstMs", 0L) * 1_000_000L;
-    private static final double LEAN_ENOUGH = Double.parseDouble(System.getProperty("pkc.route.leanEnough", "0.0"));
-    private static final double LEAN_CALM = Double.parseDouble(System.getProperty("pkc.route.leanCalm", "0.0"));
+    private static final long LEAN_FIRST = Long.getLong("pkc.route.leanFirstMs", 1000L) * 1_000_000L;
+    private static final double LEAN_ENOUGH = Double.parseDouble(System.getProperty("pkc.route.leanEnough", "1.2"));
+    private static final double LEAN_ENOUGH_SHORT = Double.parseDouble(System.getProperty("pkc.route.leanEnoughShort", "0.2"));
+    private static final double LEAN_CALM = Double.parseDouble(System.getProperty("pkc.route.leanCalm", "5"));
     private static final long LEAN_SIBLINGS = Long.getLong("pkc.route.leanSiblingMs", 4000L) * 1_000_000L;
     private static final long LEAN_TREND = Long.getLong("pkc.route.leanTrendMs", 4000L) * 1_000_000L;
     private static final double LEAN_EVEN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanEvenTick", "1.0"));
@@ -1298,7 +1299,8 @@ public final class WaveRoute {
     private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
     private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
     private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
-    private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "5"));
+    private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "12"));
+    private static final double LEAN_AGAIN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanAgainTick", "0.25"));
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
     private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
     private static final double LEAN_LATE = Double.parseDouble(System.getProperty("pkc.route.leanLate", "1.25"));
@@ -1311,6 +1313,8 @@ public final class WaveRoute {
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
     private boolean slim;
+    private final StringBuilder steps = new StringBuilder();
+    private long stepsFrom;
     private double first = Double.MAX_VALUE;
     private int length;
 
@@ -1326,6 +1330,7 @@ public final class WaveRoute {
     static final StringBuilder LEDGER = new StringBuilder();
 
     private void step(String name, double score) {
+        steps.append(String.format(Locale.ROOT, "%s %.1f x%d, ", name, (System.nanoTime() - stepsFrom) / 1e9, crew()));
         if (ledgerClock != null) {
             LEDGER.append(String.format(Locale.ROOT, " %s %.1f %.2f |", name, ledgerClock.getAsLong() / 1e9, score));
         }
@@ -1350,6 +1355,8 @@ public final class WaveRoute {
         steady = false;
         length = rows == null ? 0 : rows.size();
         slim = LEAN;
+        steps.setLength(0);
+        stepsFrom = System.nanoTime();
         first = Double.MAX_VALUE;
         shelf = SHELF > 0 ? new RouteShelf(SHELF) : null;
         if (cancelled || rows == null || rows.isEmpty()) {
@@ -1392,6 +1399,7 @@ public final class WaveRoute {
             keySteps.add(nowKeys);
             yawSteps.add(nowYaws);
         }
+        step("yaws");
         PlanCalm.Result plan = null;
         double swapped = PlanCalm.rate(world, worlds, origin, nowKeys, nowYaws);
         note.append(String.format(Locale.ROOT, " rate=%.0f", swapped));
@@ -1472,7 +1480,7 @@ public final class WaveRoute {
         if (LONGER_BESIDE && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
-        if (!quick && !windows && plan != null && (!slim || LEAN_AGAIN > 0L && shelf != null && shelf.least() > LEAN_AGAIN_ROUGH)) {
+        if (!quick && !windows && plan != null && (!slim || LEAN_AGAIN > 0L && shelf != null && shelf.least() > Math.max(LEAN_AGAIN_ROUGH, LEAN_AGAIN_TICK * keys.length))) {
             plan = again(idleKeys, yaws, plan, note);
             step("again");
         }
@@ -1595,6 +1603,7 @@ public final class WaveRoute {
             lengthen(found);
             step("longer", choices.isEmpty() ? -1.0 : worth(choices.get(0)));
         }
+        calmNote += " | steps " + steps;
         return choices.isEmpty() ? null : choices.get(0);
     }
 
@@ -1615,6 +1624,7 @@ public final class WaveRoute {
             step("shown", RouteTrend.worth(world, worlds, origin(), shownKeys, shownYaws));
             trend.start(shownKeys, shownYaws);
         }
+        trend.brief();
         trend.quiet(LEAN_FIRST / 3, crew());
         RouteTrend.Result even = trend.smooth(shared(LEAN_FIRST), crew());
         step("first", even == null ? -1.0 : even.score);
@@ -1624,7 +1634,14 @@ public final class WaveRoute {
         }
         shelf.put(even.keys, even.yaws, even.score);
         first = even.score;
-        return first <= LEAN_ENOUGH * length;
+        float[] still = !STILL ? null : stilled(even.keys, even.yaws, shared(LEAN_FIRST / 4));
+        if (still != null) {
+            double score = RouteTrend.worth(world, worlds, origin(), even.keys, still);
+            step("stilled", score);
+            shelf.put(even.keys, still, score);
+            first = Math.min(first, score);
+        }
+        return first <= (length < CalmerLength.SHORT ? LEAN_ENOUGH_SHORT * length : LEAN_ENOUGH);
     }
 
     private static int pressed(InputRow row) {
