@@ -139,6 +139,7 @@ final class RouteTailMend {
         config.full = full;
         config.onRoute = (k, y) -> sooner(at, k, y);
         RouteChainMap.Node had = node;
+        rests += node == null ? "" : ", left " + map.name(node) + " at " + ticks + " for " + Math.round(latest);
         int hadTicks = ticks;
         double hadLatest = latest;
         long hadSpent = spent;
@@ -250,6 +251,7 @@ final class RouteTailMend {
             if (at != node || keys.length >= ticks) {
                 return;
             }
+            rests += " " + ticks + ">" + keys.length;
             ticks = keys.length;
             spent = 0L;
             gained = System.nanoTime();
@@ -273,6 +275,6 @@ final class RouteTailMend {
     }
 
     synchronized String state() {
-        return node == null ? "no mending" + rests : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest) + ", " + spent / 1_000_000L + " ms";
+        return node == null ? "no mending" + rests : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest) + ", " + spent / 1_000_000L + " ms" + (over.getAsBoolean() ? rests : "");
     }
 }
