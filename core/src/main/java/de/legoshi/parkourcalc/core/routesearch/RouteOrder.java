@@ -3704,6 +3704,25 @@ final class RouteOrder {
         all.sort(Comparator.comparingDouble(rank::get));
     }
 
+    private static final int SETS_SHARE = Integer.getInteger("pkc.order.setsShare", 0);
+
+    private List<RouteOrderLabel> shared(List<RouteOrderLabel> all) {
+        if (SETS_SHARE < 2) {
+            return all.subList(0, config.most);
+        }
+        Map<Long, Integer> taken = new HashMap<Long, Integer>();
+        List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
+        List<RouteOrderLabel> later = new ArrayList<RouteOrderLabel>();
+        for (RouteOrderLabel label : all) {
+            boolean first = taken.merge((long) label.before.surface << 32 | label.surface & 0xffffffffL, 1, Integer::sum) <= config.most / SETS_SHARE;
+            (first && out.size() < config.most ? out : later).add(label);
+        }
+        for (int i = 0; out.size() < config.most; i++) {
+            out.add(later.get(i));
+        }
+        return out;
+    }
+
     private void step(ForkJoinPool crew, int tick) {
         int known = config.shortest.getAsInt();
         config.target = known > 0 ? Math.min(config.target, known - 1 + config.spare) : config.target;
@@ -3721,8 +3740,9 @@ final class RouteOrder {
             } else {
                 all.sort(Comparator.comparingDouble(l -> l.ends ? 0.0 : l.left));
             }
-            cut += all.size() - config.most;
-            all = all.subList(0, config.most);
+            int listed = all.size();
+            all = config.sets ? shared(all) : all.subList(0, config.most);
+            cut += listed - all.size();
         }
         List<RouteOrderLabel> now = all;
         List<List<RouteOrderLabel>> lands = new ArrayList<List<RouteOrderLabel>>();
@@ -3775,7 +3795,7 @@ final class RouteOrder {
             next.forEach(label -> firsts.merge(label.surface, tick, Math::min));
             all.forEach(label -> asks.merge(label.surface, tick, Math::min));
             places.values().forEach(some -> firstLands.merge(some.get(0).surface, tick, Math::min));
-            tires(now, places, next);
+            tires(now, lands, next);
         }
         List<RouteOrderLabel> rest = new ArrayList<RouteOrderLabel>();
         for (Map.Entry<List<Object>, List<RouteOrderLabel>> e : places.entrySet()) {
@@ -4292,16 +4312,14 @@ final class RouteOrder {
         return out;
     }
 
-    private void tires(List<RouteOrderLabel> asked, Map<List<Object>, List<RouteOrderLabel>> places, Set<RouteOrderLabel> next) {
+    private void tires(List<RouteOrderLabel> asked, List<List<RouteOrderLabel>> lands, Set<RouteOrderLabel> next) {
         Map<List<Object>, Boolean> gains = new HashMap<List<Object>, Boolean>();
-        for (RouteOrderLabel label : asked) {
-            if (label.vain) {
-                gains.merge(towards(label), false, Boolean::logicalOr);
+        for (int i = 0; i < asked.size(); i++) {
+            if (asked.get(i).vain) {
+                gains.merge(towards(asked.get(i)), false, Boolean::logicalOr);
             }
-        }
-        for (List<RouteOrderLabel> found : places.values()) {
-            for (RouteOrderLabel label : found) {
-                gains.merge(towards(label), next.contains(label), Boolean::logicalOr);
+            for (RouteOrderLabel label : lands.get(i)) {
+                gains.merge(towards(asked.get(i)), next.contains(label), Boolean::logicalOr);
             }
         }
         for (Map.Entry<List<Object>, Boolean> e : gains.entrySet()) {
