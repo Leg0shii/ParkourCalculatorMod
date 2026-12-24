@@ -179,7 +179,7 @@ final class RouteChainLane {
     }
 
     private boolean bathes(RouteChain chain) {
-        return chain.look() < Double.POSITIVE_INFINITY && !(chain.dry() < SURELY_LONG);
+        return chain.look() < Double.POSITIVE_INFINITY && !(chain.dry() < CLEARLY_LONG);
     }
 
     private boolean late() {
