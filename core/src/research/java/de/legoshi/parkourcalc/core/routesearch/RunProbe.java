@@ -42,16 +42,40 @@ public final class RunProbe {
             return;
         }
         RouteChainMap map = new RouteChainMap(timeline == null ? world : timeline[Math.min(tick, timeline.length - 1)], at, Collections.singletonList(goal.region()), 4, () -> false);
+        map.aim(goal.region());
         RouteChainMap.Node from = map.on(map.map.surfaceUnder(at), at.posX, at.posZ);
         RouteChainMap.Node end = null;
         for (RouteChainMap.Node node : map.nodes) {
             end = node.stands() && map.name(node).contains(to) ? node : end;
         }
         System.out.println(String.format(Locale.ROOT, "RUN from %s (%.3f %.3f) v %.3f %.3f to %s", map.name(from), at.posX, at.posZ, at.motionX, at.motionZ, end == null ? "nothing" : map.name(end)));
+        if (Boolean.getBoolean("pkc.run.way")) {
+            way(map, from);
+        }
         if (Boolean.getBoolean("pkc.run.hops")) {
             hops(map, from);
         }
         String over = System.getProperty("pkc.run.over", "");
+        if (over.contains("|") && end != null) {
+            java.util.List<java.util.List<de.legoshi.parkourcalc.core.sim.AABB>> places = new java.util.ArrayList<java.util.List<de.legoshi.parkourcalc.core.sim.AABB>>();
+            for (String name : over.split("\\|")) {
+                for (RouteChainMap.Node node : map.nodes) {
+                    if (node.stands() && map.name(node).contains(name)) {
+                        places.add(map.together(node));
+                        System.out.println("PLACE " + map.name(node) + " " + box(map.together(node).get(0)) + " of " + map.together(node).size());
+                        break;
+                    }
+                }
+            }
+            for (int seed = 0; seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
+                long t0 = System.nanoTime();
+                StringBuilder out = new StringBuilder();
+                RouteTailHops run = RouteTailHops.over(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), places, map.place(end), seed, Long.getLong("pkc.run.work", 4_000_000L), () -> false);
+                run.landings(3, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
+                System.out.println(String.format(Locale.ROOT, "OVER %d places seed %d %.2f s %.2fM miss %.5f%s", places.size(), seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, run.miss, out));
+            }
+            return;
+        }
         for (RouteChainMap.Node node : map.nodes) {
             for (int seed = 0; end != null && !over.isEmpty() && node.stands() && map.name(node).contains(over) && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
                 long t0 = System.nanoTime();
@@ -97,6 +121,18 @@ public final class RunProbe {
             }
             KNOWN.addAll(run.landed());
             System.out.println(String.format(Locale.ROOT, "RUN seed %d %.2f s %.2fM miss %.2f%s", seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, run.miss, out));
+        }
+    }
+
+    private static void way(RouteChainMap map, RouteChainMap.Node from) {
+        java.util.Set<RouteChainMap.Node> seen = new java.util.HashSet<RouteChainMap.Node>();
+        for (RouteChainMap.Node at = from; at != null && seen.add(at);) {
+            RouteChainMap.Hop best = null;
+            for (RouteChainMap.Hop hop : at.hops.values()) {
+                best = best == null || map.cost(hop) + hop.to.left < map.cost(best) + best.to.left ? hop : best;
+            }
+            System.out.println(String.format(Locale.ROOT, "WAY %s left %.0f%s", map.name(at), at.left, best == null ? "" : String.format(Locale.ROOT, " next %d%s", best.ticks, best.swims ? " swims" : "")));
+            at = best == null || best.to.left == Double.POSITIVE_INFINITY ? null : best.to;
         }
     }
 

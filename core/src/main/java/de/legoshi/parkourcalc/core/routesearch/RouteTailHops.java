@@ -98,7 +98,7 @@ final class RouteTailHops {
     private final FastPlayer origin;
     private final List<AABB> between;
     private final AABB target;
-    private final List<AABB> aims;
+    private final List<List<AABB>> aims = new ArrayList<List<AABB>>();
     private final List<AABB> last;
     private final AABB rung;
     private AABB wall;
@@ -122,10 +122,18 @@ final class RouteTailHops {
     private double until = Double.POSITIVE_INFINITY;
 
     RouteTailHops(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> between, AABB target, int seed, long most, BooleanSupplier stopped) {
-        this(worlds, origin, between, target, null, 2, seed, most, stopped);
+        this(worlds, origin, target, Collections.singletonList(between), null, 2, seed, most, stopped);
+    }
+
+    static RouteTailHops over(IntFunction<FastWorld> worlds, FastPlayer origin, List<List<AABB>> between, AABB target, int seed, long most, BooleanSupplier stopped) {
+        return new RouteTailHops(worlds, origin, target, between, null, between.size() + 1, seed, most, stopped);
     }
 
     RouteTailHops(IntFunction<FastWorld> worlds, FastPlayer origin, List<AABB> between, AABB target, AABB rung, int leaps, int seed, long most, BooleanSupplier stopped) {
+        this(worlds, origin, target, Collections.nCopies(Math.max(1, leaps - 1), between), rung, leaps, seed, most, stopped);
+    }
+
+    private RouteTailHops(IntFunction<FastWorld> worlds, FastPlayer origin, AABB target, List<List<AABB>> places, AABB rung, int leaps, int seed, long most, BooleanSupplier stopped) {
         this.rung = rung;
         this.leaps = leaps;
         this.longest = new int[1 + PER_LEAP * leaps];
@@ -140,16 +148,25 @@ final class RouteTailHops {
         }
         this.worlds = worlds;
         this.origin = origin;
-        this.between = between;
+        this.between = places.get(0);
         this.target = target;
-        this.aims = inside(between);
+        for (List<AABB> place : places) {
+            aims.add(inside(place));
+        }
         this.last = inside(Collections.singletonList(target));
         this.stopped = stopped;
         this.most = most;
         this.movement = Movement189.on(worlds.apply(0));
         this.random = new Random(seed);
-        AABB middle = between.get(0);
-        this.onward = new double[]{toward(origin.posX, origin.posZ, middle), toward((middle.min.x + middle.max.x) / 2.0, (middle.min.z + middle.max.z) / 2.0, rung == null ? target : rung)};
+        this.onward = new double[places.size() + 1];
+        double x = origin.posX;
+        double z = origin.posZ;
+        for (int i = 0; i <= places.size(); i++) {
+            AABB next = i < places.size() ? places.get(i).get(0) : rung == null ? target : rung;
+            onward[i] = toward(x, z, next);
+            x = (next.min.x + next.max.x) / 2.0;
+            z = (next.min.z + next.max.z) / 2.0;
+        }
     }
 
     private static List<AABB> inside(List<AABB> tops) {
@@ -246,7 +263,8 @@ final class RouteTailHops {
         angles[FORTH] = onward[leaps > 1 ? 0 : 1] + WIDE * random.nextGaussian();
         for (int i = LEAP_HEADING; i < angles.length; i++) {
             int part = (i - LEAP_HEADING) % PER_LEAP + LEAP_HEADING;
-            double mean = part == LEAP_BEND ? 0.0 : onward[part == GROUND || leaps == 1 || i >= LEAP_HEADING + PER_LEAP ? 1 : 0];
+            int leap = (i - LEAP_HEADING) / PER_LEAP;
+            double mean = part == LEAP_BEND ? 0.0 : onward[Math.min(onward.length - 1, part == GROUND || leaps == 1 ? leap + 1 : leap)];
             angles[i] = mean + WIDE * random.nextGaussian();
         }
         int[] counts = new int[longest.length];
@@ -313,7 +331,7 @@ final class RouteTailHops {
             return leaps * SHORT + away(p, between);
         }
         for (int i = 0; i + 1 < leaps; i++) {
-            double off = leaps(p, one, i, aims);
+            double off = leaps(p, one, i, aims.get(i));
             if (off > 0.0) {
                 return (leaps - 1 - i) * SHORT + off;
             }
