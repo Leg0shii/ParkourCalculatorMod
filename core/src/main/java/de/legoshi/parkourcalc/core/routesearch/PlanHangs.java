@@ -30,7 +30,7 @@ final class PlanHangs {
     private static final double SAME = 1.0e3;
     private static final int MOST_WAYS = 2;
 
-    private static final Way[] NO_WAYS = new Way[0];
+    private static final int[] NO_WAYS = new int[0];
     private static final int MOST_ARCS = 4096;
     private static final Map<Double, Arc> ARCS = new ConcurrentHashMap<Double, Arc>();
 
@@ -77,8 +77,8 @@ final class PlanHangs {
     private final Map<Integer, List<Way>> apart = new ConcurrentHashMap<Integer, List<Way>>();
     private final Map<Integer, PlanAcross.Held> held = new ConcurrentHashMap<Integer, PlanAcross.Held>();
 
-    private volatile AtomicReferenceArray<AtomicReferenceArray<Way[]>> spanning;
-    private volatile AtomicReferenceArray<AtomicReferenceArray<Way[]>> every;
+    private volatile AtomicReferenceArray<AtomicReferenceArray<int[]>> spanning;
+    private volatile AtomicReferenceArray<AtomicReferenceArray<int[]>> every;
 
     PlanHangs(double height, double motion) {
         this.height = height;
@@ -93,31 +93,31 @@ final class PlanHangs {
         return sneaks && motion < 0.0 ? 0.0 : Math.max(PlanReach.settled(motion), -PlanReach.SLIDE);
     }
 
-    Way[] spanning(int ladder, int ticks, PlanMap map) {
-        AtomicReferenceArray<AtomicReferenceArray<Way[]>> all = spanning;
+    int[] spanning(int ladder, int ticks, PlanMap map) {
+        AtomicReferenceArray<AtomicReferenceArray<int[]>> all = spanning;
         if (all == null) {
-            all = new AtomicReferenceArray<AtomicReferenceArray<Way[]>>(map.ladders.length);
+            all = new AtomicReferenceArray<AtomicReferenceArray<int[]>>(map.ladders.length);
             spanning = all;
         }
         return known(all, ladder, ticks, map, true);
     }
 
-    Way[] every(int ladder, int ticks, PlanMap map) {
-        AtomicReferenceArray<AtomicReferenceArray<Way[]>> all = every;
+    int[] every(int ladder, int ticks, PlanMap map) {
+        AtomicReferenceArray<AtomicReferenceArray<int[]>> all = every;
         if (all == null) {
-            all = new AtomicReferenceArray<AtomicReferenceArray<Way[]>>(map.ladders.length);
+            all = new AtomicReferenceArray<AtomicReferenceArray<int[]>>(map.ladders.length);
             every = all;
         }
         return known(all, ladder, ticks, map, false);
     }
 
-    private Way[] known(AtomicReferenceArray<AtomicReferenceArray<Way[]>> all, int ladder, int ticks, PlanMap map, boolean once) {
-        AtomicReferenceArray<Way[]> row = all.get(ladder);
+    private int[] known(AtomicReferenceArray<AtomicReferenceArray<int[]>> all, int ladder, int ticks, PlanMap map, boolean once) {
+        AtomicReferenceArray<int[]> row = all.get(ladder);
         if (row == null) {
-            row = new AtomicReferenceArray<Way[]>(MOST_TICKS + 1);
+            row = new AtomicReferenceArray<int[]>(MOST_TICKS + 1);
             all.set(ladder, row);
         }
-        Way[] known = row.get(ticks);
+        int[] known = row.get(ticks);
         if (known == null) {
             known = spanning(map.ladders[ladder], ticks, map, once);
             row.set(ticks, known);
@@ -125,21 +125,26 @@ final class PlanHangs {
         return known;
     }
 
-    private Way[] spanning(PlanLadder ladder, int ticks, PlanMap map, boolean once) {
+    Way raised(int ticks, int at) {
+        return arc.ways(ticks).get(at);
+    }
+
+    private int[] spanning(PlanLadder ladder, int ticks, PlanMap map, boolean once) {
         List<Way> ways = arc.ways(ticks);
-        List<Way> out = new ArrayList<Way>(2);
+        int[] out = NO_WAYS;
+        int n = 0;
         int[] heights = new int[once ? ways.size() : 0];
         for (int i = 0; i < ways.size(); i++) {
-            Way way = ways.get(i);
-            double at = height + way.height;
+            double at = height + ways.get(i).height;
             if (once) {
                 heights[i] = PlanReach.rounded(at, map);
             }
             if (ladder.spans(at) && !(once && told(heights, i))) {
-                out.add(new Way(way.presses, at, way.motion));
+                out = n == out.length ? Arrays.copyOf(out, 2 * n + 2) : out;
+                out[n++] = i;
             }
         }
-        return out.isEmpty() ? NO_WAYS : out.toArray(new Way[0]);
+        return n == out.length ? out : Arrays.copyOf(out, n);
     }
 
     private static boolean told(int[] heights, int at) {
