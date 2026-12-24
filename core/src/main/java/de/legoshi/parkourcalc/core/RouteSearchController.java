@@ -1098,6 +1098,16 @@ public final class RouteSearchController {
             failure = null;
             return;
         }
+        if (r instanceof RouteHelper.Run && !userStopped) {
+            RouteHelper.Run begun = (RouteHelper.Run) r;
+            if (begun.outdated()) {
+                forgetRemote();
+                searchesAnew(KEPT_NONE);
+                stage("the blocks have changed since the goal was marked", System.nanoTime(), 0, 0);
+                return;
+            }
+            if (begun.comparing()) return;
+        }
         if (remoteCheck == null) {
             RouteHelperWire.Route route = r.take();
             if (route != null && checksRemoteInSteps(route)) remoteCheck = new RemoteCheck(route);
