@@ -1404,7 +1404,8 @@ public final class PlanCalm {
         }
         isle.take(result);
         if (config.shelf != null) {
-            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin, result.yaws, result.keys, play(result.keys, result.yaws)));
+            FastPlayer[] played = play(result.keys, result.yaws);
+            config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin, result.yaws, result.keys, played), RouteShelf.way(played));
         }
         result.seconds = (System.nanoTime() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
