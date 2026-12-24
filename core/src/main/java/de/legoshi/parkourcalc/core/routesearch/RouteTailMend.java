@@ -27,6 +27,7 @@ final class RouteTailMend {
     private static final double MOST_LATE = 0.15;
     private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
     private static final int LEAST_AHEAD = 30;
+    private static final long HOLD_NANOS = Long.getLong("pkc.route.chainMendHoldMs", 2_000L) * 1_000_000L;
     private static final boolean WIDENS = !"false".equals(System.getProperty("pkc.route.chainMendWidens"));
     private static final boolean NARROW = !"false".equals(System.getProperty("pkc.route.chainMendsNarrow"));
     private static final double BESIDE = 1.5;
@@ -50,6 +51,7 @@ final class RouteTailMend {
     private double latest;
     private int running;
     private long spent;
+    private long gained;
     private volatile long until;
     private String rests = "";
 
@@ -90,12 +92,21 @@ final class RouteTailMend {
         if (node != null && ticks > latest && at.left >= node.left) {
             return false;
         }
-        return begins(at, by, keys, yaws);
+        return !holds() && begins(at, by, keys, yaws);
+    }
+
+    private boolean holds() {
+        return HOLD_NANOS > 0L && node != null && System.nanoTime() - gained < HOLD_NANOS;
+    }
+
+    synchronized boolean moves() {
+        boolean waits = HOLD_NANOS > 0L && node != null && lateAt != null && lateAt != node && lateAt.left < node.left && lateKeys.length > lateBy;
+        return waits && !holds() && lateKeys.length < tired.getOrDefault(lateAt, Integer.MAX_VALUE) && begins(lateAt, lateBy, lateKeys, lateYaws);
     }
 
     synchronized boolean ahead(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
         boolean further = AHEAD && keys.length >= LEAST_AHEAD && (node == null || at.left < node.left) && keys.length < tired.getOrDefault(at, Integer.MAX_VALUE);
-        return further && begins(at, by, keys, yaws);
+        return further && !holds() && begins(at, by, keys, yaws);
     }
 
     synchronized boolean freshens() {
@@ -125,6 +136,7 @@ final class RouteTailMend {
         ticks = keys.length;
         latest = by;
         spent = 0L;
+        gained = System.nanoTime();
         renew();
         boolean plays = next.add(keys, yaws);
         if (!plays && NARROW && WIDENS) {
@@ -226,6 +238,7 @@ final class RouteTailMend {
             }
             ticks = keys.length;
             spent = 0L;
+            gained = System.nanoTime();
             renew();
             if (at == lateAt && ticks < lateKeys.length) {
                 lateKeys = keys;

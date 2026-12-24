@@ -2198,6 +2198,10 @@ public final class RouteChain {
     }
 
     private Leg mends() {
+        if (mend != null && !settled() && mend.moves()) {
+            note(mend.state());
+            stops.forEach(mend::reached);
+        }
         if (mend == null || settled() || ++mendTurn % 4 == 0 || !mend.asks()) {
             return null;
         }
