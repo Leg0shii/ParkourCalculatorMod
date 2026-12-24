@@ -260,6 +260,8 @@ public final class RouteSearchController {
     private static final double HEAP_SWAP_SHARE = 0.75;
     private static final double HEAP_CHAIN_SHARE = 0.85;
     private static final double HEAP_STOP_SHARE = 0.92;
+    private static final int PLAN_NEVER_TICKS = Integer.getInteger("pkc.route.planNeverTicks", 90);
+    private static final int FAR_PLAN_TICKS = Integer.getInteger("pkc.route.farPlanTicks", 60);
     private static final long HEAP_SETTLE_NANOS = 3_000_000_000L;
     private static final String HEAP_FULL = "Stopped: the game is almost out of memory";
     private static final int[] FAST_HOLDS = {4, 8};
@@ -510,6 +512,8 @@ public final class RouteSearchController {
     private volatile boolean chainTooBig;
     private long beamsStoppedAt;
     private volatile boolean beamsTooBig;
+    private volatile boolean planTooBig;
+    private volatile boolean planNever;
     private double shareAtStart;
     private boolean searchKept;
     private long heapReadAt;
@@ -2030,6 +2034,8 @@ public final class RouteSearchController {
         heapStopped = false;
         chainTooBig = false;
         beamsTooBig = false;
+        planTooBig = false;
+        planNever = false;
         RouteHeap.mark();
         shareAtStart = heapShare.getAsDouble();
         firstFoundNanos = 0L;
@@ -2681,6 +2687,8 @@ public final class RouteSearchController {
         heapStopped = false;
         chainTooBig = false;
         beamsTooBig = false;
+        planTooBig = false;
+        planNever = false;
         RouteHeap.mark();
         shareAtStart = heapShare.getAsDouble();
         joint = null;
@@ -3631,8 +3639,15 @@ public final class RouteSearchController {
     }
 
     private boolean planWanted(Object run) {
+        if (planTooBig || planTooFar()) return false;
         if (LIMIT > 0 && FAR_WITHOUT_PLAN && feed.ticks() >= CALM_TAKES_LONG && farAway()) return false;
         return tailsWanted(run) || !portfolioStopped && carriedRun == run && !carriedIsOver();
+    }
+
+    private boolean planTooFar() {
+        PlanSearch far = planned;
+        planNever |= far != null && far.firstPossibleTick() >= PLAN_NEVER_TICKS && chainLanes.get() > 0 && farAway();
+        return planNever;
     }
 
     private int leadTicks(Object run) {
@@ -3904,6 +3919,7 @@ public final class RouteSearchController {
             return null;
         } finally {
             if (planRun == run) planRun = null;
+            letGoOfPlan();
         }
         if (r == null) {
             note.append(" plan[stopped,").append(gains).append(']');
@@ -4857,6 +4873,7 @@ public final class RouteSearchController {
             runs.join();
         } finally {
             if (planRun == run) planRun = null;
+            letGoOfPlan();
         }
         note.append(" plan[went on from the engine]");
         return true;
@@ -4978,19 +4995,35 @@ public final class RouteSearchController {
         if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
         if (share > HEAP_SWAP_SHARE && share != shareAtStart && !beamsTooBig && chainLanes.get() > 0 && feed.ticks() == 0) {
             stopBeams();
+            stopsFarPlan(now, share);
             beamsStoppedAt = now;
             shareAtStart = share;
         }
-        if (beamsTooBig && now - beamsStoppedAt < HEAP_SETTLE_NANOS && share <= HEAP_STOP_SHARE) shareAtStart = share;
-        if (share > HEAP_CHAIN_SHARE && share != shareAtStart && !chainTooBig && chainLanes.get() > 0) {
+        if ((beamsTooBig || planTooBig) && now - beamsStoppedAt < HEAP_SETTLE_NANOS && share <= HEAP_STOP_SHARE) shareAtStart = share;
+        if (share > HEAP_CHAIN_SHARE && share != shareAtStart && !chainTooBig && chainLanes.get() > 0 && !stopsFarPlan(now, share)) {
             chainTooBig = true;
             shareAtStart = share;
         }
-        if ((beamsTooBig || chainTooBig) && share == shareAtStart) return;
+        if ((beamsTooBig || planTooBig || chainTooBig) && share == shareAtStart) return;
         if (share > HEAP_STOP_SHARE && !userStopped) {
             stopRun(true);
             heapStopped = true;
         }
+    }
+
+    private boolean stopsFarPlan(long now, double share) {
+        PlanSearch far = planned;
+        if (planTooBig || far == null || feed.ticks() > 0 || far.firstPossibleTick() < FAR_PLAN_TICKS) return false;
+        planTooBig = true;
+        beamsStoppedAt = now;
+        shareAtStart = share;
+        return true;
+    }
+
+    private void letGoOfPlan() {
+        if (!planTooBig && !planNever) return;
+        planned = null;
+        if (RouteAhead.ON && planTooBig) ahead.close();
     }
 
     private void stopBeams() {
