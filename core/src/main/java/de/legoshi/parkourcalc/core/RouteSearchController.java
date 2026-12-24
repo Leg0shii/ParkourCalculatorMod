@@ -3411,11 +3411,7 @@ public final class RouteSearchController {
         FastWorld[] timeline = f.timeline(patches, index, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
         FastPlayer start = ((FastSimulator.State) f.start).player.copy();
-        if (template != null) {
-            start.speed = template.getSpeedAmplifier();
-            start.jumpBoost = template.getJumpBoostAmplifier();
-            start.slowness = template.getSlownessAmplifier();
-        }
+        affect(start, template);
         int threads = tailThreads();
         TailSearch.Config tc = new TailSearch.Config();
         tc.threads = threads;
@@ -3440,16 +3436,21 @@ public final class RouteSearchController {
         }
     }
 
+    private static void affect(FastPlayer player, InputRow row) {
+        if (row != null) {
+            player.speed = row.getSpeedAmplifier();
+            player.jumpBoost = row.getJumpBoostAmplifier();
+            player.slowness = row.getSlownessAmplifier();
+        }
+    }
+
     private List<InputRow> frontHop(Object run, FastRoute f, InputRow template, ConstraintGoal g, StringBuffer note) {
         SimTrace.enter("front hop");
         long t0 = System.nanoTime();
         FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         FastWorld base = timeline != null ? timeline[0] : f.world;
         FastPlayer start = ((FastSimulator.State) f.start).player.copy();
-        if (template != null) {
-            start.speed = template.getSpeedAmplifier();
-            start.jumpBoost = template.getJumpBoostAmplifier();
-        }
+        affect(start, template);
         HopSearch.Config c = new HopSearch.Config();
         c.maxSims = FRONT_HOP_SIMS;
         c.nanos = FRONT_HOP_NANOS;
@@ -3554,10 +3555,7 @@ public final class RouteSearchController {
             FastWorld base = timeline != null ? timeline[0] : f.world;
             WaveRoute build = new WaveRoute(base, f.start, g, field, rowTemplate).timeline(timeline);
             FastPlayer start = ((FastSimulator.State) f.start).player.copy();
-            if (rowTemplate != null) {
-                start.speed = rowTemplate.getSpeedAmplifier();
-                start.jumpBoost = rowTemplate.getJumpBoostAmplifier();
-            }
+            affect(start, rowTemplate);
             List<InputRow> tailed = null;
             boolean remembered = false;
             if (RouteAhead.ON) {
@@ -5703,11 +5701,7 @@ public final class RouteSearchController {
 
     private static FastPlayer planStart(FastRoute f, InputRow template) {
         FastPlayer start = ((FastSimulator.State) f.start).player.copy();
-        if (template != null) {
-            start.speed = template.getSpeedAmplifier();
-            start.jumpBoost = template.getJumpBoostAmplifier();
-            start.slowness = template.getSlownessAmplifier();
-        }
+        affect(start, template);
         return start;
     }
 

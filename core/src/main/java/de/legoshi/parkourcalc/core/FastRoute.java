@@ -17,14 +17,17 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.StartResumeState;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
+import de.legoshi.parkourcalc.core.ui.MovementEffect;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 final class FastRoute {
@@ -41,6 +44,7 @@ final class FastRoute {
     private static final int TRIAL_JUMP_EVERY = 14;
     private static final int TRIAL_JUMP_AT = 3;
     private static final float TRIAL_TURN = 7.0F;
+    private static final Set<MovementEffect> KNOWN_EFFECTS = EnumSet.of(MovementEffect.SPEED, MovementEffect.SLOWNESS, MovementEffect.JUMP_BOOST);
     private static final InputRow.Key[][] TRIAL_WALKS = {
             {InputRow.Key.W, InputRow.Key.SPRINT},
             {InputRow.Key.W, InputRow.Key.A, InputRow.Key.SPRINT},
@@ -277,12 +281,20 @@ final class FastRoute {
     }
 
     boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
-        if (world.rules() == MovementRules.V1_8_9) return true;
+        boolean unknown = hasUnknownEffect(template);
+        if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
         int parted = 0;
         for (InputRow.Key[] walk : TRIAL_WALKS) {
             if (partsOnWalk(real, realStart, template, walk, patches, startRow)) parted++;
         }
-        return 2 * parted <= TRIAL_WALKS.length;
+        return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
+    }
+
+    private static boolean hasUnknownEffect(InputRow row) {
+        for (MovementEffect effect : MovementEffect.all()) {
+            if (!KNOWN_EFFECTS.contains(effect) && row.getEffectLevel(effect) > 0) return true;
+        }
+        return false;
     }
 
     private boolean partsOnWalk(Simulator real, Checkpoint realStart, InputRow template, InputRow.Key[] keys,
