@@ -1121,6 +1121,7 @@ public final class RouteChain {
     private final Map<List<Object>, Integer> hopTurns = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Double> misses = new ConcurrentHashMap<List<Object>, Double>();
     private long ledTurns;
+    private final Set<List<Object>> ledGrabs = new HashSet<List<Object>>();
     private final Map<List<Object>, Long> led = new HashMap<List<Object>, Long>();
     private final List<Leg> regrabs = new ArrayList<Leg>();
     private final Map<List<Object>, Integer> regrabbed = new HashMap<List<Object>, Integer>();
@@ -3295,11 +3296,13 @@ public final class RouteChain {
         int running = 0;
         Leg best = null;
         Leg grab = null;
+        boolean catching = false;
         double least = Double.POSITIVE_INFINITY;
         double soonest = Double.POSITIVE_INFINITY;
         for (Leg leg : legs) {
             running += leg.busy && leg.leads ? 1 : 0;
-            if (VANGUARD_GRABS && front(leg.from.node) <= nearest + VANGUARD_NEAR && catches(leg) && leg.from.tick + leg.least + front(leg.to) < soonest) {
+            catching |= leg.busy && leg.leads && leg.grabs;
+            if (VANGUARD_GRABS && front(leg.from.node) <= nearest + VANGUARD_NEAR && catches(leg) && !ledGrabs.contains(Arrays.<Object>asList(leg.from.node, cell(leg.to))) && leg.from.tick + leg.least + front(leg.to) < soonest) {
                 soonest = leg.from.tick + leg.least + front(leg.to);
                 grab = leg;
             }
@@ -3315,7 +3318,7 @@ public final class RouteChain {
         if (running >= Math.max(1, config.threads / VANGUARD_SHARE)) {
             return null;
         }
-        if (grab != null) {
+        if (grab != null && !catching && ledGrabs.add(Arrays.<Object>asList(grab.from.node, cell(grab.to)))) {
             return grab;
         }
         Leg fresh = fresh(nearest + VANGUARD_NEAR, least);
