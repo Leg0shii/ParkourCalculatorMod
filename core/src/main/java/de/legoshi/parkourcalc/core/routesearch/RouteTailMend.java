@@ -27,6 +27,7 @@ final class RouteTailMend {
     private static final double MOST_LATE = 0.15;
     private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
     private static final int LEAST_AHEAD = 30;
+    private static final boolean WIDENS = !"false".equals(System.getProperty("pkc.route.chainMendWidens"));
     private static final boolean NARROW = !"false".equals(System.getProperty("pkc.route.chainMendsNarrow"));
     private static final double BESIDE = 1.5;
 
@@ -114,20 +115,39 @@ final class RouteTailMend {
         config.cancelled = () -> over.getAsBoolean() || node != at || System.nanoTime() > until;
         config.full = full;
         config.onRoute = (k, y) -> sooner(at, k, y);
-        RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(NARROW ? asFar(at) : map.whole(at)), config);
-        next.map(map.map, map.fallen, map);
+        RouteChainMap.Node had = node;
+        int hadTicks = ticks;
+        double hadLatest = latest;
+        long hadSpent = spent;
+        long hadUntil = until;
+        RouteChainSeams next = seams(NARROW ? asFar(at) : map.whole(at), config);
         node = at;
         ticks = keys.length;
         latest = by;
         spent = 0L;
         renew();
-        seams = next;
-        if (!next.add(keys, yaws)) {
-            tired.put(at, 0);
-            leave();
+        boolean plays = next.add(keys, yaws);
+        if (!plays && NARROW && WIDENS) {
+            next = seams(map.whole(at), config);
+            plays = next.add(keys, yaws);
+        }
+        if (!plays) {
+            tired.put(at, WIDENS ? keys.length : 0);
+            node = had;
+            ticks = hadTicks;
+            latest = hadLatest;
+            spent = hadSpent;
+            until = hadUntil;
             return false;
         }
+        seams = next;
         return true;
+    }
+
+    private RouteChainSeams seams(AABB goal, RouteChainSeams.Config config) {
+        RouteChainSeams out = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(goal), config);
+        out.map(map.map, map.fallen, map);
+        return out;
     }
 
     private AABB asFar(RouteChainMap.Node at) {
