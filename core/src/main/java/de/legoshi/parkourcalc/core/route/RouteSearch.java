@@ -1541,7 +1541,6 @@ final class RouteSearch extends RouteTas {
         c.shortest = () -> feed.ticks();
         c.cancelled = () -> portfolioStopped || trimTimeIsUp(until, longUntil) || trimGainsAreOver();
         c.onRoute = rows -> feed.found(rows, "plan");
-        c.thread = crew::thread;
         RowsPlan plan = new RowsPlan(timeline != null ? timeline[0] : f.world, timeline, RouteRows.planStart(f, template), goal, waveOn(template), c);
         swapping = swaps;
         Thread beside = crew.thread("pkc-route-shorten-swap", () -> {
