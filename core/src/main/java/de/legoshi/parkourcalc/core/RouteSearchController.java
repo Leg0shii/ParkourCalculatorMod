@@ -4461,8 +4461,8 @@ public final class RouteSearchController {
             List<InputRow> rows = st.run(findDeadline == Long.MAX_VALUE ? STAGED_NANOS : Math.max(1L, untilDeadline()), cap);
             stagedRetryRun = null;
             if (rows != null && !new WaveRoute(base, f.start, g, rowField, rowTemplate).timeline(timeline).lands(rows)) rows = null;
-            log.append(String.format(Locale.ROOT, " tick %d: %s, %.2fM sims;", row + 1, rows == null ? "none" : rows.size() + " ticks",
-                    st.simTicks() / 1e6));
+            log.append(String.format(Locale.ROOT, " tick %d: %s, %.2fM sims at %.1f s;", row + 1, rows == null ? "none" : rows.size() + " ticks",
+                    st.simTicks() / 1e6, (System.nanoTime() - searchStartedNanos) / 1e9));
             if (rows == null || staged != main || stagedRows != null || portfolioStopped || feed.ticks() > 0 || frontRows != null) continue;
             RetryProbe p = probe;
             if (p == null) {
