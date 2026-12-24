@@ -3,9 +3,12 @@ package de.legoshi.parkourcalc.core.routesearch;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -21,6 +24,7 @@ final class RouteChainCrew {
     private static final int MOST_HELPERS = 7;
     private static final int THREADS_PER_KICK = 4;
     private static final int LEVELS = 3;
+    private static final int MOST_FLOWN = 8;
     private static final int HANDS_FROM = Integer.getInteger("pkc.route.chainHandsFrom", 3);
     static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainGoesFirst"));
     private static final int THREADS_PER_SHARED_KICK = Integer.getInteger("pkc.route.chainKickThreads", 7);
@@ -31,6 +35,7 @@ final class RouteChainCrew {
     private final ArrayDeque<Job> jobs = new ArrayDeque<Job>();
     private final Map<Integer, Integer> sought = new HashMap<Integer, Integer>();
     private final Map<Integer, long[]> asked = new HashMap<Integer, long[]>();
+    private final Map<Object, List<RouteTailRun.Flight>> flown = new ConcurrentHashMap<Object, List<RouteTailRun.Flight>>();
     private final AtomicInteger resting = new AtomicInteger();
     private final AtomicLong idled = new AtomicLong();
     private final AtomicInteger kicking = new AtomicInteger();
@@ -70,6 +75,24 @@ final class RouteChainCrew {
             this.hands = hands;
             this.seek = seek;
         }
+    }
+
+    void flies(Object way, List<RouteTailRun.Flight> flights) {
+        if (!flights.isEmpty()) {
+            flown.merge(way, new ArrayList<RouteTailRun.Flight>(flights), (before, now) -> {
+                List<RouteTailRun.Flight> all = new ArrayList<RouteTailRun.Flight>(now);
+                all.addAll(before);
+                return new ArrayList<RouteTailRun.Flight>(all.subList(0, Math.min(MOST_FLOWN, all.size())));
+            });
+        }
+    }
+
+    boolean flies() {
+        return !flown.isEmpty();
+    }
+
+    List<RouteTailRun.Flight> flown(Object way) {
+        return flown.getOrDefault(way, Collections.<RouteTailRun.Flight>emptyList());
     }
 
     Seek starts(Object chain, double left) {
