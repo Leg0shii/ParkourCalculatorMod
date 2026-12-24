@@ -2570,7 +2570,7 @@ final class RouteOrderFlight {
                 cells = cells == null ? null : reach.within(cells, map.strips[grips[k]]);
             }
             for (int i = 0; slips[k] && i < map.ladders.length; i++) {
-                cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : reach.without(cells, map.columns[i]);
+                cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : reach.off(cells, map.columns[i]);
             }
             if (k == until - 1 && !to.hangs && to.leg.floor < 0 && to.leg.exit != WindowContact.Exit.STEP) {
                 cells = cells == null ? null : reach.within(cells, map.support[to.surface]);

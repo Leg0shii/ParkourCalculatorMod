@@ -69,11 +69,11 @@ final class PlanMovesSlips {
             if (cells == null) {
                 return slips;
             }
-            PlanCells caught = map.ladders[onto].spans(y) && reach.nears(held, onto, tick + free) ? reach.within(cells, map.strips[onto]) : null;
+            PlanCells caught = map.ladders[onto].spans(y) && reach.nears(held, onto, tick + free) ? reach.on(cells, map.strips[onto]) : null;
             if (caught != null && (slips++ % PlanReach.TURN_STEP == 0 || map.ladders[face].narrow())) {
                 reach.rise(leg, held.slipping(onto, tick + free, free), onto, caught, tick + free, y, limit);
             }
-            cells = reach.within(cells, map.columns[face]);
+            cells = reach.on(cells, map.columns[face]);
             if (cells == null) {
                 return slips;
             }

@@ -29,6 +29,6 @@ final class PlanSlack {
     }
 
     private static PlanCells pressed(PlanReach reach, PlanCells cells, double y, double nextY, int ladder) {
-        return cells == null ? null : reach.within(reach.crept(cells, y, nextY, PlanReach.AIR_PUSH, PlanReach.SLIDE), reach.map.strips[ladder]);
+        return cells == null ? null : reach.on(reach.crept(cells, y, nextY, PlanReach.AIR_PUSH, PlanReach.SLIDE), reach.map.strips[ladder]);
     }
 }

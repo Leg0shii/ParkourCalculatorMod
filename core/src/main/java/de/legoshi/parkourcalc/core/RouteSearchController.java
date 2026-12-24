@@ -124,6 +124,7 @@ public final class RouteSearchController {
     private static final long LONG_QUIET_NANOS = Long.getLong("pkc.route.longQuietMs", 20000L) * 1_000_000L;
     private static final double LONG_CORE_SECONDS = Double.parseDouble(System.getProperty("pkc.route.longCoreSeconds", "480"));
     private static final long SPENT_QUIET_NANOS = Long.getLong("pkc.route.spentQuietMs", 8000L) * 1_000_000L;
+    private static final long SPENT_LAP_NANOS = Long.getLong("pkc.route.spentLapMs", 16000L) * 1_000_000L;
     private static final long CHAIN_QUIET_NANOS_PER_TICK = Long.getLong("pkc.route.chainQuietMs", 75L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.quietShare", "1.5"));
     private static final boolean RIVAL_FULL = Boolean.getBoolean("pkc.route.rivalFull");
@@ -156,6 +157,7 @@ public final class RouteSearchController {
             "calm:20,plan:6,press:6,swap-lane:1,exact:6,splice-lane:1,window-lane:1,chain:4,squeeze-lane:0.5,front-beam:0.3,front-narrow:0.3,front-retry:0.3,staged:0.3,tails:0.5,search:1");
     private static final Map<String, Double> SHARES_LONG = shares("pkc.route.sharesLong",
             "chain:10,calm:1,plan:1,swap-lane:0.5,splice-lane:0.5,window-lane:0.5,unloop:1,squeeze-lane:0.3,exact:0.2,front-beam:0.2,front-narrow:0.2,front-retry:0.2,staged:0.3,search:1");
+    private static final double EXACT_LEADS = Double.parseDouble(System.getProperty("pkc.route.exactLeads", "10"));
     private static final double SWAP_OWED = Double.parseDouble(System.getProperty("pkc.route.swapOwed", "5"));
     private static final double SWAP_OWED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.swapOwedWeight", "8"));
     private static final double SWAP_LEADS = Double.parseDouble(System.getProperty("pkc.route.swapLeadsBy", "4"));
@@ -532,6 +534,7 @@ public final class RouteSearchController {
     private volatile RouteCrew crew = new RouteCrew();
     private Map<String, Double> shared;
     private double swapWeight;
+    private double exactWeight;
     private int markedTicks;
     private volatile boolean onlyCalm;
     private final RunGroup warming = new RunGroup("pkc-route-warming");
@@ -1105,7 +1108,7 @@ public final class RouteSearchController {
         c.calming = () -> calming != null || own.calming();
         c.quiet = () -> own.best() != null && !c.calming.getAsBoolean() && own.quietNanos() > EXACT_CALM_NANOS;
         c.memoryFull = () -> heapShare.getAsDouble() > HEAP_EXACT_SHARE;
-        c.rests = () -> restsForChain() || EXACT_AFTER_NANOS > 0L && chainAlone() && feed.quietNanos() < EXACT_AFTER_NANOS;
+        c.rests = () -> restsForChain() || EXACT_AFTER_NANOS > 0L && chainAlone() && !exactLeads();
         c.door = (keys, yaws) -> {
             List<InputRow> rows = waveOn(template).rows(keys, yaws);
             if (rows == null || feed != own || portfolioStopped || exactClosed) return false;
@@ -4081,6 +4084,7 @@ public final class RouteSearchController {
                 System.out.println(String.format(Locale.ROOT, "[PKC-ROUTE] the last thread ended %d ms after the search", (now - overSince) / 1_000_000L));
             }
             PlanSearch.letGo();
+            feed.letGo();
             ending = false;
             stoppedAt = 0L;
             haltAt = Long.MAX_VALUE;
@@ -4109,8 +4113,15 @@ public final class RouteSearchController {
         double swap = plain == null ? 0.0 : shares == SHARES_LATE && swapOwed() ? Math.max(plain, SWAP_OWED_WEIGHT)
                 : (shares == SHARES_AFTER || shares == SHARES_QUIET) && feed.lately("swap", SWAP_LATELY) ? plain * SWAP_LEADS : plain;
         if (plain != null && (shares != shared || swap != swapWeight)) own.weigh(SWAP_LANE, swap);
+        double exactly = shares == SHARES_LONG && exactLeads() ? Math.max(EXACT_LEADS, shares.getOrDefault("exact", 1.0)) : shares.getOrDefault("exact", 1.0);
+        if (shares != shared || exactly != exactWeight) own.weigh("exact", exactly);
         shared = shares;
         swapWeight = swap;
+        exactWeight = exactly;
+    }
+
+    private boolean exactLeads() {
+        return feed.quietNanos() >= EXACT_AFTER_NANOS || EXACT_LEADS > 0.0 && feed.lately("exact", 1);
     }
 
     private boolean farAway() {
@@ -4911,6 +4922,11 @@ public final class RouteSearchController {
         return asking != null && asking.near(feed.ticks()) && feed.quietNanos() < EXACT_WAIT_NANOS;
     }
 
+    private boolean owesLap() {
+        ExactLane asking = exact;
+        return asking != null && asking.owesLap(feed.ticks());
+    }
+
     private long planQuiet() {
         PlanSearch search = planned;
         return search == null ? Long.MAX_VALUE : search.nanosOn(feed.ticks() - 1);
@@ -4925,7 +4941,7 @@ public final class RouteSearchController {
     private boolean gainsAreOver(boolean swapped) {
         long quiet = feed.quietNanos();
         long pace = workerCount() < 16 ? 1L : 2L;
-        if (limits() && feed.ticks() >= CALM_TAKES_LONG && quiet > SPENT_QUIET_NANOS && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
+        if (limits() && feed.ticks() >= CALM_TAKES_LONG && quiet > (owesLap() ? Math.max(SPENT_QUIET_NANOS, SPENT_LAP_NANOS) : SPENT_QUIET_NANOS) && crew.coreSeconds() > LONG_CORE_SECONDS) return true;
         if (chainLanes.get() > 0 || feed.ticks() >= CALM_TAKES_LONG) return quiet > Math.max(feed.ticks() >= CALM_TAKES_LONG ? LONG_QUIET_NANOS : QUIET_NANOS, CHAIN_QUIET_NANOS_PER_TICK * feed.ticks());
         if (EARLY_END && !pairsOpen() && !(quiet < SWAP_QUIET_NANOS && swapOwed()) && feed.planLanded() && feed.gainSeconds() <= EARLY_MOST_SECONDS && Math.min(quiet, planQuiet()) > earlyQuiet(feed.gainSeconds())) return true;
         if (tailLanes.get() > 0 && quiet < (pairsOpen() ? PAIRS_QUIET_NANOS : PLAN_QUIET_NANOS) / pace || quiet < QUIET_NANOS || !swapped && quiet < SWAP_QUIET_NANOS / pace) return false;

@@ -235,4 +235,25 @@ public class RouteTrendTest {
         assertTrue(RouteTrend.score(0.0, held, climb) < RouteTrend.score(0.0, turned, climb));
         assertEquals(0.0, RouteTrend.score(0.0, held, climb), 1.0e-9);
     }
+
+    @Test
+    public void theFirstTurnGoesOnFromTheTurnBeforeTheStart() {
+        FastPlayer start = new FastPlayer();
+        double[] on = {-6.0, -11.0, -15.0, -18.0};
+        double[] rests = {0.0, 0.0, 0.0, 0.0};
+        double[] back = {1.0, 2.0, 3.0, 4.0};
+        assertEquals(0.0, RouteTrend.seam(start, back), 0.0);
+        start.turnRate = -7.0F;
+        assertTrue(RouteTrend.seam(start, on) < RouteTrend.seam(start, rests));
+        assertTrue(RouteTrend.seam(start, rests) + 1.5 < RouteTrend.seam(start, back));
+    }
+
+    @Test
+    public void aTurnBackAfterALongRestIsNoTurnBack() {
+        FastPlayer start = new FastPlayer();
+        start.turnRate = -7.0F;
+        double[] late = new double[12];
+        Arrays.fill(late, 8, 12, 5.0);
+        assertEquals(RouteTrend.seam(start, new double[12]), RouteTrend.seam(start, late), 1.0e-9);
+    }
 }
