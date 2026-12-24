@@ -283,6 +283,7 @@ public final class RouteChain {
     private static final double FAR_MISS = Double.parseDouble(System.getProperty("pkc.route.chainFarMiss", "3"));
     private static final boolean VANGUARD_CLIMBS = !"false".equals(System.getProperty("pkc.route.chainVanguardClimbs"));
     private static final int VANGUARD_SOONER = 2;
+    private static final boolean MEND_BACK = !"false".equals(System.getProperty("pkc.route.chainMendBack"));
     private static final int VANGUARD_SHORT = 20;
     private static final int UNMEASURED_LONG = 40;
     private static final int QUICK_LONGEST = Integer.getInteger("pkc.route.chainQuickLongest", 40);
@@ -2208,6 +2209,9 @@ public final class RouteChain {
             note(mend.state());
             stops.forEach(mend::reached);
         }
+        if (MEND_BACK && mend != null && !settled()) {
+            mendsBefore(mend.misses());
+        }
         if (mend == null || settled() || ++mendTurn % 4 == 0 || !mend.asks()) {
             return null;
         }
@@ -2215,6 +2219,22 @@ public final class RouteChain {
         leg.mends = true;
         mend.begins();
         return leg;
+    }
+
+    private void mendsBefore(RouteChainMap.Node late) {
+        Stop last = null;
+        for (Stop stop : late == null ? Collections.<Stop>emptyList() : late.stops) {
+            boolean led = stop.before != null && stop.before != root && stop.before.node != late && stop.before.node.stands();
+            last = led && (last == null || stop.tick < last.tick) ? stop : last;
+        }
+        Stop first = null;
+        for (Stop stop : last == null ? Collections.<Stop>emptyList() : last.before.node.stops) {
+            first = first == null || stop.tick < first.tick ? stop : first;
+        }
+        if (first != null && first.tick > 0 && mend.late(first.node, first.tick - mend.missedBy(), keys(first), yaws(first))) {
+            note(String.format(Locale.ROOT, "steps back from %s to %s, %s", map.name(late), map.name(first.node), mend.state()));
+            stops.forEach(mend::reached);
+        }
     }
 
     private void mended(RouteChainMap.Node node, FastPlayer player, int[] keys, float[] yaws) {

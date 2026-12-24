@@ -54,6 +54,8 @@ final class RouteTailMend {
     private long gained;
     private volatile long until;
     private String rests = "";
+    private RouteChainMap.Node missed;
+    private double missedBy;
 
     RouteTailMend(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteChainMap map, int threads, BooleanSupplier over, BooleanSupplier full, Mended mended) {
         this.world = world;
@@ -102,6 +104,16 @@ final class RouteTailMend {
     synchronized boolean moves() {
         boolean waits = HOLD_NANOS > 0L && node != null && lateAt != null && lateAt != node && lateAt.left < node.left && lateKeys.length > lateBy;
         return waits && !holds() && lateKeys.length < tired.getOrDefault(lateAt, Integer.MAX_VALUE) && begins(lateAt, lateBy, lateKeys, lateYaws);
+    }
+
+    synchronized RouteChainMap.Node misses() {
+        RouteChainMap.Node out = node == null ? missed : null;
+        missed = null;
+        return out;
+    }
+
+    synchronized double missedBy() {
+        return missedBy;
     }
 
     synchronized boolean ahead(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
@@ -225,6 +237,8 @@ final class RouteTailMend {
             spent += System.nanoTime() - began;
             if (now == seams && node != null && (System.nanoTime() > until || !more && running == 0 && !now.working())) {
                 tired.put(node, ticks);
+                missed = ticks > latest ? node : null;
+                missedBy = ticks - latest;
                 rests += String.format(java.util.Locale.ROOT, ", rested %s at %d for %.0f after %.1f s", map.name(node), ticks, latest, spent / 1.0e9);
                 leave();
             }
