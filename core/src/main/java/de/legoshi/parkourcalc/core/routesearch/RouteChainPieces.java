@@ -21,7 +21,7 @@ import java.util.function.IntFunction;
 
 final class RouteChainPieces {
 
-    static final boolean ON = "true".equals(System.getProperty("pkc.route.pieces"));
+    static final boolean ON = !"false".equals(System.getProperty("pkc.route.pieces"));
     private static final int MOST_HOPS = Integer.getInteger("pkc.route.piecesHops", 3);
     private static final int MOST_ONWARDS = Integer.getInteger("pkc.route.piecesOnwards", 8);
     private static final int LONGEST = Integer.getInteger("pkc.route.piecesLongest", 60);
