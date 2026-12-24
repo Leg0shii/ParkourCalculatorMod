@@ -669,7 +669,7 @@ final class RouteOrderFlight {
             }
             lands[end - 1] = true;
             boolean stepped = STEPS_HOLD && leg.exit == WindowContact.Exit.STEP && leg.floor < 0 && leaves == end - 1 && at.steps();
-            stands.set(end - 1, leg.floor >= 0 ? map.surfaces[leg.floor].rects : stepped ? stands.get(end - 1) : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
+            stands.set(end - 1, to.arrives() ? map.surfaces[at.surface].rects : leg.floor >= 0 ? map.surfaces[leg.floor].rects : stepped ? stands.get(end - 1) : leg.exit == WindowContact.Exit.STEP ? null : tops(to));
             if (leg.floor >= 0 || leg.exit == WindowContact.Exit.STEP) {
                 stands.set(end, tops(to));
                 low[end - 1] = leg.floor >= 0 ? Math.min(y[end - 1], map.surfaces[leg.floor].height) : Math.max(y[end - 1], y[end]);

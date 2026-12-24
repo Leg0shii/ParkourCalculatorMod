@@ -124,6 +124,7 @@ final class RouteChainMap {
     private static final int LONGEST = 64;
     private static final int PERCH_ROUNDS = 3;
     private static final double RUNNING = 0.36;
+    private static final boolean LEAVES_START = !"false".equals(System.getProperty("pkc.route.leavesStart"));
     private static final double RUNG = 2.0;
     private static final double HIGHER = 0.05;
     private static final double CLOSE = 0.01;
@@ -680,6 +681,7 @@ final class RouteChainMap {
 
     private void look(Node node, Seen seen) {
         PlanReach reach = new PlanReach(map, seen, false);
+        reach.onward = LEAVES_START && node != start;
         seen.from = node == start && map.start >= 0 ? map.start : node.surface;
         if (node == start) {
             if (map.start >= 0) {
@@ -708,6 +710,7 @@ final class RouteChainMap {
     private void swim(Node node, Seen seen) {
         Swum first = new Swum(true);
         PlanReach reach = new PlanReach(wet, first, false);
+        reach.onward = LEAVES_START && node != start;
         if (node.stands()) {
             reach.leave(node.surface, 0, overEdge(reach, node), LONGEST);
         } else {

@@ -80,6 +80,9 @@ final class RouteOrder {
     private static final int SIBLINGS_LATER = Integer.getInteger("pkc.order.siblings", 3);
     private static final int FALLS = 40;
     private static final int MOST_RUN = 64;
+    private static final int MOST_WALKED = 3;
+    private static final boolean WALKS_IN = !"false".equals(System.getProperty("pkc.order.walksIn"));
+    private static final boolean LEAVES_START = !"false".equals(System.getProperty("pkc.route.leavesStart"));
     private static final double HARD_FROM = 1.0;
     static final double SOLVED = 6.25e-6;
     private static final double RUNG = 2.0;
@@ -3239,7 +3242,7 @@ final class RouteOrder {
                     }
                     if (stands && !to.ends) {
                         boolean over = false;
-                        int under = to.steps() || to.leg.floor >= 0 ? due : due - 1;
+                        int under = !to.arrives() && (to.steps() || to.leg.floor >= 0) ? due : due - 1;
                         for (double[] r : map.surfaces[to.surface].rects) {
                             over |= real[under][0] > r[0] - SAME_REAL && real[under][0] < r[1] + SAME_REAL && real[under][2] > r[2] - SAME_REAL && real[under][2] < r[3] + SAME_REAL;
                         }
@@ -3282,6 +3285,9 @@ final class RouteOrder {
                     if (solves && !to.ends || (!loose || solves || to.miss < BESIDE) && flight.solve(to, Integer.MAX_VALUE, 0.0, 0.0, rects, loose ? SOLVED : config.miss)) {
                         next = to;
                     } else if (near == null || to.miss < near.miss) {
+                        if (to.ends && config.note != null) {
+                            config.note.accept(String.format(Locale.ROOT, "TRACE end misses by %.5f, %s real %s", Math.sqrt(to.miss), flight.broken(), flight.against(real)));
+                        }
                         near = to;
                         lacking = flight.lacking;
                         why = config.note == null ? "" : flight.broken() + " real " + flight.against(real);
@@ -4068,6 +4074,7 @@ final class RouteOrder {
         final Map<String, Integer> odd = new HashMap<String, Integer>();
         private final Map<List<Object>, List<Onward>> onwards = new HashMap<List<Object>, List<Onward>>();
         private int run;
+        private int walked;
         private boolean all;
         private double[][] real;
         private double[][] beside;
@@ -4125,10 +4132,28 @@ final class RouteOrder {
                         fly(cells);
                     }
                     cells = map.surfaces[from.surface].bouncy ? null : stay(cells);
+                    arrives(cells);
                 }
                 return;
             }
             fly(from.cells);
+        }
+
+        private void arrives(PlanCells cells) {
+            int at = from.tick + run + 1;
+            if (!WALKS_IN || cells == null || walked >= MOST_WALKED || at > config.target && real == null || !ends(from.surface, cells)) {
+                return;
+            }
+            if (real != null ? at != real.length - 1 : beside != null ? at < beside.length - 1 - EARLIER || at > beside.length - 1 + LATER : like != null && (!like.ends || !like.arrives() || at > like.tick + more)) {
+                return;
+            }
+            for (RouteChainMap.Node node : tiles.get(from.surface)) {
+                if (cells.meets(node.cells)) {
+                    walked += real == null && beside == null && like == null ? 1 : 0;
+                    add(new RouteOrderLabel(from, from.surface, at, run, new PlanReach.Leg(from.surface, 0, WindowContact.Exit.STEP), cells, 0.0, true), node);
+                    return;
+                }
+            }
         }
 
         private PlanCells after(int ticks) {
@@ -4154,6 +4179,7 @@ final class RouteOrder {
         private void fly(PlanCells cells) {
             PlanReach reach = new PlanReach(map, this, false);
             reach.catchesUp = CATCHES_UP && (CATCHES_ALL || real != null || beside != null);
+            reach.onward = LEAVES_START && (from.before != null || run > 0);
             reach.sneaksOver = SNEAKS_OVER && (real != null || beside != null || like != null && like.leg.sneaked != 0L);
             if (from.surface < 0) {
                 reach.start(limit());
