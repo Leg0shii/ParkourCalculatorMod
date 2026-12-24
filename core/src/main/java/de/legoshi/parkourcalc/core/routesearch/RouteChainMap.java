@@ -114,6 +114,8 @@ final class RouteChainMap {
         }
     }
 
+    private static final double FAR_HOPS = Double.parseDouble(System.getProperty("pkc.route.chainFarHops", "2"));
+    private static final double FAR_FROM = 24.0;
     private static final boolean SLOW_FROM = !"false".equals(System.getProperty("pkc.route.chainSlowFrom"));
     private static final double SIDE = 14.0;
     private static final boolean TIMELY = !"false".equals(System.getProperty("pkc.route.chainTimely"));
@@ -169,6 +171,7 @@ final class RouteChainMap {
     private AABB aimed;
     List<Node> aims;
     private long work;
+    private static final boolean STARTS_SPRUNG = !"false".equals(System.getProperty("pkc.route.chainStartsSprung"));
     private static final boolean EASES_DRY = !"false".equals(System.getProperty("pkc.route.chainEasesDry"));
     private static final boolean EASES_BOUNCES = !"false".equals(System.getProperty("pkc.route.chainEasesBounces"));
     private volatile double leeway;
@@ -469,7 +472,7 @@ final class RouteChainMap {
         List<List<Node>> out = new ArrayList<List<Node>>();
         PlanCells left = whole(surface);
         PlanCells part = left == null ? null : new PlanCells(left.low, left.high, left.west, left.east);
-        for (int i = 0; left != null && i < left.bits.length; i++) {
+        for (int i = 0; left != null && i < left.size(); i++) {
             while (left.bits[i] != 0L) {
                 out.add(part(surface, part, flood(left, part, i)));
             }
@@ -502,7 +505,7 @@ final class RouteChainMap {
                 from = Arrays.copyOf(from, at.length);
             }
             for (int k = 0; k < 4; k++) {
-                boolean inside = k == 0 ? row > 0 : k == 1 ? i + wide < left.bits.length : k == 2 ? word > 0 : word + 1 < wide;
+                boolean inside = k == 0 ? row > 0 : k == 1 ? i + wide < left.size() : k == 2 ? word > 0 : word + 1 < wide;
                 at[n] = i + (k == 0 ? -wide : k == 1 ? wide : k == 2 ? -1 : 1);
                 from[n] = !inside ? 0L : left.bits[at[n]] & (k < 2 ? found : k == 2 ? found << 63 : found >>> 63);
                 n += from[n] != 0L ? 1 : 0;
@@ -675,6 +678,9 @@ final class RouteChainMap {
         seen.from = node == start && map.start >= 0 ? map.start : node.surface;
         if (node == start) {
             if (map.start >= 0) {
+                if (STARTS_SPRUNG && map.origin.motionY > PlanReach.BOUNCE) {
+                    reach.bounce(map.start, 0, map.origin(), map.origin.motionY, LONGEST);
+                }
                 reach.leave(map.start, 0, map.origin(), LONGEST);
                 seen.stand(on(map.start, map.origin.posX, map.origin.posZ), 0);
             } else {
@@ -1188,7 +1194,7 @@ final class RouteChainMap {
     }
 
     void fronts(Predicate<Hop> dead) {
-        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0);
+        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : lengthened(hop.ticks), node -> 0.0);
         for (Node node : nodes) {
             node.front = left[node.id];
         }
@@ -1557,6 +1563,10 @@ final class RouteChainMap {
     private static AABB around(AABB a, AABB b) {
         return new AABB(new Vec3dCore(Math.min(a.min.x, b.min.x), a.min.y, Math.min(a.min.z, b.min.z)),
                 new Vec3dCore(Math.max(a.max.x, b.max.x), a.max.y, Math.max(a.max.z, b.max.z)));
+    }
+
+    static double lengthened(double ticks) {
+        return ticks + FAR_HOPS * Math.max(0.0, ticks - FAR_FROM);
     }
 
     AABB place(Node node) {

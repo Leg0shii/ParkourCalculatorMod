@@ -1,0 +1,92 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
+import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
+import de.legoshi.parkourcalc.core.fastsim.FastWorld;
+import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class RouteChainPiecesTest {
+
+    private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
+    private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
+    private static final double STANDING = -0.0784000015258789;
+    private static final double EDGE = 0.95;
+    private static final int BLOCKS = 4;
+    private static final int GAP = 4;
+    private static final int HOP = 12;
+    private static final int LONG = 200;
+    private static final long LONGEST_NANOS = 20_000_000_000L;
+
+    @Test
+    public void aHopOnTheSpotIsTakenOutOfALongerRoute() {
+        FastWorld world = new FastWorld(-6, -4, -6, 8, 12, BLOCKS * GAP + 6);
+        for (int x = -6; x < 8; x++) {
+            for (int z = -6; z < BLOCKS * GAP + 6; z++) {
+                for (int y = -4; y < 12; y++) {
+                    world.set(x, y, z, z >= 0 && z % GAP == 0 && z < BLOCKS * GAP && x == 0 && y == 0 ? STONE : AIR);
+                }
+            }
+        }
+        FastPlayer start = new FastPlayer();
+        Movement189 movement = new Movement189(world);
+        movement.setPosition(start, 0.5, 1.0, 0.5);
+        start.onGround = true;
+        start.motionY = STANDING;
+        int last = (BLOCKS - 1) * GAP;
+        RouteGoal goal = new RouteChainSeams.Landing(new AABB(new Vec3dCore(-0.3, 1.0, last - 0.3), new Vec3dCore(1.3, 1.0, last + 1.3)));
+        FastPlayer player = start.copy();
+        int[] keys = new int[LONG];
+        int ticks = 0;
+        while (ticks < HOP || !WaveRoute.reach(goal).reached(player)) {
+            boolean edge = player.onGround && (player.posZ + 0.3) % GAP > EDGE;
+            keys[ticks] = ticks < HOP ? ticks == 0 ? FastMovement.JUMP : 0 : FastMovement.W | FastMovement.SPRINT | (edge ? FastMovement.JUMP : 0);
+            movement.tick(player, keys[ticks++]);
+            assertTrue("fell at " + ticks, player.posY > 0.9 && ticks < LONG);
+        }
+        keys = Arrays.copyOf(keys, ticks);
+        float[] yaws = new float[ticks];
+        long began = System.nanoTime();
+        BooleanSupplier over = () -> System.nanoTime() - began > LONGEST_NANOS;
+        RouteChainMap map = new RouteChainMap(world, null, start, Collections.singletonList(goal.region()), 1, over);
+        map.aim(goal.region());
+        int[] shortest = {ticks};
+        RouteChainPieces pieces = new RouteChainPieces(t -> world, goal, over, (k, y) -> {
+            FastPlayer[] found = states(world, start, k, y);
+            assertTrue(WaveRoute.reach(goal).reached(found[k.length]));
+            shortest[0] = Math.min(shortest[0], k.length);
+        });
+        assertFalse(pieces.due());
+        pieces.meet(keys, yaws, states(world, start, keys, yaws));
+        assertTrue(pieces.due());
+        while (pieces.due() && !over.getAsBoolean()) {
+            pieces.step(map);
+        }
+        assertTrue(pieces.note(), shortest[0] <= ticks - HOP + 2);
+        pieces.meet(keys, yaws, states(world, start, keys, yaws));
+        assertFalse(pieces.due());
+    }
+
+    private static FastPlayer[] states(FastWorld world, FastPlayer start, int[] keys, float[] yaws) {
+        FastPlayer[] out = new FastPlayer[keys.length + 1];
+        Movement189 movement = Movement189.on(world);
+        FastPlayer player = start.copy();
+        out[0] = player.copy();
+        for (int t = 0; t < keys.length; t++) {
+            player.yaw = yaws[t];
+            movement.tick(player, keys[t]);
+            out[t + 1] = player.copy();
+        }
+        return out;
+    }
+}
