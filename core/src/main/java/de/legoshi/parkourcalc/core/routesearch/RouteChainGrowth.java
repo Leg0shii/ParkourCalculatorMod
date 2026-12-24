@@ -4,12 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 
 final class RouteChainGrowth {
 
     private static final long FIRST_NANOS = Long.getLong("pkc.route.chainGrowsAfterMs", 6000L) * 1_000_000L;
     private static final long NEXT_NANOS = Long.getLong("pkc.route.chainGrowsEveryMs", 1500L) * 1_000_000L;
     private static final long LEAVES_NANOS = Long.getLong("pkc.route.chainGrownLeaveMs", 5000L) * 1_000_000L;
+
+    private static final int WADERS = Integer.getInteger("pkc.route.chainWaders", 4);
 
     private final RouteChain.Config config;
     private final Runnable worker;
@@ -29,7 +32,7 @@ final class RouteChainGrowth {
         this.next = config.growsSoon ? began : began + FIRST_NANOS;
     }
 
-    void looks(int ticks) {
+    void looks(int ticks, BooleanSupplier wades) {
         if (ticks > 0) {
             if (ticks != shortest) {
                 shortest = ticks;
@@ -37,8 +40,13 @@ final class RouteChainGrowth {
             }
             return;
         }
-        if (config.growsTo > config.threads && System.nanoTime() - next > 0L) {
-            grows();
+        if (System.nanoTime() - next > 0L) {
+            if (config.growsTo > 0 && config.growsTo < WADERS && wades.getAsBoolean()) {
+                config.growsTo = WADERS;
+            }
+            if (config.growsTo > config.threads) {
+                grows();
+            }
         }
     }
 

@@ -43,7 +43,7 @@ final class RouteAtlasFeed {
     private int hastened;
     private static final boolean TIES = !"false".equals(System.getProperty("pkc.atlas.ties"));
     private static final double HELD = 0.005;
-    private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 120L);
+    private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 160L);
     private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
     private static final long SLICE = 200_000_000L;
     private static final int TARGET = 400;
@@ -69,6 +69,7 @@ final class RouteAtlasFeed {
     private volatile long until;
     private volatile long spent;
     private volatile long moved;
+    private volatile boolean beaten;
     private volatile boolean dry;
     private double nearest = Double.POSITIVE_INFINITY;
     private int fed;
@@ -88,7 +89,7 @@ final class RouteAtlasFeed {
     }
 
     boolean due(long others) {
-        double share = spent - moved < QUIET * 1.0e9 ? SHARE : TIRED;
+        double share = !beaten || spent - moved < QUIET * 1.0e9 ? SHARE : TIRED;
         return !dry && !busy.get() && spent < FIRST * 1.0e9 + share / (1.0 - share) * others;
     }
 
@@ -147,8 +148,11 @@ final class RouteAtlasFeed {
             lost += lands ? 0 : 1;
             nearest = Math.min(nearest, label.left);
             moved = spent;
-            note.accept(String.format(Locale.ROOT, "atlas %s %d left %.0f after %.2f s%s", lands ? "feeds" : "loses", label.tick, label.left, spent / 1.0e9, search.ticks(label)));
+            beaten = false;
+            note.accept(String.format(Locale.ROOT, "atlas %s %d left %.0f after %.2f s%s", lands ? "feeds" : "loses", label.tick, label.left, spent / 1.0e9, search.ticks(label)) + climb.onward(label.node));
         };
+        climb.names = READS;
+        climb.note = Boolean.getBoolean("pkc.atlas.asks") ? note : null;
         climb.ends = this::feeds;
         climb.catches = CATCHES ? this::catches : null;
         climb.begins();
@@ -158,6 +162,8 @@ final class RouteAtlasFeed {
         long t0 = WorkClock.nanos();
         nearest = Math.min(nearest, ahead.node.bare);
         given++;
+        beaten = true;
+        moved = spent;
         RouteChain.Stop known = ahead;
         while (known != null && !read.containsKey(known)) {
             known = known.before;
@@ -195,7 +201,7 @@ final class RouteAtlasFeed {
         if (READS) {
             climb.note = note;
             climb.replays(label);
-            climb.note = null;
+            climb.note = Boolean.getBoolean("pkc.atlas.asks") ? note : null;
         }
         if (label.tick == ahead.tick) {
             read.put(ahead, label);
@@ -263,8 +269,8 @@ final class RouteAtlasFeed {
                 note.accept(String.format(Locale.ROOT, "hastened %d v %.3f %.3f %s", at.tick, there.player.motionX, there.player.motionZ, hangs));
             }
         }
-        for (int back = 0; back < BACK && !hangs && from.before != null && from.surface >= 0 && from.bounce <= 0.0 && !over.getAsBoolean(); back++) {
-            there = landed(from);
+        for (int back = 0; back < BACK && !hangs && from != null && from.surface >= 0 && from.bounce <= 0.0 && !over.getAsBoolean(); back++) {
+            there = from.before == null ? starts(from) : landed(from);
             pads.add(0, RouteTailSpeed.grown(climb.chain.place(from.node), climb.chain.together(from.node)));
             if (there != null) {
                 List<AABB> own = new ArrayList<AABB>(pads);
@@ -284,6 +290,11 @@ final class RouteAtlasFeed {
         moved = hangs ? spent : moved;
         catchNanos += WorkClock.nanos() - t0;
         note.accept(String.format(Locale.ROOT, "atlas %s ladder %d %d from %d in %.2f s%s", hangs ? "hangs on" : "misses", ladder.x, ladder.z, at.tick, (WorkClock.nanos() - t0) / 1.0e9, search.ticks(at)));
+    }
+
+    private Landed starts(RouteOrderLabel from) {
+        RouteChain.Stop root = root(from.x);
+        return root == null ? new Landed(origin, new int[0], new float[0]) : new Landed(root.player, RouteChain.keys(root), RouteChain.yaws(root));
     }
 
     private static AABB holding(AABB pad, FastPlayer p) {
@@ -313,7 +324,7 @@ final class RouteAtlasFeed {
                 taker.take(arrival.player, joined(from.keys, arrival.keys), joined(from.yaws, arrival.yaws));
             });
             if (READS) {
-                note.accept(String.format(Locale.ROOT, "catch from %d at %.3f %.3f %.3f v %.3f %.3f floor %.0f pads %d: %s miss %.3f bound %.3f asked %d work %d", tick, from.player.posX, from.player.posY, from.player.posZ, from.player.motionX, from.player.motionZ, floor, all.size(), out[0], run.miss, run.bound, run.asked, run.work));
+                note.accept(String.format(Locale.ROOT, "catch from %d at %.3f %.3f %.3f v %.3f %.3f floor %.0f pads %d: %s miss %.3f bound %.3f asked %d work %d own %.3f %.3f %.3f %.3f y %.2f", tick, from.player.posX, from.player.posY, from.player.posZ, from.player.motionX, from.player.motionZ, floor, all.size(), out[0], run.miss, run.bound, run.asked, run.work, pads.get(0).min.x, pads.get(0).max.x, pads.get(0).min.z, pads.get(0).max.z, pads.get(0).max.y));
             }
         }
         return out[0];
