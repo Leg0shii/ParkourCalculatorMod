@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 
 final class PlanHangs {
 
@@ -29,6 +30,7 @@ final class PlanHangs {
     private static final double SAME = 1.0e3;
     private static final int MOST_WAYS = 2;
 
+    private static final Way[] NO_WAYS = new Way[0];
     private static final int MOST_ARCS = 4096;
     private static final Map<Double, Arc> ARCS = new ConcurrentHashMap<Double, Arc>();
 
@@ -72,10 +74,11 @@ final class PlanHangs {
     final double height;
     final double motion;
     private final Arc arc;
-    private final Map<Integer, List<Way>> ways = new ConcurrentHashMap<Integer, List<Way>>();
-    private final Map<Integer, List<Way>> rough = new ConcurrentHashMap<Integer, List<Way>>();
     private final Map<Integer, List<Way>> apart = new ConcurrentHashMap<Integer, List<Way>>();
     private final Map<Integer, PlanAcross.Held> held = new ConcurrentHashMap<Integer, PlanAcross.Held>();
+
+    private volatile AtomicReferenceArray<AtomicReferenceArray<Way[]>> spanning;
+    private volatile AtomicReferenceArray<AtomicReferenceArray<Way[]>> every;
 
     PlanHangs(double height, double motion) {
         this.height = height;
@@ -90,32 +93,70 @@ final class PlanHangs {
         return sneaks && motion < 0.0 ? 0.0 : Math.max(PlanReach.settled(motion), -PlanReach.SLIDE);
     }
 
-    List<Way> ways(int ticks) {
-        List<Way> known = ways.get(ticks);
+    Way[] spanning(int ladder, int ticks, PlanMap map) {
+        AtomicReferenceArray<AtomicReferenceArray<Way[]>> all = spanning;
+        if (all == null) {
+            all = new AtomicReferenceArray<AtomicReferenceArray<Way[]>>(map.ladders.length);
+            spanning = all;
+        }
+        return known(all, ladder, ticks, map, true);
+    }
+
+    Way[] every(int ladder, int ticks, PlanMap map) {
+        AtomicReferenceArray<AtomicReferenceArray<Way[]>> all = every;
+        if (all == null) {
+            all = new AtomicReferenceArray<AtomicReferenceArray<Way[]>>(map.ladders.length);
+            every = all;
+        }
+        return known(all, ladder, ticks, map, false);
+    }
+
+    private Way[] known(AtomicReferenceArray<AtomicReferenceArray<Way[]>> all, int ladder, int ticks, PlanMap map, boolean once) {
+        AtomicReferenceArray<Way[]> row = all.get(ladder);
+        if (row == null) {
+            row = new AtomicReferenceArray<Way[]>(MOST_TICKS + 1);
+            all.set(ladder, row);
+        }
+        Way[] known = row.get(ticks);
         if (known == null) {
-            known = new ArrayList<Way>();
-            for (Way way : arc.ways(ticks)) {
-                known.add(new Way(way.presses, height + way.height, way.motion));
-            }
-            ways.put(ticks, known);
+            known = spanning(map.ladders[ladder], ticks, map, once);
+            row.set(ticks, known);
         }
         return known;
     }
 
-    List<Way> rough(int ticks, PlanMap map) {
-        List<Way> known = rough.get(ticks);
-        if (known == null) {
-            Map<Integer, Way> out = new LinkedHashMap<Integer, Way>();
-            for (Way way : arc.ways(ticks)) {
-                int at = PlanReach.rounded(height + way.height, map);
-                if (!out.containsKey(at)) {
-                    out.put(at, new Way(way.presses, height + way.height, way.motion));
-                }
+    private Way[] spanning(PlanLadder ladder, int ticks, PlanMap map, boolean once) {
+        List<Way> ways = arc.ways(ticks);
+        List<Way> out = new ArrayList<Way>(2);
+        int[] heights = new int[once ? ways.size() : 0];
+        for (int i = 0; i < ways.size(); i++) {
+            Way way = ways.get(i);
+            double at = height + way.height;
+            if (once) {
+                heights[i] = PlanReach.rounded(at, map);
             }
-            known = new ArrayList<Way>(out.values());
-            rough.put(ticks, known);
+            if (ladder.spans(at) && !(once && told(heights, i))) {
+                out.add(new Way(way.presses, at, way.motion));
+            }
         }
-        return known;
+        return out.isEmpty() ? NO_WAYS : out.toArray(new Way[0]);
+    }
+
+    private static boolean told(int[] heights, int at) {
+        for (int i = 0; i < at; i++) {
+            if (heights[i] == heights[at]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    List<Way> ways(int ticks) {
+        List<Way> out = new ArrayList<Way>();
+        for (Way way : arc.ways(ticks)) {
+            out.add(new Way(way.presses, height + way.height, way.motion));
+        }
+        return out;
     }
 
     List<Way> apart(int ticks, double lowest) {
@@ -126,8 +167,11 @@ final class PlanHangs {
     private synchronized List<Way> parted(int ticks, double lowest) {
         for (int made = apart.size(); made <= ticks; made++) {
             Map<Integer, Way> out = new LinkedHashMap<Integer, Way>();
-            for (Way way : ways(made)) {
-                out.putIfAbsent(PlanReach.coarse(way.height, lowest), way);
+            for (Way way : arc.ways(made)) {
+                int at = PlanReach.coarse(height + way.height, lowest);
+                if (!out.containsKey(at)) {
+                    out.put(at, new Way(way.presses, height + way.height, way.motion));
+                }
             }
             apart.put(made, new ArrayList<Way>(out.values()));
         }
