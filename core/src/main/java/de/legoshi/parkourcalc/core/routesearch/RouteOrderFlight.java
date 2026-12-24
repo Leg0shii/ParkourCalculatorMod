@@ -276,27 +276,42 @@ final class RouteOrderFlight {
             });
         }
 
-        private static boolean met(List<double[]> met, double[] b) {
-            for (double[] other : met) {
-                if (other == b || same(other, b)) {
+        private static boolean met(List<double[]> met, long[] marks, long mark, double[] b) {
+            for (int i = 0; i < met.size(); i++) {
+                if (marks[i] == mark && same(met.get(i), b)) {
                     return true;
                 }
             }
             return false;
         }
 
+        private static long mark(double[] b) {
+            long out = 0L;
+            for (int i = 0; i < 4; i++) {
+                out = out * 0x9E3779B97F4A7C15L + Double.doubleToRawLongBits(b[i] + 0.0);
+            }
+            return out;
+        }
+
         void spread(RouteOrderLabel.Turn turn, List<RouteOrderLabel.Turn> out) {
             double[] path = turn.block;
             List<double[]> met = new ArrayList<double[]>();
+            long[] marks = new long[64];
             for (int dx = -AROUND; dx <= AROUND; dx++) {
                 for (int dz = -AROUND; dz <= AROUND; dz++) {
                     double[] rung = Double.isNaN(path[5]) ? null : rung(path[0] + dx, path[1] + dz, path[5]);
                     List<double[]> all = at(path[0] + dx, path[1] + dz);
                     for (int i = 0; i < all.size() + (rung == null ? 0 : 1); i++) {
                         double[] b = i < all.size() ? all.get(i) : rung;
-                        if (b[4] >= path[4] + BODY - SAME || b[5] <= path[3] + SAME || met(met, b)) {
+                        if (b[4] >= path[4] + BODY - SAME || b[5] <= path[3] + SAME) {
                             continue;
                         }
+                        long mark = mark(b);
+                        if (met(met, marks, mark, b)) {
+                            continue;
+                        }
+                        marks = met.size() == marks.length ? Arrays.copyOf(marks, 2 * marks.length) : marks;
+                        marks[met.size()] = mark;
                         met.add(b);
                         out.add(new RouteOrderLabel.Turn(turn.tick, b, RouteOrderFlight.nearestSide(b, path)));
                         out.add(new RouteOrderLabel.Turn(turn.tick, b, RouteOrderDual.SIDES + crossing(b, path)));
