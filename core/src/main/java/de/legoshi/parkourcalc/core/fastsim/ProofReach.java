@@ -31,6 +31,8 @@ final class ProofReach {
     private static final int ASKS = -1;
     private static final double LARGEST_FALL = 3.92;
     private static final double[] NOTHING = new double[0];
+    private static final int ALIKE = 1 << 12;
+    private final AtomicReferenceArray<double[]> alike;
     private static final ThreadLocal<double[][]> MERGING = new ThreadLocal<double[][]>();
 
     private final ExactBlocksEffects effects;
@@ -124,6 +126,7 @@ final class ProofReach {
         this.effects = effects;
         fastest = Math.max(3.0, 1.5 * effects.iceSpeed);
         longest = ticks;
+        alike = ticks > 0 ? new AtomicReferenceArray<double[]>(ALIKE) : null;
         this.map = map;
         this.goalHeight = goalHeight;
         this.goalTolerance = goalTolerance;
@@ -314,8 +317,19 @@ final class ProofReach {
             boolean here = key == free || goalHere(y, key.ground, key.loose);
             found = ticks > 0 ? led(ways(key), ticks - 1, here) : here ? new double[2] : NOTHING;
         }
+        found = shared(found);
         key.lines.set(ticks, found);
         return found;
+    }
+
+    private double[] shared(double[] made) {
+        if (made.length == 0 || alike == null) return made;
+        int hash = Arrays.hashCode(made);
+        int at = (hash ^ hash >>> 15) & ALIKE - 1;
+        double[] known = alike.get(at);
+        if (known != null && Arrays.equals(known, made)) return known;
+        alike.set(at, made);
+        return made;
     }
 
     private Way[] ways(Key key) {

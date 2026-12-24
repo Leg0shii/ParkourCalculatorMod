@@ -3,14 +3,17 @@ package de.legoshi.parkourcalc.core.routesearch;
 import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 final class RouteBeamRoom<C> {
 
     static final boolean SHARED = !"false".equals(System.getProperty("pkc.route.beamRoom"));
     static final int WORTH = 1024;
     private static final int SIZES = 32;
-    private static final long MOST_BYTES = Long.getLong("pkc.route.beamRoomBytes", 48L << 20);
+    private static final long MOST_BYTES = Long.getLong("pkc.route.beamRoomBytes", 24L << 20);
 
+    private static final int QUIET_SWEEPS = 4;
+    private static final AtomicLong HELD = new AtomicLong();
     private static final Map<ThreadGroup, RouteBeamRoom<?>> ROOMS = new WeakHashMap<ThreadGroup, RouteBeamRoom<?>>();
 
     private final ArrayDeque<C> blocks = new ArrayDeque<C>();
@@ -19,6 +22,8 @@ final class RouteBeamRoom<C> {
     private final ArrayDeque<?>[] doubles = new ArrayDeque<?>[SIZES];
     private final int blockBytes;
     private long bytes;
+    private boolean touched = true;
+    private int quiet;
 
     private RouteBeamRoom(int blockBytes) {
         this.blockBytes = blockBytes;
@@ -54,6 +59,25 @@ final class RouteBeamRoom<C> {
         }
     }
 
+    static void sweep() {
+        synchronized (ROOMS) {
+            long all = 0L;
+            for (RouteBeamRoom<?> room : ROOMS.values()) {
+                all += room.rest();
+            }
+            HELD.set(all);
+        }
+    }
+
+    private synchronized long rest() {
+        quiet = touched ? 0 : quiet + 1;
+        touched = false;
+        if (quiet >= QUIET_SWEEPS && bytes > 0L) {
+            clear();
+        }
+        return bytes;
+    }
+
     synchronized void clear() {
         blocks.clear();
         for (int i = 0; i < SIZES; i++) {
@@ -61,7 +85,7 @@ final class RouteBeamRoom<C> {
             ints[i].clear();
             doubles[i].clear();
         }
-        bytes = 0L;
+        holds(-bytes);
     }
 
     static int size(int least) {
@@ -69,8 +93,9 @@ final class RouteBeamRoom<C> {
     }
 
     synchronized C block() {
+        touched = true;
         C out = blocks.pollLast();
-        bytes -= out == null ? 0 : blockBytes;
+        holds(out == null ? 0L : -blockBytes);
         return out;
     }
 
@@ -126,8 +151,9 @@ final class RouteBeamRoom<C> {
     }
 
     private synchronized Object take(ArrayDeque<?>[] from, int size, long each) {
+        touched = true;
         Object out = from[Integer.numberOfTrailingZeros(size)].pollLast();
-        bytes -= out == null ? 0L : size * each;
+        holds(out == null ? 0L : -size * each);
         return out;
     }
 
@@ -139,10 +165,16 @@ final class RouteBeamRoom<C> {
     }
 
     private boolean keeps(long more) {
-        if (bytes + more > MOST_BYTES) {
+        touched = true;
+        if (HELD.get() + more > MOST_BYTES) {
             return false;
         }
-        bytes += more;
+        holds(more);
         return true;
+    }
+
+    private void holds(long more) {
+        bytes += more;
+        HELD.addAndGet(more);
     }
 }

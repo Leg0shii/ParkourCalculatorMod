@@ -25,7 +25,7 @@ import java.util.Map;
 
 final class RouteHelperWire {
 
-    static final int VERSION = 6;
+    static final int VERSION = 7;
     static final int READY = 1;
     static final int WARM = 2;
     static final int PRESS = 3;
@@ -39,6 +39,9 @@ final class RouteHelperWire {
     static final int ALIVE = 11;
     static final int FREE = 12;
     static final int PAUSE = 13;
+    static final int CALM = 14;
+    static final int CALMED = 15;
+    static final int CALM_STOP = 16;
     private static final int MOST_BYTES = 1 << 28;
 
     interface Writer {
@@ -473,7 +476,7 @@ final class RouteHelperWire {
         if (c.getRefTick() != null) out.writeInt(c.getRefTick());
     }
 
-    private static Constraint constraint(DataInputStream in) throws IOException {
+    static Constraint constraint(DataInputStream in) throws IOException {
         Constraint.Field field = Constraint.Field.values()[in.readInt()];
         Constraint.Op op = Constraint.Op.values()[in.readInt()];
         double value = in.readDouble();
