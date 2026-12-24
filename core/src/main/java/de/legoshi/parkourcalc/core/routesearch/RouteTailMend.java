@@ -6,6 +6,8 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -17,18 +19,22 @@ final class RouteTailMend {
     }
 
     private static final long SLICE_NANOS = 200_000_000L;
-    private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 12_000L) * 1_000_000L;
+    private static final long LATE_NANOS = Long.getLong("pkc.route.chainMendMs", 7_000L) * 1_000_000L;
     private static final long AHEAD_NANOS = Long.getLong("pkc.route.chainAheadMs", 3_000L) * 1_000_000L;
     static final int TURN = 8;
     private static final boolean PASSES = !"false".equals(System.getProperty("pkc.route.chainPasses"));
     private static final double SHARE = Double.parseDouble(System.getProperty("pkc.route.chainMendShare", "0.5"));
-    private static final int NEARLY = Integer.getInteger("pkc.route.chainMendNearly", 4);
+    private static final int NEARLY = Integer.getInteger("pkc.route.chainMendNearly", 10);
     private static final double REST = 0.25;
+    private static final boolean IN_TIME = !"false".equals(System.getProperty("pkc.route.chainPassesInTime"));
     private static final double MOST_LATE = 0.15;
     private static final boolean AHEAD = !"false".equals(System.getProperty("pkc.route.chainMendsAhead"));
     private static final int LEAST_AHEAD = 30;
+    private static final long HOLD_NANOS = Long.getLong("pkc.route.chainMendHoldMs", 2_000L) * 1_000_000L;
+    private static final boolean WIDENS = !"false".equals(System.getProperty("pkc.route.chainMendWidens"));
     private static final boolean NARROW = !"false".equals(System.getProperty("pkc.route.chainMendsNarrow"));
     private static final double BESIDE = 1.5;
+    private static final boolean PAIRS = !"false".equals(System.getProperty("pkc.route.chainMendPairs"));
 
     private final FastWorld world;
     private final FastWorld[] timeline;
@@ -49,8 +55,14 @@ final class RouteTailMend {
     private double latest;
     private int running;
     private long spent;
+    private long gained;
     private volatile long until;
     private String rests = "";
+    private RouteChainMap.Node missed;
+    private double missedBy;
+    private RouteTailMend second;
+    private final Deque<RouteTailMend> picked = new ArrayDeque<RouteTailMend>();
+    private int turn;
 
     RouteTailMend(FastWorld world, FastWorld[] timeline, FastPlayer origin, RouteChainMap map, int threads, BooleanSupplier over, BooleanSupplier full, Mended mended) {
         this.world = world;
@@ -63,11 +75,25 @@ final class RouteTailMend {
         this.mended = mended;
     }
 
+    RouteTailMend paired() {
+        second = PAIRS ? new RouteTailMend(world, timeline, origin, map, threads, over, full, mended) : null;
+        return this;
+    }
+
     synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
         return late(at, by, keys, yaws, MOST_LATE);
     }
 
     synchronized boolean late(RouteChainMap.Node at, double by, int[] keys, float[] yaws, double most) {
+        boolean beside = second != null && at != node && (second.at(at) || node != null && ticks > latest && at.left < node.left);
+        return beside ? second.lateHere(at, by, keys, yaws, most) : lateHere(at, by, keys, yaws, most);
+    }
+
+    private synchronized boolean at(RouteChainMap.Node other) {
+        return node == other;
+    }
+
+    private synchronized boolean lateHere(RouteChainMap.Node at, double by, int[] keys, float[] yaws, double most) {
         boolean further = lateAt == null || at.left < lateAt.left || at == lateAt && keys.length < lateKeys.length;
         if (further && keys.length > by && keys.length - by <= most * keys.length) {
             lateAt = at;
@@ -89,17 +115,43 @@ final class RouteTailMend {
         if (node != null && ticks > latest && at.left >= node.left) {
             return false;
         }
-        return begins(at, by, keys, yaws);
+        return !holds() && begins(at, by, keys, yaws);
+    }
+
+    private boolean holds() {
+        return node == null && missed != null || HOLD_NANOS > 0L && node != null && System.nanoTime() - gained < HOLD_NANOS;
+    }
+
+    synchronized boolean moves() {
+        if (second != null && second.moves()) {
+            return true;
+        }
+        boolean waits = (second == null || !second.at(lateAt)) && HOLD_NANOS > 0L && node != null && lateAt != null && lateAt != node && lateAt.left < node.left && lateKeys.length > lateBy;
+        return waits && !holds() && lateKeys.length < tired.getOrDefault(lateAt, Integer.MAX_VALUE) && begins(lateAt, lateBy, lateKeys, lateYaws);
+    }
+
+    synchronized RouteChainMap.Node misses() {
+        RouteChainMap.Node out = node == null ? missed : null;
+        missed = null;
+        if (out == null && second != null) {
+            out = second.misses();
+            missedBy = out == null ? missedBy : second.missedBy();
+        }
+        return out;
+    }
+
+    synchronized double missedBy() {
+        return missedBy;
     }
 
     synchronized boolean ahead(RouteChainMap.Node at, double by, int[] keys, float[] yaws) {
         boolean further = AHEAD && keys.length >= LEAST_AHEAD && (node == null || at.left < node.left) && keys.length < tired.getOrDefault(at, Integer.MAX_VALUE);
-        return further && begins(at, by, keys, yaws);
+        return further && !holds() && (second == null || !second.at(at)) && begins(at, by, keys, yaws);
     }
 
     synchronized boolean freshens() {
-        if (node != null || lateAt == null || lateKeys.length <= lateBy) {
-            return false;
+        if (node != null || lateAt == null || lateKeys.length <= lateBy || second != null && second.at(lateAt)) {
+            return second != null && second.freshens();
         }
         tired.remove(lateAt);
         return begins(lateAt, lateBy, lateKeys, lateYaws);
@@ -114,20 +166,41 @@ final class RouteTailMend {
         config.cancelled = () -> over.getAsBoolean() || node != at || System.nanoTime() > until;
         config.full = full;
         config.onRoute = (k, y) -> sooner(at, k, y);
-        RouteChainSeams next = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(NARROW ? asFar(at) : map.whole(at)), config);
-        next.map(map.map, map.fallen, map);
+        RouteChainMap.Node had = node;
+        rests += node == null ? "" : ", left " + map.name(node) + " at " + ticks + " for " + Math.round(latest);
+        int hadTicks = ticks;
+        double hadLatest = latest;
+        long hadSpent = spent;
+        long hadUntil = until;
+        RouteChainSeams next = seams(NARROW ? asFar(at) : map.whole(at), config);
         node = at;
         ticks = keys.length;
         latest = by;
         spent = 0L;
+        gained = System.nanoTime();
         renew();
-        seams = next;
-        if (!next.add(keys, yaws)) {
-            tired.put(at, 0);
-            leave();
+        boolean plays = next.add(keys, yaws);
+        if (!plays && NARROW && WIDENS) {
+            next = seams(map.whole(at), config);
+            plays = next.add(keys, yaws);
+        }
+        if (!plays) {
+            tired.put(at, WIDENS ? keys.length : 0);
+            node = had;
+            ticks = hadTicks;
+            latest = hadLatest;
+            spent = hadSpent;
+            until = hadUntil;
             return false;
         }
+        seams = next;
         return true;
+    }
+
+    private RouteChainSeams seams(AABB goal, RouteChainSeams.Config config) {
+        RouteChainSeams out = new RouteChainSeams(world, timeline, origin, new RouteChain.Landing(goal), config);
+        out.map(map.map, map.fallen, map);
+        return out;
     }
 
     private AABB asFar(RouteChainMap.Node at) {
@@ -141,8 +214,11 @@ final class RouteTailMend {
         return out;
     }
 
-    synchronized void reached(RouteChain.Stop stop) {
-        if (PASSES && node != null && ticks > latest && stop.node != node && stop.node.bare < node.bare && through(stop)) {
+    synchronized void reached(RouteChain.Stop stop, boolean timely) {
+        if (second != null) {
+            second.reached(stop, timely);
+        }
+        if (PASSES && (timely || !IN_TIME) && node != null && ticks > latest && stop.node != node && stop.node.bare < node.bare && through(stop)) {
             tired.put(node, 0);
             rests += ", passed " + map.name(node) + " after " + spent / 1_000_000L + " ms";
             leave();
@@ -162,7 +238,12 @@ final class RouteTailMend {
     }
 
     synchronized boolean asks() {
-        return node != null && !full.getAsBoolean() && running < Math.max(1, (ticks > latest ? SHARE : REST) * threads);
+        boolean asks = node != null && !full.getAsBoolean() && running() < Math.max(1, (ticks > latest ? SHARE : REST) * threads);
+        return asks || second != null && running() < Math.max(1, SHARE * threads) && second.asks();
+    }
+
+    private synchronized int running() {
+        return running + (second == null ? 0 : second.running());
     }
 
     private void renew() {
@@ -175,10 +256,28 @@ final class RouteTailMend {
     }
 
     synchronized void begins() {
-        running++;
+        boolean other = second != null && !second.at(null) && (node == null || ticks <= latest || ++turn % 2 == 0);
+        if (other) {
+            second.begins();
+        } else {
+            running++;
+        }
+        picked.add(other ? second : this);
     }
 
     void slice() {
+        RouteTailMend next;
+        synchronized (this) {
+            next = picked.poll();
+        }
+        if (next == null || next == this) {
+            sliceHere();
+        } else {
+            next.slice();
+        }
+    }
+
+    private void sliceHere() {
         RouteChainSeams now;
         synchronized (this) {
             now = node == null ? null : seams;
@@ -193,6 +292,8 @@ final class RouteTailMend {
             spent += System.nanoTime() - began;
             if (now == seams && node != null && (System.nanoTime() > until || !more && running == 0 && !now.working())) {
                 tired.put(node, ticks);
+                missed = ticks > latest ? node : null;
+                missedBy = ticks - latest;
                 rests += String.format(java.util.Locale.ROOT, ", rested %s at %d for %.0f after %.1f s", map.name(node), ticks, latest, spent / 1.0e9);
                 leave();
             }
@@ -204,8 +305,10 @@ final class RouteTailMend {
             if (at != node || keys.length >= ticks) {
                 return;
             }
+            rests += " " + ticks + ">" + keys.length;
             ticks = keys.length;
             spent = 0L;
+            gained = System.nanoTime();
             renew();
             if (at == lateAt && ticks < lateKeys.length) {
                 lateKeys = keys;
@@ -226,6 +329,6 @@ final class RouteTailMend {
     }
 
     synchronized String state() {
-        return node == null ? "no mending" + rests : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest) + ", " + spent / 1_000_000L + " ms";
+        return (second == null || second.at(null) && !over.getAsBoolean() ? "" : "beside " + second.state() + ", ") + (node == null ? "no mending" + rests : "mending " + map.name(node) + " " + ticks + " for " + Math.round(latest) + ", " + spent / 1_000_000L + " ms" + (over.getAsBoolean() ? rests : ""));
     }
 }
