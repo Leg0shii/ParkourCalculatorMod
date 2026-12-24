@@ -27,6 +27,7 @@ final class PlanKicks {
         }
     }
 
+    private static final boolean REFUSES = Boolean.getBoolean("pkc.plan.lateKicks");
     private static final int LATE = 2;
     private static final double SAME = 1.0e-3;
     private final Map<List<Integer>, List<Kick>> best = new HashMap<List<Integer>, List<Kick>>();
@@ -44,6 +45,9 @@ final class PlanKicks {
     }
 
     synchronized boolean late(PlanLadder wall, int tick, int height) {
+        if (!REFUSES) {
+            return false;
+        }
         for (Map.Entry<List<Integer>, List<Kick>> e : best.entrySet()) {
             if (e.getKey().get(0) == wall.pool && e.getKey().get(1) == wall.normalX && e.getKey().get(2) == wall.normalZ) {
                 for (Kick k : e.getValue()) {
