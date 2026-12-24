@@ -3675,6 +3675,22 @@ final class RouteOrder {
         }
     }
 
+    private static final class Onward {
+        final PlanReach.Leg leg;
+        final int surface;
+        final int ticks;
+        final PlanCells cells;
+        final double bounce;
+
+        Onward(PlanReach.Leg leg, int surface, int ticks, PlanCells cells, double bounce) {
+            this.leg = leg;
+            this.surface = surface;
+            this.ticks = ticks;
+            this.cells = cells;
+            this.bounce = bounce;
+        }
+    }
+
     private static final class Fall {
         final PlanReach.Leg leg;
         final int surface;
@@ -3911,6 +3927,7 @@ final class RouteOrder {
         final RouteOrderLabel from;
         final List<RouteOrderLabel> out = new ArrayList<RouteOrderLabel>();
         final Map<String, Integer> odd = new HashMap<String, Integer>();
+        private final Map<List<Object>, List<Onward>> onwards = new HashMap<List<Object>, List<Onward>>();
         private int run;
         private boolean all;
         private double[][] real;
@@ -4134,6 +4151,13 @@ final class RouteOrder {
         }
 
         private void chains(PlanReach.Leg leg, int ladder, int tick, double height, double motion) {
+            for (Onward to : onwards.computeIfAbsent(Arrays.<Object>asList(ladder, run + tick, run + last(), height, motion, like), k -> onwards(ladder, tick, height, motion))) {
+                land(leg.then(to.leg, tick - leg.leave), to.surface, tick + to.ticks, to.cells, to.bounce);
+            }
+        }
+
+        private List<Onward> onwards(int ladder, int tick, double height, double motion) {
+            List<Onward> out = new ArrayList<Onward>();
             PlanReach within = new PlanReach(map, new PlanReach.Landings() {
                 @Override
                 public boolean wants(int contact, int later) {
@@ -4167,7 +4191,7 @@ final class RouteOrder {
                         if (at + fall.ticks > last()) {
                             continue;
                         }
-                        Leaving.this.land(leg.then(to, tick - leg.leave), fall.surface, at + fall.ticks, fall.cells, fall.bounce);
+                        out.add(new Onward(to, fall.surface, later + fall.ticks, fall.cells, fall.bounce));
                     }
                     return true;
                 }
@@ -4178,6 +4202,7 @@ final class RouteOrder {
             }, false);
             within.fly(new PlanReach.Leg(PlanMap.NONE, 0, WindowContact.Exit.JUMP), map.strip(ladder, height), 0, height, motion, 0.0, Math.min(FALLS, last() - tick));
             within.idle();
+            return out;
         }
 
         private boolean drops(int touched, int at, double height, double motion, int sooner) {
