@@ -161,6 +161,7 @@ public final class RouteChain {
     private static final boolean GUESSES_ALWAYS = !"false".equals(System.getProperty("pkc.route.chainGuessesAlways"));
     private static final boolean REFUSES = Boolean.getBoolean("pkc.route.exactRefuses");
     private static final int REFUSALS = 2;
+    private static final double EXACT_RISE = 1.2523;
     private static final double REFUSED_FAR = 0.5;
     private static final boolean EXACT_ENOUGH = Boolean.getBoolean("pkc.route.exactEnough");
     private static final int GUESS_THREADS = Integer.getInteger("pkc.route.chainGuessThreads", 3);
@@ -1354,7 +1355,7 @@ public final class RouteChain {
                 measured = true;
             }
             told.append(String.format(Locale.ROOT, " exact%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : refused ? "-" : "", (WorkClock.nanos() - sliced) / 1_000_000L, landed < Integer.MAX_VALUE ? 0.0 : run.bound));
-            hopeless = refused;
+            hopeless = refused || EXACT_ENOUGH && !settled() && run.asked == 0 && there.min.y - pad.min.y > EXACT_RISE;
             exacts = landed < Integer.MAX_VALUE;
         }
 
@@ -3765,7 +3766,7 @@ public final class RouteChain {
             notifyAll();
             return;
         }
-        if (REFUSES && leg.hopeless && leg.landed == Integer.MAX_VALUE && leg.to != null) {
+        if (REFUSES && leg.hopeless && leg.landed == Integer.MAX_VALUE && leg.to != null && misses.containsKey(key(leg.from, leg.to))) {
             refused(leg);
         }
         if (!leg.looks && leg.to != null) {
@@ -3921,7 +3922,7 @@ public final class RouteChain {
 
     private void refused(Leg leg) {
         double bound = misses.getOrDefault(key(leg.from, leg.to), 0.0);
-        if (changes(leg) || refusals.merge(key(leg.from.node, leg.to, false), bound > REFUSED_FAR ? REFUSALS : 1, Integer::sum) != REFUSALS && bound <= REFUSED_FAR) {
+        if (altered(leg) || refusals.merge(key(leg.from.node, leg.to, false), bound > REFUSED_FAR ? REFUSALS : 1, Integer::sum) != REFUSALS && bound <= REFUSED_FAR) {
             return;
         }
         if (map.refuses(leg.from.node, leg.to) > 0) {
@@ -4238,6 +4239,18 @@ public final class RouteChain {
         return new AABB(new Vec3dCore(Math.min(p.posX, to.x) - WAIT_NEAR, Math.min(p.posY, to.height) - WAIT_NEAR, Math.min(p.posZ, to.z) - WAIT_NEAR),
                 new Vec3dCore(Math.max(p.posX, to.x) + WAIT_NEAR, Math.max(p.posY, to.height) + WAIT_NEAR, Math.max(p.posZ, to.z) + WAIT_NEAR));
     }
+
+    private boolean altered(Leg leg) {
+        PlanTimed timed = map.map.timed;
+        int now = begins + leg.from.tick;
+        List<Integer> changes = timed == null ? Collections.<Integer>emptyList() : timed.changes(Math.max(0, now - ALTERED), Math.min(timeline.length, now + ALTERED), around(leg.from.player, leg.to));
+        if (!changes.isEmpty()) {
+            note("altered at " + changes + " " + map.name(leg.from.node) + " to " + map.name(leg.to));
+        }
+        return !changes.isEmpty();
+    }
+
+    private static final int ALTERED = 80;
 
     private boolean changes(Leg leg) {
         PlanTimed timed = map.map.timed;
