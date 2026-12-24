@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 
 public final class PlanSearch {
@@ -69,6 +70,7 @@ public final class PlanSearch {
         boolean knownGiven;
         BiPredicate<int[], float[]> accepts;
         public int leastTicks = 1;
+        public IntSupplier refused = () -> 0;
         int mapTicks;
         int spare = -1;
         double dive;
@@ -296,6 +298,7 @@ public final class PlanSearch {
     private final AtomicInteger put = new AtomicInteger();
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
     private final PlanCrew crew;
+    private int sweptUpTo;
     private final long[] leapNanos = new long[2];
     private long leaptNanos;
     private long climbNanos;
@@ -853,7 +856,7 @@ public final class PlanSearch {
         Task task = new Task(Stage.SOLVE, new PlanLevel(first, target, 0, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                search.landing(target, () -> target >= limit || abandoned());
+                search.landing(target, () -> gone(target) || abandoned());
                 if (lengths.get() < limit && target < least + sureExtra()) {
                     add(whole(search, lengths));
                 } else if (SLOW_LOOKS) {
@@ -879,7 +882,7 @@ public final class PlanSearch {
         Task task = new Task(Stage.SOLVE, new PlanLevel(first, target, 0, BY_LADDER), 0) {
             @Override
             void run(PlanSolver solver, Replay replay) {
-                search.landing(target, () -> target >= limit || abandoned());
+                search.landing(target, () -> gone(target) || abandoned());
                 slowed();
             }
         };
@@ -1582,7 +1585,7 @@ public final class PlanSearch {
             if (!lead && work.get() >= crewUntil && !config.crewStays.getAsBoolean()) {
                 return null;
             }
-            if (failure != null || stopped() || config.slices && result.found) {
+            if (failure != null || stopped() || limit - 1 <= config.refused.getAsInt() || config.slices && result.found) {
                 if (!config.slices && !config.pauses) {
                     lanes.forEach(PriorityQueue::clear);
                 }
@@ -1631,7 +1634,18 @@ public final class PlanSearch {
         }
     }
 
+    private boolean gone(int target) {
+        return target >= limit || target <= config.refused.getAsInt();
+    }
+
     private void sweep() {
+        int none = config.refused.getAsInt();
+        if (none > sweptUpTo) {
+            sweptUpTo = none;
+            for (PriorityQueue<Task> lane : lanes) {
+                lane.removeIf(task -> task.level.target <= none && (task.stage == Stage.SCREEN || task.stage == Stage.SOLVE) && !task.whole && task.corner == null && !task.caught);
+            }
+        }
         int now = limit;
         if (SWEEPS && now != swept) {
             swept = now;
@@ -1747,7 +1761,7 @@ public final class PlanSearch {
 
     private PlanSolver solver(Replay replay, int[] current) {
         PlanSolver solver = new PlanSolver(scene, origin, config.end == null ? new WindowRows.Target(target()) : config.end.target(), replay, odds,
-                () -> current[0] >= limit || abandoned());
+                () -> gone(current[0]) || abandoned());
         solver.keepsTurns &= !config.slices;
         return solver;
     }
@@ -1770,7 +1784,7 @@ public final class PlanSearch {
                 PlanRoot root = level.root;
                 int ticks = level.target - root.offset;
                 PlanOrderTree tree = new PlanOrderTree(root.map, alive(level), ticks, root.ways.catches, config.mostOrders << round, config.orderWork << 2 * round,
-                        () -> level.target >= limit || stopped());
+                        () -> gone(level.target) || stopped());
                 tree.grow();
                 listed = tree.work();
                 work.addAndGet(tree.work());
@@ -2118,7 +2132,7 @@ public final class PlanSearch {
         boolean leaps = level.lane == LEAP;
         PlanAlive alive = !leaps && root.offer == null && config.byOrder && (root.guide != null ? config.siftsGuided : root.offset == 0 || root.listed.get() > SIFT_FROM) ? alive(level) : null;
         PlanTree tree = new PlanTree(root.map, alive == null ? root.remaining(ticks) : alive.mask(), root.ways.forward.remainingWithoutLadders(ticks), ticks, root.ways.forward.climbs, root.deadEnds, root.grabs.upTo(ticks), root::refuses, leaps ? PlanLeaps.PLANS : config.mostPlans << round,
-                leaps ? PlanLeaps.WORK : root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round, () -> level.target >= limit || abandoned());
+                leaps ? PlanLeaps.WORK : root.guide == null && config.byOrder ? config.listWork / config.quickList : config.listWork << 2 * round, () -> gone(level.target) || abandoned());
         tree.until = level.target;
         tree.beyond = root.wades ? root.ways.forward.remaining(ticks) : null;
         tree.alive = alive;
@@ -2967,7 +2981,7 @@ public final class PlanSearch {
         private PlanCatchCorners.Desk catches;
 
         PlanCorners.Desk corners() {
-            corners = corners == null ? PlanSearch.this.corners.new Desk(this::plays, () -> level.target >= limit || abandoned()) : corners;
+            corners = corners == null ? PlanSearch.this.corners.new Desk(this::plays, () -> gone(level.target) || abandoned()) : corners;
             return corners;
         }
 
@@ -2975,12 +2989,12 @@ public final class PlanSearch {
             if (by != PlanSearch.this.oddCorners || by == null) {
                 return corners();
             }
-            oddCorners = oddCorners == null ? by.new Desk(this::plays, () -> level.target >= limit || abandoned()) : oddCorners;
+            oddCorners = oddCorners == null ? by.new Desk(this::plays, () -> gone(level.target) || abandoned()) : oddCorners;
             return oddCorners;
         }
 
         PlanCatchCorners.Desk catches() {
-            catches = catches == null ? PlanSearch.this.catches.new Desk(this::plays, () -> level.target >= limit || abandoned()) : catches;
+            catches = catches == null ? PlanSearch.this.catches.new Desk(this::plays, () -> gone(level.target) || abandoned()) : catches;
             return catches;
         }
 
