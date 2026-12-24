@@ -2107,11 +2107,17 @@ public final class RouteChain {
     private RouteAtlasFeed atlas;
 
     private int fedTurn;
+    private double fedFront = Double.POSITIVE_INFINITY;
+    private long fedAt;
 
     private Leg fed() {
         double front = Double.POSITIVE_INFINITY;
         for (Stop stop : stops) {
             front = stop.before != null && usable(stop) ? Math.min(front, stop.node.bare) : front;
+        }
+        if (front < fedFront) {
+            fedFront = front;
+            fedAt = chaining.get();
         }
         Leg best = null;
         double least = Double.POSITIVE_INFINITY;
@@ -2485,7 +2491,8 @@ public final class RouteChain {
         if (lesson != null) {
             return lesson;
         }
-        Leg fed = atlas == null || settled() || ++fedTurn % RouteAtlasFeed.FRONT_TURN == 0 ? null : fed();
+        boolean tired = chaining.get() - fedAt > RouteAtlasFeed.FRONT_TIRED * config.threads * 1.0e9;
+        Leg fed = atlas == null || settled() || ++fedTurn % RouteAtlasFeed.FRONT_TURN == 0 != tired ? null : fed();
         if (fed != null) {
             return fed;
         }

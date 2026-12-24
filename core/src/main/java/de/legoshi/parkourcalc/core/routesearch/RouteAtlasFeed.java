@@ -23,6 +23,7 @@ final class RouteAtlasFeed {
     private static final double TIRED = Double.parseDouble(System.getProperty("pkc.atlas.feedTired", "0.15"));
     private static final double QUIET = Double.parseDouble(System.getProperty("pkc.atlas.feedQuiet", "2.5"));
     static final int FRONT_TURN = Integer.getInteger("pkc.atlas.frontTurn", 3);
+    static final double FRONT_TIRED = Double.parseDouble(System.getProperty("pkc.atlas.frontTired", "4"));
     static final double FRONT_PRICE = Double.parseDouble(System.getProperty("pkc.atlas.frontPrice", "20"));
     static final double FRONT_TRIED = Double.parseDouble(System.getProperty("pkc.atlas.frontTried", "4"));
     private static final boolean READS = Boolean.getBoolean("pkc.atlas.reads");
