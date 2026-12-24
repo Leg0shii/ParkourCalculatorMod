@@ -1,7 +1,9 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.Far;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -18,6 +20,10 @@ final class RouteChainEcho {
     private static final int AROUND = 2;
     private static final int LATER = 2;
     private static final int THROWS = 24;
+    private static final boolean STEERS = !"false".equals(System.getProperty("pkc.route.echoSteers"));
+    private static final int SETTLES = 16;
+    private static final double PULL = 5.0;
+    private static final double NEAR = 0.04;
     private static final double[] WIDTHS = {0.0, 0.5, 1.5, 4.0, 10.0};
 
     private final IntFunction<FastWorld> worlds;
@@ -50,7 +56,71 @@ final class RouteChainEcho {
                 best = played(pressed, bent(turned, WIDTHS[i % WIDTHS.length], random));
             }
         }
-        return best;
+        return best != null || !STEERS || steady < 0 ? best : steered(began, keys, yaws, steady, random);
+    }
+
+    private RouteTailRun.Arrival steered(FastPlayer began, int[] keys, float[] yaws, int steady, Random random) {
+        FastPlayer there = began.copy();
+        for (int t = 0; t <= steady; t++) {
+            tick(there, t, keys[t], yaws[t]);
+        }
+        int key = keys[steady];
+        double push = push(key, yaws[steady]);
+        if (Double.isNaN(push)) {
+            return null;
+        }
+        FastPlayer p = origin.copy();
+        int[] pressed = new int[SETTLES];
+        float[] turned = new float[SETTLES];
+        int rises = 0;
+        for (int t = 0; t < SETTLES; t++) {
+            double x = -StrictMath.sin(push) + PULL * (there.posX - p.posX - p.motionX);
+            double z = StrictMath.cos(push) + PULL * (there.posZ - p.posZ - p.motionZ);
+            pressed[t] = key;
+            turned[t] = yaws[steady] + (float) Angles.deg(turn(StrictMath.atan2(-x, z) - push));
+            double y = p.posY;
+            tick(p, t, key, turned[t]);
+            rises = Math.abs(p.posY - y - RISE) < SAME ? rises + 1 : 0;
+            if (rises >= 2 && Math.hypot(p.posX - there.posX, p.posZ - there.posZ) < NEAR) {
+                return onward(keys, yaws, steady, (int) Math.round((p.posY - there.posY) / RISE), Arrays.copyOf(pressed, t + 1), Arrays.copyOf(turned, t + 1), random);
+            }
+        }
+        return null;
+    }
+
+    private RouteTailRun.Arrival onward(int[] keys, float[] yaws, int steady, int higher, int[] pressed, float[] turned, Random random) {
+        for (int off = 0; off <= 2 * AROUND; off++) {
+            int from = steady + 1 + higher + (off % 2 == 0 ? off / 2 : -(off + 1) / 2);
+            int stays = Math.max(0, steady + 1 - from);
+            int rest = keys.length - Math.max(from, steady + 1);
+            if (rest <= 0) {
+                continue;
+            }
+            int[] all = Arrays.copyOf(pressed, pressed.length + stays + rest);
+            float[] ways = Arrays.copyOf(turned, all.length);
+            Arrays.fill(all, pressed.length, pressed.length + stays, keys[steady]);
+            Arrays.fill(ways, pressed.length, pressed.length + stays, yaws[steady]);
+            System.arraycopy(keys, keys.length - rest, all, all.length - rest, rest);
+            System.arraycopy(yaws, yaws.length - rest, ways, all.length - rest, rest);
+            for (int i = 0; i < THROWS; i++) {
+                RunGroup.check();
+                RouteTailRun.Arrival out = played(all, bent(ways, WIDTHS[i % WIDTHS.length], random));
+                if (out != null) {
+                    return out;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static double push(int key, float yaw) {
+        int ahead = ((key & FastMovement.W) != 0 ? 1 : 0) - ((key & FastMovement.S) != 0 ? 1 : 0);
+        int left = ((key & FastMovement.A) != 0 ? 1 : 0) - ((key & FastMovement.D) != 0 ? 1 : 0);
+        return ahead == 0 && left == 0 ? Double.NaN : Angles.rad(yaw) - StrictMath.atan2(left, ahead);
+    }
+
+    private static double turn(double by) {
+        return StrictMath.atan2(StrictMath.sin(by), StrictMath.cos(by));
     }
 
     private static float[] bent(float[] yaws, double width, Random random) {
