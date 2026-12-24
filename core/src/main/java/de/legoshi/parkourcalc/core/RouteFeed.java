@@ -26,7 +26,7 @@ final class RouteFeed {
     private static final boolean QUICK_SKIPS = "true".equals(System.getProperty("pkc.route.quickSkips"));
     private static final boolean QUICK_PASS = !"false".equals(System.getProperty("pkc.route.quickPass"));
 
-    private static final long LONG_FULL_AFTER_NANOS = Long.getLong("pkc.route.calmLongMs", 10000L) * 1_000_000L;
+    private static final long LONG_FULL_AFTER_NANOS = Long.getLong("pkc.route.calmLongMs", 5000L) * 1_000_000L;
     private static final long LONG_FIRST_AFTER_NANOS = Long.getLong("pkc.route.calmLongFirstMs", 1000L) * 1_000_000L;
     private static final long LONG_SOON_NANOS = Long.getLong("pkc.route.calmLongSoonMs", 0L) * 1_000_000L;
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
