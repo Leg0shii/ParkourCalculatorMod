@@ -715,7 +715,6 @@ final class RouteOrder {
         hoppedBefore.clear();
         Map<List<Object>, RouteOrderLabel> flown = reaches;
         Map<List<Object>, Swap> all = new LinkedHashMap<List<Object>, Swap>();
-        long listing = System.nanoTime();
         List<Map<List<Object>, Swap>> parts = known.stream().map(label -> new LinkedHashMap<List<Object>, Swap>()).collect(Collectors.toList());
         ForkJoinPool crew = new ForkJoinPool(config.threads);
         try {

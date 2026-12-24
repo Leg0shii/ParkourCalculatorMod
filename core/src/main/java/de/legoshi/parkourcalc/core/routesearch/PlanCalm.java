@@ -180,7 +180,6 @@ public final class PlanCalm {
         AtomicReference<Result> lead = new AtomicReference<Result>();
         AtomicReference<Result> near = new AtomicReference<Result>();
         List<Result> faces = new ArrayList<Result>();
-        AtomicLong calmAt = new AtomicLong();
         Result given = new Result();
         given.keys = keys;
         given.yaws = yaws;

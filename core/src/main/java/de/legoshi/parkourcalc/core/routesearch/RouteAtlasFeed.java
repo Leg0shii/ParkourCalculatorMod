@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
-import de.legoshi.parkourcalc.core.concurrent.WorkClock;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
@@ -101,7 +100,7 @@ final class RouteAtlasFeed {
         if (broken || !busy.compareAndSet(false, true)) {
             return false;
         }
-        long t0 = WorkClock.nanos();
+        long t0 = System.nanoTime();
         try {
             until = t0 + SLICE;
             if (climb == null) {
@@ -115,7 +114,7 @@ final class RouteAtlasFeed {
             boolean was = dry;
             dry = climb.dry() && ahead == null;
             if (dry && !was) {
-                note.accept(String.format(Locale.ROOT, "atlas dry after %.2f s", (spent + WorkClock.nanos() - t0) / 1.0e9));
+                note.accept(String.format(Locale.ROOT, "atlas dry after %.2f s", (spent + System.nanoTime() - t0) / 1.0e9));
             }
             return true;
         } catch (CancellationException e) {
@@ -125,7 +124,7 @@ final class RouteAtlasFeed {
             note.accept("atlas broke: " + e + " at " + (e.getStackTrace().length == 0 ? "" : e.getStackTrace()[0]));
             return false;
         } finally {
-            spent += WorkClock.nanos() - t0;
+            spent += System.nanoTime() - t0;
             busy.set(false);
         }
     }
@@ -141,11 +140,11 @@ final class RouteAtlasFeed {
         search.scene.worlds = chain::worldAt;
         search.scene.tells = false;
         climb = new RouteAtlasClimb(search, own);
-        climb.stopped = () -> over.getAsBoolean() || WorkClock.nanos() > until;
+        climb.stopped = () -> over.getAsBoolean() || System.nanoTime() > until;
         climb.further = label -> {
-            long t1 = WorkClock.nanos();
+            long t1 = System.nanoTime();
             boolean lands = feeds(label);
-            landing += WorkClock.nanos() - t1;
+            landing += System.nanoTime() - t1;
             fed += lands ? 1 : 0;
             lost += lands ? 0 : 1;
             nearest = Math.min(nearest, label.left);
@@ -160,7 +159,7 @@ final class RouteAtlasFeed {
     }
 
     private void follows(RouteChain.Stop ahead) {
-        long t0 = WorkClock.nanos();
+        long t0 = System.nanoTime();
         nearest = Math.min(nearest, ahead.node.bare);
         given++;
         beaten = true;
@@ -182,8 +181,8 @@ final class RouteAtlasFeed {
             places[t + 1] = place(at);
         }
         RouteOrderLabel label = search.traced(places, known == null ? null : read.get(known));
-        reading += WorkClock.nanos() - t0;
-        note.accept(String.format(Locale.ROOT, "atlas reads %d of %d left %.0f in %.2f s after %.2f s%s", label == null ? 0 : label.tick, ahead.tick, ahead.node.bare, (WorkClock.nanos() - t0) / 1.0e9, spent / 1.0e9, label == null ? "" : search.ticks(label)));
+        reading += System.nanoTime() - t0;
+        note.accept(String.format(Locale.ROOT, "atlas reads %d of %d left %.0f in %.2f s after %.2f s%s", label == null ? 0 : label.tick, ahead.tick, ahead.node.bare, (System.nanoTime() - t0) / 1.0e9, spent / 1.0e9, label == null ? "" : search.ticks(label)));
         if ((label == null || label.tick < ahead.tick)) {
             RouteOrderLabel root = search.stands(at, places);
             if (root != null) {
@@ -250,7 +249,7 @@ final class RouteAtlasFeed {
         if (at.surface < 0 || at.bounce > 0.0 || !caught.add(Arrays.<Object>asList(at, ladder.x, ladder.z))) {
             return;
         }
-        long t0 = WorkClock.nanos();
+        long t0 = System.nanoTime();
         catching++;
         double height = search.scene.map.surfaces[at.surface].height;
         boolean hangs = false;
@@ -276,8 +275,8 @@ final class RouteAtlasFeed {
             wanted.add(Arrays.asList(ladder.x, ladder.z));
         }
         moved = hangs ? spent : moved;
-        catchNanos += WorkClock.nanos() - t0;
-        note.accept(String.format(Locale.ROOT, "atlas %s ladder %d %d from %d in %.2f s%s", hangs ? "hangs on" : "misses", ladder.x, ladder.z, at.tick, (WorkClock.nanos() - t0) / 1.0e9, search.ticks(at)));
+        catchNanos += System.nanoTime() - t0;
+        note.accept(String.format(Locale.ROOT, "atlas %s ladder %d %d from %d in %.2f s%s", hangs ? "hangs on" : "misses", ladder.x, ladder.z, at.tick, (System.nanoTime() - t0) / 1.0e9, search.ticks(at)));
     }
 
     private Landed starts(RouteOrderLabel from) {
@@ -302,8 +301,8 @@ final class RouteAtlasFeed {
             }
             List<AABB> all = new ArrayList<AABB>(pads);
             all.add(new AABB(new Vec3dCore(ladder.x, floor, ladder.z), new Vec3dCore(ladder.x + 1.0, floor + 1.0, ladder.z + 1.0)));
-            long ends = WorkClock.nanos() + CATCH_NANOS;
-            RouteTailSpeed run = new RouteTailSpeed(t -> chain.worldAt(tick + t), from.player, all, 0, CATCH_WORK, () -> over.getAsBoolean() || WorkClock.nanos() > ends).against(ladder);
+            long ends = System.nanoTime() + CATCH_NANOS;
+            RouteTailSpeed run = new RouteTailSpeed(t -> chain.worldAt(tick + t), from.player, all, 0, CATCH_WORK, () -> over.getAsBoolean() || System.nanoTime() > ends).against(ladder);
             run.landings(1, arrival -> {
                 out[0] = true;
                 taker.take(arrival.player, joined(from.keys, arrival.keys), joined(from.yaws, arrival.yaws));

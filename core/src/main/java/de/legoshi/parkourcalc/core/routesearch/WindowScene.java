@@ -134,8 +134,6 @@ final class WindowScene {
                     if (b.posY > a.posY + SAME_HEIGHT && a.medium == 0) {
                         double top = topBelow(a, i);
                         current.lower = top < -FAR / 2.0 ? null : contact(a.posX, top, a.posZ, i);
-                        if (current.lower == null || !current.lower.supported()) {
-                        }
                     }
                     if (bumped >= 0) {
                         current.ceiling = ceiling(states[bumped + 1].posY, states[bumped].posX, states[bumped].posZ, bumped);
@@ -153,13 +151,8 @@ final class WindowScene {
             WindowContact grab = new WindowContact(states[keys.length].posX, states[keys.length].posY, states[keys.length].posZ);
             grab.endsAtGrab = holds(states[keys.length]);
             grab.ladder = grab.endsAtGrab ? ladder(grab, states, keys, airborne, keys.length) : null;
-            if (grab.ladder == null) {
-            } else {
+            if (grab.ladder != null) {
                 plan.contacts.add(grab);
-            }
-        }
-        for (WindowContact c : plan.contacts) {
-            if (!c.supported()) {
             }
         }
         return plan;

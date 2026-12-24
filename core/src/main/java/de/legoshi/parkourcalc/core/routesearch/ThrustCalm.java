@@ -330,7 +330,7 @@ public final class ThrustCalm implements RouteSmoother {
         plans.clear();
         seen.clear();
         sides.clear();
-        Plan raw = plan(yaw, set);
+        plan(yaw, set);
         split();
     }
 

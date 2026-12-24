@@ -5,8 +5,6 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.WaveSearch;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -15,7 +13,6 @@ public class RouteMemory {
 
     private static final int MOST_ROUTES = 6;
     private static final String ONLY_LOOKS = "turnRate";
-    private static final Field[] STATE = state();
 
     public static final class Request {
         final FastWorld world;
@@ -109,16 +106,6 @@ public class RouteMemory {
         if (search != null) {
             search.close();
         }
-    }
-
-    private static Field[] state() {
-        List<Field> out = new ArrayList<Field>();
-        for (Field field : FastPlayer.class.getFields()) {
-            if (!Modifier.isStatic(field.getModifiers()) && !field.getName().equals(ONLY_LOOKS)) {
-                out.add(field);
-            }
-        }
-        return out.toArray(new Field[0]);
     }
 
 }

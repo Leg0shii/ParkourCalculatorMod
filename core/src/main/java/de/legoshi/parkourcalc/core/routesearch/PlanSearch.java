@@ -664,8 +664,6 @@ public final class PlanSearch {
             shorterThan(firstPossibleTick + Math.min(config.spare, Math.max(LEAST_SPARE, (int) (MOST_SPARE * firstPossibleTick))) + 1);
             least = Math.max(firstPossibleTick, limit - 1);
         }
-        for (int skipped = Math.max(1, firstPossibleTick); skipped < least; skipped++) {
-        }
         helping = helping();
         if (config.ownOrders) {
             add(ahead(least));
@@ -1711,7 +1709,6 @@ public final class PlanSearch {
                 }
                 if (tree.cut && round + 1 < config.rounds) {
                     add(ordering(level, round + 1));
-                } else if (tree.cut) {
                 }
                 if (round == 0 && !level.all) {
                     everything(level, tree.late());
@@ -2663,7 +2660,6 @@ public final class PlanSearch {
             } else {
                 attempts(level, round + 1);
             }
-        } else if (cut && level.root.offer == null) {
         }
     }
 

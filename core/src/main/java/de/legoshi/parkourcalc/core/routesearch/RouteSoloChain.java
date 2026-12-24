@@ -9,8 +9,6 @@ public final class RouteSoloChain implements RouteEngine {
 
     private static final long QUIET_NANOS = 40000L * 1_000_000L;
     private static final long MOST_NANOS = 90000L * 1_000_000L;
-
-    private static final long SECOND_NANOS = 8000L * 1_000_000L;
     private static final int THREADS = 2;
     private static final int MOST_THREADS = Math.max(1, Math.min(6, Runtime.getRuntime().availableProcessors() / 4));
 
@@ -39,7 +37,6 @@ public final class RouteSoloChain implements RouteEngine {
             long now = System.nanoTime();
             return task.over() || now - began > MOST_NANOS || gainedAt != 0L && now - gainedAt > QUIET_NANOS;
         };
-        Found both = (keys, yaws) -> take(found, keys, yaws);
         RouteChain.Config c = new RouteChain.Config();
         c.threads = task.threads;
         c.growsTo = alone ? Math.max(THREADS, MOST_THREADS) : MOST_THREADS;
@@ -54,15 +51,11 @@ public final class RouteSoloChain implements RouteEngine {
             if (best > 0 && chain[0] != null) {
                 chain[0].shorterThan(best);
             }
-            if (gainedAt != 0L || System.nanoTime() - began > SECOND_NANOS) {
-            }
             return over.getAsBoolean();
         };
-        c.onRoute = (keys, yaws) -> both.take(keys, FacingTurn.followed(origin.yaw, yaws));
+        c.onRoute = (keys, yaws) -> take(found, keys, FacingTurn.followed(origin.yaw, yaws));
         chain[0] = new RouteChain(task.world, task.worlds, origin, task.goal, c);
-        RouteChain.Result out = chain[0].run();
-        if (!over.getAsBoolean()) {
-        }
+        chain[0].run();
         return shortest < Integer.MAX_VALUE && !task.over();
     }
 
