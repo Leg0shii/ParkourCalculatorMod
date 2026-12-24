@@ -17,6 +17,8 @@ final class RouteBefore {
     static final int THREADS = Integer.getInteger("pkc.route.beforeThreads", 1);
     static final long WAIT_NANOS = Long.getLong("pkc.route.beforeWaitMs", 500L) * 1_000_000L;
     static final double MOST_CORE = Double.parseDouble(System.getProperty("pkc.route.beforeCore", "20"));
+    private static final boolean SLEEPS = !"false".equals(System.getProperty("pkc.route.beforeSleeps"));
+    private static final long SLEEP_NANOS = Long.getLong("pkc.route.beforeSleepMs", 300_000L) * 1_000_000L;
     private static final double LEAST_CORE = 1.0;
     private static final long BARELY_NANOS = 1_000_000_000L;
     private static final int MOST_ASKED = 256;
@@ -30,6 +32,8 @@ final class RouteBefore {
     private final Map<Long, Double> spent = new LinkedHashMap<Long, Double>();
     private double share;
     private double used;
+    private long sleptAt;
+    private double slept;
     private RouteKeeper.Ask ask;
     private RouteRun run;
     private Function<List<InputRow>, RouteRun> after;
@@ -81,6 +85,7 @@ final class RouteBefore {
         this.ask = ask;
         share = left(ask);
         used = 0.0;
+        sleptAt = 0L;
         this.after = after;
         best = null;
         last = null;
@@ -99,10 +104,16 @@ final class RouteBefore {
             if (!(r instanceof RouteNearRun) && found.lead == 0 && found.first == ask.first && found.blocks.isEmpty() && found.clicks.length == 0) best = found.rows;
         }
         RouteHelperWire.State s = r.state();
-        used = Math.max(used, s.coreSeconds);
+        if (sleptAt == 0L) used = Math.max(used, s.coreSeconds);
         if (!r.broken() && !s.done) {
             if (best != told && (keeping == null || !keeping.isAlive())) keep(false, new RouteHelperWire.State());
-            if (s.coreSeconds > share || System.nanoTime() - began > MOST_NANOS) {
+            if (sleptAt != 0L) {
+                if (System.nanoTime() - sleptAt > SLEEP_NANOS) drop();
+            } else if (s.coreSeconds > share || System.nanoTime() - began > MOST_NANOS) {
+                if (SLEEPS && last == null && r instanceof RouteHelper.Run) {
+                    sleep((RouteHelper.Run) r);
+                    return;
+                }
                 drop();
                 asked.add(key(ask));
             }
@@ -124,6 +135,15 @@ final class RouteBefore {
         end(!r.broken() && proven, s);
     }
 
+    private void sleep(RouteHelper.Run r) {
+        r.pause();
+        sleptAt = System.nanoTime();
+        slept = used;
+        note = String.format(Locale.ROOT, "sleeps after %.1fs, %.1f core s", (sleptAt - began) / 1.0e9, used);
+        System.out.println("[PKC-ROUTE] before the press: " + note);
+        spend();
+    }
+
     boolean handsOver() {
         RouteRun r = run;
         return r instanceof RouteHelper.Run && !r.broken() && !r.state().done;
@@ -134,7 +154,9 @@ final class RouteBefore {
         if (!handsOver()) return null;
         RouteHelper.Run r = (RouteHelper.Run) run;
         run = null;
-        end(false, new RouteHelperWire.State());
+        if (sleptAt == 0L) end(false, new RouteHelperWire.State());
+        else System.out.println(String.format(Locale.ROOT, "[PKC-ROUTE] before the press: wakes after %.1fs, %.1f core s while it slept",
+                (System.nanoTime() - sleptAt) / 1.0e9, r.state().coreSeconds - slept));
         r.free(threads, last);
         return r;
     }

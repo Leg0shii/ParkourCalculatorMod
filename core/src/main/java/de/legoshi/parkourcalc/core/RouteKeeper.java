@@ -31,6 +31,7 @@ final class RouteKeeper {
         final int first;
         final long start;
         final long goal;
+        final int kind;
         final long after;
         final int lead;
         final long joint;
@@ -48,6 +49,7 @@ final class RouteKeeper {
             this.from = from;
             this.before = before;
             this.start = RouteKept.startHash(from, before);
+            this.kind = kind;
             this.goal = RouteKept.mixed(RouteKept.goalHash(where), kind);
             this.after = after;
             this.lead = lead;
