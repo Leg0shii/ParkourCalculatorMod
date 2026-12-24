@@ -272,6 +272,8 @@ public final class RouteChain {
     private static final long QUICK_WORK = Long.getLong("pkc.route.chainQuickWork", 1_000_000L);
     private static final double VANGUARD_AGAIN = 40.0;
     private static final long VANGUARD_NANOS = 6_000_000_000L;
+    private static final double FAR_MISS = Double.parseDouble(System.getProperty("pkc.route.chainFarMiss", "3"));
+    private static final int VANGUARD_LONG = Integer.getInteger("pkc.route.chainVanguardLong", 40);
     private static final boolean MISS_KNOWN = !"false".equals(System.getProperty("pkc.route.chainMissKnown"));
     private static final boolean VANGUARD_GRABS = !"false".equals(System.getProperty("pkc.route.chainVanguardGrabs"));
     private static final int VANGUARD_CLOSE = Integer.getInteger("pkc.route.chainVanguardClose", 4);
@@ -847,7 +849,7 @@ public final class RouteChain {
             boolean asks = QUICKS && !quicked && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && (pending || !settled()) && from.node.stands() && to.stands() && (from.node.bounce == 0.0 ? from.player.onGround : QUICK_BOUNCES && from.player.motionY > PlanReach.BOUNCE);
             boolean few = config.threads < QUICK_ALL_FROM;
             quicked = true;
-            if (!asks || quicks.getOrDefault(key(from, to), 0) >= (misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < CLOSE_CALL ? MOST_CLOSE_CALLS : MOST_QUICKS)) {
+            if (!asks || strayed(misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY)) || quicks.getOrDefault(key(from, to), 0) >= (misses.getOrDefault(key(from, to), Double.POSITIVE_INFINITY) < CLOSE_CALL ? MOST_CLOSE_CALLS : MOST_QUICKS)) {
                 double missed = asks ? misses.getOrDefault(key(from, to), 0.0) : 0.0;
                 apart = missed < Double.POSITIVE_INFINITY ? missed : 0.0;
                 return false;
@@ -868,10 +870,10 @@ public final class RouteChain {
                     config.crew.flies(flight(), run.landed());
                     work += run.work;
                     nearest = Math.min(nearest, run.miss);
-                    enough = few && (QUICK_IN_TURN || all.stream().anyMatch(arrival -> !map.poor(to, from.node, arrival.player.motionY)));
+                    enough = strayed(nearest) || few && (QUICK_IN_TURN || all.stream().anyMatch(arrival -> !map.poor(to, from.node, arrival.player.motionY)));
                 }
             }
-            boolean whole = !few || seed > QUICK_SEEDS;
+            boolean whole = !few || seed > QUICK_SEEDS || strayed(nearest);
             nearest = whole && all.isEmpty() ? Math.min(nearest, stepping(nearest, again, all)) : nearest;
             all.sort((a, b) -> Integer.compare(a.keys.length, b.keys.length));
             for (RouteTailRun.Arrival arrival : all.subList(0, Math.min(RUN_KEPT, all.size()))) {
@@ -896,6 +898,10 @@ public final class RouteChain {
             }
             told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return lands;
+        }
+
+        private boolean strayed(double miss) {
+            return miss > FAR_MISS && miss < Double.POSITIVE_INFINITY;
         }
 
         private double stepping(double nearest, int again, List<RouteTailRun.Arrival> all) {
@@ -3364,7 +3370,7 @@ public final class RouteChain {
     }
 
     private double led(Stop from, RouteChainMap.Node to, double ticks) {
-        return from.tick + ticks + front(to) + (front(to) < front(from.node) ? 0.0 : VANGUARD_BACK) + VANGUARD_AGAIN / holds(from, to) * led.getOrDefault(key(from, to), 0L) / 1.0e9 + MISS_COST * Math.min(MOST_MISS, misses.getOrDefault(key(from, to), 0.0));
+        return from.tick + ticks + front(to) + (front(to) < front(from.node) && ticks < VANGUARD_LONG ? 0.0 : VANGUARD_BACK) + VANGUARD_AGAIN / holds(from, to) * led.getOrDefault(key(from, to), 0L) / 1.0e9 + MISS_COST * Math.min(MOST_MISS, misses.getOrDefault(key(from, to), 0.0));
     }
 
     private Leg fresh(double most, double least) {
