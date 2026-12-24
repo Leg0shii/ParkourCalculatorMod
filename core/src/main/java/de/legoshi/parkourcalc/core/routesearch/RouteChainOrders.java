@@ -174,7 +174,7 @@ final class RouteChainOrders {
     private final Set<List<Integer>> dived = new HashSet<List<Integer>>();
     private final RouteOrderWindows windows = WINDOWS ? new RouteOrderWindows() : null;
     private RouteChainMap map;
-    private Map<Long, Integer> taught = new ConcurrentHashMap<Long, Integer>();
+    private RouteHopTicks taught = new RouteHopTicks();
     private static final int FAULTS = Integer.getInteger("pkc.route.ordersFaults", 8);
     private static final boolean TEACHES = !"false".equals(System.getProperty("pkc.route.ordersTaught"));
     private static final boolean READS_ALONE = "true".equals(System.getProperty("pkc.route.ordersReadAlone"));
@@ -223,7 +223,7 @@ final class RouteChainOrders {
 
     synchronized void on(RouteChainMap known) {
         map = known;
-        taught = new ConcurrentHashMap<Long, Integer>();
+        taught = new RouteHopTicks();
         for (Way way : waiting) {
             add(way);
         }

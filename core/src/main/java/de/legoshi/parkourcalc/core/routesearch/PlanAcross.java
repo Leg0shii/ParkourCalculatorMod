@@ -89,7 +89,8 @@ final class PlanAcross {
             }
             PlanCells moved = reach.hovered(cells, free, height);
             open.add(free);
-            next.add(new Hover(ladder, reach.on(moved, reach.map.columns[ladder]), reach.on(moved, reach.map.strips[ladder]) != null));
+            next.add(new Hover(ladder, reach.on(moved, reach.map.columns[ladder]), touches(reach, moved, ladder)));
+            reach.back(moved);
             return next.get(open.size() - 1);
         }
 
@@ -143,9 +144,16 @@ final class PlanAcross {
         reach.idle();
     }
 
+    private static boolean touches(PlanReach reach, PlanCells cells, int ladder) {
+        PlanCells touching = reach.on(cells, reach.map.strips[ladder]);
+        reach.back(touching);
+        return touching != null;
+    }
+
     Hover hover(int ladder, PlanCells inside) {
-        Hover fresh = new Hover(ladder, inside, reach.on(inside, map.strips[ladder]) != null);
+        Hover fresh = new Hover(ladder, inside, touches(reach, inside, ladder));
         Hover known = map.hovers().putIfAbsent(fresh, fresh);
+        inside.leads |= known == null;
         return known == null ? fresh : known;
     }
 
