@@ -672,6 +672,7 @@ final class RouteChainMap {
             reach.climb(new PlanReach.Climb(node.ladder, 0, 0, 0, PlanReach.rounded(height, map), PlanReach.NEVER), height, LONGEST);
         }
         seen.work += reach.work();
+        reach.idle();
     }
 
     private void swim(Node node, Seen seen) {
@@ -683,6 +684,7 @@ final class RouteChainMap {
             reach.start(LONGEST);
         }
         first.work = reach.work();
+        reach.idle();
         seen.work += first.work;
         Map<Long, Integer> least = new HashMap<Long, Integer>();
         PriorityQueue<long[]> open = new PriorityQueue<long[]>((a, b) -> Long.compare(a[0], b[0]));
@@ -707,6 +709,7 @@ final class RouteChainMap {
         PlanReach reach = new PlanReach(wet, out, false);
         reach.climb(new PlanReach.Climb((int) (kick / HIGHEST), 0, 0, 0, height, PlanReach.NEVER), PlanPool.edges(height)[0], LONGEST);
         out.work = reach.work();
+        reach.idle();
         return out;
     }
 
@@ -1223,7 +1226,9 @@ final class RouteChainMap {
     private List<Node> sprung(Node on, double bounce, double most) {
         List<Node> out = new ArrayList<Node>();
         Seen seen = new Seen();
-        new PlanReach(map, seen, false).bounce(on.surface, 0, on.cells, bounce, LONGEST);
+        PlanReach reach = new PlanReach(map, seen, false);
+        reach.bounce(on.surface, 0, on.cells, bounce, LONGEST);
+        reach.idle();
         for (Long key : seen.ticks.keySet()) {
             Node to = key >= 0 ? nodes.get((int) (long) key) : grips.get(key);
             if (to != null && to.part != on.part && (most == on.bare || to.surface != on.surface) && to.bare < most) {
