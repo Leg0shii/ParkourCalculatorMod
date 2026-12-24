@@ -424,7 +424,7 @@ final class PlanReach {
         int high = Math.min(cells.high, spot.high);
         int west = Math.max(cells.west, spot.west);
         int east = Math.min(cells.east, spot.east);
-        long whole = cells.bits.length;
+        long whole = cells.size();
         if (low > high || west > east) {
             touched += whole;
             return null;
@@ -438,7 +438,7 @@ final class PlanReach {
             return null;
         }
         wake();
-        System.arraycopy(cells.bits, 0, scratch, 0, cells.bits.length);
+        System.arraycopy(cells.bits, 0, scratch, 0, cells.size());
         int west = Math.max(cells.west, spot.west);
         int east = Math.min(cells.east, spot.east);
         for (int z = Math.max(cells.low, spot.low); z <= Math.min(cells.high, spot.high); z++) {
@@ -512,7 +512,7 @@ final class PlanReach {
         }
         PlanCells out = room.cells(fromRow + low, fromRow + high, fromWord + west, fromWord + east);
         if (west == 0 && east == width - 1) {
-            System.arraycopy(scratch, low * width, out.bits, 0, out.bits.length);
+            System.arraycopy(scratch, low * width, out.bits, 0, out.size());
         } else {
             int n = 0;
             for (int z = low; z <= high; z++) {
@@ -652,7 +652,7 @@ final class PlanReach {
                 break;
             }
         }
-        touched += cells.bits.length;
+        touched += cells.size();
         return found;
     }
 
@@ -671,7 +671,7 @@ final class PlanReach {
         }
         int width = cells.width();
         if (north == cells.low && south == cells.high && !cuts(cells, west, east)) {
-            touched += cells.bits.length;
+            touched += cells.size();
             return cells;
         }
         wake();
@@ -689,7 +689,7 @@ final class PlanReach {
         int width = cells.width();
         for (int w = 0; w < width; w++) {
             long gone = ~between(west - (cells.west + w) * 64, east - (cells.west + w) * 64);
-            for (int i = w; gone != 0L && i < cells.bits.length; i += width) {
+            for (int i = w, size = cells.size(); gone != 0L && i < size; i += width) {
                 if ((cells.bits[i] & gone) != 0L) {
                     return true;
                 }
@@ -708,7 +708,7 @@ final class PlanReach {
                 }
             }
         }
-        touched += cells.bits.length;
+        touched += cells.size();
         return cells;
     }
 
@@ -1556,10 +1556,8 @@ final class PlanReach {
             if (PlanMovesTwice.turns(map, held, face)) {
                 PlanMovesTwice.turn(this, leg, held, face, next, t + 1, y, limit);
             }
-            if (ends) {
-                return;
-            }
-            cells = on(next, map.strips[face]);
+            cells = ends ? null : on(next, map.strips[face]);
+            back(next);
         }
     }
 

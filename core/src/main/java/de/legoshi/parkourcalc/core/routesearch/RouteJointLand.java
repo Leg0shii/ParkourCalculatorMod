@@ -1,11 +1,11 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.Angles;
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 
 final class RouteJointLand {
 
@@ -287,11 +287,11 @@ final class RouteJointLand {
     }
 
     private static float sin(float rad) {
-        return McSineTable.TABLE[(int) (rad * 10430.378F) & 65535];
+        return Sines.sin(rad);
     }
 
     private static float cos(float rad) {
-        return McSineTable.TABLE[(int) (rad * 10430.378F + 16384.0F) & 65535];
+        return Sines.cos(rad);
     }
 
     private double cost() {

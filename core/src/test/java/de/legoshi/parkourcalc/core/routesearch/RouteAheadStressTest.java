@@ -254,8 +254,7 @@ public class RouteAheadStressTest {
             assertFalse("press " + i + " goes on after close", press.isAlive());
             assertNull("press " + i, problem.get());
             assertTrue("press " + i, own.memory().places().isEmpty());
-            untilQuiet(2_000_000_000L);
-            assertFalse(alive());
+            assertTrue("press " + i, untilQuiet(2_000_000_000L) < 2_000_000_000L);
         }
     }
 

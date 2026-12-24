@@ -23,6 +23,15 @@ final class PlanSpares {
     private PlanSpares() {
     }
 
+    private static int step(int size) {
+        return Math.max(1, Integer.highestOneBit(size) >>> 3);
+    }
+
+    static int roomy(int size) {
+        int step = step(size);
+        return (size + step - 1) / step * step;
+    }
+
     static PlanSpares take() {
         if (SHARED) {
             synchronized (RESTING) {
@@ -61,9 +70,13 @@ final class PlanSpares {
     }
 
     PlanCells cells(int low, int high, int west, int east) {
-        int size = (high - low + 1) * (east - west + 1);
+        int size = roomy((high - low + 1) * (east - west + 1));
         if (size >= LONGEST || counts[size] == 0) {
-            return new PlanCells(low, high, west, east);
+            PlanCells out = new PlanCells(low, high, west, east, size);
+            if (CHECKS) {
+                Arrays.fill(out.bits, out.size(), size, -1L);
+            }
+            return out;
         }
         int at = --counts[size];
         PlanCells out = spares[size][at];
@@ -84,19 +97,20 @@ final class PlanSpares {
 
     PlanCells empty(int low, int high, int west, int east) {
         PlanCells out = cells(low, high, west, east);
-        Arrays.fill(out.bits, 0L);
+        Arrays.fill(out.bits, 0, out.size(), 0L);
         return out;
     }
 
     PlanCells copy(PlanCells of) {
         PlanCells out = cells(of.low, of.high, of.west, of.east);
-        System.arraycopy(of.bits, 0, out.bits, 0, of.bits.length);
+        System.arraycopy(of.bits, 0, out.bits, 0, of.size());
         out.describe(of);
         return out;
     }
 
     void back(PlanCells cells) {
         int size = cells.bits.length;
+        size -= size % step(size);
         if (CHECKS) {
             cells.bits = null;
             return;
