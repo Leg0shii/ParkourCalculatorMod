@@ -15,6 +15,8 @@ final class RouteOrderArrive {
 
     private static final int LONGEST = 30;
     private static final int TRIES = 150_000;
+    private static final int QUICK_TRIES = 20_000;
+    private static final double CLOSE = 0.3;
     private static final int STARTS = 3;
     private static final double SMALLEST = 0.02;
     private static final double WIDEST = 90.0;
@@ -42,6 +44,7 @@ final class RouteOrderArrive {
     private final FastPlayer[] next;
     private final Movement189 movement;
     float[] turned;
+    boolean quick;
     private float[] yaws;
     private double miss;
     private int went;
@@ -81,15 +84,18 @@ final class RouteOrderArrive {
     }
 
     private void crosses(int[] given, float[] turned, int tick) {
-        for (int t = begins; t < tick; t++) {
-            boolean jumps = (keys[t] & FastMovement.JUMP) != 0 && states[t].onGround;
-            if ((keys[t] & SIDED) == (FastMovement.W | FastMovement.SPRINT) && !jumps) {
-                keys[t] |= FastMovement.A;
-                yaws[t] += 45.0F;
+        for (int way = 0; way < (RouteOrder.LEDGES ? 3 : 1); way++) {
+            for (int t = begins; t < tick; t++) {
+                boolean jumps = (keys[t] & FastMovement.JUMP) != 0 && states[t].onGround;
+                if ((keys[t] & SIDED) == (FastMovement.W | FastMovement.SPRINT) && !jumps && way < 2 && (way == 0 || !states[t].onGround)) {
+                    keys[t] |= FastMovement.A;
+                    yaws[t] += 45.0F;
+                }
             }
-        }
-        miss = Double.POSITIVE_INFINITY;
-        if (!played(yaws, 0, tick)) {
+            miss = Double.POSITIVE_INFINITY;
+            if (played(yaws, 0, tick)) {
+                return;
+            }
             System.arraycopy(given, 0, keys, 0, keys.length);
             yaws = turned.clone();
         }
@@ -97,7 +103,7 @@ final class RouteOrderArrive {
 
     float[] by(int tick) {
         float[] start = yaws.clone();
-        for (int run = 0; run < STARTS && tick > begins && !over.getAsBoolean(); run++) {
+        for (int run = 0; run < (quick ? 1 : STARTS) && tick > begins && !over.getAsBoolean(); run++) {
             yaws = start.clone();
             miss = Double.POSITIVE_INFINITY;
             played(yaws, 0, tick);
@@ -107,7 +113,9 @@ final class RouteOrderArrive {
             if (miss > 0.0 && room < HOPELESS) {
                 break;
             }
-            climbs(new Random(run), tick);
+            if (!quick || miss < CLOSE) {
+                climbs(new Random(run), tick);
+            }
             left = miss;
             if (miss == 0.0) {
                 return yaws.clone();
@@ -193,7 +201,7 @@ final class RouteOrderArrive {
         int length = tick - begins;
         float[] tried = yaws.clone();
         double span = Math.log(WIDEST / SMALLEST);
-        for (int i = 0; i < TRIES && miss > 0.0; i++) {
+        for (int i = 0; i < (quick ? QUICK_TRIES : TRIES) && miss > 0.0; i++) {
             if ((i & LOOKS) == 0 && over.getAsBoolean()) {
                 return;
             }

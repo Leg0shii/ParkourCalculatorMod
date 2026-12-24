@@ -2441,7 +2441,7 @@ final class RouteOrder {
         double[][] out = new double[leaves + end.tick - to.tick + 1][];
         for (int t = 0; t < out.length; t++) {
             int k = t - leaves + to.tick;
-            double part = t <= label.tick ? 0.0 : t >= leaves ? 1.0 : (double) (t - label.tick) / more;
+            double part = t <= Math.min(label.tick, leaves) ? 0.0 : t >= leaves ? 1.0 : (double) (t - label.tick) / more;
             double[] before = part < 1.0 ? new double[]{label.x[Math.min(t, label.tick)], label.z[Math.min(t, label.tick)]} : null;
             double[] after = part > 0.0 ? new double[]{end.x[Math.max(k, to.tick)], end.z[Math.max(k, to.tick)]} : null;
             out[t] = before == null ? after : after == null ? before : new double[]{before[0] + part * (after[0] - before[0]), before[1] + part * (after[1] - before[1])};
@@ -2648,7 +2648,12 @@ final class RouteOrder {
                 }
                 boolean fits = made != null && made.miss <= SOLVED;
                 if (!fits && more == pair.spare) {
-                    missed.add(pair);
+                    int shorter = shortened(flight, pair, all, least);
+                    if (shorter > 0) {
+                        lasts = change(pair.label, pair.next, route.get(pair.next).run - shorter, pair.saves + shorter);
+                    } else {
+                        missed.add(pair);
+                    }
                     break;
                 }
                 if (fits) {
@@ -2690,6 +2695,22 @@ final class RouteOrder {
         });
         wholes += all.size();
         all.forEach(this::ended);
+    }
+
+    private static final int SHORTENS = Integer.getInteger("pkc.order.shortens", LEDGES ? 2 : 0);
+
+    private int shortened(RouteOrderFlight flight, Pair pair, List<RouteOrderLabel> all, AtomicInteger least) {
+        for (int less = 1; less <= Math.min(SHORTENS, route.get(pair.next).run) && !config.stopped.getAsBoolean(); less++) {
+            RouteOrderLabel made = cut(flight, pair, -less);
+            if (made != null) {
+                all.add(made);
+            }
+            if (made != null && made.miss <= SOLVED) {
+                least.accumulateAndGet(made.tick, Math::min);
+                return less;
+            }
+        }
+        return 0;
     }
 
     private static int hangs(RouteOrderLabel hop, int least) {

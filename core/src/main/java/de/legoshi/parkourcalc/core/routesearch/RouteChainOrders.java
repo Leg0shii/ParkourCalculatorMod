@@ -658,6 +658,7 @@ final class RouteChainOrders {
                     trace("BEFORE THE WATER " + from.length() + " to " + way.keys.length + (whole == null ? " not joined" : " joined in " + whole.keys.length));
                 }
                 if (whole == null) {
+                    onwards(from, keys, yaws);
                     return;
                 }
                 keys = whole.keys;
@@ -737,6 +738,25 @@ final class RouteChainOrders {
         double reach = top == null ? AROUND : 0.0;
         double[] area = top == null ? new double[]{p.posX, p.posX, p.posZ, p.posZ} : top;
         return new RouteChainSeams.Landing(new AABB(new Vec3dCore(Math.min(area[0], p.posX) - reach, p.posY, Math.min(area[2], p.posZ) - reach), new Vec3dCore(Math.max(area[1], p.posX) + reach, p.posY, Math.max(area[3], p.posZ) + reach)));
+    }
+
+    private void onwards(Way from, int[] keys, float[] yaws) {
+        if (!RouteOrderDives.ONWARDS) {
+            return;
+        }
+        long t0 = System.nanoTime();
+        FastPlayer at = from.states[from.begins].copy();
+        Movement189 movement = Movement189.on(worlds.apply(from.begins));
+        for (int t = from.begins; t < keys.length; t++) {
+            movement.world(worlds.apply(t));
+            at.yaw = yaws[t];
+            movement.tick(at, keys[t]);
+        }
+        StringBuilder told = new StringBuilder();
+        int[] best = RouteOrderDives.onwards(worlds, goal, from.keys, from.yaws, from.states, keys, yaws, at, over, told, found::accept);
+        if (TRACE) {
+            trace(String.format(Locale.ROOT, "ONWARDS from %d instead of %d: %d to %d in %.2f s%s", keys.length, from.until, from.length(), best[0], (System.nanoTime() - t0) / 1.0e9, told));
+        }
     }
 
     private PlanSearch.Given joined(Way from, int[] keys, float[] yaws) {
