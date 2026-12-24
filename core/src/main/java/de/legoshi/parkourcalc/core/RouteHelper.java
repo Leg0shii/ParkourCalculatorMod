@@ -399,7 +399,7 @@ final class RouteHelper {
         for (String one : switches()) all.add("-D" + one);
         all.add("-cp");
         all.add(path);
-        all.add(RouteHelperMain.class.getName());
+        all.add(RouteHelper.class.getName() + "Main");
         return all;
     }
 
@@ -433,7 +433,7 @@ final class RouteHelper {
 
     private static Collection<String> places() throws IOException {
         Set<String> all = new LinkedHashSet<String>();
-        all.add(place(RouteHelperMain.class));
+        all.add(place(RouteHelper.class));
         all.add(place(com.google.gson.Gson.class));
         return all;
     }
