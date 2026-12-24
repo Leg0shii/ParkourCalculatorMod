@@ -55,12 +55,14 @@ final class RouteHelper {
 
     private static RouteHelper current;
     private static long startedAt;
+    private static volatile boolean javaOnly;
     private static int starts;
     private static volatile long wantedAt;
     private static int runs;
 
     private final Process process;
     private final Supplier<String> compiledFor;
+    private final boolean isJavaByChoice;
     private final DataOutputStream out;
     private final LinkedBlockingQueue<Parcel> parcels = new LinkedBlockingQueue<Parcel>();
     private final LinkedBlockingQueue<Question> questions = new LinkedBlockingQueue<Question>();
@@ -157,8 +159,9 @@ final class RouteHelper {
         }
     }
 
-    private RouteHelper(Process process, Supplier<String> compiledFor) {
+    private RouteHelper(Process process, Supplier<String> compiledFor, boolean isJavaByChoice) {
         this.process = process;
+        this.isJavaByChoice = isJavaByChoice;
         this.compiledFor = compiledFor;
         out = new DataOutputStream(new BufferedOutputStream(process.getOutputStream(), 1 << 16));
     }
@@ -167,13 +170,28 @@ final class RouteHelper {
         return current != null && current.ready && !current.over;
     }
 
+    private boolean isIdle() {
+        Run r = run;
+        return r == null || r.state.done;
+    }
+
+    private boolean isOther(boolean far) {
+        return far ? compiledFor != null : isJavaByChoice;
+    }
+
     static synchronized boolean isCompiled() {
         return current != null && current.compiledFor != null;
     }
 
-    static synchronized boolean wanted(Supplier<String> version, boolean mayStart) {
+    static synchronized boolean wanted(Supplier<String> version, boolean mayStart, boolean far) {
         wantedAt = System.nanoTime();
         long now = System.nanoTime();
+        javaOnly = far;
+        if (mayStart && current != null && current.ready && !current.over && current.isIdle() && current.isOther(far)) {
+            current.close();
+            starts--;
+            startedAt = now - START_AGAIN_NANOS;
+        }
         if (current != null && !current.over) return current.ready || now - startedAt < PATIENCE_NANOS;
         if (starts >= MOST_STARTS || !mayStart) return false;
         if (starts > 0 && now - startedAt < START_AGAIN_NANOS) return now - startedAt < PATIENCE_NANOS;
@@ -207,6 +225,8 @@ final class RouteHelper {
             }
             Home home = Home.of(places(), windows());
             File compiled = JAVA.isEmpty() ? RouteNative.program() : null;
+            boolean chosen = compiled != null && javaOnly;
+            if (chosen) compiled = null;
             Process p;
             try {
                 ProcessBuilder b = new ProcessBuilder(command(memory, home.path, compiled)).directory(home.directory);
@@ -221,7 +241,7 @@ final class RouteHelper {
                 compiled = null;
                 p = new ProcessBuilder(command(memory, home.path, null)).directory(home.directory).start();
             }
-            RouteHelper h = new RouteHelper(p, compiled == null ? null : version);
+            RouteHelper h = new RouteHelper(p, compiled == null ? null : version, chosen);
             thread("pkc-route-helper-out", h::read);
             thread("pkc-route-helper-send", h::write);
             thread("pkc-route-helper-err", h::errors);
