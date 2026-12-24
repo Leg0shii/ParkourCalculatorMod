@@ -57,6 +57,8 @@ public final class RouteHelperMain {
     private final AtomicInteger questions = new AtomicInteger();
     private final AtomicBoolean warmupOver = new AtomicBoolean();
     private final RunGroup warming = new RunGroup("pkc-route-warming");
+    private final RunGroup calming = new RunGroup("pkc-route-calming");
+    private volatile RouteCalmJob calms;
     private Rig rig;
     private boolean used;
     private volatile int silent;
@@ -151,9 +153,40 @@ public final class RouteHelperMain {
             if (rig != null) rig.controller.free(m.in.readInt());
         } else if (m.type == RouteHelperWire.PAUSE) {
             if (rig != null) rig.controller.pause();
+        } else if (m.type == RouteHelperWire.CALM) {
+            used = true;
+            calm(m.in.readInt(), m.in);
+        } else if (m.type == RouteHelperWire.CALM_STOP) {
+            RouteCalmJob job = calms;
+            if (job != null) job.stop();
         } else if (m.type == RouteHelperWire.FORGET) {
             forget();
         }
+    }
+
+    private void calm(int id, DataInputStream in) throws IOException {
+        RouteCalmJob job;
+        try {
+            job = RouteCalmJob.read(in);
+        } catch (RuntimeException e) {
+            System.out.println("[PKC-ROUTE] not calmed in the own process: " + e);
+            RouteHelperWire.send(out, RouteHelperWire.CALMED, RouteHelperWire.pack(b -> {
+                b.writeInt(id);
+                b.writeBoolean(false);
+            }));
+            return;
+        }
+        calms = job;
+        final double spent = processSeconds();
+        calming.thread("calm", "pkc-route-calm-outside", () -> {
+            byte[] answer = job.work(id);
+            System.out.println(String.format(Locale.ROOT, "[PKC-ROUTE] calmed in the own process: %.1f core s", processSeconds() - spent));
+            try {
+                RouteHelperWire.send(out, RouteHelperWire.CALMED, answer);
+            } catch (IOException gone) {
+                Runtime.getRuntime().halt(0);
+            }
+        }).start();
     }
 
     private void refuse(int run, Throwable t) throws IOException {
