@@ -7,8 +7,8 @@ import java.util.function.Supplier;
 
 public final class SmootherChain implements RouteSmoother {
 
-    private static final List<Step> SHORT = steps(System.getProperty("pkc.route.chainShort", "RouteShapes:0.6,WholeCalmSmoother:0.2,ConvexSmoother:0.2"));
-    private static final List<Step> LONG = steps(System.getProperty("pkc.route.chainLong", "WholeCalmSmoother:0.5,RouteShapes:0.5"));
+    private static final List<Step> SHORT = steps(System.getProperty("pkc.route.chainShort", "ThrustLadder:0.35,RouteShapes:0.45,WholeCalmSmoother:0.2"));
+    private static final List<Step> LONG = steps(System.getProperty("pkc.route.chainLong", "ConvexSmoother:0.3,WholeCalmSmoother:0.4,RouteShapes:0.3"));
     private static final double GAIN = 1.0e-9;
     private static final double LEAST_SHARE = 0.02;
 
