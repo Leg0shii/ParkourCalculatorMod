@@ -4659,6 +4659,9 @@ final class RouteOrder {
         return SETS_PLACES == 1 || from.hull == null ? from.node.id : (long) Math.floor(from.hull[0][0]) << 32 ^ (long) Math.floor(from.hull[0][1]) & 0xffffffffL;
     }
 
+    private static final boolean SPANS = !"false".equals(System.getProperty("pkc.order.spans"));
+    private static final double SPAN_ROOM = 0.05;
+    private static final double BODY_SIDE = 0.31;
     private static final int SETS_PLACES = Integer.getInteger("pkc.order.setsPlaces", 3);
     private static final boolean SETS_WHY = Boolean.getBoolean("pkc.order.setsWhy");
     private static final boolean SETS_RESETS = Boolean.getBoolean("pkc.order.setsResets");
@@ -4784,6 +4787,20 @@ final class RouteOrder {
             this.box = box;
             this.grip = grip;
         }
+    }
+
+    private final Map<List<Listed>, Collection<List<Listed>>> grouped = Collections.synchronizedMap(new IdentityHashMap<List<Listed>, Collection<List<Listed>>>());
+
+    private Collection<List<Listed>> groups(List<Listed> all) {
+        return grouped.computeIfAbsent(all, k -> {
+            Map<List<Object>, List<Listed>> out = new LinkedHashMap<List<Object>, List<Listed>>();
+            for (Listed one : all) {
+                PlanReach.Climb climb = one.label.leg.climb;
+                boolean jumps = one.label.leg.exit == WindowContact.Exit.JUMP;
+                out.computeIfAbsent(climb == null ? Arrays.<Object>asList(jumps) : Arrays.<Object>asList(jumps, one.grip, climb.touch, one.label.leg.brushed == 0L), n -> new ArrayList<Listed>()).add(one);
+            }
+            return new ArrayList<List<Listed>>(out.values());
+        });
     }
 
     private List<Listed> shelf(RouteOrderLabel from) {
@@ -4937,7 +4954,7 @@ final class RouteOrder {
         }
 
         private void shelved() {
-            List<Listed> all = shelf(from);
+            Collection<List<Listed>> all = groups(shelf(from));
             double[] box = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
             double fastest = 0.0;
             for (double[] at : from.hull) {
@@ -4951,8 +4968,16 @@ final class RouteOrder {
             for (run = 0; run <= (once ? 0 : config.runs) && from.tick + run + from.left <= config.target; run++) {
                 double[] far = travels(fastest, false);
                 double[] jumped = travels(fastest, true);
-                for (Listed one : all) {
-                    offers(one, box, one.label.leg.exit == WindowContact.Exit.JUMP ? jumped : far);
+                double[][] span = spans(false);
+                double[][] jumpedSpan = spans(true);
+                for (List<Listed> some : all) {
+                    boolean jumps = some.get(0).label.leg.exit == WindowContact.Exit.JUMP;
+                    if (!touches(some.get(0), box, jumps ? jumped : far, jumps ? jumpedSpan : span)) {
+                        continue;
+                    }
+                    for (Listed one : some) {
+                        offers(one, box, jumps ? jumped : far, jumps ? jumpedSpan : span);
+                    }
                 }
             }
         }
@@ -4976,11 +5001,53 @@ final class RouteOrder {
             return out;
         }
 
+        private double[][] spans(boolean jumps) {
+            double slip = map.surfaces[from.surface].slipperiness;
+            double[][] all = new double[LONGEST + 2][4];
+            for (int side = 0; side < 4; side++) {
+                int axis = side >> 1;
+                double sign = (side & 1) == 0 ? -1.0 : 1.0;
+                double most = Double.NEGATIVE_INFINITY;
+                double speed = Double.NEGATIVE_INFINITY;
+                for (double[] at : from.hull) {
+                    most = Math.max(most, sign * at[axis]);
+                    speed = Math.max(speed, sign * at[2 + axis]);
+                }
+                for (int t = 0; t < run; t++) {
+                    speed += map.effects.push(slip);
+                    most += speed;
+                    speed *= PlanReach.DRAG * slip;
+                }
+                for (int t = 0; t < LONGEST + 2; t++) {
+                    all[t][side] = sign * (most + SPAN_ROOM);
+                    boolean stands = t == 0 && from.bounce <= 0.0;
+                    speed += t > 0 ? PlanReach.AIR_PUSH : map.effects.push(slip) + (jumps ? PlanReach.SPRINT_JUMP : 0.0);
+                    most += speed;
+                    speed *= stands ? PlanReach.DRAG * slip : PlanReach.DRAG;
+                }
+            }
+            return all;
+        }
+
         private double off(double[] box, double[] to) {
             return Far.of(Math.max(0.0, Math.max(to[0] - box[1], box[0] - to[1])), Math.max(0.0, Math.max(to[2] - box[3], box[2] - to[3])));
         }
 
-        private void offers(Listed one, double[] box, double[] far) {
+        private boolean touches(Listed one, double[] box, double[] far, double[][] span) {
+            PlanReach.Climb climb = one.label.leg.climb;
+            if (climb == null || map.ladders[climb.ladder].wet()) {
+                return true;
+            }
+            PlanLadder ladder = map.ladders[climb.ladder];
+            int touched = from.tick + run + climb.touch;
+            if (SPANS && one.label.leg.brushed == 0L && climb.touch < span.length && off(span[climb.touch], new double[]{ladder.x - BODY_SIDE, ladder.x + 1.0 + BODY_SIDE, ladder.z - BODY_SIDE, ladder.z + 1.0 + BODY_SIDE}) > 0.0) {
+                return false;
+            }
+            return off(box, new double[]{ladder.x - SHIFT, ladder.x + 1.0 + SHIFT, ladder.z - SHIFT, ladder.z + 1.0 + SHIFT}) <= far[Math.min(climb.touch, far.length - 1)]
+                    && !late(held, one.grip, touched) && grips.merge(Arrays.<Object>asList(from.surface, one.grip), touched, Math::min) + TOUCHES > touched;
+        }
+
+        private void offers(Listed one, double[] box, double[] far, double[][] span) {
             RouteOrderLabel to = one.label;
             int leaves = from.tick + run;
             int at = leaves + to.tick;
@@ -4988,15 +5055,12 @@ final class RouteOrder {
                 return;
             }
             PlanReach.Climb climb = to.leg.climb;
-            if (climb != null && !map.ladders[climb.ladder].wet()) {
-                PlanLadder ladder = map.ladders[climb.ladder];
-                int touched = leaves + climb.touch;
-                if (off(box, new double[]{ladder.x - SHIFT, ladder.x + 1.0 + SHIFT, ladder.z - SHIFT, ladder.z + 1.0 + SHIFT}) > far[Math.min(climb.touch, far.length - 1)]
-                        || late(held, one.grip, touched) || late(dropped, to.drop, leaves + climb.release)
-                        || grips.merge(Arrays.<Object>asList(from.surface, one.grip), touched, Math::min) + TOUCHES <= touched
-                        || drops.merge(Arrays.<Object>asList(from.surface, touched, climb.height, to.drop), leaves + climb.release, Math::min) + TOUCHES <= leaves + climb.release) {
-                    return;
-                }
+            if (SPANS && to.leg.brushed == 0L && climb == null && to.tick < span.length && off(span[to.tick], one.box) > 0.0) {
+                return;
+            }
+            if (climb != null && !map.ladders[climb.ladder].wet() && (late(dropped, to.drop, leaves + climb.release)
+                    || drops.merge(Arrays.<Object>asList(from.surface, leaves + climb.touch, climb.height, to.drop), leaves + climb.release, Math::min) + TOUCHES <= leaves + climb.release)) {
+                return;
             }
             RouteOrderLabel made = new RouteOrderLabel(from, to.surface, at, run, to.leg, to.cells, to.bounce, to.ends);
             made.node = to.node;
