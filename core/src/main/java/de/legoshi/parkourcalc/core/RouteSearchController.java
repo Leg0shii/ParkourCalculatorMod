@@ -181,7 +181,7 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
-    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 12000L) * 1_000_000L;
+    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 7000L) * 1_000_000L;
     private static final double ENGINE_LEAST_SHARE = 0.6;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_OUTDONE_NANOS = Long.getLong("pkc.route.engineOutdoneMs", 5_000L) * 1_000_000L;
@@ -204,7 +204,7 @@ public final class RouteSearchController {
     private static final String EXACT_TASK = "exact";
     private static final boolean ENGINE_LOOKS = RouteEngine.LONG_ON && !"false".equals(System.getProperty("pkc.route.engineLooks"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
-    private static final int ENGINE_LATER = Integer.getInteger("pkc.route.engineLater", 45);
+    private static final int ENGINE_LATER = Integer.getInteger("pkc.route.engineLater", 90);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
     private static final double FEW_PLAN_ALONE = 16.0;
     private static final long FEW_PLAN_ALONE_NANOS = 10_000_000_000L;
@@ -2557,9 +2557,12 @@ public final class RouteSearchController {
         return next;
     }
 
-    private boolean isFar() {
-        int end = endIndex();
-        Vec3dCore from = end < 0 || end >= inputData.size() ? null : placeAt.apply(startIndex());
+    boolean isFar() {
+        int last = inputData.size() - 1;
+        int end = endIndex() >= 0 ? endIndex() : last >= 0 && isBlankLanding(last) ? last : solverState.getRouteEndTick();
+        boolean closes = end >= 0 && end <= last && isBlankLanding(end);
+        int start = closes ? end > 1 && isBlankLanding(end - 1) ? end - 1 : end : solverState.getRouteStartTick();
+        Vec3dCore from = end < 0 || end > last || start < 0 ? null : placeAt.apply(start);
         TickConstraints at = from == null ? null : solverState.tickConstraintsOrNull(end);
         if (at == null || at.getConstraints().isEmpty()) return false;
         AABB to = new ConstraintGoal(at.getConstraints()).region();
@@ -2570,7 +2573,12 @@ public final class RouteSearchController {
     }
 
     public void windowShown(boolean solving) {
-        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), isFar())) return;
+        boolean far = RouteHelper.ON && isFar();
+        if (before != null && phase == Phase.IDLE && RouteHelper.changes(far)) {
+            before.drop();
+            beforeAsked = false;
+        }
+        if (RouteHelper.ON && mc.isReady() && RouteHelper.wanted(this::rulesVersion, remote != null || !isRunning(), far)) return;
         if (warmupStarted || !RouteWarmup.enabled() || isRunning() || solving || !mc.isReady()) return;
         warmupStarted = true;
         Thread t = warming.thread("warmup", "pkc-route-warmup", () -> {
@@ -3947,7 +3955,7 @@ public final class RouteSearchController {
     }
 
     private boolean engineWaits(long past, long most) {
-        return past < most || past < 2L * most && crew.running().ledger().sinceMark(ENGINE_TASK) * 1.0e9 < ENGINE_LEAST_SHARE * most;
+        return past < most || past < 2L * most && (crew.sinceGain(ENGINE_TASK) + crew.sinceGain(ENGINE_HELPS)) * 1.0e9 < ENGINE_LEAST_SHARE * most;
     }
 
     private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {
@@ -7090,7 +7098,7 @@ public final class RouteSearchController {
     }
 
     private static Throwable failure(Throwable t) {
-        return t instanceof java.util.concurrent.CancellationException ? null : t;
+        return t instanceof java.util.concurrent.CancellationException || t instanceof InterruptedException ? null : t;
     }
 
     private boolean trimSettled(int ticks) {

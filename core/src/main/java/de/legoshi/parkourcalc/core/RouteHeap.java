@@ -8,7 +8,6 @@ import java.lang.management.MemoryUsage;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -19,18 +18,27 @@ final class RouteHeap {
     private static final List<GarbageCollectorMXBean> COLLECTORS = ManagementFactory.getGarbageCollectorMXBeans();
     private static final Map<String, Long> MARKED = new ConcurrentHashMap<String, Long>();
 
+    private static volatile double keptShare = -1.0;
+    private static volatile boolean isStale;
+
     private RouteHeap() {}
+
+    static void kept(double share) {
+        isStale = false;
+        keptShare = share;
+    }
 
     private static List<MemoryPoolMXBean> oldPools() {
         List<MemoryPoolMXBean> pools = new ArrayList<MemoryPoolMXBean>();
         for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
             String name = pool.getName();
-            if (pool.getType() == MemoryType.HEAP && (name.toLowerCase(Locale.ROOT).startsWith("old") || name.contains("Old") || name.contains("Tenured"))) pools.add(pool);
+            if (pool.getType() == MemoryType.HEAP && (name.contains("Old") || name.contains("Tenured"))) pools.add(pool);
         }
         return pools;
     }
 
     static void mark() {
+        isStale = true;
         for (MemoryPoolMXBean pool : OLD) MARKED.put(pool.getName(), collections(pool));
     }
 
@@ -42,6 +50,8 @@ final class RouteHeap {
     }
 
     static double shareAfterCollection() {
+        double share = keptShare;
+        if (share >= 0.0) return isStale ? 0.0 : share;
         double most = 0.0;
         for (MemoryPoolMXBean pool : OLD) {
             Long marked = MARKED.get(pool.getName());
