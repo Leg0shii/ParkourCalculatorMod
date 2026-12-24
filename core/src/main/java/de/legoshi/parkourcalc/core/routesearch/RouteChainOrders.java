@@ -182,6 +182,7 @@ final class RouteChainOrders {
     private int diving;
     private int piecing;
     private static final double BLOCK_SHARE = Double.parseDouble(System.getProperty("pkc.route.pieceBlockShare", "0.5"));
+    private static final int PIECES_UP_TO = Integer.getInteger("pkc.route.piecesUpTo", 200);
     private static final int PIECE_SHARE = Math.max(1, Integer.getInteger("pkc.route.pieceShare", 4));
     private final RouteChainPieces pieces;
     private int silent;
@@ -500,7 +501,7 @@ final class RouteChainOrders {
     }
 
     private int heldForPieces() {
-        if (!RouteChainPieces.ON) {
+        if (!RouteChainPieces.ON || piecesWait()) {
             return 0;
         }
         return pieces.due() ? Math.max(0, pieceThreads() - piecing) : piecing == 0 ? 1 : 0;
@@ -692,9 +693,17 @@ final class RouteChainOrders {
         if (dived(false) || widely && idle() && dived(true)) {
             return true;
         }
-        if (RouteChainPieces.ON && pieced()) {
+        if (RouteChainPieces.ON && !piecesWait() && pieced()) {
             return true;
         }
+        return ordered(widely) || RouteChainPieces.ON && piecesWait() && pieced();
+    }
+
+    private synchronized boolean piecesWait() {
+        return shortest > PIECES_UP_TO;
+    }
+
+    private boolean ordered(boolean widely) {
         Order order;
         boolean wide = false;
         boolean rich = !RICH_LATE;
