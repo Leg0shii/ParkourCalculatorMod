@@ -43,6 +43,7 @@ final class RouteChainLane {
     private static final double LOOKS_FROM = 25.0;
     private static final double SURELY_LONG = 80.0;
     private static final int LOOKERS = 3;
+    private static final int SHORTENERS = Integer.getInteger("pkc.route.shorteners", 4);
     private static final boolean FIRST = !"false".equals(System.getProperty("pkc.route.chainFirst"));
     private static final long FIRST_NANOS = Long.getLong("pkc.route.chainFirstMs", 45000L) * 1_000_000L;
     private static final long IDLE_AFTER_NANOS = 3_000_000_000L;
@@ -87,7 +88,8 @@ final class RouteChainLane {
         long t0 = System.nanoTime();
         final RouteChain[] chain = new RouteChain[1];
         RouteChain.Config c = new RouteChain.Config();
-        c.threads = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / LOOKERS));
+        int lookers = Math.max(1, Math.min(THREADS, clearlyLong() ? workers : workers / LOOKERS));
+        c.threads = Math.max(lookers, Math.min(SHORTENERS, workers));
         c.leastLeft = clearlyLong() ? 0.0 : CLEARLY_LONG;
         c.crowded = () -> RouteHeap.shareAfterCollection() > CROWDED;
         c.cancelled = () -> {
@@ -111,6 +113,7 @@ final class RouteChainLane {
             }
         };
         chain[0] = new RouteChain(base, timeline, start, goal, c);
+        c.threads = lookers;
         double left = clearlyLong() || straight() < LOOKS_FROM ? 0.0 : chain[0].look();
         boolean sure = clearlyLong() || left >= SURELY_LONG && left < Double.POSITIVE_INFINITY;
         farAway = sure;
