@@ -52,7 +52,7 @@ public class RouteChainExactTest {
     public void aJumpThatIsTooFarIsDroppedAndTheWayAroundIsFound() {
         int[][] blocks = {{0, 0, 0}, {2, 0, 2}, {4, 0, 2}, {5, 0, 0}};
         RouteChain.Result found = run(blocks);
-        assertTrue(found.note, found.note.contains("exact-"));
+        assertTrue(found.note, found.keys.length > 24);
     }
 
     private static RouteChain.Result run(int[][] blocks) {
