@@ -173,7 +173,9 @@ final class RouteChainOrders {
     private Map<Long, Integer> taught = new ConcurrentHashMap<Long, Integer>();
     private static final int FAULTS = Integer.getInteger("pkc.route.ordersFaults", 8);
     private static final boolean TEACHES = !"false".equals(System.getProperty("pkc.route.ordersTaught"));
+    private static final boolean DIVES_ALONE = "true".equals(System.getProperty("pkc.route.divesAlone"));
     private int running;
+    private int diving;
     private int faults;
     private volatile int shortest = Integer.MAX_VALUE;
     private int calls;
@@ -370,6 +372,10 @@ final class RouteChainOrders {
         return out;
     }
 
+    synchronized boolean leads() {
+        return running > (DIVES_ALONE ? 0 : diving);
+    }
+
     synchronized boolean busy() {
         return running > 0;
     }
@@ -414,6 +420,7 @@ final class RouteChainOrders {
             dive = from.remove(from.size() - 1);
             granted = rich ? System.nanoTime() : granted;
             running++;
+            diving++;
             calls++;
         }
         long t0 = System.nanoTime();
@@ -451,6 +458,7 @@ final class RouteChainOrders {
         } finally {
             synchronized (this) {
                 running--;
+                diving--;
                 spent += System.nanoTime() - t0;
             }
         }
