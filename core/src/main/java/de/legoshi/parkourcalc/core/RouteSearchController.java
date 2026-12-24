@@ -4374,6 +4374,12 @@ public final class RouteSearchController {
     private volatile RouteEngine engine;
     private volatile Thread engineRuns;
 
+    private void forgetEngine() {
+        engine = null;
+        engineRuns = null;
+        engineRows = null;
+    }
+
     private boolean engineGoesOn(Object run, int threads, WaveRoute build, StringBuffer note) throws InterruptedException {
         RouteEngine on = engine;
         Thread runs = engineRuns;
@@ -5727,6 +5733,7 @@ public final class RouteSearchController {
         engineSettled = 0;
         engineAlone = false;
         engineFirst = false;
+        forgetEngine();
         if (LIMIT > 0) crew.running().limit(FIRST_LIMIT);
         haltAt = Long.MAX_VALUE;
         overSince = 0L;
@@ -6250,6 +6257,7 @@ public final class RouteSearchController {
         } finally {
             if (watch != null) watch.interrupt();
             closeLander();
+            forgetEngine();
             stopFront();
             tailRun = null;
             if (!switchPending) dropCarried();
