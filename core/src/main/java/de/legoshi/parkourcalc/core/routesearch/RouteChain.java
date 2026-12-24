@@ -317,6 +317,7 @@ public final class RouteChain {
     private static final boolean MISSED_BY_PLACE = !"false".equals(System.getProperty("pkc.route.chainMissedByPlace"));
     private static final boolean COLUMN_REACHES = !"false".equals(System.getProperty("pkc.route.chainColumnReaches"));
     private static final double MOST_RUNGS = 2.0;
+    private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.route.chainCatches"));
     private static final boolean REACHES_TWICE = !"false".equals(System.getProperty("pkc.route.chainReachesTwice"));
     private static final double STRONG = 0.4;
     private static final int MOST_WEAK = Integer.getInteger("pkc.route.chainWeakLooks", 8);
@@ -398,7 +399,6 @@ public final class RouteChain {
     private static final double CLIMB_UP = 1.3;
     private static final double STEP_UP = 0.6;
     private static final double JUMP_BOOST = 0.1;
-    private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.route.chainCatches"));
     private static final int MOST_CATCHES = 3;
     private static final boolean SPREADS = !"false".equals(System.getProperty("pkc.route.chainSpreads"));
     private static final int SPREAD_TURNS = 2;
@@ -1342,7 +1342,7 @@ public final class RouteChain {
         }
 
         private boolean catches(long most) {
-            boolean asks = EXACT_CATCHES && !caught && grabs && !swims && spot == null && landed == Integer.MAX_VALUE && !settled() && to.ladder >= 0 && (from.node.stands() || from.aloft || !from.player.onGround);
+            boolean asks = EXACT_CATCHES && !caught && grabs && !swims && spot == null && landed == Integer.MAX_VALUE && !settled() && to.ladder >= 0 && !map.map.ladders[to.ladder].wet() && (from.node.stands() || from.aloft || !from.player.onGround);
             caught = true;
             if (!asks) {
                 return false;

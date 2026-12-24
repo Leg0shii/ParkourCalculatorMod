@@ -896,7 +896,7 @@ final class RouteTailSpeed {
                     }
                 }
             }
-            int enough = asked + MOST_ASKED;
+            int enough = asked + MOST_ASKED * (pads.length - 1);
             for (int tries = 0; tries < MOST_FLOWN && asked < enough && landed < count && !open.isEmpty() && !stops(); tries++) {
                 Timing timing = open.poll();
                 int had = flown;
