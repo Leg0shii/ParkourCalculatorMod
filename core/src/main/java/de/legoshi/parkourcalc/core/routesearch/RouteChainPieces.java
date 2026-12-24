@@ -134,7 +134,6 @@ final class RouteChainPieces {
     private final List<Piece> onwards = new ArrayList<Piece>();
     private Route route;
     private int tries;
-    private int turns;
     private int sooner;
     private int joined;
     private int moved;
@@ -202,18 +201,8 @@ final class RouteChainPieces {
         }
     }
 
-    private int turn() {
-        boolean windows = turns++ % 2 == 1;
-        for (int i = 0; i < pieces.size(); i++) {
-            if (pieces.get(i).window == windows) {
-                return i;
-            }
-        }
-        return 0;
-    }
-
     private static int rank(Piece piece) {
-        return piece.block ? BLOCKS_FIRST ? 0 : 1 : piece.onSpot ? BLOCKS_FIRST ? 1 : 0 : 2;
+        return piece.window ? 3 : piece.block ? BLOCKS_FIRST ? 0 : 1 : piece.onSpot ? BLOCKS_FIRST ? 1 : 0 : 2;
     }
 
     private void blocks() {
@@ -336,7 +325,7 @@ final class RouteChainPieces {
     }
 
     private int apart() {
-        for (int i = 0; i < pieces.size() && pieces.get(i).block == pieces.get(0).block; i++) {
+        for (int i = 0; i < pieces.size() && pieces.get(i).block == pieces.get(0).block && pieces.get(i).window == pieces.get(0).window; i++) {
             Piece piece = pieces.get(i);
             int until = route.stands.get(piece.last);
             if (running.stream().noneMatch(other -> piece.from < other.until && other.from < until)) {
@@ -349,7 +338,7 @@ final class RouteChainPieces {
     private synchronized Piece next() {
         onwards.sort(Comparator.comparing((Piece piece) -> !piece.block).thenComparingInt(piece -> -piece.plan));
         if (!pieces.isEmpty() && (onwards.isEmpty() || onwards.get(0).plan < PLAN_ON) && (pieces.get(0).block || onwards.isEmpty() || !onwards.get(0).block)) {
-            Piece piece = pieces.remove(PLANNED > 0 && !pieces.get(0).block ? turn() : apart());
+            Piece piece = pieces.remove(apart());
             piece.until = route.stands.get(piece.last);
             running.add(piece);
             asked.add(piece.key);
