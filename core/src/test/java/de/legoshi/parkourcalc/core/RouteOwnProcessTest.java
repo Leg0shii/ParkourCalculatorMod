@@ -64,7 +64,28 @@ public class RouteOwnProcessTest {
         press(MovementRules.V26_3);
     }
 
-    private void press(MovementRules rules) throws InterruptedException {
+    @Test
+    public void aGoalFarAwayIsLeftToJavaAndANearOneIsNot() throws InterruptedException {
+        AngleSolverState state = new AngleSolverState();
+        RouteSearchController controller = controller(MovementRules.V1_8_9, state);
+        int end = controller.addEnd();
+        for (int x : new int[]{11, 211, 11}) {
+            state.setFootprint(end, x, x + 1.0, -0.9, 0.9);
+            untilReady(controller, COMPILED && x == 11);
+            assertEquals(COMPILED && x == 11, RouteHelper.isCompiled());
+        }
+    }
+
+    private static void untilReady(RouteSearchController controller, boolean compiled) throws InterruptedException {
+        long late = System.currentTimeMillis() + 20_000L;
+        do {
+            controller.windowShown(false);
+            Thread.sleep(20L);
+        } while ((!RouteHelper.isReady() || RouteHelper.isCompiled() != compiled) && System.currentTimeMillis() < late);
+        assertTrue(RouteHelper.isReady());
+    }
+
+    private RouteSearchController controller(MovementRules rules, AngleSolverState state) {
         Assume.assumeTrue(RouteHelper.ON);
         FastWorld world = course(rules);
         game = new FastSimulator(Movement189.on(world));
@@ -73,7 +94,6 @@ public class RouteOwnProcessTest {
         game.setStartYaw(-90.0F);
         game.resetToStart();
         inputs.getRows().add(new InputRow());
-        AngleSolverState state = new AngleSolverState();
         ArrayWorldAccess blocks = new ArrayWorldAccess(world, game) {
             @Override
             public FastWorld snapshotFastWorld(int x0, int y0, int z0, int x1, int y1, int z1, List<BlockPatch> patches) {
@@ -82,13 +102,16 @@ public class RouteOwnProcessTest {
         };
         RouteSearchController controller = new RouteSearchController(inputs, state, game, blocks,
                 this::checkpointAt, () -> { }, t -> { });
+        controller.setPlaceAt(row -> new Vec3dCore(0.5, 0.0, 0.5));
+        return controller;
+    }
+
+    private void press(MovementRules rules) throws InterruptedException {
+        AngleSolverState state = new AngleSolverState();
+        RouteSearchController controller = controller(rules, state);
         state.setFootprint(controller.addEnd(), 11.0, 12.0, -0.9, 0.9);
+        untilReady(controller, COMPILED);
         long late = System.currentTimeMillis() + 60_000L;
-        while (!RouteHelper.isReady() && System.currentTimeMillis() < late) {
-            controller.windowShown(false);
-            Thread.sleep(20L);
-        }
-        assertTrue(RouteHelper.isReady());
         assertEquals(COMPILED, RouteHelper.isCompiled());
         controller.search();
         boolean outside = false;
