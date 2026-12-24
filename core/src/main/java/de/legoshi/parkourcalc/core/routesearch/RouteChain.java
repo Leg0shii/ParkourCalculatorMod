@@ -1610,14 +1610,14 @@ public final class RouteChain {
         if (!stops.isEmpty() && guesses()) {
             guess(stops.get(0));
         }
-        final Thread own = Thread.currentThread();
+        final AtomicInteger present = new AtomicInteger(config.threads);
         PlanLoose.together(config.threads, () -> {
             long idle = 0L;
             if (first != null) {
                 first.work();
             }
             while (idle < (config.onlyGiven || tiredLegs() ? GIVEN_IDLE_NANOS : IDLE_NANOS)) {
-                if (config.aloneAfter && result.found() && Thread.currentThread() != own) {
+                if (config.aloneAfter && result.found() && present.getAndUpdate(n -> Math.max(1, n - 1)) > 1) {
                     return;
                 }
                 if (first != null && !finished() && first.join()) {
