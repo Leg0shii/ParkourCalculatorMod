@@ -87,6 +87,12 @@ final class RouteChainKick {
     private static final int DROPS = 4;
     private static final boolean WADES = !"false".equals(System.getProperty("pkc.route.chainWades"));
     private static final int TALL = 2;
+    private static final boolean LEAN = "true".equals(System.getProperty("pkc.route.chainLeanSwims"));
+    private static final int[] LEAN_ROOM = {3, 10, 20, 3, 15, 20};
+    private static final int LEAN_PARTS = 40;
+    private static final double LEAN_GROUND = 7.0;
+    private static final double LEAN_DRY = 12.0;
+    private static final int LEAN_TICKS = 20;
     private static final double RUN_IN = 0.1;
     private static final double DRIFTS = 14.0;
     private static final double DRIFTS_DRY = 8.0;
@@ -180,6 +186,7 @@ final class RouteChainKick {
     private double hoped = NEVER;
     private boolean over;
     private long work;
+    private final double[] nows = new double[LEAN_TICKS];
     boolean quick;
     boolean twice = true;
     int more;
@@ -2352,12 +2359,14 @@ final class RouteChainKick {
             }
             double now = NEVER;
             boolean swum = false;
+            boolean holds = false;
             for (Node node : layer) {
                 now = Math.min(now, tick + 1 + node.left);
                 swum |= node.bathed;
+                holds |= LEAN && node.held;
             }
-            hoped = Math.min(hoped, now);
-            if (now > hoped + (fall > 0.0 ? DRIFTS_FAR : swum ? DRIFTS : DRIFTS_DRY)) {
+            hoped = lean() ? recent(now) : Math.min(hoped, now);
+            if (now > hoped + (fall > 0.0 || holds ? DRIFTS_FAR : swum ? DRIFTS : LEAN ? LEAN_DRY : DRIFTS_DRY)) {
                 over = ashore > 0 || !swum && cap == full || !wider(most);
                 continue;
             }
@@ -2462,6 +2471,19 @@ final class RouteChainKick {
         }
     }
 
+    private boolean lean() {
+        return LEAN && fall == 0.0;
+    }
+
+    private double recent(double now) {
+        nows[tick % LEAN_TICKS] = now;
+        double least = now;
+        for (int i = 0; i < Math.min(tick, LEAN_TICKS); i++) {
+            least = Math.min(least, nows[i]);
+        }
+        return least;
+    }
+
     private static int kind(Node node) {
         return node.held ? 0 : node.kicked ? 1 : node.player.onGround ? 2 : 3;
     }
@@ -2538,6 +2560,15 @@ final class RouteChainKick {
         } else if (all.stream().anyMatch(node -> node.kicked)) {
             room[0] = quick ? cap / 2 : cap;
             room[GROUNDED] = cap / LATER;
+        }
+        if (lean() && quick && !all.isEmpty()) {
+            for (int i = 0; i < STAGES; i++) {
+                room[i] = Math.min(room[i], cap * LEAN_ROOM[i] / LEAN_PARTS);
+            }
+            double most = all.get(0).left + LEAN_GROUND;
+            for (int i = 0; i < taken.length; i++) {
+                taken[i] = all.get(i).left > most && all.get(i).stage() == GROUNDED;
+            }
         }
         for (int round = 0; round < 2; round++) {
             for (int i = 0; i < taken.length; i++) {
