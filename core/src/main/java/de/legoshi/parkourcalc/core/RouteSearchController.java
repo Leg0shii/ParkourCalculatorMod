@@ -1475,7 +1475,7 @@ public final class RouteSearchController {
         c.climbs = false;
         c.tailNanos = EXACT_TAIL_NANOS;
         c.freeNanos = EXACT_FREE_NANOS;
-        c.nearNanos = EXACT_NEAR_NANOS;
+        c.nearNanos = engineAlone ? 0L : EXACT_NEAR_NANOS;
         c.thinNanos = EXACT_THIN_NANOS;
         if (EXACT_OTHERS) c.others = this::otherRoutes;
         c.beside = this::otherRoutes;
