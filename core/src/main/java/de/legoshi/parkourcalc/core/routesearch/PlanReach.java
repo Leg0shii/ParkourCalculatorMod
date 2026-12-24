@@ -1556,10 +1556,8 @@ final class PlanReach {
             if (PlanMovesTwice.turns(map, held, face)) {
                 PlanMovesTwice.turn(this, leg, held, face, next, t + 1, y, limit);
             }
-            if (ends) {
-                return;
-            }
-            cells = on(next, map.strips[face]);
+            cells = ends ? null : on(next, map.strips[face]);
+            back(next);
         }
     }
 

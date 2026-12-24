@@ -24,6 +24,7 @@ final class PlanMovesSneaks {
         }
         PlanCells off = inside(reach, reach.crept(cells, y, middle, PlanReach.AIR_PUSH, PlanReach.SLIDE), face);
         PlanCells high = off == null ? null : inside(reach, reach.crept(off, middle, top, PlanReach.AIR_PUSH, PlanReach.SLIDE), face);
+        reach.back(off);
         hold(reach, leg.on(held.until(tick)), face, high, tick + 2, top, limit);
     }
 
@@ -41,6 +42,6 @@ final class PlanMovesSneaks {
     }
 
     private static PlanCells inside(PlanReach reach, PlanCells cells, int face) {
-        return cells == null ? null : reach.on(cells, reach.map.columns[face]);
+        return cells == null ? null : reach.kept(cells, reach.map.columns[face]);
     }
 }
