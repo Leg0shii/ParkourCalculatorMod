@@ -303,5 +303,12 @@ public class RouteKeptPressTest {
         assertFalse(look.running());
         assertTrue(forgotten[0]);
         assertTrue(look.had(rig.controller.endAsk()));
+        Rig moved = new Rig(new RouteStore(null, "a"), idle(LEAD + 1));
+        moved.game.setStartPosition(new Vec3dCore(0.7, 0.0, 0.5));
+        RouteKeeper.Ask other = moved.controller.endAsk();
+        assertNotEquals(ask.start, other.start);
+        assertEquals(ask.goal, other.goal);
+        assertTrue(look.had(other));
+        assertFalse(new RouteBefore(new ArrayWorldAccess(rig.world, rig.game), new RouteCrew(), rig.controller.keeper(), 300).had(other));
     }
 }
