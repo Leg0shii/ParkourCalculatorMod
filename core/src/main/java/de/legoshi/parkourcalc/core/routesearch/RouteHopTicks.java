@@ -37,7 +37,7 @@ final class RouteHopTicks {
     int get(long key, int otherwise) {
         Table t = table;
         int at = t.find(key);
-        return t.keys.get(at) == 0L ? otherwise : t.values.get(at);
+        return t.keys.get(at) == key ? t.values.get(at) : otherwise;
     }
 
     synchronized void least(long key, int ticks) {

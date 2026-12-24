@@ -197,6 +197,15 @@ public final class RouteHelperMain {
         }
     }
 
+    private static double processSeconds() {
+        try {
+            Object os = ManagementFactory.getOperatingSystemMXBean();
+            return (Long) Class.forName("com.sun.management.OperatingSystemMXBean").getMethod("getProcessCpuTime").invoke(os) / 1.0e9;
+        } catch (Throwable unknown) {
+            return Double.NaN;
+        }
+    }
+
     private static String cost() {
         long cleaning = 0L;
         long cleanings = 0L;
@@ -204,13 +213,7 @@ public final class RouteHelperMain {
             cleaning += gc.getCollectionTime();
             cleanings += gc.getCollectionCount();
         }
-        double cpu = Double.NaN;
-        try {
-            Object os = ManagementFactory.getOperatingSystemMXBean();
-            cpu = (Long) Class.forName("com.sun.management.OperatingSystemMXBean").getMethod("getProcessCpuTime").invoke(os) / 1.0e9;
-        } catch (Throwable unknown) {
-            cpu = Double.NaN;
-        }
+        double cpu = processSeconds();
         return String.format(Locale.ROOT, "[PKC-ROUTE] own process since its start: %.1f core s, %d cleanings %.2f s, %d of %d MB in use", cpu, cleanings,
                 cleaning / 1000.0, (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20, Runtime.getRuntime().maxMemory() >> 20);
     }
@@ -232,6 +235,7 @@ public final class RouteHelperMain {
 
     private final class Rig {
         final RouteHelperWire.Press press;
+        final double before;
         final InputData inputs = new InputData();
         final AngleSolverState state = new AngleSolverState();
         final TreeMap<Integer, Checkpoint> checkpoints = new TreeMap<Integer, Checkpoint>();
@@ -244,6 +248,7 @@ public final class RouteHelperMain {
 
         Rig(RouteHelperWire.Press p) {
             press = p;
+            before = processSeconds();
             List<InputRow> rows = new ArrayList<InputRow>(p.first + p.rows.size());
             for (int i = 0; i < p.first; i++) rows.add(new InputRow());
             rows.addAll(p.rows);
@@ -347,6 +352,8 @@ public final class RouteHelperMain {
             s.failure = running || found ? null : controller.failure();
             s.expanded = controller.expanded();
             s.depth = controller.depth();
+            double spent = processSeconds() - before;
+            s.coreSeconds = spent > 0.0 ? spent : controller.coreSeconds();
             s.verdict = controller.exactVerdict();
             if (s.over) controller.tellLonger(s);
             send(s);
@@ -391,6 +398,7 @@ public final class RouteHelperMain {
             FastWorld w = known.get(p);
             if (w == null) {
                 w = ask(new int[] {p.x, p.y - 1, p.z, p.x, p.y + 1, p.z}, all);
+                if (w == null) throw new IllegalStateException("no block snapshot");
                 known.put(p, w);
             }
             return w;
@@ -405,6 +413,7 @@ public final class RouteHelperMain {
             FastWorld part = beyond.get(key);
             if (part == null) {
                 part = ask(new int[] {cx << 4, cy << 4, cz << 4, (cx << 4) + 15, (cy << 4) + 15, (cz << 4) + 15}, Collections.<BlockPatch>emptyList());
+                if (part == null) throw new IllegalStateException("no block snapshot");
                 beyond.put(key, part);
             }
             return part.at(x, y, z);

@@ -139,6 +139,7 @@ public final class ControllerBench {
         System.out.println("  after press 1: " + rig.inputs.size() + " rows, route at row " + first);
         rig.goal = new String[]{f[0], f[1], f[2], f[8], f[9], f[10], f[11], f[12]};
         rig.end();
+        if (System.getProperty("pkc.ctl.wait") != null) rig.wait(Double.parseDouble(System.getProperty("pkc.ctl.wait")));
         press(rig, f[0] + "-second", "warm", seconds, threads);
         first = Math.min(first, rig.controller.insertedAt());
         rig.forget(first);
