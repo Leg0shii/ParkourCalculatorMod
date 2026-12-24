@@ -11,7 +11,24 @@ public final class RunProbe {
     private RunProbe() {
     }
 
+    private static void climb(FastWorld[] worlds, FastPlayer at, String[] box) {
+        double[] b = java.util.Arrays.stream(box).mapToDouble(Double::parseDouble).toArray();
+        for (int round = 0; round < Integer.getInteger("pkc.run.seeds", 3); round++) {
+            long t0 = System.nanoTime();
+            StringBuilder out = new StringBuilder();
+            RouteChainClimb climb = new RouteChainClimb(worlds, at.copy(), new RouteChain.Landing(new de.legoshi.parkourcalc.core.sim.AABB(new de.legoshi.parkourcalc.core.sim.Vec3dCore(b[0], b[1], b[2]), new de.legoshi.parkourcalc.core.sim.Vec3dCore(b[3], b[1] + 0.1, b[4]))));
+            boolean possible = climb.possible();
+            out.append(String.format(Locale.ROOT, " fields %.2f s", (System.nanoTime() - t0) / 1.0e9));
+            int ticks = possible ? climb.search(RouteChainClimb.MOST, () -> false, (player, keys, yaws) -> out.append(String.format(Locale.ROOT, " %d@%.1fM", keys.length, climb.work() / 1.0e6))) : -1;
+            System.out.println(String.format(Locale.ROOT, "CLIMB possible %b: %d ticks, %.2fM in %.2f s:%s", possible, ticks, climb.work() / 1.0e6, (System.nanoTime() - t0) / 1.0e9, out.length() > 300 ? out.substring(0, 300) : out));
+        }
+    }
+
     public static void run(FastWorld world, FastWorld[] timeline, FastPlayer at, int tick, RouteGoal goal, String to) {
+        if (!System.getProperty("pkc.run.climb", "").isEmpty()) {
+            climb(timeline == null ? new FastWorld[]{world} : java.util.Arrays.copyOfRange(timeline, tick, timeline.length), at, System.getProperty("pkc.run.climb").split(","));
+            return;
+        }
         RouteChainMap map = new RouteChainMap(world, at, Collections.singletonList(goal.region()), 4, () -> false);
         RouteChainMap.Node from = map.on(map.map.surfaceUnder(at), at.posX, at.posZ);
         RouteChainMap.Node end = null;
