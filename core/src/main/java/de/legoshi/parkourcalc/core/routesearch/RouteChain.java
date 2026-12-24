@@ -5271,6 +5271,7 @@ public final class RouteChain {
         learned(leg, stop);
         stop.node.stops.add(stop);
         stops.add(stop);
+        rushes(stop);
         result.windows++;
         note(String.format(Locale.ROOT, "%s at %d grabs %s at %d after %.1f s (%.2f %.2f %.2f, %.2f %.2f)%s", map.name(leg.from.node), leg.from.tick, map.name(stop.node), stop.tick, leg.nanos / 1.0e9, p.posX, p.posY, p.posZ, p.motionX, p.motionZ, leg.spot == null ? "" : " AIMED"));
         follow(stop);
