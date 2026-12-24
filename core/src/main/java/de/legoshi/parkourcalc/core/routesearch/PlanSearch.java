@@ -1859,6 +1859,7 @@ public final class PlanSearch {
 
     public static void letGo() {
         PlanSpares.drop();
+        RouteBeamRoom.drop();
     }
 
     public boolean pairsOpen() {

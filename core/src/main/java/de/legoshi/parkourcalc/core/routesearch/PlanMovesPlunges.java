@@ -67,10 +67,17 @@ final class PlanMovesPlunges {
         for (int n = 0; n < LONGEST && tick + n < limit; n++) {
             double move = PlanReach.settled(vy) + lift;
             if (move >= 0.0 || !pool.sinks(y, move)) {
+                if (cells != from) {
+                    reach.back(cells);
+                }
                 return;
             }
             wet = lift > 0.0 ? wet.sneaking(rung(index), tick + n) : wet.brushing(rung(index), tick + n);
-            cells = reach.drifted(cells, y, y + move);
+            PlanCells last = cells;
+            cells = reach.drifted(last, y, y + move);
+            if (last != from) {
+                reach.back(last);
+            }
             y += move;
             vy = PlanPool.sinking(move);
             if (cells == null) {
@@ -80,9 +87,13 @@ final class PlanMovesPlunges {
                 reach.landings.plunging(true);
                 reach.fly(wet, cells, tick + n + 1, y, vy, 0.0, limit);
                 reach.landings.plunging(false);
+                reach.freed(cells);
                 return;
             }
-            cells = reach.within(cells, pool.outer);
+            cells = reach.kept(cells, pool.outer);
+        }
+        if (cells != from) {
+            reach.back(cells);
         }
     }
 }
