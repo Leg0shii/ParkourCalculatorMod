@@ -43,7 +43,6 @@ final class PlanSolver {
     private static final int TURNED_PER_WORK = 120;
     private static final double PRICE_WORK = 1000.0;
     private static final boolean SCREEN_PRICED = PlanOdds.PRICED && !"false".equals(System.getProperty("pkc.plan.screenPriced"));
-    private static final boolean HOLDS_PRICED = SCREEN_PRICED && !"false".equals(System.getProperty("pkc.plan.holdsPriced"));
     private static final double SCREEN_PRICE_WORK = 100.0;
     private static final double PRESS_PASS = 0.01;
     private static final int MOST_BESIDE = 2;
@@ -198,10 +197,6 @@ final class PlanSolver {
 
     private double price(long from) {
         return (effort() - from) / PRICE_WORK;
-    }
-
-    private double holdPrice(long from) {
-        return HOLDS_PRICED ? screenPrice(from) : 1.0;
     }
 
     static double screenPrice(PlanRelax relax, long turned) {
@@ -534,7 +529,6 @@ final class PlanSolver {
             if (!nearly && (settled || !looked[i].worth(before))) {
                 continue;
             }
-            long from = effort();
             double[] headings = looking(c, c.trail, LOOKS[i], i == 0 ? c.held.release : c.ticks);
             double[] relaxed = headings == null ? null : descent.relaxRoughly(c.plan, headings);
             if (relaxed != null && descent.relaxedMiss < before) {
@@ -543,15 +537,14 @@ final class PlanSolver {
                 c.played = headings;
                 c.start = relaxed;
             }
-            looked[i].pay(before, saved(before, c.miss), holdPrice(from));
+            looked[i].tell(before, saved(before, c.miss));
         }
         if (CIRCLES && c.grab == null && c.miss > UNSURE && circled.worth(c.miss)) {
             double before = c.miss;
-            long from = effort();
             if (descent.play(c.plan, WindowSearch.CIRCLE) && rollout.length == c.ticks) {
                 climb(c, descent.relaxQuickly(c.plan, WindowSearch.CIRCLE, c.trail));
             }
-            circled.pay(before, saved(before, c.miss), holdPrice(from));
+            circled.tell(before, saved(before, c.miss));
         }
         if (c.miss > UNSURE && (c.miss < HOPELESS || c.miss == FAILED) && beamed.worth(c.miss, beamLength(c.ticks))) {
             double before = c.miss;
@@ -582,24 +575,22 @@ final class PlanSolver {
             return;
         }
         double before = c.miss;
-        long from = effort();
         double last = Double.MAX_VALUE;
         for (int i = 0; i < MOST_REPEATS && c.miss > UNSURE && c.miss < REPEAT_GAIN * last; i++) {
             last = c.miss;
             climb(c, c.start);
         }
-        odds.pay(before, saved(before, c.miss), holdPrice(from));
+        odds.tell(before, saved(before, c.miss));
     }
 
     private void aside(PlanCandidate c) {
         if (ASIDE_LATER && c.start != null && c.miss >= SCREEN && aside.worth(c.miss)) {
             double before = c.miss;
-            long from = effort();
             rows.asideLater = true;
             for (int i = 0; i < MOST_REPEATS && c.miss > UNSURE; i++) {
                 climb(c, c.start);
             }
-            aside.pay(before, saved(before, c.miss), holdPrice(from));
+            aside.tell(before, saved(before, c.miss));
             c.aside = c.miss < before;
             rows.asideLater = c.aside;
         }
