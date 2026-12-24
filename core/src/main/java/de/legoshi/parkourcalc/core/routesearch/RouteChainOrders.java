@@ -43,7 +43,7 @@ final class RouteChainOrders {
     private static final int WIDE = Integer.getInteger("pkc.route.ordersWide", 2);
     private static final double PATIENCE = Double.parseDouble(System.getProperty("pkc.route.ordersPatience", "12"));
     private static final boolean PLANS_COUNT = !"false".equals(System.getProperty("pkc.route.ordersPlans"));
-    private static final boolean REREADS = "true".equals(System.getProperty("pkc.route.ordersRereads"));
+    private static final boolean REREADS = !"false".equals(System.getProperty("pkc.route.ordersRereads"));
     private static final int FRUITLESS = Integer.getInteger("pkc.route.ordersFruitless", 3);
     private static final boolean TRACE = Boolean.getBoolean("pkc.route.ordersTrace");
     private static final boolean PARTS_FREE = !"false".equals(System.getProperty("pkc.route.ordersPartsFree"));
@@ -126,6 +126,7 @@ final class RouteChainOrders {
         int asked = Integer.MAX_VALUE;
         boolean parted;
         volatile boolean again;
+        volatile int reread = Integer.MAX_VALUE;
         int widely = Integer.MAX_VALUE;
         int richly = Integer.MAX_VALUE;
         boolean runs;
@@ -814,7 +815,7 @@ final class RouteChainOrders {
         RouteOrderLane lane = new RouteOrderLane(from.begins == 0 ? worlds : t -> worlds.apply(from.begins + t), aim, map, threads, () -> ends(order, planned, from, now, last, gains, yielded, since, wide, patient));
         lane.wide = wide;
         lane.config.rich = rich;
-        lane.rereads = () -> REREADS && now[0] < from.ticks();
+        lane.rereads = () -> REREADS && now[0] < from.ticks() && from.length() - from.ticks() + now[0] < order.reread;
         lane.config.taught = TEACHES ? taught : null;
         lane.windows = from.begins == 0 && from.ends() ? windows : null;
         if (TRACE) {
@@ -864,6 +865,7 @@ final class RouteChainOrders {
         if (lane.again) {
             yielded[0] = true;
             order.again = true;
+            order.reread = from.length() - from.ticks() + now[0];
         }
         if (BETWEEN && lane.search != null && lane.search.lost >= 0) {
             order.parted = parted(from, from.begins + lane.search.lost) && PARTS_FREE;

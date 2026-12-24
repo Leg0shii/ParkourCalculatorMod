@@ -84,6 +84,8 @@ final class RouteOrderFlight {
     private static final double WALKS = 0.021;
     private static final boolean GAPS_RUN = Boolean.parseBoolean(System.getProperty("pkc.order.gapsRun", String.valueOf(RouteOrder.LEDGES)));
     private static final double SLANTS = 0.30604;
+    private static final boolean TOUCH_WALKS = !"false".equals(System.getProperty("pkc.order.touchWalks"));
+    private static final double LEAPS = 0.2;
     private static final boolean TOUCH_SLOWS = Boolean.parseBoolean(System.getProperty("pkc.order.touchSlows", String.valueOf(RouteOrder.LEDGES)));
     private static final int FIRMER = 4;
     private static final int FIRMEST = 8;
@@ -1104,6 +1106,7 @@ final class RouteOrderFlight {
         for (int k = 0; k < n; k++) {
             boolean slow = k == 0 ? anchor.before == null && !anchor.sprints : sneaks[k - 1] || grips[k - 1] >= 0 && (bars[k - 1] || !GAPS_RUN) || halted(true, k - 1) || halted(false, k - 1);
             relax.push[k] *= slow && relax.push[k] <= PlanReach.AIR_PUSH ? WALKING : 1.0;
+            relax.push[k] = TOUCH_WALKS && k > 0 && (halted(true, k) || halted(false, k)) ? walked(k, relax.push[k]) : relax.push[k];
         }
         for (int k : slanted) {
             if (k < n && relax.push[k] > SLANTS) {
@@ -2655,8 +2658,19 @@ final class RouteOrderFlight {
         return sum;
     }
 
+    private double walked(int k, double push) {
+        return push <= PlanReach.AIR_PUSH || sneaks[k] ? push : (jumps[k] ? push - LEAPS : push) * WALKING;
+    }
+
     double pushes(int t) {
         return relax.push[t];
+    }
+
+    boolean passes(int t, FastPlayer p) {
+        double now = t < n ? relax.push[t] : 0.0;
+        double next = t + 1 < n ? relax.push[t + 1] : 0.0;
+        passed(t, p);
+        return (t >= n || relax.push[t] == now) && (t + 1 >= n || relax.push[t + 1] == next);
     }
 
     void passed(int t, FastPlayer p) {
@@ -2676,6 +2690,9 @@ final class RouteOrderFlight {
         }
         if (t < n && relax.push[t] > 0.0 && relax.push[t] <= PlanReach.AIR_PUSH) {
             relax.push[t] = PlanReach.AIR_PUSH * (p.jumpMovementFactor < WALKS ? WALKING : 1.0) * (sneaks[t] ? SNEAKING : 1.0);
+        }
+        if (TOUCH_WALKS && t > 0 && t < n && p.collidedHorizontally && !halted(true, t) && !halted(false, t)) {
+            relax.push[t] = walked(t, unspent[t]);
         }
         if (TOUCH_SLOWS && t + 1 < n && unspent[t + 1] <= PlanReach.AIR_PUSH && !halted(true, t) && !halted(false, t) && !sneaks[t]) {
             relax.push[t + 1] = unspent[t + 1] * (p.collidedHorizontally ? WALKING : 1.0);
