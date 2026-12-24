@@ -28,6 +28,8 @@ final class RouteChainPieces {
     private static final double SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesSeconds", "0.6"));
     private static final double ONWARDS_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesOnwardsSeconds", "1.5"));
     private static final double FOLLOWS_SECONDS = Double.parseDouble(System.getProperty("pkc.route.piecesFollowsSeconds", "0.4"));
+    private static final double FAST = 0.36;
+    private static final boolean TRACE = Boolean.getBoolean("pkc.route.piecesTrace");
     private static final int LEAST = 5;
     private static final double SIDE = 0.15;
     private static final double SPOT = 1.0;
@@ -42,16 +44,15 @@ final class RouteChainPieces {
         FastPlayer[] begun;
         int left = MOST_ONWARDS;
 
-        private Piece(int from, int first, int last, boolean onSpot, List<Object> key) {
+        final double waste;
+
+        private Piece(int from, int first, int last, boolean onSpot, double waste, List<Object> key) {
+            this.waste = waste;
             this.from = from;
             this.first = first;
             this.last = last;
             this.onSpot = onSpot;
             this.key = key;
-        }
-
-        int hops() {
-            return last - first;
         }
     }
 
@@ -104,6 +105,7 @@ final class RouteChainPieces {
     private int joined;
     private int won;
     private long spent;
+    private final StringBuilder trace = new StringBuilder();
 
     RouteChainPieces(IntFunction<FastWorld> worlds, RouteGoal goal, BooleanSupplier over, BiConsumer<int[], float[]> found) {
         this.worlds = worlds;
@@ -125,13 +127,13 @@ final class RouteChainPieces {
                 if (to - from < LEAST || to - from > LONGEST || wet(from, to)) {
                     continue;
                 }
-                Piece piece = new Piece(from, first, last, onSpot(first, last), key(from, to));
+                Piece piece = new Piece(from, first, last, onSpot(first, last), waste(from, to), key(from, to));
                 if (!asked.contains(piece.key)) {
                     pieces.add(piece);
                 }
             }
         }
-        pieces.sort(Comparator.comparing((Piece piece) -> !piece.onSpot).thenComparingInt(Piece::hops).thenComparingInt(piece -> piece.from));
+        pieces.sort(Comparator.comparing((Piece piece) -> !piece.onSpot).thenComparingDouble(piece -> -piece.waste));
     }
 
     private boolean onSpot(int first, int last) {
@@ -143,6 +145,12 @@ final class RouteChainPieces {
             }
         }
         return false;
+    }
+
+    private double waste(int from, int to) {
+        FastPlayer a = route.states[from];
+        FastPlayer b = route.states[to];
+        return to - from - Far.of(a.posX - b.posX, a.posZ - b.posZ) / FAST;
     }
 
     private boolean wet(int from, int to) {
@@ -177,6 +185,10 @@ final class RouteChainPieces {
         synchronized (this) {
             sooner += !more && now.states != null ? 1 : 0;
             joined += now.joins ? 1 : 0;
+            if (TRACE) {
+                trace.append(String.format(Locale.ROOT, "%n    PIECE %d hops %d from %d ticks %d waste %.1f%s: %s%s %.2f s", on.ticks(), last - piece.first, piece.from, on.stands.get(last) - piece.from, piece.waste, piece.onSpot ? " spot" : "",
+                        now.states == null ? "none" : "less " + (on.stands.get(last) - piece.from - now.ticks), now.joins ? " JOINED" : "", (System.nanoTime() - t0) / 1.0e9));
+            }
             spent += System.nanoTime() - t0;
             if (now.states != null && !now.joins) {
                 piece.left -= more ? 1 : 0;
@@ -302,6 +314,6 @@ final class RouteChainPieces {
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "pieces %d asked, %d sooner, %d joined, %d ticks won, %d left, %.1f s", tries, sooner, joined, won, pieces.size(), spent / 1.0e9);
+        return String.format(Locale.ROOT, "pieces %d asked, %d sooner, %d joined, %d ticks won, %d left, %.1f s", tries, sooner, joined, won, pieces.size(), spent / 1.0e9) + trace;
     }
 }
