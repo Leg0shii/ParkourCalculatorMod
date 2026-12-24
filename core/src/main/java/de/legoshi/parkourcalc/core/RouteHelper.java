@@ -191,7 +191,12 @@ final class RouteHelper {
             File compiled = JAVA.isEmpty() ? RouteNative.program() : null;
             Process p;
             try {
-                p = new ProcessBuilder(command(memory, home.path, compiled)).directory(home.directory).start();
+                ProcessBuilder b = new ProcessBuilder(command(memory, home.path, compiled)).directory(home.directory);
+                if (compiled != null) {
+                    b.environment().put(RouteLibrary.MEMORY, String.valueOf(memory));
+                    b.environment().put(RouteLibrary.SWITCHES, String.join("\n", switches()));
+                }
+                p = b.start();
             } catch (IOException e) {
                 if (compiled == null) throw e;
                 RouteNative.refuse("does not start: " + e.getMessage());
@@ -204,7 +209,7 @@ final class RouteHelper {
             thread("pkc-route-helper-err", h::errors);
             thread("pkc-route-helper-blocks", h::answer);
             thread("pkc-route-helper-watch", h::watch);
-            Runtime.getRuntime().addShutdownHook(new Thread(h.process::destroy));
+            if (!Boolean.getBoolean("pkc.route.helperEnds")) Runtime.getRuntime().addShutdownHook(new Thread(h.process::destroy));
             synchronized (RouteHelper.class) {
                 current = h;
             }
@@ -269,10 +274,12 @@ final class RouteHelper {
         }
     }
 
-    private static void switches(List<String> all) {
+    private static List<String> switches() {
+        List<String> all = new ArrayList<String>();
         for (String name : System.getProperties().stringPropertyNames()) {
-            if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));
+            if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add(name + "=" + System.getProperty(name));
         }
+        return all;
     }
 
     private static List<String> command(long most, String path, File compiled) {
@@ -281,14 +288,12 @@ final class RouteHelper {
         File bin = new File(System.getProperty("java.home"), "bin");
         File java = new File(bin, windows ? "java.exe" : "java");
         if (!windows && NICE.canExecute()) Collections.addAll(all, NICE.getPath(), "-n", "10");
-        if (compiled != null) all.add(compiled.getPath());
-        else all.add(!JAVA.isEmpty() ? JAVA : java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
-        all.add("-Xmx" + most + "m");
+        all.add(!JAVA.isEmpty() ? JAVA : java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
         if (compiled != null) {
-            all.add("-XX:+ExitOnOutOfMemoryError");
-            switches(all);
+            Collections.addAll(all, "-Xmx32m", "-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-cp", path, RouteLibrary.class.getName(), compiled.getPath());
             return all;
         }
+        all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
         all.add("-XX:+Use" + CLEANER + "GC");
         all.add("-XX:MinHeapFreeRatio=10");
@@ -300,7 +305,7 @@ final class RouteHelper {
         all.add("-XX:CompilerThreadPriority=0");
         all.add("-XX:+DisplayVMOutputToStderr");
         all.add("-Djava.awt.headless=true");
-        switches(all);
+        for (String one : switches()) all.add("-D" + one);
         all.add("-cp");
         all.add(path);
         all.add(RouteHelperMain.class.getName());

@@ -12,5 +12,6 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) s=';'; tool=native-image.cmd;; esac
 cp="$work/lib/gson-2.8.0.jar$s$work/lib/imgui-java-binding-1.86.12.jar"
 find core/src/main/java -name '*.java' > "$work/sources"
 "${GRAALVM_HOME:+$GRAALVM_HOME/bin/}javac" --release 8 -encoding UTF-8 -nowarn -proc:none -d "$work/classes" -cp "$cp" "@$work/sources"
+"${GRAALVM_HOME:+$GRAALVM_HOME/bin/}javac" -nowarn -proc:none -d "$work/classes" -cp "$work/classes" $(find route-native/src -name '*.java')
 cp -r core/src/main/resources/. "$work/classes/"
-"${GRAALVM_HOME:+$GRAALVM_HOME/bin/}$tool" "@route-native/options" "$@" -cp "$work/classes$s$cp" de.legoshi.parkourcalc.core.RouteHelperMain "$out"
+"${GRAALVM_HOME:+$GRAALVM_HOME/bin/}$tool" "@route-native/options" "$@" --shared -cp "$work/classes$s$cp" -o "$out"

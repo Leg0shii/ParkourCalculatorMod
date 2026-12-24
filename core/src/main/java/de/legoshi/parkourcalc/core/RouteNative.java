@@ -46,7 +46,7 @@ final class RouteNative {
         String arch = machine.toLowerCase(Locale.ROOT);
         if (!arch.equals("amd64") && !arch.equals("x86_64")) return null;
         String os = system.toLowerCase(Locale.ROOT);
-        return os.startsWith("windows") ? "route-search-windows.exe" : os.startsWith("linux") ? "route-search-linux" : null;
+        return os.startsWith("windows") ? "route-search-windows.dll" : os.startsWith("linux") ? "route-search-linux.so" : null;
     }
 
     private static boolean switched() {
@@ -71,7 +71,6 @@ final class RouteNative {
             if (in == null) return null;
             Files.copy(in, part.toPath(), StandardCopyOption.REPLACE_EXISTING);
             if (!mark.equals(mark(part))) throw new IOException("the copy differs");
-            if (!part.setExecutable(true)) throw new IOException("the copy may not be started");
             Files.move(part.toPath(), program.toPath(), StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(part.toPath());
