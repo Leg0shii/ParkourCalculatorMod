@@ -68,6 +68,28 @@ public class RouteTailSpeedTest {
     }
 
     @Test
+    public void aCeilingBesideTheWayMakesTheHopShorter() {
+        FastWorld open = world(new int[0][]);
+        for (int x = 0; x < 7; x++) {
+            for (int z = 0; z < 3; z++) {
+                open.set(x, 0, z, STONE);
+            }
+        }
+        FastWorld low = open.copy();
+        for (int x = 0; x < 7; x++) {
+            low.set(x, 3, 2, STONE);
+        }
+        AABB floor = new AABB(new Vec3dCore(-0.3, 1.0, -0.3), new Vec3dCore(7.3, 1.0, 3.3));
+        AABB there = new AABB(new Vec3dCore(2.7, 1.0, -0.3), new Vec3dCore(4.3, 1.0, 3.3));
+        List<RouteTailRun.Arrival> far = landings(new RouteTailSpeed(t -> open, stands(open), Arrays.asList(floor, there), 0, WORK, () -> false));
+        List<RouteTailRun.Arrival> near = landings(new RouteTailSpeed(t -> low, stands(low), Arrays.asList(floor, there), 0, WORK, () -> false));
+        assertFalse(far.isEmpty());
+        RouteTailRun.Arrival last = near.get(near.size() - 1);
+        assertTrue(last.keys.length + " and " + far.get(0).keys.length, last.keys.length < far.get(0).keys.length);
+        assertLands(low, last, there);
+    }
+
+    @Test
     public void twoJumpsInARowLand() {
         FastWorld world = world(new int[][]{{0, 0, 0}, {4, 0, 0}, {8, 0, 1}});
         List<RouteTailRun.Arrival> found = landings(new RouteTailSpeed(t -> world, stands(world), Arrays.asList(top(0, 0, 0), top(4, 0, 0), top(8, 0, 1)), 0, WORK, () -> false));
