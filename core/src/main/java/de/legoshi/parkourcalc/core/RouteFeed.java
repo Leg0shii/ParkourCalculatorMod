@@ -181,7 +181,7 @@ final class RouteFeed {
         kept = null;
         shownRate = Double.NaN;
         gainedAt = System.nanoTime();
-        planLanded |= from.startsWith("plan");
+        planLanded |= from.startsWith("plan") || from.startsWith("exact");
         gains.add(new Gain(rows.size(), from, gainedAt));
         pending = new Candidate(Collections.<List<InputRow>>emptyList(), rows, false);
         pending.source = from;
