@@ -5121,6 +5121,7 @@ public final class RouteSearchController {
         long now = System.nanoTime();
         if (now - heapReadAt < HEAP_POLL_NANOS) return;
         heapReadAt = now;
+        PlanSearch.letIdleGo();
         double share = heapShare.getAsDouble();
         WaveRoute swaps = swapping;
         if (share > HEAP_SWAP_SHARE && swaps != null) swaps.cancel();
