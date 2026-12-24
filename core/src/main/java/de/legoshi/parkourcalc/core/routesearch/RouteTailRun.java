@@ -83,7 +83,7 @@ final class RouteTailRun {
     private static final int AFTER = 12;
     private static final boolean LATES = !"false".equals(System.getProperty("pkc.route.runLates"));
     private static final double LATE = 0.1;
-    private static final boolean SOON = !"false".equals(System.getProperty("pkc.route.runSoon"));
+    private static final boolean SOON = Boolean.getBoolean("pkc.route.runSoon");
     private static final int QUICK_AFTER = 3;
     private static final boolean THINS = !"false".equals(System.getProperty("pkc.route.runThins"));
     private static final boolean NEARS = !"false".equals(System.getProperty("pkc.route.runNears"));
