@@ -127,7 +127,7 @@ final class RouteAtlasClimb {
         this.nodes.sort(Comparator.comparingDouble((RouteChainMap.Node node) -> node.left));
     }
 
-    private static final double REFUSED = 200.0;
+    private static final double REFUSED = Double.parseDouble(System.getProperty("pkc.atlas.refused", "15"));
 
     void refuses(Set<Integer> from, int to) {
         for (int id : from) {
@@ -193,6 +193,8 @@ final class RouteAtlasClimb {
     }
 
     RouteOrderLabel end;
+    private static final boolean EARLIER = !"false".equals(System.getProperty("pkc.atlas.earlier"));
+    private static final int MOST_EARLIER = 3;
     private int turn;
     private static final int FORE = Integer.getInteger("pkc.atlas.fore", 2);
     private static final double FORE_TRIED = Double.parseDouble(System.getProperty("pkc.atlas.foreTried", "3"));
@@ -204,6 +206,8 @@ final class RouteAtlasClimb {
         double was = Double.POSITIVE_INFINITY;
         int low = to.run - 1;
         RouteOrderLabel best = null;
+        RouteOrderLabel first = to;
+        double least = Double.POSITIVE_INFINITY;
         end = null;
         for (int more = 0; more < LATERS && to != null; more++) {
             boolean lands = lands(ask, to);
@@ -218,6 +222,7 @@ final class RouteAtlasClimb {
             }
             low = to.run;
             double miss = Math.sqrt(to.miss);
+            least = Math.min(least, miss);
             if (best != null) {
                 to = best.run > low + 1 ? later(to, (low + 1 + best.run) / 2 - to.run) : null;
                 continue;
@@ -234,6 +239,17 @@ final class RouteAtlasClimb {
             learns(ask, to, false);
             was = miss;
             to = later(to, Math.max(1, Math.min(4, (int) Math.round(miss / RUNS_EACH))));
+        }
+        for (int run = first.run - 1; EARLIER && best == null && ask.at.surface >= 0 && ask.at.bounce <= 0.0 && least < FAR && run >= Math.max(0, first.run - MOST_EARLIER); run--) {
+            RouteOrderLabel sooner = later(first, run - first.run);
+            boolean lands = lands(ask, sooner);
+            tells(ask, sooner, lands);
+            if (lands) {
+                best = sooner;
+            } else if (Math.sqrt(sooner.miss) > least) {
+                break;
+            }
+            least = Math.min(least, Math.sqrt(sooner.miss));
         }
         ends(ask, best);
     }
@@ -678,6 +694,32 @@ final class RouteAtlasClimb {
         }
         return at;
     }
+
+    RouteOrderLabel hastens(RouteOrderLabel at, double x, double z) {
+        RouteOrder.Step step = null;
+        for (RouteOrder.Step one : at.before == null || at.before.node == null || at.leg == null || at.surface < 0 ? Collections.<RouteOrder.Step>emptyList() : steps[at.before.node.id]) {
+            step = one.to.surface == at.surface && one.ladder < 0 && at.leg.climb == null ? one : step;
+        }
+        double far = Far.of(x - at.x[at.tick], z - at.z[at.tick]);
+        if (step == null || far < 1.0e-9) {
+            return null;
+        }
+        RouteOrderLabel to = later(at, 0);
+        double had = flight.wishes;
+        flight.wishes = HASTE;
+        try {
+            if (!solves(to, step, new double[]{(x - at.x[at.tick]) / far, (z - at.z[at.tick]) / far}, false)) {
+                return null;
+            }
+        } finally {
+            flight.wishes = had;
+        }
+        to.node = order.tile(to.surface, to.x[to.tick], to.z[to.tick]);
+        to.left = to.node.left;
+        return to;
+    }
+
+    private static final double HASTE = Double.parseDouble(System.getProperty("pkc.atlas.haste", "1"));
 
     private double[] heads(RouteChainMap.Node node) {
         RouteChainMap.Node next = left(node) == Double.POSITIVE_INFINITY ? null : next(node);
