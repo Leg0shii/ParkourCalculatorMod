@@ -41,6 +41,12 @@ public final class ThrustCalm implements RouteSmoother {
     private static final int SPOT_TURNS = Integer.getInteger("pkc.thrust.spotTurns", 6);
     private static final double SPOT_GROW = Double.parseDouble(System.getProperty("pkc.thrust.spotGrow", "2"));
     private static final double SPOT_FIRM = Double.parseDouble(System.getProperty("pkc.thrust.spotFirm", "30"));
+    private static final int CATCHES = Integer.getInteger("pkc.thrust.catches", 16);
+    private static final double[] CATCH_STAGES = numbers("pkc.thrust.catchStages", "16,20,4,40,2,60,1,150");
+    private static final double CATCH_HOPE = Double.parseDouble(System.getProperty("pkc.thrust.catchHope", "5"));
+    private static final double CATCH_PRICE = 2000.0;
+    private static final int CATCH_TURNS = 5;
+    private static final double CATCH_MISS = 5.0e-4;
     private static final double CROSS = Double.parseDouble(System.getProperty("pkc.thrust.cross", "0.4"));
     private static final double CROSS_TIRED = 0.1;
     private static final int CROSS_LOOKS = 20;
@@ -84,6 +90,7 @@ public final class ThrustCalm implements RouteSmoother {
     private final List<Plan> plans = new ArrayList<Plan>();
     private final Set<String> sides = new HashSet<String>();
     private double[][] crossed;
+    private ThrustCatch.Way way;
     private final Set<String> seen = new HashSet<String>();
 
     interface Judge {
@@ -127,7 +134,7 @@ public final class ThrustCalm implements RouteSmoother {
         if (n == 0) {
             return;
         }
-        if (judge == null && n > ThrustLong.WHOLE) {
+        if (judge == null && n > ThrustLong.WHOLE && !order.startsWith("c100")) {
             new ThrustLong().smooth(task, better);
             return;
         }
@@ -138,6 +145,8 @@ public final class ThrustCalm implements RouteSmoother {
             long stop = (long) (task.coreNanos * end);
             if (part.charAt(0) == 'm') {
                 rounds(stop);
+            } else if (part.charAt(0) == 'c') {
+                catches(stop);
             } else if (part.charAt(0) == 'q') {
                 quick(stop, part.length());
             } else {
@@ -237,8 +246,46 @@ public final class ThrustCalm implements RouteSmoother {
 
     private void round(double keyWorth) {
         origin = task.origin();
+        way = null;
+        round(play(origin), keyWorth);
+    }
+
+    private void catches(long end) {
+        if (judge != null) {
+            return;
+        }
+        origin = task.origin();
         FastPlayer[] trace = play(origin);
-        model = new PlanCalmModel(task.world, task.worlds, trace, keys, yaws, task.rect);
+        List<ThrustCatch.Way> ways = new ThrustCatch(task.world, task.worlds, trace, keys).ways(CATCHES);
+        if (ways.isEmpty()) {
+            return;
+        }
+        for (int stage = 0; stage < CATCH_STAGES.length; stage += 2) {
+            int most = Math.min(ways.size(), (int) CATCH_STAGES[stage]);
+            for (int k = 0; k < most && !task.over() && task.spentNanos() < end; k++) {
+                until = Math.min(end, task.spentNanos() + (long) (CATCH_STAGES[stage + 1] * 1.0e6 * n / 50.0));
+                way = ways.get(k);
+                if (stage > 0 && way.value > CATCH_HOPE * worth) {
+                    break;
+                }
+                round(way.trace, 1.0);
+                for (Plan plan : plans) {
+                    double value = plan.style + CATCH_PRICE * Math.max(0.0, plan.missed - 1.0e-5);
+                    if (value < way.value) {
+                        way.value = value;
+                        way.yaw = plan.yaw;
+                        way.set = plan.set;
+                    }
+                }
+                note(String.format(java.util.Locale.ROOT, "catch stage %d %s value %.2f best %.2f at %.2fs", stage / 2, way.name, way.value, worth, task.spentNanos() / 1.0e9));
+            }
+            java.util.Collections.sort(ways, (x, y) -> Double.compare(x.value, y.value));
+        }
+        way = null;
+    }
+
+    private void round(FastPlayer[] trace, double keyWorth) {
+        model = new PlanCalmModel(task.world, task.worlds, trace, way == null ? keys : way.keys, yaws, task.rect, null, way != null);
         if (!model.gap.isEmpty()) {
             note("gap " + model.gap);
             return;
@@ -260,10 +307,16 @@ public final class ThrustCalm implements RouteSmoother {
             yaw[t] = before;
             set[t] = PlanCalmModel.setOf(keys[t]);
         }
+        if (way != null && way.yaw != null) {
+            yaw = way.yaw.clone();
+            set = way.set.clone();
+        }
         path = model.new Path();
         model.run(yaw, set, path);
-        model.learn(trace, path);
-        model.run(yaw, set, path);
+        if (way == null) {
+            model.learn(trace, path);
+            model.run(yaw, set, path);
+        }
         near = new ThrustFlow(model, path, true);
         wide = new ThrustCamera(model, ThrustCamera.WIDE, origin.yaw, place, keyWorth);
         sharp = new ThrustCamera(model, ThrustCamera.FINE, origin.yaw, place, keyWorth);
@@ -610,6 +663,10 @@ public final class ThrustCalm implements RouteSmoother {
     }
 
     private FastPlayer[] play(FastPlayer origin) {
+        return play(origin, keys, yaws);
+    }
+
+    private FastPlayer[] play(FastPlayer origin, int[] keys, float[] yaws) {
         FastPlayer p = origin.copy();
         Movement189 movement = Movement189.on(task.world);
         FastPlayer[] out = new FastPlayer[n + 1];
@@ -631,7 +688,53 @@ public final class ThrustCalm implements RouteSmoother {
         return out;
     }
 
+    private void caught(Plan plan) {
+        if (plan.missed > CATCH_MISS) {
+            return;
+        }
+        double[] yaw = plan.yaw.clone();
+        PlanCalmModel.Rows rows = model.rows();
+        int[] pressed = new int[n];
+        float[] turned = new float[n];
+        for (int turn = 0; turn < CATCH_TURNS && !over(); turn++) {
+            for (int t = 0; t < n; t++) {
+                pressed[t] = way.keys[t] & ~PlanCalmModel.MOVES | model.keysOf(t, plan.set[t]);
+                turned[t] = (float) yaw[t];
+            }
+            if (task.lands(pressed, turned)) {
+                note(String.format(java.util.Locale.ROOT, "caught %s style %.2f landed %.2f after %d at %.2fs", way.name, plan.style, judge(pressed, turned), turn, task.spentNanos() / 1.0e9));
+                offer(pressed.clone(), turned.clone());
+                break;
+            }
+            FastPlayer[] played = play(origin, pressed, turned);
+            if (NOTES) {
+                stray(played, turn);
+            }
+            model.learn(played, path);
+            model.tighten(played, path);
+            fine.shape(yaw, plan.set);
+            fine.refine(yaw, plan.set, REFINE);
+            model.run(yaw, plan.set, path);
+        }
+        model.rows(rows);
+    }
+
+    private void stray(FastPlayer[] q, int turn) {
+        for (int t = 0; t < n; t++) {
+            double d = Math.max(Math.abs(q[t + 1].posX - path.place[0][t + 1]), Math.abs(q[t + 1].posZ - path.place[1][t + 1]));
+            if (Math.abs(q[t + 1].posY - way.trace[t + 1].posY) > 1.0e-6 || d > 0.001) {
+                note(String.format(java.util.Locale.ROOT, "caught %s turn %d strays at %d height %.4f %.4f off %.4f missed %.5f real %b %b hit %d %d", way.name, turn, t, q[t + 1].posY, way.trace[t + 1].posY, d, path.missed, q[t + 1].collidedHorizontally, q[t + 1].collidedVertically, model.hit[0][t], model.hit[1][t]));
+                return;
+            }
+        }
+        note("caught " + way.name + " turn " + turn + " misses only the end, x " + (q[n].posX - path.place[0][n]) + " z " + (q[n].posZ - path.place[1][n]) + " missed " + path.missed);
+    }
+
     private void land(Plan plan) {
+        if (way != null) {
+            caught(plan);
+            return;
+        }
         if (plan.landed || plan.missed > 5.0e-4 || plan.style > 0.98 * worth - 0.05) {
             return;
         }
