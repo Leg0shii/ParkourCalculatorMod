@@ -265,6 +265,8 @@ public final class RouteChain {
     private static final int HOPS_AT_ONCE = 3;
     private static final boolean REACHES = !"false".equals(System.getProperty("pkc.route.chainReaches"));
     private static final int MOST_REACHES = 7;
+    private static final boolean REACH_FREE = !"false".equals(System.getProperty("pkc.route.chainReachFree"));
+    private static final double REACH_FAR = Double.parseDouble(System.getProperty("pkc.route.chainReachFar", "2.5"));
     private static final int MOST_HOPPED = 12;
     private static final int MOST_HOP_TURNS = 8;
     private static final int QUICK_SEEDS = Integer.getInteger("pkc.route.chainQuickSeeds", 5);
@@ -1019,13 +1021,14 @@ public final class RouteChain {
                 return false;
             }
             double nearest = Double.POSITIVE_INFINITY;
-            for (int seed = 0; seed < HOPS_AT_ONCE && landed == Integer.MAX_VALUE && !over(); seed++) {
+            for (int seed = 0; seed < HOPS_AT_ONCE && landed == Integer.MAX_VALUE && (seed == 0 || nearest < REACH_FAR) && !over(); seed++) {
                 RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(from.node), cube(to), cube(to), 1, turn * HOPS_AT_ONCE + seed, HOPS_WORK, RouteChain.this::over).against(map.map.ladders[to.ladder]).until(to.latest - begins - from.tick);
                 run.landings(RUN_KEPT, arrival -> grabbed(this, arrival.player, arrival.keys, arrival.yaws));
                 work += run.work;
                 nearest = Math.min(nearest, run.miss);
             }
             strays = landed == Integer.MAX_VALUE && nearest >= STRAYS;
+            grabNanos += REACH_FREE ? WorkClock.nanos() - sliced : 0L;
             told.append(String.format(Locale.ROOT, " reach%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return landed < Integer.MAX_VALUE;
         }
