@@ -174,7 +174,7 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
-    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 10000L) * 1_000_000L;
+    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 25000L) * 1_000_000L;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
@@ -182,6 +182,7 @@ public final class RouteSearchController {
     private static final int ENGINE_JOINED_LIMIT = Integer.getInteger("pkc.route.engineJoinedLimit", 4);
     private static final boolean ENGINE_EXACT = Boolean.parseBoolean(System.getProperty("pkc.route.engineExact", "true"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
+    private static final int ENGINE_LATER = Integer.getInteger("pkc.route.engineLater", 45);
     private static final int ENGINE_LIMIT = Integer.getInteger("pkc.route.engineLimit", 4);
     private static final double FEW_PLAN_ALONE = 16.0;
     private static final long FEW_PLAN_ALONE_NANOS = 10_000_000_000L;
@@ -3777,7 +3778,7 @@ public final class RouteSearchController {
             stages = true;
             startStaged(index, template, g, patches);
         }
-        if (!far && RouteEngine.LONG_ON && engineRows == known && stagedRows == null && own.firstPossibleTick() >= ENGINE_FAR) {
+        if (!far && RouteEngine.LONG_ON && engineRows == known && stagedRows == null && own.firstPossibleTick() >= ENGINE_LATER) {
             engineTooFar = true;
             t.join();
         }
