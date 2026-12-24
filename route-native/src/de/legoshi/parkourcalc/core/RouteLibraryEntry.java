@@ -8,7 +8,7 @@ import org.graalvm.word.PointerBase;
 
 final class RouteLibraryEntry {
 
-    private static final int YOUNG = 192;
+    private static final int YOUNG = 96;
     private static final int LEAST_OLD_SHARE = 4;
     private static final int FIRST_HEAP = 3;
 
