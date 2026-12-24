@@ -21,12 +21,14 @@ import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 public final class PlanCalm {
 
     public static final class Config {
         public long nanos = 1_500_000_000L;
+        LongSupplier clock = System::nanoTime;
         public int threads = 1;
         public int runs = 1000;
         public int rounds = 400;
@@ -120,7 +122,7 @@ public final class PlanCalm {
     private final WaveSearch.Goal goal;
     private final double[] goalRect;
     private final Config config;
-    private final long began = System.nanoTime();
+    private final long began;
     private int[] routeKeys;
     private float[] routeYaws;
     private PlanCalmModel model;
@@ -168,6 +170,7 @@ public final class PlanCalm {
         this.goal = goal;
         this.goalRect = goalRect;
         this.config = config;
+        began = config.clock.getAsLong();
     }
 
     public static Result solve(FastWorld world, FastWorld[] worlds, FastPlayer origin, int[] keys, float[] yaws, WaveSearch.Goal goal,
@@ -238,7 +241,7 @@ public final class PlanCalm {
     private static final long SETTLE_NANOS = 2_000_000_000L;
 
     private boolean spent() {
-        long now = System.nanoTime();
+        long now = config.clock.getAsLong();
         return now - began > config.nanos || config.cancelled.getAsBoolean() || config.flickOnly && calmAt.get() != 0L && now - calmAt.get() > SETTLE_NANOS;
     }
 
@@ -1475,13 +1478,13 @@ public final class PlanCalm {
             FastPlayer[] played = play(result.keys, result.yaws);
             config.shelf.put(result.keys, result.yaws, RouteTrend.score(origin, result.yaws, result.keys, played), RouteTrend.other(origin, result.yaws, result.keys, played), RouteShelf.way(played));
         }
-        result.seconds = (System.nanoTime() - began) / 1.0e9;
+        result.seconds = (config.clock.getAsLong() - began) / 1.0e9;
         for (Result known = lead.get(); known == null || result.cost < known.cost; known = lead.get()) {
             result.before = known;
             result.combed.set(known != null && result.cost > FRESH * known.cost && known.combed.get());
             if (lead.compareAndSet(known, result)) {
                 if (config.flickOnly && largest(origin.yaw, result.yaws) <= FLICK) {
-                    calmAt.set(System.nanoTime());
+                    calmAt.set(config.clock.getAsLong());
                 }
                 break;
             }

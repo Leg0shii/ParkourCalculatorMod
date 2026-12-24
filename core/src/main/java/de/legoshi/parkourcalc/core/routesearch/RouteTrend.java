@@ -22,6 +22,7 @@ import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 public final class RouteTrend {
 
@@ -256,14 +257,14 @@ public final class RouteTrend {
         synchronized (starts) {
             if (score < STILL_GAINS * leading) {
                 leading = score;
-                gainedAt = System.nanoTime();
+                gainedAt = clock.getAsLong();
             }
         }
     }
 
     private void moved(double share) {
         if (share < GOES_ON) {
-            movedAt = System.nanoTime();
+            movedAt = clock.getAsLong();
         }
     }
 
@@ -286,6 +287,8 @@ public final class RouteTrend {
     String note() {
         return note;
     }
+
+    LongSupplier clock = System::nanoTime;
 
     void via(int tick, double[] region) {
         viaTick = tick;
@@ -461,7 +464,7 @@ public final class RouteTrend {
     }
 
     Result smooth(long nanos, int threads) {
-        until = System.nanoTime() + nanos;
+        until = clock.getAsLong() + nanos;
         whole = nanos;
         latest = until + LATE_PARTS_MOST * nanos / LATE_PARTS;
         if (starts.isEmpty()) {
@@ -477,7 +480,7 @@ public final class RouteTrend {
         }
         leading = best.given.score;
         rough = leading > ROUGH;
-        gainedAt = System.nanoTime();
+        gainedAt = clock.getAsLong();
         double most = FAR * best.given.score + MERGE_WORTH;
         starts.removeIf(start -> start.given.score > most);
         if (rough && !brief && BESIDES > 0) {
@@ -533,7 +536,7 @@ public final class RouteTrend {
     }
 
     private boolean spent() {
-        long now = System.nanoTime();
+        long now = clock.getAsLong();
         return now >= until && !goesOn(now) || quiet > 0L && now - gainedAt > quiet && (!rough || tried.get() >= least && !unripe()) || cancelled.getAsBoolean();
     }
 
@@ -956,7 +959,7 @@ public final class RouteTrend {
                 }
                 score = merged;
             }
-            double heat = HEAT * Math.max(0.0, (until - System.nanoTime()) / (double) whole);
+            double heat = HEAT * Math.max(0.0, (until - clock.getAsLong()) / (double) whole);
             if (score < now.score - heat * Math.log(1.0 - random.nextDouble())) {
                 idle = score < now.score - SAME ? 0 : idle;
                 Result kept = new Result();
