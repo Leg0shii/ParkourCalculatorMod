@@ -13,6 +13,7 @@ import de.legoshi.parkourcalc.core.sim.Checkpoint;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -47,6 +48,26 @@ final class RouteJoint {
             for (InputRow.Key key : InputRow.Key.ALL) if (a.isKeyActive(key) != b.isKeyActive(key)) return false;
             return Objects.equals(a.getYaw(), b.getYaw()) && a.isYawLocked() == b.isYawLocked() && Objects.equals(a.getPitch(), b.getPitch())
                     && a.getHotbarSlot() == b.getHotbarSlot() && a.sameEffects(b) && !a.isTeleportEnabled();
+        }
+    }
+
+    static final class Memory {
+        private static final int MOST = 4;
+        private final ArrayDeque<Written> last = new ArrayDeque<Written>();
+
+        void add(List<InputRow> rows) {
+            last.addFirst(new Written(rows));
+            while (last.size() > MOST) last.removeLast();
+        }
+
+        void clear() {
+            last.clear();
+        }
+
+        int lead(List<InputRow> all, int end) {
+            int most = 0;
+            for (Written w : last) most = Math.max(most, RouteJoint.lead(w, all, end));
+            return most;
         }
     }
 

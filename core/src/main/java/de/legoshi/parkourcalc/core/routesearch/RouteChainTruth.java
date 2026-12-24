@@ -106,7 +106,7 @@ final class RouteChainTruth {
         p.motionZ = FASTEST * (z - atZ) / far;
         p.motionY = -0.0784;
         p.onGround = true;
-        RouteTailSpeed run = new RouteTailSpeed(tick -> world, p, Arrays.asList(pad, there), 0, WORK, stopped);
+        RouteTailSpeed run = new RouteTailSpeed(tick -> world, p, Arrays.asList(pad, there), 0, WORK, stopped).slimy(to.bounce > 0.0);
         double bound = (to.stands() ? run : run.against(map.map.ladders[to.ladder])).apart(SURE);
         return bound == Double.POSITIVE_INFINITY ? 0.0 : bound;
     }

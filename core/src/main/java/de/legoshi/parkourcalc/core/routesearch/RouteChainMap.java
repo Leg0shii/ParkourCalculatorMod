@@ -235,7 +235,7 @@ final class RouteChainMap {
         try {
             AABB area = around(origin, places);
             PlanTimed timed = TIMED && timeline != null ? PlanTimed.of(world, timeline, timeline.length, origin, area) : null;
-            this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, PlanStop.NEVER).atAnyTick()).join();
+            this.map = crew.submit(() -> new PlanMap(world, timed, origin, area, false, 0, 0, false, false, perches, goal, PlanStop.NEVER).atAnyTick()).join();
             this.fallen = new PlanForward.Fallen(map, LONGEST);
             this.wet = SWIMS ? swimming() : null;
             this.shallow = wet == null ? 0.0 : Arrays.stream(wet.pools).filter(pool -> pool.walls.length > 0).mapToDouble(pool -> pool.low - WindowScene.BODY).min().orElse(0.0);

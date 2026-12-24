@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -290,6 +291,9 @@ final class RouteAtlasClimb {
                 hardly++;
             }
             tells(ask, to, lands);
+        }
+        if (best == null && catches != null && ask.at.left <= nearest + CATCHES_NEAR) {
+            catches.accept(ask.at, ask.step);
         }
         if (best == null && near != null && Math.sqrt(near.miss) < FAR) {
             tries(ask, later(near, Math.max(1, Math.min(4, (int) Math.round(Math.sqrt(near.miss) / RUNS_EACH)))));
@@ -748,6 +752,8 @@ final class RouteAtlasClimb {
     }
 
     Consumer<RouteOrderLabel> further;
+    BiConsumer<RouteOrderLabel, RouteOrder.Step> catches;
+    private static final double CATCHES_NEAR = Double.parseDouble(System.getProperty("pkc.atlas.catchesNear", "15"));
     double nearest = Double.POSITIVE_INFINITY;
 
     private static final boolean SWEEPS = Boolean.getBoolean("pkc.atlas.sweeps");
