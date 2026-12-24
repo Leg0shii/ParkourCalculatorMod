@@ -124,7 +124,7 @@ final class PlanCalmModel {
     final List<List<double[]>> ledges = new ArrayList<List<double[]>>();
     final boolean[] rung;
     private final boolean[] rungCounts;
-    private final List<List<double[]>> bodies = new ArrayList<List<double[]>>();
+    final List<List<double[]>> bodies = new ArrayList<List<double[]>>();
     private final List<List<double[]>> sweeps = new ArrayList<List<double[]>>();
     private final List<List<double[]>> floors = new ArrayList<List<double[]>>();
     private final List<List<double[]>> pools = new ArrayList<List<double[]>>();
@@ -1253,6 +1253,15 @@ final class PlanCalmModel {
             out.miss = new double[count + 16];
         }
         out.missed = Math.sqrt(from > 0 ? known(out, like, from) : misses(out));
+    }
+
+    void drive(Path out) {
+        along(out, 0, 0);
+        along(out, 0, 1);
+        if (out.miss.length < count) {
+            out.miss = new double[count + 16];
+        }
+        out.missed = Math.sqrt(misses(out));
     }
 
     private void like(Path out, Path like, int from, int i) {
