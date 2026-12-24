@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 
 final class PlanAlive {
 
+    private static final boolean FINE_LATER = !"false".equals(System.getProperty("pkc.plan.fineLater"));
     private static final int WAITS_APART = Integer.getInteger("pkc.route.waitsApart", 24);
 
     enum Aim {
@@ -38,6 +39,8 @@ final class PlanAlive {
     private PlanWants wants;
     private volatile PlanClimbs.Ends ends;
     private long work;
+    private boolean rough;
+    boolean sifts = true;
 
     PlanAlive(Aim aim, PlanMap map, PlanCells[][] remaining, int target, PlanClimbs climbs, PlanEarlier.Late late, boolean fine, BooleanSupplier stopped) {
         this.fine = fine;
@@ -58,19 +61,30 @@ final class PlanAlive {
         if (mask == null) {
             mask = remaining;
             wants = wanted();
-            PlanSift rough = sifted(null, 1);
-            if (fine && WAITS_APART > 1 && !rough.stopped && !rough.standing.isEmpty()) {
-                sifted(rough, Math.min(WAITS_APART, target + 1));
+            if (!sifts) {
+                return mask;
+            }
+            PlanSift first = sifted(null, 1);
+            rough = !first.stopped && !first.standing.isEmpty();
+            if (!FINE_LATER) {
+                refine();
             }
         }
         return mask;
+    }
+
+    synchronized void refine() {
+        if (rough && fine && WAITS_APART > 1) {
+            sifted(leaves, Math.min(WAITS_APART, target + 1));
+        }
+        rough = false;
     }
 
     private PlanWants wanted() {
         return new PlanWants(map, remaining, mask, target, aim.ladders() ? climbs : null, until);
     }
 
-    private PlanSift sifted(PlanSift before, int ages) {
+    private PlanSift sifted(BitSet before, int ages) {
         PlanSift out = new PlanSift(map, this, mask, wants, before, target, ages).sift(stopped);
         work += out.work();
         if (out.stopped) {
