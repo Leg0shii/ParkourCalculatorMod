@@ -173,8 +173,8 @@ public final class RouteSearchController {
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
-    private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 3000L) * 1_000_000L;
-    private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.4"));
+    private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
+    private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.55"));
     private static final int ENGINE_JOINED_LIMIT = Integer.getInteger("pkc.route.engineJoinedLimit", 4);
     private static final boolean ENGINE_EXACT = Boolean.parseBoolean(System.getProperty("pkc.route.engineExact", "true"));
     private static final int ENGINE_FAR = Integer.getInteger("pkc.route.engineFar", 90);
