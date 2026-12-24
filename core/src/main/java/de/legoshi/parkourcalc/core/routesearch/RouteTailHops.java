@@ -39,6 +39,7 @@ final class RouteTailHops {
     private static final int LONGEST_RUN = 14;
     private static final int MOST_STAY = 8;
     private static final int THROWS = 1500;
+    private static final int MOST_PLAIN = 2;
     private static final int PARENTS = 40;
     private static final int CHILDREN = 40;
     private static final int MOST_ALIKE = 8;
@@ -272,6 +273,9 @@ final class RouteTailHops {
             counts[i] = random.nextInt(longest[i] + 1);
         }
         counts[BACK_TICKS] = random.nextBoolean() ? 0 : counts[BACK_TICKS];
+        for (int i = STAY; leaps > MOST_PLAIN && i < counts.length; i += PER_LEAP) {
+            counts[i] = random.nextInt(4) > 0 ? 0 : counts[i];
+        }
         boolean[] slants = new boolean[leaps];
         for (int i = 0; i < leaps; i++) {
             slants[i] = random.nextBoolean();
