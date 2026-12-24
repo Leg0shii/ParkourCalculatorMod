@@ -163,6 +163,7 @@ public final class RouteSearchController {
     private static final long SIDE_QUIET_NANOS = Long.getLong("pkc.route.sideQuietMs", 1000L) * 1_000_000L;
     private static final long SIDE_OVER_NANOS = Long.getLong("pkc.route.sideOverMs", 2500L) * 1_000_000L;
     private static final int CALM_LIMIT = Integer.getInteger("pkc.route.calmLimit", 4);
+    private static final int LONG_CALM_LIMIT = Integer.getInteger("pkc.route.longCalmLimit", 8);
     private static final int CALM_BESIDE = Integer.getInteger("pkc.route.calmBeside", CALM_LIMIT);
     private static final int PLAN_THREADS = Integer.getInteger("pkc.route.planThreads", 8);
     private static final long PLAN_WORK = Long.getLong("pkc.route.planWork", 30_000_000L);
@@ -3748,7 +3749,7 @@ public final class RouteSearchController {
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean fresh = none ? System.nanoTime() - searchStartedNanos < FIRST_LIMIT_NANOS : feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
-        own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT
+        own.limit(onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : none ? SEARCH_LIMIT
                 : Math.min(SEARCH_LIMIT, working(rare) + (!feed.calming() ? 0 : rare ? CALM_LIMIT / 2 : CALM_BESIDE)));
         Map<String, Double> shares = pressed ? SHARES_PRESSED : none ? SHARES_BEFORE : chainAlone() ? SHARES_LONG : rare ? planQuiet() > 0L ? SHARES_LATE : SHARES_QUIET : SHARES_AFTER;
         boolean leads = SWAP_LEADS > 1.0 && (shares == SHARES_AFTER || shares == SHARES_QUIET) && feed.lately("swap", SWAP_LATELY);

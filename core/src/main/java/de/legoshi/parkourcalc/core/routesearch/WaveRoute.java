@@ -721,6 +721,13 @@ public final class WaveRoute {
         config.threads = crew();
         config.nanos = lastNanos > 0L ? lastNanos * 2 / 5 : quick ? Math.min(quickNanos, RouteChainCalm.QUICK_NANOS) : slim ? Math.min(RouteChainCalm.FULL_NANOS, shared(LEAN_WINDOWS)) : RouteChainCalm.FULL_NANOS;
         config.quietNanos = slim ? Math.min(config.quietNanos, shared(LEAN_WINDOWS / 4)) : config.quietNanos;
+        if (longLean() && !quick && lastNanos <= 0L) {
+            config.threads = Math.max(config.threads, Math.min(LEAN_LONG_CREW, Runtime.getRuntime().availableProcessors() / 2));
+            config.crew = this::crew;
+            config.nanos = LEAN_LONG_NANOS;
+            config.most = (int) (LEAN_LONG_TRIES * keys.length);
+            config.quietTries = LEAN_LONG_QUIET;
+        }
         config.cancelled = () -> cancelled;
         PlanCalm.Result plan = new RouteChainCalm(world, worlds, origin(), goal, config).calm(keys, yaws);
         note.append(" | ").append(plan.note).append(" | ");
@@ -1034,12 +1041,14 @@ public final class WaveRoute {
         List<InputRow> best = choices.isEmpty() ? rows : choices.get(0);
         double first = worth(best);
         double least = first;
+        long evenNanos = slim ? shared(LEAN_EVEN) : EVEN_NANOS;
+        long trendNanos = slim ? shared(LEAN_EVEN) : TREND_NANOS;
         int still = 0;
         for (int step = 0; step < EVEN_STEPS && !cancelled; step++) {
             int[] keys = new int[best.size()];
             float[] yaws = new float[best.size()];
             played(best, keys, yaws);
-            float[] calmer = step % 2 == 0 ? evenTurns(keys, yaws, EVEN_NANOS) : trended(keys, yaws, TREND_NANOS);
+            float[] calmer = step % 2 == 0 ? evenTurns(keys, yaws, evenNanos) : trended(keys, yaws, trendNanos);
             step(step % 2 == 0 ? "even" : "trended", calmer == null ? least : RouteTrend.worth(world, worlds, origin(), keys, calmer));
             List<InputRow> next = calmer == null ? null : calmRows(keys, calmer);
             double worth = next == null ? least : worth(next);
@@ -1229,8 +1238,15 @@ public final class WaveRoute {
         wide = count;
     }
 
+    private boolean longLean() {
+        return LEAN_LONG_CREW > 0 && slim && RouteChainCalm.covers(length);
+    }
+
     private int crew() {
         int free = Math.max(1, threads + Math.max(0, wide - started));
+        if (longLean() && wide > 0) {
+            return Math.max(Math.min(LEAN_LONG_CREW, Runtime.getRuntime().availableProcessors() / 2), Math.min(LEAN_CREW, free));
+        }
         return slim ? Math.min(length < RouteTrend.WHOLE ? LEAN_CREW : LEAN_CREW * 3 / 2, free) : free;
     }
 
@@ -1267,6 +1283,10 @@ public final class WaveRoute {
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
     private static final double LEAN_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.leanRoughTick", "0.1"));
     private static final int LEAN_CREW = Integer.getInteger("pkc.route.leanCrew", 4);
+    private static final int LEAN_LONG_CREW = Integer.getInteger("pkc.route.leanLongCrew", 8);
+    private static final long LEAN_LONG_NANOS = Long.getLong("pkc.route.leanLongMs", 26000L) * 1_000_000L;
+    private static final double LEAN_LONG_TRIES = Double.parseDouble(System.getProperty("pkc.route.leanLongTries", "0.45"));
+    private static final int LEAN_LONG_QUIET = Integer.getInteger("pkc.route.leanLongQuiet", 20);
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
@@ -1534,7 +1554,7 @@ public final class WaveRoute {
             choices = stillest(choices, rows, true);
         } else {
             onCalmed.run();
-            choices = steady || slim ? choices : evened(choices, rows);
+            choices = steady || slim && !longLean() ? choices : evened(choices, rows);
             choices = stillest(choices, rows, false);
             step("still", choices.isEmpty() ? -1.0 : worth(choices.get(0)));
             onCalmed.run();
