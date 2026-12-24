@@ -1204,7 +1204,7 @@ final class RouteChainMap {
     }
 
     void dries(Node from, Node to, double seconds) {
-        for (Hop hop : to.back.values()) {
+        for (Hop hop : to.back) {
             if (hop.from == from || from.stands() && to.stands() && hop.from.stands() && hop.from.part == from.part) {
                 hop.dry = seconds < 0.0 ? 0.0 : hop.dry + seconds;
             }
