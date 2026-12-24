@@ -1383,12 +1383,13 @@ public final class WaveRoute {
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
-    private static final boolean STOPS = Boolean.parseBoolean(System.getProperty("pkc.route.calmStop", "false"));
-    private static final long STOP_PLAN = Long.getLong("pkc.route.calmStopPlanMs", 700L) * 1_000_000L;
-    private static final long STOP_SIBLINGS = Long.getLong("pkc.route.calmStopSiblingMs", 2500L) * 1_000_000L;
+    private static final boolean STOPS = Boolean.parseBoolean(System.getProperty("pkc.route.calmStop", "true"));
+    private static final long STOP_PLAN = Long.getLong("pkc.route.calmStopPlanMs", 1300L) * 1_000_000L;
+    private static final long STOP_SIBLINGS = Long.getLong("pkc.route.calmStopSiblingMs", 2000L) * 1_000_000L;
     private static final long STOP_TREND = Long.getLong("pkc.route.calmStopTrendMs", 600L) * 1_000_000L;
     private static final long STOP_ROUGH = Long.getLong("pkc.route.calmStopRoughMs", 4000L) * 1_000_000L;
     private static final double STOP_ROUGH_TICK = Double.parseDouble(System.getProperty("pkc.route.calmStopRoughTick", "0.3"));
+    private static final int STOP_LOOSE_TRIES = Integer.getInteger("pkc.route.calmStopLooseTries", 15);
     private static final double STOP_TICK = Double.parseDouble(System.getProperty("pkc.route.calmStopTick", "0.1"));
     private static final int STOP_TICKS = Integer.getInteger("pkc.route.calmStopTicks", 60);
     private static final boolean STOP_LATER = Boolean.parseBoolean(System.getProperty("pkc.route.calmStopLater", "false"));
@@ -1563,7 +1564,7 @@ public final class WaveRoute {
         if (PLAN_CALM && !quick && !cancelled && plan == null && nowYaws != yaws) {
             plan = settled(plannedCalm(nowKeys, nowYaws, planNanos, false, 0, crew(), note), planNanos / 2, ROUNDS, 0, note);
         }
-        if (LONGER_BESIDE && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
+        if (LONGER_BESIDE && !stops && !quick && !windows && (plan != null || flicks(origin, yaws)) && seeksCalmerLength && !cancelled && shelf != null && !CalmerLength.calm(shelf.least(), keys.length) && !slowerCalm()) {
             beside = new LongerBeside(plan, idleKeys, yaws);
         }
         boolean looked = false;
@@ -1635,6 +1636,7 @@ public final class WaveRoute {
             }
             if (slim) {
                 trend.quiet(stops ? STOP_TREND : LEAN_STILL, crew());
+                trend.looseTries(stops ? STOP_LOOSE_TRIES : Integer.MAX_VALUE);
             }
             RouteTrend.Result even = trend.smooth(cancelled ? wraps : quick ? Math.min(TREND_NANOS, planNanos / 2) : slim ? shared(LEAN_TREND) : RouteTrend.scaled(TREND_NANOS, keys.length), crew());
             step("trend", even == null ? -1.0 : even.score);

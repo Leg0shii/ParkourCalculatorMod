@@ -173,6 +173,7 @@ public final class RouteSearchController {
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
     private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
+    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 10000L) * 1_000_000L;
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
@@ -1476,7 +1477,7 @@ public final class RouteSearchController {
         c.climbs = false;
         c.tailNanos = EXACT_TAIL_NANOS;
         c.freeNanos = EXACT_FREE_NANOS;
-        c.nearNanos = EXACT_NEAR_NANOS;
+        c.nearNanos = engineAlone ? 0L : EXACT_NEAR_NANOS;
         c.thinNanos = EXACT_THIN_NANOS;
         if (EXACT_OTHERS) c.others = this::otherRoutes;
         c.beside = this::otherRoutes;
@@ -3704,21 +3705,31 @@ public final class RouteSearchController {
 
     private boolean engineSettles(int index, InputRow template, ConstraintGoal g, RouteSearch.Patches patches) throws InterruptedException {
         final FastRoute f = fast;
-        if (f == null || field == null || RouteChainLane.clearlyLong(planStart(f, template), g)) {
+        boolean far = f != null && RouteChainLane.clearlyLong(planStart(f, template), g);
+        if (f == null || field == null || far && !RouteEngine.LONG_ON) {
             engineFirst = false;
             return false;
         }
+        engineTooFar = false;
+        if (!far && engineSettles(index, template, g, patches, f, false)) return true;
+        if (!far && !engineTooFar || portfolioStopped) return portfolioStopped;
+        engineTooFar = false;
+        engineFirst = true;
+        return engineSettles(index, template, g, patches, f, true);
+    }
+
+    private boolean engineSettles(int index, InputRow template, ConstraintGoal g, RouteSearch.Patches patches, FastRoute f, boolean far) throws InterruptedException {
         final long began = System.nanoTime();
         final FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
         final FastWorld base = timeline != null ? timeline[0] : f.world;
         final WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
-        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped || engineProven,
+        final RouteEngine.Task task = new RouteEngine.Task(base, timeline, planStart(f, template), g, ENGINE_THREADS, () -> feed.ticks(), () -> portfolioStopped || engineProven || engineTooFar,
                 work -> crew.thread(ENGINE_HELPS, "pkc-route-engine-beside", work));
         engineSettled = 0;
         engineProven = false;
         engineRows = null;
         engineAlone = true;
-        final RouteEngine own = RouteEngine.fresh();
+        final RouteEngine own = far ? RouteEngine.freshLong() : RouteEngine.fresh();
         final List<InputRow> near = planHint;
         planHint = null;
         if (near != null && build.lands(near)) engineShows(near);
@@ -3734,14 +3745,18 @@ public final class RouteSearchController {
             }
         });
         t.start();
-        boolean stages = false;
-        while (t.isAlive() && engineRows == known && stagedRows == null && own.firstPossibleTick() < ENGINE_FAR
-                && System.nanoTime() - began < (staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
+        boolean stages = staged != null;
+        while (t.isAlive() && engineRows == known && stagedRows == null && (far || own.firstPossibleTick() < ENGINE_FAR)
+                && System.nanoTime() - began < (far ? ENGINE_LONG_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (engineRows != known || System.nanoTime() - began < ENGINE_STAGED_NANOS) continue;
             if (stages || known != null) continue;
             stages = true;
             startStaged(index, template, g, patches);
+        }
+        if (!far && RouteEngine.LONG_ON && engineRows == known && stagedRows == null && own.firstPossibleTick() >= ENGINE_FAR) {
+            engineTooFar = true;
+            t.join();
         }
         synchronized (laneLock) {
             engineAlone = engineRows != known;
@@ -3757,6 +3772,7 @@ public final class RouteSearchController {
         if (engineProven && !portfolioStopped) engineSettled = feed.ticks();
         engineFirst = engineSettled > 0;
         engineJoined = engineSettled == 0;
+        if (engineTooFar) return false;
         if (engineSettled == 0) {
             engine = own;
             engineRuns = t;
@@ -4766,6 +4782,7 @@ public final class RouteSearchController {
     private volatile boolean engineAlone;
     private volatile boolean engineFirst;
     private volatile boolean engineProven;
+    private volatile boolean engineTooFar;
     private volatile boolean engineJoined;
     private volatile List<InputRow> engineRows;
     private volatile RouteEngine engine;
@@ -5926,6 +5943,7 @@ public final class RouteSearchController {
             worker.start();
             return;
         }
+        engineFirst = false;
         final Checkpoint cp = searchStart;
         search = mc.runOnServerThread(() -> new RouteSearch(simulator, cp, index, template, g, config, patches));
         lastSearch = search;

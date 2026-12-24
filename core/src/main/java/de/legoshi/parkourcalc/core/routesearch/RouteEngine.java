@@ -12,6 +12,8 @@ public interface RouteEngine {
 
     String NAME = System.getProperty("pkc.route.engine", "RouteSolo");
     boolean ON = !NAME.isEmpty();
+    String LONG_NAME = System.getProperty("pkc.route.longEngine", "");
+    boolean LONG_ON = !LONG_NAME.isEmpty();
 
     boolean search(Task task, Found found);
 
@@ -71,5 +73,9 @@ public interface RouteEngine {
 
     static RouteEngine fresh() {
         return RouteParts.named(NAME, RouteEngine.class).get();
+    }
+
+    static RouteEngine freshLong() {
+        return RouteParts.named(LONG_NAME, RouteEngine.class).get();
     }
 }
