@@ -344,6 +344,9 @@ public final class RouteChain {
     private static final boolean FOLLOWS_FIRST = !"false".equals(System.getProperty("pkc.route.chainFollowsFirst"));
     private static final boolean DOOR_BLAME = !"false".equals(System.getProperty("pkc.route.chainDoorBlame"));
     private static final double DOOR_NEAR = 1.0;
+    private static final boolean DRY_SWIMS = "true".equals(System.getProperty("pkc.route.chainDrySwims"));
+    private static final double DRY_SWIM = 50.0;
+    private static final int MOST_DRY = 3;
     private static final int EARLY_TRIES = 4;
     private static final int NAPS = 25;
     private static final long NAP_MILLIS = 4L;
@@ -461,6 +464,7 @@ public final class RouteChain {
         RouteChainKick kick;
         long kickNanos;
         long kickWork;
+        int kickEnded = -1;
         double floor;
         boolean climbed;
         boolean cornered;
@@ -509,6 +513,7 @@ public final class RouteChain {
 
         void gained(int ticks) {
             if (swims && ticks < landed) {
+                dried.remove(key(from, to));
                 paid = Math.max(1L, work);
             }
             if (STAYS_OPEN && landed == Integer.MAX_VALUE && runs(from, to) && !settled() && begins + from.tick + ticks > to.latest - RouteTailMend.TURN / 2) {
@@ -550,7 +555,7 @@ public final class RouteChain {
             if (!swims || settled()) {
                 return false;
             }
-            int level = !joint ? 2 : config.guessed && from.before == null ? 1 : 0;
+            int level = !joint || DRY_SWIMS && kickEnded >= 0 ? 2 : config.guessed && from.before == null ? 1 : 0;
             if (kickWork > 0L && kick == null) {
                 return !opened && (config.crew.needs(config.threads) || config.crew.behind(to.surface, level));
             }
@@ -744,9 +749,22 @@ public final class RouteChain {
             nanos += WorkClock.nanos() - t0;
             note(String.format(Locale.ROOT, "kicked %s%s at %d to %s tier %d%s, %.2fM in %.1f s of %.2fM, tick %d%s", joint ? "joint " : "", map.name(from.node), from.tick, map.name(to), tier - 1, second ? " second" : "", (kick.work() - before) / 1.0e6, (WorkClock.nanos() - t0) / 1.0e9, kick.work() / 1.0e6, kick.tick(), on ? "" : " ends"));
             if (!on) {
+                ended(kick.tick());
                 kick = null;
             }
             done = (opened || config.guessed) && turns.isEmpty() && !kicksOn();
+        }
+
+        private void ended(int tick) {
+            if (!DRY_SWIMS || landed < Integer.MAX_VALUE || settled() || over()) {
+                return;
+            }
+            if (kickEnded < 0) {
+                dried.merge(key(from, to), 1, Integer::sum);
+            } else if (tick <= kickEnded) {
+                tier = RouteChainSwim.WIDE + 1;
+            }
+            kickEnded = tick;
         }
 
         void slice() {
@@ -1101,6 +1119,7 @@ public final class RouteChain {
     private int glanceTurn;
     private final AtomicInteger crashes = new AtomicInteger();
     private final Map<List<Object>, Integer> climbs = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> dried = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> missed = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, List<double[]>> spreads = new HashMap<List<Object>, List<double[]>>();
     private final Map<List<Object>, Integer> joints = new HashMap<List<Object>, Integer>();
@@ -2652,7 +2671,8 @@ public final class RouteChain {
 
     private double behind(Stop from, RouteChainMap.Node to) {
         RouteChainMap.Node swum = from.node.swum;
-        return behind(from) + (past(to) ? RouteChainSwim.ELSEWHERE : 0.0) + (swum == to ? 0.0 : swum != null ? RouteChainSwim.ELSEWHERE : later(from, to) ? RouteChainSwim.SECOND : 0.0);
+        double dry = DRY_SWIMS && !settled() ? DRY_SWIM * Math.min(MOST_DRY, dried.getOrDefault(key(from, to), 0)) : 0.0;
+        return behind(from) + dry + (past(to) ? RouteChainSwim.ELSEWHERE : 0.0) + (swum == to ? 0.0 : swum != null ? RouteChainSwim.ELSEWHERE : later(from, to) ? RouteChainSwim.SECOND : 0.0);
     }
 
     private boolean later(Stop from, RouteChainMap.Node to) {
