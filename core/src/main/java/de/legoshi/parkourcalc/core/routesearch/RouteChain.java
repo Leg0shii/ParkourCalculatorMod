@@ -213,6 +213,7 @@ public final class RouteChain {
     private static final long DEAD_NANOS = 2_500_000_000L;
     private static final long DEAD_CLOSE_NANOS = 6_000_000_000L;
     private static final boolean HURRIES = !"false".equals(System.getProperty("pkc.route.chainHurries"));
+    private static final int HURRY_SPARE = 4;
     private static final double MOST_HURRY = 0.3;
     private static final long HURRY_NANOS = 500_000_000L;
     private static final boolean HOPS = !"false".equals(System.getProperty("pkc.route.chainHops"));
@@ -2857,7 +2858,7 @@ public final class RouteChain {
                 best = leg;
             }
         }
-        if (best != null && mend.late(best.from.node, best.from.tick - least, keys(best.from), yaws(best.from), MOST_HURRY)) {
+        if (best != null && mend.late(best.from.node, best.from.tick - least - HURRY_SPARE, keys(best.from), yaws(best.from), MOST_HURRY)) {
             note(String.format(Locale.ROOT, "hurries to %s at %d, %.0f too late for %s, %s", map.name(best.from.node), best.from.tick, least, map.name(best.to), mend.state()));
             stops.forEach(mend::reached);
         }
