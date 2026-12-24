@@ -31,6 +31,7 @@ final class RouteOrderFlight {
     private static final double REACH = 0.9;
     private static final double BODY = WindowScene.BODY;
     private static final double SAME = 1.0e-6;
+    private static final boolean BUMPS_BORNE = !"false".equals(System.getProperty("pkc.order.bumpsBorne"));
     private static final double LOOSE = 100.0;
     private static final double SURELY = 1.0e-7;
     private static final double CERTAIN = 6.25e-6;
@@ -121,6 +122,7 @@ final class RouteOrderFlight {
     private static final double STRAIGHT = 0.98;
 
     static final class Scene {
+        boolean rich = true;
         private static final int NEARS_MOST = 20000;
         private final Map<Near, List<double[]>> nears = new ConcurrentHashMap<Near, List<double[]>>();
 
@@ -214,7 +216,7 @@ final class RouteOrderFlight {
             }
         }
 
-        List<double[]> at(double x, double z, int tick, double[] before) {
+        List<double[]> at(double x, double z, int tick, double beforeX, double beforeY, double beforeZ) {
             Set<List<Integer>> cells = changing.isEmpty() || worlds == null || tick < 1 ? null : changing.get(key(x, z));
             if (cells == null) {
                 return at(x, z);
@@ -226,7 +228,7 @@ final class RouteOrderFlight {
                 for (int q = 0; q < kind.boxCount; q++) {
                     double[] r = WindowScene.grown(kind.boxes, q * 6, cell.get(0), cell.get(2));
                     double[] b = {r[0], r[1], r[2], r[3], cell.get(1) + kind.boxes[q * 6 + 1], cell.get(1) + kind.boxes[q * 6 + 4]};
-                    if (!inside(b, before[0], before[2]) || b[4] >= before[1] + BODY - SAME || b[5] <= before[1] + SAME) {
+                    if (!inside(b, beforeX, beforeZ) || b[4] >= beforeY + BODY - SAME || b[5] <= beforeY + SAME) {
                         out.add(b);
                     }
                 }
@@ -592,6 +594,9 @@ final class RouteOrderFlight {
                 vy = PlanReach.falling(move);
             }
             for (RouteOrderLabel.Bump bump : to.bumps) {
+                if (BUMPS_BORNE && !to.hangs && leaves + bump.tick == end - 1 && !borne(leg, to, bump.side, bump.wall)) {
+                    continue;
+                }
                 relax.halt(bump.side < 2, leaves + bump.tick, bump.wall, (bump.side & 1) == 0 ? -1 : 1);
             }
             if (to.hangs) {
@@ -614,6 +619,19 @@ final class RouteOrderFlight {
                 stands.set(ducks, stands.get(ducks) == null ? scene.under(leg.roof) : scene.both(stands.get(ducks), scene.under(leg.roof)));
             }
         }
+    }
+
+    private boolean borne(PlanReach.Leg leg, RouteOrderLabel to, int side, double wall) {
+        if (leg.floor < 0 && leg.exit == WindowContact.Exit.STEP) {
+            return true;
+        }
+        int low = side < 2 ? 0 : 2;
+        for (double[] r : leg.floor >= 0 ? map.surfaces[leg.floor].rects : tops(to)) {
+            if (wall > r[low] + SAME && wall < r[low + 1] - SAME) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<double[]> tops(RouteOrderLabel to) {
@@ -1803,7 +1821,7 @@ final class RouteOrderFlight {
     }
 
     double whole(double miss, double wishX, double wishZ, double most) {
-        if (!RESTORES || !BOTH_SIDES) {
+        if (!RESTORES || !BOTH_SIDES || !scene.rich) {
             return whole(miss, wishX, wishZ, most, 1);
         }
         Object[] state = state(9);
@@ -2167,7 +2185,7 @@ final class RouteOrderFlight {
         }
         double fromX = halted(true, t - 1) ? relax.halt(true, t - 1) : relax.placeX[t - 1];
         double fromZ = halted(false, t - 1) ? relax.halt(false, t - 1) : relax.placeZ[t - 1];
-        return scene.at(x, z, offset + t, new double[]{fromX, y[t - 1], fromZ});
+        return scene.at(x, z, offset + t, fromX, y[t - 1], fromZ);
     }
 
     private boolean beside(int t) {
@@ -2464,7 +2482,7 @@ final class RouteOrderFlight {
         double into = (side & 1) == 0 ? -DEEP : DEEP;
         double x = side < 2 ? known[t][0] + into : known[t][0];
         double z = side < 2 ? known[t - 1][2] : known[t][2] + into;
-        for (double[] b : scene.at(x, z, t, known[t - 1])) {
+        for (double[] b : scene.at(x, z, t, known[t - 1][0], known[t - 1][1], known[t - 1][2])) {
             if (inside(b, x, z) && b[4] < known[t][1] + BODY - SAME && b[5] > known[t][1] + SAME && Math.abs(known[t][side < 2 ? 0 : 2] - face(b, side)) < TOUCHES) {
                 return b;
             }
@@ -2573,22 +2591,26 @@ final class RouteOrderFlight {
         double[] at = end;
         for (int k = until - from; k >= 0; k--) {
             double part = 1.0 / (k + 1);
-            double[] aim = k == until - from ? end : new double[]{at[0] + part * (start[0] - at[0]), at[1] + part * (start[1] - at[1])};
+            double aimX = k == until - from ? end[0] : at[0] + part * (start[0] - at[0]);
+            double aimZ = k == until - from ? end[1] : at[1] + part * (start[1] - at[1]);
             PlanCells near = k == until - from ? null : reach.within(reach.moved(map.only(at[0], at[1]), STRIDE, 0.0, 0.0), layers[k]);
-            at = map.nearest(near == null ? layers[k] : near, null, aim[0], aim[1]);
+            at = map.nearest(near == null ? layers[k] : near, null, aimX, aimZ);
             if (at == null) {
                 return null;
             }
             out[k] = at;
         }
+        double[] cell = new double[3];
         for (int sweep = 0; sweep < SWEEPS; sweep++) {
             for (int k = 0; k < (shortly ? out.length : out.length - 1); k++) {
                 double[] last = k == 0 ? start : out[k - 1];
                 double[] next = k + 1 == out.length ? last : out[k + 1];
-                double[] middle = {0.5 * (last[0] + next[0]), 0.5 * (last[1] + next[1])};
-                middle = k == 0 ? start : middle;
-                double[] cell = map.nearest(layers[k], null, middle[0], middle[1]);
-                out[k] = Math.abs(cell[0] - middle[0]) < CELL && Math.abs(cell[1] - middle[1]) < CELL ? middle : cell;
+                double x = k == 0 ? start[0] : 0.5 * (last[0] + next[0]);
+                double z = k == 0 ? start[1] : 0.5 * (last[1] + next[1]);
+                map.nearest(layers[k], null, x, z, cell);
+                boolean close = Math.abs(cell[0] - x) < CELL && Math.abs(cell[1] - z) < CELL;
+                out[k][0] = close ? x : cell[0];
+                out[k][1] = close ? z : cell[1];
             }
         }
         return out;
