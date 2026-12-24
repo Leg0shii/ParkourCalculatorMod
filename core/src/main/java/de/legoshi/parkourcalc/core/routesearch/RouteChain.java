@@ -325,6 +325,8 @@ public final class RouteChain {
     private static final boolean COLUMN_REACHES = !"false".equals(System.getProperty("pkc.route.chainColumnReaches"));
     private static final double MOST_RUNGS = 2.0;
     private static final boolean CATCHES = !"false".equals(System.getProperty("pkc.route.chainCatches"));
+    private static final boolean EXACT_LEAVES = !"false".equals(System.getProperty("pkc.route.chainExactLeaves"));
+    private static final long LEAVE_WORK = 400_000L;
     private static final boolean REACHES_TWICE = !"false".equals(System.getProperty("pkc.route.chainReachesTwice"));
     private static final double STRONG = 0.4;
     private static final int MOST_WEAK = Integer.getInteger("pkc.route.chainWeakLooks", 8);
@@ -1353,6 +1355,20 @@ public final class RouteChain {
         }
 
         private boolean caught;
+        private boolean left;
+
+        private boolean leaves() {
+            boolean asks = EXACT_LEAVES && !left && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !from.node.stands() && to != null && to.stands() && !map.map.ladders[from.node.ladder].wet();
+            left = true;
+            if (!asks) {
+                return false;
+            }
+            RouteTailLeave run = new RouteTailLeave(tick -> worldAt(from.tick + tick), from.player, map.map.ladders[from.node.ladder], map.place(to), LEAVE_WORK, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick);
+            run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
+            work += run.work;
+            told.append(String.format(Locale.ROOT, " leave%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, run.bound));
+            return landed < Integer.MAX_VALUE;
+        }
 
         private long catchEnds;
 
@@ -1579,6 +1595,11 @@ public final class RouteChain {
                 return;
             }
             boolean plans = PLANS_FIRST && !swims && !grabs && from.node.stands() && next == 0;
+            if (leaves() && config.exactEnough && !settled() && to.left > 0.0 && next == 0) {
+                done = true;
+                nanos += WorkClock.nanos() - t0;
+                return;
+            }
             if (echoes() || solves() || !plans && (quick() || solves() || hops() || reaches())) {
                 nanos += WorkClock.nanos() - t0;
                 return;
