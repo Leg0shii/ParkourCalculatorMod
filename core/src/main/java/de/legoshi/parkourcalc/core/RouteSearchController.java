@@ -34,6 +34,7 @@ import de.legoshi.parkourcalc.core.routesearch.RouteWarmup;
 import de.legoshi.parkourcalc.core.routesearch.StagedRoute;
 import de.legoshi.parkourcalc.core.routesearch.PlanLoose;
 import de.legoshi.parkourcalc.core.routesearch.PlanSearch;
+import de.legoshi.parkourcalc.core.routesearch.RouteSolo;
 import de.legoshi.parkourcalc.core.routesearch.RouteAhead;
 import de.legoshi.parkourcalc.core.routesearch.RouteBound;
 import de.legoshi.parkourcalc.core.routesearch.TailSearch;
@@ -3330,6 +3331,44 @@ public final class RouteSearchController {
         return null;
     }
 
+    private boolean soloRoute(InputRow template, ConstraintGoal g) {
+        FastRoute f = fast;
+        if (f == null || field == null) return false;
+        SimTrace.enter("solo");
+        long began = System.nanoTime();
+        FastWorld[] timeline = f.timeline(searchPatches, searchEnd, MAX_TICKS);
+        FastWorld base = timeline != null ? timeline[0] : f.world;
+        WaveRoute build = new WaveRoute(base, f.start, g, field, template).timeline(timeline);
+        RouteSolo solo = new RouteSolo(base, timeline, planStart(f, template), g, (keys, yaws) -> soloLands(build, keys, yaws), () -> portfolioStopped);
+        planned = solo.search();
+        RouteSolo.Outcome out;
+        try {
+            out = crew.make("solo", solo::run);
+        } finally {
+            planned = null;
+        }
+        stage("solo [" + out.note + "]", began, 0, out.ticks);
+        if (!out.found) return portfolioStopped;
+        SimTrace.enter("calm");
+        onlyCalm = true;
+        feed.finish();
+        if (!portfolioStopped) calmTheSmoothest(template);
+        return true;
+    }
+
+    private boolean soloLands(WaveRoute build, int[] keys, float[] yaws) {
+        List<InputRow> rows = build.rows(keys, yaws);
+        if (rows == null || !build.lands(rows)) return false;
+        if (firstFoundNanos == 0L) {
+            firstFoundNanos = System.nanoTime();
+            firstRaw = rows;
+            openLanes(rows, "plan");
+        } else {
+            submit(rows, "plan");
+        }
+        return true;
+    }
+
     private void offerFound(PlanSearch search, WaveRoute build, Object run, int best) {
         List<InputRow> rows = OFFERS && leadTicks(run) == 0 ? feed.best() : null;
         if (rows == null || rows.isEmpty()) {
@@ -5864,6 +5903,10 @@ public final class RouteSearchController {
                     hopLater = null;
                 }
                 if (portfolio && retryRow >= 0) startRetryPlan(template, g);
+            } else if (portfolio && RouteSolo.ON && retryRow < 0 && !probing && soloRoute(template, g)) {
+                s.cancel();
+                s.run(1_000_000L);
+                return;
             } else if (portfolio) {
                 if (retryRow < 0) startStaged(index, template, g, patches);
                 if (retryRow < 0) startExact(template, null);
