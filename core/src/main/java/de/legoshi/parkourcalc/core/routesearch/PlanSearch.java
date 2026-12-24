@@ -290,6 +290,7 @@ public final class PlanSearch {
     private final PlanLeads leading = new PlanLeads();
     private static final int AROUND_EXPECTED = 6;
     private static final int EXPECTED_RANK = 8;
+    private static final int LATE_KICKS = Integer.getInteger("pkc.plan.lateKicks", 4);
     private static final int EARLIER = Integer.getInteger("pkc.route.earlier", 4);
     private final AtomicInteger put = new AtomicInteger();
     private static final boolean LEADS = !"false".equals(System.getProperty("pkc.route.leads"));
@@ -2308,6 +2309,7 @@ public final class PlanSearch {
         again(level, round, level.far, PlanTimings.RANK);
         again(level, round, level.slow, SLOW_RANK);
         again(level, round, level.beyond, PlanNearby.RANK);
+        again(level, round, level.behind, LATE_KICKS);
     }
 
     private void again(PlanLevel level, int round, List<PlanDraft> waiting, int rank) {
@@ -2341,6 +2343,16 @@ public final class PlanSearch {
         return new Task(Stage.SCREEN, level, round) {
             @Override
             void run(PlanSolver solver, Replay replay) {
+                if (LATE_KICKS > 0 && !level.again && !level.leaps() && kicksLate(level.root, draft.grab)) {
+                    latest(level, round, level.ways.passedOver(draft));
+                    synchronized (level) {
+                        level.behind.add(draft);
+                        if (--level.left == 0) {
+                            screened(level, round);
+                        }
+                    }
+                    return;
+                }
                 if (EARLIER > 0 && !waited && !level.all && comesLate(level.root, draft.grab)) {
                     put.incrementAndGet();
                     Task again = screening(level, round, draft);
@@ -2384,6 +2396,7 @@ public final class PlanSearch {
                 PlanCandidate candidate = known != null ? known.passed : plan == null || dead || refused ? null : new PlanCandidate(plan, draft, level.root.map);
                 if (candidate != null && known == null) {
                     candidate.draft = draft;
+                    candidate.waited = level.again;
                     if (config.guide != null && kept.from(level.root.offset) instanceof PlanShifted) {
                         config.guide.lead(candidate, level.root.offset, ((PlanShifted) kept.from(level.root.offset)).first());
                     }
@@ -2489,7 +2502,11 @@ public final class PlanSearch {
     }
 
     private boolean late(PlanRoot root, PlanReach.Climb grab) {
-        return grab != null && !root.rare && map.ladders[grab.ladder].wet() && (root.kickedBefore(grab) || firstKicks.late(map.ladders[grab.ladder], root.offset + grab.touch, grab.height));
+        return grab != null && !root.rare && map.ladders[grab.ladder].wet() && (root.kickedBefore(grab) || LATE_KICKS == 0 && kicksLate(root, grab));
+    }
+
+    private boolean kicksLate(PlanRoot root, PlanReach.Climb grab) {
+        return grab != null && !root.rare && map.ladders[grab.ladder].wet() && firstKicks.late(map.ladders[grab.ladder], root.offset + grab.touch, grab.height);
     }
 
     private int spread(PlanLevel level) {
@@ -2511,7 +2528,7 @@ public final class PlanSearch {
         wanted = Math.max(Math.max(wanted, level.kicks), level.listed / PLANS_PER_TRY) - level.attempts;
         List<PlanCandidate> next = new ArrayList<PlanCandidate>();
         for (PlanCandidate c : level.passed) {
-            if (open(level, c) && !c.hopeless(round)) {
+            if (open(level, c, round) && !c.hopeless(round)) {
                 next.add(c);
             }
         }
@@ -2551,8 +2568,8 @@ public final class PlanSearch {
         return grab != null && !root.ways.beside && !map.ladders[grab.ladder].wet() && root.offset == 0 && root.map.held == null && root.kick == null;
     }
 
-    private boolean open(PlanLevel level, PlanCandidate c) {
-        return (level.lane != LEAP || c.miss < PlanLeaps.TRIES) && (c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab));
+    private boolean open(PlanLevel level, PlanCandidate c, int round) {
+        return !(LATE_KICKS > 0 && round == 0 && !c.waited && kicksLate(level.root, c.grab)) && (level.lane != LEAP || c.miss < PlanLeaps.TRIES) && (c.grab == null || c.touches.get() < config.mostTouches && !late(level.root, c.grab));
     }
 
     private boolean attempt(PlanSolver solver, PlanCandidate candidate, PlanRoot root) {
@@ -2606,7 +2623,7 @@ public final class PlanSearch {
     }
 
     private boolean tackle(PlanSolver solver, Replay replay, PlanLevel level, PlanCandidate candidate, int round) {
-        boolean tries = open(level, candidate) && !candidate.harvested && !candidate.hopeless(round) && !landedOften(level, candidate)
+        boolean tries = open(level, candidate, round) && !candidate.harvested && !candidate.hopeless(round) && !landedOften(level, candidate)
                 && (round >= FITS_FIRST || fits(replay, level, candidate));
         if (tries) {
             replay.toward(candidate);
