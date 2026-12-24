@@ -70,6 +70,11 @@ public final class RunGroup {
         if (watched) checkOwn();
     }
 
+    public static void checkHalted() {
+        RunGroup run = pace().run;
+        if (run != null && run.members.halted) throw new CancellationException("stopped");
+    }
+
     private static void checkOwn() {
         RunGate.Pace own = pace();
         RunGroup run = own.run;
