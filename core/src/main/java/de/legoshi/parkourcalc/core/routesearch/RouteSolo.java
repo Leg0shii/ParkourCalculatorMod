@@ -9,7 +9,7 @@ import java.util.function.BooleanSupplier;
 
 public final class RouteSolo implements RouteEngine {
 
-    private static final long MOST_NANOS = Long.getLong("pkc.route.soloMostMs", 12000L) * 1_000_000L;
+    private static final long MOST_NANOS = Long.getLong("pkc.route.soloMostMs", 40000L) * 1_000_000L;
     private static final double QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.soloQuiet", "1.2"));
     private static final long QUIET_NANOS = Long.getLong("pkc.route.soloQuietMs", 300L) * 1_000_000L;
     private static final long QUIET_MOST_NANOS = Long.getLong("pkc.route.soloQuietMostMs", 4500L) * 1_000_000L;
@@ -26,6 +26,7 @@ public final class RouteSolo implements RouteEngine {
     private volatile boolean over;
     private long gainedAt;
     private volatile int ticks;
+    private int shown = Integer.MAX_VALUE;
     private volatile PlanSearch search;
     private volatile BooleanSupplier wanted;
     private volatile Task task;
@@ -78,6 +79,7 @@ public final class RouteSolo implements RouteEngine {
     private synchronized void gain(Found found, int[] keys, float[] yaws) {
         if (ticks > 0 && keys.length >= ticks || !found.take(keys, yaws)) return;
         ticks = keys.length;
+        shown = Math.min(shown, ticks);
         search.keepCrew();
         gainedAt = spent();
         note.append(String.format(Locale.ROOT, " %d at %.2f", ticks, gainedAt / 1.0e9));
@@ -106,11 +108,8 @@ public final class RouteSolo implements RouteEngine {
         }
         long spent = spent();
         int known = task.bestTicks();
-        boolean others = known > 0 && (ticks == 0 || known < ticks);
-        if (others) {
-            ticks = known;
-            gainedAt = spent;
-        }
+        boolean others = known > 0 && known < shown;
+        if (others) shown = known;
         if (ticks > 0) {
             over = spent - gainedAt > Math.min(QUIET_MOST_NANOS, QUIET_NANOS + (long) (QUIET_SHARE * gainedAt));
         } else if (spent > MOST_NANOS) {
