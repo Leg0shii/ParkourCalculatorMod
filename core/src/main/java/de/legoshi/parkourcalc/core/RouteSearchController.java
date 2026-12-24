@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.anglesolver.AngleSolverState;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.anglesolver.Medium;
 import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
+import de.legoshi.parkourcalc.core.concurrent.LaneLedger;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
@@ -188,7 +189,6 @@ public final class RouteSearchController {
     private static final double ENGINE_TIRED_WEIGHT = Double.parseDouble(System.getProperty("pkc.route.engineTiredWeight", "2"));
     private static final long EXACT_SETTLED_NANOS = Long.getLong("pkc.route.exactSettledMs", 10000L) * 1_000_000L;
     private static final long ENGINE_PATIENT_NANOS = Long.getLong("pkc.route.enginePatientMs", 8000L) * 1_000_000L;
-    private static final long ENGINE_LADDER_NANOS = Long.getLong("pkc.route.engineLadderMs", 4000L) * 1_000_000L;
     private static final long ENGINE_MIDDLE_NANOS = Long.getLong("pkc.route.engineMiddleMs", 8000L) * 1_000_000L;
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
     private static final double ENGINE_CATCH_UP = Double.parseDouble(System.getProperty("pkc.route.engineCatchUp", "1.3"));
@@ -3871,8 +3871,8 @@ public final class RouteSearchController {
         t.start();
         boolean stages = far && !ENGINE_FAR_STAGES || staged != null;
         long stagedPast = 0L;
-        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began - onLadders(own), stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
-                && engineWaits(System.nanoTime() - began - onLadders(own), far ? longAlone : probing ? ENGINE_STAGED_NANOS : middling(own) ? ENGINE_PATIENT_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
+        while (t.isAlive() && engineRows == known && (stagedRows == null || !far && known == null && engineCatchesUp(System.nanoTime() - began, stagedPast)) && !probeLands() && (far || own.firstPossibleTick() < ENGINE_FAR)
+                && engineWaits(System.nanoTime() - began, far ? longAlone : probing ? ENGINE_STAGED_NANOS : middling(own) ? ENGINE_PATIENT_NANOS : staged != null ? ENGINE_STAGES_NANOS : ENGINE_ALONE_NANOS)) {
             t.join(LANE_POLL_MILLIS);
             if (stagedPast == 0L && stagedRows != null) {
                 stagedPast = System.nanoTime() - began;
@@ -3914,10 +3914,6 @@ public final class RouteSearchController {
         return true;
     }
 
-    private static long onLadders(RouteEngine own) {
-        return own.onLadders() ? ENGINE_LADDER_NANOS : 0L;
-    }
-
     private static boolean middling(RouteEngine own) {
         return RouteEngine.LONG_ON && own.firstPossibleTick() >= ENGINE_LATER;
     }
@@ -3937,7 +3933,12 @@ public final class RouteSearchController {
     }
 
     private boolean engineWaits(long past, long most) {
-        return past < most || past < 2L * most && crew.running().ledger().sinceMark(ENGINE_TASK) * 1.0e9 < ENGINE_LEAST_SHARE * most;
+        return past < most || past < 2L * most && engineWorked() * 1.0e9 < ENGINE_LEAST_SHARE * most;
+    }
+
+    private double engineWorked() {
+        LaneLedger ledger = crew.running().ledger();
+        return ledger.sinceMark(ENGINE_TASK) + ledger.sinceMark(ENGINE_HELPS);
     }
 
     private boolean engineLands(WaveRoute build, int[] keys, float[] yaws) {

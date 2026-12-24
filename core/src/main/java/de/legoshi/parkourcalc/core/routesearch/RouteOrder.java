@@ -4871,10 +4871,10 @@ final class RouteOrder {
 
     private static final class Offer {
         private final RouteOrderLabel from;
-        private final RouteOrderLabel to;
+        private final Listed to;
         private final int run;
 
-        private Offer(RouteOrderLabel from, RouteOrderLabel to, int run) {
+        private Offer(RouteOrderLabel from, Listed to, int run) {
             this.from = from;
             this.to = to;
             this.run = run;
@@ -4894,12 +4894,28 @@ final class RouteOrder {
     }
 
     private static final class Listed {
-        private final RouteOrderLabel label;
+        private final int surface;
+        private final int tick;
+        private final PlanReach.Leg leg;
+        private final PlanCells cells;
+        private final double bounce;
+        private final boolean ends;
+        private final RouteChainMap.Node node;
+        private final double left;
+        private final List<Object> drop;
         private final double[] box;
         private final List<Object> grip;
 
         private Listed(RouteOrderLabel label, double[] box, List<Object> grip) {
-            this.label = label;
+            surface = label.surface;
+            tick = label.tick;
+            leg = label.leg;
+            cells = label.cells;
+            bounce = label.bounce;
+            ends = label.ends;
+            node = label.node;
+            left = label.left;
+            drop = label.drop;
             this.box = box;
             this.grip = grip;
         }
@@ -4911,9 +4927,9 @@ final class RouteOrder {
         return grouped.computeIfAbsent(all, k -> {
             Map<List<Object>, List<Listed>> out = new LinkedHashMap<List<Object>, List<Listed>>();
             for (Listed one : all) {
-                PlanReach.Climb climb = one.label.leg.climb;
-                boolean jumps = one.label.leg.exit == WindowContact.Exit.JUMP;
-                out.computeIfAbsent(climb == null ? Arrays.<Object>asList(jumps) : Arrays.<Object>asList(jumps, one.grip, climb.touch, one.label.leg.brushed == 0L), n -> new ArrayList<Listed>()).add(one);
+                PlanReach.Climb climb = one.leg.climb;
+                boolean jumps = one.leg.exit == WindowContact.Exit.JUMP;
+                out.computeIfAbsent(climb == null ? Arrays.<Object>asList(jumps) : Arrays.<Object>asList(jumps, one.grip, climb.touch, one.leg.brushed == 0L), n -> new ArrayList<Listed>()).add(one);
             }
             return new ArrayList<List<Listed>>(out.values());
         });
@@ -4932,6 +4948,8 @@ final class RouteOrder {
             leaving.shelf = true;
             leaving.fly(cells);
             List<Listed> out = new ArrayList<Listed>();
+            Map<PlanCells, double[]> boxes = new IdentityHashMap<PlanCells, double[]>();
+            Map<List<Object>, List<Object>> keys = new HashMap<List<Object>, List<Object>>();
             leaving.out.sort(Comparator.comparingInt(RouteOrder::plain));
             Set<List<Object>> had = new HashSet<List<Object>>();
             for (RouteOrderLabel label : leaving.out) {
@@ -4939,22 +4957,22 @@ final class RouteOrder {
                 if (climb != null && !had.add(Arrays.<Object>asList(label.surface, label.tick, label.ends, Math.round(label.bounce * SAME_BOUNCE), climb.ladder, climb.touch, climb.enter, climb.release, label.leg.exit, climb.slack > 0))) {
                     continue;
                 }
-                out.add(new Listed(label, box(label.cells), climb == null ? null : key(climb.ladder, PlanReach.height(climb.height, map))));
+                out.add(new Listed(label, boxes.computeIfAbsent(label.cells, this::box), climb == null ? null : keys.computeIfAbsent(key(climb.ladder, PlanReach.height(climb.height, map)), k -> k)));
             }
             count(40, 1L);
             if (Boolean.getBoolean("pkc.order.shelfTold")) {
                 Map<String, Set<Object>> told = new java.util.TreeMap<String, Set<Object>>();
                 for (Listed one : out) {
-                    PlanReach.Climb c = one.label.leg.climb;
+                    PlanReach.Climb c = one.leg.climb;
                     String kind = c == null ? "free" : "ladder";
                     told.computeIfAbsent("0 " + kind + " all", k -> new HashSet<Object>()).add(one);
-                    told.computeIfAbsent("1 " + kind + " to,ticks", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick));
+                    told.computeIfAbsent("1 " + kind + " to,ticks", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick));
                     if (c != null) {
-                        told.computeIfAbsent("2 +ladder,touch,release", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick, c.ladder, c.touch, c.release, one.label.leg.exit));
-                        told.computeIfAbsent("3 +enter", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick, c.ladder, c.touch, c.release, c.enter, one.label.leg.exit));
-                        told.computeIfAbsent("4 +presses", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick, c.ladder, c.touch, c.release, c.enter, c.presses, one.label.leg.exit));
-                        told.computeIfAbsent("5 +slack,beside,turn,floor,brushed,sneaked", k -> new HashSet<Object>()).add(Arrays.asList(one.label.surface, one.label.tick, c.ladder, c.touch, c.release, c.enter, c.presses, one.label.leg.exit, c.slack, c.beside, c.turn, one.label.leg.floor, one.label.leg.brushed, one.label.leg.sneaked));
-                        told.computeIfAbsent("6 ladder,touch,exit", k -> new HashSet<Object>()).add(Arrays.asList(c.ladder, c.touch, one.label.leg.exit));
+                        told.computeIfAbsent("2 +ladder,touch,release", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick, c.ladder, c.touch, c.release, one.leg.exit));
+                        told.computeIfAbsent("3 +enter", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick, c.ladder, c.touch, c.release, c.enter, one.leg.exit));
+                        told.computeIfAbsent("4 +presses", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick, c.ladder, c.touch, c.release, c.enter, c.presses, one.leg.exit));
+                        told.computeIfAbsent("5 +slack,beside,turn,floor,brushed,sneaked", k -> new HashSet<Object>()).add(Arrays.asList(one.surface, one.tick, c.ladder, c.touch, c.release, c.enter, c.presses, one.leg.exit, c.slack, c.beside, c.turn, one.leg.floor, one.leg.brushed, one.leg.sneaked));
+                        told.computeIfAbsent("6 ladder,touch,exit", k -> new HashSet<Object>()).add(Arrays.asList(c.ladder, c.touch, one.leg.exit));
                         told.computeIfAbsent("7 ladders", k -> new HashSet<Object>()).add(c.ladder);
                         told.computeIfAbsent("8 hang " + (c.touch - c.enter), k -> new HashSet<Object>()).add(one);
                     }
@@ -5108,7 +5126,7 @@ final class RouteOrder {
                 double[][] span = spans(false);
                 double[][] jumpedSpan = spans(true);
                 for (List<Listed> some : all) {
-                    boolean jumps = some.get(0).label.leg.exit == WindowContact.Exit.JUMP;
+                    boolean jumps = some.get(0).leg.exit == WindowContact.Exit.JUMP;
                     if (!touches(some.get(0), box, jumps ? jumped : far, jumps ? jumpedSpan : span)) {
                         continue;
                     }
@@ -5171,13 +5189,13 @@ final class RouteOrder {
         }
 
         private boolean touches(Listed one, double[] box, double[] far, double[][] span) {
-            PlanReach.Climb climb = one.label.leg.climb;
+            PlanReach.Climb climb = one.leg.climb;
             if (climb == null || map.ladders[climb.ladder].wet()) {
                 return true;
             }
             PlanLadder ladder = map.ladders[climb.ladder];
             int touched = from.tick + run + climb.touch;
-            if (SPANS && one.label.leg.brushed == 0L && climb.touch < span.length && off(span[climb.touch], new double[]{ladder.x - BODY_SIDE, ladder.x + 1.0 + BODY_SIDE, ladder.z - BODY_SIDE, ladder.z + 1.0 + BODY_SIDE}) > 0.0) {
+            if (SPANS && one.leg.brushed == 0L && climb.touch < span.length && off(span[climb.touch], new double[]{ladder.x - BODY_SIDE, ladder.x + 1.0 + BODY_SIDE, ladder.z - BODY_SIDE, ladder.z + 1.0 + BODY_SIDE}) > 0.0) {
                 return false;
             }
             return off(box, new double[]{ladder.x - SHIFT, ladder.x + 1.0 + SHIFT, ladder.z - SHIFT, ladder.z + 1.0 + SHIFT}) <= far[Math.min(climb.touch, far.length - 1)]
@@ -5185,7 +5203,7 @@ final class RouteOrder {
         }
 
         private void offers(Listed one, double[] box, double[] far, double[][] span) {
-            RouteOrderLabel to = one.label;
+            Listed to = one;
             int leaves = from.tick + run;
             int at = leaves + to.tick;
             if (at > config.target || !to.ends && at + to.left > config.target || to.tick < far.length && off(box, one.box) > far[to.tick]) {
