@@ -35,6 +35,7 @@ final class RouteHelper {
     private static final String SWITCH = "pkc.route.helper";
     private static final String JAVA = System.getProperty("pkc.route.helperJava", "");
     private static final String CLEANER = System.getProperty("pkc.route.helperGc", "G1");
+    private static final int COMPARES = -1;
     private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
     private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", 0);
     private static final long LEAST_MEMORY = 512L;
@@ -100,13 +101,18 @@ final class RouteHelper {
     final class Run implements RouteRun {
         private final int id;
         private final MinecraftAccess mc;
+        private final boolean begunBefore;
         private volatile RouteHelperWire.State state = new RouteHelperWire.State();
         private volatile boolean stopped;
         private RouteHelperWire.Route next;
+        private final List<RouteBlocks.Shown> shown = new ArrayList<RouteBlocks.Shown>();
+        private volatile boolean comparing;
+        private volatile boolean outdated;
 
-        private Run(int id, MinecraftAccess mc) {
+        private Run(int id, MinecraftAccess mc, boolean begunBefore) {
             this.id = id;
             this.mc = mc;
+            this.begunBefore = begunBefore;
         }
 
         @Override
@@ -138,10 +144,34 @@ final class RouteHelper {
             next = r;
         }
 
-        void free(int threads, RouteHelperWire.Route shown) {
-            synchronized (this) {
-                if (next == null) next = shown;
+        boolean comparing() {
+            return comparing && !over;
+        }
+
+        boolean outdated() {
+            return outdated;
+        }
+
+        private void compare() {
+            try {
+                for (RouteBlocks.Shown s : shown) {
+                    if (outdated || stopped || over) return;
+                    outdated = !s.stillThere(mc, () -> stopped || over);
+                }
+            } catch (RuntimeException e) {
+                System.out.println("[PKC-ROUTE] blocks not compared: " + e);
+            } finally {
+                shown.clear();
+                comparing = false;
             }
+        }
+
+        void free(int threads, RouteHelperWire.Route found) {
+            synchronized (this) {
+                if (next == null) next = found;
+            }
+            comparing = true;
+            questions.add(new Question(this, COMPARES, null, null));
             send(RouteHelperWire.FREE, RouteHelperWire.pack(b -> b.writeInt(threads)));
         }
 
@@ -192,7 +222,7 @@ final class RouteHelper {
         RouteHelper h = current;
         if (h == null || !h.ready || h.over) return null;
         press.run = ++runs;
-        Run r = h.new Run(press.run, mc);
+        Run r = h.new Run(press.run, mc, press.most > 0);
         h.run = r;
         return h.send(RouteHelperWire.PRESS, RouteHelperWire.pack(b -> RouteHelperWire.press(b, press))) ? r : null;
     }
@@ -399,12 +429,18 @@ final class RouteHelper {
             while (!over) {
                 Question q = questions.take();
                 answering = true;
+                if (q.id == COMPARES) {
+                    q.run.compare();
+                    answering = false;
+                    continue;
+                }
                 FastWorld w = q.run == null ? null : read(q);
                 send(RouteHelperWire.WORLD, RouteHelperWire.pack(b -> {
                     b.writeInt(q.id);
                     RouteHelperWire.world(b, w);
                 }));
                 silent = 0;
+                if (w != null && q.run.begunBefore) q.run.shown.add(new RouteBlocks.Shown(q.patches, w));
                 answering = false;
             }
         } catch (InterruptedException e) {
