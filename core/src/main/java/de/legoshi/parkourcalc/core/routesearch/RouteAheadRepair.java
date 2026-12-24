@@ -14,7 +14,7 @@ final class RouteAheadRepair {
     private static final double FAR = 3.0;
     private static final double SPEED_WEIGHT = 4.0;
     private static final int MOST_TRIES = 24;
-    private static final double BESIDE = 0.1;
+    static final double BESIDE = 0.1;
     private static final double SMALL = 1.0e-4;
     private static final int MOST_SHIFTED = 2;
     private static final int PER_ROUTE = 4;
@@ -28,8 +28,10 @@ final class RouteAheadRepair {
         final int from;
         final double apart;
         final FastPlayer[] states;
+        final boolean trusted;
 
-        Rest(RouteMemory.Route route, FastPlayer[] states, int from, double apart) {
+        Rest(RouteMemory.Route route, FastPlayer[] states, int from, double apart, boolean trusted) {
+            this.trusted = trusted;
             this.route = route;
             this.states = states;
             this.from = from;
@@ -54,6 +56,10 @@ final class RouteAheadRepair {
     }
 
     void add(RouteMemory.Request old, RouteMemory.Route route) {
+        add(old, route, true);
+    }
+
+    void add(RouteMemory.Request old, RouteMemory.Route route, boolean trusted) {
         List<Rest> near = new ArrayList<Rest>();
         FastPlayer p = old.start.copy();
         FastPlayer[] states = new FastPlayer[route.keys.length + 1];
@@ -64,7 +70,7 @@ final class RouteAheadRepair {
             double apart = Math.abs(p.posX - start.posX) + Math.abs(p.posY - start.posY) + Math.abs(p.posZ - start.posZ)
                     + SPEED_WEIGHT * (Math.abs(p.motionX - start.motionX) + Math.abs(p.motionY - start.motionY) + Math.abs(p.motionZ - start.motionZ));
             if (p.onGround == start.onGround && apart < FAR) {
-                near.add(new Rest(route, states, i, apart));
+                near.add(new Rest(route, states, i, apart, trusted));
             }
             p.yaw = route.yaws[i];
             movement.world(old.at(i));
@@ -73,6 +79,43 @@ final class RouteAheadRepair {
         states[route.keys.length] = p;
         near.sort(Comparator.comparingDouble(r -> r.apart));
         rests.addAll(near.subList(0, Math.min(PER_ROUTE, near.size())));
+    }
+
+    private Rest nearest() {
+        Rest near = null;
+        for (Rest r : rests) {
+            near = r.trusted && (near == null || r.apart < near.apart) ? r : near;
+        }
+        return near;
+    }
+
+    int expected() {
+        Rest near = nearest();
+        return near == null ? 0 : near.ticks();
+    }
+
+    double apart() {
+        Rest near = nearest();
+        return near == null ? Double.MAX_VALUE : near.apart;
+    }
+
+    RouteMemory.Route shorter(int ticks, long nanos) {
+        long until = System.nanoTime() + nanos;
+        int least = ticks;
+        while (true) {
+            for (Rest rest : rests) {
+                RouteAheadTrail trail = rest.trail();
+                for (int less = trail.ticks() - 1; trail.ticks() == least && less > 0; less--) {
+                    if (System.nanoTime() < until && best.keys.length == least && trail.runs(less)) {
+                        bend(trail.shorter(less));
+                    }
+                }
+            }
+            if (best.keys.length == least) {
+                return least < ticks ? best : null;
+            }
+            least = best.keys.length;
+        }
     }
 
     RouteMemory.Route best() {

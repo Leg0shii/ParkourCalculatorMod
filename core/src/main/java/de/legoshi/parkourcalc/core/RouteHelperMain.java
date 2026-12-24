@@ -146,6 +146,8 @@ public final class RouteHelperMain {
             }
         } else if (m.type == RouteHelperWire.STOP) {
             if (rig != null) rig.controller.cancel();
+        } else if (m.type == RouteHelperWire.FREE) {
+            if (rig != null) rig.controller.free(m.in.readInt());
         } else if (m.type == RouteHelperWire.FORGET) {
             forget();
         }
@@ -258,7 +260,9 @@ public final class RouteHelperMain {
             controller = new RouteSearchController(inputs, state, model, blocks, this::reached, () -> { }, row -> checkpoints.tailMap(row, false).clear());
             controller.setPressesButtons(() -> p.presses, row -> row >= p.first && row - p.first < p.pitches.size() ? p.pitches.get(row - p.first) : null);
             if (p.threads > 0) controller.setFastThreads(p.threads);
+            controller.setMost(p.most);
             if (p.goalAtEnd) controller.endsAt(p.end);
+            controller.hint(p.hint);
             if (p.trims && p.keepsLater) controller.shortenSpan(p.start, p.end - 1);
             else if (p.trims) controller.shorten(p.start, p.end - 1);
             else if (p.fewer) controller.improvePress(p.start, p.end - 1);

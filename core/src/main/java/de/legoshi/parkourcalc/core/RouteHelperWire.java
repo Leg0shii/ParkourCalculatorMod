@@ -25,7 +25,7 @@ import java.util.Map;
 
 final class RouteHelperWire {
 
-    static final int VERSION = 2;
+    static final int VERSION = 4;
     static final int READY = 1;
     static final int WARM = 2;
     static final int PRESS = 3;
@@ -37,6 +37,7 @@ final class RouteHelperWire {
     static final int STATE = 9;
     static final int LINE = 10;
     static final int ALIVE = 11;
+    static final int FREE = 12;
     private static final int MOST_BYTES = 1 << 28;
 
     interface Writer {
@@ -60,6 +61,7 @@ final class RouteHelperWire {
         int end;
         int spanRows;
         int threads;
+        int most;
         int lead;
         boolean span;
         boolean trims;
@@ -74,6 +76,7 @@ final class RouteHelperWire {
         List<BlockOverride> overrides = new ArrayList<BlockOverride>();
         List<FastRoute.Start> starts = new ArrayList<FastRoute.Start>();
         FastRoute.Start after;
+        List<InputRow> hint = new ArrayList<InputRow>();
     }
 
     static final class Route {
@@ -168,6 +171,8 @@ final class RouteHelperWire {
         for (FastRoute.Start s : p.starts) start(out, s);
         start(out, p.after);
         out.writeBoolean(p.goalAtEnd);
+        rows(out, p.hint);
+        out.writeInt(p.most);
     }
 
     static Press press(DataInputStream in) throws IOException {
@@ -201,6 +206,8 @@ final class RouteHelperWire {
         for (int i = 0; i < starts; i++) p.starts.add(start(in));
         p.after = start(in);
         p.goalAtEnd = in.readBoolean();
+        p.hint = rows(in);
+        p.most = in.readInt();
         return p;
     }
 
@@ -410,12 +417,12 @@ final class RouteHelperWire {
         return w;
     }
 
-    private static void rows(DataOutputStream out, List<InputRow> rows) throws IOException {
+    static void rows(DataOutputStream out, List<InputRow> rows) throws IOException {
         out.writeInt(rows.size());
         for (InputRow r : rows) row(out, r);
     }
 
-    private static List<InputRow> rows(DataInputStream in) throws IOException {
+    static List<InputRow> rows(DataInputStream in) throws IOException {
         int count = in.readInt();
         List<InputRow> out = new ArrayList<InputRow>(count);
         for (int i = 0; i < count; i++) out.add(row(in));
@@ -448,7 +455,7 @@ final class RouteHelperWire {
         return r;
     }
 
-    private static void constraint(DataOutputStream out, Constraint c) throws IOException {
+    static void constraint(DataOutputStream out, Constraint c) throws IOException {
         out.writeInt(c.getField().ordinal());
         out.writeInt(c.getOp().ordinal());
         out.writeDouble(c.getValue());
@@ -507,7 +514,7 @@ final class RouteHelperWire {
         return out;
     }
 
-    private static void start(DataOutputStream out, FastRoute.Start s) throws IOException {
+    static void start(DataOutputStream out, FastRoute.Start s) throws IOException {
         out.writeBoolean(s != null);
         if (s == null) return;
         vector(out, s.position);
@@ -531,7 +538,7 @@ final class RouteHelperWire {
         out.writeInt(held);
     }
 
-    private static FastRoute.Start start(DataInputStream in) throws IOException {
+    static FastRoute.Start start(DataInputStream in) throws IOException {
         if (!in.readBoolean()) return null;
         Vec3dCore position = vector(in);
         Vec3dCore velocity = vector(in);
