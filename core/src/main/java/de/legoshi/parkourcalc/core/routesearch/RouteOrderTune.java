@@ -199,6 +199,8 @@ final class RouteOrderTune {
     private final Map<Plan, Double> judged = new ConcurrentHashMap<Plan, Double>();
     private final Set<String> bent = new HashSet<String>();
     private final Set<String> swings = new HashSet<String>();
+    private static final int AROUNDS = Integer.getInteger("pkc.order.arounds", 8);
+    private static final double AROUND_WORTH = 0.5;
     private static final int SWINGS = Integer.getInteger("pkc.order.swings", 48);
     private static final int SWUNG_OVER = 2;
 
@@ -415,6 +417,19 @@ final class RouteOrderTune {
             if (all != null) {
                 best = further(best, all);
                 continue;
+            }
+            if (RouteOrderAround.ON) {
+                List<Plan> around = around(starts);
+                all = given(around, best, together(best, around));
+                if (note != null && !around.isEmpty()) {
+                    note.accept(String.format(Locale.ROOT, "AROUND %d of %d, best %.4f, now %d", around.size(), starts.size(), Math.sqrt(around.get(0).miss()), all == null ? 0 : total(all)));
+                }
+                if (all != null) {
+                    best = further(best, all);
+                    continue;
+                }
+                starts.addAll(around);
+                starts.sort(Comparator.comparingDouble(Plan::miss));
             }
             if (SWINGS > 0) {
                 long begins = System.nanoTime();
@@ -810,6 +825,21 @@ final class RouteOrderTune {
             now = next;
         }
         return now;
+    }
+
+    private List<Plan> around(List<Plan> starts) {
+        AtomicBoolean lands = new AtomicBoolean();
+        return starts.stream().filter(plan -> plan.miss() > most && plan.end.sides != null).limit(AROUNDS).collect(Collectors.toList()).parallelStream().map(plan -> {
+            RouteOrderFlight used = flights.poll();
+            RouteOrderFlight flight = used == null ? fresh.get() : used;
+            Plan out = new Plan(plan.runs, plan.legs);
+            out.end = flight.around(plan.end, goal, () -> lands.get() || !goes());
+            if (out.miss() <= most) {
+                lands.set(true);
+            }
+            flights.add(flight);
+            return out.miss() < AROUND_WORTH * plan.miss() ? out : null;
+        }).filter(plan -> plan != null).sorted(Comparator.comparingDouble(Plan::miss)).collect(Collectors.toList());
     }
 
     private List<Plan> cornered(List<Plan> all) {

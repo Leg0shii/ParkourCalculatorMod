@@ -102,6 +102,12 @@ public final class LaneLedger {
         for (Entry e : lanes.values()) e.before = e.nanos;
     }
 
+    public synchronized double sinceMarkWithout(String lane) {
+        long sum = 0L;
+        for (Entry e : lanes.values()) if (!e.lane.equals(lane)) sum += e.nanos - e.before;
+        return sum / 1.0e9;
+    }
+
     public synchronized double sinceMark(String lane) {
         Entry e = lanes.get(lane);
         return e == null ? 0.0 : (e.nanos - e.before) / 1.0e9;
