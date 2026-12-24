@@ -6,7 +6,7 @@ import java.lang.management.ThreadMXBean;
 public final class WorkClock {
 
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
-    private static final boolean ON = !"false".equals(System.getProperty("pkc.run.workClock")) && THREADS.isCurrentThreadCpuTimeSupported();
+    private static final boolean ON = Boolean.getBoolean("pkc.run.workClock") && THREADS.isCurrentThreadCpuTimeSupported();
     private static final long FRESH_NANOS = 1_000_000L;
     private static final ThreadLocal<WorkClock> OWN = ThreadLocal.withInitial(WorkClock::new);
 
