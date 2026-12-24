@@ -30,7 +30,7 @@ import java.util.function.Supplier;
 
 final class RouteHelper {
 
-    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.helper", "false"));
+    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.helper", "true"));
     private static final String SWITCH = "pkc.route.helper";
     private static final String JAVA = System.getProperty("pkc.route.helperJava", "");
     private static final String CLEANER = System.getProperty("pkc.route.helperGc", "G1");
