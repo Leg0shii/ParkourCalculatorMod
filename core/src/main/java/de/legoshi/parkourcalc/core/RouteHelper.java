@@ -43,7 +43,8 @@ final class RouteHelper {
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
     private static final long WATCH_MILLIS = 1000L;
     private static final long PATIENCE_NANOS = 3_000_000_000L;
-    private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 10);
+    private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 4);
+    private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
     private static final int MOST_CLEANERS = 4;
 
@@ -91,6 +92,7 @@ final class RouteHelper {
         private final int id;
         private final MinecraftAccess mc;
         private volatile RouteHelperWire.State state = new RouteHelperWire.State();
+        private volatile boolean stopped;
         private RouteHelperWire.Route next;
 
         private Run(int id, MinecraftAccess mc) {
@@ -125,6 +127,7 @@ final class RouteHelper {
         }
 
         void stop() {
+            stopped = true;
             tell(RouteHelperWire.STOP);
         }
 
@@ -263,10 +266,9 @@ final class RouteHelper {
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
         all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
-        if (TRAPS >= 0) {
-            all.add("-XX:+IgnoreUnrecognizedVMOptions");
-            all.add("-XX:PerMethodTrapLimit=" + TRAPS);
-        }
+        all.add("-XX:+IgnoreUnrecognizedVMOptions");
+        if (TRAPS >= 0) all.add("-XX:PerMethodTrapLimit=" + TRAPS);
+        all.add("-XX:+ExitOnOutOfMemoryError");
         all.add("-XX:+DisplayVMOutputToStderr");
         all.add("-Djava.awt.headless=true");
         for (String name : System.getProperties().stringPropertyNames()) {
@@ -400,8 +402,8 @@ final class RouteHelper {
                 tell(RouteHelperWire.ALIVE);
                 boolean waits = r != null && !r.state.done;
                 silent = waits && !answering ? silent + 1 : 0;
-                if (silent > MOST_SILENT) {
-                    System.out.println("[PKC-ROUTE] own process: no word for " + silent + " s, the search goes on in the game");
+                if (silent > (waits && r.stopped ? Math.min(MOST_SILENT, MOST_SILENT_AFTER_STOP) : MOST_SILENT)) {
+                    System.out.println("[PKC-ROUTE] own process: no word for " + silent + " s, it is closed");
                     close();
                     return;
                 }
@@ -443,7 +445,7 @@ final class RouteHelper {
 
     private void close() {
         over = true;
-        process.destroy();
+        process.destroyForcibly();
         parcels.add(new Parcel(RouteHelperWire.ALIVE, new byte[0]));
         questions.add(new Question(null, 0, null, null));
     }
