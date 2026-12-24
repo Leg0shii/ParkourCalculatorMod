@@ -41,6 +41,7 @@ public final class WaveRoute {
 
     public static final int NO_BOUND = Integer.MAX_VALUE;
 
+    private static final boolean LAST_ENDS = !"false".equals(System.getProperty("pkc.route.smootherLastEnds"));
     private static final int HOLD = 0;
     private static final int TURN = 1;
     private static final int LOCKED = 2;
@@ -1760,6 +1761,7 @@ public final class WaveRoute {
             double from = round.least();
             told.append(round.run()).append("; ");
             known = round.least();
+            if (!round.gained() && LAST_ENDS) break;
             if (otherKeys != null) {
                 keys = otherKeys;
                 yaws = otherYaws;
