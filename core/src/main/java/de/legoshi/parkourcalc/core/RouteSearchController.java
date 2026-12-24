@@ -182,9 +182,10 @@ public final class RouteSearchController {
     private static final int SWAP_LATELY = Integer.getInteger("pkc.route.swapLately", 3);
     private static final long WIDE_LATE_NANOS = Long.getLong("pkc.route.wideLateMs", 1500L) * 1_000_000L;
     private static final String SWAP_LANE = "swap-lane";
-    private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", 3500L) * 1_000_000L;
-    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", 7000L) * 1_000_000L;
+    private static final long ENGINE_ALONE_NANOS = Long.getLong("pkc.route.engineAloneMs", manyCores() ? 1000L : 3500L) * 1_000_000L;
+    private static final long ENGINE_LONG_NANOS = Long.getLong("pkc.route.engineLongMs", manyCores() ? 1L : 7000L) * 1_000_000L;
     private static final double ENGINE_LEAST_SHARE = 0.6;
+    private static final boolean BURST_FROM_JOIN = !"false".equals(System.getProperty("pkc.route.burstFromJoin"));
     private static final long ENGINE_STAGED_NANOS = Long.getLong("pkc.route.engineStagedMs", 700L) * 1_000_000L;
     private static final long ENGINE_OUTDONE_NANOS = Long.getLong("pkc.route.engineOutdoneMs", 5_000L) * 1_000_000L;
     private static final long ENGINE_TIRED_NANOS = Long.getLong("pkc.route.engineTiredMs", 15000L) * 1_000_000L;
@@ -195,7 +196,7 @@ public final class RouteSearchController {
     private static final long ENGINE_RETRY_NANOS = Long.getLong("pkc.route.engineRetryMs", 400L) * 1_000_000L;
     private static final double ENGINE_CATCH_UP = Double.parseDouble(System.getProperty("pkc.route.engineCatchUp", "1.3"));
     private static final long ENGINE_CATCH_UP_NANOS = Long.getLong("pkc.route.engineCatchUpMs", 300L) * 1_000_000L;
-    private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", 5000L) * 1_000_000L;
+    private static final long ENGINE_STAGES_NANOS = Long.getLong("pkc.route.engineStagesMs", manyCores() ? 1000L : 5000L) * 1_000_000L;
     private static final long JOINED_QUIET_NANOS = Long.getLong("pkc.route.joinedQuietMs", 4500L) * 1_000_000L;
     private static final double JOINED_QUIET_SHARE = Double.parseDouble(System.getProperty("pkc.route.joinedQuiet", "0.55"));
     private static final int ENGINE_JOINED_LIMIT = Integer.getInteger("pkc.route.engineJoinedLimit", 4);
@@ -888,6 +889,7 @@ public final class RouteSearchController {
     private int mostThreads;
     private long pausedAt;
     private long freedAt = Long.MIN_VALUE;
+    private volatile long joinedAt = Long.MIN_VALUE;
     private boolean begunBefore;
     private RouteRun taken;
     private boolean beforePresses;
@@ -1881,6 +1883,10 @@ public final class RouteSearchController {
     static int limit(int cores) {
         int asked = Integer.getInteger("pkc.route.limit", -1);
         return asked >= 0 ? asked : cores >= 16 ? 8 : cores >= 8 ? cores / 2 : 0;
+    }
+
+    private static boolean manyCores() {
+        return limit(Runtime.getRuntime().availableProcessors()) > 0;
     }
 
     static int burst(int cores) {
@@ -3931,6 +3937,7 @@ public final class RouteSearchController {
         if (engineProven && !portfolioStopped) engineSettled = feed.ticks();
         engineFirst = engineSettled > 0;
         engineJoined = engineSettled == 0;
+        if (BURST_FROM_JOIN && engineJoined && !engineTooFar) joinedAt = System.nanoTime();
         if (engineTooFar) return false;
         if (engineSettled == 0) {
             engine = own;
@@ -4968,7 +4975,7 @@ public final class RouteSearchController {
         }
         boolean rare = !onlyCalm && gainsGrowRare();
         boolean far = none && farAway();
-        long pressedFor = System.nanoTime() - Math.max(searchStartedNanos, freedAt);
+        long pressedFor = System.nanoTime() - Math.max(Math.max(searchStartedNanos, freedAt), joinedAt);
         boolean fresh = none ? pressedFor < FIRST_LIMIT_NANOS : !engineJoined && feed.ticks() < CALM_TAKES_LONG && feed.quietNanos() < GAINS_COME_NANOS;
         boolean pressed = none && pressedAt >= 0;
         limit(own, onlyCalm ? Math.min(SEARCH_LIMIT, feed.ticks() < CALM_TAKES_LONG ? CALM_LIMIT : LONG_CALM_LIMIT) : pressed ? Math.max(Math.min(2, LIMIT), LIMIT / 2) : fresh ? FIRST_LIMIT : far && pressedFor < FAR_LIMIT_NANOS ? Math.max(SEARCH_LIMIT, Math.min(FIRST_LIMIT, FAR_LIMIT)) : none ? SEARCH_LIMIT
@@ -6417,6 +6424,7 @@ public final class RouteSearchController {
         engineAlone = false;
         engineFirst = false;
         engineJoined = false;
+        joinedAt = Long.MIN_VALUE;
         forgetEngine();
         if (LIMIT > 0 || mostThreads > 0) limit(crew.running(), FIRST_LIMIT);
         haltAt = Long.MAX_VALUE;
