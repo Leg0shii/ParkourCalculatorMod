@@ -89,6 +89,8 @@ final class RouteChainKick {
     private static final int TALL = 2;
     private static final boolean LEAN = "true".equals(System.getProperty("pkc.route.chainLeanSwims"));
     private static final int[] LEAN_ROOM = {3, 10, 20, 3, 15, 20};
+    private static final int[] LEAN_DIVE = {10, 10, 10, 5, 20, 20};
+    private static final double LEAN_MOST = 20.0;
     private static final int LEAN_PARTS = 40;
     private static final double LEAN_GROUND = 7.0;
     private static final double LEAN_DRY = 12.0;
@@ -184,6 +186,7 @@ final class RouteChainKick {
     private int tick;
     private int until;
     private double hoped = NEVER;
+    private double hopeful = NEVER;
     private boolean over;
     private long helped;
     private long work;
@@ -2372,7 +2375,8 @@ final class RouteChainKick {
                 holds |= LEAN && node.held;
             }
             hoped = lean() ? recent(now) : Math.min(hoped, now);
-            if (now > hoped + (fall > 0.0 || holds ? DRIFTS_FAR : swum ? DRIFTS : LEAN ? LEAN_DRY : DRIFTS_DRY)) {
+            hopeful = tick == 0 ? now : Math.min(hopeful, now);
+            if (lean() && now > hopeful + LEAN_MOST || now > hoped + (fall > 0.0 || holds ? DRIFTS_FAR : swum ? DRIFTS : LEAN ? LEAN_DRY : DRIFTS_DRY)) {
                 over = ashore > 0 || !swum && cap == full || !wider(most);
                 continue;
             }
@@ -2567,10 +2571,12 @@ final class RouteChainKick {
             room[0] = quick ? cap / 2 : cap;
             room[GROUNDED] = cap / LATER;
         }
-        if (lean() && quick && !all.isEmpty()) {
+        if (LEAN && quick) {
             for (int i = 0; i < STAGES; i++) {
-                room[i] = Math.min(room[i], cap * LEAN_ROOM[i] / LEAN_PARTS);
+                room[i] = Math.min(room[i], cap * (fall > 0.0 ? LEAN_DIVE : LEAN_ROOM)[i] / LEAN_PARTS);
             }
+        }
+        if (lean() && quick && !all.isEmpty()) {
             double most = all.get(0).left + LEAN_GROUND;
             for (int i = 0; i < taken.length; i++) {
                 taken[i] = all.get(i).left > most && all.get(i).stage() == GROUNDED;
