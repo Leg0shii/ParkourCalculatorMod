@@ -241,10 +241,6 @@ public final class RouteOrderProbe {
         for (RouteOrderLabel end : lane.search.ends) {
             System.out.println(String.format(Locale.ROOT, "ORDER %d%s |%s", end.tick, lane.search.ticks(end), lane.search.order(end)));
         }
-        System.out.println(lane.search.setsTold());
-        if (lane.known != null && lane.search.known != null) {
-            System.out.println(lane.search.compared(lane.known));
-        }
         System.out.println(String.format(Locale.ROOT, "LANE best %d in %.1f s, %d orders, made %d tried %d cut %d landed %d kept %d solves %d rounds %d tuned %d, not modelled %s", best == null ? 0 : best.keys.length, (System.nanoTime() - t0) / 1.0e9,
                 lane.search.ends.size(), lane.search.made, lane.search.tried, lane.search.cut, lane.search.landed, lane.search.kept, lane.search.solves(), lane.search.rounds(), lane.search.tuned, lane.search.skipped));
     }
