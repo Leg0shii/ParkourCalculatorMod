@@ -2,15 +2,10 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.Sines;
 import org.graalvm.nativeimage.IsolateThread;
-import org.graalvm.nativeimage.RuntimeOptions;
 import org.graalvm.nativeimage.c.function.CEntryPoint;
 import org.graalvm.word.PointerBase;
 
 final class RouteLibraryEntry {
-
-    private static final int YOUNG = 96;
-    private static final int LEAST_OLD_SHARE = 4;
-    private static final int FIRST_HEAP = 3;
 
     private RouteLibraryEntry() {
     }
@@ -30,18 +25,11 @@ final class RouteLibraryEntry {
                 }
             }
             String memory = System.getenv(RouteLibrary.MEMORY);
-            if (memory != null) sizes(Long.parseLong(memory));
+            if (memory != null) RouteLibraryMemory.follow(Long.parseLong(memory));
             RouteHelperMain.main(new String[0]);
         } catch (Throwable t) {
             t.printStackTrace();
         }
         Runtime.getRuntime().halt(1);
-    }
-
-    private static void sizes(long all) {
-        long young = Math.min(Long.getLong("pkc.route.helperYoungMb", YOUNG), all / LEAST_OLD_SHARE);
-        RuntimeOptions.set("MaxHeapSize", all << 20);
-        RuntimeOptions.set("MaxNewSize", young << 20);
-        RuntimeOptions.set("MinHeapSize", young * FIRST_HEAP << 20);
     }
 }

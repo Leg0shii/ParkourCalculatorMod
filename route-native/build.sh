@@ -14,6 +14,13 @@ find core/src/main/java -name '*.java' > "$work/sources"
 "${GRAALVM_HOME:+$GRAALVM_HOME/bin/}javac" --release 8 -encoding UTF-8 -nowarn -proc:none -d "$work/classes" -cp "$cp" "@$work/sources"
 "${GRAALVM_HOME:+$GRAALVM_HOME/bin/}javac" -nowarn -proc:none -d "$work/classes" -cp "$work/classes" $(find route-native/src -name '*.java')
 cp -r core/src/main/resources/. "$work/classes/"
+config="$work/classes/META-INF/native-image/route"; mkdir -p "$config"
+{
+  echo '['
+  grep -rlE '(implements|extends) .*(RouteSmoother|RouteEngine)' core/src/main/java | sed 's#^core/src/main/java/##;s#\.java$##;s#/#.#g' \
+    | sed 's#.*#  {"name": "&", "allDeclaredConstructors": true}#' | paste -sd, -
+  echo ']'
+} > "$config/reflect-config.json"
 what=(--shared -o "$out")
 [ "$out" = training ] && what=(--pgo-instrument -o "$work/training" de.legoshi.parkourcalc.core.RouteTraining)
 "${GRAALVM_HOME:+$GRAALVM_HOME/bin/}$tool" "@route-native/options" "$@" -cp "$work/classes$s$cp" "${what[@]}"
