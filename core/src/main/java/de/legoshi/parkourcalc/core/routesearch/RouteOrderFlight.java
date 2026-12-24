@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -1034,6 +1035,7 @@ final class RouteOrderFlight {
     }
 
     private boolean once(RouteOrderLabel label, int hops, double wishX, double wishZ, List<double[]> goal, double most) {
+        RunGroup.check();
         if (!laid(label, hops)) {
             return false;
         }

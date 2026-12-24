@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
@@ -3815,7 +3816,10 @@ final class RouteOrder {
     }
 
     static void run(ForkJoinPool crew, int pieces, Piece piece) {
-        crew.submit(() -> IntStream.range(0, pieces).parallel().forEach(piece::at)).join();
+        crew.submit(() -> IntStream.range(0, pieces).parallel().forEach(i -> {
+            RunGroup.check();
+            piece.at(i);
+        })).join();
     }
 
     private void grow(ForkJoinPool crew, List<RouteOrderLabel> from) {
