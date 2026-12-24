@@ -484,7 +484,7 @@ final class RouteOrderDual {
             ramp(wishX, wishZ, SHORT);
         }
         fresh = false;
-        smooth = SMOOTH;
+        smooth = finest();
         climb(wishX, wishZ);
         double miss = miss();
         if (patient && !lost && !proven && miss > Math.max(SURE, bears)) {
@@ -498,6 +498,13 @@ final class RouteOrderDual {
         return miss;
     }
 
+    private static final double SETS_SMOOTH = Double.parseDouble(System.getProperty("pkc.order.setsSmooth", "0.004"));
+    private static final double SETS_SETTLED = Double.parseDouble(System.getProperty("pkc.order.setsSettled", "1.0e-4"));
+
+    private double finest() {
+        return starts > 0 && !patient ? SETS_SMOOTH : SMOOTH;
+    }
+
     private void ramp(double wishX, double wishZ, double[] smooths) {
         double hard = stiff;
         stiff = Math.min(stiff, SOFT);
@@ -505,7 +512,7 @@ final class RouteOrderDual {
             smooth = wide;
             climb(wishX, wishZ);
         }
-        smooth = SMOOTH;
+        smooth = finest();
         for (stiff = SOFT; stiff < hard; stiff *= HARDER) {
             climb(wishX, wishZ);
         }
@@ -549,7 +556,7 @@ final class RouteOrderDual {
             if (proven) {
                 return;
             }
-            if (worst < (roughly > 0.0 ? roughly : patient ? FINE : SETTLED) || base - now > stiff * hopeless) {
+            if (worst < (roughly > 0.0 ? roughly : patient ? FINE : starts > 0 ? SETS_SETTLED : SETTLED) || base - now > stiff * hopeless) {
                 lost = base - now > stiff * hopeless;
                 return;
             }

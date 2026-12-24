@@ -1167,6 +1167,7 @@ final class RouteOrderFlight {
     private static final int GROWS = 1;
     private static final double GROWS_OFF = 0.09;
 
+    private static final double SETS_HOPELESS = Double.parseDouble(System.getProperty("pkc.order.setsHopeless", "0.0025"));
     private RouteOrderLanes ways;
     private double[] rests = new double[0];
     private static final int LANE_ROUNDS = Integer.getInteger("pkc.order.laneRounds", 8);
@@ -1205,6 +1206,7 @@ final class RouteOrderFlight {
             }
         }
         laned = true;
+        relax.hopeless = presses && hops == 1 ? SETS_HOPELESS : relax.hopeless;
         return true;
     }
 

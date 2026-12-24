@@ -4219,6 +4219,7 @@ final class RouteOrder {
             }
         }
         boolean asks = book.asked.get() < SETS_ASKS;
+        int blind = 0;
         boolean news = false;
         if (found.isEmpty() && (known.isEmpty() || asks)) {
             double miss = flight.through(first, wish[0], wish[1], SETS_MISS);
@@ -4230,7 +4231,7 @@ final class RouteOrder {
         }
         label.miss = Math.max(label.miss, least);
         spent(53, t);
-        for (int i = 0; i < COMPASS.length && asks && found.size() < SETS_BENDS; i++) {
+        for (int i = 0; i < COMPASS.length && asks && found.size() < SETS_BENDS && (!found.isEmpty() || blind < SETS_BLIND); i++) {
             double[] way = COMPASS[i];
             double most = Double.NEGATIVE_INFINITY;
             for (RouteOrderLabel other : found) {
@@ -4242,6 +4243,7 @@ final class RouteOrder {
                 continue;
             }
             count(6, 1L);
+            blind++;
             if (flight.through(null, way[0], way[1], SETS_MISS) > SETS_MISS) {
                 continue;
             }
@@ -4442,11 +4444,12 @@ final class RouteOrder {
         flights.add(flight);
     }
 
+    private static final int SETS_BLIND = Integer.getInteger("pkc.order.setsBlind", 2);
     private static final double SETS_NEARER = Double.parseDouble(System.getProperty("pkc.order.setsNearer", "0.9"));
     private static final boolean SETS_ONCE = !"false".equals(System.getProperty("pkc.order.setsOnce"));
     private static final double SETS_MISS = Double.parseDouble(System.getProperty("pkc.order.setsMiss", "1.0e-5"));
     private static final boolean SETS_WHOLE = !"false".equals(System.getProperty("pkc.order.setsWhole"));
-    private static final int SETS_ASKS = Integer.getInteger("pkc.order.setsAsks", 1);
+    private static final int SETS_ASKS = Integer.getInteger("pkc.order.setsAsks", 3);
     private final Map<List<Object>, Ways> ways = new ConcurrentHashMap<List<Object>, Ways>();
 
     private static final class Ways {
@@ -4504,7 +4507,7 @@ final class RouteOrder {
 
     private static final boolean SETS_WHY = Boolean.getBoolean("pkc.order.setsWhy");
     private static final boolean SETS_RESETS = Boolean.getBoolean("pkc.order.setsResets");
-    private static final int SETS_RUNS = Integer.getInteger("pkc.order.setsRuns", 0);
+    private static final int SETS_RUNS = Integer.getInteger("pkc.order.setsRuns", 2);
     private static final boolean SETS_HARD = Boolean.getBoolean("pkc.order.setsHard");
     private static final int SETS_BENDS = Integer.getInteger("pkc.order.setsBends", 6);
     private static final double SETS_BETTER = Double.parseDouble(System.getProperty("pkc.order.setsBetter", "0.02"));
