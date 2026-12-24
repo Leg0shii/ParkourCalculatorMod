@@ -1399,8 +1399,8 @@ final class RouteTailSpeed {
     private boolean measure(FastPlayer p, int key, float yaw, int pad, int kind, int slows) {
         double x = p.posX;
         double z = p.posZ;
-        double vx = p.motionX;
-        double vz = p.motionZ;
+        double vx = Math.abs(p.motionX) < STOPS ? 0.0 : p.motionX;
+        double vz = Math.abs(p.motionZ) < STOPS ? 0.0 : p.motionZ;
         p.yaw = yaw;
         movement.world(ground == null ? worlds.apply(0) : ground);
         movement.tick(p, key);

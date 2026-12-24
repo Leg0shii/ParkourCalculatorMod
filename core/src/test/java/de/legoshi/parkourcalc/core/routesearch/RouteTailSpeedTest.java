@@ -143,6 +143,21 @@ public class RouteTailSpeedTest {
     }
 
     @Test
+    public void aStartThatHardlyMovesOnOneAxisKeepsItsFullPush() {
+        FastWorld world = world(new int[0][]);
+        for (double slow = -0.02; slow <= 0.0; slow += 0.001) {
+            FastPlayer start = new FastPlayer();
+            new Movement189(world).setPosition(start, 0.5, 20.0, 0.5);
+            start.motionX = -0.113;
+            start.motionY = 0.604;
+            start.motionZ = slow;
+            AABB there = new AABB(new Vec3dCore(0.0, 18.0, -3.0), new Vec3dCore(1.0, 18.0, -2.1));
+            double bound = new RouteTailSpeed(t -> world, start, Arrays.asList(top(0, 19, 0), there), 0, WORK, () -> false).apart(0.5);
+            assertTrue("at " + slow + " bound " + bound, bound < 0.004);
+        }
+    }
+
+    @Test
     public void aLadderIsCaught() {
         FastWorld world = world(new int[][]{{0, 0, 0}, {4, 0, 0}, {4, 1, 0}, {4, 2, 0}});
         for (int y = 0; y < 3; y++) {
