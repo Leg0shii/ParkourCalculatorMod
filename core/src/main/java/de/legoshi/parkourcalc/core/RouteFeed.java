@@ -195,6 +195,11 @@ final class RouteFeed {
         return true;
     }
 
+    synchronized boolean lately(String from, int last) {
+        for (int i = Math.max(0, gains.size() - last); i < gains.size(); i++) if (from.equals(gains.get(i).source)) return true;
+        return false;
+    }
+
     RouteFeed on(RouteCrew threads) {
         crew = threads;
         return this;
