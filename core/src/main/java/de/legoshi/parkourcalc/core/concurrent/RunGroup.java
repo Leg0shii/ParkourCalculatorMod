@@ -251,10 +251,6 @@ public final class RunGroup {
         members.lane(lane).share.weight = weight;
     }
 
-    public void hold(String lane, boolean held) {
-        members.lane(lane).share.held = held;
-    }
-
     public static boolean sweep() {
         if (!watched) return true;
         synchronized (ENDING) {
