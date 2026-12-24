@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.concurrent.WorkClock;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
@@ -509,7 +510,7 @@ public final class RouteChain {
         private void corner() {
             boolean quicker = landed < Integer.MAX_VALUE;
             RouteChainClimb climb = new RouteChainClimb(timeline == null ? new FastWorld[]{world} : later(from.tick), from.player, quicker ? beside(aim) : aim);
-            long t0 = System.nanoTime();
+            long t0 = WorkClock.nanos();
             boolean possible = climbs.merge(way(from, to), 1, Integer::sum) <= MOST_CLIMBS && climb.possible();
             boolean had = past(to);
             int ticks = -1;
@@ -519,15 +520,15 @@ public final class RouteChain {
                 ticks = possible ? climb.search(Math.min(RouteChainClimb.MOST, quicker ? landed - 1 : under() - from.tick), () -> over() || !quicker && !had && past(to), (player, keys, yaws) -> harvested(this, player, keys, yaws)) : -1;
             } finally {
                 config.crew.climbing(-1);
-                aside.addAndGet(System.nanoTime() - t0);
+                aside.addAndGet(WorkClock.nanos() - t0);
             }
             work += climb.work();
-            note(String.format(Locale.ROOT, "corner %s at %d to %s x %.2f to %.2f, z %.2f to %.2f: %s, %.1fM in %.1f s", map.name(from.node), from.tick, map.name(to), aim.region().min.x, aim.region().max.x, aim.region().min.z, aim.region().max.z, !possible ? "closed" : ticks < 0 ? "none" : ticks + " ticks", climb.work() / 1.0e6, (System.nanoTime() - t0) / 1.0e9));
+            note(String.format(Locale.ROOT, "corner %s at %d to %s x %.2f to %.2f, z %.2f to %.2f: %s, %.1fM in %.1f s", map.name(from.node), from.tick, map.name(to), aim.region().min.x, aim.region().max.x, aim.region().min.z, aim.region().max.z, !possible ? "closed" : ticks < 0 ? "none" : ticks + " ticks", climb.work() / 1.0e6, (WorkClock.nanos() - t0) / 1.0e9));
         }
 
         private void grab(RouteChainGrab grab) {
             if (grab != null) {
-                PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + System.nanoTime() - sliced > (from.aloft ? ALOFT_NANOS : grabNanos), (player, keys, yaws) -> grabbed(this, player, keys, yaws));
+                PlanSearch search = grab.search(from.player, least, from.player.onGround || from.aloft, () -> over() || nanos + WorkClock.nanos() - sliced > (from.aloft ? ALOFT_NANOS : grabNanos), (player, keys, yaws) -> grabbed(this, player, keys, yaws));
                 plates.put(search, grab);
                 turns.add(search);
             }
@@ -563,7 +564,7 @@ public final class RouteChain {
             c.harvest = (player, keys, yaws) -> harvested(this, player, keys, yaws);
             c.cancelled = () -> {
                 PlanSearch search = now;
-                if (search != null && System.nanoTime() - turnEnds > 0L) {
+                if (search != null && WorkClock.nanos() - turnEnds > 0L) {
                     search.rest(0L);
                 }
                 return over();
@@ -600,9 +601,9 @@ public final class RouteChain {
             }
             work += Math.max(1L, kick.work() - before);
             kickWork += Math.max(1L, kick.work() - before);
-            kickNanos += System.nanoTime() - t0;
-            aside.addAndGet(System.nanoTime() - t0);
-            nanos += System.nanoTime() - t0;
+            kickNanos += WorkClock.nanos() - t0;
+            aside.addAndGet(WorkClock.nanos() - t0);
+            nanos += WorkClock.nanos() - t0;
             if (!on) {
                 kick = null;
             }
@@ -610,14 +611,14 @@ public final class RouteChain {
         }
 
         void slice() {
-            long t0 = System.nanoTime();
+            long t0 = WorkClock.nanos();
             sliced = t0;
             if (looks) {
                 from.ahead = map.reached(from.player, from.node, from.looks == 0 ? LOOKS : FAR_LOOKS, config.sight << from.looks, RouteChain.this::over);
                 from.looks++;
                 from.lent = false;
                 done = true;
-                nanos += System.nanoTime() - t0;
+                nanos += WorkClock.nanos() - t0;
                 return;
             }
             if (mends) {
@@ -631,7 +632,7 @@ public final class RouteChain {
                 missed = run.miss;
                 lasts();
                 done = true;
-                nanos += System.nanoTime() - t0;
+                nanos += WorkClock.nanos() - t0;
                 return;
             }
             placed = RouteChainCrew.ALONE && swims && config.crew.shares(config.threads) && !(kickWork > 0L && kick == null);
@@ -682,18 +683,18 @@ public final class RouteChain {
                 open();
                 opens.incrementAndGet();
                 again.addAndGet(before ? 1 : 0);
-                opening.addAndGet(System.nanoTime() - t0);
+                opening.addAndGet(WorkClock.nanos() - t0);
                 before = true;
             }
             search(t0);
-            while (grabs && !done && landed == Integer.MAX_VALUE && nanos + System.nanoTime() - t0 <= (nanos == 0L && looked ? GRAB_LOOK_NANOS : GRAB_RUN_NANOS) && stuck() && !over()) {
+            while (grabs && !done && landed == Integer.MAX_VALUE && nanos + WorkClock.nanos() - t0 <= (nanos == 0L && looked ? GRAB_LOOK_NANOS : GRAB_RUN_NANOS) && stuck() && !over()) {
                 search(t0);
             }
             boolean corners = CORNERS && !cornered && !swims && !grabs && !further && !from.node.stands() && to.stands();
-            while (corners && eager && !done && landed == Integer.MAX_VALUE && nanos + System.nanoTime() - t0 <= CORNER_WAIT && !over()) {
+            while (corners && eager && !done && landed == Integer.MAX_VALUE && nanos + WorkClock.nanos() - t0 <= CORNER_WAIT && !over()) {
                 search(t0);
             }
-            if (corners && landed == Integer.MAX_VALUE && (done || nanos + System.nanoTime() - t0 > CORNER_WAIT)) {
+            if (corners && landed == Integer.MAX_VALUE && (done || nanos + WorkClock.nanos() - t0 > CORNER_WAIT)) {
                 cornered = true;
                 corner();
             }
@@ -703,7 +704,7 @@ public final class RouteChain {
             }
             done |= swims && turns.isEmpty();
             done &= !kicksOn();
-            nanos += System.nanoTime() - t0;
+            nanos += WorkClock.nanos() - t0;
         }
 
         private long turn() {
@@ -714,7 +715,7 @@ public final class RouteChain {
             if (!done && !turns.isEmpty()) {
                 PlanSearch search = turns.get(next++ % turns.size());
                 long before = search.work();
-                long sliceBegan = System.nanoTime();
+                long sliceBegan = WorkClock.nanos();
                 int had = landed;
                 turnBegan = before;
                 turnEnds = sliceBegan + (TURN_NANOS > 0L && next == 1 && !swims && !grabs && !settled() ? TURN_NANOS : Long.MAX_VALUE / 4L);
@@ -724,7 +725,7 @@ public final class RouteChain {
                 now = null;
                 work += Math.max(1L, search.work() - before);
                 if (names.containsKey(search) && told.length() < 400) {
-                    told.append(' ').append(names.get(search)).append(landed < had ? "+" : "").append(':').append((System.nanoTime() - sliceBegan) / 1_000_000L).append(kepts > 0 ? String.format(Locale.ROOT, "(%d from %d to %d)", kepts, (landedAt - sliceBegan) / 1_000_000L, (keptAt - sliceBegan) / 1_000_000L) : "");
+                    told.append(' ').append(names.get(search)).append(landed < had ? "+" : "").append(':').append((WorkClock.nanos() - sliceBegan) / 1_000_000L).append(kepts > 0 ? String.format(Locale.ROOT, "(%d from %d to %d)", kepts, (landedAt - sliceBegan) / 1_000_000L, (keptAt - sliceBegan) / 1_000_000L) : "");
                 }
                 if (fresh && !swims) {
                     fresh = false;
@@ -740,7 +741,7 @@ public final class RouteChain {
                     RouteChainGrab grab = plates.remove(search);
                     grab(grab == null ? null : grab.after(search));
                 }
-                done = turns.isEmpty() || grabs && nanos + System.nanoTime() - t0 > given();
+                done = turns.isEmpty() || grabs && nanos + WorkClock.nanos() - t0 > given();
             }
         }
     }
@@ -1847,7 +1848,7 @@ public final class RouteChain {
         if (now == null || leg.grabs || leg.swims) {
             return;
         }
-        leg.keptAt = System.nanoTime();
+        leg.keptAt = WorkClock.nanos();
         leg.landedAt = leg.kepts++ == 0 ? leg.keptAt : leg.landedAt;
         if (ENOUGH > 0.0 && leg.kepts == 1 && !settled()) {
             now.rest((long) (ENOUGH * Math.max(ENOUGH_SHARE * config.sliceWork, now.work() - leg.turnBegan)));
@@ -2518,7 +2519,7 @@ public final class RouteChain {
             return;
         }
         if (behindTime.on() && leg.to != null) {
-            chased.merge(key(leg.from, leg.to), System.nanoTime() - leg.sliced, Long::sum);
+            chased.merge(key(leg.from, leg.to), WorkClock.nanos() - leg.sliced, Long::sum);
         }
         if (leg.runs) {
             if (leg.missed > NEAR_RUN || leg.landed < Integer.MAX_VALUE && RUNS_LANDED > 0) {
