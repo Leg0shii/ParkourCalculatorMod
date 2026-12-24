@@ -28,11 +28,13 @@ public final class RouteSolo implements RouteEngine {
     private volatile int ticks;
     private volatile PlanSearch search;
     private volatile BooleanSupplier wanted;
+    private volatile Task task;
 
     @Override
     public boolean search(Task task, Found found) {
         PlanSearch.Config c = new PlanSearch.Config();
         c.solo = true;
+        this.task = task;
         c.cancelled = () -> over(task);
         c.onRoute = (keys, yaws) -> gain(found, keys, yaws);
         c.crewWork = CREW_WORK;
@@ -54,7 +56,7 @@ public final class RouteSolo implements RouteEngine {
         PlanSearch running = search;
         if (running == null || over) return null;
         this.wanted = wanted;
-        running.helpers(threads - 1);
+        running.helpers(threads - 1, task::beside);
         return running;
     }
 
