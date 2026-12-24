@@ -19,7 +19,7 @@ import static org.junit.Assert.assertTrue;
 public class RouteOwnProcessTest {
 
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
-    private static final String COMPILED = System.getProperty("pkc.route.helperProgram", "");
+    private static final boolean COMPILED = Boolean.getBoolean("pkc.route.helperCompiledExpected");
 
     private final InputData inputs = new InputData();
     private FastSimulator game;
@@ -80,7 +80,7 @@ public class RouteOwnProcessTest {
             Thread.sleep(20L);
         }
         assertTrue(RouteHelper.isReady());
-        assertEquals(!COMPILED.isEmpty(), RouteHelper.isCompiled());
+        assertEquals(COMPILED, RouteHelper.isCompiled());
         controller.search();
         boolean outside = false;
         while (controller.isRunning() && System.currentTimeMillis() < late) {
