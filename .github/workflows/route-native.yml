@@ -1,0 +1,30 @@
+name: route-native
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/route-d-modern
+    paths:
+      - route-native/**
+      - .github/workflows/route-native.yml
+
+jobs:
+  program:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+      - name: build
+        shell: bash
+        run: bash route-native/build.sh route-search-${{ runner.os }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: route-search-${{ runner.os }}
+          path: route-search-*

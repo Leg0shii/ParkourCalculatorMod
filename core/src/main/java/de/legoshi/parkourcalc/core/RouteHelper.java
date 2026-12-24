@@ -254,13 +254,21 @@ final class RouteHelper {
         }
     }
 
+    private static void switches(List<String> all) {
+        for (String name : System.getProperties().stringPropertyNames()) {
+            if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));
+        }
+    }
+
     private static List<String> command(long most, String path) {
         List<String> all = new ArrayList<String>();
-        boolean windows = windows();
-        File bin = new File(System.getProperty("java.home"), "bin");
-        File java = new File(bin, windows ? "java.exe" : "java");
-        all.add(!JAVA.isEmpty() ? JAVA : java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
+        File compiled = RouteNative.program();
+        all.add(compiled != null ? compiled.getPath() : !JAVA.isEmpty() ? JAVA : RouteJava.best().program.getPath());
         all.add("-Xmx" + most + "m");
+        if (compiled != null) {
+            switches(all);
+            return all;
+        }
         all.add("-Xms" + Math.min(256L, most) + "m");
         all.add("-XX:+Use" + CLEANER + "GC");
         all.add("-XX:MinHeapFreeRatio=10");
@@ -271,9 +279,7 @@ final class RouteHelper {
         all.add("-XX:+ExitOnOutOfMemoryError");
         all.add("-XX:+DisplayVMOutputToStderr");
         all.add("-Djava.awt.headless=true");
-        for (String name : System.getProperties().stringPropertyNames()) {
-            if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));
-        }
+        switches(all);
         all.add("-cp");
         all.add(path);
         all.add(RouteHelperMain.class.getName());

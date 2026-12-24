@@ -1,0 +1,3 @@
+--no-fallback
+-O3
+-march=x86-64-v3
