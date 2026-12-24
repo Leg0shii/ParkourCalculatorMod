@@ -109,6 +109,7 @@ public final class RouteChain {
     private static final int FLOOD_NEAR = 3;
     private static final int FLOOD_ALIKE = Integer.getInteger("pkc.route.chainFloodAlike", 3);
     private static final double FLOOD_BEHIND = Double.parseDouble(System.getProperty("pkc.route.chainFloodBehind", "40"));
+    private static final boolean FLOOD_ON = Boolean.getBoolean("pkc.route.chainFloodOn");
     private static final int FLOOD_LOOKS = 64;
     private static final boolean FLOOD_ONLY = Boolean.getBoolean("pkc.chain.floodOnly");
     private static final long FLOOD_NANOS = Long.getLong("pkc.chain.floodMillis", 5000L) * 1_000_000L;
@@ -2410,16 +2411,20 @@ public final class RouteChain {
         node.stops.add(stop);
         stops.add(stop);
         seams.reached(p, keys, yaws, node.left);
-        if (flood != null && !finished()) {
+        if (flood != null && !dried()) {
             flood.offer(p, node.id, keys, yaws, stop);
         }
         note(String.format(Locale.ROOT, "swum ashore on %s at %d", map.name(node), keys.length));
         notifyAll();
     }
 
+    private boolean dried() {
+        return FLOOD_ON ? over() : finished() || settled();
+    }
+
     private RouteFlood flooding() {
         long begun = System.nanoTime();
-        RouteFlood out = new RouteFlood(new RouteChainMap(map), this::worldAt, begins, timeline != null, reach, () -> finished() || settled() || System.nanoTime() - begun > FLOOD_NANOS, place -> { });
+        RouteFlood out = new RouteFlood(new RouteChainMap(map), this::worldAt, begins, timeline != null, reach, () -> dried() || System.nanoTime() - begun > FLOOD_NANOS, place -> { });
         out.start(origin, map.start);
         return out.tells(this::flooded, stops.get(0));
     }
@@ -2440,7 +2445,7 @@ public final class RouteChain {
             for (Stop other : node.stops) {
                 alike += other.tick <= place.tick + FLOOD_NEAR ? 1 : 0;
             }
-            if (finished() || !ends && (alike >= FLOOD_ALIKE || node.left > least() + FLOOD_BEHIND)) {
+            if (dried() || !ends && (alike >= FLOOD_ALIKE || node.left > least() + FLOOD_BEHIND)) {
                 return;
             }
             if (ends) {
@@ -3393,7 +3398,7 @@ public final class RouteChain {
             if (first != null) {
                 first.landed(head, stop);
             }
-            if (flood != null && !finished()) {
+            if (flood != null && !dried()) {
                 flood.offer(stop.player, stop.node.id, keys(stop), yaws(stop), stop);
             }
             String bounce = stop.node.bounce > PlanReach.BOUNCE ? String.format(Locale.ROOT, ", bounces %.3f%s", p.motionY, stop.poor ? " poor" : "") : "";
@@ -4233,7 +4238,7 @@ public final class RouteChain {
         if (guesses()) {
             guess(stop);
         }
-        if (flood != null && !finished()) {
+        if (flood != null && !dried()) {
             flood.offer(stop.player, stop.node.id, keys(stop), yaws(stop), stop);
         }
         learned(leg, stop);
