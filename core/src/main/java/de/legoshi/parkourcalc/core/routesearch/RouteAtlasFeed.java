@@ -43,7 +43,7 @@ final class RouteAtlasFeed {
     private int hastened;
     private static final boolean TIES = !"false".equals(System.getProperty("pkc.atlas.ties"));
     private static final double HELD = 0.005;
-    private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 120L);
+    private static final long CATCH_NANOS = 1_000_000L * Long.getLong("pkc.atlas.catchMs", 160L);
     private static final long CATCH_WORK = Long.getLong("pkc.atlas.catchWork", 400000L);
     private static final long SLICE = 200_000_000L;
     private static final int TARGET = 400;
@@ -69,6 +69,7 @@ final class RouteAtlasFeed {
     private volatile long until;
     private volatile long spent;
     private volatile long moved;
+    private volatile boolean beaten;
     private volatile boolean dry;
     private double nearest = Double.POSITIVE_INFINITY;
     private int fed;
@@ -88,7 +89,7 @@ final class RouteAtlasFeed {
     }
 
     boolean due(long others) {
-        double share = spent - moved < QUIET * 1.0e9 ? SHARE : TIRED;
+        double share = !beaten || spent - moved < QUIET * 1.0e9 ? SHARE : TIRED;
         return !dry && !busy.get() && spent < FIRST * 1.0e9 + share / (1.0 - share) * others;
     }
 
@@ -147,6 +148,7 @@ final class RouteAtlasFeed {
             lost += lands ? 0 : 1;
             nearest = Math.min(nearest, label.left);
             moved = spent;
+            beaten = false;
             note.accept(String.format(Locale.ROOT, "atlas %s %d left %.0f after %.2f s%s", lands ? "feeds" : "loses", label.tick, label.left, spent / 1.0e9, search.ticks(label)) + climb.onward(label.node));
         };
         climb.names = READS;
@@ -160,6 +162,8 @@ final class RouteAtlasFeed {
         long t0 = WorkClock.nanos();
         nearest = Math.min(nearest, ahead.node.bare);
         given++;
+        beaten = true;
+        moved = spent;
         RouteChain.Stop known = ahead;
         while (known != null && !read.containsKey(known)) {
             known = known.before;
