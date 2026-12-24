@@ -1,6 +1,5 @@
 package de.legoshi.parkourcalc.core.fastsim;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.HashSet;
@@ -21,7 +20,7 @@ public class Movement189 implements FastMovement {
     private static final UUID SLOWNESS_ID = UUID.fromString("7107DE5E-7CE8-4030-940E-514C1F160890");
 
     private FastWorld world;
-    private double[] list = new double[6 * 64];
+    private double[] list = new double[6 * 4];
     private int listSize;
 
     private float boost = 1.0F;
@@ -372,11 +371,11 @@ public class Movement189 implements FastMovement {
     }
 
     private static float sin(float rad) {
-        return McSineTable.TABLE[(int) (rad * 10430.378F) & 65535];
+        return Sines.sin(rad);
     }
 
     private static float cos(float rad) {
-        return McSineTable.TABLE[(int) (rad * 10430.378F + 16384.0F) & 65535];
+        return Sines.cos(rad);
     }
 
     private float slipperinessBelow(FastPlayer p) {

@@ -16,8 +16,11 @@ import java.io.InputStreamReader;
 import java.lang.management.ManagementFactory;
 import java.net.URL;
 import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -27,18 +30,26 @@ import java.util.function.Supplier;
 
 final class RouteHelper {
 
-    static final boolean ON = Boolean.getBoolean("pkc.route.helper");
+    static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.helper", "true"));
     private static final String SWITCH = "pkc.route.helper";
+    private static final String JAVA = System.getProperty("pkc.route.helperJava", "");
     private static final String CLEANER = System.getProperty("pkc.route.helperGc", "G1");
     private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
     private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", 0);
-    private static final long LEAST_MEMORY = 768L;
-    private static final long MOST_MEMORY = 3072L;
+    private static final long LEAST_MEMORY = 512L;
+    private static final long SMALL_JAVA_MEMORY = 1024L;
+    private static final long MOST_MEMORY = 1536L;
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = Long.getLong("pkc.route.helperRestMs", 120_000L) * 1_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
     private static final long WATCH_MILLIS = 1000L;
+    private static final long PATIENCE_NANOS = 3_000_000_000L;
+    private static final int MOST_SILENT = Integer.getInteger("pkc.route.helperSilentS", 4);
+    private static final int MOST_SILENT_AFTER_STOP = 1;
     private static final int MOST_STARTS = 3;
+    private static final boolean QUICK = Boolean.parseBoolean(System.getProperty("pkc.route.helperQuick", "true"));
+    private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
+    private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
 
     private static RouteHelper current;
@@ -49,10 +60,23 @@ final class RouteHelper {
 
     private final Process process;
     private final DataOutputStream out;
+    private final LinkedBlockingQueue<Parcel> parcels = new LinkedBlockingQueue<Parcel>();
     private final LinkedBlockingQueue<Question> questions = new LinkedBlockingQueue<Question>();
     private volatile boolean ready;
     private volatile boolean over;
     private volatile Run run;
+    private volatile int silent;
+    private volatile boolean answering;
+
+    private static final class Parcel {
+        final int type;
+        final byte[] body;
+
+        Parcel(int type, byte[] body) {
+            this.type = type;
+            this.body = body;
+        }
+    }
 
     private static final class Question {
         final Run run;
@@ -68,10 +92,11 @@ final class RouteHelper {
         }
     }
 
-    final class Run {
+    final class Run implements RouteRun {
         private final int id;
         private final MinecraftAccess mc;
         private volatile RouteHelperWire.State state = new RouteHelperWire.State();
+        private volatile boolean stopped;
         private RouteHelperWire.Route next;
 
         private Run(int id, MinecraftAccess mc) {
@@ -79,7 +104,8 @@ final class RouteHelper {
             this.mc = mc;
         }
 
-        RouteHelperWire.State state() {
+        @Override
+        public RouteHelperWire.State state() {
             if (over && !state.done) settle();
             return state;
         }
@@ -91,11 +117,13 @@ final class RouteHelper {
             s.choosing = false;
         }
 
-        boolean broken() {
+        @Override
+        public boolean broken() {
             return over && !state.over;
         }
 
-        synchronized RouteHelperWire.Route take() {
+        @Override
+        public synchronized RouteHelperWire.Route take() {
             RouteHelperWire.Route r = next;
             next = null;
             return r;
@@ -105,11 +133,21 @@ final class RouteHelper {
             next = r;
         }
 
-        void stop() {
+        void free(int threads, RouteHelperWire.Route shown) {
+            synchronized (this) {
+                if (next == null) next = shown;
+            }
+            send(RouteHelperWire.FREE, RouteHelperWire.pack(b -> b.writeInt(threads)));
+        }
+
+        @Override
+        public void stop() {
+            stopped = true;
             tell(RouteHelperWire.STOP);
         }
 
-        void forget() {
+        @Override
+        public void forget() {
             if (run != this) return;
             run = null;
             tell(RouteHelperWire.FORGET);
@@ -125,12 +163,12 @@ final class RouteHelper {
         return current != null && current.ready && !current.over;
     }
 
-    static synchronized boolean wanted(Supplier<String> version) {
+    static synchronized boolean wanted(Supplier<String> version, boolean mayStart) {
         wantedAt = System.nanoTime();
-        if (current != null && !current.over) return true;
         long now = System.nanoTime();
-        if (starts >= MOST_STARTS) return false;
-        if (starts > 0 && now - startedAt < START_AGAIN_NANOS) return true;
+        if (current != null && !current.over) return current.ready || now - startedAt < PATIENCE_NANOS;
+        if (starts >= MOST_STARTS || !mayStart) return false;
+        if (starts > 0 && now - startedAt < START_AGAIN_NANOS) return now - startedAt < PATIENCE_NANOS;
         starts++;
         startedAt = now;
         current = null;
@@ -154,9 +192,16 @@ final class RouteHelper {
         try {
             String rules = version.get();
             if (rules.isEmpty()) return;
-            Process p = new ProcessBuilder(command()).directory(new File(System.getProperty("java.io.tmpdir"))).start();
+            long memory = memory(physicalMegabytes(), freeMegabytes(), "32".equals(System.getProperty("sun.arch.data.model")));
+            if (memory < LEAST_MEMORY) {
+                System.out.println("[PKC-ROUTE] own process not started: only " + freeMegabytes() + " MB of memory are free");
+                return;
+            }
+            Home home = Home.of(places(), windows());
+            Process p = new ProcessBuilder(command(memory, home.path)).directory(home.directory).start();
             RouteHelper h = new RouteHelper(p);
             thread("pkc-route-helper-out", h::read);
+            thread("pkc-route-helper-send", h::write);
             thread("pkc-route-helper-err", h::errors);
             thread("pkc-route-helper-blocks", h::answer);
             thread("pkc-route-helper-watch", h::watch);
@@ -176,28 +221,85 @@ final class RouteHelper {
         t.start();
     }
 
-    private static List<String> command() throws IOException {
+    private static boolean windows() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
+    }
+
+    static long memory(long all, long free, boolean smallJava) {
+        if (MEMORY > 0) return MEMORY;
+        long most = Math.min(smallJava ? SMALL_JAVA_MEMORY : MOST_MEMORY, all / MEMORY_SHARE);
+        return free < 0L ? most : Math.min(most, free / 2L);
+    }
+
+    static final class Home {
+        final File directory;
+        final String path;
+
+        private Home(File directory, String path) {
+            this.directory = directory;
+            this.path = path;
+        }
+
+        static Home of(Collection<String> places, boolean windows) {
+            Home plain = new Home(new File(System.getProperty("java.io.tmpdir")), String.join(File.pathSeparator, places));
+            if (!windows || simple(plain.path)) return plain;
+            File shared = null;
+            for (String place : places) {
+                File parent = new File(place).getAbsoluteFile().getParentFile();
+                shared = shared == null ? parent : shared(shared, parent);
+                if (shared == null) return plain;
+            }
+            List<String> near = new ArrayList<String>();
+            for (String place : places) near.add(new File(place).getAbsolutePath().substring(inside(shared).length()));
+            return new Home(shared, String.join(File.pathSeparator, near));
+        }
+
+        private static boolean simple(String path) {
+            for (int i = 0; i < path.length(); i++) if (path.charAt(i) > 126) return false;
+            return true;
+        }
+
+        private static File shared(File a, File b) {
+            for (File f = a; f != null; f = f.getParentFile()) if (inside(b).startsWith(inside(f))) return f;
+            return null;
+        }
+
+        private static String inside(File folder) {
+            String path = folder.getPath();
+            return path.endsWith(File.separator) ? path : path + File.separator;
+        }
+    }
+
+    private static List<String> command(long most, String path) {
         List<String> all = new ArrayList<String>();
-        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        boolean windows = windows();
         File bin = new File(System.getProperty("java.home"), "bin");
         File java = new File(bin, windows ? "java.exe" : "java");
-        all.add(java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
-        long most = MEMORY > 0 ? MEMORY : Math.max(LEAST_MEMORY, Math.min(MOST_MEMORY, physicalMegabytes() / MEMORY_SHARE));
+        if (!windows && NICE.canExecute()) Collections.addAll(all, NICE.getPath(), "-n", "10");
+        all.add(!JAVA.isEmpty() ? JAVA : java.exists() || !windows ? java.getPath() : new File(bin, "javaw.exe").getPath());
         all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
         all.add("-XX:+Use" + CLEANER + "GC");
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
         all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));
-        if (TRAPS >= 0) {
-            all.add("-XX:+IgnoreUnrecognizedVMOptions");
-            all.add("-XX:PerMethodTrapLimit=" + TRAPS);
+        all.add("-XX:+IgnoreUnrecognizedVMOptions");
+        if (TRAPS >= 0) all.add("-XX:PerMethodTrapLimit=" + TRAPS);
+        all.add("-XX:+ExitOnOutOfMemoryError");
+        all.add("-XX:CompilerThreadPriority=0");
+        if (JAVA.isEmpty() && System.getProperty("java.specification.version", "").startsWith("1.")) {
+            if (QUICK) all.add("-XX:TieredStopAtLevel=1");
+            all.add("-XX:FreqInlineSize=120");
+            all.add("-XX:InlineSmallCode=1000");
         }
+        all.add("-XX:+DisplayVMOutputToStderr");
+        if (!FLAGS.isEmpty()) Collections.addAll(all, FLAGS.split(" +"));
+        all.add("-Djava.awt.headless=true");
         for (String name : System.getProperties().stringPropertyNames()) {
             if (name.startsWith("pkc.") && !name.equals(SWITCH)) all.add("-D" + name + "=" + System.getProperty(name));
         }
         all.add("-cp");
-        all.add(String.join(File.pathSeparator, places()));
+        all.add(path);
         all.add(RouteHelperMain.class.getName());
         return all;
     }
@@ -208,7 +310,25 @@ final class RouteHelper {
             Class<?> own = Class.forName("com.sun.management.OperatingSystemMXBean");
             return (Long) own.getMethod("getTotalPhysicalMemorySize").invoke(os) >> 20;
         } catch (Throwable t) {
-            return 2L * LEAST_MEMORY * MEMORY_SHARE;
+            return SMALL_JAVA_MEMORY * MEMORY_SHARE;
+        }
+    }
+
+    private static long freeMegabytes() {
+        try {
+            if (windows()) {
+                Object os = ManagementFactory.getOperatingSystemMXBean();
+                Class<?> own = Class.forName("com.sun.management.OperatingSystemMXBean");
+                return (Long) own.getMethod("getFreePhysicalMemorySize").invoke(os) >> 20;
+            }
+            File told = new File("/proc/meminfo");
+            if (!told.exists()) return -1L;
+            for (String line : Files.readAllLines(told.toPath(), StandardCharsets.US_ASCII)) {
+                if (line.startsWith("MemAvailable:")) return Long.parseLong(line.replaceAll("[^0-9]", "")) >> 10;
+            }
+            return -1L;
+        } catch (Throwable t) {
+            return -1L;
         }
     }
 
@@ -224,7 +344,7 @@ final class RouteHelper {
         URL url = c.getClassLoader().getResource(entry);
         if (url == null) throw new IOException("no file for " + c.getName());
         String at = url.toString();
-        if (at.startsWith("jar:")) at = at.substring(4, at.indexOf("!/"));
+        if (at.startsWith("jar:")) at = at.substring(4, at.lastIndexOf("!/"));
         else if (at.endsWith(entry)) at = at.substring(0, at.length() - entry.length());
         if (!at.startsWith("file:")) throw new IOException("not a plain file: " + url);
         return new File(URLDecoder.decode(at.substring(5).replace("+", "%2B"), "UTF-8")).getPath();
@@ -233,7 +353,10 @@ final class RouteHelper {
     private void read() {
         try {
             DataInputStream in = new DataInputStream(new BufferedInputStream(process.getInputStream(), 1 << 16));
-            while (true) take(RouteHelperWire.receive(in));
+            while (true) {
+                take(RouteHelperWire.receive(in));
+                silent = 0;
+            }
         } catch (Throwable gone) {
             close();
         }
@@ -263,11 +386,14 @@ final class RouteHelper {
         try {
             while (!over) {
                 Question q = questions.take();
+                answering = true;
                 FastWorld w = q.run == null ? null : read(q);
                 send(RouteHelperWire.WORLD, RouteHelperWire.pack(b -> {
                     b.writeInt(q.id);
                     RouteHelperWire.world(b, w);
                 }));
+                silent = 0;
+                answering = false;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -297,6 +423,14 @@ final class RouteHelper {
             while (!over) {
                 Thread.sleep(WATCH_MILLIS);
                 Run r = run;
+                tell(RouteHelperWire.ALIVE);
+                boolean waits = r != null && !r.state.done;
+                silent = waits && !answering ? silent + 1 : 0;
+                if (silent > (waits && r.stopped ? Math.min(MOST_SILENT, MOST_SILENT_AFTER_STOP) : MOST_SILENT)) {
+                    System.out.println("[PKC-ROUTE] own process: no word for " + silent + " s, it is closed");
+                    close();
+                    return;
+                }
                 if ((r == null || r.state.done) && System.nanoTime() - wantedAt > REST_NANOS) {
                     synchronized (RouteHelper.class) {
                         starts = 0;
@@ -315,17 +449,28 @@ final class RouteHelper {
 
     private boolean send(int type, byte[] body) {
         if (over) return false;
+        parcels.add(new Parcel(type, body));
+        return true;
+    }
+
+    private void write() {
         try {
-            RouteHelperWire.send(out, type, body);
-            return true;
-        } catch (IOException e) {
+            while (!over) {
+                Parcel p = parcels.take();
+                if (over) return;
+                RouteHelperWire.send(out, p.type, p.body);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (IOException gone) {
             close();
-            return false;
         }
     }
 
     private void close() {
         over = true;
-        process.destroy();
+        process.destroyForcibly();
+        parcels.add(new Parcel(RouteHelperWire.ALIVE, new byte[0]));
+        questions.add(new Question(null, 0, null, null));
     }
 }

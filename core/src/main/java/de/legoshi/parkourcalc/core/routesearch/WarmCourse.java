@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.RouteWarmupPress;
 import de.legoshi.parkourcalc.core.anglesolver.Constraint;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
@@ -7,6 +8,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
 import de.legoshi.parkourcalc.core.sim.AABB;
+import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -168,6 +170,10 @@ final class WarmCourse {
         calm = PlanCalm.solve(world, null, start.copy(), plan.keys, plan.yaws, WaveRoute.reach(goal),
                 new double[]{r.min.x, r.max.x, r.min.z, r.max.z}, quiet);
         return true;
+    }
+
+    RouteWarmupPress press(ThreadGroup group, int threads) {
+        return new RouteWarmupPress(group, world, new Vec3dCore(start.posX, start.posY, start.posZ), goal.region(), threads, 0);
     }
 
     String describe() {

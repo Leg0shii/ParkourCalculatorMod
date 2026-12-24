@@ -22,13 +22,16 @@ final class PlanSlack {
         if (!ON || !ladder.spans(top) || !map.topBetween(top + PlanReach.falling(PlanReach.CLIMB), top + PlanReach.PEAK)) {
             return;
         }
-        PlanCells later = pressed(reach, pressed(reach, cells, y, middle, face), middle, top, face);
+        PlanCells first = pressed(reach, cells, y, middle, face);
+        PlanCells later = pressed(reach, first, middle, top, face);
+        reach.back(first);
         if (later != null) {
             reach.drop(leg.on(held.slackAt(tick)), later, tick + TICKS, top, limit);
+            reach.freed(later);
         }
     }
 
     private static PlanCells pressed(PlanReach reach, PlanCells cells, double y, double nextY, int ladder) {
-        return cells == null ? null : reach.on(reach.crept(cells, y, nextY, PlanReach.AIR_PUSH, PlanReach.SLIDE), reach.map.strips[ladder]);
+        return cells == null ? null : reach.kept(reach.crept(cells, y, nextY, PlanReach.AIR_PUSH, PlanReach.SLIDE), reach.map.strips[ladder]);
     }
 }

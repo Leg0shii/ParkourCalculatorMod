@@ -7,7 +7,7 @@ import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 
 public final class RouteStyle {
 
-    public static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.style", "false"));
+    public static final boolean ON = Boolean.parseBoolean(System.getProperty("pkc.route.style", "true"));
     public static final double SQUARE = 0.0004;
     public static final double JERK = 0.0008;
     public static final double CHANGE = 0.02;

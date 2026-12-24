@@ -27,6 +27,10 @@ public final class RouteOrderProbe {
             part(world, timeline, start);
             return;
         }
+        if (System.getProperty("pkc.order.engine") != null) {
+            engine(world, timeline, start, goal);
+            return;
+        }
         long t0 = System.nanoTime();
         RouteChainMap map = RouteChainMap.withPerches(world, timeline, start, Collections.singletonList(goal.region()), 4, () -> false);
         map.aim(goal.region());
@@ -62,6 +66,25 @@ public final class RouteOrderProbe {
                 route(map, world, timeline, start, file);
             }
         }
+    }
+
+    private static void engine(FastWorld world, FastWorld[] timeline, FastPlayer start, RouteGoal goal) {
+        long t0 = System.nanoTime();
+        double cpu = cpu();
+        long until = t0 + Integer.getInteger("pkc.order.seconds", 60) * 1_000_000_000L;
+        int[] best = {Integer.getInteger("pkc.order.best", 0)};
+        RouteEngine.Task task = new RouteEngine.Task(world, timeline, start, goal, Integer.getInteger("pkc.order.threads", 1), () -> best[0], () -> System.nanoTime() > until, work -> new Thread(work));
+        if ("true".equals(System.getProperty("pkc.order.notes"))) {
+            RouteSets.note = text -> System.out.println(String.format(Locale.ROOT, "LANE [%.1f] ", (System.nanoTime() - t0) / 1.0e9) + text);
+        }
+        boolean out = RouteParts.named(System.getProperty("pkc.order.engine"), RouteEngine.class).get().search(task, (keys, yaws) -> {
+            FastPlayer[] states = play(world, timeline, start, keys, yaws);
+            boolean lands = WaveRoute.reach(goal).reached(states[keys.length]);
+            System.out.println(String.format(Locale.ROOT, "ROUTE %d at %.1f s, %.1f core s, %s", keys.length, (System.nanoTime() - t0) / 1.0e9, cpu() - cpu, lands ? "lands" : "DOES NOT LAND"));
+            best[0] = best[0] == 0 ? keys.length : Math.min(best[0], keys.length);
+            return true;
+        });
+        System.out.println(String.format(Locale.ROOT, "ENGINE %s best %d in %.1f s, %.1f core s", out, best[0], (System.nanoTime() - t0) / 1.0e9, cpu() - cpu));
     }
 
     private static double cpu() {

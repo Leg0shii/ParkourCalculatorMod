@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core;
 
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.routesearch.CalmerLength;
+import de.legoshi.parkourcalc.core.routesearch.RouteChainCalm;
+import de.legoshi.parkourcalc.core.routesearch.RouteSmoothing;
 import de.legoshi.parkourcalc.core.routesearch.WaveRoute;
 import de.legoshi.parkourcalc.core.ui.InputRow;
 
@@ -19,20 +21,22 @@ final class RouteFeed {
     private static final int FIRST_LOOK_CAP = Integer.getInteger("pkc.route.calmFirstCap", 250);
     private static final long QUICK_NANOS = Long.getLong("pkc.route.quickCalmMs", 6000L) * 1_000_000L;
     private static final long QUICK_AFTER_NANOS = Long.getLong("pkc.route.calmQuietMs", 400L) * 1_000_000L;
-    private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 1500L) * 1_000_000L;
+    private static final long FULL_AFTER_NANOS = Long.getLong("pkc.route.calmFullMs", 6000L) * 1_000_000L;
 
     private static final boolean QUICK_SKIPS = "true".equals(System.getProperty("pkc.route.quickSkips"));
     private static final boolean QUICK_PASS = !"false".equals(System.getProperty("pkc.route.quickPass"));
 
-    private static final long LONG_FULL_AFTER_NANOS = Long.getLong("pkc.route.calmLongMs", 5000L) * 1_000_000L;
+    private static final long LONG_FULL_AFTER_NANOS = Long.getLong("pkc.route.calmLongMs", 10000L) * 1_000_000L;
     private static final long LONG_FIRST_AFTER_NANOS = Long.getLong("pkc.route.calmLongFirstMs", 1000L) * 1_000_000L;
+    private static final long LONG_SOON_NANOS = Long.getLong("pkc.route.calmLongSoonMs", 0L) * 1_000_000L;
     private static final int BESIDE = Integer.getInteger("pkc.route.calmShare", 4);
     private static final int FULL_BESIDE = Integer.getInteger("pkc.route.calmFullShare", 2);
-    private static final long CALM_ENDS_NANOS = Long.getLong("pkc.route.calmEndsMs", 8000L) * 1_000_000L;
-    private static final long LONG_ROUTE_NANOS = Long.getLong("pkc.route.longCalmWaitMs", 18000L) * 1_000_000L;
+    private static final long CALM_ENDS_NANOS = Long.getLong("pkc.route.calmEndsMs", 25000L) * 1_000_000L;
+    private static final long LONG_ROUTE_NANOS = Long.getLong("pkc.route.longCalmWaitMs", 45000L) * 1_000_000L;
     private static final int LONG_ROUTE_TICKS = 90;
     private static final double SAME_RATE = 1.0e-6;
 
+    private static final long SMOOTH_AFTER_NANOS = Long.getLong("pkc.route.smootherAfterMs", 300L) * 1_000_000L;
     private static final long CUT_AGAIN_MILLIS = 100L;
     private static final long LAST_LOOK_NANOS = Long.getLong("pkc.route.lastLookMs", 200L) * 1_000_000L;
     private static final long WRAP_NANOS = Long.getLong("pkc.route.wrapMs", 800L) * 1_000_000L;
@@ -513,6 +517,12 @@ final class RouteFeed {
 
     private int nextLevel() throws InterruptedException {
         if (stops > 1 || overdue && level >= QUICK) return -1;
+        if (RouteSmoothing.ON && level < QUICK) {
+            long left = (best.size() > LONG_ROUTE_TICKS && gains.size() > 1 ? SMOOTH_AFTER_NANOS : 0L) - (System.nanoTime() - gainedAt);
+            if (left <= 0L || closing || alone || overdue || stops > 0) return QUICK;
+            wait(Math.max(1L, left / 1_000_000L));
+            return RAW;
+        }
         if (level < FIRST) {
             long left = firstAfter() - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || alone || overdue || stops > 0) return stops > 0 ? QUICK : FIRST;
@@ -521,6 +531,15 @@ final class RouteFeed {
         }
         if (level < QUICK && (QUICK_PASS || stops > 0 || overdue)) {
             if (QUICK_SKIPS && alone && stops == 0 && !overdue) return FULL;
+            if (LONG_SOON_NANOS > 0L && stops == 0 && !overdue && RouteChainCalm.covers(best.size())) {
+                long soon = LONG_SOON_NANOS - (System.nanoTime() - gainedAt);
+                if (soon <= 0L || closing || alone) {
+                    level = QUICK;
+                    return FULL;
+                }
+                wait(Math.max(1L, soon / 1_000_000L));
+                return RAW;
+            }
             long left = QUICK_AFTER_NANOS - (System.nanoTime() - gainedAt);
             if (left <= 0L || closing || stops > 0) return QUICK;
             wait(Math.max(1L, left / 1_000_000L));
@@ -583,7 +602,7 @@ final class RouteFeed {
 
     private void calm(WaveRoute w, List<InputRow> rows, String from, int next) {
         long t = System.nanoTime();
-        String how = next == FIRST ? "first calm" : next == QUICK ? "quick calm" : "calm";
+        String how = RouteSmoothing.ON ? next == FULL ? "longer" : "smooth" : next == FIRST ? "first calm" : next == QUICK ? "quick calm" : "calm";
         List<List<InputRow>> choices = new ArrayList<List<InputRow>>();
         Rated rated = new Rated();
         final boolean[] early = new boolean[1];
@@ -595,6 +614,7 @@ final class RouteFeed {
                 if (next < FULL) w.near = calmest;
             }
             if (last) w.lastNanos = LAST_LOOK_NANOS;
+            if (last && RouteSmoothing.ON) w.wrapUp(LAST_LOOK_NANOS);
             w.quickNanos = next == FIRST ? FIRST_LOOK_NANOS : QUICK_NANOS;
             if (next == FIRST || last) w.quickCap = FIRST_LOOK_CAP;
             w.onCalmed = () -> early[0] |= offered(w, rows, from);
@@ -621,7 +641,7 @@ final class RouteFeed {
                 note = told;
                 taken = offer(rated, rows, from) || early[0];
                 longer = w.calmerLength == null ? longer : w.calmerLength;
-                if (!cut || overdue) {
+                if (!cut || overdue || RouteSmoothing.ON && stops > 0) {
                     level = next;
                     gains.get(gains.size() - 1).calm[next] = System.nanoTime();
                 }

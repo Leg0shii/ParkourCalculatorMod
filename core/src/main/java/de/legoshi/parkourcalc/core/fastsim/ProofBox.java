@@ -10,9 +10,12 @@ final class ProofBox extends ProofSet {
     private static final double PAD = 1.0e-10;
     private static final double GAP = 1.0e-8;
 
-    private final double[] place;
-    private final double[] next;
-    private final double[] speed;
+    private static final boolean SHARED = !"false".equals(System.getProperty("pkc.proof.sharedBoxes"));
+    private static final ThreadLocal<ProofBox> DRAFT = ThreadLocal.withInitial(ProofBox::fresh);
+
+    private double[] place;
+    private double[] next;
+    private double[] speed;
 
     private ProofBox(double[] place, double[] next, double[] speed) {
         super(null);
@@ -21,12 +24,34 @@ final class ProofBox extends ProofSet {
         this.speed = speed;
     }
 
+    private static ProofBox fresh() {
+        return new ProofBox(new double[SIDES], new double[SIDES], new double[SIDES]);
+    }
+
+    private ProofBox draft() {
+        ProofBox out = SHARED ? DRAFT.get() : fresh();
+        System.arraycopy(place, 0, out.place, 0, SIDES);
+        System.arraycopy(next, 0, out.next, 0, SIDES);
+        System.arraycopy(speed, 0, out.speed, 0, SIDES);
+        return out;
+    }
+
+    private ProofBox kept(ProofBox draft) {
+        if (!SHARED || draft == null) return draft;
+        return new ProofBox(same(place, draft.place), same(next, draft.next), same(speed, draft.speed));
+    }
+
+    private static double[] same(double[] old, double[] now) {
+        for (int d = 0; d < SIDES; d++) if (Double.doubleToRawLongBits(old[d]) != Double.doubleToRawLongBits(now[d])) return now.clone();
+        return old;
+    }
+
     static ProofBox at(double x, double z, double vx, double vz) {
         return hull(new double[] {x, z}, new double[] {vx, vz}, 1.0);
     }
 
     static ProofBox hull(double[] places, double[] moves, double keep) {
-        ProofBox out = new ProofBox(new double[SIDES], new double[SIDES], new double[SIDES]);
+        ProofBox out = fresh();
         for (int d = 0; d < SIDES; d++) {
             out.place[d] = most(places, d) + PAD;
             out.speed[d] = keep * most(moves, d) + PAD;
@@ -41,7 +66,7 @@ final class ProofBox extends ProofSet {
     }
 
     static ProofBox around(ProofSet set) {
-        ProofBox out = new ProofBox(new double[SIDES], new double[SIDES], new double[SIDES]);
+        ProofBox out = fresh();
         for (int d = 0; d < SIDES; d++) {
             out.place[d] = set.support(DX[d], DZ[d], 0.0) + PAD;
             out.next[d] = set.support(DX[d], DZ[d], 1.0) + PAD;
@@ -66,7 +91,7 @@ final class ProofBox extends ProofSet {
 
     @Override
     ProofSet copy() {
-        return new ProofBox(place.clone(), next.clone(), speed.clone());
+        return SHARED ? new ProofBox(place, next, speed) : new ProofBox(place.clone(), next.clone(), speed.clone());
     }
 
     @Override
@@ -88,7 +113,7 @@ final class ProofBox extends ProofSet {
 
     @Override
     ProofSet loosened(double grid) {
-        ProofBox out = (ProofBox) copy();
+        ProofBox out = fresh();
         for (int d = 0; d < SIDES; d++) {
             out.place[d] = Math.ceil(place[d] / grid) * grid;
             out.next[d] = Math.ceil(next[d] / grid) * grid;
@@ -149,19 +174,24 @@ final class ProofBox extends ProofSet {
     @Override
     boolean join(ProofSet other) {
         ProofBox o = (ProofBox) other;
-        boolean grew = grow(place, o.place);
-        grew |= grow(next, o.next);
-        return grew | grow(speed, o.speed);
+        double[] a = grown(place, o.place);
+        double[] b = grown(next, o.next);
+        double[] c = grown(speed, o.speed);
+        boolean grew = a != place || b != next || c != speed;
+        place = a;
+        next = b;
+        speed = c;
+        return grew;
     }
 
-    private static boolean grow(double[] a, double[] b) {
-        boolean grew = false;
+    private static double[] grown(double[] a, double[] b) {
+        double[] out = a;
         for (int d = 0; d < SIDES; d++) {
             if (b[d] <= a[d]) continue;
-            a[d] = b[d];
-            grew = true;
+            out = out == a ? a.clone() : out;
+            out[d] = b[d];
         }
-        return grew;
+        return out;
     }
 
     @Override
@@ -181,19 +211,20 @@ final class ProofBox extends ProofSet {
             flatSpeed[d] = Math.abs(other) * speed[side(1 - axis, other)] + PAD;
             flatNext[d] = Math.min(next[d] + own * limit, place[d] + flatSpeed[d]) + PAD;
         }
-        ProofBox flat = new ProofBox(place.clone(), flatNext, flatSpeed);
+        ProofBox flat = new ProofBox(place, flatNext, flatSpeed);
         if (low < -limit || high > limit) flat.join(this);
         return flat;
     }
 
     @Override
     ProofSet push(double radius) {
-        ProofBox out = (ProofBox) copy();
+        double[] then = next.clone();
+        double[] fast = speed.clone();
         for (int d = 0; d < SIDES; d++) {
-            out.next[d] += radius + PAD;
-            out.speed[d] += radius + PAD;
+            then[d] += radius + PAD;
+            fast[d] += radius + PAD;
         }
-        return out;
+        return new ProofBox(place, then, fast);
     }
 
     @Override
@@ -205,7 +236,7 @@ final class ProofBox extends ProofSet {
             if ((d & 1) == 1) slow[d] = HALF_ROOT * (slow[side(X, DX[d])] + slow[side(Z, DZ[d])]) + PAD;
             then[d] = place[d] + slow[d] + PAD;
         }
-        return new ProofBox(place.clone(), then, slow);
+        return new ProofBox(place, then, slow);
     }
 
     @Override
@@ -231,11 +262,11 @@ final class ProofBox extends ProofSet {
         double least = Math.min(a[down], -low);
         if (most == a[up] && least == a[down]) return copy();
         if (most + least < -GAP) return null;
-        ProofBox out = (ProofBox) copy();
+        ProofBox out = draft();
         a = column == 0 ? out.place : column == 1 ? out.next : out.speed;
         a[up] = most;
         a[down] = least;
-        return out.settled();
+        return kept(out.settled());
     }
 
     @Override
@@ -246,12 +277,12 @@ final class ProofBox extends ProofSet {
         double north = Math.min(place[6], -lowZ);
         if (east == place[0] && west == place[4] && south == place[2] && north == place[6]) return this;
         if (east + west < -GAP || south + north < -GAP) return null;
-        ProofBox out = (ProofBox) copy();
+        ProofBox out = draft();
         out.place[0] = east;
         out.place[4] = west;
         out.place[2] = south;
         out.place[6] = north;
-        return out.settled();
+        return kept(out.settled());
     }
 
     private ProofBox settled() {
@@ -279,11 +310,11 @@ final class ProofBox extends ProofSet {
     @Override
     ProofSet meet(ProofSet other) {
         ProofBox o = (ProofBox) other;
-        ProofBox out = (ProofBox) copy();
+        ProofBox out = draft();
         boolean less = lower(out.place, o.place);
         less |= lower(out.next, o.next);
         less |= lower(out.speed, o.speed);
-        return less ? out.settled() : out;
+        return less ? kept(out.settled()) : copy();
     }
 
     private static boolean lower(double[] a, double[] b) {
@@ -328,7 +359,7 @@ final class ProofBox extends ProofSet {
         boolean freeX = Double.isNaN(stopX);
         boolean freeZ = Double.isNaN(stopZ);
         if (!freeX && !freeZ) return at(stopX, stopZ, 0, 0);
-        ProofBox out = new ProofBox(new double[SIDES], new double[SIDES], new double[SIDES]);
+        ProofBox out = fresh();
         if (freeX && freeZ && keepX == keepZ) {
             for (int d = 0; d < SIDES; d++) {
                 out.place[d] = next[d] + PAD;

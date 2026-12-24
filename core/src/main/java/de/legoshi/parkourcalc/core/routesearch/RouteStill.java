@@ -136,6 +136,10 @@ final class RouteStill {
         return RouteStyle.ON ? price(turns) : PRICE * wiggles(turns);
     }
 
+    static double extra(float from, float[] yaws) {
+        return RouteStyle.ON ? dust(from, yaws) : price(from, yaws);
+    }
+
     static double dust(float from, float[] yaws) {
         int count = 0;
         for (double turn : turnsOf(from, yaws)) {

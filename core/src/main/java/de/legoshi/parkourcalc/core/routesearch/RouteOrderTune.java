@@ -23,6 +23,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.ToIntBiFunction;
+import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -92,6 +93,11 @@ final class RouteOrderTune {
     static final int OPEN = -2;
     static final int LANDS = -1;
     ToIntBiFunction<RouteOrderLabel, Boolean> steers = (label, must) -> LANDS;
+    Function<RouteOrderLabel, List<RouteOrderLabel>> siblings = label -> Collections.<RouteOrderLabel>emptyList();
+    ToIntFunction<RouteOrderLabel> breaks = label -> 0;
+    private static final int SIBLINGS = Integer.getInteger("pkc.order.siblingsAsked", RouteOrder.LEDGES ? 4 : 0);
+    private final Map<List<Integer>, List<Integer>> kins = new HashMap<List<Integer>, List<Integer>>();
+    private final Set<List<Integer>> grown = new HashSet<List<Integer>>();
     private final Set<List<Integer>> refused = ConcurrentHashMap.newKeySet();
     private Plan good;
     private final List<double[]> goal;
@@ -513,6 +519,9 @@ final class RouteOrderTune {
                 good = now;
                 return now;
             }
+            if (sibling(now, must)) {
+                return good;
+            }
             List<RouteOrderLabel> chain = now.end.settled().chain();
             int at = 0;
             while (at < hops - 1 && chain.get(at).tick < tick) {
@@ -550,6 +559,64 @@ final class RouteOrderTune {
             } while (now != good && (now.miss() > most || !fine(now)) && goes());
         }
         return good;
+    }
+
+    private boolean sibling(Plan now, boolean must) {
+        int broken = breaks.applyAsInt(now.end);
+        List<RouteOrderLabel> chain = now.end.settled().chain();
+        int hop = 0;
+        while (hop < hops - 1 && chain.get(hop).tick < broken) {
+            hop++;
+        }
+        PlanReach.Leg leg = ways.get(hop).get(now.legs[hop]).leg;
+        List<Integer> key = new ArrayList<Integer>(Arrays.asList(hop));
+        Arrays.stream(now.runs).forEach(key::add);
+        Arrays.stream(now.legs).forEach(key::add);
+        if (SIBLINGS <= 0 || broken <= 0 || leg == null || leg.climb == null || !goes() || !grown.add(key)) {
+            return false;
+        }
+        List<Plan> all = new ArrayList<Plan>();
+        int at = hop;
+        List<Integer> kin = kins.computeIfAbsent(Arrays.asList(hop, now.legs[hop]), k -> siblings.apply(chain.get(at)).stream().map(way -> place(at, way)).collect(Collectors.toList()));
+        for (int way : kin) {
+            int[] legs = now.legs.clone();
+            legs[hop] = way;
+            for (int less = 0; less <= SIBLINGS && (less == 0 || hop + 1 < hops && now.runs[hop + 1] >= less); less++) {
+                int[] runs = now.runs.clone();
+                if (less > 0) {
+                    runs[hop + 1] -= less;
+                }
+                Plan plan = new Plan(runs, legs);
+                if (total(plan) < total(good)) {
+                    all.add(plan);
+                }
+            }
+        }
+        List<Plan> solved = solved(all);
+        if (!solved.isEmpty() && solved.get(0).miss() > most) {
+            solved = cornered(solved.stream().filter(plan -> plan.miss() < NEARLY).collect(Collectors.toList()));
+        }
+        List<Plan> fits = solved.stream().filter(plan -> plan.miss() <= most).sorted(Comparator.comparingInt(plan -> total(plan))).limit(SIBLINGS).collect(Collectors.toList());
+        boolean lands = false;
+        for (int i = 0; i < fits.size() && !lands && goes(); i++) {
+            lands = steers.applyAsInt(fits.get(i).end, must) == LANDS;
+            good = lands ? adopted(fits.get(i)) : good;
+        }
+        if (note != null) {
+            note.accept("SIBLINGS of " + now.end.tick + " at hop " + hop + " broken " + broken + ": " + all.size() + ", fit " + fits.stream().map(plan -> plan.end.tick).collect(Collectors.toList()) + (lands ? " LANDS " + good.end.tick : ""));
+        }
+        return lands;
+    }
+
+    private int place(int hop, RouteOrderLabel way) {
+        List<RouteOrderLabel> all = ways.get(hop);
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).leg != null && all.get(i).surface == way.surface && all.get(i).tick - all.get(i).leaves() == way.tick - way.leaves() && all.get(i).leg.same(way.leg)) {
+                return i;
+            }
+        }
+        all.add(way);
+        return all.size() - 1;
     }
 
     private static boolean same(Plan a, Plan b) {
@@ -609,7 +676,7 @@ final class RouteOrderTune {
     }
 
     private Plan together(Plan from, List<Plan> starts) {
-        List<Plan> lands = starts.stream().filter(plan -> plan.miss() <= most).collect(Collectors.toList());
+        List<Plan> lands = starts.stream().filter(plan -> plan.miss() <= most && total(plan) < total(from)).collect(Collectors.toList());
         List<Plan> all = new ArrayList<Plan>();
         for (int count = 1; count <= lands.size(); count++) {
             int[] runs = from.runs.clone();
@@ -628,7 +695,7 @@ final class RouteOrderTune {
             }
         }
         all.addAll(lands);
-        List<Plan> sure = solved(all).stream().filter(plan -> plan.miss() <= most).sorted(Comparator.comparingInt(plan -> plan.end.tick)).collect(Collectors.toList());
+        List<Plan> sure = solved(all).stream().filter(plan -> plan.miss() <= most && total(plan) < total(from)).sorted(Comparator.comparingInt(plan -> plan.end.tick)).collect(Collectors.toList());
         for (Plan plan : sure) {
             if (goes() && plan.end.tick <= sure.get(0).end.tick + EDGY && plan.end.tick < from.end.tick && holds(plan)) {
                 return joined(from, plan, lands);
