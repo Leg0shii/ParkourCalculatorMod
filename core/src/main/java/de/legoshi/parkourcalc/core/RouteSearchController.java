@@ -103,6 +103,7 @@ public final class RouteSearchController {
     private static final long LANE_POLL_MILLIS = 50L;
     private static final long FEED_POLL_MILLIS = 15L;
     private static final double PROBE_WAITS = Double.parseDouble(System.getProperty("pkc.route.probeWaits", "0.4"));
+    private static final long PROBE_MOST_NANOS = Long.getLong("pkc.route.probeMostMs", 2500L) * 1_000_000L;
     private static final long PROBE_GRACE_NANOS = Long.getLong("pkc.route.probeGraceMs", 250L) * 1_000_000L;
     private static final long FRONT_HOP_SIMS = Long.getLong("pkc.route.frontHopSims", 1_000_000L);
     private static final String FRONT_BEAMS = System.getProperty("pkc.route.frontBeams", "100:1000000:10,300:4500000:10,1000:10000000:1000,8000:90000000:1000");
@@ -3286,7 +3287,11 @@ public final class RouteSearchController {
     private boolean probeWins(long began) {
         RetryProbe p = probe;
         long at = p == null ? 0L : p.foundAt;
-        return at != 0L && (p.source.endsWith(KNOWN) || System.nanoTime() - at > PROBE_WAITS * Math.max(0L, at - began));
+        return at != 0L && (p.source.endsWith(KNOWN) || System.nanoTime() - at > probeGrace(at - began));
+    }
+
+    private static long probeGrace(long past) {
+        return Math.min(PROBE_MOST_NANOS, (long) (PROBE_WAITS * Math.max(0L, past)));
     }
 
     private boolean switchReady() {
@@ -3295,7 +3300,9 @@ public final class RouteSearchController {
         long at = p.foundAt;
         if (at != 0L && p.source.endsWith(KNOWN)) return true;
         if (at != 0L && p.source.startsWith("retry") && frontCheapLeft > 0 && !engineJoined) return false;
-        return at != 0L && System.nanoTime() - at > PROBE_GRACE_NANOS;
+        Thread light = engineRuns;
+        long most = light != null && light.isAlive() ? Math.max(PROBE_GRACE_NANOS, probeGrace(at - searchStartedNanos)) : PROBE_GRACE_NANOS;
+        return at != 0L && System.nanoTime() - at > most;
     }
 
     private final class RetryProbe implements Runnable {
