@@ -37,6 +37,9 @@ final class RouteAtlasProbe {
         config.threads = 1;
         config.stopped = () -> System.nanoTime() > until;
         AABB region = PlanArea.closed(goal.region(), start);
+        if (Boolean.getBoolean("pkc.atlas.traces")) {
+            config.note = text -> System.out.println("  " + text);
+        }
         RouteOrder search = new RouteOrder(map, region, config);
         search.from = map.map.origin;
         search.scene.worlds = t -> timeline == null ? world : timeline[Math.min(t, timeline.length - 1)];

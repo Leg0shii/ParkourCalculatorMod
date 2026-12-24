@@ -75,7 +75,7 @@ final class RouteAtlasClimb {
 
     private RouteChainMap.Node first;
     private final RouteOrder order;
-    private final RouteChainMap chain;
+    final RouteChainMap chain;
     private final RouteOrderFlight flight;
     private final Set<RouteChainMap.Node> aims;
     private final List<RouteChainMap.Node> nodes;
@@ -119,7 +119,7 @@ final class RouteAtlasClimb {
             known[node.id] = new boolean[steps.size()];
             fails[node.id] = new int[steps.size()];
             for (int i = 0; i < steps.size(); i++) {
-                costs[node.id][i] = steps.get(i).ticks;
+                costs[node.id][i] = steps.get(i).ticks + (BOUNCES && steps.get(i).ladder < 0 && steps.get(i).to != node && chain.slow(node, steps.get(i).to) ? SLOW : 0.0);
             }
         }
         this.nodes.sort(Comparator.comparingDouble((RouteChainMap.Node node) -> node.left));
@@ -327,7 +327,7 @@ final class RouteAtlasClimb {
         }
         Map<List<Object>, RouteOrder.Step> best = new HashMap<List<Object>, RouteOrder.Step>();
         for (RouteOrder.Step step : steps[at.node.id]) {
-            if (left(step.to) == Double.POSITIVE_INFINITY) {
+            if (left(step.to) == Double.POSITIVE_INFINITY || BOUNCES && at.bounce > 0.0 && at.node.height + peak(at.bounce) + (step.ladder >= 0 ? GRIPS : 0.0) < step.to.height) {
                 continue;
             }
             if (aims.contains(step.to)) {
@@ -341,6 +341,23 @@ final class RouteAtlasClimb {
             double late = at.surface < 0 || at.before == null ? 0.0 : Math.max(-MUCH, Math.min(MUCH, ahead(at, step.to.x, step.to.z) + Far.of(step.to.x - at.node.x, step.to.z - at.node.z) / FLIES));
             again(new Ask(at, step, false, before * BESIDE - AHEAD * late, null));
         }
+    }
+
+    private static final boolean BOUNCES = !"false".equals(System.getProperty("pkc.atlas.bounces"));
+    private static final double SLOW = Double.parseDouble(System.getProperty("pkc.atlas.slow", "0"));
+    private static final double WEAKER = 0.05;
+    private static final double GRIPS = 2.0;
+
+    private static double peak(double bounce) {
+        double y = 0.0;
+        for (double vy = Math.max(bounce, 0.42); vy > 0.0; vy = PlanReach.falling(vy)) {
+            y += vy;
+        }
+        return y;
+    }
+
+    private boolean weak(RouteOrderLabel at) {
+        return BOUNCES && at.node.bounce > 0.0 && at.bounce < at.node.bounce - WEAKER;
     }
 
     private double rank(Ask ask) {
@@ -405,7 +422,7 @@ final class RouteAtlasClimb {
         if (lands) {
             now = known[node][i] ? Math.min(now, took) : took;
             known[node][i] = true;
-        } else if (!known[node][i]) {
+        } else if (!known[node][i] && !weak(ask.at)) {
             fails[node][i]++;
             now = to == null ? now + EMPTY : Math.max(now, Math.min(now + 10.0, took + Math.sqrt(to.miss) / RUNS_EACH) + 0.5 * fails[node][i]);
         }
@@ -481,6 +498,12 @@ final class RouteAtlasClimb {
             note.accept("lists none " + at.tick + " run " + run + " limit " + limit + " " + chain.name(at.node) + " to " + chain.name(step.to) + " ladder " + step.ladder + " held " + (order.scene.map.held != null) + " bounce " + at.bounce + " cells " + at.cells.low + ".." + at.cells.high + " " + at.cells.west + ".." + at.cells.east);
         }
         all.sort(Comparator.comparingInt((RouteOrderLabel to) -> to.tick));
+        if (BOUNCES && step.ladder < 0 && step.to.bounce > 0.0 && !self) {
+            double least = chain.least(at.node, step.to);
+            if (all.stream().anyMatch(to -> to.bounce >= least)) {
+                all.removeIf(to -> to.bounce < least);
+            }
+        }
         Map<List<Object>, Integer> alike = new HashMap<List<Object>, Integer>();
         for (RouteOrderLabel to : all) {
             PlanReach.Climb climb = to.leg.climb;
@@ -663,11 +686,11 @@ final class RouteAtlasClimb {
             return;
         }
         for (RouteOrderLabel other : before) {
-            if (to.tick - ahead > other.tick - ahead(other) + LATER || other.tick <= to.tick && (other.differs(to) < 0.05 || ahead(other) >= ahead + 0.2 * (other.tick - to.tick) - 0.3 && other.tick < to.tick)) {
+            if (other.bounce >= to.bounce - WEAKER && to.tick - ahead > other.tick - ahead(other) + LATER || other.tick <= to.tick && other.bounce >= to.bounce - WEAKER && (other.differs(to) < 0.05 || ahead(other) >= ahead + 0.2 * (other.tick - to.tick) - 0.3 && other.tick < to.tick)) {
                 return;
             }
         }
-        if (before.size() >= ARRIVALS) {
+        if (before.stream().filter(other -> other.bounce >= to.bounce - WEAKER).count() >= ARRIVALS) {
             if (ASKS && note != null) {
                 note.accept("full " + chain.name(to.node) + " at " + to.tick);
             }

@@ -6,6 +6,7 @@ import de.legoshi.parkourcalc.core.fastsim.Movement189;
 import de.legoshi.parkourcalc.core.sim.AABB;
 import de.legoshi.parkourcalc.core.sim.Vec3dCore;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -27,6 +28,7 @@ final class RouteAtlasFeed {
     static final double FRONT_PRICE = Double.parseDouble(System.getProperty("pkc.atlas.frontPrice", "20"));
     static final double FRONT_TRIED = Double.parseDouble(System.getProperty("pkc.atlas.frontTried", "4"));
     private static final boolean READS = Boolean.getBoolean("pkc.atlas.reads");
+    private static final boolean ROOTS = !"false".equals(System.getProperty("pkc.atlas.roots"));
     private static final long SLICE = 200_000_000L;
     private static final int TARGET = 400;
     private static final double AROUND = 0.4;
@@ -44,6 +46,7 @@ final class RouteAtlasFeed {
     private final Consumer<String> note;
     private final AtomicBoolean busy = new AtomicBoolean();
     private final Map<RouteChain.Stop, RouteOrderLabel> read = new IdentityHashMap<RouteChain.Stop, RouteOrderLabel>();
+    private final Map<RouteOrderLabel, RouteChain.Stop> roots = new IdentityHashMap<RouteOrderLabel, RouteChain.Stop>();
     private final AABB region;
     private RouteOrder search;
     private RouteAtlasClimb climb;
@@ -149,6 +152,18 @@ final class RouteAtlasFeed {
         RouteOrderLabel label = search.traced(places, known == null ? null : read.get(known));
         reading += WorkClock.nanos() - t0;
         note.accept(String.format(Locale.ROOT, "atlas reads %d of %d left %.0f in %.2f s after %.2f s%s", label == null ? 0 : label.tick, ahead.tick, ahead.node.bare, (WorkClock.nanos() - t0) / 1.0e9, spent / 1.0e9, label == null ? "" : search.ticks(label)));
+        if (ROOTS && (label == null || label.tick < ahead.tick)) {
+            RouteOrderLabel root = search.stands(at, places);
+            if (root != null) {
+                root.node = climb.chain.on(root.surface, at.posX, at.posZ);
+                root.node = root.node == null ? ahead.node : root.node;
+                root.left = root.node.left;
+                roots.put(root, ahead);
+                climb.nearest = Math.min(climb.nearest, root.left);
+                climb.joins(root);
+                return;
+            }
+        }
         if (label == null) {
             return;
         }
@@ -174,32 +189,60 @@ final class RouteAtlasFeed {
 
     private boolean feeds(RouteOrderLabel label) {
         List<RouteOrderLabel> way = label.settled().chain();
+        RouteOrderLabel first = way.get(0).before;
+        RouteChain.Stop root = root(first.x);
+        FastPlayer from = root == null ? origin : root.player;
+        int since = root == null ? 0 : root.tick;
         RouteGoal there = label.ends ? goal : landing(label);
         AABB r = label.ends ? region : there.region();
         List<double[]> rects = Collections.singletonList(new double[]{r.min.x, r.max.x, r.min.z, r.max.z});
         RouteOrderFlight flight = new RouteOrderFlight(search.scene, search.longest);
         flight.shuns = true;
-        flight.follows = new double[label.tick + 1][];
-        for (int t = 0; t <= label.tick; t++) {
-            flight.follows[t] = new double[]{label.x[t], label.z[t]};
+        flight.since = since;
+        flight.follows = new double[label.tick - since + 1][];
+        for (int t = since; t <= label.tick; t++) {
+            flight.follows[t - since] = new double[]{label.x[t], label.z[t]};
         }
         RouteOrderExact exact = new RouteOrderExact(flight, chain::worldAt, there, rects);
         exact.stopped = over;
         exact.tries = TRIES;
-        PlanSearch.Given found = exact.land(origin, 0, way.get(0).before, way);
+        PlanSearch.Given found = exact.land(from, since, first, way);
         if (found == null) {
             note.accept("atlas exact" + exact.note().replace(',', ' ').replace(';', ' '));
             return false;
         }
+        int[] keys = root == null ? found.keys : joined(RouteChain.keys(root), found.keys);
+        float[] yaws = root == null ? found.yaws : joined(RouteChain.yaws(root), found.yaws);
         FastPlayer at = origin.copy();
         Movement189 movement = Movement189.on(chain.worldAt(0));
-        for (int t = 0; t < found.keys.length; t++) {
-            at.yaw = found.yaws[t];
+        for (int t = 0; t < keys.length; t++) {
+            at.yaw = yaws[t];
             movement.world(chain.worldAt(t));
-            movement.tick(at, found.keys[t]);
+            movement.tick(at, keys[t]);
         }
-        taker.take(at, found.keys, found.yaws);
+        taker.take(at, keys, yaws);
         return true;
+    }
+
+    private RouteChain.Stop root(double[] x) {
+        for (Map.Entry<RouteOrderLabel, RouteChain.Stop> root : roots.entrySet()) {
+            if (root.getKey().x == x) {
+                return root.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static int[] joined(int[] first, int[] then) {
+        int[] out = Arrays.copyOf(first, first.length + then.length);
+        System.arraycopy(then, 0, out, first.length, then.length);
+        return out;
+    }
+
+    private static float[] joined(float[] first, float[] then) {
+        float[] out = Arrays.copyOf(first, first.length + then.length);
+        System.arraycopy(then, 0, out, first.length, then.length);
+        return out;
     }
 
     private RouteGoal landing(RouteOrderLabel label) {
