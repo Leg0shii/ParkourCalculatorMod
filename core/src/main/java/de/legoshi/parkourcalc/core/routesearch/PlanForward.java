@@ -335,7 +335,7 @@ final class PlanForward implements PlanReach.Landings {
         }
 
         boolean alike(PlanCells o) {
-            return o.low == cells.low && o.high == cells.high && o.west == cells.west && o.east == cells.east && Arrays.equals(o.bits, cells.bits);
+            return o.alike(cells);
         }
     }
 

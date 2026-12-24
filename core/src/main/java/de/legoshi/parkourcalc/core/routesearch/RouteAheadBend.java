@@ -1,10 +1,10 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
-import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
 import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 import de.legoshi.parkourcalc.core.sim.AABB;
 
 import java.util.Arrays;
@@ -14,7 +14,6 @@ final class RouteAheadBend {
 
     private static final double RADIANS = Math.PI / 180.0;
     private static final float TURN = 0.017453292F;
-    private static final float QUARTER = 16384.0F;
     private static final double CELL = 360.0 / 65536.0;
     private static final double HALF_CELL = 0.5 * CELL;
     private static final double POLISH_BELOW = 3.0e-4;
@@ -291,8 +290,8 @@ final class RouteAheadBend {
     private void local(int t, double ux, double uz, float yaw) {
         double s = sin(yaw);
         double c = cos(yaw);
-        ux += push[t] * sine(yaw * TURN, 0.0F);
-        uz -= push[t] * sine(yaw * TURN, QUARTER);
+        ux += push[t] * Sines.sin(yaw * TURN);
+        uz -= push[t] * Sines.cos(yaw * TURN);
         double whole = s * s + c * c;
         strafe[t] = (ux * c + uz * s) / whole;
         forward[t] = (uz * c - ux * s) / whole;
@@ -307,24 +306,20 @@ final class RouteAheadBend {
         return probe.collidedHorizontally ? null : new double[]{probe.posX - from.posX, probe.posZ - from.posZ};
     }
 
-    private static double sine(float radians, float more) {
-        return McSineTable.TABLE[(int) (radians * 10430.378F + more) & 65535];
-    }
-
     private double thrustX(int t, float yaw) {
-        return strafe[t] * cos(yaw) - forward[t] * sin(yaw) - push[t] * sine(yaw * TURN, 0.0F);
+        return strafe[t] * cos(yaw) - forward[t] * sin(yaw) - push[t] * Sines.sin(yaw * TURN);
     }
 
     private double thrustZ(int t, float yaw) {
-        return strafe[t] * sin(yaw) + forward[t] * cos(yaw) + push[t] * sine(yaw * TURN, QUARTER);
+        return strafe[t] * sin(yaw) + forward[t] * cos(yaw) + push[t] * Sines.cos(yaw * TURN);
     }
 
     private static double sin(float yaw) {
-        return sine(yaw * (float) Math.PI / 180.0F, 0.0F);
+        return Sines.sin(yaw * (float) Math.PI / 180.0F);
     }
 
     private static double cos(float yaw) {
-        return sine(yaw * (float) Math.PI / 180.0F, QUARTER);
+        return Sines.cos(yaw * (float) Math.PI / 180.0F);
     }
 
     private void step(int t, double turned) {

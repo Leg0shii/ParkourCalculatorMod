@@ -10,6 +10,19 @@ import static org.junit.Assert.assertTrue;
 public class FacingTurnTest {
 
     @Test
+    public void theLeastTurnIsTheRemainderBitForBit() {
+        double[] edges = {0.0, -0.0, 180.0, -180.0, 360.0, -360.0, 540.0, -540.0, 720.0, Math.nextUp(180.0), Math.nextDown(540.0), Double.NaN};
+        for (double turn : edges) {
+            assertEquals(Double.doubleToLongBits(Math.IEEEremainder(turn, 360.0)), Double.doubleToLongBits(FacingTurn.least(turn)));
+        }
+        Random random = new Random(5L);
+        for (int i = 0; i < 300_000; i++) {
+            double turn = (random.nextDouble() - 0.5) * (i % 2 == 0 ? 1300.0 : 5000.0);
+            assertEquals(Double.doubleToLongBits(Math.IEEEremainder(turn, 360.0)), Double.doubleToLongBits(FacingTurn.least(turn)));
+        }
+    }
+
+    @Test
     public void aTurnGoesTheShortWayAndEndsOnTheSameDirection() {
         Random random = new Random(3L);
         for (int i = 0; i < 200_000; i++) {
