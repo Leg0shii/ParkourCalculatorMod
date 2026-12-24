@@ -3469,6 +3469,7 @@ public final class RouteSearchController {
     }
 
     private void startAt(int row, Checkpoint cp, long deadline, FastRoute seen) {
+        forgetExact();
         searchStart = cp;
         searchEnd = row;
         replaced = endAt - row + spanRows;
