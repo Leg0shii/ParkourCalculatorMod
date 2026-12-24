@@ -70,8 +70,13 @@ public final class RunGroup {
         if (watched) checkOwn();
     }
 
+    public static void checkHalted() {
+        RunGroup run = pace().run;
+        if (run != null && run.members.halted) throw new CancellationException("stopped");
+    }
+
     private static void checkOwn() {
-        RunGate.Pace own = PACE.get();
+        RunGate.Pace own = pace();
         RunGroup run = own.run;
         if (run == null) return;
         if (run.members.halted) throw new CancellationException("stopped");
@@ -85,10 +90,26 @@ public final class RunGroup {
     }
 
     public static boolean first(boolean first) {
-        RunGate.Pace own = PACE.get();
+        RunGate.Pace own = pace();
         boolean before = own.first;
         if (own != FREE) own.first = first;
         return before;
+    }
+
+    private static RunGate.Pace pace() {
+        Thread thread = Thread.currentThread();
+        if (!(thread instanceof Worker)) return PACE.get();
+        Worker worker = (Worker) thread;
+        if (worker.pace == null) worker.pace = ownPace();
+        return worker.pace;
+    }
+
+    private static final class Worker extends Thread {
+        private RunGate.Pace pace;
+
+        Worker(ThreadGroup lane, Runnable body, String name) {
+            super(lane, body, name);
+        }
     }
 
     private static RunGate.Pace ownPace() {
@@ -130,7 +151,7 @@ public final class RunGroup {
     }
 
     private Thread thread(Members lane, String name, Runnable body) {
-        Thread t = new Thread(lane, () -> {
+        Thread t = new Worker(lane, () -> {
             startLooking();
             try {
                 body.run();
@@ -228,6 +249,10 @@ public final class RunGroup {
 
     public void weigh(String lane, double weight) {
         members.lane(lane).share.weight = weight;
+    }
+
+    public void hold(String lane, boolean held) {
+        members.lane(lane).share.held = held;
     }
 
     public static boolean sweep() {

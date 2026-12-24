@@ -11,6 +11,7 @@ import java.util.TreeSet;
 final class PlanFalls {
 
     private static final double CLOSE = 4.0e-6;
+    private static final boolean SPARES = !"false".equals(System.getProperty("pkc.plan.fallSpares"));
 
     static final class Fall {
         private final PlanReach.Leg leg;
@@ -131,8 +132,8 @@ final class PlanFalls {
             this.cells = cells;
             long all = 31L * (31L * (31L * cells.low + cells.high) + cells.west) + cells.east;
             all = 31L * (31L * all + Double.doubleToLongBits(cells.speed)) + Double.doubleToLongBits(cells.spill);
-            for (long word : cells.bits) {
-                all = 0x9E3779B97F4A7C15L * (all ^ word);
+            for (int i = 0, size = cells.size(); i < size; i++) {
+                all = 0x9E3779B97F4A7C15L * (all ^ cells.bits[i]);
                 all ^= all >>> 32;
             }
             this.hash = (int) all;
@@ -151,10 +152,13 @@ final class PlanFalls {
 
     static final class Group {
         private final PlanCells cells;
+        private final boolean own;
         private final List<List<Fall>> falls = new ArrayList<List<Fall>>();
 
         Group(PlanCells cells) {
             this.cells = cells;
+            this.own = !cells.leads;
+            cells.leads = true;
         }
 
         private void add(Fall fall) {
@@ -177,6 +181,7 @@ final class PlanFalls {
         private Next next;
         private int west = -1;
         private int east = -1;
+        private boolean spent;
 
         Spot(PlanCells cells, int pools) {
             this.cells = cells;
@@ -189,7 +194,7 @@ final class PlanFalls {
             int width = cells.width();
             for (int w = 0; w < width; w++) {
                 long any = 0L;
-                for (int i = w; i < cells.bits.length; i += width) {
+                for (int i = w, size = cells.size(); i < size; i += width) {
                     any |= cells.bits[i];
                 }
                 if (any != 0L) {
@@ -397,6 +402,27 @@ final class PlanFalls {
             }
             fall(0, y.length, y, start, 0, falls.get(0).motion, false, 0);
         }
+        if (SPARES) {
+            group.cells.leads &= !group.own;
+            spend(start);
+        }
+    }
+
+    private void spend(Spot spot) {
+        if (spot == null || spot.spent) {
+            return;
+        }
+        spot.spent = true;
+        for (int i = 0; i < spot.inside.length; i++) {
+            reach.back(spot.inside[i]);
+            spend(spot.dry[i]);
+        }
+        for (Next next = spot.next; next != null; next = next.more) {
+            if (next.onto == PlanMap.NONE) {
+                spend(next.spot);
+            }
+        }
+        reach.back(spot.cells);
     }
 
     private void fall(int from, int to, double[] y, Spot start, int ticks, double motion, boolean bumped, int meets) {
@@ -436,6 +462,7 @@ final class PlanFalls {
                     PlanCells inside = reach.meetsLadder(falls.get(first).leg, spot.cells, i, y[first], y[to - 1]) ? reach.on(spot.cells, map.columns[i]) : null;
                     if (inside != null) {
                         hold(i, first, to, y, inside, n, vy);
+                        reach.back(inside);
                     }
                 }
                 spot = dive(first, to, y, spot, n, vy);
@@ -503,8 +530,8 @@ final class PlanFalls {
             return true;
         }
         if (quiet) {
-            return map.free(y + vy, y + WindowScene.BODY) == map.free(other + vy, other + WindowScene.BODY)
-                    && map.free(y + vy, y + vy + WindowScene.BODY) == map.free(other + vy, other + vy + WindowScene.BODY);
+            return map.opensAlike(y + vy, y + WindowScene.BODY, other + vy, other + WindowScene.BODY)
+                    && map.opensAlike(y + vy, y + vy + WindowScene.BODY, other + vy, other + vy + WindowScene.BODY);
         }
         for (PlanPool pool : map.pools) {
             if (pool.side(y) != pool.side(other)) {
@@ -628,7 +655,11 @@ final class PlanFalls {
                     Arrays.fill(under, from, to, feet);
                     PlanCells out = reach.travelled(below, distance, speed, feet, feet, feet + WindowScene.BODY);
                     reach.back(below);
-                    fall(from, to, under, out == null ? null : new Spot(out, map.pools.length), ticks + 1, PlanReach.RESTING, true, 0);
+                    Spot bumps = out == null ? null : new Spot(out, map.pools.length);
+                    fall(from, to, under, bumps, ticks + 1, PlanReach.RESTING, true, 0);
+                    if (SPARES) {
+                        spend(bumps);
+                    }
                 }
             }
             return travelled(spot, map.free(here, next + WindowScene.BODY), distance, speed, next);

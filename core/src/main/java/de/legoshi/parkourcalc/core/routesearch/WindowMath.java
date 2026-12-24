@@ -34,6 +34,8 @@ final class WindowMath {
     private int[] joined = new int[0];
     private double[][] square = new double[0][0];
 
+    private double[] solved = new double[0];
+    private double[] inner = new double[0];
     private double flops;
 
     long work() {
@@ -168,7 +170,9 @@ final class WindowMath {
             joined = new int[all + 8];
         }
         double[][] upper = triangle;
-        double[] out = new double[all];
+        solved = solved.length == all ? solved : new double[all];
+        double[] out = solved;
+        Arrays.fill(out, 0.0);
         int n = join(matrix, right, damping, out);
         int[] index = joined;
         for (int i = 0; i < n; i++) {
@@ -195,7 +199,8 @@ final class WindowMath {
                 subtractScaled(upper[i], pivot[i], pivot, i, n);
             }
         }
-        double[] y = n == all ? out : new double[n];
+        inner = n == all || inner.length >= n ? inner : new double[n + 8];
+        double[] y = n == all ? out : inner;
         for (int i = 0; i < n; i++) {
             y[i] = right[index[i]];
         }
