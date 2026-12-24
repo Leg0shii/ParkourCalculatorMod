@@ -19,6 +19,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -37,8 +38,10 @@ final class RouteHelper {
     private static final int MEMORY = Integer.getInteger("pkc.route.helperMemoryMb", 0);
     private static final int TRAPS = Integer.getInteger("pkc.route.helperTraps", 0);
     private static final long LEAST_MEMORY = 512L;
-    private static final long SMALL_JAVA_MEMORY = 1024L;
-    private static final long MOST_MEMORY = 1536L;
+    private static final long SMALL_JAVA_MEMORY = 900L;
+    private static final long MOST_MEMORY = 900L;
+    private static final long MANY_CORES_MEMORY = 1200L;
+    private static final int MANY_CORES = 8;
     private static final int MEMORY_SHARE = 5;
     private static final long REST_NANOS = Long.getLong("pkc.route.helperRestMs", 120_000L) * 1_000_000L;
     private static final long START_AGAIN_NANOS = 10_000_000_000L;
@@ -51,6 +54,8 @@ final class RouteHelper {
     private static final String FLAGS = System.getProperty("pkc.route.helperFlags", "").trim();
     private static final File NICE = new File("/usr/bin/nice");
     private static final int MOST_CLEANERS = 4;
+    private static final int CLEANS_FROM = 30;
+    private static final List<String> FOREIGN_FLAGS = Arrays.asList("_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS");
 
     private static RouteHelper current;
     private static long startedAt;
@@ -140,6 +145,10 @@ final class RouteHelper {
             send(RouteHelperWire.FREE, RouteHelperWire.pack(b -> b.writeInt(threads)));
         }
 
+        void pause() {
+            tell(RouteHelperWire.PAUSE);
+        }
+
         @Override
         public void stop() {
             stopped = true;
@@ -192,13 +201,15 @@ final class RouteHelper {
         try {
             String rules = version.get();
             if (rules.isEmpty()) return;
-            long memory = memory(physicalMegabytes(), freeMegabytes(), "32".equals(System.getProperty("sun.arch.data.model")));
+            long memory = memory(physicalMegabytes(), freeMegabytes(), "32".equals(System.getProperty("sun.arch.data.model")), Runtime.getRuntime().availableProcessors());
             if (memory < LEAST_MEMORY) {
                 System.out.println("[PKC-ROUTE] own process not started: only " + freeMegabytes() + " MB of memory are free");
                 return;
             }
             Home home = Home.of(places(), windows());
-            Process p = new ProcessBuilder(command(memory, home.path)).directory(home.directory).start();
+            ProcessBuilder built = new ProcessBuilder(command(memory, home.path)).directory(home.directory);
+            built.environment().keySet().removeAll(FOREIGN_FLAGS);
+            Process p = built.start();
             RouteHelper h = new RouteHelper(p);
             thread("pkc-route-helper-out", h::read);
             thread("pkc-route-helper-send", h::write);
@@ -225,9 +236,9 @@ final class RouteHelper {
         return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
     }
 
-    static long memory(long all, long free, boolean smallJava) {
+    static long memory(long all, long free, boolean smallJava, int cores) {
         if (MEMORY > 0) return MEMORY;
-        long most = Math.min(smallJava ? SMALL_JAVA_MEMORY : MOST_MEMORY, all / MEMORY_SHARE);
+        long most = Math.min(smallJava ? SMALL_JAVA_MEMORY : cores < MANY_CORES ? MOST_MEMORY : MANY_CORES_MEMORY, all / MEMORY_SHARE);
         return free < 0L ? most : Math.min(most, free / 2L);
     }
 
@@ -280,6 +291,7 @@ final class RouteHelper {
         all.add("-Xmx" + most + "m");
         all.add("-Xms" + Math.min(256L, most) + "m");
         all.add("-XX:+Use" + CLEANER + "GC");
+        if (CLEANER.equals("G1")) all.add("-XX:InitiatingHeapOccupancyPercent=" + CLEANS_FROM);
         all.add("-XX:MinHeapFreeRatio=10");
         all.add("-XX:MaxHeapFreeRatio=30");
         all.add("-XX:ParallelGCThreads=" + Math.max(1, Math.min(MOST_CLEANERS, Runtime.getRuntime().availableProcessors() / 2)));

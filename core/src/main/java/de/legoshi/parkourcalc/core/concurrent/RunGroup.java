@@ -38,6 +38,7 @@ public final class RunGroup {
     }
 
     private static final long LOOK_NANOS = Long.getLong("pkc.run.ledgerMs", 50L) * 1_000_000L;
+    private static final long REST_NANOS = 100_000_000L;
     private static final int QUIET_LOOKS = 40;
     private static final long TURN_NANOS = 10_000_000L;
     private static final List<RunGroup> ENDING = new ArrayList<RunGroup>();
@@ -50,6 +51,7 @@ public final class RunGroup {
     private final Members urgent;
     private final LaneLedger ledger = new LaneLedger();
     private final RunGate gate = new RunGate();
+    private volatile boolean paused;
     private boolean looking;
     private boolean joined;
 
@@ -80,6 +82,7 @@ public final class RunGroup {
         RunGroup run = own.run;
         if (run == null) return;
         if (run.members.halted) throw new CancellationException("stopped");
+        if (run.paused) run.rest();
         if (own.share == null) return;
         if (run.gate.most() > 0) {
             if (RunGate.clock - own.until >= 0L) run.gate.await(own, run);
@@ -228,7 +231,7 @@ public final class RunGroup {
         synchronized (ENDING) {
             members.turns = turns;
             SLOWED.remove(this);
-            if ((turns > 1 || gate.most() > 0) && !members.halted) SLOWED.add(this);
+            if ((turns > 1 || gate.most() > 0 || paused) && !members.halted) SLOWED.add(this);
             watched = !ENDING.isEmpty() || !SLOWED.isEmpty();
         }
     }
@@ -238,9 +241,25 @@ public final class RunGroup {
         gate.most(threads);
         synchronized (ENDING) {
             SLOWED.remove(this);
-            if (threads > 0 && !members.halted) SLOWED.add(this);
+            if ((threads > 0 || paused) && !members.halted) SLOWED.add(this);
             watched = !ENDING.isEmpty() || !SLOWED.isEmpty();
         }
+    }
+
+    public void pause(boolean on) {
+        if (paused == on) return;
+        synchronized (ENDING) {
+            paused = on;
+            SLOWED.remove(this);
+            if ((on || members.turns > 1 || gate.most() > 0) && !members.halted) SLOWED.add(this);
+            watched = !ENDING.isEmpty() || !SLOWED.isEmpty();
+        }
+        if (!on) for (Thread t : living()) LockSupport.unpark(t);
+    }
+
+    private void rest() {
+        while (paused && !members.halted && !Thread.currentThread().isInterrupted()) LockSupport.parkNanos(this, REST_NANOS);
+        if (members.halted) throw new CancellationException("stopped");
     }
 
     public boolean limited() {

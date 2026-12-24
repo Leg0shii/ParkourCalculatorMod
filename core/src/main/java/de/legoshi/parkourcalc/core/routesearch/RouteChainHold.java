@@ -21,6 +21,7 @@ final class RouteChainHold {
     private static final double EDGE = 0.03;
     private static final double DEGREES = 180.0 / Math.PI;
     private static final float STRAFES = 45.0F;
+    private static final int COMES = 4;
 
     private RouteChainHold() {
     }
@@ -29,6 +30,7 @@ final class RouteChainHold {
         Movement189 movement = Movement189.on(later[0]);
         FastPlayer[] out = new FastPlayer[keys.length];
         FastPlayer p = from.copy();
+        boolean hangs = false;
         for (int i = 0; i < keys.length; i++) {
             boolean low = low(ladder, p);
             keys[i] = low ? FastMovement.W | FastMovement.A | FastMovement.SNEAK : FastMovement.W | FastMovement.SPRINT;
@@ -37,9 +39,11 @@ final class RouteChainHold {
             FastWorld now = later[Math.min(i, later.length - 1)];
             movement.world(now);
             movement.tick(p, keys[i]);
-            if (p.onGround || i > 0 && !now.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER)) {
+            boolean on = now.at((int) Math.floor(p.posX), (int) Math.floor(p.posY), (int) Math.floor(p.posZ)).has(BlockKind.LADDER);
+            if (p.onGround || !on && (hangs || i >= COMES)) {
                 return out;
             }
+            hangs |= on;
             out[i] = p.copy();
         }
         return out;
