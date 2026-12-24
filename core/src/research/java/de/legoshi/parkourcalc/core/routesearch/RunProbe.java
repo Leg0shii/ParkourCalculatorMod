@@ -22,6 +22,29 @@ public final class RunProbe {
         if (Boolean.getBoolean("pkc.run.hops")) {
             hops(map, from);
         }
+        String over = System.getProperty("pkc.run.over", "");
+        for (RouteChainMap.Node node : map.nodes) {
+            for (int seed = 0; end != null && !over.isEmpty() && node.stands() && map.name(node).contains(over) && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
+                long t0 = System.nanoTime();
+                StringBuilder out = new StringBuilder();
+                RouteTailHops run = new RouteTailHops(t -> timeline == null ? world : timeline[Math.min(tick + t, timeline.length - 1)], at.copy(), map.together(node), map.place(end), seed, Long.getLong("pkc.run.work", 4_000_000L), () -> false);
+                run.landings(3, a -> out.append(String.format(Locale.ROOT, "%n   %d at %.2f s:%s", a.keys.length, (System.nanoTime() - t0) / 1.0e9, grounds(timeline == null ? new FastWorld[]{world} : timeline, at, tick, a))));
+                System.out.println(String.format(Locale.ROOT, "HOPS over %s seed %d %.2f s %.2fM miss %.5f%s", map.name(node), seed, (System.nanoTime() - t0) / 1.0e9, run.work / 1.0e6, run.miss, out));
+                if (Boolean.getBoolean("pkc.run.closest") && run.closest != null) {
+                    FastPlayer p = at.copy();
+                    for (int i = 0; i < run.closest.keys.length; i++) {
+                        p.yaw = run.closest.yaws[i];
+                        de.legoshi.parkourcalc.core.fastsim.Movement189.on(timeline == null ? world : timeline[Math.min(tick + i, timeline.length - 1)]).tick(p, run.closest.keys[i]);
+                        System.out.println(String.format(Locale.ROOT, "  %d key %d yaw %.1f (%.4f %.4f %.4f) v %.3f %.3f %b", tick + i + 1, run.closest.keys[i], run.closest.yaws[i], p.posX, p.posY, p.posZ, p.motionX, p.motionZ, p.onGround));
+                    }
+                    de.legoshi.parkourcalc.core.sim.AABB onto = map.place(end);
+                    System.out.println("  place " + onto.min.x + " " + onto.max.x + " " + onto.min.z + " " + onto.max.z + " y " + onto.min.y);
+                }
+            }
+        }
+        if (!over.isEmpty()) {
+            return;
+        }
         for (int seed = 0; end != null && seed < Integer.getInteger("pkc.run.seeds", 3); seed++) {
             long t0 = System.nanoTime();
             StringBuilder out = new StringBuilder();

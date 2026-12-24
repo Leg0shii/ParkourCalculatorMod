@@ -211,6 +211,12 @@ public final class RouteChain {
     private static final double DEAD_OFTEN = 0.4;
     private static final long DEAD_NANOS = 2_500_000_000L;
     private static final long DEAD_CLOSE_NANOS = 6_000_000_000L;
+    private static final boolean HOPS = !"false".equals(System.getProperty("pkc.route.chainHops"));
+    private static final double HOPS_NEAR = 0.5;
+    private static final long HOPS_WORK = 2_000_000L;
+    private static final int HOPS_AT_ONCE = 3;
+    private static final int MOST_HOPPED = 12;
+    private static final int MOST_HOP_TURNS = 4;
     private static final int QUICK_SEEDS = Integer.getInteger("pkc.route.chainQuickSeeds", 5);
     private static final long QUICK_TINY = 200_000L;
     private static final double QUICK_NEAR = 0.4;
@@ -340,6 +346,8 @@ public final class RouteChain {
         long ledAt;
         boolean quicked;
         int quickly;
+        int hopped;
+        RouteChainMap.Node between;
         boolean stays;
         long stayed;
         boolean runs;
@@ -736,9 +744,46 @@ public final class RouteChain {
                 quicks.merge(key(from, to), 1, Integer::sum);
                 misses.merge(key(from, to), nearest, Math::min);
                 quicked = nearest >= CLOSE_CALL || quickly >= MOST_CLOSE_TRIES;
+                lands = before(nearest);
             }
             told.append(String.format(Locale.ROOT, " quick%s:%d(%.2f)", lands ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
             return lands;
+        }
+
+        private boolean before(double nearest) {
+            if (!HOPS || nearest >= HOPS_NEAR || from.before == null || from.before.node == from.node || !from.before.player.onGround || !from.before.node.stands()) {
+                return false;
+            }
+            int turn = hopTurns.merge(Arrays.<Object>asList(from.before.node, from.node, to), 1, Integer::sum) - 1;
+            if (turn >= MOST_HOP_TURNS) {
+                return false;
+            }
+            Leg leg = new Leg(from.before, to, from.keys.length + least, 1.0);
+            leg.joint = true;
+            leg.between = from.node;
+            leg.hopped = turn * HOPS_AT_ONCE;
+            leg.sliced = WorkClock.nanos();
+            boolean lands = leg.hops();
+            work += leg.work;
+            told.append(leg.told);
+            return lands;
+        }
+
+        private boolean hops() {
+            boolean asks = HOPS && joint && between != null && !swims && !further && hopped < MOST_HOPPED && landed == Integer.MAX_VALUE && !settled() && from.player.onGround && from.node.stands() && between.stands() && to.stands() && stuck()
+                    && misses.getOrDefault(key(between, to, false), Double.POSITIVE_INFINITY) < HOPS_NEAR;
+            if (!asks) {
+                return false;
+            }
+            double nearest = Double.POSITIVE_INFINITY;
+            for (int seed = 0; seed < HOPS_AT_ONCE && landed == Integer.MAX_VALUE && !over(); seed++) {
+                RouteTailHops run = new RouteTailHops(tick -> worldAt(from.tick + tick), from.player, map.together(between), map.place(to), hopped++, HOPS_WORK, RouteChain.this::over);
+                run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
+                work += run.work;
+                nearest = Math.min(nearest, run.miss);
+            }
+            told.append(String.format(Locale.ROOT, " hops%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : "", (WorkClock.nanos() - sliced) / 1_000_000L, nearest));
+            return landed < Integer.MAX_VALUE;
         }
 
         private void searches(long t0) {
@@ -749,7 +794,7 @@ public final class RouteChain {
                 kicks(t0);
                 return;
             }
-            if (quick()) {
+            if (quick() || hops()) {
                 nanos += WorkClock.nanos() - t0;
                 return;
             }
@@ -839,6 +884,7 @@ public final class RouteChain {
     private final List<Leg> expired = new ArrayList<Leg>();
     private final Map<List<Object>, Integer> ledRuns = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> quicks = new ConcurrentHashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Integer> hopTurns = new ConcurrentHashMap<List<Object>, Integer>();
     private final Map<List<Object>, Double> misses = new ConcurrentHashMap<List<Object>, Double>();
     private long ledTurns;
     private final Map<List<Object>, Long> led = new HashMap<List<Object>, Long>();
@@ -2359,8 +2405,11 @@ public final class RouteChain {
     }
 
     private static List<Object> key(Stop from, RouteChainMap.Node to) {
-        RouteChainMap.Node on = from.node;
-        return Arrays.<Object>asList(on.stands() && to.stands() ? -1 - on.part : on.id, to, poor(from));
+        return key(from.node, to, poor(from));
+    }
+
+    private static List<Object> key(RouteChainMap.Node on, RouteChainMap.Node to, boolean poor) {
+        return Arrays.<Object>asList(on.stands() && to.stands() ? -1 - on.part : on.id, to, poor);
     }
 
     private List<Object> closed(Stop from, RouteChainMap.Node to) {
@@ -3264,6 +3313,7 @@ public final class RouteChain {
                     tried.add(failed.to);
                     Leg leg = new Leg(at, failed.to, ticks, 1.0);
                     leg.joint = true;
+                    leg.between = at == failed.from.before ? failed.from.node : null;
                     leg.swims = failed.swims;
                     leg.bathes = failed.bathes;
                     leg.second = failed.second;
@@ -3291,7 +3341,7 @@ public final class RouteChain {
 
     private void note(Leg leg, String what) {
         note(String.format(Locale.ROOT, "%s%s %s at %d to %s (first possible %d): %s in %.1f s, %.1fM", what, leg.further ? " further" : leg.grabs ? " grab" : (leg.joint ? " joint" : "") + (leg.swims ? " swim" : ""), map.name(leg.from.node), leg.from.tick, map.name(leg.to),
-                leg.least, leg.landed < Integer.MAX_VALUE ? leg.landed + " ticks" : "none", leg.nanos / 1.0e9, leg.work / 1.0e6) + (leg.led > 0L ? String.format(Locale.ROOT, " led %.1f s", leg.led / 1.0e9) : "") + (leg.told.length() == 0 ? "" : " turns" + leg.told));
+                leg.least, leg.landed < Integer.MAX_VALUE ? leg.landed + " ticks" : "none", leg.nanos / 1.0e9, leg.work / 1.0e6) + (leg.led > 0L ? String.format(Locale.ROOT, " led %.1f s", leg.led / 1.0e9) : "") + (what.equals("left") && leg.to != null && stuck() ? String.format(Locale.ROOT, " front %.0f to %.0f%s%s%s", front(leg.from.node), front(leg.to), leads(leg) ? " leads" : "", leg.waits() ? " waits" : "", leg.hopeless() ? " hopeless" : "") : "") + (leg.told.length() == 0 ? "" : " turns" + leg.told));
     }
 
     private synchronized void note(String text) {
