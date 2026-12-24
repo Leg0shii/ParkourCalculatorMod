@@ -180,6 +180,8 @@ final class RouteChainOrders {
     private static final boolean READS_ALONE = "true".equals(System.getProperty("pkc.route.ordersReadAlone"));
     private int running;
     private int diving;
+    private int piecing;
+    private final RouteChainPieces pieces;
     private int silent;
     private int reading;
     private int faults;
@@ -197,6 +199,7 @@ final class RouteChainOrders {
         this.searches = SEARCHES > 0 ? SEARCHES : RouteChainLean.ON ? RouteChainLean.few(threads) : threads < FEW_THREADS ? 0 : Math.max(1, (int) (SHARE * threads));
         this.early = searches == 0 ? 0 : RouteChainLean.ON ? searches : Math.max(searches, (int) (EARLY_SHARE * threads));
         this.found = found;
+        this.pieces = new RouteChainPieces(worlds, goal, over, found);
     }
 
     private int most() {
@@ -232,6 +235,9 @@ final class RouteChainOrders {
         gained = ticks < shortest ? System.nanoTime() : gained;
         advanced = ticks < shortest ? gained : advanced;
         shortest = Math.min(shortest, ticks);
+        if (RouteChainPieces.ON && searches > 0) {
+            pieces.meet(keys, yaws, states);
+        }
         if (searches == 0 || ticks >= shortest + reach(true)) {
             return;
         }
@@ -391,7 +397,7 @@ final class RouteChainOrders {
     }
 
     synchronized boolean leads() {
-        return running > (READS_ALONE ? 0 : diving + silent);
+        return running > (READS_ALONE ? 0 : diving + silent + piecing);
     }
 
     synchronized boolean busy() {
@@ -484,6 +490,32 @@ final class RouteChainOrders {
         return true;
     }
 
+    private boolean pieced() {
+        RouteChainMap on;
+        synchronized (this) {
+            if (map == null || piecing > 0 || running >= most() || faults > FAULTS || over.getAsBoolean() || !pieces.due()) {
+                return false;
+            }
+            on = map;
+            piecing++;
+            running++;
+        }
+        try {
+            pieces.step(on);
+        } catch (RuntimeException e) {
+            synchronized (this) {
+                note.append(" piece stopped by ").append(told(e));
+                faults++;
+            }
+        } finally {
+            synchronized (this) {
+                piecing--;
+                running--;
+            }
+        }
+        return true;
+    }
+
     private final List<Runnable> waters = new ArrayList<Runnable>();
 
     private void swum(RouteOrderWater.Way way, int[] keys, float[] yaws, FastPlayer[] states) {
@@ -527,6 +559,9 @@ final class RouteChainOrders {
         if (dived(false) || widely && idle() && dived(true)) {
             return true;
         }
+        if (RouteChainPieces.ON && pieced()) {
+            return true;
+        }
         Order order;
         boolean wide = false;
         boolean rich = !RICH_LATE;
@@ -551,7 +586,7 @@ final class RouteChainOrders {
             }
             order = due.get(0);
             int split = most() < SPLITS_FROM ? 1 : Math.min(SPLITS, due.size());
-            threads = wide ? searches : Math.max(1, (most() - running + split - 1) / split);
+            threads = wide ? searches : Math.max(1, (most() - running - (RouteChainPieces.ON && piecing == 0 ? 1 : 0) + split - 1) / split);
             running += threads;
             lent += threads - 1;
             order.silent = threads;
@@ -788,6 +823,6 @@ final class RouteChainOrders {
     }
 
     synchronized String note() {
-        return String.format(Locale.ROOT, "orders asked %d times of %d (landings and ticks%s), %.1f s,%s", calls, orders.size(), sizes(), spent / 1.0e9, note.length() == 0 ? " found nothing" : note);
+        return String.format(Locale.ROOT, "orders asked %d times of %d (landings and ticks%s), %.1f s,%s", calls, orders.size(), sizes(), spent / 1.0e9, (RouteChainPieces.ON ? " " + pieces.note() + "," : "") + (note.length() == 0 ? " found nothing" : note));
     }
 }
