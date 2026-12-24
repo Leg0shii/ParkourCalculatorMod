@@ -114,6 +114,8 @@ final class RouteChainMap {
         }
     }
 
+    private static final double FAR_HOPS = Double.parseDouble(System.getProperty("pkc.route.chainFarHops", "2"));
+    private static final double FAR_FROM = 24.0;
     private static final boolean SLOW_FROM = !"false".equals(System.getProperty("pkc.route.chainSlowFrom"));
     private static final double SIDE = 14.0;
     private static final boolean TIMELY = !"false".equals(System.getProperty("pkc.route.chainTimely"));
@@ -1184,7 +1186,7 @@ final class RouteChainMap {
     }
 
     void fronts(Predicate<Hop> dead) {
-        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : hop.ticks, node -> 0.0);
+        double[] left = spread(hop -> dead.test(hop) ? Double.POSITIVE_INFINITY : hop.ticks + FAR_HOPS * Math.max(0.0, hop.ticks - FAR_FROM), node -> 0.0);
         for (Node node : nodes) {
             node.front = left[node.id];
         }

@@ -228,7 +228,7 @@ public final class RouteChain {
     private static final boolean REGRABS = !"false".equals(System.getProperty("pkc.route.chainRegrabs"));
     private static final boolean UNTRIED = !"false".equals(System.getProperty("pkc.route.chainUntried"));
     private static final int UNTRIED_SHARE = 4;
-    private static final double STRAYS = Double.parseDouble(System.getProperty("pkc.route.chainStrays", "5"));
+    private static final double STRAYS = Double.parseDouble(System.getProperty("pkc.route.chainStrays", "0.05"));
     private static final int MOST_REGRABS = 3;
     private static final boolean VANGUARD = !"false".equals(System.getProperty("pkc.route.chainVanguard"));
     private static final int VANGUARD_SHARE = Integer.getInteger("pkc.route.chainVanguardShare", 4);
@@ -279,7 +279,10 @@ public final class RouteChain {
     private static final double VANGUARD_AGAIN = 40.0;
     private static final long VANGUARD_NANOS = 6_000_000_000L;
     private static final double FAR_MISS = Double.parseDouble(System.getProperty("pkc.route.chainFarMiss", "3"));
-    private static final int VANGUARD_LONG = Integer.getInteger("pkc.route.chainVanguardLong", 40);
+    private static final int VANGUARD_SHORT = 20;
+    private static final int UNMEASURED_LONG = 40;
+    private static final double VANGUARD_ASIDE = Double.parseDouble(System.getProperty("pkc.route.chainVanguardAside", "20"));
+    private static final int VANGUARD_LONG = Integer.getInteger("pkc.route.chainVanguardLong", 25);
     private static final boolean MISS_KNOWN = !"false".equals(System.getProperty("pkc.route.chainMissKnown"));
     private static final boolean VANGUARD_GRABS = !"false".equals(System.getProperty("pkc.route.chainVanguardGrabs"));
     private static final int VANGUARD_CLOSE = Integer.getInteger("pkc.route.chainVanguardClose", 4);
@@ -897,7 +900,7 @@ public final class RouteChain {
             quickly += quicked ? 1 : 0;
             if (!lands && quicked) {
                 quicks.merge(key(from, to), 1, Integer::sum);
-                if (!MISS_KNOWN || nearest < Double.POSITIVE_INFINITY || least >= VANGUARD_LONG) {
+                if (!MISS_KNOWN || nearest < Double.POSITIVE_INFINITY || least >= UNMEASURED_LONG) {
                     misses.merge(key(from, to), nearest, Math::min);
                 }
                 quicked = nearest >= CLOSE_CALL || quickly >= MOST_CLOSE_TRIES;
@@ -1193,6 +1196,7 @@ public final class RouteChain {
     private final Set<List<Object>> alive = new HashSet<List<Object>>();
     private final Set<List<Object>> dead = new HashSet<List<Object>>();
     private final Set<List<Object>> known = new HashSet<List<Object>>();
+    private boolean fronted;
     private final Map<List<Object>, Integer> quickest = new HashMap<List<Object>, Integer>();
     private final Map<Stop, Integer> reran = new HashMap<Stop, Integer>();
     private final RouteChainLate behindTime = new RouteChainLate();
@@ -3333,7 +3337,8 @@ public final class RouteChain {
         if (!VANGUARD || !stuck()) {
             return null;
         }
-        if (!known.equals(dead)) {
+        if (!fronted || !known.equals(dead)) {
+            fronted = true;
             known.clear();
             known.addAll(dead);
             map.fronts(hop -> known.contains(Arrays.<Object>asList(hop.from.stands() && hop.to.stands() ? -1 - hop.from.part : hop.from.id, hop.to, false)));
@@ -3413,8 +3418,13 @@ public final class RouteChain {
         }
     }
 
+    private static double back(RouteChainMap.Node from, RouteChainMap.Node to, double ticks) {
+        double away = ticks < VANGUARD_SHORT ? VANGUARD_ASIDE : VANGUARD_BACK;
+        return front(to) < front(from) && ticks < VANGUARD_LONG ? 0.0 : away;
+    }
+
     private double led(Stop from, RouteChainMap.Node to, double ticks) {
-        return from.tick + ticks + front(to) + (front(to) < front(from.node) && ticks < VANGUARD_LONG ? 0.0 : VANGUARD_BACK) + VANGUARD_AGAIN / holds(from, to) * led.getOrDefault(key(from, to), 0L) / 1.0e9 + MISS_COST * Math.min(MOST_MISS, misses.getOrDefault(key(from, to), 0.0));
+        return from.tick + ticks + front(to) + back(from.node, to, ticks) + VANGUARD_AGAIN / holds(from, to) * led.getOrDefault(key(from, to), 0L) / 1.0e9 + MISS_COST * Math.min(MOST_MISS, misses.getOrDefault(key(from, to), 0.0));
     }
 
     private Leg fresh(double most, double least) {
