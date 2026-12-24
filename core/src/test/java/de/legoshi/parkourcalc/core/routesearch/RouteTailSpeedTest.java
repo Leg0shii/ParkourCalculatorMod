@@ -1,6 +1,7 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
 import de.legoshi.parkourcalc.core.fastsim.BlockKind;
+import de.legoshi.parkourcalc.core.fastsim.FastMovement;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -21,6 +22,8 @@ public class RouteTailSpeedTest {
     private static final BlockKind STONE = BlockKind.of("minecraft:stone", 0, 0.6F, new double[]{0, 0, 0, 1, 1, 1});
     private static final BlockKind AIR = BlockKind.of("minecraft:air", 0, 0.6F, new double[0]);
     private static final BlockKind LADDER = BlockKind.of("minecraft:ladder", 4, 0.6F, new double[]{0.875, 0, 0, 1, 1, 1});
+    private static final BlockKind SLAB = BlockKind.of("minecraft:stone_slab", 0, 0.6F, new double[]{0, 0, 0, 1, 0.5, 1});
+    private static final BlockKind CARPET = BlockKind.of("minecraft:carpet", 0, 0.6F, new double[]{0, 0, 0, 1, 0.0625, 1});
     private static final long WORK = 4_000_000L;
 
     @Test
@@ -53,6 +56,43 @@ public class RouteTailSpeedTest {
         List<RouteTailRun.Arrival> found = landings(new RouteTailSpeed(t -> world, stands(world), Arrays.asList(top(0, 0, 0), top(3, 0, 0)), 0, WORK, () -> false));
         assertFalse(found.isEmpty());
         assertLands(world, found.get(0), top(3, 0, 0));
+    }
+
+    @Test
+    public void aPlayerIsHeldInTheAirAtALowEdge() {
+        FastWorld world = world(new int[][]{{0, 0, 3}, {0, 0, 4}});
+        world.set(0, 0, -2, SLAB);
+        world.set(0, 0, -1, SLAB);
+        world.set(0, 0, 0, SLAB);
+        world.set(0, 1, 4, CARPET);
+        FastPlayer start = stands(world);
+        new Movement189(world).setPosition(start, 0.5, 0.5, -1.5);
+        double held = lastHeightAbove(1.0, world, start);
+        AABB from = new AABB(new Vec3dCore(-0.299, 0.5, -2.299), new Vec3dCore(1.299, 0.5, 1.299));
+        AABB floor = new AABB(new Vec3dCore(-0.299, held, 2.701), new Vec3dCore(1.299, held, 3.699));
+        AABB there = new AABB(new Vec3dCore(-0.299, held, 3.701), new Vec3dCore(1.299, held, 4.299));
+        List<RouteTailRun.Arrival> found = landings(new RouteTailSpeed(t -> world, start, Arrays.asList(from, there), 0, WORK, () -> false).over(floor));
+        assertFalse(found.isEmpty());
+        FastPlayer p = replayed(world, found.get(0), start);
+        assertTrue(p.onGround);
+        assertEquals(held, p.posY, 1.0E-9);
+        assertTrue("height " + p.posY, p.posY > 1.0625);
+    }
+
+    private static double lastHeightAbove(double floor, FastWorld world, FastPlayer start) {
+        FastWorld open = world(new int[0][]);
+        open.set(0, 0, -2, SLAB);
+        FastPlayer p = start.copy();
+        Movement189 movement = new Movement189(open);
+        double height = p.posY;
+        for (int t = 0; t < 14; t++) {
+            movement.tick(p, FastMovement.JUMP);
+            if (p.motionY < 0.0 && p.posY < floor) {
+                return height;
+            }
+            height = p.posY;
+        }
+        throw new AssertionError("the jump never came down");
     }
 
     @Test
@@ -114,8 +154,12 @@ public class RouteTailSpeedTest {
     }
 
     private static FastPlayer replayed(FastWorld world, RouteTailRun.Arrival arrival) {
+        return replayed(world, arrival, stands(world));
+    }
+
+    private static FastPlayer replayed(FastWorld world, RouteTailRun.Arrival arrival, FastPlayer start) {
         Movement189 movement = new Movement189(world);
-        FastPlayer p = stands(world);
+        FastPlayer p = start.copy();
         for (int i = 0; i < arrival.keys.length; i++) {
             p.yaw = arrival.yaws[i];
             movement.tick(p, arrival.keys[i]);
