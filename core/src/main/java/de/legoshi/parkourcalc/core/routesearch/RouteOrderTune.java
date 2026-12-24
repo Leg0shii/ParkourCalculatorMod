@@ -1011,7 +1011,7 @@ final class RouteOrderTune {
                 high = middle;
                 continue;
             }
-            plan.solved();
+            plan.solved(NEARLY);
             if (note != null && TELLS_GRABS) {
                 PlanReach.Climb climb = ways.get(hop).get(to[hop]).leg.climb;
                 note.accept(String.format(Locale.ROOT, "WAIT hop %d run %d+%d takes %d enters %d touches %d total %d miss %.4f%s", hop, at, more, time(hop, to[hop]), climb.enter, climb.touch, total(plan), Math.sqrt(plan.miss()), plan.end.why));

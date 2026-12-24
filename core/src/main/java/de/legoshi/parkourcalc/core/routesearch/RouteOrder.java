@@ -3517,7 +3517,9 @@ final class RouteOrder {
 
     private static double[][] sooner(double[][] real, int due, int tick) {
         double[][] out = new double[real.length - due + tick][];
-        System.arraycopy(real, 0, out, 0, tick);
+        for (int t = 0; t < tick; t++) {
+            out[t] = real[Math.min(t, due - 1)];
+        }
         System.arraycopy(real, due, out, tick, real.length - due);
         return out;
     }
