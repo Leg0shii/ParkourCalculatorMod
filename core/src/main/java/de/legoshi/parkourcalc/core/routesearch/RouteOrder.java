@@ -366,7 +366,7 @@ final class RouteOrder {
     final RouteOrderFlight.Scene scene;
     final int longest;
     final List<RouteOrderLabel> ends = new ArrayList<RouteOrderLabel>();
-    double closest = Double.POSITIVE_INFINITY;
+    double nearest = Double.POSITIVE_INFINITY;
     final Map<String, RouteOrderLabel> nearly = new LinkedHashMap<String, RouteOrderLabel>();
     final Map<String, RouteOrderLabel> fitted = new ConcurrentHashMap<String, RouteOrderLabel>();
     int tuned;
@@ -3109,7 +3109,7 @@ final class RouteOrder {
             tried[i] = tune.tried;
             misses[i] = tune.closest;
         });
-        closest = Arrays.stream(misses).min().orElse(Double.POSITIVE_INFINITY);
+        nearest = Arrays.stream(misses).min().orElse(Double.POSITIVE_INFINITY);
         ends.clear();
         for (int i = 0; i < best.length; i++) {
             tuned += tried[i];
