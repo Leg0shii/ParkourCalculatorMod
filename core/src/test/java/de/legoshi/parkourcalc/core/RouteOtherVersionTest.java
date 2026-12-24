@@ -120,4 +120,27 @@ public class RouteOtherVersionTest {
         assertFalse(rig.controller.usesFastModel());
         assertTrue(rig.end().x >= 6.0 && rig.end().x <= 8.0);
     }
+
+    @Test
+    public void aShownRouteTakenBackDuringTheSearchLeavesNoResult() {
+        FastWorld world = floor();
+        Rig rig = new Rig(world, new FastSimulator(Movement189.on(world)), 30);
+        rig.state.setFootprint(rig.controller.addEnd(), 5.0, 7.0, -0.9, 0.9);
+        int before = rig.inputs.size();
+        rig.controller.search();
+        long until = System.currentTimeMillis() + STUCK_MILLIS;
+        while (rig.controller.isRunning() && System.currentTimeMillis() < until) {
+            rig.controller.poll();
+            if (rig.controller.improvingTicks() > 0) break;
+            Thread.yield();
+        }
+        assertTrue(rig.controller.isRunning());
+        assertTrue(rig.inputs.size() > before);
+        while (rig.inputs.size() > before) rig.inputs.getRows().remove(1);
+        while (rig.controller.isRunning() && System.currentTimeMillis() < until) {
+            rig.controller.poll();
+            Thread.yield();
+        }
+        assertEquals(RouteSearchController.Phase.IDLE, rig.controller.phase());
+    }
 }
