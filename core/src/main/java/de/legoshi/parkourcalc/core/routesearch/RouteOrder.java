@@ -473,19 +473,19 @@ final class RouteOrder {
         return out;
     }
 
-    private static final class Step {
+    static final class Step {
         final RouteChainMap.Node to;
         final int ticks;
         final int ladder;
 
-        private Step(RouteChainMap.Node to, int ticks, int ladder) {
+        Step(RouteChainMap.Node to, int ticks, int ladder) {
             this.to = to;
             this.ticks = ticks;
             this.ladder = ladder;
         }
     }
 
-    private List<Step> steps(RouteChainMap.Node at) {
+    List<Step> steps(RouteChainMap.Node at) {
         List<Step> known = steps.get(at);
         if (known != null) {
             return known;
@@ -521,7 +521,7 @@ final class RouteOrder {
         return rise > STEPPED ? Math.max(hop.ticks, airborne(map.effects.jump, rise)) : hop.ticks;
     }
 
-    private int arcs(RouteOrderLabel at, Step step) {
+    int arcs(RouteOrderLabel at, Step step) {
         return !LIFTS || at.surface < 0 || at.bounce > 0.0 ? step.ticks : Math.max(step.ticks, airborne(map.effects.jump, map.surfaces[step.to.surface].height - map.surfaces[at.surface].height));
     }
 
@@ -1437,7 +1437,7 @@ final class RouteOrder {
         return at;
     }
 
-    private static boolean springs(RouteChainMap.Node node) {
+    static boolean springs(RouteChainMap.Node node) {
         return SPRINGS && node != null && node.bounce > 0.0;
     }
 
@@ -1445,15 +1445,21 @@ final class RouteOrder {
         return swap == null ? flown(at, step, run, limit, ends) : swap.lists.computeIfAbsent(Arrays.<Object>asList(at, step, run, limit), key -> flown(at, step, run, limit, ends));
     }
 
-    private List<RouteOrderLabel> flown(RouteOrderLabel at, Step step, int run, int limit, boolean ends) {
+    List<RouteOrderLabel> flown(RouteOrderLabel at, Step step, int run, int limit, boolean ends) {
+        return flown(at, step, run, limit, ends, false);
+    }
+
+    List<RouteOrderLabel> flown(RouteOrderLabel at, Step step, int run, int limit, boolean ends, boolean plain) {
         Leaving leaving = new Leaving(at);
+        leaving.plain = plain;
         leaving.all = true;
         leaving.aim = step.to.surface;
-        leaving.over = Math.max(PlanMap.NONE, step.ladder);
+        boolean held = at.surface < 0 && map.held != null;
+        leaving.over = held ? map.held.ladder : Math.max(PlanMap.NONE, step.ladder);
         leaving.within = limit;
         leaving.run = run;
         leaving.fly(leaving.after(run));
-        leaving.out.removeIf(to -> to.surface != step.to.surface || to.leg.climb != null != step.ladder >= 0 || to.ends != ends || !ends && to.bounce > 0.0 && !springs(step.to));
+        leaving.out.removeIf(to -> to.surface != step.to.surface || !held && to.leg.climb != null != step.ladder >= 0 || to.ends != ends || !ends && to.bounce > 0.0 && !springs(step.to));
         if (springs(step.to) && !ends && leaving.out.stream().anyMatch(to -> to.bounce > 0.0)) {
             leaving.out.removeIf(to -> to.bounce <= 0.0);
         }
@@ -2955,7 +2961,7 @@ final class RouteOrder {
         }
     }
 
-    private List<double[]> goalRects() {
+    List<double[]> goalRects() {
         return Collections.singletonList(new double[]{goal.min.x, goal.max.x, goal.min.z, goal.max.z});
     }
 
@@ -3051,7 +3057,7 @@ final class RouteOrder {
     FastPlayer from;
     int lost = PlanMap.NONE;
 
-    private RouteOrderLabel start() {
+    RouteOrderLabel start() {
         int under = from == map.origin ? map.start : map.surfaceUnder(from);
         double bounce = SPRUNG && under >= 0 && map.surfaces[under].bouncy && from.motionY > 0.0 ? from.motionY : 0.0;
         RouteOrderLabel start = new RouteOrderLabel(null, under, 0, 0, null, from == map.origin ? map.origin() : map.at(from), bounce, false);
@@ -3954,7 +3960,7 @@ final class RouteOrder {
         }
     }
 
-    private RouteChainMap.Node tile(int surface, double x, double z) {
+    RouteChainMap.Node tile(int surface, double x, double z) {
         RouteChainMap.Node out = chain.on(surface, x, z);
         return out;
     }
@@ -3976,6 +3982,7 @@ final class RouteOrder {
         private int over = PlanMap.NONE;
         private int within;
         private int later;
+        private boolean plain;
 
         private Leaving(RouteOrderLabel from) {
             this.from = from;
@@ -4312,6 +4319,9 @@ final class RouteOrder {
 
         @Override
         public boolean touch(PlanReach.Leg leg, PlanReach.Climb climb, PlanCells cells) {
+            if (plain && !hangsPlainly(climb)) {
+                return false;
+            }
             if (aim >= 0 && climb.ladder != over || leg.climb != null || map.ladders[climb.ladder].wet() || like != null && (like.leg.climb == null || climb.touch >= limit())) {
                 return false;
             }

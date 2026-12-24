@@ -2586,6 +2586,28 @@ final class RouteOrderFlight {
         return side == 0 ? b[1] : side == 1 ? b[0] : side == 2 ? b[3] : b[2];
     }
 
+    double[][] led(RouteOrderLabel label) {
+        if (n < 1 || label.before.x == null) {
+            return null;
+        }
+        int leg = chain.size() - 1;
+        int from = label.before.tick - offset;
+        int until = label.tick - offset;
+        boolean was = shortly;
+        shortly = true;
+        double[] start = {label.before.x[label.before.tick], label.before.z[label.before.tick]};
+        double[][] found = trail(chain.get(leg), from, until, start, start);
+        shortly = was;
+        if (found == null) {
+            return null;
+        }
+        double[][] out = new double[label.tick + 1][];
+        for (int t = label.before.tick + 1; t <= label.tick; t++) {
+            out[t] = found[t - label.before.tick];
+        }
+        return out;
+    }
+
     private double[][] trail(int leg) {
         RouteOrderLabel to = chain.get(leg);
         if (trails[leg] == null) {
@@ -2608,7 +2630,8 @@ final class RouteOrderFlight {
                 cells = reach.within(cells, map.support[to.before.surface]);
             }
             if (grips[k] >= 0) {
-                cells = cells == null ? null : reach.within(cells, map.strips[grips[k]]);
+                PlanCells held = cells == null ? null : reach.within(cells, map.strips[grips[k]]);
+                cells = held == null && shuns && cells != null && k > from && grips[k - 1] >= 0 ? map.strip(grips[k], y[k]) : held;
             }
             for (int i = 0; slips[k] && i < map.ladders.length; i++) {
                 cells = cells == null || map.ladders[i].wet() || !map.ladders[i].spans(y[k]) ? cells : reach.off(cells, map.columns[i]);
@@ -2683,7 +2706,7 @@ final class RouteOrderFlight {
                 double off = Math.max(0.0, ((order[i] & 1) == 0 ? 1.0 : -1.0) * (face(b, order[i]) - (order[i] < 2 ? relax.placeX[t] : relax.placeZ[t])));
                 int best = t > first && i > 0 && cost[t - first - 1][i - 1] <= cost[t - first - 1][i] ? i - 1 : i;
                 from[t - first][i] = best;
-                cost[t - first][i] = (t > first ? cost[t - first - 1][best] : 0.0) + off * off + (known >= 0 && known != order[i] ? BURIED : 0.0);
+                cost[t - first][i] = (t > first ? cost[t - first - 1][best] : 0.0) + off * off + (known >= 0 && known != order[i] ? BURIED : 0.0) + (shuns && buried(t, b, order[i]) ? BURIED : 0.0);
             }
         }
         int at = 0;
@@ -2694,6 +2717,15 @@ final class RouteOrderFlight {
             at = from[t - first][at];
         }
         return order[at];
+    }
+
+    boolean shuns;
+
+    private boolean buried(int t, double[] b, int side) {
+        double face = face(b, side) + ((side & 1) == 0 ? DEEP : -DEEP) * 0.1;
+        double x = relax.placeX[t];
+        double z = relax.placeZ[t];
+        return scene.solid(side < 2 ? face : x, side < 2 ? z : face, t < n ? low[t] : y[n], (t < n ? high[t] : y[n]) + BODY);
     }
 
     private static Corner corner(double[] b, int tick) {
@@ -2766,7 +2798,7 @@ final class RouteOrderFlight {
         for (int side = 0; side < RouteOrderDual.SIDES; side++) {
             double at = follows[t][side < 2 ? 0 : 1];
             double clear = (side & 1) == 0 ? at - face(b, side) : face(b, side) - at;
-            if (clear > most) {
+            if (clear > most && !(shuns && best != null && buried(tick, b, side))) {
                 most = clear;
                 best = side;
             }
