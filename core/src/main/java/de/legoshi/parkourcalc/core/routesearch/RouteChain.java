@@ -3163,7 +3163,9 @@ public final class RouteChain {
             return;
         }
         if (!node.stands()) {
-            catches(at);
+            if (node.ladder >= 0) {
+                catches(at);
+            }
             return;
         }
         List<Object> key = Arrays.<Object>asList(at.before.node, node);
