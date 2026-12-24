@@ -597,6 +597,7 @@ public final class RouteChain {
             names.clear();
             plates.clear();
             held = false;
+            walled = false;
             mapped = null;
             opened = false;
             fresh = false;
@@ -3845,6 +3846,7 @@ public final class RouteChain {
         regrabbed.merge(key(best.from, best.to), 1, Integer::sum);
         best.regrabbed++;
         best.grabNanos = Math.max(GRAB_NANOS << best.regrabbed, best.lasting ? HOLD_NANOS : 0L);
+        best.slippedAt = 0L;
         best.nanos = 0L;
         best.gripped = 0L;
         best.work = 0L;
