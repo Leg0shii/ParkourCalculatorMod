@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class PlanSearch {
@@ -1117,14 +1118,9 @@ public final class PlanSearch {
         return out;
     }
 
-    void helpers(int count) {
+    void helpers(int count, Function<Runnable, Thread> crew) {
         synchronized (joined) {
-            while (!closed && joined.size() < count) {
-                Thread t = new Thread(() -> work(false), "pkc-route-plan-late-" + joined.size());
-                t.setDaemon(true);
-                t.start();
-                joined.add(t);
-            }
+            while (!closed && joined.size() < count) joined.add(crew.apply(() -> work(false)));
         }
     }
 

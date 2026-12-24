@@ -87,7 +87,7 @@ public final class RouteSolo implements RouteEngine {
         } else if (spent > MOST_NANOS) {
             over = stopped = true;
         } else if (spent > HELP_AFTER_NANOS && HELPERS > 0) {
-            search.helpers(HELPERS);
+            search.helpers(HELPERS, task::beside);
         }
         return others ? known : 0;
     }
