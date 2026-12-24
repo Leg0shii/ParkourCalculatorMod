@@ -878,6 +878,7 @@ public final class RouteSearchController {
         if (landing == null || joinStart == null) return;
         joinBetween = new ConstraintGoal(landing.getConstraints());
         joinLead = lead;
+        if (RouteJoint.FEWER) feed.quickOnly();
     }
 
     private volatile RouteRun remote;

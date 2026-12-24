@@ -213,7 +213,7 @@ final class RouteJoint {
         c.threads = threads;
         c.thread = crew::thread;
         c.cancelled = () -> {
-            long most = best.get() == null ? FEWER_NANOS : Math.min(FEWER_NANOS, FEWER_QUIET_NANOS + (long) (3.0e9 * foundAt.get()));
+            long most = best.get() == null ? FEWER_NANOS : Math.min(FEWER_NANOS, FEWER_QUIET_NANOS + (long) (1.5e9 * foundAt.get()));
             return cancelled || System.nanoTime() - began > most;
         };
         c.shortest = () -> {
