@@ -203,7 +203,7 @@ public final class RouteChain {
     private static final long RUSH_AGAIN_AFTER = 300_000_000L;
     private static final double RUSH_HOPELESS = 100_000.0;
     private static final long RUSH_FREE = Long.getLong("pkc.route.rushFreeMs", 3000L) * 1_000_000L;
-    private static final double RUSH_SHARE = Double.parseDouble(System.getProperty("pkc.route.rushShare", "0.5"));
+    private static final double RUSH_SHARE = Double.parseDouble(System.getProperty("pkc.route.rushShare", "0.85"));
     private static final boolean WALKS = !"false".equals(System.getProperty("pkc.route.exactWalks"));
     private static final double BESIDE = 0.35;
     private static final double CLOSER_BY = 0.2;
