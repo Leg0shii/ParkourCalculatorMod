@@ -4,6 +4,7 @@ import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -28,8 +29,8 @@ final class PlanHop {
     final double high;
     final List<double[]> roof;
     private final double top;
-    private final long[] before;
-    private final long[] after;
+    private final PlanCells before;
+    private final PlanCells after;
 
     private PlanHop(PlanMap map, int surface, double[] block, int sideX, int sideZ) {
         this.surface = surface;
@@ -41,9 +42,9 @@ final class PlanHop {
         high = block[3];
         top = block[5];
         roof = null;
-        before = map.area(new double[]{Math.min(face, face - sideX * REACH), Math.max(face, face - sideX * REACH), low, high});
-        after = map.area(new double[]{Math.min(face, face + sideX * REACH), Math.max(face, face + sideX * REACH),
-                Math.min(edge, edge + sideZ * REACH), Math.max(edge, edge + sideZ * REACH)});
+        before = map.spot(Collections.singletonList(new double[]{Math.min(face, face - sideX * REACH), Math.max(face, face - sideX * REACH), low, high}), true);
+        after = map.spot(Collections.singletonList(new double[]{Math.min(face, face + sideX * REACH), Math.max(face, face + sideX * REACH),
+                Math.min(edge, edge + sideZ * REACH), Math.max(edge, edge + sideZ * REACH)}), true);
     }
 
     private PlanHop(List<double[]> roof) {
@@ -108,7 +109,7 @@ final class PlanHop {
 
     private boolean open(PlanMap map) {
         double floor = map.surfaces[surface].height;
-        return meets(before, map.support[surface], map.free(floor, top + WindowScene.BODY)) && meets(after, after, map.free(floor, floor + WindowScene.BODY));
+        return meets(before, map.support[surface], map.free(floor, top + WindowScene.BODY), map.words) && meets(after, after, map.free(floor, floor + WindowScene.BODY), map.words);
     }
 
     private boolean covered(double[][] blocks, double floor) {
@@ -123,10 +124,12 @@ final class PlanHop {
         return false;
     }
 
-    private static boolean meets(long[] a, long[] b, long[] c) {
-        for (int i = 0; i < a.length; i++) {
-            if ((a[i] & b[i] & c[i]) != 0L) {
-                return true;
+    private static boolean meets(PlanCells a, PlanCells b, long[] c, int words) {
+        for (int z = Math.max(a.low, b.low); z <= Math.min(a.high, b.high); z++) {
+            for (int w = Math.max(a.west, b.west); w <= Math.min(a.east, b.east); w++) {
+                if ((a.at(z, w) & b.at(z, w) & c[z * words + w]) != 0L) {
+                    return true;
+                }
             }
         }
         return false;
@@ -134,9 +137,9 @@ final class PlanHop {
 
     PlanCells forward(PlanReach reach, PlanCells cells, double distance, double speed) {
         double floor = reach.map.surfaces[surface].height;
-        PlanCells from = reach.kept(reach.within(cells, before), reach.map.free(floor, top + WindowScene.BODY));
+        PlanCells from = reach.kept(reach.on(cells, before), reach.map.free(floor, top + WindowScene.BODY));
         PlanCells wide = from == null ? null : reach.movedOn(from, distance, speed, floor);
-        PlanCells past = wide == null ? null : reach.within(wide, after);
+        PlanCells past = wide == null ? null : reach.on(wide, after);
         reach.back(wide);
         return past == null ? null : reach.kept(past, reach.map.free(floor, floor + WindowScene.BODY));
     }
