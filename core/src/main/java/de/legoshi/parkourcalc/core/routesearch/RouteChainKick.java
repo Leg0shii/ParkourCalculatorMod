@@ -2486,7 +2486,7 @@ final class RouteChainKick {
                 int by = (int) Math.min(LATER - 1, node.left - least[stage]);
                 int[] same = alike.get(phase(node));
                 int[] near = crowds.computeIfAbsent(place(node), k -> new int[1]);
-                if (taken[i] || kept[stage] >= room[stage] || round == 0 && behind[by] >= room[stage] / LATER || same[0] >= cap / Math.min(ALIKE, phases[stage]) || near[0] >= CROWD) {
+                if (taken[i] || kept[stage] >= room[stage] || round == 0 && behind[by] >= room[stage] / LATER || same[0] >= cap / Math.max(1, Math.min(ALIKE, phases[stage])) || near[0] >= CROWD) {
                     continue;
                 }
                 taken[i] = true;
