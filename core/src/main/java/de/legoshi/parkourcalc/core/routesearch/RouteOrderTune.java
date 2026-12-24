@@ -676,7 +676,7 @@ final class RouteOrderTune {
     }
 
     private Plan together(Plan from, List<Plan> starts) {
-        List<Plan> lands = starts.stream().filter(plan -> plan.miss() <= most).collect(Collectors.toList());
+        List<Plan> lands = starts.stream().filter(plan -> plan.miss() <= most && total(plan) < total(from)).collect(Collectors.toList());
         List<Plan> all = new ArrayList<Plan>();
         for (int count = 1; count <= lands.size(); count++) {
             int[] runs = from.runs.clone();
@@ -695,7 +695,7 @@ final class RouteOrderTune {
             }
         }
         all.addAll(lands);
-        List<Plan> sure = solved(all).stream().filter(plan -> plan.miss() <= most).sorted(Comparator.comparingInt(plan -> plan.end.tick)).collect(Collectors.toList());
+        List<Plan> sure = solved(all).stream().filter(plan -> plan.miss() <= most && total(plan) < total(from)).sorted(Comparator.comparingInt(plan -> plan.end.tick)).collect(Collectors.toList());
         for (Plan plan : sure) {
             if (goes() && plan.end.tick <= sure.get(0).end.tick + EDGY && plan.end.tick < from.end.tick && holds(plan)) {
                 return joined(from, plan, lands);
