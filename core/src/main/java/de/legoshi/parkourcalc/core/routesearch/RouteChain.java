@@ -140,6 +140,7 @@ public final class RouteChain {
     private static final double SIDE = 0.3001;
     private static final double SPRING = 1.0;
     private static final long GRAB_RUN_NANOS = Long.getLong("pkc.route.grabRunMillis", 1500L) * 1_000_000L;
+    private static final boolean GRAB_SIBLINGS = Boolean.getBoolean("pkc.route.grabSiblings");
     private static final long GRAB_LOOK_NANOS = Long.getLong("pkc.route.grabLookMillis", 300L) * 1_000_000L;
     private static final int MOST_GRABS = 4;
     private static final int MOST_TRIES = 24;
@@ -3215,6 +3216,17 @@ public final class RouteChain {
         }
     }
 
+    private Leg unlooked(Leg again) {
+        Leg best = null;
+        for (Leg leg : legs) {
+            boolean fresh = leg.grabs && !leg.busy && !leg.done && leg.nanos == 0L && leg.landed == Integer.MAX_VALUE && !leg.from.aloft && leg.from.node == again.from.node;
+            if (fresh && column(leg.to).equals(column(again.to)) && !cell(leg.to).equals(cell(again.to)) && !looked(leg) && !leg.hopeless() && (best == null || leg.from.tick + leg.hoped < best.from.tick + best.hoped)) {
+                best = leg;
+            }
+        }
+        return best;
+    }
+
     private List<Object> column(RouteChainMap.Node rung) {
         PlanLadder ladder = map.map.ladders[rung.ladder];
         return Arrays.<Object>asList(ladder.x, ladder.z);
@@ -3409,6 +3421,11 @@ public final class RouteChain {
         }
         if (best == null) {
             return null;
+        }
+        Leg beside = GRAB_SIBLINGS ? unlooked(best) : null;
+        if (beside != null) {
+            note("instead of " + map.name(best.to) + " again " + map.name(beside.from.node) + " at " + beside.from.tick + " to " + map.name(beside.to));
+            return beside;
         }
         expired.remove(best);
         regrabbed.merge(key(best.from, best.to), 1, Integer::sum);
