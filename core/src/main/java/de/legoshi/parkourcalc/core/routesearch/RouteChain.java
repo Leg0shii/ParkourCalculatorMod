@@ -196,6 +196,10 @@ public final class RouteChain {
     private static final double FAR_APART = Double.parseDouble(System.getProperty("pkc.route.chainFarApart", "2"));
     private static final long APART_NANOS = Long.getLong("pkc.route.chainApartMs", 8_000L) * 1_000_000L;
     private static final long JOINT_NANOS = Long.getLong("pkc.route.chainJointMs", 2_000L) * 1_000_000L;
+    private static final boolean EXACT = !"false".equals(System.getProperty("pkc.route.chainExact"));
+    private static final long EXACT_WORK = 400_000L;
+    private static final double EXACT_SURE = 0.1;
+    private static final double EXACT_LEVEL = 0.01;
     private static final boolean STANDS_AT_START = !"false".equals(System.getProperty("pkc.route.chainStandsAtStart"));
     private static final int JOINT_AFTER = Integer.getInteger("pkc.route.chainJointAfter", 5);
     private static final boolean JOINT_SOON = !"false".equals(System.getProperty("pkc.route.chainJointSoon"));
@@ -491,6 +495,8 @@ public final class RouteChain {
         long led;
         long ledAt;
         boolean quicked;
+        boolean exacted;
+        boolean hopeless;
         double apart;
         boolean echoed;
         int quickly;
@@ -1327,6 +1333,48 @@ public final class RouteChain {
             return landed < Integer.MAX_VALUE;
         }
 
+        private void exact() {
+            boolean asks = EXACT && !exacted && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && from.node.stands() && to != null && to.stands() && from.node.bounce == 0.0 && from.player.onGround;
+            exacted = true;
+            if (!asks) {
+                return;
+            }
+            List<AABB> tops = map.together(from.node);
+            AABB pad = RouteTailSpeed.grown(map.place(from.node), tops);
+            AABB there = to.left == 0.0 && aim.region() != null ? inside(map.place(to), aim.region()) : map.place(to);
+            RouteTailSpeed run = new RouteTailSpeed(tick -> worldAt(from.tick + tick), from.player, Arrays.asList(pad, there), tries, EXACT_WORK, RouteChain.this::over).springs(map.least(from.node, to)).until(to.latest - begins - from.tick);
+            run.landings(RUN_KEPT, arrival -> harvested(this, arrival.player, arrival.keys, arrival.yaws));
+            work += run.work;
+            boolean refused = landed == Integer.MAX_VALUE && run.asked > 0 && run.bound > EXACT_SURE && run.bound < Double.POSITIVE_INFINITY && whole(pad, tops) && (there.min.y <= pad.min.y || apart(pad, there));
+            if (refused) {
+                misses.merge(key(from, to), run.bound, Math::min);
+                measured = true;
+            }
+            told.append(String.format(Locale.ROOT, " exact%s:%d(%.2f)", landed < Integer.MAX_VALUE ? "+" : refused ? "-" : "", (WorkClock.nanos() - sliced) / 1_000_000L, landed < Integer.MAX_VALUE ? 0.0 : run.bound));
+            hopeless = refused;
+        }
+
+        private AABB inside(AABB place, AABB goal) {
+            double west = Math.max(place.min.x, goal.min.x);
+            double east = Math.min(place.max.x, goal.max.x);
+            double north = Math.max(place.min.z, goal.min.z);
+            double south = Math.min(place.max.z, goal.max.z);
+            return west < east && north < south ? new AABB(new Vec3dCore(west, place.min.y, north), new Vec3dCore(east, place.max.y, south)) : place;
+        }
+
+        private boolean whole(AABB pad, List<AABB> tops) {
+            for (AABB top : tops) {
+                if (top.min.x < pad.min.x - EXACT_LEVEL || top.max.x > pad.max.x + EXACT_LEVEL || top.min.z < pad.min.z - EXACT_LEVEL || top.max.z > pad.max.z + EXACT_LEVEL) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private boolean apart(AABB pad, AABB there) {
+            return there.min.x > pad.max.x || there.max.x < pad.min.x || there.min.z > pad.max.z || there.max.z < pad.min.z;
+        }
+
         private boolean echoes() {
             boolean asks = ECHOES && !echoed && !swims && !grabs && !further && !joint && landed == Integer.MAX_VALUE && !settled() && !from.node.stands() && to.stands();
             echoed = true;
@@ -1353,6 +1401,12 @@ public final class RouteChain {
             }
             if (swims && kicks()) {
                 kicks(t0);
+                return;
+            }
+            exact();
+            if (hopeless) {
+                done = hopeless && !solves();
+                nanos += WorkClock.nanos() - t0;
                 return;
             }
             boolean plans = PLANS_FIRST && !swims && !grabs && from.node.stands() && next == 0;
