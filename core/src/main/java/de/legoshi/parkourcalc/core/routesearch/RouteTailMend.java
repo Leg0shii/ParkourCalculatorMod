@@ -1,5 +1,6 @@
 package de.legoshi.parkourcalc.core.routesearch;
 
+import de.legoshi.parkourcalc.core.fastsim.Far;
 import de.legoshi.parkourcalc.core.fastsim.FastPlayer;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.Movement189;
@@ -206,7 +207,7 @@ final class RouteTailMend {
     private AABB asFar(RouteChainMap.Node at) {
         AABB out = map.place(at);
         for (RouteChainMap.Node other : map.nodes) {
-            if (other != at && other.stands() && other.cells != null && other.surface == at.surface && other.left <= at.left && Math.hypot(other.x - at.x, other.z - at.z) < BESIDE) {
+            if (other != at && other.stands() && other.cells != null && other.surface == at.surface && other.left <= at.left && Far.of(other.x - at.x, other.z - at.z) < BESIDE) {
                 AABB top = map.place(other);
                 out = new AABB(new Vec3dCore(Math.min(out.min.x, top.min.x), out.min.y, Math.min(out.min.z, top.min.z)), new Vec3dCore(Math.max(out.max.x, top.max.x), out.max.y, Math.max(out.max.z, top.max.z)));
             }
