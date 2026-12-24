@@ -1,0 +1,231 @@
+package de.legoshi.parkourcalc.core.routesearch;
+
+import de.legoshi.parkourcalc.core.concurrent.RunGroup;
+
+import java.util.Arrays;
+
+final class ConvexGrid {
+
+    static final int STEP = Integer.getInteger("pkc.convex.step", 2);
+    static final int YAWS = 360 / STEP;
+    private static final int[] SIZES = STEP == 1 ? new int[]{1, 2, 3, 4, 6, 8, 11, 14, 18, 23, 29, 36, 45, 56} : new int[]{2, 4, 6, 8, 12, 16, 22, 30, 38, 46, 56};
+    private static final double SOFT = Double.parseDouble(System.getProperty("pkc.convex.soft", "0.3"));
+    private static final double SQUARE = 0.0004 * SOFT;
+    private static final double TRAVEL = 0.002 * SOFT + 1.0 / 90.0;
+    private static final double JERK = 0.0008 * SOFT;
+    private static final double CHANGE = 0.02 * SOFT + 1.0 / 90.0;
+    private static final double START = 0.85;
+    private static final double RESUME = 1.6;
+    private static final double BACK = 5.0;
+    private static final double BACK_RESTED = 3.2;
+    private static final double WOBBLE = 1.0;
+    private static final float NONE = 1.0e9F;
+
+    private static final int COUNT;
+    private static final int[] RATE;
+    private static final int[] SIGN;
+    private static final boolean[] FALLS;
+    private static final int[][] INTO;
+    private static final int[][] SHIFT;
+    private static final float[][] PAY;
+    private static final float SPAN = Float.parseFloat(System.getProperty("pkc.convex.span", "6"));
+
+    static {
+        COUNT = 4 * SIZES.length + 3;
+        RATE = new int[COUNT];
+        SIGN = new int[COUNT];
+        FALLS = new boolean[COUNT];
+        for (int i = 0; i < 4 * SIZES.length; i++) {
+            SIGN[i] = (i & 1) == 0 ? 1 : -1;
+            FALLS[i] = (i & 2) != 0;
+            RATE[i] = SIGN[i] * SIZES[i / 4];
+        }
+        SIGN[COUNT - 2] = 1;
+        SIGN[COUNT - 1] = -1;
+        INTO = new int[COUNT][2 * SIZES.length + 1];
+        SHIFT = new int[COUNT][2 * SIZES.length + 1];
+        PAY = new float[COUNT][2 * SIZES.length + 1];
+        for (int s = 0; s < COUNT; s++) {
+            int edges = 0;
+            for (int size = 0; size <= SIZES.length; size++) {
+                for (int side = 1; side >= (size == 0 ? 1 : -1); side -= 2) {
+                    int rate = size == 0 ? 0 : side * SIZES[size - 1];
+                    INTO[s][edges] = next(s, size, side, rate) * YAWS;
+                    SHIFT[s][edges] = (rate / STEP + YAWS) % YAWS;
+                    PAY[s][edges++] = (float) price(s, rate);
+                }
+            }
+        }
+    }
+
+    private final int n;
+    private final float[][] worth = new float[2][COUNT * YAWS];
+    private final float[][] later = new float[2][COUNT * YAWS];
+    private final float[][] taken = new float[2][COUNT * YAWS];
+    private final byte[][][] came;
+    private final byte[][] flew;
+    final float[][][] price;
+    final byte[][][] keys;
+    final int[] yaw;
+    final int[] set;
+    double cost;
+
+    ConvexGrid(int n) {
+        this.n = n;
+        came = new byte[n][2][COUNT * YAWS];
+        flew = new byte[n][2 * COUNT * YAWS];
+        price = new float[n][4][YAWS];
+        keys = new byte[n][4][YAWS];
+        yaw = new int[n];
+        set = new int[n];
+    }
+
+    private static boolean alike(int now, int before) {
+        return Math.abs(Math.abs(now) - Math.abs(before)) <= Math.max(0.5, 0.1 * Math.max(Math.abs(now), Math.abs(before)));
+    }
+
+    private static int next(int s, int size, int side, int rate) {
+        if (size == 0) {
+            return SIGN[s] == 0 ? COUNT - 3 : SIGN[s] > 0 ? COUNT - 2 : COUNT - 1;
+        }
+        boolean falls = false;
+        if (RATE[s] != 0 && SIGN[s] == side) {
+            falls = alike(rate, RATE[s]) ? FALLS[s] : Math.abs(rate) < Math.abs(RATE[s]);
+        }
+        return 4 * (size - 1) + (side > 0 ? 0 : 1) + (falls ? 2 : 0);
+    }
+
+    private static double price(int s, int rate) {
+        double size = Math.abs(rate);
+        double change = Math.abs(rate - RATE[s]);
+        double out = SQUARE * size * size + TRAVEL * size + 0.03 * Math.max(0.0, size - 30.0) + JERK * change * change + CHANGE * change;
+        if (rate == 0) {
+            return out;
+        }
+        int side = rate > 0 ? 1 : -1;
+        if (SIGN[s] == 0) {
+            return out + START;
+        }
+        if (SIGN[s] != side) {
+            return out + (RATE[s] == 0 ? BACK_RESTED : BACK);
+        }
+        if (RATE[s] == 0) {
+            return out + RESUME;
+        }
+        return out + (FALLS[s] && size > Math.abs(RATE[s]) && !alike(rate, RATE[s]) ? WOBBLE : 0.0);
+    }
+
+    private static int state(double lead) {
+        if (Math.abs(lead) < 3.0) {
+            return COUNT - 3;
+        }
+        int best = 0;
+        for (int s = 0; s < 4 * SIZES.length; s++) {
+            if (!FALLS[s] && Math.abs(RATE[s] - lead) < Math.abs(RATE[best] - lead)) {
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    void solve(double lead, boolean fast) {
+        for (float[] line : worth) {
+            Arrays.fill(line, NONE);
+        }
+        worth[fast ? 1 : 0][state(lead) * YAWS] = 0.0F;
+        float limit = NONE;
+        for (int t = 0; t < n; t++) {
+            RunGroup.check();
+            for (int f = 0; f < 2; f++) {
+                turn(worth[f], taken[f], came[t][f], limit);
+            }
+            limit = press(t) + SPAN;
+        }
+        back();
+    }
+
+    private static void turn(float[] from, float[] to, byte[] who, float limit) {
+        Arrays.fill(to, NONE);
+        for (int s = 0; s < COUNT; s++) {
+            int base = s * YAWS;
+            int[] into = INTO[s];
+            float[] pay = PAY[s];
+            int[] shift = SHIFT[s];
+            byte name = (byte) s;
+            for (int y = 0; y < YAWS; y++) {
+                float cost = from[base + y];
+                if (cost >= limit) {
+                    continue;
+                }
+                for (int k = 0; k < into.length; k++) {
+                    int yaw = y + shift[k];
+                    int at = into[k] + (yaw >= YAWS ? yaw - YAWS : yaw);
+                    float sum = cost + pay[k];
+                    if (sum < to[at]) {
+                        to[at] = sum;
+                        who[at] = name;
+                    }
+                }
+            }
+        }
+    }
+
+    private float press(int t) {
+        float least = NONE;
+        for (int g = 0; g < 2; g++) {
+            float[] slow = price[t][g];
+            float[] quick = price[t][2 + g];
+            float[] out = later[g];
+            byte[] who = flew[t];
+            int own = g * COUNT * YAWS;
+            for (int s = 0; s < COUNT; s++) {
+                int base = s * YAWS;
+                for (int y = 0; y < YAWS; y++) {
+                    float a = taken[0][base + y] + slow[y];
+                    float b = taken[1][base + y] + quick[y];
+                    float best = b <= a ? b : a;
+                    out[base + y] = best;
+                    who[own + base + y] = (byte) (b <= a ? 1 : 0);
+                    if (best < least) {
+                        least = best;
+                    }
+                }
+            }
+        }
+        for (int g = 0; g < 2; g++) {
+            float[] was = worth[g];
+            worth[g] = later[g];
+            later[g] = was;
+        }
+        return least;
+    }
+
+    private void back() {
+        int at = 0;
+        int g = 0;
+        for (int f = 0; f < 2; f++) {
+            for (int i = 0; i < COUNT * YAWS; i++) {
+                if (worth[f][i] < worth[g][at]) {
+                    g = f;
+                    at = i;
+                }
+            }
+        }
+        cost = worth[g][at];
+        for (int t = n - 1; t >= 0; t--) {
+            int f = flew[t][g * COUNT * YAWS + at];
+            int y = at % YAWS;
+            int s = at / YAWS;
+            set[t] = keys[t][2 * f + g][y];
+            yaw[t] = RATE[s];
+            int older = came[t][f][at];
+            at = older * YAWS + ((y - RATE[s] / STEP) % YAWS + YAWS) % YAWS;
+            g = f;
+        }
+        int turned = 0;
+        for (int t = 0; t < n; t++) {
+            turned += yaw[t];
+            yaw[t] = turned;
+        }
+    }
+}
