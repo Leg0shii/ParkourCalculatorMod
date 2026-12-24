@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.fastsim.ExactLane;
@@ -402,6 +403,7 @@ public final class RouteSearchController {
     private boolean raceWidths = !"false".equals(System.getProperty("pkc.route.race"));
     private final java.util.concurrent.atomic.AtomicBoolean warmupCancel = new java.util.concurrent.atomic.AtomicBoolean();
     private long refusedSince;
+    private boolean walkedAfterRefusal;
     private boolean warmupStarted;
     private volatile String warmupNote = "no warm-up";
     private volatile String p0Note = "";
@@ -918,6 +920,7 @@ public final class RouteSearchController {
             return null;
         });
         long began = System.nanoTime();
+        Sines.follow(mc::sineAndCosine);
         remote = RouteHelper.press(p, mc);
         stage(remote == null ? "own process not ready" : "own process", began, 0, 0);
         return remote != null;
@@ -956,6 +959,11 @@ public final class RouteSearchController {
             }
             return;
         }
+        if (remoteRefused && liveTicks == 0 && !userStopped) {
+            stage("own process: the game refused its route", System.nanoTime(), 0, 0);
+            searchesInside();
+            return;
+        }
         if (!over) return;
         nothingToPress = s.nothingToPress;
         if (liveTicks > 0) {
@@ -966,8 +974,8 @@ public final class RouteSearchController {
             failure = null;
             return;
         }
-        if (!userStopped && (r.broken() || remoteRefused || s.failure == null)) {
-            stage(remoteRefused ? "own process: the game refused its route" : "own process ended", System.nanoTime(), 0, 0);
+        if (!userStopped && (r.broken() || s.failure == null)) {
+            stage("own process ended", System.nanoTime(), 0, 0);
             searchesInside();
             return;
         }
@@ -2401,6 +2409,7 @@ public final class RouteSearchController {
         search = null;
         fast = null;
         refusedSince = 0L;
+        walkedAfterRefusal = false;
         phase = Phase.RUNNING;
         resultNoted = false;
         gainTicks = 0;
@@ -6624,7 +6633,8 @@ public final class RouteSearchController {
     }
 
     private boolean searchesInTheGame() {
-        if (fast.world.rules() == MovementRules.V1_8_9 || userStopped || liveTicks > 0 || spanCap < Integer.MAX_VALUE) return false;
+        if (userStopped || liveTicks > 0 || spanCap < Integer.MAX_VALUE) return false;
+        if (fast.world.rules() == MovementRules.V1_8_9 && !walksApart()) return false;
         stopPortfolio();
         search.cancel();
         crew.running().halt();
@@ -6633,6 +6643,20 @@ public final class RouteSearchController {
         beamStage = 0;
         launch();
         return true;
+    }
+
+    private boolean walksApart() {
+        if (walkedAfterRefusal) return false;
+        walkedAfterRefusal = true;
+        final FastRoute f = fast;
+        final Checkpoint cp = searchStart;
+        final int index = searchEnd;
+        final RouteSearch.Patches p = searchPatches;
+        final InputRow template = templateAt(index);
+        long started = System.nanoTime();
+        boolean apart = mc.runOnServerThread(() -> !f.walksLikeTheGame(simulator, cp, template, p, index));
+        stage(apart ? "the game moves differently" : "the game walks like the model", started, 0, 0);
+        return apart;
     }
 
     private boolean gameRefuses() {

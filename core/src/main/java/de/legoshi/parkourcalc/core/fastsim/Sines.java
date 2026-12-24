@@ -2,6 +2,8 @@ package de.legoshi.parkourcalc.core.fastsim;
 
 import de.legoshi.parkourcalc.core.anglesolver.solver.McSineTable;
 
+import java.util.function.Function;
+
 public final class Sines {
 
     public enum Kind {EXACT, COARSE, COARSE_CENTERED}
@@ -9,6 +11,10 @@ public final class Sines {
     private static final int COARSE_MASK = 4095;
     private static final float COARSE_STEPS = 651.8986F;
     private static final float QUARTER = (float) Math.PI / 2.0F;
+    private static final int ASKED = 32;
+    private static final float FIRST_ASKED = -9.3F;
+    private static final float ASKED_STEP = 0.6137F;
+
     private static Kind kind = Kind.EXACT;
     private static boolean coarse;
 
@@ -22,6 +28,27 @@ public final class Sines {
     public static void use(Kind wanted) {
         kind = wanted;
         coarse = wanted != Kind.EXACT;
+    }
+
+    public static boolean follow(Function<Float, float[]> game) {
+        if (game.apply(FIRST_ASKED) == null) return true;
+        Kind before = kind;
+        if (same(game)) return true;
+        for (Kind other : Kind.values()) {
+            use(other);
+            if (same(game)) return true;
+        }
+        use(before);
+        return false;
+    }
+
+    private static boolean same(Function<Float, float[]> game) {
+        for (int i = 0; i < ASKED; i++) {
+            float rad = FIRST_ASKED + i * ASKED_STEP;
+            float[] of = game.apply(rad);
+            if (of[0] != sin(rad) || of[1] != cos(rad)) return false;
+        }
+        return true;
     }
 
     public static float sin(float rad) {
