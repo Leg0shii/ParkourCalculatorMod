@@ -181,6 +181,9 @@ public final class RouteOrderProbe {
         lane.config.width = Integer.getInteger("pkc.order.width", lane.config.width);
         lane.config.most = Integer.getInteger("pkc.order.most", lane.config.most);
         lane.config.miss = Double.parseDouble(System.getProperty("pkc.order.miss", "" + lane.config.miss));
+        lane.config.fill = Integer.getInteger("pkc.order.fill", lane.config.fill);
+        lane.config.late = Integer.getInteger("pkc.order.late", lane.config.late);
+        lane.config.runs = Integer.getInteger("pkc.order.runs", lane.config.runs);
         lane.config.enough = Integer.getInteger("pkc.order.enough", lane.config.enough);
         lane.config.note = text -> System.out.println(String.format(Locale.ROOT, "  [%.1f] ", (System.nanoTime() - t0) / 1.0e9) + text);
         lane.note = text -> System.out.println(String.format(Locale.ROOT, "LANE [%.1f] ", (System.nanoTime() - t0) / 1.0e9) + text);
@@ -211,6 +214,7 @@ public final class RouteOrderProbe {
         for (RouteOrderLabel end : lane.search.ends) {
             System.out.println(String.format(Locale.ROOT, "ORDER %d%s |%s", end.tick, lane.search.ticks(end), lane.search.order(end)));
         }
+        System.out.println(lane.search.setsTold());
         System.out.println(String.format(Locale.ROOT, "LANE best %d in %.1f s, %d orders, made %d tried %d cut %d landed %d kept %d solves %d rounds %d tuned %d, not modelled %s", best == null ? 0 : best.keys.length, (System.nanoTime() - t0) / 1.0e9,
                 lane.search.ends.size(), lane.search.made, lane.search.tried, lane.search.cut, lane.search.landed, lane.search.kept, lane.search.solves(), lane.search.rounds(), lane.search.tuned, lane.search.skipped));
     }
