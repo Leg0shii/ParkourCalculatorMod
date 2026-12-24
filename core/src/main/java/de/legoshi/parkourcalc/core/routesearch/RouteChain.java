@@ -246,6 +246,7 @@ public final class RouteChain {
     private static final boolean DIES = !"false".equals(System.getProperty("pkc.route.chainDies"));
     private static final double DEAD_MISS = 1.0;
     private static final double DEAD_OFTEN = 0.4;
+    private static final long DEAD_CATCH = Long.getLong("pkc.route.chainDeadCatchMs", 5000L) * 1_000_000L;
     private static final long DEAD_NANOS = 2_500_000_000L;
     private static final long DEAD_CLOSE_NANOS = 6_000_000_000L;
     private static final boolean HURRIES = !"false".equals(System.getProperty("pkc.route.chainHurries"));
@@ -478,6 +479,7 @@ public final class RouteChain {
         boolean follows;
         boolean reached;
         boolean strays;
+        long gripped;
         PlanSearch now;
         int kepts;
         long landedAt;
@@ -1177,6 +1179,7 @@ public final class RouteChain {
     private final Map<List<Object>, Long> chased = new HashMap<List<Object>, Long>();
     private final Map<List<Object>, Integer> rerun = new HashMap<List<Object>, Integer>();
     private final Map<List<Object>, Integer> idleRuns = new HashMap<List<Object>, Integer>();
+    private final Map<List<Object>, Long> gripped = new HashMap<List<Object>, Long>();
     private final Set<List<Object>> alive = new HashSet<List<Object>>();
     private final Set<List<Object>> dead = new HashSet<List<Object>>();
     private final Set<List<Object>> known = new HashSet<List<Object>>();
@@ -3275,6 +3278,9 @@ public final class RouteChain {
     }
 
     private void dies(Leg leg) {
+        if (DIES && DEAD_CATCH > 0L && leg.grabs && !leg.swims) {
+            ladderDies(leg);
+        }
         List<Object> pair = key(leg.from, leg.to);
         double miss = misses.getOrDefault(pair, 0.0);
         if (leg.landed < Integer.MAX_VALUE || alive.contains(pair)) {
@@ -3282,6 +3288,30 @@ public final class RouteChain {
             dead.remove(pair);
         } else if (DIES && (miss > (quicks.getOrDefault(pair, 0) >= MOST_QUICKS ? DEAD_OFTEN : DEAD_MISS) || led.getOrDefault(pair, 0L) >= (miss < CLOSE_CALL && misses.containsKey(pair) ? DEAD_CLOSE_NANOS : DEAD_NANOS)) && !changes(leg)) {
             dead.add(pair);
+        }
+    }
+
+    private void ladderDies(Leg leg) {
+        List<Object> ladder = Arrays.<Object>asList(leg.from.node, cell(leg.to));
+        boolean caught = leg.landed < Integer.MAX_VALUE;
+        long spent = caught ? 0L : gripped.merge(ladder, leg.nanos - leg.gripped, Long::sum);
+        if (caught) {
+            gripped.put(ladder, Long.MIN_VALUE / 2L);
+        }
+        leg.gripped = leg.nanos;
+        if (!caught && (spent < DEAD_CATCH || changes(leg))) {
+            return;
+        }
+        for (RouteChainMap.Hop hop : leg.from.node.hops.values()) {
+            if (hop.to.stands() || hop.swims || !cell(hop.to).equals(cell(leg.to))) {
+                continue;
+            }
+            List<Object> pair = key(leg.from.node, hop.to, false);
+            if (caught) {
+                dead.remove(pair);
+            } else {
+                dead.add(pair);
+            }
         }
     }
 
@@ -3476,6 +3506,7 @@ public final class RouteChain {
         best.regrabbed++;
         best.grabNanos = GRAB_NANOS << best.regrabbed;
         best.nanos = 0L;
+        best.gripped = 0L;
         best.work = 0L;
         best.done = false;
         legs.add(best);
