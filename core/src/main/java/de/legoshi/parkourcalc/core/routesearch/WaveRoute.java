@@ -788,7 +788,7 @@ public final class WaveRoute {
         long end = System.nanoTime() + (slim ? atMost(LEAN_AGAIN) : AGAIN_NANOS);
         long look = Math.min(PLAN_CALM_NANOS, AGAIN_TICK_NANOS * keys.length);
         int still = 0;
-        for (int run = AGAIN_FROM; shelf != null && still < (shelf.least() > AGAIN_ROUGH ? 2 : 1) && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
+        for (int run = AGAIN_FROM; shelf != null && (!slim || run < AGAIN_FROM + LEAN_AGAIN_RUNS) && still < (shelf.least() > AGAIN_ROUGH ? 2 : 1) && !cancelled && System.nanoTime() < end && !CalmerLength.calm(shelf.least()); run++) {
             double before = shelf.least();
             List<RouteShelf.Route> kept = shelf.best();
             boolean on = AGAIN_WARM && (run - AGAIN_FROM) % 2 == 0 && !kept.isEmpty();
@@ -1299,6 +1299,7 @@ public final class WaveRoute {
     private static final long LEAN_ROUGH = Long.getLong("pkc.route.leanRoughMs", 8000L) * 1_000_000L;
     private static final long LEAN_ROUGH_QUIET = Long.getLong("pkc.route.leanRoughQuietMs", 3000L) * 1_000_000L;
     private static final long LEAN_AGAIN = Long.getLong("pkc.route.leanAgainMs", 10000L) * 1_000_000L;
+    private static final int LEAN_AGAIN_RUNS = Integer.getInteger("pkc.route.leanAgainRuns", 2);
     private static final double LEAN_AGAIN_ROUGH = Double.parseDouble(System.getProperty("pkc.route.leanAgainRough", "5"));
     private static final double LEAN_AGAIN_TICK = Double.parseDouble(System.getProperty("pkc.route.leanAgainTick", "0.2"));
     private static final long LEAN_ROUND = Long.getLong("pkc.route.leanRoundMs", 1600L) * 1_000_000L;
@@ -1641,7 +1642,8 @@ public final class WaveRoute {
             shelf.put(even.keys, still, score);
             first = Math.min(first, score);
         }
-        return first <= (length < CalmerLength.SHORT ? LEAN_ENOUGH_SHORT * length : LEAN_ENOUGH);
+        double seam = RouteTrend.seam(origin(), still == null ? even.yaws : still);
+        return first - seam <= (length < CalmerLength.SHORT ? LEAN_ENOUGH_SHORT * length : LEAN_ENOUGH);
     }
 
     private static int pressed(InputRow row) {
