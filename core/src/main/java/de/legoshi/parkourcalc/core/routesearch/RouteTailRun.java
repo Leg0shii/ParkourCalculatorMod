@@ -102,6 +102,10 @@ final class RouteTailRun {
     private static final long SOONER_WORK = Long.getLong("pkc.route.runSoonerWork", 1_000_000L);
     private static final int WARM_CHILDREN = 40;
     private static final int MOST_ALIKE = 8;
+    private static final boolean STRIDES = !"false".equals(System.getProperty("pkc.route.runStrides"));
+    private static final int LANDED_ALIKE = 20;
+    private static final int LEAST_PAIRS = 6;
+    private static final double STRIDE = 2.0;
     private static final double DEEP = 1.0;
     private static final double[] WIDTHS = {0.15, 0.05, 0.015, 0.004};
     private static final int ROOTS = 24;
@@ -470,10 +474,13 @@ final class RouteTailRun {
         for (int round = 0; round < FLIGHT_ROUNDS && landed < after && idle < MOST_IDLE && !best.isEmpty() && best.get(0).miss < HOPELESS && !stops(); round++) {
             double before = best.get(0).miss;
             List<Flight> more = new ArrayList<Flight>(best);
+            int lands = STRIDES ? landing(best) : 0;
+            int pairs = lands < LEAST_PAIRS ? best.size() : lands;
+            double most = lands < LEAST_PAIRS ? 1.0 : STRIDE;
             for (Flight flight : best) {
                 for (int i = 0; i < children; i++) {
                     boolean steps = i % 2 == 0;
-                    more.add(flown(steps ? flight.beside(random, WIDTHS[i / 2 % WIDTHS.length]) : flight.along(best.get(random.nextInt(best.size())), best.get(random.nextInt(best.size())), random.nextDouble())));
+                    more.add(flown(steps ? flight.beside(random, WIDTHS[i / 2 % WIDTHS.length]) : flight.along(best.get(random.nextInt(pairs)), best.get(random.nextInt(pairs)), most * random.nextDouble())));
                 }
             }
             best = nearest(more, parents);
@@ -489,6 +496,14 @@ final class RouteTailRun {
         return best;
     }
 
+    private static int landing(List<Flight> best) {
+        int lands = 0;
+        while (lands < best.size() && best.get(lands).lands()) {
+            lands++;
+        }
+        return lands;
+    }
+
     private static List<Flight> nearest(List<Flight> flights, int most) {
         flights.sort((a, b) -> Double.compare(a.value(), b.value()));
         List<Flight> out = new ArrayList<Flight>();
@@ -496,7 +511,7 @@ final class RouteTailRun {
         for (int i = 0; i < flights.size() && out.size() < most; i++) {
             Flight flight = flights.get(i);
             Object place = Arrays.<Object>asList(Math.round(flight.way.edge[0]), Math.round(flight.way.edge[1]), flight.way.landings);
-            if (known.merge(place, 1, Integer::sum) <= MOST_ALIKE) {
+            if (known.merge(place, 1, Integer::sum) <= (STRIDES && flight.lands() ? LANDED_ALIKE : MOST_ALIKE)) {
                 out.add(flight);
             }
         }
