@@ -3188,7 +3188,7 @@ public final class RouteSearchController {
         if (job == null) return false;
         if (!over(job.thread) || !over(job.look)) return true;
         fieldJob = null;
-        if (job.error != null || job.field == null) {
+        if (!userStopped && (job.error != null || job.field == null)) {
             fail("Route search failed: " + job.error);
             return true;
         }
@@ -7076,7 +7076,10 @@ public final class RouteSearchController {
     }
 
     private static Throwable failure(Throwable t) {
-        return t instanceof java.util.concurrent.CancellationException ? null : t;
+        for (Throwable at = t; at != null; at = at.getCause()) {
+            if (at instanceof java.util.concurrent.CancellationException || at instanceof InterruptedException) return null;
+        }
+        return t;
     }
 
     private boolean trimSettled(int ticks) {
