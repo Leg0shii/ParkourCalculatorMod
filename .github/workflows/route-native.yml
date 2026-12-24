@@ -9,11 +9,34 @@ on:
       - .github/workflows/route-native.yml
 
 jobs:
+  training:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+      - name: build and run the recording program
+        run: |
+          bash route-native/build.sh training
+          cd route-native/work && ./training
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: training
+          path: route-native/work/default.iprof
+
   program:
+    needs: training
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-22.04]
+        include:
+          - os: windows-2022
+            file: route-search-windows.dll
+          - os: ubuntu-22.04
+            file: route-search-linux.so
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -21,10 +44,18 @@ jobs:
         with:
           java-version: '25'
           distribution: 'graalvm'
+      - uses: actions/download-artifact@v4
+        with:
+          name: training
+          path: route-native/work
       - name: build
         shell: bash
-        run: bash route-native/build.sh route-search-${{ runner.os }}
+        run: |
+          bash route-native/build.sh route-native/work/out/route-search --pgo=route-native/work/default.iprof
+          mkdir -p ready && cp route-native/work/out/route-search.* ready/ && ls -la ready
+          rm -f ready/*.h ready/*.pdb ready/*.lib
+          mv ready/route-search.* "ready/${{ matrix.file }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: route-search-${{ runner.os }}
-          path: route-search-*
+          name: ${{ matrix.file }}
+          path: ready
