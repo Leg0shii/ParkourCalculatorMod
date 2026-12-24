@@ -7,6 +7,7 @@ import de.legoshi.parkourcalc.core.anglesolver.TickConstraints;
 import de.legoshi.parkourcalc.core.concurrent.RunGroup;
 import de.legoshi.parkourcalc.core.fastsim.FastWorld;
 import de.legoshi.parkourcalc.core.fastsim.MovementRules;
+import de.legoshi.parkourcalc.core.fastsim.Sines;
 import de.legoshi.parkourcalc.core.fastsim.PressedBlocks;
 import de.legoshi.parkourcalc.core.fastsim.SimTrace;
 import de.legoshi.parkourcalc.core.fastsim.ExactLane;
@@ -870,6 +871,7 @@ public final class RouteSearchController {
             return null;
         });
         long began = System.nanoTime();
+        Sines.follow(mc::sineAndCosine);
         remote = RouteHelper.press(p, mc);
         stage(remote == null ? "own process not ready" : "own process", began, 0, 0);
         return remote != null;

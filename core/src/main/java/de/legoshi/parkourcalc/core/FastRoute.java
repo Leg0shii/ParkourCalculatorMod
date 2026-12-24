@@ -42,7 +42,6 @@ final class FastRoute {
     private static final long MOST_CELLS = 32_000_000L;
     private static final int MOST_SIDE = 1024;
     private static final int TRIAL_TICKS = 26;
-    private static final int SINE_TICKS = 3;
     private static final int TRIAL_JUMP_EVERY = 14;
     private static final int TRIAL_JUMP_AT = 3;
     private static final float TRIAL_TURN = 7.0F;
@@ -54,10 +53,9 @@ final class FastRoute {
             {InputRow.Key.W, InputRow.Key.D, InputRow.Key.SNEAK}
     };
 
-    private static final InputRow.Key[] SINE_WALK = {InputRow.Key.S, InputRow.Key.D};
-
     final FastSimulator sim;
     final FastWorld world;
+    private boolean unknownSines;
     Checkpoint start;
     long snapshotNanos;
     private final List<List<BlockPatch>> lists = new ArrayList<List<BlockPatch>>();
@@ -103,6 +101,7 @@ final class FastRoute {
         FastWorld world = mc.snapshotFastWorld(box[0], box[1], box[2], box[3], box[4], box[5], patches.at(startRow));
         if (world == null) return null;
         FastRoute route = new FastRoute(world);
+        route.unknownSines = world.rules() != MovementRules.V26_3 && !Sines.follow(mc::sineAndCosine);
         route.collectOverlays(mc, patches, startRow, rows);
         FastSimulator sim = route.sim;
         sim.setStartPosition(pos);
@@ -285,26 +284,13 @@ final class FastRoute {
     }
 
     boolean playsLikeTheGame(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
-        if (world.rules() == MovementRules.V1_8_9 || world.rules() == MovementRules.V1_12_2) {
-            findSines(real, realStart, template, patches, startRow);
-        }
-        boolean unknown = hasUnknownEffect(template);
+        boolean unknown = unknownSines || hasUnknownEffect(template);
         if (world.rules() == MovementRules.V1_8_9 && !unknown) return true;
         int parted = 0;
         for (InputRow.Key[] walk : TRIAL_WALKS) {
-            if (partsOnWalk(real, realStart, template, walk, TRIAL_TICKS, patches, startRow)) parted++;
+            if (partsOnWalk(real, realStart, template, walk, patches, startRow)) parted++;
         }
         return unknown ? parted == 0 : 2 * parted <= TRIAL_WALKS.length;
-    }
-
-    private void findSines(Simulator real, Checkpoint realStart, InputRow template, RouteSearch.Patches patches, int startRow) {
-        if (!partsOnWalk(real, realStart, template, SINE_WALK, SINE_TICKS, patches, startRow)) return;
-        Sines.Kind before = Sines.kind();
-        for (Sines.Kind kind : Sines.Kind.values()) {
-            Sines.use(kind);
-            if (kind != before && !partsOnWalk(real, realStart, template, SINE_WALK, TRIAL_TICKS, patches, startRow)) return;
-        }
-        Sines.use(Sines.Kind.EXACT);
     }
 
     private static boolean hasUnknownEffect(InputRow row) {
@@ -315,11 +301,11 @@ final class FastRoute {
     }
 
     private boolean partsOnWalk(Simulator real, Checkpoint realStart, InputRow template, InputRow.Key[] keys,
-                                int ticks, RouteSearch.Patches patches, int startRow) {
+                                RouteSearch.Patches patches, int startRow) {
         real.restoreCheckpoint(realStart);
         sim.restoreCheckpoint(start);
         try {
-            for (int i = 0; i < ticks; i++) {
+            for (int i = 0; i < TRIAL_TICKS; i++) {
                 InputRow row = trialRow(template, keys, i);
                 List<BlockPatch> p = patches.at(startRow + i);
                 real.setBlockPatches(p);

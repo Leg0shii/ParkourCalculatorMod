@@ -14,11 +14,17 @@ import de.legoshi.parkourcalc.core.ui.InputRow;
 import org.junit.After;
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.Collections;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class CoarseSineTest {
@@ -34,7 +40,7 @@ public class CoarseSineTest {
 
     @Test
     public void theModelTakesTheSineOfTheGame() {
-        for (MovementRules rules : new MovementRules[]{MovementRules.V1_8_9, MovementRules.V1_12_2}) {
+        for (MovementRules rules : new MovementRules[]{MovementRules.V1_8_9, MovementRules.V1_12_2, MovementRules.V1_20_4, MovementRules.V1_21_3}) {
             for (Sines.Kind before : Sines.Kind.values()) {
                 for (Sines.Kind game : Sines.Kind.values()) {
                     Sines.use(before);
@@ -45,9 +51,31 @@ public class CoarseSineTest {
         }
     }
 
+    @Test
+    public void aSineNobodyKnowsLeavesTheModelAsItWas() {
+        Sines.use(Sines.Kind.COARSE);
+        assertFalse(Sines.follow(rad -> new float[] {0.5F, 0.5F}));
+        assertEquals(Sines.Kind.COARSE, Sines.kind());
+        assertTrue(Sines.follow(rad -> null));
+        assertEquals(Sines.Kind.COARSE, Sines.kind());
+    }
+
+    @Test
+    public void theOwnProcessTakesTheSineWithTheWorld() throws IOException {
+        Sines.use(Sines.Kind.COARSE_CENTERED);
+        ByteArrayOutputStream sent = new ByteArrayOutputStream();
+        RouteHelperWire.world(new DataOutputStream(sent), floor());
+        Sines.use(Sines.Kind.EXACT);
+        RouteHelperWire.world(new DataInputStream(new ByteArrayInputStream(sent.toByteArray())));
+        assertEquals(Sines.Kind.COARSE_CENTERED, Sines.kind());
+    }
+
     private static boolean plays(MovementRules rules, Sines.Kind game) {
         FastWorld world = floor().play(rules);
-        MinecraftAccess access = as(MinecraftAccess.class, (proxy, method, args) -> method.getName().equals("snapshotFastWorld") ? world : null);
+        MinecraftAccess access = as(MinecraftAccess.class, (proxy, method, args) -> {
+            if (method.getName().equals("snapshotFastWorld")) return world;
+            return method.getName().equals("sineAndCosine") ? sineAndCosine(game, (Float) args[0]) : null;
+        });
         FastRoute route = FastRoute.build(access, new FastRoute.Start(START, STILL, 0.0F, null), new AABB(START, new Vec3dCore(1.5, 0.0, 9.5)),
                 row -> Collections.emptyList(), 0, 20);
         FastSimulator sim = new FastSimulator(Movement189.on(world));
@@ -67,6 +95,16 @@ public class CoarseSineTest {
                 Sines.use(model);
             }
         });
+    }
+
+    private static float[] sineAndCosine(Sines.Kind game, float rad) {
+        Sines.Kind model = Sines.kind();
+        Sines.use(game);
+        try {
+            return new float[] {Sines.sin(rad), Sines.cos(rad)};
+        } finally {
+            Sines.use(model);
+        }
     }
 
     private static <T> T as(Class<T> port, InvocationHandler handler) {
