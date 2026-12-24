@@ -532,7 +532,7 @@ final class RouteTailRun {
                     }
                     return -ticks;
                 }
-                boolean lands = away < CELL && Math.abs(p.posY - region.min.y) < SAME || steps(p, region, away, worlds.apply(ticks));
+                boolean lands = away < CELL && Math.abs(p.posY - region.min.y) < SAME || needed == Double.NEGATIVE_INFINITY && steps(p, region, away, worlds.apply(ticks));
                 return lands ? ticks : -ticks;
             }
             if (p.posY < low) {
