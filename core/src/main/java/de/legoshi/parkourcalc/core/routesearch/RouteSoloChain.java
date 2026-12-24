@@ -11,7 +11,7 @@ public final class RouteSoloChain implements RouteEngine {
     private static final long MOST_NANOS = Long.getLong("pkc.route.soloChainMostMs", 90000L) * 1_000_000L;
 
     private static final long SECOND_NANOS = Long.getLong("pkc.route.soloChainSecondMs", 8000L) * 1_000_000L;
-    private static final String SECOND = System.getProperty("pkc.route.soloChainSecond", "RouteSets");
+    private static final String SECOND = System.getProperty("pkc.route.soloChainSecond", "");
     private static final long NAP = 20L;
 
     private volatile int shortest = Integer.MAX_VALUE;

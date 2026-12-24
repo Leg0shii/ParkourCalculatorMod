@@ -12,7 +12,7 @@ public interface RouteEngine {
 
     String NAME = System.getProperty("pkc.route.engine", "RouteSolo");
     boolean ON = !NAME.isEmpty();
-    String LONG_NAME = System.getProperty("pkc.route.longEngine", "");
+    String LONG_NAME = System.getProperty("pkc.route.longEngine", "RouteLong");
     boolean LONG_ON = !LONG_NAME.isEmpty();
 
     boolean search(Task task, Found found);

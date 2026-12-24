@@ -690,6 +690,7 @@ final class PlanCalmModel {
     private boolean[][] highWall;
 
     void freeze(double[][] place) {
+        trapped = false;
         low = new double[2][n + 1];
         high = new double[2][n + 1];
         lowWall = new boolean[2][n + 1];
@@ -1035,6 +1036,7 @@ final class PlanCalmModel {
     }
 
     double[] ban;
+    boolean trapped;
 
     private void avoid(double[] box, int before, int after, double[][] place, boolean onlyForced) {
         double[] room = sideRoom;
@@ -1070,6 +1072,7 @@ final class PlanCalmModel {
                 best = side;
             }
         }
+        trapped |= ban != null && !onlyForced && room[best] == -FAR;
         if (onlyForced && ways != 1 || room[best] > NEAR || room[best] == -FAR) {
             return;
         }
