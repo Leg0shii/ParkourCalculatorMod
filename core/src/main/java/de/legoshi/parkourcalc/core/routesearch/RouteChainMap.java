@@ -1129,6 +1129,16 @@ final class RouteChainMap {
         return false;
     }
 
+    boolean lifts(Node on, Node from, double bounce) {
+        double most = Math.max(on.bare, from.bare) + spared(on, from);
+        for (Hop hop : on.hops.values()) {
+            if (!hop.swims && hop.to.part != on.part && hop.to.part != from.part && (on == from || hop.to.surface != on.surface) && hop.to.bare < most && carries(bounce, hop)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void aim(AABB at) {
         aims = at == aimed ? aims : reachable(at);
         aimed = at;
