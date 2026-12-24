@@ -75,7 +75,8 @@ public final class WaveRoute {
     private static final long AGAIN_TICK_NANOS = 30_000_000L;
     private static final boolean LONGER_BESIDE = Boolean.parseBoolean(System.getProperty("pkc.route.longerBeside", "true"));
     private static final long BESIDE_STEADY_NANOS = 1_500_000_000L;
-    private static final int SHELF = Integer.getInteger("pkc.route.shelf", 4);
+    private static final int LONGER_FROM = 4;
+    private static final int SHELF = Integer.getInteger("pkc.route.shelf", 5);
     private static final long TREND_NANOS = Long.getLong("pkc.route.trendMs", 1500L) * 1_000_000L;
     private static final long SETTLE_NANOS = 500_000_000L;
     private static final long TRACK_NANOS = 12_000_000_000L;
@@ -150,6 +151,10 @@ public final class WaveRoute {
 
     public void cancel() {
         wrapUp(0L);
+    }
+
+    private boolean wrappedUp() {
+        return cancelled && System.nanoTime() - wrapUntil > 0L;
     }
 
     public void wrapUp(long nanos) {
@@ -767,7 +772,7 @@ public final class WaveRoute {
             if (route.keys.length != ticks || !WaveYaw.replay(world, worlds, origin, route.keys, route.yaws, reach())) {
                 continue;
             }
-            shelf.put(route.keys, route.yaws, route.score, route.way);
+            shelf.put(route.keys, route.yaws, route.score, route.other, route.way);
             PlanCalm.Result next = new PlanCalm.Result();
             next.keys = route.keys.clone();
             next.yaws = route.yaws.clone();
@@ -839,7 +844,8 @@ public final class WaveRoute {
             if (plan != null) {
                 routes.add(new PlanSearch.Given(plan.keys, plan.yaws));
             }
-            for (RouteShelf.Route route : shelf.best()) {
+            List<RouteShelf.Route> calmest = shelf.best();
+            for (RouteShelf.Route route : calmest.subList(0, Math.min(LONGER_FROM, calmest.size()))) {
                 routes.add(new PlanSearch.Given(route.keys, route.yaws));
             }
             routes.add(new PlanSearch.Given(keys, yaws));
@@ -1296,7 +1302,7 @@ public final class WaveRoute {
     private static final int LEAN_LONG_CREW = Integer.getInteger("pkc.route.leanLongCrew", 8);
     private static final long LEAN_LONG_NANOS = Long.getLong("pkc.route.leanLongMs", 26000L) * 1_000_000L;
     private static final double LEAN_LONG_TRIES = Double.parseDouble(System.getProperty("pkc.route.leanLongTries", "0.45"));
-    private static final int LEAN_LONG_QUIET = Integer.getInteger("pkc.route.leanLongQuiet", 20);
+    private static final int LEAN_LONG_QUIET = Integer.getInteger("pkc.route.leanLongQuiet", 36);
     private static final long LEAN_WINDOWS = Long.getLong("pkc.route.leanWindowsMs", 8000L) * 1_000_000L;
     private static final long LEAN_STILL = Long.getLong("pkc.route.leanStillMs", 1000L) * 1_000_000L;
     private static final double LEAN_TICKS = 40.0;
@@ -1509,11 +1515,11 @@ public final class WaveRoute {
             trend.via(viaTick, via);
             trend.start(nowKeys, nowYaws);
             if (shelf != null) {
-                for (RouteShelf.Route route : shelf.best()) {
+                for (RouteShelf.Route route : shelf.all()) {
                     trend.start(route.keys, route.yaws);
                 }
             }
-            calmedNow = shelf == null ? calmedNow : shelf.best();
+            calmedNow = shelf == null ? calmedNow : shelf.all();
             shelf = null;
             trend.start(idleKeys, yaws);
             if (seen) {
@@ -1651,10 +1657,10 @@ public final class WaveRoute {
         }
         List<InputRow> rows = keys.length < LONG_TURNS ? settledTurns(keys, yaws, startYaw) : null;
         if (rows == null && TURN_BEAM) {
-            rows = turned(keys, new RouteTurnsBeam(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle());
+            rows = turned(keys, new RouteTurnsBeam(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, this::wrappedUp).settle());
         }
         if (rows == null && keys.length >= LONG_TURNS) {
-            rows = turned(keys, new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, () -> cancelled).settle());
+            rows = turned(keys, new RouteTurns(world, worlds, origin(), keys, yaws, reach(), LONG_TURN_WORK, this::wrappedUp).settle());
         }
         return rows;
     }
@@ -1680,7 +1686,7 @@ public final class WaveRoute {
         int[] cells = new int[yaws.length];
         int depth = 0;
         double drift = 0.0;
-        for (int i = 0; i < TURN_TRIES && !cancelled; i++) {
+        for (int i = 0; i < TURN_TRIES && !wrappedUp(); i++) {
             boolean fresh = i % TURN_RESTART == 0;
             int[] tried = fresh ? new int[yaws.length] : nudged(cells, depth, random);
             float[] moved = yaws.clone();
@@ -1900,6 +1906,11 @@ public final class WaveRoute {
     public boolean swapResting(List<InputRow> rows) {
         ContactSwap swap = swapLane;
         return swap != null && swapSeen == rows && swap.resting();
+    }
+
+    public boolean swapRests() {
+        ContactSwap swap = swapLane;
+        return swap == null || swap.resting();
     }
 
     public void swapThreads(int threads) {
