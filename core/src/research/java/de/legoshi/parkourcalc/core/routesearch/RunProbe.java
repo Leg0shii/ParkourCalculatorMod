@@ -59,6 +59,9 @@ public final class RunProbe {
                 out.append(String.format(Locale.ROOT, " %s%d(%.2f %.2f)", p.onGround ? "+" : "-", t + 1, p.posX, p.posZ));
             }
             ground = p.onGround;
+            if (Integer.getInteger("pkc.run.trace", Integer.MAX_VALUE) <= t + 1) {
+                out.append(String.format(Locale.ROOT, "%n      %d %.2f %.2f %.2f (%.3f %.3f %.3f) keys %d yaw %.0f%s", t + 1, p.posX, p.posY, p.posZ, p.motionX, p.motionY, p.motionZ, a.keys[t], a.yaws[t], p.collidedHorizontally ? " wall" : ""));
+            }
         }
         return out.toString();
     }
